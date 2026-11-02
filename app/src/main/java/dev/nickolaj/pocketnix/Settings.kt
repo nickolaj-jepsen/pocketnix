@@ -1,99 +1,151 @@
 package dev.nickolaj.pocketnix
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.VisibilityContext
 import dev.nickolaj.pocketnix.engine.VmSettings
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.reflect.KProperty
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 
-/** What the app UI owns: set-once hardware, and in debug builds the backend. */
-class Settings(context: Context) {
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+/** One preference file. */
+interface KnobPrefs {
+    /** The value under [key] as [type]'s value class; null when absent or stored as another type. */
+    fun read(key: String, type: KnobType): Any?
 
-    var memoryMb: Int
-        get() = prefs.getInt("memoryMb", 2048)
-        set(v) = prefs.edit { putInt("memoryMb", v) }
+    /** The Long under [key]; null when absent or stored as another type. */
+    fun readLong(key: String): Long?
+
+    /** Stores a Boolean, Int, Long or String. */
+    fun write(key: String, value: Any)
+
+    fun remove(key: String)
+}
+
+/**
+ * The knobs' values ([KnobRegistry]) for [guest], and the app's state stored
+ * beside them. A stored value reads back as stored, unparsed; a knob that
+ * isn't visible in [visibility] reads its default, whatever is stored. Per-guest knobs live in [guest]'s file of [PREFS], the
+ * rest in [PREFS] itself; for the local guest the two are one file.
+ */
+class Settings(
+    private val prefs: (String) -> KnobPrefs,
+    private val guest: GuestRecord,
+    private val visibility: () -> VisibilityContext
+) : KnobValues {
+    /** The local guest's. No engines or agent features reach here, so a `Visibility.When` knob sees none. */
+    constructor(context: Context) : this(
+        { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
+        GuestRecord.Local("This phone", "avf"),
+        AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG).let { app -> { VisibilityContext(app, emptySet(), null) } }
+    )
+
+    private val shared = prefs(PREFS)
+    private val own = prefs(guest.prefsName(PREFS))
+    private val flows = ConcurrentHashMap<String, MutableStateFlow<Any>>()
+
+    private fun storeOf(knob: Knob<*>) = if (knob.perGuest) own else shared
+
+    /** Whether [knob] is shown and takes its extra. */
+    fun visible(knob: Knob<*>): Boolean = knob.visibility.allows(visibility())
+
+    override fun <T : Any> get(knob: Knob<T>): T {
+        knob.storage?.let { return it.read(guest) ?: knob.default }
+        if (!visible(knob)) return knob.default
+        return storeOf(knob).read(knob.id, knob.type)?.let(knob::ofType) ?: knob.default
+    }
+
+    override fun <T : Any> set(knob: Knob<T>, value: T) {
+        val s = knob.storage
+        if (s != null) s.write(guest, value) else storeOf(knob).write(knob.id, value)
+        flows[knob.id]?.value = get(knob)
+    }
+
+    // A knob's flow only ever holds what get returns for it.
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = flows.computeIfAbsent(knob.id) { MutableStateFlow(get(knob)) }.asStateFlow() as StateFlow<T>
+
+    var memoryMb by KnobRegistry.memoryMb
+    var cpus by KnobRegistry.cpus
+    var network by KnobRegistry.network
+    var audio by KnobRegistry.audio
+    var guestRam by KnobRegistry.guestRam
+    var tcpBackend by KnobRegistry.tcpBackend
+    var tcpAddress by KnobRegistry.tcpAddress
+    var releaseUrl by KnobRegistry.releaseUrl
+    var guiHashes by KnobRegistry.guiHashes
+    var startOnBoot by KnobRegistry.startOnBoot
+    var keepScreenOn by KnobRegistry.keepScreenOn
+    var textSize by KnobRegistry.textSize
+    var wakeLocks by KnobRegistry.wakeLocks
 
     /** When the last Android memory limiter kill the user was told of happened, in ms since the epoch. */
     var limiterKillSeen: Long
-        get() = prefs.getLong("limiterKillSeen", 0)
-        set(v) = prefs.edit { putLong("limiterKillSeen", v) }
-
-    /** 1, or 0 for one vCPU per host core. */
-    var cpus: Int
-        get() = prefs.getInt("cpus", 0)
-        set(v) = prefs.edit { putInt("cpus", v) }
-
-    /** Only one networked VM can run on a device at a time. */
-    var network: Boolean
-        get() = prefs.getBoolean("network", true)
-        set(v) = prefs.edit { putBoolean("network", v) }
+        get() = shared.readLong("limiterKillSeen") ?: 0
+        set(v) = shared.write("limiterKillSeen", v)
 
     /** The guest's last config asked for the phone's GPU (`pocketnix.guest.gpu.enable`); read at each VM start. */
     var guestGpu: Boolean
-        get() = prefs.getBoolean("guestGpu", false)
-        set(v) = prefs.edit { putBoolean("guestGpu", v) }
-
-    /** Debug builds: give the guest a speaker. */
-    var audio: Boolean
-        get() = BuildConfig.DEBUG && prefs.getBoolean("audio", false)
-        set(v) = prefs.edit { putBoolean("audio", v) }
-
-    /** Guest RAM in the app's memory, so GUI frames cross without a copy over the stream. Off only for A/B tests in debug builds. */
-    var guestRam: Boolean
-        get() = !BuildConfig.DEBUG || prefs.getBoolean("guestRam", true)
-        set(v) = prefs.edit { putBoolean("guestRam", v) }
-
-    /** Debug builds: run against an agent over TCP instead of AVF. */
-    var tcpBackend: Boolean
-        get() = BuildConfig.DEBUG && prefs.getBoolean("tcpBackend", false)
-        set(v) = prefs.edit { putBoolean("tcpBackend", v) }
-
-    /** Debug builds: where the release's base image and package index are, instead of GitHub. */
-    var releaseUrl: String
-        get() = if (BuildConfig.DEBUG) prefs.getString("releaseUrl", "")!! else ""
-        set(v) = prefs.edit { putString("releaseUrl", v) }
-
-    /** host:port of the TCP agent; 10.0.2.2 is the emulator's host. */
-    var tcpAddress: String
-        get() = prefs.getString("tcpAddress", "10.0.2.2:9100")!!
-        set(v) = prefs.edit { putString("tcpAddress", v) }
-
-    /** Debug builds: the compositor sends content hashes, and the app checks every commit against them. */
-    var guiHashes: Boolean
-        get() = BuildConfig.DEBUG && prefs.getBoolean("guiHashes", false)
-        set(v) = prefs.edit { putBoolean("guiHashes", v) }
-
-    var startOnBoot: Boolean
-        get() = prefs.getBoolean("startOnBoot", false)
-        set(v) = prefs.edit { putBoolean("startOnBoot", v) }
-
-    /** Off by default: the screen is the phone's biggest battery draw. */
-    var keepScreenOn: Boolean
-        get() = prefs.getBoolean("keepScreenOn", false)
-        set(v) = prefs.edit { putBoolean("keepScreenOn", v) }
-
-    var textSize: Int
-        get() = prefs.getInt("textSize", 0)
-        set(v) = prefs.edit { putInt("textSize", v) }
-
-    /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
-    var wakeLocks: Boolean
-        get() = prefs.getBoolean("wakeLocks", true)
-        set(v) = prefs.edit { putBoolean("wakeLocks", v) }
+        get() = own.read("guestGpu", KnobType.BOOL) as Boolean? ?: false
+        set(v) = own.write("guestGpu", v)
 
     /** The module's last terminal colours, so a cold start draws them before the agent sends them; null before the first. */
     var terminalColors: Map<String, String>?
-        get() = prefs.getString("terminalColors", null)?.let { s ->
+        get() = (own.read("terminalColors", KnobType.STRING) as String?)?.let { s ->
             runCatching { JSONObject(s).let { o -> o.keys().asSequence().associateWith { o.getString(it) } } }.getOrNull()
         }
-        set(v) = prefs.edit { if (v == null) remove("terminalColors") else putString("terminalColors", JSONObject(v).toString()) }
+        set(v) = if (v == null) own.remove("terminalColors") else own.write("terminalColors", JSONObject(v).toString())
 
     fun vm() = VmSettings(memoryMb = memoryMb, cpus = cpus, network = network, gpu = guestGpu, audio = audio, guestRam = guestRam)
 
     companion object {
-        const val MAX_MEMORY_MB = 65_536
+        /** The preference file of the local guest's knobs and the app-wide ones. */
+        const val PREFS = "settings"
 
         /** The free space a managed guest is set up in, in GB: it builds its own systems, so its store needs room past the base image. */
         const val SETUP_ROOM_GB = 8
     }
+}
+
+operator fun <T : Any> Knob<T>.getValue(values: KnobValues, property: KProperty<*>): T = values[this]
+
+operator fun <T : Any> Knob<T>.setValue(values: KnobValues, property: KProperty<*>, value: T) {
+    values[this] = value
+}
+
+private class SharedKnobPrefs(private val prefs: SharedPreferences) : KnobPrefs {
+    override fun read(key: String, type: KnobType): Any? {
+        if (!prefs.contains(key)) return null
+        // A value stored as another type throws.
+        return runCatching {
+            when (type) {
+                KnobType.BOOL -> prefs.getBoolean(key, false)
+                KnobType.INT -> prefs.getInt(key, 0)
+                KnobType.STRING, KnobType.ENUM -> prefs.getString(key, null)
+            }
+        }.getOrNull()
+    }
+
+    override fun readLong(key: String): Long? = if (prefs.contains(key)) runCatching { prefs.getLong(key, 0) }.getOrNull() else null
+
+    override fun write(key: String, value: Any) = prefs.edit {
+        when (value) {
+            is Boolean -> putBoolean(key, value)
+            is Int -> putInt(key, value)
+            is Long -> putLong(key, value)
+            is String -> putString(key, value)
+            else -> error("no preference type for ${value::class}")
+        }
+    }
+
+    override fun remove(key: String) = prefs.edit { remove(key) }
 }

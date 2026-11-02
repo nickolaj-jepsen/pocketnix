@@ -1,0 +1,161 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.core.VisibilityContext
+
+/**
+ * The app's knobs, each declared once: [Settings] stores them under their ids,
+ * [rows] are the settings dialog's, and `ControlActivity` reads their extras
+ * through [applyExtras]. Ids and extra names are wire names (the CLI's
+ * `provision` sends some), so neither changes.
+ */
+object KnobRegistry {
+    val memoryMb = Knob("memoryMb", KnobType.INT, 2048, Visibility.Always, KnobScope.BEFORE_BOOT, perGuest = true, range = 512..65_536)
+
+    /** 1, or 0 for one vCPU per host core; an extra other than 1 means 0. */
+    val cpus = Knob(
+        "cpus",
+        KnobType.INT,
+        0,
+        Visibility.Always,
+        KnobScope.BEFORE_BOOT,
+        perGuest = true,
+        parse = { raw -> (raw as? Int)?.let { if (it == 1) 1 else 0 } }
+    )
+
+    /** Only one networked VM can run on a device at a time. */
+    val network = Knob("network", KnobType.BOOL, true, Visibility.Always, KnobScope.BEFORE_BOOT, perGuest = true)
+
+    /** A speaker for the guest. */
+    val audio = Knob("audio", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = true)
+
+    /** Guest RAM in the app's memory, so GUI frames cross without a copy over the stream; off only for A/B tests, so a release build reads the default. */
+    val guestRam = Knob("guestRam", KnobType.BOOL, true, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = true)
+
+    /** Run against an agent over TCP ([tcpAddress]) instead of the VM. Its extra is [tcpAddress]'s: `""` turns it off. */
+    val tcpBackend = Knob(
+        "tcpBackend",
+        KnobType.BOOL,
+        false,
+        Visibility.DebugOnly,
+        KnobScope.BEFORE_BOOT,
+        perGuest = false,
+        extra = "tcp",
+        parse = { raw -> (raw as? String)?.isNotEmpty() }
+    )
+
+    /** host:port of the TCP agent; 10.0.2.2 is the emulator's host. An empty extra leaves it as it was. */
+    val tcpAddress = Knob(
+        "tcpAddress",
+        KnobType.STRING,
+        "10.0.2.2:9100",
+        Visibility.DebugOnly,
+        KnobScope.BEFORE_BOOT,
+        perGuest = false,
+        extra = "tcp",
+        parse = { raw -> (raw as? String)?.takeIf { it.isNotEmpty() } }
+    )
+
+    /** Where the release's base image and package index are, instead of GitHub; "" for GitHub. */
+    val releaseUrl = Knob(
+        "releaseUrl",
+        KnobType.STRING,
+        "",
+        Visibility.DebugOnly,
+        KnobScope.LIVE,
+        perGuest = false,
+        action = ControlActivity.ACTION_SETUP
+    )
+
+    /** The compositor sends content hashes, and the app checks every commit against them; read at each GUI start. */
+    val guiHashes = Knob("guiHashes", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
+    val startOnBoot = Knob("startOnBoot", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
+
+    /** Off by default: the screen is the phone's biggest battery draw. Set from the ⋮ menu. */
+    val keepScreenOn = Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
+
+    /** The terminal's text size, set by pinching; 0 before the first pinch. */
+    val textSize = Knob("textSize", KnobType.INT, 0, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
+
+    /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
+    val wakeLocks = Knob("wakeLocks", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = true, extra = null)
+
+    val all: List<Knob<*>> = listOf(memoryMb, cpus, network, audio, guestRam, tcpBackend, tcpAddress, releaseUrl, guiHashes, startOnBoot, keepScreenOn, textSize, wakeLocks)
+
+    /** The settings dialog's rows, in order. */
+    val rows: List<KnobRow<*>> = listOf(
+        KnobRow(memoryMb, "Memory (MB)"),
+        KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1),
+        KnobRow(network, "Network"),
+        KnobRow(startOnBoot, "Start when the phone boots"),
+        KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep"),
+        KnobRow(tcpBackend, "TCP agent backend (debug)"),
+        KnobRow(tcpAddress, "Agent host:port", onlyWith = tcpBackend),
+        KnobRow(releaseUrl, "Release files URL (debug)")
+    )
+
+    init {
+        check(all.map { it.id }.toSet().size == all.size) { "two knobs share a preference key" }
+    }
+
+    /**
+     * Stores the knobs' values from an intent's extras: those of the knobs
+     * that come with [action] (null for START) and are [visible]. [extra]
+     * returns an extra's raw value, null when it's absent; an absent or
+     * unaccepted ([accept]) extra leaves its knob as it was.
+     */
+    fun applyExtras(values: KnobValues, visible: (Knob<*>) -> Boolean, action: String?, extra: (String) -> Any?) {
+        for (knob in all) {
+            if (knob.action == action && visible(knob)) apply(values, knob, extra)
+        }
+    }
+
+    private fun <T : Any> apply(values: KnobValues, knob: Knob<T>, extra: (String) -> Any?) {
+        val raw = extra(knob.extra ?: return) ?: return
+        knob.accept(raw)?.let { values[knob] = it }
+    }
+}
+
+/**
+ * [knob]'s settings-dialog row. A [toggle] shows the knob as a switch, its
+ * values (on, off); [onlyWith] shows the row only while that switch is on.
+ */
+data class KnobRow<T : Any>(
+    val knob: Knob<T>,
+    val label: String,
+    val toggle: Pair<T, T>? = null,
+    val onlyWith: Knob<Boolean>? = null
+)
+
+fun Visibility.allows(ctx: VisibilityContext): Boolean = when (this) {
+    Visibility.Always -> true
+    Visibility.DebugOnly -> ctx.app.debug
+    is Visibility.When -> shown(ctx)
+}
+
+/**
+ * [raw], an extra's value, as this knob's: through [Knob.parse], or else
+ * [ofType]. Null leaves the knob unchanged: [Knob.parse] said so, or the value
+ * is of the wrong type or outside [Knob.range] or [Knob.values].
+ */
+fun <T : Any> Knob<T>.accept(raw: Any): T? {
+    val p = parse
+    val v: T = (if (p != null) p(raw) else ofType(raw)) ?: return null
+    return v.takeIf(::inBounds)
+}
+
+/** Whether [v] is inside [Knob.range] and [Knob.values], where the knob has them. */
+fun <T : Any> Knob<T>.inBounds(v: T): Boolean = (range == null || v !is Int || v in range) && (type != KnobType.ENUM || (v as? String) in values)
+
+/** [raw] if it is of [Knob.type]'s value class (a stored value), else null. */
+@Suppress("UNCHECKED_CAST") // the type's value class is T's by declaration
+fun <T : Any> Knob<T>.ofType(raw: Any): T? = when (type) {
+    KnobType.BOOL -> raw as? Boolean
+    KnobType.INT -> raw as? Int
+    KnobType.STRING, KnobType.ENUM -> raw as? String
+} as T?

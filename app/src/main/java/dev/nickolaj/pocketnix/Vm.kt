@@ -157,18 +157,13 @@ class Vm(private val app: Context) {
     /** The phone's network, power and timezone, watched while the agent is connected. */
     val host = HostMonitor(app)
 
-    private val wakeLocksAllowed = MutableStateFlow(settings.wakeLocks)
+    private val wakeLocksAllowed = settings.flow(KnobRegistry.wakeLocks)
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
         combine(control.wake, control.link, state, wakeLocksAllowed) { wake, link, s, allowed ->
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
-
-    fun setWakeLocks(allowed: Boolean) {
-        settings.wakeLocks = allowed
-        wakeLocksAllowed.value = allowed
-    }
 
     /** The guest the app sets up and configures, when its module says it's one. */
     val managed = ManagedGuest(app, scope, control, settings)

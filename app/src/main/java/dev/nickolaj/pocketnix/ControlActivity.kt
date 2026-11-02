@@ -38,7 +38,7 @@ class ControlActivity : Activity() {
 
             // Debug builds: the setup screen's button (`--es user alice --es services ssh,gui`).
             ACTION_SETUP -> if (BuildConfig.DEBUG) {
-                intent.getStringExtra(EXTRA_RELEASE_URL)?.let { vm.settings.releaseUrl = it }
+                knobs(intent, ACTION_SETUP)
                 vm.managed.install(Selections(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
             }
 
@@ -81,24 +81,16 @@ class ControlActivity : Activity() {
     }
 
     private fun start(intent: Intent) {
-        val s = vm.settings
-        if (intent.hasExtra(EXTRA_NETWORK)) s.network = intent.getBooleanExtra(EXTRA_NETWORK, true)
-        // The settings screen's values, for scripted starts (`--ei memoryMb 1024`).
-        intent.getIntExtra(EXTRA_MEMORY, 0).takeIf { it in 512..Settings.MAX_MEMORY_MB }?.let { s.memoryMb = it }
-        if (intent.hasExtra(EXTRA_CPUS)) s.cpus = if (intent.getIntExtra(EXTRA_CPUS, 0) == 1) 1 else 0
-        // Debug builds: `--ez audio true` gives the guest a speaker from the next VM start.
-        if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_AUDIO)) s.audio = intent.getBooleanExtra(EXTRA_AUDIO, false)
-        // Debug builds: `--ez guestRam false` keeps guest RAM out of the app from the next VM start.
-        if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_GUEST_RAM)) s.guestRam = intent.getBooleanExtra(EXTRA_GUEST_RAM, true)
-        // Debug builds: `--ez guiHashes true` checks every GUI commit against the compositor's content hash.
-        if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_GUI_HASHES)) s.guiHashes = intent.getBooleanExtra(EXTRA_GUI_HASHES, false)
-        // Debug builds: `--es tcp <host:port>` runs against a desktop agent, `--es tcp ""` back to AVF.
-        if (BuildConfig.DEBUG && intent.hasExtra(EXTRA_TCP)) {
-            val addr = intent.getStringExtra(EXTRA_TCP).orEmpty()
-            s.tcpBackend = addr.isNotEmpty()
-            if (addr.isNotEmpty()) s.tcpAddress = addr
-        }
+        knobs(intent, null)
         vm.start()
+    }
+
+    /** Stores the extras of the knobs that come with [action] (`--ei memoryMb 1024`, `--es tcp 10.0.2.2:9100`). */
+    @Suppress("DEPRECATION") // Bundle.get: a knob's parse takes whichever type its extra was sent as
+    private fun knobs(intent: Intent, action: String?) {
+        val s = vm.settings
+        val extras = intent.extras ?: return
+        KnobRegistry.applyExtras(s, s::visible, action) { extras.get(it) }
     }
 
     companion object {
@@ -110,11 +102,12 @@ class ControlActivity : Activity() {
         const val ACTION_LAUNCH = "dev.nickolaj.pocketnix.action.DEBUG_LAUNCH"
         const val ACTION_SETUP = "dev.nickolaj.pocketnix.action.DEBUG_SETUP"
         const val ACTION_MANAGED = "dev.nickolaj.pocketnix.action.DEBUG_MANAGED"
+
+        // Knob extras (START's, and SETUP's releaseUrl) are declared in KnobRegistry.
         const val EXTRA_USER = "user"
 
         /** Comma-separated service ids ([dev.nickolaj.pocketnix.managed.SERVICES]). */
         const val EXTRA_SERVICES = "services"
-        const val EXTRA_RELEASE_URL = "releaseUrl"
 
         /** MANAGED's operation: rebuild, update, add, remove or run. */
         const val EXTRA_OP = "op"
@@ -129,12 +122,5 @@ class ControlActivity : Activity() {
 
         /** START opens the app afterwards unless false (the Quick Settings tile). */
         const val EXTRA_OPEN = "open"
-        const val EXTRA_NETWORK = "network"
-        const val EXTRA_TCP = "tcp"
-        const val EXTRA_MEMORY = "memoryMb"
-        const val EXTRA_CPUS = "cpus"
-        const val EXTRA_GUI_HASHES = "guiHashes"
-        const val EXTRA_AUDIO = "audio"
-        const val EXTRA_GUEST_RAM = "guestRam"
     }
 }

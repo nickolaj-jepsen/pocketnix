@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,28 +22,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import dev.nickolaj.pocketnix.BuildConfig
-import dev.nickolaj.pocketnix.Settings
+import dev.nickolaj.pocketnix.KnobRegistry
+import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.inBounds
+import dev.nickolaj.pocketnix.ofType
 
-/** The set-once hardware; changes apply at the next start. */
+/** The visible [KnobRegistry.rows]; before-boot changes apply at the next start. */
 @Composable
 fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
-    var memory by remember { mutableStateOf(s.memoryMb.toString()) }
-    var allCpus by remember { mutableStateOf(s.cpus != 1) }
-    var network by remember { mutableStateOf(s.network) }
-    var onBoot by remember { mutableStateOf(s.startOnBoot) }
-    var wakeLocks by remember { mutableStateOf(s.wakeLocks) }
-    var tcp by remember { mutableStateOf(s.tcpBackend) }
-    var tcpAddress by remember { mutableStateOf(s.tcpAddress) }
-    var releaseUrl by remember { mutableStateOf(s.releaseUrl) }
+    val rows = remember { KnobRegistry.rows.filter { s.visible(it.knob) } }
+    val fields = remember { mutableStateMapOf<Knob<*>, Any>().apply { rows.forEach { put(it.knob, it.field(s)) } } }
     var sharedFolders by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val stopped = state == VmState.Stopped || state is VmState.Failed
-    val memoryError = memory.toIntOrNull().let { if (it == null || it !in MIN_MEMORY_MB..Settings.MAX_MEMORY_MB) "$MIN_MEMORY_MB–${Settings.MAX_MEMORY_MB} MB" else null }
+    val valid = rows.all { it.value(fields.getValue(it.knob)) != null }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -52,31 +52,19 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                 if (!stopped) Text("Changes apply when the VM next starts or the guest reboots.")
                 val context = LocalContext.current
                 val limit = remember { MemoryLimit.read(context) }
-                NumberField("Memory (MB)", memory, memoryError, hint = memory.toIntOrNull()?.let { limit?.warning(it) }) { memory = it }
-                Toggle("One vCPU per host core", allCpus) { allCpus = it }
-                Toggle("Network", network) { network = it }
-                Toggle("Start when the phone boots", onBoot) { onBoot = it }
-                Toggle("Stay awake while the guest inhibits sleep", wakeLocks) { wakeLocks = it }
-                TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
-                if (BuildConfig.DEBUG) {
-                    Toggle("TCP agent backend (debug)", tcp) { tcp = it }
-                    if (tcp) {
-                        OutlinedTextField(tcpAddress, { tcpAddress = it }, label = { Text("Agent host:port") }, singleLine = true)
+                for (row in rows) {
+                    if (row.onlyWith == null || fields[row.onlyWith] == true) {
+                        val field = fields.getValue(row.knob)
+                        val hint = if (row.knob === KnobRegistry.memoryMb) (field as String).toIntOrNull()?.let { limit?.warning(it) } else null
+                        Field(row, field, hint = hint) { fields[row.knob] = it }
                     }
-                    OutlinedTextField(releaseUrl, { releaseUrl = it }, label = { Text("Release files URL (debug)") }, singleLine = true)
                 }
+                TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
             }
         },
         confirmButton = {
-            TextButton(enabled = memoryError == null, onClick = {
-                s.memoryMb = memory.toInt()
-                s.cpus = if (allCpus) 0 else 1
-                s.network = network
-                s.startOnBoot = onBoot
-                vm.setWakeLocks(wakeLocks)
-                s.tcpBackend = tcp
-                s.tcpAddress = tcpAddress.trim()
-                s.releaseUrl = releaseUrl.trim()
+            TextButton(enabled = valid, onClick = {
+                rows.forEach { it.save(s, fields.getValue(it.knob)) }
                 vm.reloadEngine()
                 onDismiss()
             }) { Text("Save") }
@@ -86,17 +74,50 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     if (sharedFolders) SharedFoldersDialog(vm) { sharedFolders = false }
 }
 
-private const val MIN_MEMORY_MB = 512
+/** The row's editable form: a Boolean for a switch, else the text. */
+private fun <T : Any> KnobRow<T>.field(values: KnobValues): Any {
+    val v = values[knob]
+    return when {
+        toggle != null -> v == toggle.first
+        knob.type == KnobType.BOOL -> v
+        else -> v.toString()
+    }
+}
+
+/** What [field] stores, null while it's invalid. */
+private fun <T : Any> KnobRow<T>.value(field: Any): T? {
+    val raw: Any? = when {
+        toggle != null -> return if (field == true) toggle.first else toggle.second
+        knob.type == KnobType.INT -> (field as String).toIntOrNull()
+        field is String -> field.trim()
+        else -> field
+    }
+    return raw?.let(knob::ofType)?.takeIf(knob::inBounds)
+}
+
+private fun <T : Any> KnobRow<T>.save(values: KnobValues, field: Any) {
+    val v = value(field) ?: return
+    if (v != values[knob]) values[knob] = v
+}
 
 @Composable
-private fun NumberField(label: String, value: String, error: String?, hint: String? = null, onChange: (String) -> Unit) {
+private fun Field(row: KnobRow<*>, field: Any, hint: String? = null, onChange: (Any) -> Unit) {
+    when {
+        field is Boolean -> Toggle(row.label, field, onChange)
+        row.knob.type == KnobType.INT -> NumberField(row.label, field as String, row.value(field) == null, row.knob.range, hint, onChange)
+        else -> OutlinedTextField(field as String, onChange, label = { Text(row.label) }, singleLine = true)
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: String, invalid: Boolean, range: IntRange?, hint: String?, onChange: (String) -> Unit) {
     OutlinedTextField(
         value,
         { v -> onChange(v.filter(Char::isDigit).take(9)) },
         label = { Text(label) },
         singleLine = true,
-        isError = error != null,
-        supportingText = (error ?: hint)?.let { { Text(it) } },
+        isError = invalid,
+        supportingText = (if (invalid && range != null) "${range.first}–${range.last}" else hint)?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
     )
 }
