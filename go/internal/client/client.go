@@ -32,6 +32,7 @@ func (c *Client) open(h protocol.Hello) (net.Conn, protocol.Hello, error) {
 	h.Version = protocol.Version
 	h.MinVersion = protocol.MinVersion
 	h.App = c.App
+	h.Features = protocol.Features()
 	if err := protocol.WriteJSON(conn, h); err != nil {
 		conn.Close()
 		return nil, protocol.Hello{}, err
@@ -52,6 +53,9 @@ func (c *Client) open(h protocol.Hello) (net.Conn, protocol.Hello, error) {
 type Control struct {
 	conn  net.Conn
 	Agent string // the agent's build version
+	// Features is the agent's features map ([protocol.Hello] "features"),
+	// nil from a legacy agent.
+	Features map[string]int
 
 	configs chan protocol.Config
 	events  chan protocol.Event
@@ -93,7 +97,7 @@ func (c *Client) Control() (*Control, error) {
 		return nil, err
 	}
 	ctl := &Control{
-		conn: conn, Agent: hello.Agent,
+		conn: conn, Agent: hello.Agent, Features: hello.Features,
 		configs: make(chan protocol.Config, 16), uchange: make(chan struct{}),
 		events: make(chan protocol.Event, 64), ended: make(chan struct{}),
 		wakes: make(chan protocol.Wake, 16), ports: make(chan protocol.PortListeners, 1),

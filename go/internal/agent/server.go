@@ -210,7 +210,7 @@ func (s *Server) handle(c net.Conn) {
 }
 
 func (s *Server) hello() protocol.Hello {
-	return protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Agent: s.Version, StorageBalloon: s.Balloon != ""}
+	return protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Agent: s.Version, StorageBalloon: s.Balloon != "", Features: protocol.Features()}
 }
 
 // reject answers a Hello, or a control line that isn't a request, with an

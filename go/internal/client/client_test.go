@@ -166,3 +166,30 @@ func TestCodedErrorWithoutIDAnswersNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestHelloFeatures: the client's Hello carries its features map, and a
+// legacy agent's Hello without one leaves Control.Features nil.
+func TestHelloFeatures(t *testing.T) {
+	app, agent := net.Pipe()
+	t.Cleanup(func() { app.Close(); agent.Close() })
+	sent := make(chan protocol.Hello, 1)
+	go func() {
+		h, err := protocol.ReadHello(bufio.NewReader(agent))
+		if err != nil {
+			return
+		}
+		sent <- h
+		protocol.WriteJSON(agent, protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version})
+	}()
+	c := &Client{App: "test", Dial: func() (net.Conn, error) { return app, nil }}
+	ctl, err := c.Control()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := <-sent; h.Features["terminal"] != 1 || h.Features["files"] != 1 {
+		t.Errorf("the client's Hello has features %v, want terminal 1 and files 1", h.Features)
+	}
+	if ctl.Features != nil {
+		t.Errorf("a legacy agent's Control.Features = %v, want nil", ctl.Features)
+	}
+}

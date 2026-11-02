@@ -32,6 +32,19 @@ func Negotiate(min, max int) (int, bool) {
 	return v, v >= min && v >= MinVersion
 }
 
+// Features is the features map of a peer that serves every feature this tree
+// defines, each at the version it defines. Every call returns a new map.
+func Features() map[string]int {
+	return map[string]int{
+		FeatureTerminal: FeatureTerminalVersion,
+		FeatureForward:  FeatureForwardVersion,
+		FeatureGUI:      FeatureGUIVersion,
+		FeatureAudio:    FeatureAudioVersion,
+		FeatureFiles:    FeatureFilesVersion,
+		FeatureHostFS:   FeatureHostFSVersion,
+	}
+}
+
 // Storage answers a storage request: the root filesystem's size, what's in
 // use, and what the guest may still write, all in bytes. Available is also
 // what the phone has room for: the storage balloon caps it.
