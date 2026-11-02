@@ -49,7 +49,8 @@ class GuiLinkUnavailableTest {
         val agent = FakeAgent(refuse = { if (down.get()) Refusal("GUI socket: no such file", Wire.CODE_UNAVAILABLE) else null }) { conn ->
             conn.output.write(CompositorFrames().hello("i-1").ready().bytes())
             conn.output.flush()
-            conn.input.read()
+            // Until the link closes: returning here would end the stream under an assertion on it.
+            while (conn.input.read() >= 0) Unit
         }
         agent.use {
             val link = GuiLink("pocketnix test", listener)
