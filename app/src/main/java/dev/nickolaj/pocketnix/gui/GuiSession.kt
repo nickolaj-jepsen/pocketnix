@@ -16,13 +16,13 @@ import android.os.Looper
 import android.util.Log
 import android.view.Display
 import android.view.SurfaceControl
-import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.mainActivityIntent
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -545,7 +545,7 @@ class GuiSession(
     private fun showTab(id: Int) {
         selectTab(id)
         if (AppForeground.process.visible.value) {
-            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            app.startActivity(app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 

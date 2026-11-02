@@ -45,7 +45,7 @@ fun windowTabEntry(id: Int) = "gui.window:$id"
  * ([guiEnabled]), apps listed from before ([listed]), or a [managed] guest,
  * whose launcher runs nixpkgs packages in a tab without a GUI.
  */
-internal fun showsApps(guiEnabled: Boolean?, listed: Boolean, managed: Boolean): Boolean = guiEnabled == true || listed || managed
+fun showsApps(guiEnabled: Boolean?, listed: Boolean, managed: Boolean): Boolean = guiEnabled == true || listed || managed
 
 /** The GUI's ⋮ entries. */
 fun guiMenuEntries(apps: Boolean, windowShown: Boolean, openApps: () -> Unit = {}, moveOut: () -> Unit = {}): List<MenuEntry> = buildList {

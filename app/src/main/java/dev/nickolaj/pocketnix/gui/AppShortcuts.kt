@@ -15,8 +15,8 @@ import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
 import kotlin.math.roundToInt
 
@@ -99,7 +99,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
         val recent = catalog.recent.filter { !it.noDisplay }.take(RECENT_SHOWN)
         val activities = listOfNotNull(
-            RECENT_MAIN to ComponentName(context, MainActivity::class.java),
+            RECENT_MAIN to ComponentName(context, MAIN_ACTIVITY),
             (RECENT_APPS to launcher).takeIf { launcherEnabled }
         )
         sm.dynamicShortcuts = activities.flatMap { (prefix, activity) ->
