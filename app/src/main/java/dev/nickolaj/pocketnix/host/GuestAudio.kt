@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.IOException
 import java.io.InputStream
@@ -66,9 +67,13 @@ class GuestAudio(private val appVersion: String) {
                 status = Status.STREAMING
                 s.use { play(it.input, me) }
             } catch (e: AgentException) {
-                Log.i(TAG, "no guest sound: ${e.message}")
-                if (thread === me) status = Status.REFUSED
-                return
+                // The pipe not being there yet passes; anything else holds until the next start.
+                if (e.code != Wire.CODE_UNAVAILABLE) {
+                    Log.i(TAG, "no guest sound: ${e.message}")
+                    if (thread === me) status = Status.REFUSED
+                    return
+                }
+                if (thread === me) status = Status.DIALING
             } catch (e: IOException) {
                 // The agent restarted, or the guest's sound server went away.
                 if (thread === me) status = Status.DIALING

@@ -8,7 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 
 /** One accepted connection after its Hello: the app's Hello, and the raw streams. */
-class FakeConn(val hello: JSONObject, val input: InputStream, val output: OutputStream) {
+class FakeConn(val hello: JSONObject, val input: InputStream, val output: OutputStream, private val codes: Boolean = true) {
     fun send(line: String) {
         output.write((line + "\n").toByteArray())
         output.flush()
@@ -17,10 +17,27 @@ class FakeConn(val hello: JSONObject, val input: InputStream, val output: Output
     fun send(msg: JSONObject) = send(msg.toString())
 
     fun readJson(): JSONObject? = runCatching { JSONObject(Protocol.readLine(input)) }.getOrNull()
+
+    /** Sends an error answering request [id] (null: none) as the agent does, its [code] left out by an agent without codes. */
+    fun sendError(message: String, code: String, id: Int? = null) = send(errorJson(message, code, codes).apply { id?.let { put("id", it) } })
 }
 
-/** A TCP stand-in for the agent: answers every Hello, then hands the connection to [serve]. */
-class FakeAgent(private val serve: (FakeConn) -> Unit) : Closeable {
+/** An agent's error message; [codes] false is an older agent's, which has only the text. */
+fun errorJson(message: String, code: String, codes: Boolean = true): JSONObject = JSONObject().put("type", Wire.TYPE_ERROR).put("message", message).apply { if (codes) put("code", code) }
+
+/** A Hello the fake refuses, with the agent's [message] and [code]. */
+data class Refusal(val message: String, val code: String)
+
+/**
+ * A TCP stand-in for the agent: answers every Hello that [refuse] lets
+ * through, then hands the connection to [serve]. [codes] false makes its
+ * errors an older agent's, without codes.
+ */
+class FakeAgent(
+    private val codes: Boolean = true,
+    private val refuse: (hello: JSONObject) -> Refusal? = { null },
+    private val serve: (FakeConn) -> Unit
+) : Closeable {
     private val server = ServerSocket(0)
     val connections = AtomicInteger()
     val dialer = TcpDialer("127.0.0.1", server.localPort)
@@ -35,8 +52,13 @@ class FakeAgent(private val serve: (FakeConn) -> Unit) : Closeable {
                         runCatching {
                             val input = sock.getInputStream()
                             val hello = JSONObject(Protocol.readLine(input))
+                            val refusal = refuse(hello)
+                            if (refusal != null) {
+                                Protocol.writeJson(sock.getOutputStream(), errorJson(refusal.message, refusal.code, codes))
+                                return@runCatching
+                            }
                             Protocol.writeJson(sock.getOutputStream(), JSONObject().put("type", "hello").put("version", 1).put("agent", "fake"))
-                            serve(FakeConn(hello, input, sock.getOutputStream()))
+                            serve(FakeConn(hello, input, sock.getOutputStream(), codes))
                         }
                     }
                 }.apply { isDaemon = true }.start()

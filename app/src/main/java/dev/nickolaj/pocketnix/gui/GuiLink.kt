@@ -2,8 +2,10 @@ package dev.nickolaj.pocketnix.gui
 
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.EOFException
 import java.io.IOException
@@ -29,6 +31,9 @@ class GuiLink(
 
         /** The connection [connected] announced ended: null when [stop] ended it. */
         fun disconnected(error: Throwable?)
+
+        /** The agent has the GUI off ([Wire.CODE_DISABLED]): the link stopped until the next [start]. */
+        fun disabled(reason: AgentException) {}
     }
 
     @Volatile private var thread: Thread? = null
@@ -98,6 +103,14 @@ class GuiLink(
                     // Stopped: what's still arriving is no one's.
                     if (thread !== me) break
                     listener.message(msg)
+                }
+            } catch (e: AgentException) {
+                error = e
+                // Another config may turn it on, and with it comes another start.
+                if (e.code == Wire.CODE_DISABLED) {
+                    Log.i(TAG, "the agent has the GUI off: ${e.message}")
+                    if (thread === me) runCatching { listener.disabled(e) }.onFailure { Log.w(TAG, "disabled handler failed", it) }
+                    break
                 }
             } catch (e: GuiProtocolException) {
                 error = e

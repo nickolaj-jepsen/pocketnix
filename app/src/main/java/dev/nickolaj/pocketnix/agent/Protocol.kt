@@ -53,15 +53,26 @@ object Protocol {
                 return msg
             }
 
-            Wire.TYPE_ERROR -> throw AgentException(msg.optString("message"))
+            Wire.TYPE_ERROR -> throw AgentException.of(msg)
 
             else -> throw IOException("expected hello, got ${msg.optString("type")}")
         }
     }
 }
 
-/** The agent refused a request. */
-class AgentException(message: String) : IOException(message)
+/**
+ * The agent refused a request. [code] is what it means (a `Wire.CODE_*`): the
+ * code the agent sent or, from an agent that sends none, the one its message's
+ * prefix stands for ([Wire.LEGACY_CODES]); null for any other failure.
+ */
+class AgentException(message: String, sentCode: String? = null) : IOException(message) {
+    val code: String? = sentCode?.takeIf { it.isNotEmpty() } ?: Wire.LEGACY_CODES.entries.firstOrNull { message.startsWith(it.key) }?.value
+
+    companion object {
+        /** The exception for an agent's error message ([Wire.TYPE_ERROR]). */
+        fun of(msg: JSONObject) = AgentException(msg.optString("message"), msg.optString("code"))
+    }
+}
 
 /** [udp] forwards datagrams instead of TCP connections; the two may share a [hostPort]. */
 data class Forward(val name: String, val guestPort: Int, val hostPort: Int, val lan: Boolean, val udp: Boolean = false)

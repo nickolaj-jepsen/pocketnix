@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.IOException
 import java.util.concurrent.Executors
@@ -73,7 +74,7 @@ class HostFolderLinks(
             control.call(req, ANNOUNCE_TIMEOUT_MS)
             _error.value = null
         } catch (e: AgentException) {
-            if (e.message.orEmpty().startsWith("unknown request")) {
+            if (e.code == Wire.CODE_UNKNOWN_REQUEST) {
                 refusedBy = link
                 _error.value = "The guest's agent can't mount folders; update the guest."
                 return@coroutineScope

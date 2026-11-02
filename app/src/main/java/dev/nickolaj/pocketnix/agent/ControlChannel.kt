@@ -93,6 +93,9 @@ class ControlChannel(
 
     private fun Pending.answers(msg: JSONObject): Boolean = !msg.has("id") || msg.optInt("id") == id
 
+    /** An agent that sends codes echoes every request's id, so its error without one (a line it couldn't read) answers none. */
+    private fun stray(msg: JSONObject): Boolean = !msg.has("id") && msg.optString("code").isNotEmpty()
+
     fun start(dialer: AgentDialer) {
         stop()
         job = scope.launch(Dispatchers.IO) {
@@ -193,7 +196,7 @@ class ControlChannel(
 
             type == Wire.TYPE_PORT_LISTENERS -> PortListeners.parse(msg)?.let { _portListeners.value = it } ?: Log.w(TAG, "malformed $type push")
 
-            type == Wire.TYPE_ERROR -> p?.takeIf { it.answers(msg) }?.answer?.complete(Result.failure(AgentException(msg.optString("message"))))
+            type == Wire.TYPE_ERROR -> p?.takeIf { it.answers(msg) && !stray(msg) }?.answer?.complete(Result.failure(AgentException.of(msg)))
                 ?: Log.w(TAG, "agent error: ${msg.optString("message")}")
 
             p != null && type == p.type && p.answers(msg) -> p.answer.complete(Result.success(msg))
@@ -216,7 +219,7 @@ class ControlChannel(
     suspend fun call(req: JSONObject, timeoutMs: Long = 5_000): JSONObject = requests.withLock {
         val s = stream ?: throw IOException("the agent isn't connected")
         val type = req.getString("type")
-        if (type in unsupported) throw AgentException("unknown request \"$type\" (an older agent)")
+        if (type in unsupported) throw AgentException("unknown request \"$type\" (an older agent)", Wire.CODE_UNKNOWN_REQUEST)
         val answer = CompletableDeferred<Result<JSONObject>>()
         val id = ++nextId
         req.put("id", id)
@@ -227,7 +230,7 @@ class ControlChannel(
                     .onFailure { answer.complete(Result.failure(it)) }
             }
             val result = withTimeoutOrNull(timeoutMs) { answer.await() } ?: throw IOException("$type: no answer in ${timeoutMs / 1000}s")
-            if (result.exceptionOrNull()?.message.orEmpty().startsWith("unknown request")) unsupported += type
+            if ((result.exceptionOrNull() as? AgentException)?.code == Wire.CODE_UNKNOWN_REQUEST) unsupported += type
             result.getOrThrow()
         } finally {
             pending = null

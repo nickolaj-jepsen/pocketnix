@@ -28,7 +28,7 @@ class ControlChannelTest {
         agents.forEach { it.close() }
     }
 
-    private fun agent(serve: (FakeConn) -> Unit) = FakeAgent(serve).also { agents += it }
+    private fun agent(serve: (FakeConn) -> Unit) = FakeAgent(serve = serve).also { agents += it }
 
     private fun ControlChannel.awaitUp() = runBlocking { withTimeout(5_000) { link.first { it is ControlChannel.Link.Up } } }
 

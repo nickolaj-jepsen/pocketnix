@@ -34,8 +34,13 @@ class HostStateSync(
                         control.call(st.request())
                         sent = st
                     } catch (e: AgentException) {
-                        Log.i(TAG, "the agent takes no host state: ${e.message}")
-                        refused = true
+                        // Only an older agent's refusal is for good; any other waits for the next state.
+                        if (e.code == Wire.CODE_UNKNOWN_REQUEST) {
+                            Log.i(TAG, "the agent takes no host state: ${e.message}")
+                            refused = true
+                        } else {
+                            Log.w(TAG, "host-state refused: ${e.message}")
+                        }
                     } catch (e: IOException) {
                         // The stream is down; its reconnect sends again.
                         Log.w(TAG, "host-state: ${e.message}")

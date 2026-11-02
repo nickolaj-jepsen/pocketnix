@@ -141,9 +141,9 @@ class AgentIntegrationTest {
         val u = withTimeout(10_000) { ctl.updates.filterNotNull().first() }
         assertEquals("idle", u.state)
         assertEquals(emptyList<String>(), u.sources)
-        // No source configured: refused, and the refusal says why.
+        // No source configured: refused as disabled.
         val refused = runCatching { ctl.call(JSONObject().put("type", "update-check")) }.exceptionOrNull()
-        assertTrue("$refused", refused is AgentException && refused.message!!.contains("no update source"))
+        assertEquals("$refused", Wire.CODE_DISABLED, (refused as? AgentException)?.code)
         val h = ctl.call(JSONObject().put("type", "history"))
         assertEquals(listOf("make", "ls"), (0 until h.getJSONArray("entries").length()).map { h.getJSONArray("entries").getString(it) })
         // An updates refresh answers outside the requests, so the next request still pairs with its reply.
@@ -217,7 +217,7 @@ class AgentIntegrationTest {
         // Refusals are AgentException; an agent without ranged access says so in a way open() recognizes.
         assertTrue(runCatching { files.openRanged("../agent.json", "r") }.exceptionOrNull() is AgentException)
         val unknown = runCatching { dialer.open(Protocol.hello("file", "test") { put("op", "bogus") }) }.exceptionOrNull()
-        assertTrue("$unknown", unknown is AgentException && unknown.message!!.startsWith("unknown file operation"))
+        assertEquals("$unknown", Wire.CODE_UNKNOWN_OP, (unknown as? AgentException)?.code)
     }
 
     @Test

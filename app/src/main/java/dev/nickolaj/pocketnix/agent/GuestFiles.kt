@@ -96,7 +96,7 @@ class GuestFiles(private val dialer: AgentDialer, private val appVersion: String
         val (s, hello) = try {
             open("open", path) { put("mode", mode) }
         } catch (e: AgentException) {
-            if (e.message.orEmpty().startsWith("unknown file operation")) return null
+            if (e.code == Wire.CODE_UNKNOWN_OP) return null
             throw e
         }
         return RangedFile(s, hello.optJSONObject("file")?.optLong("size") ?: 0, mode)
@@ -160,7 +160,7 @@ class GuestFiles(private val dialer: AgentDialer, private val appVersion: String
     /** Reads a stream's closing Done (its path) or Error. */
     private fun done(s: AgentStream): String {
         val msg = JSONObject(Protocol.readLine(s.input))
-        if (msg.optString("type") == "error") throw AgentException(msg.optString("message"))
+        if (msg.optString("type") == Wire.TYPE_ERROR) throw AgentException.of(msg)
         return msg.optString("path")
     }
 

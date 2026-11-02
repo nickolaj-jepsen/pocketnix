@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.Log
-import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Forward
@@ -203,7 +202,6 @@ class Vm(private val app: Context) {
         // The Files app lists the root either way, but says when it can't be opened.
         scope.launch {
             control.link.map { it is ControlChannel.Link.Up }.distinctUntilChanged().collect { up ->
-                if (up) notifyAnswersRefused = false
                 GuestDocumentsProvider.rootsChanged(app)
                 // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
                 if (up && tabs.all().none { it.kind is Tab.Kind.Pty && it.session.isRunning }) openTab()
@@ -470,26 +468,21 @@ class Vm(private val app: Context) {
         }
     }
 
-    /** An agent on this connection answered notify-action with "unknown request": an older one. */
-    @Volatile private var notifyAnswersRefused = false
-
     /**
      * Tells the guest what became of its notification [id]: the user chose
      * action [key], or (null) dismissed it. Dropped while the agent can't be
      * reached.
      */
     fun answerNotification(id: Long, key: String?) {
-        if (control.link.value !is ControlChannel.Link.Up || notifyAnswersRefused) return
+        if (control.link.value !is ControlChannel.Link.Up) return
         val req = if (key != null) {
             JSONObject().put("type", "notify-action").put("notification", id).put("key", key)
         } else {
             JSONObject().put("type", "notify-closed").put("notification", id).put("reason", CLOSED_DISMISSED)
         }
         scope.launch {
-            runCatching { control.call(req) }.onFailure {
-                if (it is AgentException && it.message.orEmpty().startsWith("unknown request")) notifyAnswersRefused = true
-                Log.w(TAG, "${req.optString("type")}: ${it.message}")
-            }
+            // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.
+            runCatching { control.call(req) }.onFailure { Log.w(TAG, "${req.optString("type")}: ${it.message}") }
         }
     }
 
