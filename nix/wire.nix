@@ -4,16 +4,18 @@
 # import it directly. A stale generated file fails `checks.<system>.wire`.
 #
 # Sections are attrsets of groups. A group is
-#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rust?; legacyMap?; entries = [ ... ]; }
-# and an entry is { name; value; doc?; kotlin?; rust?; legacy?; }. `name` is the Go identifier
-# where Go is a target; Kotlin and Rust use it in SCREAMING_SNAKE_CASE unless the entry
-# sets `kotlin` or `rust`. A group's `goType`, `kotlinType` and `rust` type its numbers
-# in that language (Go leaves them untyped otherwise; Rust needs one). `doc` is
-# language-neutral prose, without the constant's own name: the renderer wraps it for
-# Go and puts it on one KDoc line for Kotlin. `targets` keeps a Kotlin- or GUI-only edit
-# out of the Go output, whose every change rebuilds the guest image. Entries keep list
-# order; groups render sorted by name. `release.cache` is plain data for Nix consumers
-# and checks, not a group.
+#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rustType?; legacyMap?; entries = [ ... ]; }
+# and an entry is { name; value or bit; doc?; targets?; kotlin?; rust?; kotlinType?; rustType?; legacy?; }.
+# `name` is the Go identifier where Go is a target; Kotlin and Rust use it in
+# SCREAMING_SNAKE_CASE unless the entry sets `kotlin` or `rust`. A group's `goType`,
+# `kotlinType` and `rustType` type its numbers in that language (Go leaves them untyped
+# otherwise; Rust needs one), and an entry's override its group's. A `bit` entry is
+# 1 shifted left by it. `doc` is language-neutral prose, without the constant's own
+# name: the renderer wraps it for Go and Rust and puts it on one KDoc line for Kotlin.
+# `targets` keeps a Kotlin- or GUI-only edit out of the Go output, whose every change
+# rebuilds the guest image; an entry's narrow its group's. Entries keep list order;
+# groups render sorted by name. `release.cache` is plain data for Nix consumers and
+# checks, not a group.
 let
   # The Hellos' features map: one feature per area of stream kinds, each with the version
   # this tree serves. `features` renders the names, `featureVersions` the versions.
@@ -58,7 +60,7 @@ let
       doc = "Android folders shared into the guest: the hostfs stream.";
     }
   ];
-in {
+in rec {
   # The agent wire (go/internal/protocol, the app's agent link). Struct fields stay
   # there, hand-written; protocol.go's package doc says what each stream carries.
   agent = {
@@ -756,25 +758,322 @@ in {
     };
   };
 
-  # The GUI protocol (docs/gui-protocol.md, whose tables a check compares).
+  # The GUI protocol (docs/gui-protocol.md, the wire spec). Its names are already
+  # SCREAMING_SNAKE_CASE, the same in Kotlin, Rust and nix/gui-test.nix's probe.
   gui = {
+    versions = {
+      doc = "Protocol versions, negotiated by the hello (docs/gui-protocol.md \"Handshake\").";
+      targets = ["kotlin" "rust"];
+      rustType = "u32";
+      entries = [
+        {
+          name = "VERSION";
+          value = 2;
+        }
+        {
+          name = "MIN_VERSION";
+          value = 2;
+        }
+      ];
+    };
+    # `direction` is the table's third column; checks.wire compares the rows.
     frames = {
+      doc = "Frame types, docs/gui-protocol.md \"Frame types\".";
       targets = ["kotlin" "rust"];
       hex = true;
-      entries = [];
+      rustType = "u8";
+      entries = [
+        {
+          name = "JSON";
+          value = 0;
+          direction = "both";
+        }
+        {
+          name = "COMMIT";
+          value = 1;
+          direction = "compositor → app";
+        }
+        {
+          name = "COMMIT_DATA";
+          value = 2;
+          direction = "compositor → app";
+        }
+        {
+          name = "ICON";
+          value = 3;
+          direction = "compositor → app";
+        }
+        {
+          name = "PRESENTED";
+          value = 16;
+          direction = "app → compositor";
+        }
+        {
+          name = "RELEASED";
+          value = 17;
+          direction = "app → compositor";
+        }
+        {
+          name = "POINTER_MOTION";
+          value = 32;
+          direction = "app → compositor";
+        }
+        {
+          name = "POINTER_BUTTON";
+          value = 33;
+          direction = "app → compositor";
+        }
+        {
+          name = "POINTER_AXIS";
+          value = 34;
+          direction = "app → compositor";
+        }
+        {
+          name = "POINTER_LEAVE";
+          value = 35;
+          direction = "app → compositor";
+        }
+        {
+          name = "KEY";
+          value = 48;
+          direction = "app → compositor";
+        }
+        {
+          name = "MODIFIERS";
+          value = 49;
+          direction = "app → compositor";
+        }
+        {
+          name = "TOUCH_DOWN";
+          value = 64;
+          direction = "app → compositor";
+        }
+        {
+          name = "TOUCH_UP";
+          value = 65;
+          direction = "app → compositor";
+        }
+        {
+          name = "TOUCH_MOTION";
+          value = 66;
+          direction = "app → compositor";
+        }
+        {
+          name = "TOUCH_CANCEL";
+          value = 67;
+          direction = "app → compositor";
+        }
+        {
+          name = "TOUCH_FRAME";
+          value = 68;
+          direction = "app → compositor";
+        }
+      ];
     };
+    flags = {
+      doc = "A COMMIT's flags.";
+      targets = ["kotlin" "rust"];
+      rustType = "u16";
+      entries = [
+        {
+          name = "FLAG_BUFFER";
+          bit = 0;
+        }
+        {
+          name = "FLAG_FULL";
+          bit = 1;
+        }
+        {
+          name = "FLAG_SCROLL";
+          bit = 2;
+        }
+        {
+          name = "FLAG_HASH";
+          bit = 3;
+        }
+        {
+          name = "FLAG_GROUPED";
+          bit = 4;
+        }
+        {
+          name = "FLAG_HIDDEN";
+          bit = 5;
+        }
+      ];
+    };
+    formats = {
+      doc = "A COMMIT's pixel formats.";
+      targets = ["kotlin" "rust"];
+      rustType = "u8";
+      entries = [
+        {
+          name = "FORMAT_RGBA8888";
+          value = 1;
+        }
+        {
+          name = "FORMAT_RGBX8888";
+          value = 2;
+        }
+      ];
+    };
+    # An unknown encoding is fatal to the app, so a new one needs a hello flag first.
     encodings = {
+      doc = "A COMMIT's data encodings.";
       targets = ["kotlin" "rust"];
-      entries = [];
-    };
-    helloFlags = {
-      targets = ["kotlin" "rust"];
-      hex = true;
-      entries = [];
+      rustType = "u8";
+      entries = [
+        {
+          name = "ENCODING_RAW";
+          value = 0;
+        }
+        {
+          name = "ENCODING_ZSTD";
+          value = 1;
+        }
+        {
+          name = "ENCODING_PAGES";
+          value = 2;
+          doc = "Guest-physical page addresses: only to an app whose hello said guestRam.";
+        }
+      ];
     };
     limits = {
+      doc = "Limits both sides keep to.";
       targets = ["kotlin" "rust"];
-      entries = [];
+      rustType = "usize";
+      entries = [
+        {
+          name = "MAX_FRAME_PAYLOAD";
+          value = (builtins.head (builtins.filter (e: e.name == "MaxFramePayload") agent.limits.entries)).value;
+          # The app's agent link has its own: it frames every stream alike.
+          targets = ["rust"];
+          doc = "Bounds a frame's payload: the agent's MaxFramePayload, since the stream is framed like a pty stream.";
+        }
+        {
+          name = "COMMIT_HEADER_SIZE";
+          value = 88;
+          doc = "A version 2 COMMIT's headerSize, where its rects start.";
+        }
+        {
+          name = "MAX_RECTS";
+          value = 4096;
+          doc = "A COMMIT's most rects; the compositor merges beyond that.";
+        }
+        {
+          name = "MAX_DIMENSION";
+          value = 16384;
+          rustType = "u32";
+          doc = "A buffer's largest side, in pixels; the compositor refuses bigger buffers.";
+        }
+        {
+          name = "MAX_BUFFER_BYTES";
+          value = 64 * 1024 * 1024;
+          rustType = "u64";
+          kotlinType = "Long";
+          doc = "A buffer's largest size, at 4 bytes a pixel; the compositor refuses bigger buffers.";
+        }
+        {
+          name = "GUEST_PAGE";
+          value = 4096;
+          doc = "The size of the guest pages a PAGES commit points at.";
+        }
+      ];
+    };
+    buttons = {
+      doc = "POINTER_BUTTON's buttons: Linux evdev BTN_* codes, which the compositor passes through.";
+      targets = ["kotlin"];
+      hex = true;
+      entries = [
+        {
+          name = "BTN_LEFT";
+          value = 272;
+        }
+        {
+          name = "BTN_RIGHT";
+          value = 273;
+        }
+        {
+          name = "BTN_MIDDLE";
+          value = 274;
+        }
+        {
+          name = "BTN_SIDE";
+          value = 275;
+        }
+        {
+          name = "BTN_EXTRA";
+          value = 276;
+        }
+      ];
+    };
+    axisSources = {
+      doc = "POINTER_AXIS's sources.";
+      targets = ["kotlin" "rust"];
+      rustType = "u8";
+      entries = [
+        {
+          name = "AXIS_WHEEL";
+          value = 0;
+        }
+        {
+          name = "AXIS_FINGER";
+          value = 1;
+        }
+        {
+          name = "AXIS_CONTINUOUS";
+          value = 2;
+        }
+        {
+          name = "AXIS_WHEEL_TILT";
+          value = 3;
+        }
+      ];
+    };
+    modifiers = {
+      doc = "MODIFIERS's bits.";
+      targets = ["kotlin" "rust"];
+      rustType = "u8";
+      entries = [
+        {
+          name = "MOD_SHIFT";
+          bit = 0;
+        }
+        {
+          name = "MOD_CTRL";
+          bit = 1;
+        }
+        {
+          name = "MOD_ALT";
+          bit = 2;
+        }
+        {
+          name = "MOD_LOGO";
+          bit = 3;
+        }
+        {
+          name = "MOD_CAPS";
+          bit = 4;
+        }
+        {
+          name = "MOD_NUM";
+          bit = 5;
+        }
+      ];
+    };
+    icons = {
+      doc = "An icon request's size bounds, in pixels; the compositor clamps others.";
+      targets = ["kotlin" "rust"];
+      rustType = "u32";
+      entries = [
+        {
+          name = "MIN_ICON_SIZE";
+          value = 16;
+        }
+        {
+          name = "MAX_ICON_SIZE";
+          value = 512;
+        }
+      ];
     };
   };
 

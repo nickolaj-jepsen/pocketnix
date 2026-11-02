@@ -41,8 +41,9 @@
   in
     r.done ++ lib.optional (r.line != "") r.line;
   oneLine = text: lib.concatStringsSep " " (words text);
-  # Go comment lines, wrapped so that a line with its indent stays within about 80 columns.
-  goComment = indent: width: text: lib.concatMapStrings (l: "${indent}// ${l}\n") (wrap width text);
+  # Comment lines, wrapped so that a line with its indent stays within about 80 columns.
+  comment = prefix: width: text: lib.concatMapStrings (l: "${prefix}${l}\n") (wrap width text);
+  goComment = indent: comment "${indent}// ";
 
   # Kotlin interpolates `$` in string literals; Go and Rust don't.
   quote = lang: s: let
@@ -67,23 +68,31 @@
     else if v >= 65536 && lib.mod v 1024 == 0
     then shifted 1024 10
     else toString v + suffix;
+  # Hex numbers get at least two digits (`0x01`, `0x110`).
+  hex = v: let
+    digits = lib.toLower (lib.toHexString v);
+  in "0x${lib.optionalString (lib.stringLength digits < 2) "0"}${digits}";
   literal = lang: group: entry: let
-    v = entry.value;
+    long = lang == "kotlin" && (entry.kotlinType or group.kotlinType or null) == "Long";
   in
-    if builtins.isString v
-    then quote lang v
+    if entry ? bit
+    then "1${lib.optionalString long "L"} ${shift.${lang}} ${toString entry.bit}"
+    else if builtins.isString entry.value
+    then quote lang entry.value
     else if group.hex or false
-    then "0x" + lib.fixedWidthString 2 "0" (lib.toLower (lib.toHexString v))
-    else number lang (lang == "kotlin" && (group.kotlinType or null) == "Long") v;
+    then hex entry.value
+    else number lang long entry.value;
 
   ident = lang: entry:
     if lang == "go"
     then entry.name
     else entry.${lang} or (screaming entry.name);
 
-  # A section's groups for lang, sorted by name; plain data such as release.cache has no targets.
+  # A section's groups for lang, sorted by name, each with the entries for lang; plain data
+  # such as release.cache has no targets.
   groupsFor = lang: sections:
-    lib.concatMap (s: lib.filter (g: lib.elem lang (g.targets or [])) (lib.attrValues s)) sections;
+    map (g: g // {entries = lib.filter (e: lib.elem lang (e.targets or g.targets)) g.entries;})
+    (lib.concatMap (s: lib.filter (g: lib.elem lang (g.targets or [])) (lib.attrValues s)) sections);
 
   goGroup = g:
     lib.optionalString (g.entries != []) ''
@@ -124,14 +133,36 @@
     object ${object} {${lib.concatMapStrings ktGroup (groupsFor "kotlin" sections)}}
   '';
 
+  # include!d into compositor/src/protocol.rs, so no inner attributes or `//!` docs.
+  rsType = g: e:
+    if builtins.isString (e.value or null)
+    then "&str"
+    else e.rustType or g.rustType;
+  rsGroup = g:
+    lib.optionalString (g.entries != []) ''
+
+      ${lib.optionalString (g ? doc) (comment "// " 96 g.doc)}${lib.concatMapStrings (e:
+        lib.optionalString (e ? doc) (comment "/// " 96 e.doc)
+        + "pub const ${ident "rust" e}: ${rsType g e} = ${literal "rust" g e};\n")
+      g.entries}'';
+  rsFile = sections: ''
+    // ${header}
+    ${lib.concatMapStrings rsGroup (groupsFor "rust" sections)}'';
+
   files = {
     "go/internal/protocol/wire_gen.go" = goFile "protocol" [wire.agent wire.paths];
     "app/src/main/java/dev/nickolaj/pocketnix/agent/Wire.kt" =
       ktFile "dev.nickolaj.pocketnix.agent" "Wire" "The agent wire's constants (go/internal/protocol's, by the same names)." [wire.agent];
+    "app/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =
+      ktFile "dev.nickolaj.pocketnix.gui" "GuiWire" "The GUI protocol's constants (docs/gui-protocol.md; the compositor's protocol module has the same names)." [wire.gui];
+    "compositor/src/wire_gen.rs" = rsFile [wire.gui wire.paths];
   };
 
+  # docs/gui-protocol.md "Frame types"'s rows, but for the reserved ones, as checks.wire wants them.
+  guiFrameRows = lib.concatMapStrings (e: "| `${hex e.value}` | ${e.name} | ${e.direction} |\n") wire.gui.frames.entries;
+
   # A `*/` would end a KDoc early.
-  docs = lib.concatMap (g: lib.optional (g ? doc) g.doc ++ lib.concatMap (e: lib.optional (e ? doc) e.doc) g.entries) (groupsFor "kotlin" [wire.agent]);
+  docs = lib.concatMap (g: lib.optional (g ? doc) g.doc ++ lib.concatMap (e: lib.optional (e ? doc) e.doc) g.entries) (groupsFor "kotlin" [wire.agent wire.gui]);
   badDocs = lib.filter (lib.hasInfix "*/") docs;
 
   paths = lib.attrNames files;
@@ -139,8 +170,11 @@
 in
   assert lib.assertMsg (badDocs == []) "nix/wire.nix: a doc holds */: ${toString badDocs}";
     pkgs.runCommand "pocketnix-wire" {
-      nativeBuildInputs = [pkgs.go pkgs.ktlint];
-      passthru.files = paths;
+      nativeBuildInputs = [pkgs.go pkgs.ktlint pkgs.rustfmt];
+      passthru = {
+        files = paths;
+        inherit guiFrameRows;
+      };
     } ''
       export HOME=$TMPDIR
       mkdir work && cd work
@@ -154,6 +188,8 @@ in
       chmod -R u+w .
       gofmt -w ${toString (byLang ".go")}
       ktlint --format --log-level=error ${toString (byLang ".kt")}
+      # The compositor isn't rustfmt'ed wholesale; its generated file is.
+      rustfmt --edition 2024 ${toString (byLang ".rs")}
       rm .editorconfig
       cp -r . $out
     ''
