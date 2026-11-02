@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.engine
 
-import com.termux.terminal.TerminalBackend
 import java.io.OutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -9,10 +8,16 @@ import java.util.concurrent.CopyOnWriteArrayList
  * live output for attached ones, and input to the running VM.
  */
 class ConsoleLog(private val capacity: Int = 256 * 1024) {
+    /** Where console output goes. */
+    fun interface Sink {
+        /** Output to take. May block while behind; false to be dropped. */
+        fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean
+    }
+
     private val ring = ByteArray(capacity)
     private var start = 0
     private var size = 0
-    private val listeners = CopyOnWriteArrayList<TerminalBackend.Sink>()
+    private val listeners = CopyOnWriteArrayList<Sink>()
 
     /** The running VM's console input; null while stopped. */
     @Volatile var input: OutputStream? = null
@@ -58,7 +63,7 @@ class ConsoleLog(private val capacity: Int = 256 * 1024) {
     fun append(s: String) = s.toByteArray(Charsets.UTF_8).let { append(it, 0, it.size) }
 
     /** Replays recent output to [sink], then keeps it attached. Blocks while the sink is behind. */
-    fun attach(sink: TerminalBackend.Sink) {
+    fun attach(sink: Sink) {
         synchronized(this) {
             val snapshot = snapshot()
             if (snapshot.isEmpty() || sink.onOutput(snapshot, 0, snapshot.size)) listeners.add(sink)
@@ -66,37 +71,11 @@ class ConsoleLog(private val capacity: Int = 256 * 1024) {
     }
 
     /** Attaches [sink] to live output only, with no replay. */
-    fun listen(sink: TerminalBackend.Sink) {
+    fun listen(sink: Sink) {
         listeners.add(sink)
     }
 
-    fun detach(sink: TerminalBackend.Sink) {
+    fun detach(sink: Sink) {
         listeners.remove(sink)
-    }
-
-    /** A terminal backend showing this console. Its session never ends: the console outlives VM runs. */
-    fun backend(): TerminalBackend = object : TerminalBackend {
-        private var sink: TerminalBackend.Sink? = null
-
-        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
-            this.sink = sink
-            // attach can block on the main thread's draining, so never run it there.
-            Thread({ attach(sink) }, "console-attach").apply { isDaemon = true }.start()
-        }
-
-        override fun write(data: ByteArray, offset: Int, count: Int) {
-            val out = input ?: return
-            runCatching {
-                out.write(data, offset, count)
-                out.flush()
-            }
-        }
-
-        // hvc0 has no window size; `resize` in the console shell sets it.
-        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {}
-
-        override fun close() {
-            sink?.let { detach(it) }
-        }
     }
 }

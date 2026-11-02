@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix.engine
 
 import android.util.Log
-import com.termux.terminal.TerminalBackend
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -16,13 +15,9 @@ import kotlinx.coroutines.launch
 class BootMenu(private val console: ConsoleLog, private val scope: CoroutineScope, private val timeoutMs: Long = 20_000) {
     fun tap() {
         val watch = KernelWatch()
-        val sink = object : TerminalBackend.Sink {
-            override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
-                watch.feed(data, offset, count)
-                return !watch.started
-            }
-
-            override fun onExit(status: Int?, reason: String?) {}
+        val sink = ConsoleLog.Sink { data, offset, count ->
+            watch.feed(data, offset, count)
+            !watch.started
         }
         // Live output only: the ring still holds the previous boot's kernel lines.
         console.listen(sink)

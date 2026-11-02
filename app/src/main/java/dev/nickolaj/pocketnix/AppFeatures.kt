@@ -60,6 +60,7 @@ import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.TerminalUi
+import dev.nickolaj.pocketnix.terminal.backend
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ManagedDialog

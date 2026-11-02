@@ -1,20 +1,15 @@
 package dev.nickolaj.pocketnix.engine
 
-import com.termux.terminal.TerminalBackend
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ConsoleLogTest {
     private fun replay(log: ConsoleLog): String {
         val got = StringBuilder()
-        log.attach(object : TerminalBackend.Sink {
-            override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
-                got.append(String(data, offset, count))
-                return true
-            }
-
-            override fun onExit(status: Int?, reason: String?) {}
-        })
+        log.attach { data, offset, count ->
+            got.append(String(data, offset, count))
+            true
+        }
         return got.toString()
     }
 

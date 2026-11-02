@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.backend
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ServerSocket
