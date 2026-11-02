@@ -78,13 +78,13 @@ class GuiStateTest {
         val fresh = image(4, 6, 9)
         // Content moved up two rows; the bottom two are new.
         val f = window().full(1, 1, 4, 6, a)
-            .commit(1, 1, 4, 6, listOf(intArrayOf(0, 4, 4, 2)), rows(fresh, 4, 0, 4, 4, 2), Gui.FLAG_BUFFER or Gui.FLAG_SCROLL, scroll = 2)
+            .commit(1, 1, 4, 6, listOf(intArrayOf(0, 4, 4, 2)), rows(fresh, 4, 0, 4, 4, 2), GuiWire.FLAG_BUFFER or GuiWire.FLAG_SCROLL, scroll = 2)
         feed(f)
         val expected = a.copyOfRange(2 * 16, 6 * 16) + fresh.copyOfRange(4 * 16, 6 * 16)
         assertArrayEquals(expected, state.surfaces.getValue(1).content.pixels)
 
         // And down by one, the top row new.
-        val g = CompositorFrames().commit(1, 1, 4, 6, listOf(intArrayOf(0, 0, 4, 1)), rows(fresh, 4, 0, 0, 4, 1), Gui.FLAG_BUFFER or Gui.FLAG_SCROLL, scroll = -1, seq = 3)
+        val g = CompositorFrames().commit(1, 1, 4, 6, listOf(intArrayOf(0, 0, 4, 1)), rows(fresh, 4, 0, 0, 4, 1), GuiWire.FLAG_BUFFER or GuiWire.FLAG_SCROLL, scroll = -1, seq = 3)
         feed(g)
         assertArrayEquals(fresh.copyOfRange(0, 16) + expected.copyOfRange(0, 5 * 16), state.surfaces.getValue(1).content.pixels)
     }
@@ -92,7 +92,7 @@ class GuiStateTest {
     @Test
     fun checksHashesWhenSent() {
         val a = image(5, 3)
-        val f = window().commit(1, 1, 5, 3, listOf(intArrayOf(0, 0, 5, 3)), a, Gui.FLAG_BUFFER or Gui.FLAG_FULL, hash = contentHash(a, 0, a.size))
+        val f = window().commit(1, 1, 5, 3, listOf(intArrayOf(0, 0, 5, 3)), a, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, hash = contentHash(a, 0, a.size))
         feed(f)
         assertEquals(1, hashes.size)
         assertEquals(hashes[0].first, hashes[0].second)
@@ -101,12 +101,12 @@ class GuiStateTest {
     @Test
     fun aPartialCommitNeedsMatchingContent() {
         assertThrows(GuiProtocolException::class.java) {
-            feed(window().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 1, 1)), ByteArray(4), Gui.FLAG_BUFFER))
+            feed(window().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 1, 1)), ByteArray(4), GuiWire.FLAG_BUFFER))
         }
         assertThrows(GuiProtocolException::class.java) {
             feed(
                 window().full(1, 1, 2, 2, ByteArray(16))
-                    .commit(1, 1, 3, 2, listOf(intArrayOf(0, 0, 1, 1)), ByteArray(4), Gui.FLAG_BUFFER)
+                    .commit(1, 1, 3, 2, listOf(intArrayOf(0, 0, 1, 1)), ByteArray(4), GuiWire.FLAG_BUFFER)
             )
         }
     }
@@ -119,7 +119,7 @@ class GuiStateTest {
     @Test
     fun zstdThatDoesntDecompressToTheRectsIsAViolation() {
         val f = window()
-            .commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 2)), ByteArray(12), Gui.FLAG_BUFFER or Gui.FLAG_FULL, zstd = true)
+            .commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 2)), ByteArray(12), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, zstd = true)
         assertThrows(GuiProtocolException::class.java) { feed(f) }
     }
 
@@ -127,13 +127,13 @@ class GuiStateTest {
     fun concatenatedZstdFramesAreOneStream() {
         val a = image(16, 8)
         val packed = CompositorFrames.compress(a.copyOfRange(0, 200)) + CompositorFrames.compress(a.copyOfRange(200, a.size))
-        feed(window().commit(1, 1, 16, 8, listOf(intArrayOf(0, 0, 16, 8)), a, Gui.FLAG_BUFFER or Gui.FLAG_FULL, zstd = true, encoded = packed))
+        feed(window().commit(1, 1, 16, 8, listOf(intArrayOf(0, 0, 16, 8)), a, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, zstd = true, encoded = packed))
         assertArrayEquals(a, state.surfaces.getValue(1).content.pixels)
     }
 
     @Test
     fun hiddenDropsTheContent() {
-        feed(window().full(1, 1, 1, 1, ByteArray(4)).commit(1, 1, 0, 0, emptyList(), ByteArray(0), Gui.FLAG_HIDDEN))
+        feed(window().full(1, 1, 1, 1, ByteArray(4)).commit(1, 1, 0, 0, emptyList(), ByteArray(0), GuiWire.FLAG_HIDDEN))
         assertNull(state.surfaces.getValue(1).content.pixels)
     }
 

@@ -46,34 +46,34 @@ class TouchInputTest {
         assertEquals("every frame is for the window", window, b.getInt())
         fun xy() = "${b.getFloat().toInt()},${b.getFloat().toInt()}"
         return when (type) {
-            Gui.POINTER_MOTION -> "motion ${xy()}"
+            GuiWire.POINTER_MOTION -> "motion ${xy()}"
 
-            Gui.POINTER_BUTTON -> {
+            GuiWire.POINTER_BUTTON -> {
                 val at = xy()
                 val button = when (b.getInt()) {
-                    Gui.BTN_LEFT -> "left"
-                    Gui.BTN_RIGHT -> "right"
+                    GuiWire.BTN_LEFT -> "left"
+                    GuiWire.BTN_RIGHT -> "right"
                     else -> "other"
                 }
                 "$button ${if (b.get().toInt() == 1) "down" else "up"} $at"
             }
 
-            Gui.POINTER_AXIS -> {
+            GuiWire.POINTER_AXIS -> {
                 val at = xy()
                 val source = b.get().toInt()
                 val stop = b.get().toInt()
                 "axis $source $at ${b.getFloat()},${b.getFloat()}${if (stop != 0) " stop" else ""}"
             }
 
-            Gui.TOUCH_DOWN -> "touch-down ${b.getInt()} ${xy()}"
+            GuiWire.TOUCH_DOWN -> "touch-down ${b.getInt()} ${xy()}"
 
-            Gui.TOUCH_MOTION -> "touch-motion ${b.getInt()} ${xy()}"
+            GuiWire.TOUCH_MOTION -> "touch-motion ${b.getInt()} ${xy()}"
 
-            Gui.TOUCH_UP -> "touch-up ${b.getInt()}"
+            GuiWire.TOUCH_UP -> "touch-up ${b.getInt()}"
 
-            Gui.TOUCH_CANCEL -> "touch-cancel"
+            GuiWire.TOUCH_CANCEL -> "touch-cancel"
 
-            Gui.TOUCH_FRAME -> "frame"
+            GuiWire.TOUCH_FRAME -> "frame"
 
             else -> "0x${type.toString(16)}"
         }

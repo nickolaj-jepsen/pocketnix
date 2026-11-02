@@ -50,7 +50,7 @@ class TextInputModelTest {
 
                 is Op.Type -> insert(min(anchor, cursor), max(anchor, cursor), op.text)
 
-                is Op.Key -> repeat(op.count) { key(op.key, op.mods and Gui.MOD_SHIFT != 0) }
+                is Op.Key -> repeat(op.count) { key(op.key, op.mods and GuiWire.MOD_SHIFT != 0) }
             }
         }
 

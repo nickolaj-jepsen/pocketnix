@@ -172,7 +172,7 @@ internal class WindowRenderer(
             slot.busy = true
             t.setBuffer(l.sc, slot.buffer, null, Consumer { fence -> released(slot, fence) })
             t.setDamageRegion(l.sc, region(s.damage.since(l.shown), s.content.width, s.content.height))
-            t.setOpaque(l.sc, s.content.format == Gui.FORMAT_RGBX8888)
+            t.setOpaque(l.sc, s.content.format == GuiWire.FORMAT_RGBX8888)
             l.shown = current
         }
         val srcW = if (s.srcWidth > 0) s.srcWidth else s.content.width

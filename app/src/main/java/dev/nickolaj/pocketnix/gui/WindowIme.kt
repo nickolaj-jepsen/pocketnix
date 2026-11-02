@@ -209,7 +209,7 @@ internal class WindowIme(
         if (!printable && EvdevKeys.code(e.keyCode, 0, true) == 0) return false
         // Clients repeat nothing they're typed, and a tap is down and up at once.
         if (e.action != KeyEvent.ACTION_DOWN) return true
-        val mods = EvdevKeys.mods(e.metaState) and (Gui.MOD_CTRL or Gui.MOD_ALT or Gui.MOD_LOGO)
+        val mods = EvdevKeys.mods(e.metaState) and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO)
         if (printable) {
             type(String(Character.toChars(c)), mods)
         } else {
@@ -241,9 +241,9 @@ internal class WindowIme(
     /** The row's Ctrl, Alt and Shift as MOD_* bits, a one-shot one used up. */
     private fun consumeModifiers(): Int {
         var m = 0
-        if (modifiers.consume(Modifier.CTRL)) m = m or Gui.MOD_CTRL
-        if (modifiers.consume(Modifier.ALT)) m = m or Gui.MOD_ALT
-        if (modifiers.consume(Modifier.SHIFT)) m = m or Gui.MOD_SHIFT
+        if (modifiers.consume(Modifier.CTRL)) m = m or GuiWire.MOD_CTRL
+        if (modifiers.consume(Modifier.ALT)) m = m or GuiWire.MOD_ALT
+        if (modifiers.consume(Modifier.SHIFT)) m = m or GuiWire.MOD_SHIFT
         return m
     }
 
@@ -271,10 +271,10 @@ internal class WindowIme(
             m = m or consumeModifiers()
             onModifiers()
         }
-        if (m and (Gui.MOD_CTRL or Gui.MOD_ALT or Gui.MOD_LOGO) != 0) {
+        if (m and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO) != 0) {
             settle()
             // The keysym's level gives Shift: Ctrl+Shift+C is Ctrl with "C".
-            input.type(if (m and Gui.MOD_SHIFT != 0) text.uppercase() else text, m and Gui.MOD_SHIFT.inv())
+            input.type(if (m and GuiWire.MOD_SHIFT != 0) text.uppercase() else text, m and GuiWire.MOD_SHIFT.inv())
             return
         }
         model.finishComposingText()
@@ -538,7 +538,7 @@ internal class WindowIme(
             }
             guard("window ${window.u}: ime menu action") {
                 settle()
-                input.tap(key, 1, Gui.MOD_CTRL)
+                input.tap(key, 1, GuiWire.MOD_CTRL)
             }
             return true
         }

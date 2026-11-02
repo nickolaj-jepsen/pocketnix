@@ -17,12 +17,12 @@ object EvdevKeys {
     /** MODIFIERS' bits from Android's meta state. */
     fun mods(metaState: Int): Int {
         var m = 0
-        if (metaState and KeyEvent.META_SHIFT_ON != 0) m = m or Gui.MOD_SHIFT
-        if (metaState and KeyEvent.META_CTRL_ON != 0) m = m or Gui.MOD_CTRL
-        if (metaState and KeyEvent.META_ALT_ON != 0) m = m or Gui.MOD_ALT
-        if (metaState and KeyEvent.META_META_ON != 0) m = m or Gui.MOD_LOGO
-        if (metaState and KeyEvent.META_CAPS_LOCK_ON != 0) m = m or Gui.MOD_CAPS
-        if (metaState and KeyEvent.META_NUM_LOCK_ON != 0) m = m or Gui.MOD_NUM
+        if (metaState and KeyEvent.META_SHIFT_ON != 0) m = m or GuiWire.MOD_SHIFT
+        if (metaState and KeyEvent.META_CTRL_ON != 0) m = m or GuiWire.MOD_CTRL
+        if (metaState and KeyEvent.META_ALT_ON != 0) m = m or GuiWire.MOD_ALT
+        if (metaState and KeyEvent.META_META_ON != 0) m = m or GuiWire.MOD_LOGO
+        if (metaState and KeyEvent.META_CAPS_LOCK_ON != 0) m = m or GuiWire.MOD_CAPS
+        if (metaState and KeyEvent.META_NUM_LOCK_ON != 0) m = m or GuiWire.MOD_NUM
         return m
     }
 

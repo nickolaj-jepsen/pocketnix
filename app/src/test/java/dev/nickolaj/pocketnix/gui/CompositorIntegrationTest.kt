@@ -168,7 +168,7 @@ class CompositorIntegrationTest {
 
     private fun handshake(c: Conn): GuiMessage.Hello {
         val hello = c.next() as GuiMessage.Hello
-        assertEquals(Gui.VERSION, hello.version)
+        assertEquals(GuiWire.VERSION, hello.version)
         c.send(Gui.output(1080, 2400, 2.625f, 60_000))
         return hello
     }
@@ -196,10 +196,10 @@ class CompositorIntegrationTest {
                 // Input it must parse; a violation would close the connection.
                 input = true
                 first.send(Gui.pointerMotion(w, 100f, 120.5f))
-                first.send(Gui.pointerButton(w, 100f, 120.5f, Gui.BTN_LEFT, true))
-                first.send(Gui.pointerButton(w, 100f, 120.5f, Gui.BTN_LEFT, false))
-                first.send(Gui.pointerAxis(w, 100f, 120.5f, Gui.AXIS_WHEEL, 0, 0f, 39.375f, 0, 120))
-                first.send(Gui.modifiers(w, Gui.MOD_SHIFT))
+                first.send(Gui.pointerButton(w, 100f, 120.5f, GuiWire.BTN_LEFT, true))
+                first.send(Gui.pointerButton(w, 100f, 120.5f, GuiWire.BTN_LEFT, false))
+                first.send(Gui.pointerAxis(w, 100f, 120.5f, GuiWire.AXIS_WHEEL, 0, 0f, 39.375f, 0, 120))
+                first.send(Gui.modifiers(w, GuiWire.MOD_SHIFT))
                 first.send(Gui.key(w, 30, true))
                 first.send(Gui.key(w, 30, false))
                 first.send(Gui.modifiers(w, 0))

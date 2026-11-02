@@ -348,7 +348,7 @@ internal class TextInputModel {
                 moveTo(out, newCursor)
             } else {
                 moveTo(out, newAnchor)
-                moveTo(out, newCursor, Gui.MOD_SHIFT)
+                moveTo(out, newCursor, GuiWire.MOD_SHIFT)
                 baseAnchor = newAnchor
             }
         }

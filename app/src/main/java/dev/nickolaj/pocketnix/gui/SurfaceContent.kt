@@ -66,7 +66,7 @@ class SurfaceContent {
      */
     fun apply(c: Commit) {
         require(c.buffer) { "commit without BUFFER" }
-        require(c.encoding == Gui.ENCODING_RAW) { "commit ${c.seq.u} isn't unpacked" }
+        require(c.encoding == GuiWire.ENCODING_RAW) { "commit ${c.seq.u} isn't unpacked" }
         if (c.full) {
             pixels?.takeIf { it !== c.data }?.let(SpareArrays::give)
             pixels = c.data
@@ -115,10 +115,10 @@ class SurfaceContent {
  * the slow part of applying a commit can run outside any lock.
  */
 fun Commit.unpacked(unpacker: Unpacker, released: (seq: Int) -> Unit): Commit {
-    if (!buffer || encoding == Gui.ENCODING_RAW) return this
+    if (!buffer || encoding == GuiWire.ENCODING_RAW) return this
     val out = SpareArrays.take(pixelBytes.toInt())
     when (encoding) {
-        Gui.ENCODING_PAGES -> {
+        GuiWire.ENCODING_PAGES -> {
             try {
                 unpacker.guestPages(data, out, pixelBytes.toInt())
             } catch (e: GuiProtocolException) {
@@ -136,7 +136,7 @@ fun Commit.unpacked(unpacker: Unpacker, released: (seq: Int) -> Unit): Commit {
         }
     }
     return Commit(
-        flags, surface, window, seq, z, format, Gui.ENCODING_RAW, transform, x, y, dstWidth, dstHeight, width, height,
+        flags, surface, window, seq, z, format, GuiWire.ENCODING_RAW, transform, x, y, dstWidth, dstHeight, width, height,
         srcX, srcY, srcWidth, srcHeight, scroll, rects, out, hash
     )
 }

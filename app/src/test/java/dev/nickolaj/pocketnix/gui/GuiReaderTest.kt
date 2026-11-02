@@ -47,7 +47,7 @@ class GuiReaderTest {
             .raw(0x04, byteArrayOf(1, 2, 3))
             .json(JSONObject().put("type", "surface").put("id", 2).put("window", 2).put("role", "toplevel").put("parent", 0).put("future", true))
             // A longer header: the rects start at headerSize.
-            .commit(2, 2, 2, 1, listOf(intArrayOf(0, 0, 2, 1)), pixels(8), Gui.FLAG_BUFFER or Gui.FLAG_FULL, headerSize = 96)
+            .commit(2, 2, 2, 1, listOf(intArrayOf(0, 0, 2, 1)), pixels(8), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, headerSize = 96)
         val m = read(f)
         assertEquals(GuiMessage.Surface(2, 2, "toplevel", 0), m[0])
         val c = (m[1] as GuiMessage.Group).commits.single()
@@ -79,7 +79,7 @@ class GuiReaderTest {
             .toplevel(6, "Open", window = 5, parent = 5)
             .surface(6, 5, toplevel = 6)
             .json(JSONObject().put("type", "apps").put("apps", JSONArray(listOf(app, JSONObject().put("id", "").put("name", "nameless")))))
-            .raw(Gui.ICON, byteArrayOf(0, 48, 2, 'k'.code.toByte(), '1'.code.toByte(), 0x89.toByte(), 'P'.code.toByte()))
+            .raw(GuiWire.ICON, byteArrayOf(0, 48, 2, 'k'.code.toByte(), '1'.code.toByte(), 0x89.toByte(), 'P'.code.toByte()))
             .json(JSONObject().put("type", "launch-started").put("id", "l-2"))
             .json(JSONObject().put("type", "launch-failed").put("id", "l-3").put("reason", "unknown").put("message", "no such app"))
             .json(JSONObject().put("type", "activate").put("window", 5).put("launch", "l-4"))
@@ -113,16 +113,16 @@ class GuiReaderTest {
 
     @Test
     fun anIconKeyNeverNamesAPath() = assertViolation(
-        CompositorFrames().raw(Gui.ICON, byteArrayOf(0, 48, 5) + "../ab".toByteArray())
+        CompositorFrames().raw(GuiWire.ICON, byteArrayOf(0, 48, 5) + "../ab".toByteArray())
     )
 
     @Test
-    fun anIconKeyPastItsFrameIsAViolation() = assertViolation(CompositorFrames().raw(Gui.ICON, byteArrayOf(0, 48, 9, 'a'.code.toByte())))
+    fun anIconKeyPastItsFrameIsAViolation() = assertViolation(CompositorFrames().raw(GuiWire.ICON, byteArrayOf(0, 48, 9, 'a'.code.toByte())))
 
     @Test
     fun encodesLaunchesIconRequestsAndMoves() {
         fun fields(frame: ByteArray): Map<String, Any> {
-            assertEquals(Gui.JSON, frame[0].toInt())
+            assertEquals(GuiWire.JSON, frame[0].toInt())
             val o = JSONObject(String(frame, 5, frame.size - 5))
             return o.keys().asSequence().associateWith { o.get(it) }
         }
@@ -140,7 +140,7 @@ class GuiReaderTest {
     fun gathersCommitDataSplitAnywhere() {
         val data = pixels(64 * 32 * 4)
         for (split in listOf(1, 7, 1000, 4096)) {
-            val f = CompositorFrames().commit(5, 5, 64, 32, listOf(intArrayOf(0, 0, 64, 32)), data, Gui.FLAG_BUFFER or Gui.FLAG_FULL, split = split)
+            val f = CompositorFrames().commit(5, 5, 64, 32, listOf(intArrayOf(0, 0, 64, 32)), data, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, split = split)
             assertArrayEquals("split $split", data, (read(f).single() as GuiMessage.Group).commits.single().data)
         }
     }
@@ -148,9 +148,9 @@ class GuiReaderTest {
     @Test
     fun groupsCommitsUntilOneWithoutGrouped() {
         val f = CompositorFrames()
-            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL or Gui.FLAG_GROUPED)
-            .commit(2, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL or Gui.FLAG_GROUPED)
-            .commit(3, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL)
+            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or GuiWire.FLAG_GROUPED)
+            .commit(2, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or GuiWire.FLAG_GROUPED)
+            .commit(3, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL)
             .commit(1, 1, 1, 1, emptyList(), ByteArray(0), 0)
         val m = read(f)
         assertEquals(listOf(1, 2, 3), (m[0] as GuiMessage.Group).commits.map { it.surface })
@@ -163,7 +163,7 @@ class GuiReaderTest {
         val content = pixels(16 * 16 * 4)
         val f = CompositorFrames().full(4, 4, 16, 16, content, zstd = true)
         val c = (read(f).single() as GuiMessage.Group).commits.single()
-        assertEquals(Gui.ENCODING_ZSTD, c.encoding)
+        assertEquals(GuiWire.ENCODING_ZSTD, c.encoding)
         val out = ByteArray(content.size)
         JavaUnpacker.unpack(c.data, out, 0, out.size)
         assertArrayEquals(content, out)
@@ -173,13 +173,13 @@ class GuiReaderTest {
     fun readsPagesCommitsFromGuestRam() {
         val content = pixels(48 * 32 * 4)
         // The content's two pages, the second one first in guest RAM.
-        val ram = ByteArray(3 * Gui.GUEST_PAGE)
-        System.arraycopy(content, 0, ram, 2 * Gui.GUEST_PAGE, Gui.GUEST_PAGE)
-        System.arraycopy(content, Gui.GUEST_PAGE, ram, 0, content.size - Gui.GUEST_PAGE)
+        val ram = ByteArray(3 * GuiWire.GUEST_PAGE)
+        System.arraycopy(content, 0, ram, 2 * GuiWire.GUEST_PAGE, GuiWire.GUEST_PAGE)
+        System.arraycopy(content, GuiWire.GUEST_PAGE, ram, 0, content.size - GuiWire.GUEST_PAGE)
         val base = 0x8000_0000L
         val f = CompositorFrames().commit(
-            4, 4, 48, 32, listOf(intArrayOf(0, 0, 48, 32)), content, Gui.FLAG_BUFFER or Gui.FLAG_FULL,
-            encoded = pageList(base + 2 * Gui.GUEST_PAGE, base), encoding = Gui.ENCODING_PAGES
+            4, 4, 48, 32, listOf(intArrayOf(0, 0, 48, 32)), content, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL,
+            encoded = pageList(base + 2 * GuiWire.GUEST_PAGE, base), encoding = GuiWire.ENCODING_PAGES
         )
         val c = (read(f).single() as GuiMessage.Group).commits.single()
         val released = mutableListOf<Int>()
@@ -190,16 +190,16 @@ class GuiReaderTest {
     @Test
     fun rejectsAPageListOfTheWrongLength() = assertViolation(
         CompositorFrames().commit(
-            4, 4, 48, 32, listOf(intArrayOf(0, 0, 48, 32)), pixels(48 * 32 * 4), Gui.FLAG_BUFFER or Gui.FLAG_FULL,
-            encoded = pageList(0x8000_0000L), encoding = Gui.ENCODING_PAGES
+            4, 4, 48, 32, listOf(intArrayOf(0, 0, 48, 32)), pixels(48 * 32 * 4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL,
+            encoded = pageList(0x8000_0000L), encoding = GuiWire.ENCODING_PAGES
         )
     )
 
     @Test
     fun pagesNeedGuestRam() {
         val f = CompositorFrames().commit(
-            4, 4, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL,
-            encoded = pageList(0x8000_0000L), encoding = Gui.ENCODING_PAGES
+            4, 4, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL,
+            encoded = pageList(0x8000_0000L), encoding = GuiWire.ENCODING_PAGES
         )
         val c = (read(f).single() as GuiMessage.Group).commits.single()
         assertThrows(GuiProtocolException::class.java) { c.unpacked(JavaUnpacker) {} }
@@ -215,26 +215,26 @@ class GuiReaderTest {
     }
 
     @Test
-    fun rejectsMalformedJson() = assertViolation(CompositorFrames().raw(Gui.JSON, "{nope".toByteArray()))
+    fun rejectsMalformedJson() = assertViolation(CompositorFrames().raw(GuiWire.JSON, "{nope".toByteArray()))
 
     @Test
     fun rejectsJsonInsideAGroup() = assertViolation(
         CompositorFrames()
-            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL or Gui.FLAG_GROUPED)
+            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or GuiWire.FLAG_GROUPED)
             .ready()
-            .commit(2, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL)
+            .commit(2, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL)
     )
 
     @Test
     fun rejectsASurfaceTwiceInAGroup() = assertViolation(
         CompositorFrames()
-            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER or Gui.FLAG_FULL or Gui.FLAG_GROUPED)
-            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), Gui.FLAG_BUFFER)
+            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or GuiWire.FLAG_GROUPED)
+            .commit(1, 1, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), pixels(4), GuiWire.FLAG_BUFFER)
     )
 
     @Test
     fun rejectsAFrameBetweenACommitAndItsData() {
-        val f = CompositorFrames().commit(1, 1, 8, 8, listOf(intArrayOf(0, 0, 8, 8)), pixels(256), Gui.FLAG_BUFFER or Gui.FLAG_FULL, split = 100)
+        val f = CompositorFrames().commit(1, 1, 8, 8, listOf(intArrayOf(0, 0, 8, 8)), pixels(256), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, split = 100)
         // Move the ready frame in front of the commit's last COMMIT_DATA.
         val bytes = f.bytes()
         val lastData = bytes.size - (5 + 4 + 56)
@@ -248,7 +248,7 @@ class GuiReaderTest {
 
     @Test
     fun rejectsCommitDataForAnotherCommit() {
-        val f = CompositorFrames().commit(1, 1, 8, 8, listOf(intArrayOf(0, 0, 8, 8)), pixels(256), Gui.FLAG_BUFFER or Gui.FLAG_FULL, split = 200)
+        val f = CompositorFrames().commit(1, 1, 8, 8, listOf(intArrayOf(0, 0, 8, 8)), pixels(256), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL, split = 200)
         val bytes = f.bytes()
         // The COMMIT_DATA's seq sits right after its 5-byte frame header.
         val dataFrame = bytes.size - (5 + 4 + 56)
@@ -260,26 +260,26 @@ class GuiReaderTest {
     }
 
     @Test
-    fun rejectsStrayCommitData() = assertViolation(CompositorFrames().raw(Gui.COMMIT_DATA, ByteBuffer.allocate(8).putInt(1).putInt(0).array()))
+    fun rejectsStrayCommitData() = assertViolation(CompositorFrames().raw(GuiWire.COMMIT_DATA, ByteBuffer.allocate(8).putInt(1).putInt(0).array()))
 
     @Test
     fun rejectsRawDataOfTheWrongLength() = assertViolation(
-        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 2)), pixels(12), Gui.FLAG_BUFFER or Gui.FLAG_FULL)
+        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 2)), pixels(12), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL)
     )
 
     @Test
     fun rejectsRectsOutsideTheBuffer() = assertViolation(
-        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(1, 1, 2, 1)), pixels(8), Gui.FLAG_BUFFER)
+        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(1, 1, 2, 1)), pixels(8), GuiWire.FLAG_BUFFER)
     )
 
     @Test
     fun rejectsAFullCommitThatIsntWhole() = assertViolation(
-        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 1)), pixels(8), Gui.FLAG_BUFFER or Gui.FLAG_FULL)
+        CompositorFrames().commit(1, 1, 2, 2, listOf(intArrayOf(0, 0, 2, 1)), pixels(8), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL)
     )
 
     @Test
     fun rejectsTooManyRects() = assertViolation(
-        CompositorFrames().commit(1, 1, 1, 1, List(Gui.MAX_RECTS + 1) { intArrayOf(0, 0, 1, 1) }, pixels(4 * (Gui.MAX_RECTS + 1)), Gui.FLAG_BUFFER)
+        CompositorFrames().commit(1, 1, 1, 1, List(GuiWire.MAX_RECTS + 1) { intArrayOf(0, 0, 1, 1) }, pixels(4 * (GuiWire.MAX_RECTS + 1)), GuiWire.FLAG_BUFFER)
     )
 
     @Test
@@ -291,14 +291,14 @@ class GuiReaderTest {
 
     @Test
     fun rejectsAnOversizedFrame() {
-        val bytes = ByteBuffer.allocate(5).put(Gui.JSON.toByte()).putInt((1 shl 20) + 1).array()
+        val bytes = ByteBuffer.allocate(5).put(GuiWire.JSON.toByte()).putInt((1 shl 20) + 1).array()
         assertThrows(java.io.IOException::class.java) { GuiReader(ByteArrayInputStream(bytes)).next() }
     }
 
     @Test
     fun encodesInputAsSpecified() {
-        val b = ByteBuffer.wrap(Gui.pointerAxis(7, 1.5f, 2f, Gui.AXIS_WHEEL, 2, 0f, 22.5f, 0, 120))
-        assertEquals(Gui.POINTER_AXIS, b.get().toInt())
+        val b = ByteBuffer.wrap(Gui.pointerAxis(7, 1.5f, 2f, GuiWire.AXIS_WHEEL, 2, 0f, 22.5f, 0, 120))
+        assertEquals(GuiWire.POINTER_AXIS, b.get().toInt())
         assertEquals(30, b.int)
         assertEquals(7, b.int)
         assertEquals(1.5f, b.float)
@@ -312,7 +312,7 @@ class GuiReaderTest {
         assertTrue(!b.hasRemaining())
 
         val k = ByteBuffer.wrap(Gui.key(-2, 30, true))
-        assertEquals(Gui.KEY, k.get().toInt())
+        assertEquals(GuiWire.KEY, k.get().toInt())
         assertEquals(9, k.int)
         // u32 ids past 2^31 survive as their bit pattern.
         assertEquals(0xfffffffeL, k.int.toLong() and 0xffffffffL)
@@ -360,7 +360,7 @@ class GuiReaderTest {
     @Test
     fun encodesTouchAndTextAsSpecified() {
         val d = ByteBuffer.wrap(Gui.touchDown(7, 3, 1.5f, 2f))
-        assertEquals(Gui.TOUCH_DOWN, d.get().toInt())
+        assertEquals(GuiWire.TOUCH_DOWN, d.get().toInt())
         assertEquals(16, d.int)
         assertEquals(7, d.int)
         assertEquals(3, d.int)

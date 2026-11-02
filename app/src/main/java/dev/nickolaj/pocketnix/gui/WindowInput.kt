@@ -80,7 +80,7 @@ internal class WindowInput(
             MotionEvent.ACTION_DOWN -> {
                 move(e)
                 pressing = true
-                send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, true))
+                send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, true))
             }
 
             MotionEvent.ACTION_MOVE -> move(e)
@@ -88,7 +88,7 @@ internal class WindowInput(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (pressing) {
                 if (e.actionMasked == MotionEvent.ACTION_UP) move(e)
                 pressing = false
-                send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
             }
         }
     }
@@ -100,9 +100,9 @@ internal class WindowInput(
         if (v == 0f && h == 0f) return
         val step = WHEEL_STEP * scale()
         if (mouse && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
-            send(Gui.pointerAxis(window, x, y, Gui.AXIS_WHEEL, 0, h * step, v * step, (h * 120).roundToInt(), (v * 120).roundToInt()))
+            send(Gui.pointerAxis(window, x, y, GuiWire.AXIS_WHEEL, 0, h * step, v * step, (h * 120).roundToInt(), (v * 120).roundToInt()))
         } else {
-            send(Gui.pointerAxis(window, x, y, Gui.AXIS_CONTINUOUS, 0, h * step, v * step, 0, 0))
+            send(Gui.pointerAxis(window, x, y, GuiWire.AXIS_CONTINUOUS, 0, h * step, v * step, 0, 0))
         }
     }
 
@@ -119,10 +119,10 @@ internal class WindowInput(
                 val dy = (swipeY - e.y) / zoom.scale
                 swipeX = e.x
                 swipeY = e.y
-                if (dx != 0f || dy != 0f) send(Gui.pointerAxis(window, x, y, Gui.AXIS_FINGER, 0, dx, dy, 0, 0))
+                if (dx != 0f || dy != 0f) send(Gui.pointerAxis(window, x, y, GuiWire.AXIS_FINGER, 0, dx, dy, 0, 0))
             }
 
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> send(Gui.pointerAxis(window, x, y, Gui.AXIS_FINGER, 3, 0f, 0f, 0, 0))
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> send(Gui.pointerAxis(window, x, y, GuiWire.AXIS_FINGER, 3, 0f, 0f, 0, 0))
         }
         return true
     }
@@ -185,11 +185,11 @@ internal class WindowInput(
         // Logical pixels per wheel notch, as libinput reports them.
         const val WHEEL_STEP = 15f
         val BUTTONS = listOf(
-            MotionEvent.BUTTON_PRIMARY to Gui.BTN_LEFT,
-            MotionEvent.BUTTON_SECONDARY to Gui.BTN_RIGHT,
-            MotionEvent.BUTTON_TERTIARY to Gui.BTN_MIDDLE,
-            MotionEvent.BUTTON_BACK to Gui.BTN_SIDE,
-            MotionEvent.BUTTON_FORWARD to Gui.BTN_EXTRA
+            MotionEvent.BUTTON_PRIMARY to GuiWire.BTN_LEFT,
+            MotionEvent.BUTTON_SECONDARY to GuiWire.BTN_RIGHT,
+            MotionEvent.BUTTON_TERTIARY to GuiWire.BTN_MIDDLE,
+            MotionEvent.BUTTON_BACK to GuiWire.BTN_SIDE,
+            MotionEvent.BUTTON_FORWARD to GuiWire.BTN_EXTRA
         )
     }
 }

@@ -798,7 +798,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
     /** An icon's size in pixels: a launcher grid's, or [large] for a splash or shortcut. */
     fun iconSize(large: Boolean): Int {
         val dp = if (large) LARGE_ICON_DP else SMALL_ICON_DP
-        return (dp * app.resources.displayMetrics.density).roundToInt().coerceIn(Gui.MIN_ICON_SIZE, Gui.MAX_ICON_SIZE)
+        return (dp * app.resources.displayMetrics.density).roundToInt().coerceIn(GuiWire.MIN_ICON_SIZE, GuiWire.MAX_ICON_SIZE)
     }
 
     /** Asks for every icon the list names that isn't cached, once per connection. */

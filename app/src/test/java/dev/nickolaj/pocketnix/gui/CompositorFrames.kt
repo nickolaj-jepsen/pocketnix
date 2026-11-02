@@ -13,7 +13,7 @@ class CompositorFrames {
 
     fun bytes(): ByteArray = out.toByteArray()
 
-    fun json(o: JSONObject) = apply { out.write(Frames.encode(Gui.JSON, o.toString().toByteArray())) }
+    fun json(o: JSONObject) = apply { out.write(Frames.encode(GuiWire.JSON, o.toString().toByteArray())) }
 
     fun raw(type: Int, payload: ByteArray) = apply { out.write(Frames.encode(type, payload)) }
 
@@ -44,7 +44,7 @@ class CompositorFrames {
         height: Int,
         rects: List<IntArray>,
         pixels: ByteArray,
-        flags: Int = Gui.FLAG_BUFFER,
+        flags: Int = GuiWire.FLAG_BUFFER,
         zstd: Boolean = false,
         scroll: Int = 0,
         hash: Long? = null,
@@ -53,33 +53,33 @@ class CompositorFrames {
         z: Int = 0,
         split: Int = Frames.MAX_PAYLOAD - 4,
         seq: Int = ++this.seq,
-        headerSize: Int = Gui.HEADER_SIZE,
+        headerSize: Int = GuiWire.COMMIT_HEADER_SIZE,
         /** The data as sent, when it isn't [pixels] compressed in one go. */
         encoded: ByteArray? = null,
-        encoding: Int = if (zstd) Gui.ENCODING_ZSTD else Gui.ENCODING_RAW
+        encoding: Int = if (zstd) GuiWire.ENCODING_ZSTD else GuiWire.ENCODING_RAW
     ) = apply {
         val data = encoded ?: if (zstd) compress(pixels) else pixels
-        val f = flags or (if (hash != null) Gui.FLAG_HASH else 0)
+        val f = flags or (if (hash != null) GuiWire.FLAG_HASH else 0)
         val head = ByteBuffer.allocate(headerSize + 16 * rects.size)
             .putShort(headerSize.toShort()).putShort(f.toShort()).putInt(surface).putInt(window).putInt(seq)
-            .putShort(z.toShort()).put(Gui.FORMAT_RGBA8888.toByte()).put(encoding.toByte()).put(0).put(0).putShort(0)
+            .putShort(z.toShort()).put(GuiWire.FORMAT_RGBA8888.toByte()).put(encoding.toByte()).put(0).put(0).putShort(0)
             .putInt(x).putInt(y).putInt(width).putInt(height).putInt(width).putInt(height)
             .putInt(0).putInt(0).putInt(width).putInt(height)
             .putInt(scroll).putInt(rects.size).putInt(data.size).putInt(0).putLong(hash ?: 0)
         head.position(headerSize)
         for (r in rects) for (v in r) head.putInt(v)
         val first = minOf(data.size, Frames.MAX_PAYLOAD - head.capacity(), split)
-        out.write(Frames.encode(Gui.COMMIT, head.array() + data.copyOfRange(0, first)))
+        out.write(Frames.encode(GuiWire.COMMIT, head.array() + data.copyOfRange(0, first)))
         var off = first
         while (off < data.size) {
             val n = minOf(split, data.size - off)
-            out.write(Frames.encode(Gui.COMMIT_DATA, ByteBuffer.allocate(4 + n).putInt(seq).put(data, off, n).array()))
+            out.write(Frames.encode(GuiWire.COMMIT_DATA, ByteBuffer.allocate(4 + n).putInt(seq).put(data, off, n).array()))
             off += n
         }
     }
 
     /** A FULL commit of [content] (width × height × 4 bytes). */
-    fun full(surface: Int, window: Int, width: Int, height: Int, content: ByteArray, extra: Int = 0, zstd: Boolean = false) = commit(surface, window, width, height, listOf(intArrayOf(0, 0, width, height)), content, Gui.FLAG_BUFFER or Gui.FLAG_FULL or extra, zstd)
+    fun full(surface: Int, window: Int, width: Int, height: Int, content: ByteArray, extra: Int = 0, zstd: Boolean = false) = commit(surface, window, width, height, listOf(intArrayOf(0, 0, width, height)), content, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or extra, zstd)
 
     companion object {
         fun compress(b: ByteArray): ByteArray {
@@ -99,10 +99,10 @@ class ArrayGuestRam(val base: Long, val ram: ByteArray) : Unpacker by JavaUnpack
     override fun guestPages(src: ByteArray, dst: ByteArray, len: Int) {
         val b = ByteBuffer.wrap(src)
         val pages = b.int
-        if (src.size != 4 + 8 * pages || pages != (len + Gui.GUEST_PAGE - 1) / Gui.GUEST_PAGE) throw GuiProtocolException("page list")
+        if (src.size != 4 + 8 * pages || pages != (len + GuiWire.GUEST_PAGE - 1) / GuiWire.GUEST_PAGE) throw GuiProtocolException("page list")
         for (i in 0 until pages) {
             val at = (b.long - base).toInt()
-            System.arraycopy(ram, at, dst, i * Gui.GUEST_PAGE, minOf(Gui.GUEST_PAGE, len - i * Gui.GUEST_PAGE))
+            System.arraycopy(ram, at, dst, i * GuiWire.GUEST_PAGE, minOf(GuiWire.GUEST_PAGE, len - i * GuiWire.GUEST_PAGE))
         }
     }
 }

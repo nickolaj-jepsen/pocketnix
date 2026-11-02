@@ -36,7 +36,7 @@ class GuiLinkTest {
         val agent = FakeAgent { conn ->
             hellos.add(conn.hello)
             val h = Frames.read(conn.input)!!
-            assertEquals(Gui.JSON, h.type)
+            assertEquals(GuiWire.JSON, h.type)
             val appHello = JSONObject(String(h.payload))
             hellos.add(appHello)
             conn.output.write(CompositorFrames().hello("i-1").toplevel(4, "foot").ready().bytes())
@@ -52,8 +52,8 @@ class GuiLinkTest {
                     assertEquals("gui", hellos.poll(5, TimeUnit.SECONDS)!!.getString("stream"))
                     val app = hellos.poll(5, TimeUnit.SECONDS)!!
                     assertEquals("hello", app.getString("type"))
-                    assertEquals(Gui.VERSION, app.getInt("version"))
-                    assertEquals(Gui.MIN_VERSION, app.getInt("minVersion"))
+                    assertEquals(GuiWire.VERSION, app.getInt("version"))
+                    assertEquals(GuiWire.MIN_VERSION, app.getInt("minVersion"))
                     assertTrue(app.getBoolean("hashes"))
 
                     assertEquals(GuiMessage.Hello(2, "test", "i-1"), next())

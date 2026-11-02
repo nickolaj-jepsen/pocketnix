@@ -34,8 +34,8 @@ class EvdevKeysTest {
 
     @Test
     fun modifiersFromMetaState() {
-        assertEquals(Gui.MOD_SHIFT or Gui.MOD_CTRL, EvdevKeys.mods(KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON or KeyEvent.META_CTRL_ON))
-        assertEquals(Gui.MOD_ALT or Gui.MOD_LOGO or Gui.MOD_CAPS or Gui.MOD_NUM, EvdevKeys.mods(KeyEvent.META_ALT_ON or KeyEvent.META_META_ON or KeyEvent.META_CAPS_LOCK_ON or KeyEvent.META_NUM_LOCK_ON))
+        assertEquals(GuiWire.MOD_SHIFT or GuiWire.MOD_CTRL, EvdevKeys.mods(KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON or KeyEvent.META_CTRL_ON))
+        assertEquals(GuiWire.MOD_ALT or GuiWire.MOD_LOGO or GuiWire.MOD_CAPS or GuiWire.MOD_NUM, EvdevKeys.mods(KeyEvent.META_ALT_ON or KeyEvent.META_META_ON or KeyEvent.META_CAPS_LOCK_ON or KeyEvent.META_NUM_LOCK_ON))
         assertEquals(0, EvdevKeys.mods(0))
     }
 }

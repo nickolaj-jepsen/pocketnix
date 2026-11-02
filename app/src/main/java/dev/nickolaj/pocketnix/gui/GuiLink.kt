@@ -64,7 +64,7 @@ class GuiLink(
     fun send(frame: ByteArray) {
         val w = writer ?: return
         // Pointer, key and touch frames start with their window.
-        if (frame.size >= 9 && frame[0] >= Gui.POINTER_MOTION && frame[0] <= Gui.TOUCH_FRAME) {
+        if (frame.size >= 9 && frame[0] >= GuiWire.POINTER_MOTION && frame[0] <= GuiWire.TOUCH_FRAME) {
             GuiStats.input(ByteBuffer.wrap(frame, 5, 4).int)
         }
         w.send(frame)
@@ -90,8 +90,8 @@ class GuiLink(
                     is GuiMessage.Error -> throw IOException("the compositor refused: ${first.message}")
                     else -> throw GuiProtocolException("expected hello, got $first")
                 }
-                if (hello.version !in Gui.MIN_VERSION..Gui.VERSION) {
-                    throw GuiProtocolException("the compositor chose GUI protocol ${hello.version}; the app speaks ${Gui.MIN_VERSION}–${Gui.VERSION}")
+                if (hello.version !in GuiWire.MIN_VERSION..GuiWire.VERSION) {
+                    throw GuiProtocolException("the compositor chose GUI protocol ${hello.version}; the app speaks ${GuiWire.MIN_VERSION}–${GuiWire.VERSION}")
                 }
                 writer = w
                 announced = true

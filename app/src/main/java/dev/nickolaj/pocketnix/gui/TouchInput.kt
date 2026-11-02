@@ -145,7 +145,7 @@ internal class TwoFingers(
                 // The content follows the fingers: up scrolls down.
                 val dx = (last.x - now.x) / zoom.scale
                 val dy = (last.y - now.y) / zoom.scale
-                if (dx != 0f || dy != 0f) send(Gui.pointerAxis(window, at.first, at.second, Gui.AXIS_FINGER, 0, dx, dy, 0, 0))
+                if (dx != 0f || dy != 0f) send(Gui.pointerAxis(window, at.first, at.second, GuiWire.AXIS_FINGER, 0, dx, dy, 0, 0))
             }
 
             Kind.PINCH -> if (last.pinch(zoom, now)) zoomed()
@@ -157,7 +157,7 @@ internal class TwoFingers(
 
     /** The fingers lifted, or a system gesture took them. */
     fun end() {
-        if (kind == Kind.SCROLL) send(Gui.pointerAxis(window, at.first, at.second, Gui.AXIS_FINGER, 3, 0f, 0f, 0, 0))
+        if (kind == Kind.SCROLL) send(Gui.pointerAxis(window, at.first, at.second, GuiWire.AXIS_FINGER, 3, 0f, 0f, 0, 0))
         kind = Kind.UNDECIDED
     }
 }
@@ -224,7 +224,7 @@ internal class PointerGestures(
     private val longPress = Runnable {
         if (state == State.PRESSED) {
             state = State.LONG
-            click(Gui.BTN_RIGHT)
+            click(GuiWire.BTN_RIGHT)
         }
     }
 
@@ -240,7 +240,7 @@ internal class PointerGestures(
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 timer.cancel(longPress)
-                if (state == State.DRAGGING) send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                if (state == State.DRAGGING) send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                 if (state == State.TWO) {
                     two.track(t, -1)
                 } else if (state != State.DONE) {
@@ -254,7 +254,7 @@ internal class PointerGestures(
                 State.PRESSED -> if (hypot(t.xs[0] - downX, t.ys[0] - downY) > config.slop) {
                     timer.cancel(longPress)
                     state = State.DRAGGING
-                    send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, true))
+                    send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, true))
                     moveTo(t, 0)
                 }
 
@@ -270,7 +270,7 @@ internal class PointerGestures(
                     two.track(t, t.index)
                 } else {
                     // A two-finger tap is a right click too.
-                    if (!two.moved && t.time - twoAt <= config.tapMs) click(Gui.BTN_RIGHT)
+                    if (!two.moved && t.time - twoAt <= config.tapMs) click(GuiWire.BTN_RIGHT)
                     two.end()
                     state = State.DONE
                 }
@@ -279,11 +279,11 @@ internal class PointerGestures(
             MotionEvent.ACTION_UP -> {
                 timer.cancel(longPress)
                 when (state) {
-                    State.PRESSED -> click(Gui.BTN_LEFT)
+                    State.PRESSED -> click(GuiWire.BTN_LEFT)
 
                     State.DRAGGING -> {
                         moveTo(t, 0)
-                        send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                        send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                     }
 
                     State.TWO -> two.end()
@@ -297,7 +297,7 @@ internal class PointerGestures(
             MotionEvent.ACTION_CANCEL -> {
                 timer.cancel(longPress)
                 when (state) {
-                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                     State.TWO -> two.end()
                     else -> {}
                 }
@@ -381,7 +381,7 @@ internal class TrackpadGestures(
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 timer.cancel(longPress)
-                if (state == State.DRAGGING) send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                if (state == State.DRAGGING) send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                 if (state == State.TWO) {
                     two.track(t, -1)
                 } else if (state != State.DONE) {
@@ -396,7 +396,7 @@ internal class TrackpadGestures(
                     timer.cancel(longPress)
                     if (state == State.LONG) {
                         state = State.DRAGGING
-                        send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, true))
+                        send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, true))
                     } else {
                         state = State.MOVING
                     }
@@ -414,7 +414,7 @@ internal class TrackpadGestures(
                 if (t.count > 2) {
                     two.track(t, t.index)
                 } else {
-                    if (!two.moved && t.time - twoAt <= config.tapMs) click(Gui.BTN_RIGHT)
+                    if (!two.moved && t.time - twoAt <= config.tapMs) click(GuiWire.BTN_RIGHT)
                     two.end()
                     state = State.DONE
                 }
@@ -423,9 +423,9 @@ internal class TrackpadGestures(
             MotionEvent.ACTION_UP -> {
                 timer.cancel(longPress)
                 when (state) {
-                    State.PRESSED -> click(Gui.BTN_LEFT)
-                    State.LONG -> click(Gui.BTN_RIGHT)
-                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                    State.PRESSED -> click(GuiWire.BTN_LEFT)
+                    State.LONG -> click(GuiWire.BTN_RIGHT)
+                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                     State.TWO -> two.end()
                     else -> {}
                 }
@@ -435,7 +435,7 @@ internal class TrackpadGestures(
             MotionEvent.ACTION_CANCEL -> {
                 timer.cancel(longPress)
                 when (state) {
-                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, Gui.BTN_LEFT, false))
+                    State.DRAGGING -> send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                     State.TWO -> two.end()
                     else -> {}
                 }
