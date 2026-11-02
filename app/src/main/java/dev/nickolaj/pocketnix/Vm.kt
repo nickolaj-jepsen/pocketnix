@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.agent.HostStateSync
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.AvfEngine
@@ -41,6 +42,7 @@ import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.ManagedGuest
+import dev.nickolaj.pocketnix.managed.Release
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.terminal.Tab
@@ -85,7 +87,8 @@ class Vm(private val app: Context) {
     )
     val settings = Settings(app)
     val console = ConsoleLog()
-    private val appVersion = "pocketnix ${BuildConfig.VERSION_NAME}"
+    private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+    private val appVersion = appInfo.helloName
     val control = ControlChannel(scope, appVersion)
     private val forwards = PortForwards(appVersion)
     private val fonts = FontCache(File(app.cacheDir, "fonts"), appVersion)
@@ -166,7 +169,7 @@ class Vm(private val app: Context) {
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The guest the app sets up and configures, when its module says it's one. */
-    val managed = ManagedGuest(app, scope, control, settings)
+    val managed = ManagedGuest(app, scope, control, settings, Release(appInfo))
 
     /** Android folders mounted in the guest. */
     val sharedFolders = SharedFolders(app)

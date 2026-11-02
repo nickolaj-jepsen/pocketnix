@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.managed
 
 import com.sun.net.httpserver.HttpServer
+import dev.nickolaj.pocketnix.core.AppInfo
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -10,6 +11,7 @@ import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +46,20 @@ class ReleaseTest {
         s.start()
         server = s
         return URL("http://127.0.0.1:${s.address.port}/file") to sent
+    }
+
+    @Test
+    fun aReleaseBuildPinsItsVersion() {
+        val r = Release(AppInfo("0.4.0", debug = false))
+        assertEquals("pocketnix-base-0.4.0.img.gz", r.baseImage())
+        assertEquals("0.4.0", r.pin)
+    }
+
+    @Test
+    fun aBuildBetweenReleasesUsesTheLastOnesFilesUnpinned() {
+        val r = Release(AppInfo("0.4.0-12-gabcdef", debug = true))
+        assertEquals("pocketnix-packages-0.4.0.tsv.gz", r.packageIndex())
+        assertNull(r.pin)
     }
 
     @Test

@@ -38,10 +38,12 @@ class ManagedGuest(
     private val app: Context,
     private val scope: CoroutineScope,
     private val control: ControlChannel,
-    private val settings: Settings
+    private val settings: Settings,
+    /** This app's release, whose base image and packages it installs and whose version its flake pins. */
+    val release: Release
 ) {
     val store = ManagedStore(app)
-    val index = PackageIndex(File(app.filesDir, "packages"), settings)
+    val index = PackageIndex(File(app.filesDir, "packages"), settings, release)
 
     /** Setting up a disk from the base image. */
     sealed interface Setup {
@@ -103,10 +105,10 @@ class ManagedGuest(
     private fun installImage() {
         val disk = DiskImage.file(app)
         if (disk.exists()) throw IOException("a disk image exists already")
-        val name = Release.baseImage()
+        val name = release.baseImage()
         val gz = File(app.filesDir, "$name.part")
-        Release.download(Release.url(settings, name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
-        Release.verify(Release.url(settings, "$name.sha256"), gz)
+        Release.download(release.url(settings, name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
+        Release.verify(release.url(settings, "$name.sha256"), gz)
         val part = File(disk.path + ".part")
         Release.unpack(gz, part) { done, total -> _setup.value = Setup.Working(done, total, true) }
         // The base image is this app's release, whose agent has the storage balloon.
@@ -152,7 +154,7 @@ class ManagedGuest(
         store.selections = sel
         val outcome = try {
             if (writeSelections(sel).optBoolean("changed")) store.rebuildPending = true
-            checkAndApply(::runOp, confirm)
+            checkAndApply(::runOp, confirm, release.pin)
         } catch (e: IOException) {
             UpdateOutcome.Failed(e.message ?: e.toString())
         }
@@ -168,7 +170,7 @@ class ManagedGuest(
      * selections (see [checkAndApply]). Returns why it failed, or null (also
      * when [confirm] said no).
      */
-    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = checkAndApply(::runOp, confirm).error
+    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = checkAndApply(::runOp, confirm, release.pin).error
 
     /** Installs a package into the user's profile and keeps it. The answer's blocked plan says what it would build. */
     suspend fun addPackage(attr: String, allowBuilds: Boolean): Updates {
@@ -230,13 +232,14 @@ sealed interface UpdateOutcome {
 }
 
 /**
- * Checks for an update pinned to this app's release, then applies it, each
- * an operation [runOp] runs on the agent. A plan that compiles on the phone
- * goes ahead only on [confirm]'s yes; a null [confirm] applies without
- * building, so the agent records what it stopped short of.
+ * Checks for an update pinned to [pin], this app's release (none for a build
+ * that isn't one), then applies it, each an operation [runOp] runs on the
+ * agent. A plan that compiles on the phone goes ahead only on [confirm]'s
+ * yes; a null [confirm] applies without building, so the agent records what
+ * it stopped short of.
  */
-internal suspend fun checkAndApply(runOp: suspend (JSONObject) -> Updates, confirm: (suspend (Plan) -> Boolean)?): UpdateOutcome {
-    fun withPin(req: JSONObject): JSONObject = req.apply { Release.pin?.let { put("pin", it) } }
+internal suspend fun checkAndApply(runOp: suspend (JSONObject) -> Updates, confirm: (suspend (Plan) -> Boolean)?, pin: String? = null): UpdateOutcome {
+    fun withPin(req: JSONObject): JSONObject = req.apply { pin?.let { put("pin", it) } }
     var u = runOp(withPin(JSONObject().put("type", "update-check")))
     u.error?.let { return UpdateOutcome.Failed(it) }
     if (u.available == null) return UpdateOutcome.Done

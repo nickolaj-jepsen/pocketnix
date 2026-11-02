@@ -15,20 +15,20 @@ data class Package(val attr: String, val version: String, val description: Strin
  * The release's list of the packages in its nixpkgs, which the app searches
  * offline. Downloaded once per release, then kept.
  */
-class PackageIndex(private val dir: File, private val settings: Settings) {
+class PackageIndex(private val dir: File, private val settings: Settings, private val release: Release) {
     private val lock = Mutex()
     private var loaded: List<Package>? = null
 
     /** The packages, downloading the index first if this release's isn't here. */
     suspend fun packages(): List<Package> = lock.withLock {
         loaded ?: withContext(Dispatchers.IO) {
-            val name = Release.packageIndex()
+            val name = release.packageIndex()
             val file = File(dir, name)
             if (!file.exists()) {
                 dir.mkdirs()
                 dir.listFiles()?.forEach { it.delete() }
                 val part = File(dir, "$name.part")
-                Release.download(Release.url(settings, name), part)
+                Release.download(release.url(settings, name), part)
                 part.renameTo(file)
             }
             parse(file)

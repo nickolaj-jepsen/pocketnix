@@ -35,7 +35,6 @@ import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.managed.Release
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +91,7 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
                 Row {
                     // A check or download can hang on a build host that went away; a switch must finish.
                     if (u.busy && u.state != "switching") TextButton(onClick = { send("update-cancel") }) { Text("Cancel") }
-                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = vm.updateRequest("update-check", pin = if (managed) Release.pin else null) } }) {
+                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = vm.updateRequest("update-check", pin = if (managed) vm.managed.release.pin else null) } }) {
                         Text("Check")
                     }
                     // A system's closure can be gigabytes: on a metered network the first tap only asks.
