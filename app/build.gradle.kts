@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.hiddenapibypass)
     implementation(project(":core"))
     implementation(project(":core-ui"))
+    implementation(project(":feature-host"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
