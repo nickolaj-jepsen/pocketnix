@@ -104,3 +104,12 @@ that cross directories.
   authorized_keys `permitopen` refuses every streamlocal channel, while one naming a
   socket stops the key authenticating. `nixosModules.remote`'s assertion and
   `checks.remote`'s sshd follow this.
+- A lingering user manager comes up beside home-manager's boot activation, which
+  may link its units after the manager has looked for them, and whose
+  `reloadSystemd` skips a manager that's still starting: on a first boot the
+  units then exist and nothing starts them. `homeManagerModules.remote` reloads
+  and starts them itself.
+- A user unit's `StateDirectory=foo`, with `~/.config/foo` there and no state
+  directory yet, makes systemd link the state directory to the config directory
+  (it takes that for systemd 253's layout): a home-manager config file doesn't go
+  in a directory named like a unit's state directory.

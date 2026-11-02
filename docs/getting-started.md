@@ -207,6 +207,31 @@ The user lingers, so the services run without a login. A desktop of the
 machine's own carries on undisturbed: the compositor has its own Wayland
 display, which only the app's tabs and the apps it launches see.
 
+With home-manager, on NixOS or any other Linux, `homeManagerModules.remote` has
+the same services and options, without `user`, since they run as the home's user:
+
+```nix
+{
+  imports = [pocketnix.homeManagerModules.remote];
+  pocketnix.remote.enable = true;
+}
+```
+
+- Home-manager can't make a user linger, so enable it on the system side:
+  `users.users.alice.linger = true` on NixOS, `sudo loginctl enable-linger alice`
+  elsewhere. Without it the services run only while that user is logged in. The
+  app's own ssh connection counts as a login and brings them up, so the app can
+  still connect, perhaps on a retry, but seconds after the last login ends the
+  services stop, and every tab and window with them.
+- `POCKETNIX_GUEST_SOCKET` comes from `home.sessionVariables`, for the user's
+  own programs to find the agent: `programs.bash`, `programs.zsh` and
+  `programs.fish` read it in login shells, and any other shell has to source
+  `hm-session-vars.sh`. Tabs get it from the agent either way.
+- Outside NixOS, the user's manager doesn't know about the Nix profile, and the
+  compositor lists apps by the manager's `XDG_DATA_DIRS` and `PATH`. For it to list
+  `home.packages`, set `targets.genericLinux.enable = true` and
+  `systemd.user.sessionVariables.PATH = "${config.home.profileDirectory}/bin:$PATH"`.
+
 On any Linux with Nix, in the foreground until interrupted:
 
 ```bash
