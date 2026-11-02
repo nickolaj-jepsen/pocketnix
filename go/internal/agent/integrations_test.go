@@ -227,9 +227,27 @@ func TestShare(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	h, _, inbox, _ := startIntegrations(t, map[string]any{})
 	cfg := baseConfig()
-	cfg["share"] = map[string]any{"directory": inbox, "command": "echo >" + marker}
+	cfg["share"] = map[string]any{"directory": inbox, "command": "echo >>" + marker}
 	h.write(cfg)
 	must(t, h.srv.Reload())
+
+	// The command runs in the background, and these runs may overlap, so it
+	// appends: a line per finished run. A run still going when the test ends
+	// recreates the marker under TempDir's cleanup.
+	ranOn := func(p string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			b, _ := os.ReadFile(marker)
+			if slices.Contains(strings.Split(string(b), "\n"), p) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("share command didn't run on %s (marker %q)", p, b)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 
 	p, err := h.client.Share("photo.jpg", []byte("JPEG"))
 	if err != nil {
@@ -241,23 +259,16 @@ func TestShare(t *testing.T) {
 	if b, _ := os.ReadFile(p); !bytes.Equal(b, []byte("JPEG")) {
 		t.Errorf("content %q", b)
 	}
-	// The share command ran on it, in the background.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		b, _ := os.ReadFile(marker)
-		if strings.TrimSpace(string(b)) == p {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("share command didn't run on %s (marker %q)", p, b)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	ranOn(p)
 	// A second share with the same name doesn't overwrite.
 	p2, err := h.client.Share("photo.jpg", []byte("other"))
-	if err != nil || p2 != filepath.Join(inbox, "photo (1).jpg") {
-		t.Errorf("second share = %s, %v", p2, err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if p2 != filepath.Join(inbox, "photo (1).jpg") {
+		t.Errorf("second share landed at %s", p2)
+	}
+	ranOn(p2)
 
 	ctl, err := h.client.Control()
 	if err != nil {
@@ -271,4 +282,5 @@ func TestShare(t *testing.T) {
 	if b, _ := os.ReadFile(tp); string(b) != "a link https://example.com" || filepath.Dir(tp) != inbox {
 		t.Errorf("text share at %s: %q", tp, b)
 	}
+	ranOn(tp)
 }
