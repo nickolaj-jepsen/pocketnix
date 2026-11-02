@@ -247,3 +247,23 @@ func readGuestReply(t *testing.T, r io.Reader) (protocol.GuestReply, error) {
 	}
 	return reply, protocol.WithCode(reply.Code, errors.New(reply.Error))
 }
+
+// TestUpdatesDisabled: under updates.disabled, every operation that would change
+// the machine's system or store is refused by code, before it looks at the machine.
+func TestUpdatesDisabled(t *testing.T) {
+	cfg := baseConfig()
+	cfg["updates"] = map[string]any{"disabled": true}
+	h := start(t, cfg, tcpAddr)
+	for _, req := range []protocol.Request{
+		{Type: protocol.TypeReclaim},
+		{Type: protocol.TypeSwitchGeneration, Generation: 1},
+		{Type: protocol.TypeUpdateCheck},
+		{Type: protocol.TypeUpdateApply},
+		{Type: protocol.TypePackageAdd, Packages: []string{"hello"}},
+		{Type: protocol.TypeRun, Package: "hello"},
+	} {
+		if err := controlError(t, h, req); protocol.CodeOf(err) != protocol.CodeDisabled {
+			t.Errorf("%s: %v, want code %s", req.Type, err, protocol.CodeDisabled)
+		}
+	}
+}

@@ -23,6 +23,9 @@ import (
 // logLines bounds Updates.Log.
 const logLines = 60
 
+// errUpdatesDisabled refuses an operation under [UpdatesConfig.Disabled].
+var errUpdatesDisabled = protocol.Errorf(protocol.CodeDisabled, "updates are disabled on this agent")
+
 // Updater pulls finished systems from the configured sources and switches
 // to them, one operation at a time (docs/updates.md). Only a managed guest's
 // own flake (the local source) is evaluated and built here.
@@ -284,6 +287,9 @@ func (u *Updater) reuseLocal(c UpdatesConfig, o Options) (path, src string) {
 // SwitchGeneration makes generation n of the system profile current, in the
 // background. It needs no update source.
 func (u *Updater) SwitchGeneration(n int) error {
+	if u.config().Disabled {
+		return errUpdatesDisabled
+	}
 	link := fmt.Sprintf("%s-%d-link", u.Profile, n)
 	path := resolve(link)
 	if path == "" {
@@ -357,7 +363,12 @@ func (u *Updater) runOp(state string, op func(UpdatesConfig) error) error {
 // start claims the updater for op and runs it in the background.
 func (u *Updater) start(state string, op func(UpdatesConfig) error) error {
 	u.mu.Lock()
-	err := u.startLocked(state, op)
+	var err error
+	if u.cfg.Disabled {
+		err = errUpdatesDisabled
+	} else {
+		err = u.startLocked(state, op)
+	}
 	u.mu.Unlock()
 	if err == nil {
 		u.changed()

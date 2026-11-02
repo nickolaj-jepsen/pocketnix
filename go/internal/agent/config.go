@@ -114,6 +114,10 @@ type UpdatesConfig struct {
 	// KeepGenerations is how many generations besides the running and the
 	// booted one survive a prune; nil never prunes.
 	KeepGenerations *int `json:"keepGenerations,omitempty"`
+	// Disabled refuses everything that would change this machine's system or
+	// store, with [protocol.CodeDisabled]: what a remote's agent sets, where
+	// the machine isn't the phone's to update. Absent, they run as configured.
+	Disabled bool `json:"disabled,omitempty"`
 
 	interval time.Duration
 	// hostname names the toplevel a source may answer (nixos-system-<hostname>-…).
