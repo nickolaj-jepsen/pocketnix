@@ -2,7 +2,6 @@ package agent
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -11,11 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime"
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -29,9 +26,6 @@ import (
 const (
 	// pickWait bounds a pick or a save: the user may take a while.
 	pickWait = 10 * time.Minute
-	// copyWait bounds the app's fetch of a typed copy, and pasteWait its send.
-	copyWait  = 30 * time.Second
-	pasteWait = 2 * time.Minute
 	// maxGuestFDs bounds the descriptors one guest read takes; the kernel closes the rest.
 	maxGuestFDs = 4
 )
@@ -90,19 +84,6 @@ type transfers struct {
 	m  map[string]*transfer
 }
 
-// typedClip is the clipboard's types and a guest's typed copy.
-type typedClip struct {
-	mu sync.Mutex
-	// clipTypes are the clipboard's MIME types; clipData is a guest's typed
-	// copy (of clipMIME), which a guest paste answers without the app.
-	clipTypes []string
-	clipMIME  string
-	clipData  []byte
-	// clipSensitive marks a copy as a secret; clipAndroid marks Android's
-	// clipboard, as against a guest's copy.
-	clipSensitive, clipAndroid bool
-}
-
 func (ts *transfers) add(kind string) (string, *transfer) {
 	var b [8]byte
 	rand.Read(b[:])
@@ -134,30 +115,6 @@ func (ts *transfers) drop(ref string) {
 	if t != nil {
 		close(t.ended)
 	}
-}
-
-// setClipboardTypes records the clipboard's types after a text copy (types
-// nil) or Android's clipboard (android) arrived, forgetting a guest's typed copy.
-func (s *Server) setClipboardTypes(types []string, text string, sensitive, android bool) {
-	if types == nil && text != "" {
-		types = []string{"text/plain"}
-	}
-	x := &s.typedClip
-	x.mu.Lock()
-	x.clipTypes, x.clipMIME, x.clipData = types, "", nil
-	x.clipSensitive, x.clipAndroid = sensitive, android
-	x.mu.Unlock()
-}
-
-// typedClipboard reports whether a copy or paste req is a transfer: its MIME
-// type is other than plain text.
-func typedClipboard(req protocol.GuestRequest) bool {
-	return req.MIME != "" && !isPlainText(req.MIME)
-}
-
-func isPlainText(t string) bool {
-	m, params, err := mime.ParseMediaType(t)
-	return err == nil && m == "text/plain" && (params["charset"] == "" || strings.EqualFold(params["charset"], "utf-8"))
 }
 
 // A transferFunc runs one transfer request; fd is the first descriptor that
@@ -207,16 +164,6 @@ func (x *files) shareOutTransfer(_ context.Context, req protocol.GuestRequest, _
 	return protocol.GuestReply{}, x.shareOut(req)
 }
 
-// clipboardTypes answers a clipboard-types request with the clipboard's MIME types.
-func (s *Server) clipboardTypes(context.Context, protocol.GuestRequest, *os.File) (protocol.GuestReply, error) {
-	var reply protocol.GuestReply
-	x := &s.typedClip
-	x.mu.Lock()
-	reply.Types = append([]string{}, x.clipTypes...)
-	x.mu.Unlock()
-	return reply, nil
-}
-
 // pick asks the app for files and answers with where they were stored.
 func (x *files) pick(ctx context.Context, req protocol.GuestRequest, _ *os.File) (protocol.GuestReply, error) {
 	var reply protocol.GuestReply
@@ -249,66 +196,6 @@ func (x *files) saveData(ctx context.Context, req protocol.GuestRequest, fd *os.
 		return reply, protocol.Errorf(protocol.CodeInvalid, "save %q has its data", req.Ref)
 	}
 	defer x.transfers.drop(req.Ref)
-	return reply, t.wait(ctx)
-}
-
-// typedCopy takes a guest copy of another type than text from fd and offers
-// it to the app.
-func (s *Server) typedCopy(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
-	var reply protocol.GuestReply
-	if fd == nil {
-		return reply, protocol.Errorf(protocol.CodeInvalid, "a typed copy reads an attached descriptor")
-	}
-	data, err := readAll(ctx, fd, protocol.MaxClipboardData+1)
-	if err != nil {
-		return reply, err
-	}
-	if len(data) > protocol.MaxClipboardData {
-		return reply, protocol.Errorf(protocol.CodeInvalid, "clipboard data over %d MiB", protocol.MaxClipboardData>>20)
-	}
-	s.setClipboard("")
-	x := &s.typedClip
-	x.mu.Lock()
-	x.clipTypes, x.clipMIME, x.clipData = []string{req.MIME}, req.MIME, data
-	x.clipSensitive, x.clipAndroid = req.Sensitive, false
-	x.mu.Unlock()
-	s.publishClipboard()
-	ref, t := s.files.transfers.add(req.Type)
-	defer s.files.transfers.drop(ref)
-	t.mime = req.MIME
-	t.src <- io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
-	if err := s.event(protocol.Event{Type: protocol.TypeGuestClipboardData, Ref: ref, MIME: req.MIME, Size: int64(len(data)), Sensitive: req.Sensitive}); err != nil {
-		return reply, err
-	}
-	return reply, t.wait(ctx)
-}
-
-// typedPaste writes the clipboard's data of the requested type to fd.
-func (s *Server) typedPaste(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
-	var reply protocol.GuestReply
-	if fd == nil {
-		return reply, protocol.Errorf(protocol.CodeInvalid, "a typed paste writes to an attached descriptor")
-	}
-	x := &s.typedClip
-	x.mu.Lock()
-	data, own, types := x.clipData, x.clipMIME != "" && mimeMatches(req.MIME, x.clipMIME), x.clipTypes
-	x.mu.Unlock()
-	if own {
-		_, err := fd.Write(data)
-		return reply, err
-	}
-	if !matchesAny(req.MIME, types) {
-		if len(types) == 0 {
-			return reply, protocol.Errorf(protocol.CodeUnavailable, "the clipboard is empty, or Android hasn't handed it over (it does when the app gains focus)")
-		}
-		return reply, fmt.Errorf("the clipboard has %s, not %s", strings.Join(types, ", "), req.MIME)
-	}
-	ref, t := s.files.transfers.add(req.Type)
-	defer s.files.transfers.drop(ref)
-	t.sink = fd
-	if err := s.event(protocol.Event{Type: protocol.TypeClipboardRequest, Ref: ref, MIME: req.MIME}); err != nil {
-		return reply, err
-	}
 	return reply, t.wait(ctx)
 }
 
@@ -362,26 +249,6 @@ func (x *files) save(ctx context.Context, req protocol.GuestRequest, fd *os.File
 	}
 }
 
-// readAll reads up to limit bytes of r until ctx ends. A pipe whose writer
-// never closes leaves its read behind rather than the guest's request.
-func readAll(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
-	type result struct {
-		b   []byte
-		err error
-	}
-	ch := make(chan result, 1)
-	go func() {
-		b, err := io.ReadAll(io.LimitReader(r, limit))
-		ch <- result{b, err}
-	}()
-	select {
-	case res := <-ch:
-		return res.b, res.err
-	case <-ctx.Done():
-		return nil, fmt.Errorf("the data didn't end in time: %w", ctx.Err())
-	}
-}
-
 // fileSource reads an attached regular file from its start.
 func fileSource(fd *os.File) (*io.SectionReader, error) {
 	if fd == nil {
@@ -420,29 +287,6 @@ func (x *files) shareOut(req protocol.GuestRequest) error {
 		rels = append(rels, rel)
 	}
 	return x.core.event(protocol.Event{Type: protocol.TypeShare, Paths: rels})
-}
-
-// mimeMatches reports whether a requested type (maybe type/*) covers t.
-func mimeMatches(want, t string) bool {
-	w, _, err1 := mime.ParseMediaType(want)
-	m, _, err2 := mime.ParseMediaType(t)
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	if w == m || w == "*/*" {
-		return true
-	}
-	major, sub, _ := strings.Cut(w, "/")
-	return sub == "*" && strings.HasPrefix(m, major+"/")
-}
-
-func matchesAny(want string, types []string) bool {
-	for _, t := range types {
-		if mimeMatches(want, t) {
-			return true
-		}
-	}
-	return false
 }
 
 // serveTransferShare takes bytes the app sends for a transfer: a picked file

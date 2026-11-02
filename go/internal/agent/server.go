@@ -38,12 +38,6 @@ type Server struct {
 	path     string
 	cfg      *File
 	controls map[*lockedWriter]struct{}
-	// clipboard is the latest of Android's clipboard and a guest copy.
-	clipboard string
-	notes     notifications
-	typedClip typedClip
-	// clipWatchers are the guest connections following the clipboard.
-	clipWatchers clipWatchers
 
 	// HostFile is where the phone's state goes as JSON; empty writes none.
 	HostFile string
@@ -60,13 +54,15 @@ type Server struct {
 
 	// Features with state of their own, which reach the agent only through
 	// agentCore.
-	terminal *terminal
-	forward  *forward
-	wakes    *wakeTracker
-	gui      *gui
-	audio    *audio
-	files    *files
-	hostfs   *hostFolders
+	terminal  *terminal
+	forward   *forward
+	wakes     *wakeTracker
+	gui       *gui
+	audio     *audio
+	files     *files
+	hostfs    *hostFolders
+	notes     *notifications
+	clipboard *clipboard
 
 	features registry
 }
@@ -97,6 +93,8 @@ func New(path string) (*Server, error) {
 	s.audio = &audio{core: s}
 	s.files = &files{core: s, stateDir: &s.StateDir}
 	s.hostfs = newHostFolders(s)
+	s.notes = &notifications{core: s}
+	s.clipboard = &clipboard{core: s, transfers: &s.files.transfers}
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }

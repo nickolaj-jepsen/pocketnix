@@ -136,30 +136,6 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
 }
 
-// guestCopy serves a guest copy: text goes to the clipboard and the app, any
-// other type is a transfer.
-func (s *Server) guestCopy(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
-	if typedClipboard(req) {
-		return runTransfer(c, r, req, fds, copyWait, s.typedCopy)
-	}
-	if len(req.Text) > protocol.MaxClipboardText {
-		return failed(protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10))
-	}
-	s.setClipboard(req.Text)
-	s.setClipboardTypes(nil, req.Text, req.Sensitive, false)
-	s.publishClipboard()
-	return replied(protocol.GuestReply{}, s.event(protocol.Event{Type: protocol.TypeGuestClipboard, Text: req.Text, Sensitive: req.Sensitive}))
-}
-
-// guestPaste serves a guest paste: the clipboard's text, or for any other
-// type a transfer.
-func (s *Server) guestPaste(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
-	if typedClipboard(req) {
-		return runTransfer(c, r, req, fds, pasteWait, s.typedPaste)
-	}
-	return protocol.GuestReply{Text: s.clipboardText()}
-}
-
 // guestHost answers with the phone's state as JSON.
 func (s *Server) guestHost(protocol.GuestRequest) (string, error) {
 	b, err := json.Marshal(s.hostState())
@@ -176,18 +152,6 @@ func (s *Server) event(ev protocol.Event) error {
 	}
 	s.push(ev)
 	return nil
-}
-
-func (s *Server) setClipboard(text string) {
-	s.mu.Lock()
-	s.clipboard = text
-	s.mu.Unlock()
-}
-
-func (s *Server) clipboardText() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.clipboard
 }
 
 // userHome is the session user's home, or "" when there's none to find.

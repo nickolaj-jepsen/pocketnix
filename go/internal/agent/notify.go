@@ -10,9 +10,11 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// notifications assigns notification ids and feeds the app's answers to the
-// guest's subscribers (the notifications daemon).
+// notifications is the notify feature: it assigns notification ids and feeds
+// the app's answers to the guest's subscribers (the notifications daemon).
 type notifications struct {
+	core agentCore
+
 	mu   sync.Mutex
 	last uint32
 	subs map[chan protocol.GuestEvent]struct{}
@@ -71,12 +73,12 @@ func (n *notifications) publish(ev protocol.GuestEvent) {
 }
 
 // guestNotify serves GuestNotify and GuestNotifyClose.
-func (s *Server) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, error) {
+func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, error) {
 	if req.Type == protocol.GuestNotifyClose {
 		if req.ID == 0 {
 			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "no notification id")
 		}
-		return protocol.GuestReply{}, s.event(protocol.Event{Type: protocol.TypeNotifyClose, Notification: req.ID})
+		return protocol.GuestReply{}, n.core.event(protocol.Event{Type: protocol.TypeNotifyClose, Notification: req.ID})
 	}
 	if req.Title == "" && req.Body == "" {
 		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an empty notification")
@@ -94,8 +96,8 @@ func (s *Server) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, er
 			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an action without a key")
 		}
 	}
-	id := s.notes.id(req.Replaces)
-	err := s.event(protocol.Event{
+	id := n.id(req.Replaces)
+	err := n.core.event(protocol.Event{
 		Type: protocol.TypeNotify, Title: req.Title, Body: req.Body,
 		Notification: id, AppName: req.AppName, Urgency: req.Urgency, Actions: req.Actions,
 	})
@@ -105,9 +107,9 @@ func (s *Server) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, er
 	return protocol.GuestReply{ID: id}, nil
 }
 
-// notifyFromApp hands an action or a dismissal to the subscribers; with none
+// fromApp hands an action or a dismissal to the subscribers; with none
 // (no daemon runs) it goes nowhere.
-func (s *Server) notifyFromApp(req protocol.Request) error {
+func (n *notifications) fromApp(req protocol.Request) error {
 	if req.Notification == 0 {
 		return protocol.Errorf(protocol.CodeInvalid, "no notification id")
 	}
@@ -123,14 +125,14 @@ func (s *Server) notifyFromApp(req protocol.Request) error {
 			ev.Reason = protocol.ClosedDismissed
 		}
 	}
-	s.notes.publish(ev)
+	n.publish(ev)
 	return nil
 }
 
-// subscribe serves a GuestSubscribe on c.
-func (s *Server) subscribe(c net.Conn, r *bufio.Reader) {
-	ch := s.notes.subscribe()
-	defer s.notes.unsubscribe(ch)
+// subscribeGuest serves a GuestSubscribe on c.
+func (n *notifications) subscribeGuest(c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) {
+	ch := n.subscribe()
+	defer n.unsubscribe(ch)
 	serveSubscription(c, r, ch)
 }
 

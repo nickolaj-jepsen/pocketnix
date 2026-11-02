@@ -290,30 +290,26 @@ func (s *Server) registerFeatures() {
 		},
 	})
 	notify := func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
-		return replied(s.guestNotify(req))
+		return replied(s.notes.guestNotify(req))
 	}
 	s.Register(Feature{
 		Name: protocol.FeatureNotify, Version: protocol.FeatureNotifyVersion,
 		Control: map[string]ControlHandler{
-			protocol.TypeNotifyAction: acked(s.notifyFromApp),
-			protocol.TypeNotifyClosed: acked(s.notifyFromApp),
+			protocol.TypeNotifyAction: acked(s.notes.fromApp),
+			protocol.TypeNotifyClosed: acked(s.notes.fromApp),
 		},
-		Guest: map[string]GuestHandler{protocol.GuestNotify: notify, protocol.GuestNotifyClose: notify},
-		GuestStreams: map[string]GuestStreamHandler{
-			protocol.GuestSubscribe: func(c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) { s.subscribe(c, r) },
-		},
+		Guest:        map[string]GuestHandler{protocol.GuestNotify: notify, protocol.GuestNotifyClose: notify},
+		GuestStreams: map[string]GuestStreamHandler{protocol.GuestSubscribe: s.notes.subscribeGuest},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureClipboard, Version: protocol.FeatureClipboardVersion,
-		Control: map[string]ControlHandler{protocol.TypeSetClipboard: acked(s.setClipboardFromApp)},
+		Control: map[string]ControlHandler{protocol.TypeSetClipboard: acked(s.clipboard.setFromApp)},
 		Guest: map[string]GuestHandler{
-			protocol.GuestCopy:           s.guestCopy,
-			protocol.GuestPaste:          s.guestPaste,
-			protocol.GuestClipboardTypes: transferHandler(0, s.clipboardTypes),
+			protocol.GuestCopy:           s.clipboard.guestCopy,
+			protocol.GuestPaste:          s.clipboard.guestPaste,
+			protocol.GuestClipboardTypes: transferHandler(0, s.clipboard.clipboardTypes),
 		},
-		GuestStreams: map[string]GuestStreamHandler{
-			protocol.GuestSubscribeClipboard: func(c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) { s.subscribeClipboard(c, r) },
-		},
+		GuestStreams: map[string]GuestStreamHandler{protocol.GuestSubscribeClipboard: s.clipboard.subscribeClipboard},
 	})
 }
 
@@ -342,15 +338,4 @@ func (s *Server) selections(req protocol.Request) (any, error) {
 	sel, err := s.Updates.ReadSelections()
 	sel.Changed = changed
 	return sel, err
-}
-
-// setClipboardFromApp takes Android's clipboard.
-func (s *Server) setClipboardFromApp(req protocol.Request) error {
-	if len(req.Text) > protocol.MaxClipboardText {
-		return protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10)
-	}
-	s.setClipboard(req.Text)
-	s.setClipboardTypes(req.Types, req.Text, req.Sensitive, true)
-	s.publishClipboard()
-	return nil
 }
