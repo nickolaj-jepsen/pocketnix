@@ -71,6 +71,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
     init {
         manager.createNotificationChannels(
             listOf(
+                NotificationChannel(CHANNEL, context.getString(R.string.guest_channel), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_LOW, context.getString(R.string.guest_low_channel), NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CHANNEL_CRITICAL, context.getString(R.string.guest_critical_channel), NotificationManager.IMPORTANCE_HIGH)
             )
@@ -124,6 +125,8 @@ class GuestNotifications(private val context: Context, private val hostname: () 
     companion object {
         // Tagged, so guest ids don't collide with the app's own notification ids. The CLI's guestNotificationTag mirrors it.
         const val TAG = "guest"
+
+        /** The guest's notifications of normal urgency, and the app's own notices for the guest. */
         const val CHANNEL = "guest"
         const val CHANNEL_LOW = "guest-low"
         const val CHANNEL_CRITICAL = "guest-critical"

@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix
 
 import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -40,12 +39,6 @@ class GuestBridge(private val context: Context, private val foreground: StateFlo
     @Volatile var clipSync = ClipboardSync()
         private set
     private val clipLock = Any()
-
-    init {
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.guest_channel), NotificationManager.IMPORTANCE_DEFAULT)
-        )
-    }
 
     /** Acts on an agent push. */
     fun onEvent(msg: JSONObject) {
@@ -184,7 +177,7 @@ class GuestBridge(private val context: Context, private val foreground: StateFlo
     private fun notify(title: String, body: String, action: PendingIntent?) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = action ?: PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(context, CHANNEL)
+        val n = Notification.Builder(context, GuestNotifications.CHANNEL)
             .setSmallIcon(R.drawable.ic_pocketnix)
             .setContentTitle(title.ifEmpty { hostname() ?: "pocketnix" })
             .setContentText(body)
@@ -199,7 +192,6 @@ class GuestBridge(private val context: Context, private val foreground: StateFlo
 
     companion object {
         private const val TAG = "GuestBridge"
-        private const val CHANNEL = "guest"
 
         // Clear of the VM service's and the tabs' notification ids.
         private const val NOTIFICATION_BASE = 100_000
