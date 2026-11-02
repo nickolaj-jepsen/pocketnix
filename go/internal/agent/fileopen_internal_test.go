@@ -22,12 +22,12 @@ func TestSweepTempsRemovesWhatACrashLeft(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(files, "sub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	root, err := s.openFilesRoot()
+	root, err := s.files.openFilesRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A write the crash interrupted: its temp and its record stay.
-	f, tmp, _, err := s.newTemp(root, "sub/doc.txt")
+	f, tmp, _, err := s.files.newTemp(root, "sub/doc.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestSweepTempsRemovesWhatACrashLeft(t *testing.T) {
 	}
 	for i, rec := range []tempRecord{{Root: root.Name(), Path: "keep.txt"}, {Root: "/elsewhere", Path: "sub/.other.pocketnix-1"}} {
 		b, _ := json.Marshal(rec)
-		if err := os.WriteFile(filepath.Join(s.tempsDir(), "x"+string(rune('0'+i))+".json"), b, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(s.files.tempsDir(), "x"+string(rune('0'+i))+".json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -55,7 +55,7 @@ func TestSweepTempsRemovesWhatACrashLeft(t *testing.T) {
 			t.Errorf("the sweep removed %s, which isn't this root's temp: %v", name, err)
 		}
 	}
-	if des, _ := os.ReadDir(s.tempsDir()); len(des) != 0 {
+	if des, _ := os.ReadDir(s.files.tempsDir()); len(des) != 0 {
 		t.Errorf("records left after the sweep: %v", des)
 	}
 }

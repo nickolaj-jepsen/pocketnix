@@ -262,31 +262,31 @@ func (s *Server) registerFeatures() {
 	s.Register(Feature{
 		Name: protocol.FeatureFiles, Version: protocol.FeatureFilesVersion,
 		Streams: map[string]StreamHandler{
-			protocol.StreamFile:  s.serveFile,
-			protocol.StreamShare: s.serveShare,
-			protocol.StreamSave:  s.serveSave,
+			protocol.StreamFile:  s.files.serveFile,
+			protocol.StreamShare: s.files.serveShare,
+			protocol.StreamSave:  s.files.serveSave,
 		},
 		Control: map[string]ControlHandler{
 			protocol.TypeShareText: answer(func(req protocol.Request) (any, error) {
-				p, err := s.shareText(req.Text)
+				p, err := s.files.shareText(req.Text)
 				return protocol.Done{Type: protocol.TypeShareText, Path: p}, err
 			}),
-			protocol.TypeGuestDone:   acked(s.guestDone),
-			protocol.TypeResolvePath: answer(func(req protocol.Request) (any, error) { return s.resolvePath(req.Path) }),
+			protocol.TypeGuestDone:   acked(s.files.guestDone),
+			protocol.TypeResolvePath: answer(func(req protocol.Request) (any, error) { return s.files.resolvePath(req.Path) }),
 		},
 		Guest: map[string]GuestHandler{
-			protocol.GuestOpen:     guestText(s.guestOpen),
-			protocol.GuestShare:    s.transferHandler(0, s.shareOutTransfer),
-			protocol.GuestPick:     s.transferHandler(pickWait, s.pick),
-			protocol.GuestSave:     s.transferHandler(pickWait, s.save),
-			protocol.GuestSaveData: s.transferHandler(pickWait, s.saveData),
+			protocol.GuestOpen:     guestText(s.files.guestOpen),
+			protocol.GuestShare:    transferHandler(0, s.files.shareOutTransfer),
+			protocol.GuestPick:     transferHandler(pickWait, s.files.pick),
+			protocol.GuestSave:     transferHandler(pickWait, s.files.save),
+			protocol.GuestSaveData: transferHandler(pickWait, s.files.saveData),
 		},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureHostFS, Version: protocol.FeatureHostFSVersion,
-		Streams: map[string]StreamHandler{protocol.StreamHostFS: s.serveHostFS},
+		Streams: map[string]StreamHandler{protocol.StreamHostFS: s.hostfs.serve},
 		Control: map[string]ControlHandler{
-			protocol.TypeHostFolders: acked(func(req protocol.Request) error { return s.applyHostFolders(req.Folders) }),
+			protocol.TypeHostFolders: acked(func(req protocol.Request) error { return s.hostfs.apply(req.Folders) }),
 		},
 	})
 	notify := func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
@@ -309,7 +309,7 @@ func (s *Server) registerFeatures() {
 		Guest: map[string]GuestHandler{
 			protocol.GuestCopy:           s.guestCopy,
 			protocol.GuestPaste:          s.guestPaste,
-			protocol.GuestClipboardTypes: s.transferHandler(0, s.clipboardTypes),
+			protocol.GuestClipboardTypes: transferHandler(0, s.clipboardTypes),
 		},
 		GuestStreams: map[string]GuestStreamHandler{
 			protocol.GuestSubscribeClipboard: func(c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) { s.subscribeClipboard(c, r) },

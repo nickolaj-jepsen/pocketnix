@@ -40,7 +40,7 @@ func parseMode(m string) (openMode, error) {
 // the first write, which copies it (unless the mode truncates) into a
 // temporary file next to it; every later read and write goes there.
 type openFile struct {
-	s     *Server
+	files *files
 	root  *os.Root
 	path  string
 	mode  openMode
@@ -54,7 +54,7 @@ type openFile struct {
 }
 
 // serveOpen serves a FileOpen stream (protocol.FileOpen).
-func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fileOwner, v int) {
+func (x *files) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fileOwner, v int) {
 	m, err := parseMode(mode)
 	if err != nil {
 		rejectErr(c, err)
@@ -64,7 +64,7 @@ func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fil
 		reject(c, protocol.CodeDenied, "can't write the root")
 		return
 	}
-	o := &openFile{s: s, root: root, path: p, mode: m, owner: owner}
+	o := &openFile{files: x, root: root, path: p, mode: m, owner: owner}
 	defer o.discard()
 	fi := protocol.FileInfo{Path: p, Name: path.Base(p), Writable: true}
 	src, err := root.Open(osPath(p))
@@ -85,7 +85,7 @@ func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fil
 	if m.truncate {
 		fi.Size = 0
 	}
-	reply := s.hello(v)
+	reply := x.core.hello(v)
 	reply.File = &fi
 	if protocol.WriteJSON(c, reply) != nil {
 		return
@@ -176,7 +176,7 @@ func (o *openFile) ensureTemp() error {
 	if o.tmp != nil {
 		return nil
 	}
-	f, tmp, forget, err := o.s.newTemp(o.root, o.path)
+	f, tmp, forget, err := o.files.newTemp(o.root, o.path)
 	if err != nil {
 		return err
 	}
@@ -275,22 +275,22 @@ type tempRecord struct {
 	Path string `json:"path"`
 }
 
-func (s *Server) tempsDir() string { return filepath.Join(s.StateDir, "file-temps") }
+func (x *files) tempsDir() string { return filepath.Join(*x.stateDir, "file-temps") }
 
 // newTemp creates an empty temporary file next to p; forget drops its record
 // once it's renamed or removed.
-func (s *Server) newTemp(root *os.Root, p string) (f *os.File, tmp string, forget func(), err error) {
+func (x *files) newTemp(root *os.Root, p string) (f *os.File, tmp string, forget func(), err error) {
 	tmp = tempName(p)
 	forget = func() {}
-	if s.StateDir != "" {
+	if *x.stateDir != "" {
 		rec, err := json.Marshal(tempRecord{Root: root.Name(), Path: tmp})
 		if err != nil {
 			return nil, "", nil, err
 		}
-		if err := os.MkdirAll(s.tempsDir(), 0o700); err != nil {
+		if err := os.MkdirAll(x.tempsDir(), 0o700); err != nil {
 			return nil, "", nil, err
 		}
-		r, err := os.CreateTemp(s.tempsDir(), "*.json")
+		r, err := os.CreateTemp(x.tempsDir(), "*.json")
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -314,22 +314,24 @@ func (s *Server) newTemp(root *os.Root, p string) (f *os.File, tmp string, forge
 
 // SweepTemps removes the temporary files an earlier run recorded and never
 // finished. Records for another file root (the config changed) are dropped.
-func (s *Server) SweepTemps() {
-	if s.StateDir == "" {
+func (s *Server) SweepTemps() { s.files.sweepTemps() }
+
+func (x *files) sweepTemps() {
+	if *x.stateDir == "" {
 		return
 	}
-	entries, err := os.ReadDir(s.tempsDir())
+	entries, err := os.ReadDir(x.tempsDir())
 	if err != nil || len(entries) == 0 {
 		return
 	}
-	root, err := s.openFilesRoot()
+	root, err := x.openFilesRoot()
 	if err != nil {
 		log.Printf("sweep temporary files: %v (keeping the records)", err)
 		return
 	}
 	defer root.Close()
 	for _, e := range entries {
-		name := filepath.Join(s.tempsDir(), e.Name())
+		name := filepath.Join(x.tempsDir(), e.Name())
 		var rec tempRecord
 		if b, err := os.ReadFile(name); err == nil && json.Unmarshal(b, &rec) == nil &&
 			rec.Root == root.Name() && tempPattern.MatchString(path.Base(rec.Path)) {

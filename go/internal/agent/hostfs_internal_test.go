@@ -42,10 +42,8 @@ func startHost(t *testing.T) *hostHarness {
 		t.Fatal(err)
 	}
 	h := &hostHarness{t: t, s: s, mounted: map[string]bool{}}
-	mount, unmount := mountFolder, unmountFolder
-	mountFolder = func(_ *Server, _ string, f *hostFolder) error { h.mounted[f.name] = true; return nil }
-	unmountFolder = func(_ *Server, f *hostFolder) error { delete(h.mounted, f.name); return nil }
-	t.Cleanup(func() { mountFolder, unmountFolder = mount, unmount })
+	s.hostfs.mount = func(_ string, f *hostFolder) error { h.mounted[f.name] = true; return nil }
+	s.hostfs.unmount = func(f *hostFolder) error { delete(h.mounted, f.name); return nil }
 	l, err := transport.Listen("tcp:127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +71,7 @@ func (h *hostHarness) serve(name string, writable bool) (string, net.Conn) {
 	h.t.Cleanup(func() { srv.Close() })
 	conn := h.stream(name)
 	go srv.Serve(conn)
-	f := h.s.hostFolder(name)
+	f := h.s.hostfs.folder(name)
 	for deadline := time.Now().Add(5 * time.Second); f.link.pick() == nil; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			h.t.Fatal("the agent never took the stream")
@@ -105,7 +103,7 @@ func TestHostFolderOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir, _ := h.serve("shared", true)
-	f := h.s.hostFolder("shared")
+	f := h.s.hostfs.folder("shared")
 	ctx := context.Background()
 
 	if _, errno := f.create(ctx, "", "docs", true); errno != 0 {
@@ -180,7 +178,7 @@ func TestHostFolderListingAnswersLookups(t *testing.T) {
 	h := startHost(t)
 	h.ctl.HostFolders([]protocol.HostFolder{{Name: "shared", Writable: true}})
 	dir, _ := h.serve("shared", true)
-	f := h.s.hostFolder("shared")
+	f := h.s.hostfs.folder("shared")
 	ctx := context.Background()
 	os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o644)
 	if files, _ := f.list(ctx, ""); len(files) != 1 || files[0].Path != "a" {
@@ -209,7 +207,7 @@ func TestReadOnlyHostFolder(t *testing.T) {
 	h.ctl.HostFolders([]protocol.HostFolder{{Name: "ro"}})
 	dir, _ := h.serve("ro", false)
 	os.WriteFile(filepath.Join(dir, "a"), []byte("keep"), 0o644)
-	f := h.s.hostFolder("ro")
+	f := h.s.hostfs.folder("ro")
 	ctx := context.Background()
 	_, errno := f.create(ctx, "", "b", false)
 	errnoIs(t, "create", errno, syscall.EROFS)
@@ -232,7 +230,7 @@ func TestReadOnlyHostFolder(t *testing.T) {
 func TestHostFolderWithoutTheApp(t *testing.T) {
 	h := startHost(t)
 	h.ctl.HostFolders([]protocol.HostFolder{{Name: "shared", Writable: true}})
-	f := h.s.hostFolder("shared")
+	f := h.s.hostfs.folder("shared")
 	ctx := context.Background()
 	_, errno := f.stat(ctx, "")
 	errnoIs(t, "before the app connects", errno, syscall.EIO)

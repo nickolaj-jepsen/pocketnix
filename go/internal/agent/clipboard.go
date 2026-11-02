@@ -33,7 +33,7 @@ func replace(ch chan protocol.ClipboardEvent, ev protocol.ClipboardEvent) {
 
 // clipboardEvent is the clipboard as it is; ok is false while it holds nothing.
 func (s *Server) clipboardEvent() (ev protocol.ClipboardEvent, ok bool) {
-	x := &s.transfers
+	x := &s.typedClip
 	x.mu.Lock()
 	ev = protocol.ClipboardEvent{
 		Type: protocol.TypeClipboard, Types: append([]string(nil), x.clipTypes...),

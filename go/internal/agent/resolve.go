@@ -15,7 +15,7 @@ const resolveTimeout = 3 * time.Second
 
 // resolvePath answers a resolve-path request with the same check xdg-open
 // gets: path, symlinks resolved, relative to the files root.
-func (s *Server) resolvePath(path string) (protocol.Done, error) {
+func (x *files) resolvePath(path string) (protocol.Done, error) {
 	type result struct {
 		rel string
 		err error
@@ -23,7 +23,7 @@ func (s *Server) resolvePath(path string) (protocol.Done, error) {
 	// Buffered: a resolve that answers after the timeout mustn't block forever.
 	done := make(chan result, 1)
 	go func() {
-		rel, err := s.underFilesRoot(path)
+		rel, err := x.underFilesRoot(path)
 		done <- result{rel, err}
 	}()
 	select {

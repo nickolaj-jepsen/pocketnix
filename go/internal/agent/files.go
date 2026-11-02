@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,8 +21,18 @@ import (
 // path escapes it, symlinks included), and what it creates belongs to the
 // session user.
 
-func (s *Server) serveFile(c net.Conn, h protocol.Hello, v int) {
-	root, err := s.openFilesRoot()
+// files is the files feature: the file provider's and the share sheet's
+// streams, the guest's open and share requests, and its requests that wait on
+// the app.
+type files struct {
+	core agentCore
+	// stateDir is [Server.StateDir], which is set after New.
+	stateDir  *string
+	transfers transfers
+}
+
+func (x *files) serveFile(c net.Conn, h protocol.Hello, v int) {
+	root, err := x.openFilesRoot()
 	if err != nil {
 		rejectErr(c, err)
 		return
@@ -32,8 +43,8 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello, v int) {
 		rejectErr(c, err)
 		return
 	}
-	owner := s.owner()
-	reply := s.hello(v)
+	owner := x.owner()
+	reply := x.core.hello(v)
 	switch h.Op {
 	case protocol.FileStat:
 		fi, err := stat(root, p)
@@ -83,13 +94,13 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello, v int) {
 		if protocol.WriteJSON(c, reply) != nil {
 			return
 		}
-		if err := s.writeFile(root, p, c, h.Size, owner); err != nil {
+		if err := x.writeFile(root, p, c, h.Size, owner); err != nil {
 			rejectErr(c, err)
 			return
 		}
 		protocol.WriteJSON(c, protocol.Done{Type: protocol.TypeDone, Path: p})
 	case protocol.FileOpen:
-		s.serveOpen(c, root, p, h.Mode, owner, v)
+		x.serveOpen(c, root, p, h.Mode, owner, v)
 	case protocol.FileCreate:
 		fi, err := create(root, p, h.Name, h.Dir, owner)
 		if err != nil {
@@ -207,11 +218,11 @@ func list(root *os.Root, p string) ([]protocol.FileInfo, error) {
 // owner is who files the agent creates belong to; nil keeps them the agent's.
 type fileOwner struct{ uid, gid int }
 
-func (s *Server) owner() *fileOwner {
+func (x *files) owner() *fileOwner {
 	if os.Getuid() != 0 {
 		return nil
 	}
-	u, err := sessionUser(s.config().User)
+	u, err := sessionUser(x.core.config().User)
 	if err != nil || u.uid == 0 {
 		return nil
 	}
@@ -227,11 +238,11 @@ func (o *fileOwner) chown(root *os.Root, p string) error {
 
 // writeFile replaces p with r's bytes through a temporary file, so a failed
 // transfer leaves the old contents.
-func (s *Server) writeFile(root *os.Root, p string, r io.Reader, size int64, owner *fileOwner) error {
+func (x *files) writeFile(root *os.Root, p string, r io.Reader, size int64, owner *fileOwner) error {
 	if fi, err := root.Stat(osPath(p)); err == nil && fi.IsDir() {
 		return fmt.Errorf("%s is a directory", p)
 	}
-	f, tmp, forget, err := s.newTemp(root, p)
+	f, tmp, forget, err := x.newTemp(root, p)
 	if err != nil {
 		return err
 	}
@@ -290,4 +301,74 @@ func create(root *os.Root, dir, name string, isDir bool, owner *fileOwner) (prot
 		return stat(root, p)
 	}
 	return protocol.FileInfo{}, fmt.Errorf("no free name like %q in %q", name, dir)
+}
+
+// guestOpen asks the app to open a URL, or a file under the files root.
+func (x *files) guestOpen(req protocol.GuestRequest) (string, error) {
+	if req.URL != "" {
+		u, err := url.Parse(req.URL)
+		if err != nil || u.Scheme == "" {
+			return "", protocol.Errorf(protocol.CodeInvalid, "%q is not a URL", req.URL)
+		}
+		return "", x.core.event(protocol.Event{Type: protocol.TypeOpen, URL: req.URL})
+	}
+	rel, err := x.underFilesRoot(req.Path)
+	if err != nil {
+		return "", err
+	}
+	return "", x.core.event(protocol.Event{Type: protocol.TypeOpen, Path: rel})
+}
+
+// filesRoot is the file provider's root directory.
+func (x *files) filesRoot() (string, error) {
+	cfg := x.core.config()
+	if cfg.FilesRoot != "" {
+		return cfg.FilesRoot, nil
+	}
+	u, err := sessionUser(cfg.User)
+	if err != nil {
+		return "", err
+	}
+	return u.home, nil
+}
+
+// openFilesRoot opens the file provider's root.
+func (x *files) openFilesRoot() (*os.Root, error) {
+	cfg := x.core.config()
+	if cfg.FilesRoot == "" {
+		root, err := x.filesRoot()
+		if err != nil {
+			return nil, err
+		}
+		return os.OpenRoot(root)
+	}
+	return configuredDir(userHome(cfg.User), cfg.FilesRoot, false, nil)
+}
+
+// underFilesRoot turns an absolute guest path into one relative to the file
+// provider's root, which is how the app names files.
+func (x *files) underFilesRoot(path string) (string, error) {
+	if !filepath.IsAbs(path) {
+		return "", protocol.Errorf(protocol.CodeInvalid, "%q is not an absolute path", path)
+	}
+	root, err := x.filesRoot()
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(realRoot, real)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", protocol.Errorf(protocol.CodeDenied, "%s is outside %s, which is all the app can open (pocketnix.guest.files.root)", path, root)
+	}
+	if rel == "." {
+		rel = ""
+	}
+	return filepath.ToSlash(rel), nil
 }

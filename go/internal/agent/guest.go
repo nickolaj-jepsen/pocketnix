@@ -6,10 +6,8 @@ import (
 	"errors"
 	"log"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -138,27 +136,11 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
 }
 
-// guestOpen asks the app to open a URL, or a file under the files root.
-func (s *Server) guestOpen(req protocol.GuestRequest) (string, error) {
-	if req.URL != "" {
-		u, err := url.Parse(req.URL)
-		if err != nil || u.Scheme == "" {
-			return "", protocol.Errorf(protocol.CodeInvalid, "%q is not a URL", req.URL)
-		}
-		return "", s.event(protocol.Event{Type: protocol.TypeOpen, URL: req.URL})
-	}
-	rel, err := s.underFilesRoot(req.Path)
-	if err != nil {
-		return "", err
-	}
-	return "", s.event(protocol.Event{Type: protocol.TypeOpen, Path: rel})
-}
-
 // guestCopy serves a guest copy: text goes to the clipboard and the app, any
 // other type is a transfer.
 func (s *Server) guestCopy(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
 	if typedClipboard(req) {
-		return s.runTransfer(c, r, req, fds, copyWait, s.typedCopy)
+		return runTransfer(c, r, req, fds, copyWait, s.typedCopy)
 	}
 	if len(req.Text) > protocol.MaxClipboardText {
 		return failed(protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10))
@@ -173,7 +155,7 @@ func (s *Server) guestCopy(c net.Conn, r *bufio.Reader, req protocol.GuestReques
 // type a transfer.
 func (s *Server) guestPaste(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
 	if typedClipboard(req) {
-		return s.runTransfer(c, r, req, fds, pasteWait, s.typedPaste)
+		return runTransfer(c, r, req, fds, pasteWait, s.typedPaste)
 	}
 	return protocol.GuestReply{Text: s.clipboardText()}
 }
@@ -208,32 +190,6 @@ func (s *Server) clipboardText() string {
 	return s.clipboard
 }
 
-// filesRoot is the file provider's root directory.
-func (s *Server) filesRoot() (string, error) {
-	cfg := s.config()
-	if cfg.FilesRoot != "" {
-		return cfg.FilesRoot, nil
-	}
-	u, err := sessionUser(cfg.User)
-	if err != nil {
-		return "", err
-	}
-	return u.home, nil
-}
-
-// openFilesRoot opens the file provider's root.
-func (s *Server) openFilesRoot() (*os.Root, error) {
-	cfg := s.config()
-	if cfg.FilesRoot == "" {
-		root, err := s.filesRoot()
-		if err != nil {
-			return nil, err
-		}
-		return os.OpenRoot(root)
-	}
-	return configuredDir(userHome(cfg.User), cfg.FilesRoot, false, nil)
-}
-
 // userHome is the session user's home, or "" when there's none to find.
 func userHome(name string) string {
 	u, err := sessionUser(name)
@@ -241,34 +197,6 @@ func userHome(name string) string {
 		return ""
 	}
 	return u.home
-}
-
-// underFilesRoot turns an absolute guest path into one relative to the file
-// provider's root, which is how the app names files.
-func (s *Server) underFilesRoot(path string) (string, error) {
-	if !filepath.IsAbs(path) {
-		return "", protocol.Errorf(protocol.CodeInvalid, "%q is not an absolute path", path)
-	}
-	root, err := s.filesRoot()
-	if err != nil {
-		return "", err
-	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", err
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(realRoot, real)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-		return "", protocol.Errorf(protocol.CodeDenied, "%s is outside %s, which is all the app can open (pocketnix.guest.files.root)", path, root)
-	}
-	if rel == "." {
-		rel = ""
-	}
-	return filepath.ToSlash(rel), nil
 }
 
 // ListenGuest opens the guest socket at path, usable by everyone: the agent

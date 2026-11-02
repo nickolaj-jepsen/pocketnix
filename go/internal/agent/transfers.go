@@ -84,10 +84,15 @@ func waitError(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// transfers is the agent's open transfers and its typed clipboard.
+// transfers is the open transfers by ref. Its zero value is empty and ready.
 type transfers struct {
 	mu sync.Mutex
 	m  map[string]*transfer
+}
+
+// typedClip is the clipboard's types and a guest's typed copy.
+type typedClip struct {
+	mu sync.Mutex
 	// clipTypes are the clipboard's MIME types; clipData is a guest's typed
 	// copy (of clipMIME), which a guest paste answers without the app.
 	clipTypes []string
@@ -98,7 +103,7 @@ type transfers struct {
 	clipSensitive, clipAndroid bool
 }
 
-func (s *Server) newTransfer(kind string) (string, *transfer) {
+func (ts *transfers) add(kind string) (string, *transfer) {
 	var b [8]byte
 	rand.Read(b[:])
 	ref := hex.EncodeToString(b[:])
@@ -106,29 +111,26 @@ func (s *Server) newTransfer(kind string) (string, *transfer) {
 		kind: kind, src: make(chan *io.SectionReader, 1),
 		chosen: make(chan struct{}), ended: make(chan struct{}), done: make(chan error, 1),
 	}
-	x := &s.transfers
-	x.mu.Lock()
-	if x.m == nil {
-		x.m = map[string]*transfer{}
+	ts.mu.Lock()
+	if ts.m == nil {
+		ts.m = map[string]*transfer{}
 	}
-	x.m[ref] = t
-	x.mu.Unlock()
+	ts.m[ref] = t
+	ts.mu.Unlock()
 	return ref, t
 }
 
-func (s *Server) transfer(ref string) *transfer {
-	x := &s.transfers
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	return x.m[ref]
+func (ts *transfers) get(ref string) *transfer {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return ts.m[ref]
 }
 
-func (s *Server) dropTransfer(ref string) {
-	x := &s.transfers
-	x.mu.Lock()
-	t := x.m[ref]
-	delete(x.m, ref)
-	x.mu.Unlock()
+func (ts *transfers) drop(ref string) {
+	ts.mu.Lock()
+	t := ts.m[ref]
+	delete(ts.m, ref)
+	ts.mu.Unlock()
 	if t != nil {
 		close(t.ended)
 	}
@@ -140,7 +142,7 @@ func (s *Server) setClipboardTypes(types []string, text string, sensitive, andro
 	if types == nil && text != "" {
 		types = []string{"text/plain"}
 	}
-	x := &s.transfers
+	x := &s.typedClip
 	x.mu.Lock()
 	x.clipTypes, x.clipMIME, x.clipData = types, "", nil
 	x.clipSensitive, x.clipAndroid = sensitive, android
@@ -164,16 +166,16 @@ type transferFunc func(ctx context.Context, req protocol.GuestRequest, fd *os.Fi
 
 // transferHandler serves a transfer request with serve, which may take up to
 // wait (at least a second).
-func (s *Server) transferHandler(wait time.Duration, serve transferFunc) GuestHandler {
+func transferHandler(wait time.Duration, serve transferFunc) GuestHandler {
 	return func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
-		return s.runTransfer(c, r, req, fds, wait, serve)
+		return runTransfer(c, r, req, fds, wait, serve)
 	}
 }
 
 // runTransfer serves a transfer request on a guest connection. It may wait
 // minutes on the user, so the idle deadline is off meanwhile, and a guest
 // that hangs up cancels it.
-func (s *Server) runTransfer(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File, wait time.Duration, serve transferFunc) protocol.GuestReply {
+func runTransfer(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File, wait time.Duration, serve transferFunc) protocol.GuestReply {
 	ctx, cancel := context.WithTimeout(context.Background(), max(wait, time.Second))
 	defer cancel()
 	c.SetReadDeadline(time.Time{})
@@ -201,14 +203,14 @@ func (s *Server) runTransfer(c net.Conn, r *bufio.Reader, req protocol.GuestRequ
 }
 
 // shareOutTransfer serves a guest share.
-func (s *Server) shareOutTransfer(_ context.Context, req protocol.GuestRequest, _ *os.File) (protocol.GuestReply, error) {
-	return protocol.GuestReply{}, s.shareOut(req)
+func (x *files) shareOutTransfer(_ context.Context, req protocol.GuestRequest, _ *os.File) (protocol.GuestReply, error) {
+	return protocol.GuestReply{}, x.shareOut(req)
 }
 
 // clipboardTypes answers a clipboard-types request with the clipboard's MIME types.
 func (s *Server) clipboardTypes(context.Context, protocol.GuestRequest, *os.File) (protocol.GuestReply, error) {
 	var reply protocol.GuestReply
-	x := &s.transfers
+	x := &s.typedClip
 	x.mu.Lock()
 	reply.Types = append([]string{}, x.clipTypes...)
 	x.mu.Unlock()
@@ -216,11 +218,11 @@ func (s *Server) clipboardTypes(context.Context, protocol.GuestRequest, *os.File
 }
 
 // pick asks the app for files and answers with where they were stored.
-func (s *Server) pick(ctx context.Context, req protocol.GuestRequest, _ *os.File) (protocol.GuestReply, error) {
+func (x *files) pick(ctx context.Context, req protocol.GuestRequest, _ *os.File) (protocol.GuestReply, error) {
 	var reply protocol.GuestReply
-	ref, t := s.newTransfer(req.Type)
-	defer s.dropTransfer(ref)
-	if err := s.event(protocol.Event{Type: protocol.TypePick, Ref: ref, Types: req.Types, Multiple: req.Multiple}); err != nil {
+	ref, t := x.transfers.add(req.Type)
+	defer x.transfers.drop(ref)
+	if err := x.core.event(protocol.Event{Type: protocol.TypePick, Ref: ref, Types: req.Types, Multiple: req.Multiple}); err != nil {
 		return reply, err
 	}
 	err := t.wait(ctx)
@@ -231,9 +233,9 @@ func (s *Server) pick(ctx context.Context, req protocol.GuestRequest, _ *os.File
 }
 
 // saveData gives a waiting save its bytes, read from fd.
-func (s *Server) saveData(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
+func (x *files) saveData(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
 	var reply protocol.GuestReply
-	t := s.transfer(req.Ref)
+	t := x.transfers.get(req.Ref)
 	if t == nil || t.kind != protocol.GuestSave {
 		return reply, protocol.Errorf(protocol.CodeNotFound, "no save %q waiting for its data", req.Ref)
 	}
@@ -246,7 +248,7 @@ func (s *Server) saveData(ctx context.Context, req protocol.GuestRequest, fd *os
 	default:
 		return reply, protocol.Errorf(protocol.CodeInvalid, "save %q has its data", req.Ref)
 	}
-	defer s.dropTransfer(req.Ref)
+	defer x.transfers.drop(req.Ref)
 	return reply, t.wait(ctx)
 }
 
@@ -265,14 +267,14 @@ func (s *Server) typedCopy(ctx context.Context, req protocol.GuestRequest, fd *o
 		return reply, protocol.Errorf(protocol.CodeInvalid, "clipboard data over %d MiB", protocol.MaxClipboardData>>20)
 	}
 	s.setClipboard("")
-	x := &s.transfers
+	x := &s.typedClip
 	x.mu.Lock()
 	x.clipTypes, x.clipMIME, x.clipData = []string{req.MIME}, req.MIME, data
 	x.clipSensitive, x.clipAndroid = req.Sensitive, false
 	x.mu.Unlock()
 	s.publishClipboard()
-	ref, t := s.newTransfer(req.Type)
-	defer s.dropTransfer(ref)
+	ref, t := s.files.transfers.add(req.Type)
+	defer s.files.transfers.drop(ref)
 	t.mime = req.MIME
 	t.src <- io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
 	if err := s.event(protocol.Event{Type: protocol.TypeGuestClipboardData, Ref: ref, MIME: req.MIME, Size: int64(len(data)), Sensitive: req.Sensitive}); err != nil {
@@ -287,7 +289,7 @@ func (s *Server) typedPaste(ctx context.Context, req protocol.GuestRequest, fd *
 	if fd == nil {
 		return reply, protocol.Errorf(protocol.CodeInvalid, "a typed paste writes to an attached descriptor")
 	}
-	x := &s.transfers
+	x := &s.typedClip
 	x.mu.Lock()
 	data, own, types := x.clipData, x.clipMIME != "" && mimeMatches(req.MIME, x.clipMIME), x.clipTypes
 	x.mu.Unlock()
@@ -301,8 +303,8 @@ func (s *Server) typedPaste(ctx context.Context, req protocol.GuestRequest, fd *
 		}
 		return reply, fmt.Errorf("the clipboard has %s, not %s", strings.Join(types, ", "), req.MIME)
 	}
-	ref, t := s.newTransfer(req.Type)
-	defer s.dropTransfer(ref)
+	ref, t := s.files.transfers.add(req.Type)
+	defer s.files.transfers.drop(ref)
 	t.sink = fd
 	if err := s.event(protocol.Event{Type: protocol.TypeClipboardRequest, Ref: ref, MIME: req.MIME}); err != nil {
 		return reply, err
@@ -312,7 +314,7 @@ func (s *Server) typedPaste(ctx context.Context, req protocol.GuestRequest, fd *
 
 // save sends fd's file to Android, or with fd nil asks only where to, and
 // leaves the transfer for a save-data (until pickWait passes).
-func (s *Server) save(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
+func (x *files) save(ctx context.Context, req protocol.GuestRequest, fd *os.File) (protocol.GuestReply, error) {
 	var reply protocol.GuestReply
 	name := filepath.Base(req.Name)
 	if validName(name) != nil {
@@ -325,37 +327,37 @@ func (s *Server) save(ctx context.Context, req protocol.GuestRequest, fd *os.Fil
 			return reply, err
 		}
 	}
-	ref, t := s.newTransfer(req.Type)
+	ref, t := x.transfers.add(req.Type)
 	t.name, t.mime = name, req.MIME
 	ev := protocol.Event{Type: protocol.TypeSave, Ref: ref, Name: name, MIME: req.MIME}
 	if src != nil {
 		t.src <- src
 		ev.Size = src.Size()
 	}
-	if err := s.event(ev); err != nil {
-		s.dropTransfer(ref)
+	if err := x.core.event(ev); err != nil {
+		x.transfers.drop(ref)
 		return reply, err
 	}
 	if src != nil {
-		defer s.dropTransfer(ref)
+		defer x.transfers.drop(ref)
 		return reply, t.wait(ctx)
 	}
 	select {
 	case <-t.chosen:
 		time.AfterFunc(pickWait, func() {
 			t.finish(errors.New("no data came for the save"))
-			s.dropTransfer(ref)
+			x.transfers.drop(ref)
 		})
 		reply.Ref = ref
 		return reply, nil
 	case err := <-t.done:
-		s.dropTransfer(ref)
+		x.transfers.drop(ref)
 		if err == nil {
 			err = errors.New("the app ended the save without fetching it")
 		}
 		return reply, err
 	case <-ctx.Done():
-		s.dropTransfer(ref)
+		x.transfers.drop(ref)
 		return reply, waitError(ctx)
 	}
 }
@@ -396,7 +398,7 @@ func fileSource(fd *os.File) (*io.SectionReader, error) {
 }
 
 // shareOut offers files under the file provider's root, or text, to Android's share sheet.
-func (s *Server) shareOut(req protocol.GuestRequest) error {
+func (x *files) shareOut(req protocol.GuestRequest) error {
 	if len(req.Paths) == 0 {
 		if req.Text == "" {
 			return protocol.Errorf(protocol.CodeInvalid, "nothing to share")
@@ -404,11 +406,11 @@ func (s *Server) shareOut(req protocol.GuestRequest) error {
 		if len(req.Text) > protocol.MaxClipboardText {
 			return protocol.Errorf(protocol.CodeInvalid, "shared text over %d KiB", protocol.MaxClipboardText>>10)
 		}
-		return s.event(protocol.Event{Type: protocol.TypeShare, Text: req.Text})
+		return x.core.event(protocol.Event{Type: protocol.TypeShare, Text: req.Text})
 	}
 	rels := make([]string, 0, len(req.Paths))
 	for _, p := range req.Paths {
-		rel, err := s.underFilesRoot(p)
+		rel, err := x.underFilesRoot(p)
 		if err != nil {
 			return err
 		}
@@ -417,7 +419,7 @@ func (s *Server) shareOut(req protocol.GuestRequest) error {
 		}
 		rels = append(rels, rel)
 	}
-	return s.event(protocol.Event{Type: protocol.TypeShare, Paths: rels})
+	return x.core.event(protocol.Event{Type: protocol.TypeShare, Paths: rels})
 }
 
 // mimeMatches reports whether a requested type (maybe type/*) covers t.
@@ -445,14 +447,14 @@ func matchesAny(want string, types []string) bool {
 
 // serveTransferShare takes bytes the app sends for a transfer: a picked file
 // into the share directory, or a paste's data into its descriptor.
-func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello, v int) {
-	t := s.transfer(h.Ref)
+func (x *files) serveTransferShare(c net.Conn, h protocol.Hello, v int) {
+	t := x.transfers.get(h.Ref)
 	if t == nil || (t.kind != protocol.GuestPick && t.kind != protocol.GuestPaste) {
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("no request %q waits for a file (it may have timed out)", h.Ref))
 		return
 	}
 	if t.kind == protocol.GuestPaste {
-		if protocol.WriteJSON(c, s.hello(v)) != nil {
+		if protocol.WriteJSON(c, x.core.hello(v)) != nil {
 			return
 		}
 		n, err := io.Copy(t.sink, io.LimitReader(c, h.Size))
@@ -471,8 +473,8 @@ func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello, v int) {
 	if validName(name) != nil {
 		name = "picked"
 	}
-	ready := func() error { return protocol.WriteJSON(c, s.hello(v)) }
-	p, err := s.store(name, ready, io.LimitReader(c, h.Size), h.Size)
+	ready := func() error { return protocol.WriteJSON(c, x.core.hello(v)) }
+	p, err := x.store(name, ready, io.LimitReader(c, h.Size), h.Size)
 	if err != nil {
 		rejectErr(c, err)
 		return
@@ -485,8 +487,8 @@ func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello, v int) {
 
 // serveSave hands the app a save's or a typed copy's bytes, once they're
 // there, and settles the transfer with the app's answer.
-func (s *Server) serveSave(c net.Conn, h protocol.Hello, v int) {
-	t := s.transfer(h.Ref)
+func (x *files) serveSave(c net.Conn, h protocol.Hello, v int) {
+	t := x.transfers.get(h.Ref)
 	if t == nil || (t.kind != protocol.GuestSave && t.kind != protocol.GuestCopy) {
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("no request %q has bytes to fetch (it may have timed out)", h.Ref))
 		return
@@ -499,7 +501,7 @@ func (s *Server) serveSave(c net.Conn, h protocol.Hello, v int) {
 		reject(c, "", "the guest gave up on the save")
 		return
 	}
-	reply := s.hello(v)
+	reply := x.core.hello(v)
 	reply.Name, reply.Size = t.name, src.Size()
 	if protocol.WriteJSON(c, reply) != nil {
 		t.finish(errors.New("the app's stream closed"))
@@ -525,8 +527,8 @@ func (s *Server) serveSave(c net.Conn, h protocol.Hello, v int) {
 }
 
 // guestDone ends a transfer as the app says.
-func (s *Server) guestDone(req protocol.Request) error {
-	t := s.transfer(req.Ref)
+func (x *files) guestDone(req protocol.Request) error {
+	t := x.transfers.get(req.Ref)
 	if t == nil {
 		return protocol.Errorf(protocol.CodeNotFound, "no request %q (it may have timed out)", req.Ref)
 	}

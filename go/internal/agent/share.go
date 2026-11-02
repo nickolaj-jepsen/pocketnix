@@ -19,8 +19,8 @@ import (
 
 // shareDir opens where shares land, made if missing, and returns it with its
 // path: absolute, or relative to the session user's home.
-func (s *Server) shareDir() (*os.Root, string, error) {
-	cfg := s.config()
+func (x *files) shareDir() (*os.Root, string, error) {
+	cfg := x.core.config()
 	dir := cfg.Share.Directory
 	if dir == "" {
 		dir = "Inbox"
@@ -32,22 +32,22 @@ func (s *Server) shareDir() (*os.Root, string, error) {
 		}
 		dir = filepath.Join(home, dir)
 	}
-	r, err := configuredDir(home, dir, true, s.owner())
+	r, err := configuredDir(home, dir, true, x.owner())
 	return r, dir, err
 }
 
 // serveShare stores one shared file: Hello.Size bytes after the agent's Hello.
-func (s *Server) serveShare(c net.Conn, h protocol.Hello, v int) {
+func (x *files) serveShare(c net.Conn, h protocol.Hello, v int) {
 	if h.Ref != "" {
-		s.serveTransferShare(c, h, v)
+		x.serveTransferShare(c, h, v)
 		return
 	}
 	name := filepath.Base(h.Name)
 	if validName(name) != nil {
 		name = "shared"
 	}
-	ready := func() error { return protocol.WriteJSON(c, s.hello(v)) }
-	p, err := s.deliver(name, ready, io.LimitReader(c, h.Size), h.Size)
+	ready := func() error { return protocol.WriteJSON(c, x.core.hello(v)) }
+	p, err := x.deliver(name, ready, io.LimitReader(c, h.Size), h.Size)
 	if err != nil {
 		rejectErr(c, err)
 		return
@@ -56,30 +56,30 @@ func (s *Server) serveShare(c net.Conn, h protocol.Hello, v int) {
 }
 
 // shareText stores shared text as a file, like a shared file.
-func (s *Server) shareText(text string) (string, error) {
+func (x *files) shareText(text string) (string, error) {
 	name := "shared-" + time.Now().Format("20060102-150405") + ".txt"
-	return s.deliver(name, nil, strings.NewReader(text), int64(len(text)))
+	return x.deliver(name, nil, strings.NewReader(text), int64(len(text)))
 }
 
 // deliver stores a share (see store) and runs the share command on it.
-func (s *Server) deliver(name string, ready func() error, r io.Reader, size int64) (string, error) {
-	p, err := s.store(name, ready, r, size)
+func (x *files) deliver(name string, ready func() error, r io.Reader, size int64) (string, error) {
+	p, err := x.store(name, ready, r, size)
 	if err != nil {
 		return "", err
 	}
-	return p, s.runShareCommand(p)
+	return p, x.runShareCommand(p)
 }
 
 // store writes size bytes from r into the share directory under a free
 // name like name. ready, when set, runs once the file exists and before r
 // is read.
-func (s *Server) store(name string, ready func() error, r io.Reader, size int64) (string, error) {
-	root, dir, err := s.shareDir()
+func (x *files) store(name string, ready func() error, r io.Reader, size int64) (string, error) {
+	root, dir, err := x.shareDir()
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
-	fi, err := create(root, "", name, false, s.owner())
+	fi, err := create(root, "", name, false, x.owner())
 	if err != nil {
 		return "", err
 	}
@@ -110,8 +110,8 @@ func (s *Server) store(name string, ready func() error, r io.Reader, size int64)
 // runShareCommand runs the share command through /bin/sh as the session
 // user, the delivered file its last argument ("$1"), in the background: a
 // share shouldn't wait on whatever it starts.
-func (s *Server) runShareCommand(file string) error {
-	cfg := s.config()
+func (x *files) runShareCommand(file string) error {
+	cfg := x.core.config()
 	if cfg.Share.Command == "" {
 		return nil
 	}

@@ -27,10 +27,23 @@ import (
 // agent sends on them; without one, operations fail with EIO and the mount
 // stays, so a shell inside it keeps its cwd.
 
-// hostFolders is the mounted folders by name.
+// hostFolders is the hostfs feature: the mounted folders by name.
 type hostFolders struct {
+	core agentCore
+	// mount mounts f under dir, and unmount undoes it; fields so tests can do
+	// without FUSE.
+	mount   func(dir string, f *hostFolder) error
+	unmount func(f *hostFolder) error
+
 	mu      sync.Mutex // serializes apply
 	folders map[string]*hostFolder
+}
+
+func newHostFolders(core agentCore) *hostFolders {
+	h := &hostFolders{core: core}
+	h.mount = h.mountFUSE
+	h.unmount = h.unmountFUSE
+	return h
 }
 
 // hostFolder is one mounted folder: its streams from the app and a short
@@ -57,25 +70,23 @@ type listing struct {
 // entries and attributes.
 const hostCacheTTL = 2 * time.Second
 
-// mountFolder mounts f under dir; a variable so tests can do without FUSE.
-var mountFolder = func(s *Server, dir string, f *hostFolder) error {
-	m, err := s.mountHostFolder(dir, f)
+func (h *hostFolders) mountFUSE(dir string, f *hostFolder) error {
+	m, err := h.mountHostFolder(dir, f)
 	f.mount = m
 	return err
 }
 
-// unmountFolder undoes mountFolder.
-var unmountFolder = func(s *Server, f *hostFolder) error {
+func (h *hostFolders) unmountFUSE(f *hostFolder) error {
 	if f.mount == nil {
 		return nil
 	}
-	return s.unmountHostFolder(f.dir, f.name, f.mount)
+	return h.unmountHostFolder(f.dir, f.name, f.mount)
 }
 
-// hostFoldersDir is where folders are mounted: absolute, or relative to the
+// mountDir is where folders are mounted: absolute, or relative to the
 // session user's home.
-func (s *Server) hostFoldersDir() (string, error) {
-	cfg := s.config()
+func (h *hostFolders) mountDir() (string, error) {
+	cfg := h.core.config()
 	dir := cfg.HostFolders.MountPoint
 	if dir == "" {
 		dir = "Android"
@@ -90,17 +101,16 @@ func (s *Server) hostFoldersDir() (string, error) {
 	return filepath.Clean(dir), nil
 }
 
-// applyHostFolders mounts the folders in want that aren't, and unmounts
+// apply mounts the folders in want that aren't, and unmounts
 // those not in want. A folder that fails stays out (or in) and is named in
 // the error; the rest apply.
-func (s *Server) applyHostFolders(want []protocol.HostFolder) error {
-	h := &s.hostfs
+func (h *hostFolders) apply(want []protocol.HostFolder) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.folders == nil {
 		h.folders = map[string]*hostFolder{}
 	}
-	dir, err := s.hostFoldersDir()
+	dir, err := h.mountDir()
 	if err != nil {
 		return err
 	}
@@ -123,7 +133,7 @@ func (s *Server) applyHostFolders(want []protocol.HostFolder) error {
 			f.writable.Store(w.Writable)
 			continue
 		}
-		if err := unmountFolder(s, f); err != nil {
+		if err := h.unmount(f); err != nil {
 			errs = append(errs, fmt.Errorf("unmount %s: %w", name, err))
 			continue
 		}
@@ -136,18 +146,18 @@ func (s *Server) applyHostFolders(want []protocol.HostFolder) error {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	u, err := sessionUser(s.config().User)
+	u, err := sessionUser(h.core.config().User)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	s.sweepHostMounts(dir, h.folders)
+	h.sweepHostMounts(dir, h.folders)
 	for _, name := range names {
 		if _, ok := h.folders[name]; ok {
 			continue
 		}
 		f := &hostFolder{name: name, owner: fileOwner{u.uid, u.gid}, dir: dir}
 		f.writable.Store(wanted[name].Writable)
-		if err := mountFolder(s, dir, f); err != nil {
+		if err := h.mount(dir, f); err != nil {
 			errs = append(errs, fmt.Errorf("mount %s: %w", name, err))
 			continue
 		}
@@ -157,20 +167,20 @@ func (s *Server) applyHostFolders(want []protocol.HostFolder) error {
 	return errors.Join(errs...)
 }
 
-func (s *Server) hostFolder(name string) *hostFolder {
-	s.hostfs.mu.Lock()
-	defer s.hostfs.mu.Unlock()
-	return s.hostfs.folders[name]
+func (h *hostFolders) folder(name string) *hostFolder {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.folders[name]
 }
 
-// serveHostFS adds an app's stream to its folder until either side closes it.
-func (s *Server) serveHostFS(c net.Conn, h protocol.Hello, v int) {
-	f := s.hostFolder(h.Name)
+// serve adds an app's stream to its folder until either side closes it.
+func (h *hostFolders) serve(c net.Conn, hello protocol.Hello, v int) {
+	f := h.folder(hello.Name)
 	if f == nil {
-		reject(c, protocol.CodeNotFound, fmt.Sprintf("no host folder %q", h.Name))
+		reject(c, protocol.CodeNotFound, fmt.Sprintf("no host folder %q", hello.Name))
 		return
 	}
-	if protocol.WriteJSON(c, s.hello(v)) != nil {
+	if protocol.WriteJSON(c, h.core.hello(v)) != nil {
 		return
 	}
 	f.link.serve(c)
@@ -200,7 +210,7 @@ type hostAnswer struct {
 }
 
 // hostFSTimeout bounds an answer; an app that takes longer is as good as gone.
-var hostFSTimeout = 30 * time.Second
+const hostFSTimeout = 30 * time.Second
 
 const hostWriteTimeout = 10 * time.Second
 
@@ -335,24 +345,22 @@ func (l *hostLink) call(ctx context.Context, req protocol.HostFSRequest, data []
 
 // errnoNamed maps an app's errno name to the errno, EIO when unknown.
 func errnoNamed(name string) syscall.Errno {
-	errnosOnce.Do(func() {
-		errnos = map[string]syscall.Errno{}
-		for e := syscall.Errno(1); e < 256; e++ {
-			if n := unix.ErrnoName(e); n != "" {
-				errnos[n] = e
-			}
-		}
-	})
-	if e, ok := errnos[name]; ok {
+	if e, ok := errnos()[name]; ok {
 		return e
 	}
 	return syscall.EIO
 }
 
-var (
-	errnosOnce sync.Once
-	errnos     map[string]syscall.Errno
-)
+// errnos is the errnos by name, built on first use and read-only after.
+var errnos = sync.OnceValue(func() map[string]syscall.Errno {
+	m := map[string]syscall.Errno{}
+	for e := syscall.Errno(1); e < 256; e++ {
+		if n := unix.ErrnoName(e); n != "" {
+			m[n] = e
+		}
+	}
+	return m
+})
 
 // Path-level operations, which the FUSE nodes ([hostNode]) map to.
 

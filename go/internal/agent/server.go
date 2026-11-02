@@ -41,7 +41,7 @@ type Server struct {
 	// clipboard is the latest of Android's clipboard and a guest copy.
 	clipboard string
 	notes     notifications
-	transfers transfers
+	typedClip typedClip
 	// clipWatchers are the guest connections following the clipboard.
 	clipWatchers clipWatchers
 
@@ -54,7 +54,6 @@ type Server struct {
 	// [protocol.HostState.StorageAvailable] caps; empty caps none.
 	Balloon string
 	host    hostTracker
-	hostfs  hostFolders
 
 	// PortWatchConfig tunes the forward feature's port watcher.
 	PortWatchConfig
@@ -64,6 +63,8 @@ type Server struct {
 	terminal *terminal
 	forward  *forward
 	wakes    *wakeTracker
+	files    *files
+	hostfs   *hostFolders
 
 	features registry
 }
@@ -76,6 +77,8 @@ type agentCore interface {
 	hello(v int) protocol.Hello
 	// pushLatest sends msg() to every control stream (see [Server.pushLatest]).
 	pushLatest(msg func() any)
+	// event pushes ev to every control stream (see [Server.event]).
+	event(ev protocol.Event) error
 }
 
 // New loads the config file at path.
@@ -88,6 +91,8 @@ func New(path string) (*Server, error) {
 	s.terminal = &terminal{core: s}
 	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
 	s.wakes = &wakeTracker{core: s}
+	s.files = &files{core: s, stateDir: &s.StateDir}
+	s.hostfs = newHostFolders(s)
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }

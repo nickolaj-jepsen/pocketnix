@@ -34,8 +34,8 @@ type hostMount struct {
 
 // openMountDir opens dir (a configured path: confined to the home, or
 // root's all the way) as a raw descriptor, made when missing.
-func (s *Server) openMountDir(dir string, create bool, owner *fileOwner) (*os.File, bool, error) {
-	home := userHome(s.config().User)
+func (h *hostFolders) openMountDir(dir string, create bool, owner *fileOwner) (*os.File, bool, error) {
+	home := userHome(h.core.config().User)
 	_, inHome := underHome(home, dir)
 	if !inHome {
 		owner = nil
@@ -49,11 +49,11 @@ func (s *Server) openMountDir(dir string, create bool, owner *fileOwner) (*os.Fi
 	return f, inHome, err
 }
 
-func (s *Server) mountHostFolder(dir string, f *hostFolder) (*hostMount, error) {
+func (h *hostFolders) mountHostFolder(dir string, f *hostFolder) (*hostMount, error) {
 	if os.Getuid() != 0 {
 		return nil, errors.New("mounting needs the agent to run as root")
 	}
-	parent, inHome, err := s.openMountDir(dir, true, &f.owner)
+	parent, inHome, err := h.openMountDir(dir, true, &f.owner)
 	if err != nil {
 		return nil, err
 	}
@@ -117,12 +117,12 @@ func (s *Server) mountHostFolder(dir string, f *hostFolder) (*hostMount, error) 
 
 // unmountHostFolder detaches the mount, so shells inside it don't keep it
 // busy, and removes the empty mount point.
-func (s *Server) unmountHostFolder(dir, name string, m *hostMount) error {
+func (h *hostFolders) unmountHostFolder(dir, name string, m *hostMount) error {
 	if err := unix.Unmount(procFd(m.root), unix.MNT_DETACH); err != nil && !errors.Is(err, unix.EINVAL) {
 		return err
 	}
 	unix.Close(m.root)
-	if parent, _, err := s.openMountDir(dir, false, nil); err == nil {
+	if parent, _, err := h.openMountDir(dir, false, nil); err == nil {
 		unix.Unlinkat(int(parent.Fd()), name, unix.AT_REMOVEDIR)
 		parent.Close()
 	}
@@ -222,8 +222,8 @@ func clearStaleMount(dirfd int, name string) error {
 
 // sweepHostMounts detaches stale folder mounts in dir other than live's, and
 // removes their mount points.
-func (s *Server) sweepHostMounts(dir string, live map[string]*hostFolder) {
-	parent, _, err := s.openMountDir(dir, false, nil)
+func (h *hostFolders) sweepHostMounts(dir string, live map[string]*hostFolder) {
+	parent, _, err := h.openMountDir(dir, false, nil)
 	if err != nil {
 		return
 	}
