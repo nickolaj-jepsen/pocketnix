@@ -263,7 +263,7 @@ func (c *Control) Run(start func() error) (protocol.Updates, error) {
 		return u.Op > before.Op && u.State == protocol.UpdateIdle
 	})
 	if err == nil && u.Error != "" {
-		err = &protocol.RemoteError{Message: u.Error}
+		err = &protocol.RemoteError{Message: u.Error, Code: u.ErrorCode}
 	}
 	return u, err
 }

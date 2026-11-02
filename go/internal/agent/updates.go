@@ -62,6 +62,7 @@ type Updater struct {
 	source    string
 	checkedAt time.Time
 	err       string
+	errCode   string
 	log       []string
 	nextCheck time.Time
 	pushTimer *time.Timer
@@ -171,6 +172,7 @@ func (u *Updater) State() protocol.Updates {
 		Available: u.available,
 		Source:    u.source,
 		Error:     u.err,
+		ErrorCode: u.errCode,
 		Log:       slices.Clone(u.log),
 		Packages:  slices.Clone(u.packages),
 		Run:       u.run,
@@ -368,7 +370,7 @@ func (u *Updater) startLocked(state string, op func(UpdatesConfig) error) error 
 	if u.state != protocol.UpdateIdle {
 		return protocol.Errorf(protocol.CodeBusy, "busy (%s)", u.state)
 	}
-	u.state, u.err, u.log, u.blocked = state, "", nil, nil
+	u.state, u.err, u.errCode, u.log, u.blocked = state, "", "", nil, nil
 	u.op++
 	cfg := u.cfg
 	ctx, cancel := context.WithCancel(context.Background())
@@ -386,7 +388,7 @@ func (u *Updater) startLocked(state string, op func(UpdatesConfig) error) error 
 		u.state = protocol.UpdateIdle
 		u.cancel = nil
 		if err != nil {
-			u.err = err.Error()
+			u.err, u.errCode = err.Error(), codeOf(err)
 		}
 		// A switch waiting for this operation to stop takes over at once,
 		// before anything else can claim the updater.

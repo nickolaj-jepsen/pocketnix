@@ -45,6 +45,9 @@ type Updates struct {
 	CheckedAt int64 `json:"checkedAt,omitempty"`
 	// Error is why the last operation failed; cleared when the next starts.
 	Error string `json:"error,omitempty"`
+	// ErrorCode is Error's code (the Code* constants) when it has one, and
+	// goes with it; an older agent sends none.
+	ErrorCode string `json:"errorCode,omitempty"`
 	// Log holds the last lines of output of the running or the last operation.
 	Log         []string     `json:"log"`
 	Generations []Generation `json:"generations"`

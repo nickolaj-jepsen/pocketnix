@@ -246,7 +246,9 @@ data class Updates(
     val blocked: Plan? = null,
     /** The nixpkgs attributes in a managed guest's user profile. */
     val packages: List<String> = emptyList(),
-    val run: RunResult? = null
+    val run: RunResult? = null,
+    /** [error]'s code (a `Wire.CODE_*`); null when it has none, always from an older agent. */
+    val errorCode: String? = null
 ) {
     val busy: Boolean get() = state != "idle"
 
@@ -280,7 +282,8 @@ data class Updates(
             packages = o.optJSONArray("packages").strings(),
             run = o.optJSONObject("run")?.let {
                 RunResult(it.getString("package"), it.optJSONArray("apps").strings(), it.optStringOrNull("command"))
-            }
+            },
+            errorCode = o.optStringOrNull("errorCode")
         )
     }
 }

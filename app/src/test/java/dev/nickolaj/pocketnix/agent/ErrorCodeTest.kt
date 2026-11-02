@@ -48,6 +48,32 @@ class ErrorCodeTest(private val codes: Boolean) {
     }
 
     @Test
+    fun anOperationsErrorCarriesItsCodeUntilItClears() {
+        val failed = JSONObject().put("type", Wire.TYPE_UPDATES).put("op", 1).put("error", "would build on the phone: hello")
+        if (codes) failed.put("errorCode", Wire.CODE_NEEDS_BUILDS)
+        val a = agent { c ->
+            c.send(failed)
+            // The next push waits for the first to be read, as a state flow keeps only the latest.
+            val next = c.readJson()!!
+            c.send(JSONObject().put("type", Wire.TYPE_PONG).put("id", next.getInt("id")))
+            c.send(JSONObject().put("type", Wire.TYPE_UPDATES).put("op", 2))
+            c.readJson()
+        }
+        val ch = control(a)
+        runBlocking {
+            withTimeout(5_000) {
+                val first = ch.updates.first { it?.op == 1 }!!
+                assertEquals("would build on the phone: hello", first.error)
+                assertEquals(if (codes) Wire.CODE_NEEDS_BUILDS else null, first.errorCode)
+                ch.call(JSONObject().put("type", Wire.TYPE_PING))
+                val next = ch.updates.first { it?.op == 2 }!!
+                assertNull(next.error)
+                assertNull(next.errorCode)
+            }
+        }
+    }
+
+    @Test
     fun anUnknownRequestIsNotSentAgain() {
         val asked = AtomicInteger()
         val a = agent { c ->

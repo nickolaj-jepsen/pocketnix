@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/client"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// TestErrorCodes covers each error code with a site that sends it. The
-// managed updater's needs-builds is missing: it ends an operation, so it only
-// reaches the app as Updates.Error's text.
+// TestErrorCodes covers each error code with a site that sends it, as a client
+// gets it: needs-builds ends an operation, so it comes as Updates.ErrorCode.
 func TestErrorCodes(t *testing.T) {
 	// Short names: a subtest's name is in its unix socket's path, which has a length limit.
 	for _, tc := range []struct {
@@ -102,6 +102,21 @@ func TestErrorCodes(t *testing.T) {
 			h, _, _, _ := startIntegrations(t, nil)
 			return h.client.WriteFile("", []byte("x"))
 		}},
+		{protocol.CodeNeedsBuilds, "apply", func(t *testing.T) error {
+			ctl := startWouldBuild(t)
+			_, err := ctl.Run(func() error { return ctl.UpdateApplyWith("", false) })
+			return err
+		}},
+		{protocol.CodeNeedsBuilds, "add", func(t *testing.T) error {
+			ctl := startWouldBuild(t)
+			_, err := ctl.Run(func() error { return ctl.PackageAdd([]string{"portal"}, false) })
+			return err
+		}},
+		{protocol.CodeNeedsBuilds, "run", func(t *testing.T) error {
+			ctl := startWouldBuild(t)
+			_, err := ctl.Run(func() error { return ctl.RunPackage("portal", false) })
+			return err
+		}},
 		{protocol.CodeBusy, "check", func(t *testing.T) error {
 			g := newFakeGuest(t)
 			ctl := startUpdates(t, g, buildHost)
@@ -119,6 +134,45 @@ func TestErrorCodes(t *testing.T) {
 				t.Errorf("got %v (code %q), want code %q", err, protocol.CodeOf(err), tc.code)
 			}
 		})
+	}
+}
+
+// startWouldBuild starts a managed guest where everything would build on the phone.
+func startWouldBuild(t *testing.T) *client.Control {
+	t.Helper()
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	g.dryRun(t, dryRun)
+	return ctl
+}
+
+// An operation's code goes with its error: neither a later failure without a
+// code nor a success keeps it.
+func TestUpdatesErrorCodeFollowsItsError(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	g.dryRun(t, dryRun)
+
+	u, _ := ctl.Run(func() error { return ctl.UpdateApplyWith("", false) })
+	if u.Error == "" || u.ErrorCode != protocol.CodeNeedsBuilds {
+		t.Fatalf("a blocked apply: error %q, code %q", u.Error, u.ErrorCode)
+	}
+
+	show := g.read(t, "show.json")
+	g.write(t, "show.json", "not json")
+	u, _ = ctl.Run(func() error { return ctl.UpdateCheckPin("") })
+	if u.Error == "" || u.ErrorCode != "" {
+		t.Fatalf("a failure without a code: error %q, code %q", u.Error, u.ErrorCode)
+	}
+	g.write(t, "show.json", show)
+
+	u, _ = ctl.Run(func() error { return ctl.UpdateApplyWith("", false) })
+	if u.ErrorCode != protocol.CodeNeedsBuilds {
+		t.Fatalf("blocked again: error %q, code %q", u.Error, u.ErrorCode)
+	}
+	u, err := ctl.Run(func() error { return ctl.UpdateApplyWith("", true) })
+	if err != nil || u.Error != "" || u.ErrorCode != "" {
+		t.Fatalf("a success: %v, error %q, code %q", err, u.Error, u.ErrorCode)
 	}
 }
 
