@@ -51,13 +51,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        vm.tabs.visible = true
+        vm.tabs.shown = true
         // A VM started from the background (adb, a locked phone) may run without its service.
         if (vm.serviceRefused.value) vm.startService()
     }
 
     override fun onStop() {
-        vm.tabs.visible = false
+        vm.tabs.shown = false
         super.onStop()
     }
 

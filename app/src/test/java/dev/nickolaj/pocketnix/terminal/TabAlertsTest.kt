@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.content.ContextWrapper
+import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TabAlerts.Companion.shouldNotify
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -7,16 +9,41 @@ import org.junit.Test
 class TabAlertsTest {
     @Test
     fun notificationsPostUnlessTheirTabIsInView() {
-        assertEquals(false, shouldNotify(watched = true, appVisible = true, bell = false, sinceLastBellMs = null))
-        assertEquals(true, shouldNotify(watched = false, appVisible = true, bell = false, sinceLastBellMs = null))
-        assertEquals(true, shouldNotify(watched = false, appVisible = false, bell = false, sinceLastBellMs = null))
+        assertEquals(false, shouldNotify(watched = true, screenShown = true, bell = false, sinceLastBellMs = null))
+        assertEquals(true, shouldNotify(watched = false, screenShown = true, bell = false, sinceLastBellMs = null))
+        assertEquals(true, shouldNotify(watched = false, screenShown = false, bell = false, sinceLastBellMs = null))
     }
 
     @Test
-    fun bellsPostOnlyFromTheBackgroundAndNotTooOften() {
-        assertEquals(false, shouldNotify(watched = false, appVisible = true, bell = true, sinceLastBellMs = null))
-        assertEquals(true, shouldNotify(watched = false, appVisible = false, bell = true, sinceLastBellMs = null))
-        assertEquals(false, shouldNotify(watched = false, appVisible = false, bell = true, sinceLastBellMs = 5_000))
-        assertEquals(true, shouldNotify(watched = false, appVisible = false, bell = true, sinceLastBellMs = 60_000))
+    fun bellsPostOnlyWhileTheTerminalScreenIsHiddenAndNotTooOften() {
+        assertEquals(false, shouldNotify(watched = false, screenShown = true, bell = true, sinceLastBellMs = null))
+        assertEquals(true, shouldNotify(watched = false, screenShown = false, bell = true, sinceLastBellMs = null))
+        assertEquals(false, shouldNotify(watched = false, screenShown = false, bell = true, sinceLastBellMs = 5_000))
+        assertEquals(true, shouldNotify(watched = false, screenShown = false, bell = true, sinceLastBellMs = 60_000))
+    }
+
+    @Test
+    fun aBellNotifiesWhileAGuiWindowIsInFront() {
+        val tabs = Tabs(ContextWrapper(null), Idle, "test")
+        val posted = mutableListOf<Boolean>()
+        tabs.alerts = object : Tabs.Alerts {
+            override fun alert(tab: Tab, watched: Boolean, screenShown: Boolean, title: String?, body: String?) {
+                posted += shouldNotify(watched, screenShown, bell = true, sinceLastBellMs = null)
+            }
+
+            override fun seen(tab: Tab) {}
+        }
+        // The terminal screen stops when a guest window's activity, in a task of its own, comes in front.
+        tabs.shown = true
+        tabs.shown = false
+        tabs.console.session.onBell()
+        assertEquals(listOf(true), posted)
+    }
+
+    private object Idle : TerminalBackend {
+        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {}
+        override fun write(data: ByteArray, offset: Int, count: Int) {}
+        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {}
+        override fun close() {}
     }
 }

@@ -104,7 +104,7 @@ Copies of code in docs and tests have drifted here repeatedly; keep one source.
 
 ## Traps (verified on the desktop)
 
-- A hidden app doesn't redraw tabs (`Tabs.visible`): anything that inspects
+- A hidden app doesn't redraw tabs (`Tabs.shown`): anything that inspects
   the view rather than the transcript sees stale output.
 - An agent push with a top-level `"id"` never reaches `GuestBridge`: the
   app's `ControlChannel` and the Go client take it for a late answer to a

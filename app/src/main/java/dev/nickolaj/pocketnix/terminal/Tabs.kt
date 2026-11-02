@@ -70,15 +70,19 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     /** Told when a tab asks for attention, and when that's been seen. */
     interface Alerts {
-        /** A bell ([title] and [body] null) or an OSC 9/777 notification; [watched] if it was in view. */
-        fun alert(tab: Tab, watched: Boolean, appVisible: Boolean, title: String?, body: String?)
+        /** A bell ([title] and [body] null) or an OSC 9/777 notification; [watched] if it was in view, [screenShown] as [shown]. */
+        fun alert(tab: Tab, watched: Boolean, screenShown: Boolean, title: String?, body: String?)
         fun seen(tab: Tab)
     }
 
     @Volatile var alerts: Alerts? = null
 
-    /** Whether the app is in the foreground, so the selected tab is in view. */
-    var visible = false
+    /**
+     * Whether the terminal screen is shown, so the selected tab is in view;
+     * not whether the app is in front, which a guest window can be instead
+     * (`AppForeground`).
+     */
+    var shown = false
         set(v) {
             field = v
             if (v && _selectedWindow.value == 0) {
@@ -144,7 +148,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         _selected.value = id
         _selectedWindow.value = 0
-        if (visible) seen(tab)
+        if (shown) seen(tab)
     }
 
     /** Shows guest window [id] in its tab. */
@@ -157,7 +161,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
         val w = _selectedWindow.value
         if (w == 0 || w in ids) return
         _selectedWindow.value = 0
-        if (visible) seen(current())
+        if (shown) seen(current())
     }
 
     /** The running terminal tabs a guest window can follow: those the agent gave an id. */
@@ -183,12 +187,12 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     private fun attention(session: TerminalSession, title: String?, body: String?) {
         val tab = _tabs.value.firstOrNull { it.session === session } ?: return
-        val watched = visible && tab.id == _selected.value && _selectedWindow.value == 0
+        val watched = shown && tab.id == _selected.value && _selectedWindow.value == 0
         if (!watched && !tab.attention) {
             tab.attention = true
             _revision.update { it + 1 }
         }
-        alerts?.alert(tab, watched, visible, title, body)
+        alerts?.alert(tab, watched, shown, title, body)
     }
 
     fun current(): Tab = _tabs.value.firstOrNull { it.id == _selected.value } ?: console
@@ -198,7 +202,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
     private inner class Client : TerminalSessionClient {
         override fun onTextChanged(changedSession: TerminalSession) {
             // Hidden or locked, a redraw per output batch is battery for nothing.
-            if (visible) view?.onTextChanged(changedSession)
+            if (shown) view?.onTextChanged(changedSession)
         }
 
         override fun onTitleChanged(changedSession: TerminalSession) {

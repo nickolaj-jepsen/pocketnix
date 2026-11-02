@@ -14,7 +14,8 @@ import dev.nickolaj.pocketnix.R
 
 /**
  * Session-aware tabs: an OSC 9/777 notification from a tab nobody watches,
- * or a bell while the app is in the background, becomes an Android
+ * or a bell while the terminal screen isn't shown (the app in the background,
+ * or a guest window or the launcher in front), becomes an Android
  * notification that opens that tab. Badges are [Tab.attention].
  */
 class TabAlerts(private val context: Context, private val hostname: () -> String?) : Tabs.Alerts {
@@ -27,10 +28,10 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
         )
     }
 
-    override fun alert(tab: Tab, watched: Boolean, appVisible: Boolean, title: String?, body: String?) {
+    override fun alert(tab: Tab, watched: Boolean, screenShown: Boolean, title: String?, body: String?) {
         val bell = body == null
         val now = SystemClock.elapsedRealtime()
-        if (!shouldNotify(watched, appVisible, bell, lastBell[tab.id]?.let { now - it })) return
+        if (!shouldNotify(watched, screenShown, bell, lastBell[tab.id]?.let { now - it })) return
         if (bell) lastBell[tab.id] = now
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(
@@ -65,12 +66,13 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
         /**
          * A notification asks to be seen, so it posts unless its tab is in
          * view; a bell is noisier (every failed completion rings), so it posts
-         * only from the background, at most once per [BELL_EVERY_MS] a tab.
+         * only while the terminal screen isn't [screenShown], at most once per
+         * [BELL_EVERY_MS] a tab.
          */
-        fun shouldNotify(watched: Boolean, appVisible: Boolean, bell: Boolean, sinceLastBellMs: Long?): Boolean = when {
+        fun shouldNotify(watched: Boolean, screenShown: Boolean, bell: Boolean, sinceLastBellMs: Long?): Boolean = when {
             watched -> false
             !bell -> true
-            appVisible -> false
+            screenShown -> false
             else -> sinceLastBellMs == null || sinceLastBellMs >= BELL_EVERY_MS
         }
     }
