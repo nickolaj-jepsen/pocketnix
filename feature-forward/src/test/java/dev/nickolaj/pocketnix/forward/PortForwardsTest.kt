@@ -33,7 +33,7 @@ class PortForwardsTest {
 
     @Test
     fun udpAndTcpForwardsShareAPortNumber() {
-        val takenUdp = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+        val takenUdp = udpSocketWithTcpFree()
         val port = takenUdp.localPort
         val forwards = PortForwards("test")
         val tcp = Forward("ssh", 22, port, lan = false)
@@ -64,6 +64,17 @@ class PortForwardsTest {
             taken.close()
             forwards.apply(emptyList(), null)
         }
+    }
+
+    /** A UDP socket on a port number TCP has free too: a port free for UDP may be another process's TCP listener. */
+    private fun udpSocketWithTcpFree(): DatagramSocket {
+        val loopback = InetAddress.getByName("127.0.0.1")
+        repeat(20) {
+            ServerSocket(0, 1, loopback).use { tcp ->
+                runCatching { return DatagramSocket(tcp.localPort, loopback) }
+            }
+        }
+        error("no port number free for both TCP and UDP")
     }
 
     // A port the system just handed out and gave back: free, wherever the test runs.
