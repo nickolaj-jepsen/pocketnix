@@ -1,6 +1,10 @@
-package dev.nickolaj.pocketnix.agent
+package dev.nickolaj.pocketnix.host
 
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentException
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.HostState
+import dev.nickolaj.pocketnix.agent.Wire
 import java.io.IOException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -11,14 +15,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * Sends the phone's [state] to the agent: on every connect, then each change
- * once it has held for [debounceMs] (a network handover is a burst). The
- * agent forgets it with the stream. An agent that refuses host-state (an
- * older one) isn't asked again on that connection.
+ * once it has held for [debounceMs]. The agent forgets it with the stream.
+ * An agent that refuses host-state (an older one) isn't asked again on that
+ * connection.
  */
 class HostStateSync(
     private val control: ControlChannel,
     private val state: StateFlow<HostState?>,
-    private val debounceMs: Long = 2_000
+    private val debounceMs: Long = DEBOUNCE_MS
 ) {
     suspend fun run() {
         control.link.collectLatest { link ->
@@ -50,7 +54,9 @@ class HostStateSync(
         }
     }
 
-    private companion object {
-        const val TAG = "HostStateSync"
+    companion object {
+        /** How long a changed state must hold before it is sent: a network handover is a burst. */
+        const val DEBOUNCE_MS = 2_000L
+        private const val TAG = "HostStateSync"
     }
 }

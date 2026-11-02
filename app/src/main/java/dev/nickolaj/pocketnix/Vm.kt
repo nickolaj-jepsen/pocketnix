@@ -13,7 +13,6 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.GuestStorage
-import dev.nickolaj.pocketnix.agent.HostStateSync
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
@@ -43,7 +42,9 @@ import dev.nickolaj.pocketnix.forward.pickPhonePort
 import dev.nickolaj.pocketnix.gui.GuestRam
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.host.GuestAudio
+import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
+import dev.nickolaj.pocketnix.host.HostStateSource
 import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
@@ -163,8 +164,10 @@ class Vm(private val app: Context) {
         control.call(JSONObject().put("type", "resolve-path").put("path", path)).optString("path")
     }
 
+    private val hostFeature = HostFeature(HostMonitor(app))
+
     /** The phone's network, power and timezone, watched while the agent is connected. */
-    val host = HostMonitor(app)
+    val host: HostStateSource get() = hostFeature.source
 
     private val wakeLocksAllowed = settings.flow(KnobRegistry.wakeLocks)
 
@@ -184,7 +187,7 @@ class Vm(private val app: Context) {
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(),
+        listOf(hostFeature),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -220,11 +223,6 @@ class Vm(private val app: Context) {
             }
         }
         scope.launch {
-            control.link.map { it is ControlChannel.Link.Up }.distinctUntilChanged().collect { up ->
-                if (up) host.start() else host.stop()
-            }
-        }
-        scope.launch {
             // On the config's word, not the link's: a reload can bring sound with the link up.
             combine(control.link, control.config) { link, cfg -> link is ControlChannel.Link.Up && cfg?.audio == true }
                 .distinctUntilChanged()
@@ -233,7 +231,6 @@ class Vm(private val app: Context) {
                     if (on && dialer != null) audio.start(dialer) else audio.stop()
                 }
         }
-        scope.launch { HostStateSync(control, host.state).run() }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                 if (_engine.value is AvfEngine) {

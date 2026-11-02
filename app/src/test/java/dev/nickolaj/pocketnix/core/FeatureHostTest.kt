@@ -3,8 +3,11 @@ package dev.nickolaj.pocketnix.core
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.HostState
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.host.HostFeature
+import dev.nickolaj.pocketnix.host.HostStateSource
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -18,12 +21,14 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,12 +77,14 @@ class FeatureHostTest {
     private inner class Agent(pushes: List<JSONObject> = emptyList()) {
         @Volatile var refusing = false
         private val conns = LinkedBlockingQueue<FakeConn>()
+        val hostStates = LinkedBlockingQueue<JSONObject>()
         val fake = FakeAgent(refuse = { if (refusing) Refusal("the guest is going down", Wire.CODE_UNAVAILABLE) else null }) { c ->
             conns.put(c)
             pushes.forEach(c::send)
             while (true) {
                 val req = c.readJson() ?: break
                 val type = req.optString("type")
+                if (type == Wire.TYPE_HOST_STATE) hostStates.put(req.getJSONObject("host"))
                 if (req.has("id")) c.send(JSONObject().put("type", type).put("id", req.getInt("id")))
             }
         }.also { agents += it }
@@ -175,5 +182,35 @@ class FeatureHostTest {
         assertTrue(generateSequence { bad.next() }.any { it == "attach" })
         assertTrue(scope.isActive)
         assertTrue("host failures: $failures", failures.isEmpty())
+    }
+
+    /** The phone's state, which a test sets; [log] records start and stop. */
+    private class FakeSource(private val now: HostState) : HostStateSource {
+        private val _state = MutableStateFlow<HostState?>(null)
+        override val state: StateFlow<HostState?> = _state.asStateFlow()
+        val log = LinkedBlockingQueue<String>()
+
+        override fun start() {
+            _state.value = now
+            log.put("start")
+        }
+
+        override fun stop() {
+            _state.value = null
+            log.put("stop")
+        }
+    }
+
+    @Test
+    fun hostStateIsSentOnAttach() {
+        val agent = Agent()
+        val source = FakeSource(HostState("Europe/Copenhagen", online = true, metered = false, charging = true, batteryLow = false, powerSave = false))
+        host(agent, listOf(HostFeature(source, debounceMs = 50)))
+        assertEquals("start", source.log.poll(5, TimeUnit.SECONDS))
+        assertEquals("Europe/Copenhagen", agent.hostStates.poll(5, TimeUnit.SECONDS)?.getString("timeZone"))
+        agent.drop()
+        assertEquals("stop", source.log.poll(5, TimeUnit.SECONDS))
+        assertEquals("start", source.log.poll(5, TimeUnit.SECONDS))
+        assertNotNull("sent again on the next link", agent.hostStates.poll(5, TimeUnit.SECONDS))
     }
 }

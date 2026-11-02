@@ -1,5 +1,8 @@
-package dev.nickolaj.pocketnix.agent
+package dev.nickolaj.pocketnix.host
 
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.HostState
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope

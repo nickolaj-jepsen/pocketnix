@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.agent
 
+import dev.nickolaj.pocketnix.host.HostStateSync
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger

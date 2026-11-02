@@ -14,6 +14,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.HostState
+import dev.nickolaj.pocketnix.core.guard
 import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -28,11 +29,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * wake the guest every percent. Callbacks run on the main thread, where an
  * exception would take the VM down with the app, so each one catches.
  */
-class HostMonitor(private val context: Context) {
+class HostMonitor(private val context: Context) : HostStateSource {
     private val _state = MutableStateFlow<HostState?>(null)
 
-    /** The current state while started, else null. */
-    val state: StateFlow<HostState?> = _state.asStateFlow()
+    override val state: StateFlow<HostState?> = _state.asStateFlow()
 
     private val main = Handler(Looper.getMainLooper())
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -51,7 +51,7 @@ class HostMonitor(private val context: Context) {
     private var storageAvailable: Long? = null
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, intent: Intent) = guard {
+        override fun onReceive(c: Context, intent: Intent) = guard(WHAT) {
             when (intent.action) {
                 // The extra: the process's default zone may not have caught up yet.
                 Intent.ACTION_TIMEZONE_CHANGED -> timeZone = intent.getStringExtra(Intent.EXTRA_TIMEZONE) ?: TimeZone.getDefault().id
@@ -71,20 +71,20 @@ class HostMonitor(private val context: Context) {
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = guard {
+        override fun onCapabilitiesChanged(n: Network, caps: NetworkCapabilities) = guard(WHAT) {
             online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             publish()
         }
 
-        override fun onLost(n: Network) = guard {
+        override fun onLost(n: Network) = guard(WHAT) {
             online = false
             publish()
         }
     }
 
     /** Starts watching; [state] is current from here on. */
-    fun start() = guard {
+    override fun start() = guard(WHAT) {
         if (started) return@guard
         started = true
         timeZone = TimeZone.getDefault().id
@@ -120,7 +120,7 @@ class HostMonitor(private val context: Context) {
             // clears, and the guest's writes into its image make none.
             val free = StatFs(context.filesDir.path).availableBytes
             main.post {
-                guard {
+                guard(WHAT) {
                     storageAvailable = StorageBalloon.available(free)
                     publish()
                 }
@@ -130,7 +130,7 @@ class HostMonitor(private val context: Context) {
         }
     }
 
-    fun stop() = guard {
+    override fun stop() = guard(WHAT) {
         if (!started) return@guard
         started = false
         runCatching { context.unregisterReceiver(receiver) }
@@ -144,15 +144,8 @@ class HostMonitor(private val context: Context) {
         if (started) _state.value = HostState(timeZone, online, metered, charging, batteryLow, powerSave, storageAvailable)
     }
 
-    private inline fun guard(block: () -> Unit) {
-        try {
-            block()
-        } catch (e: Exception) {
-            Log.e(TAG, "host state", e)
-        }
-    }
-
     private companion object {
         const val TAG = "HostMonitor"
+        const val WHAT = "host state"
     }
 }
