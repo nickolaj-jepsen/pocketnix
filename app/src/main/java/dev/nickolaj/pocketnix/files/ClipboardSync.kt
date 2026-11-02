@@ -47,6 +47,14 @@ data class ClipboardSync(private val sent: ClipSnapshot? = null, private val gue
     fun afterSend(before: ClipboardSync, clip: ClipSnapshot) = if (this === before) before.sent(clip) else ClipboardSync()
 
     /**
+     * This state on a new connection to an agent. The agent's clipboard is in
+     * memory and its Hello doesn't say whether it restarted, so what was sent
+     * may be gone: the next focus sends it again. A guest's copy stays known,
+     * so it still isn't handed back.
+     */
+    fun newConnection() = ClipboardSync(guestText = guestText)
+
+    /**
      * A guest copy is on Android's clipboard: its [text], or null for typed
      * data. Whatever the app sent before is no longer the guest's.
      */

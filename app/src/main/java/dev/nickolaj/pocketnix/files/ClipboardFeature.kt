@@ -79,6 +79,7 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
         val l = Live(host.control, scope, GuestFiles(streams, appVersion), streams, { host.control.config.value?.hostname }, served)
         val clip = synchronized(lock) {
             live = l
+            sync = sync.newConnection()
             pending.also { pending = null }
         }
         clip?.let { send(l, it) }

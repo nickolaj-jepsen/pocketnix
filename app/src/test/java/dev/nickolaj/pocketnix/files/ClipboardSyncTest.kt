@@ -12,6 +12,12 @@ class ClipboardSyncTest {
     private fun png(at: Long) = ClipSnapshot("", listOf("image/png"), at)
 
     @Test
+    fun aNewConnectionForgetsWhatWasSentButNotAGuestsCopy() {
+        assertTrue(ClipboardSync().sent(text("b", 1)).newConnection().isNew(text("b", 1)))
+        assertFalse(ClipboardSync().guestCopied("c").newConnection().isNew(text("c", 1)))
+    }
+
+    @Test
     fun theSameTextAndTypesAreSkipped() {
         val sync = ClipboardSync().sent(text("b", 1))
         assertFalse(sync.isNew(text("b", 1)))

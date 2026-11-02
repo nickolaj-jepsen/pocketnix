@@ -111,9 +111,9 @@ class ClipboardFeatureTest {
     }
 
     /** A guest whose agent answers only while [up], as one that's booting or restarting does. */
-    private inner class Guest(features: Map<String, Int>? = SERVING, pushes: List<JSONObject> = emptyList()) {
+    private inner class Guest(features: Map<String, Int>? = SERVING, pushes: List<JSONObject> = emptyList(), streams: (FakeConn) -> Unit = {}) {
         @Volatile var up = true
-        private val agent = agent(pushes, features = features)
+        private val agent = agent(pushes, features = features, streams = streams)
         val dialer = AgentDialer { if (up) agent.dialer.dial() else throw IOException("the agent isn't listening") }
 
         /** Drops the link and keeps it down; the feature has detached on return. */
@@ -394,9 +394,8 @@ class ClipboardFeatureTest {
         attach(feature, Guest(features = Protocol.FEATURES - Wire.FEATURE_CLIPBOARD))
         feature.offer(text("attached", at = 2))
 
-        // Requests are answered in order, and this one is queued after any the attach or the offer sent.
-        harness.onHost { harness.control.call(JSONObject().put("type", "after")) }
-        assertEquals("after", nextRequest()!!.getString("type"))
+        // Nothing the attach or the offer sent came before it.
+        settle()
     }
 
     @Test
@@ -405,6 +404,85 @@ class ClipboardFeatureTest {
         feature.offer(text("kept"))
         attach(feature, Guest(features = null))
         assertEquals("kept", sentText())
+    }
+
+    /** Returns once the sends before it are answered and recorded: calls take turns, and a send records its answer on the host's thread. */
+    private fun settle() {
+        harness.onHost { harness.control.call(JSONObject().put("type", "after")) }
+        assertEquals("after", nextRequest()!!.getString("type"))
+    }
+
+    /** The stop of a guest, and the start of the next: the clipboard has attached again on return. */
+    private fun restart(marker: Marker) {
+        harness.running.value = false
+        harness.awaitTrue("the stop's detach") { marker.stopped }
+        harness.running.value = true
+        harness.awaitTrue("the next attach") { marker.attached }
+    }
+
+    /** A drop and the link coming back, as an agent's restart looks: the clipboard has attached again on return. */
+    private fun reconnect(guest: Guest, marker: Marker) {
+        guest.drop(marker)
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+    }
+
+    @Test
+    fun aClipTheOldGuestHadReachesTheNextOne() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, Guest())
+        feature.offer(text("a"))
+        assertEquals("a", sentText())
+        settle()
+
+        restart(marker)
+        feature.offer(text("a"))
+        assertEquals("a", sentText())
+    }
+
+    @Test
+    fun aClipTheAgentHadReachesItAfterARestart() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, guest)
+        feature.offer(text("a"))
+        assertEquals("a", sentText())
+        settle()
+
+        reconnect(guest, marker)
+        feature.offer(text("a"))
+        assertEquals("a", sentText())
+    }
+
+    @Test
+    fun aKeptClipTheAgentHadReachesItAfterARestart() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, guest)
+        feature.offer(text("a"))
+        assertEquals("a", sentText())
+        settle()
+
+        guest.drop(marker)
+        feature.offer(text("a"))
+        guest.up = true
+        assertEquals("a", sentText())
+    }
+
+    @Test
+    fun aGuestsCopyIsNotHandedBackToTheNextGuest() {
+        val guest = Guest(pushes = listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "from guest")))
+        val clipboard = Clipboard()
+        val feature = ClipboardFeature(clipboard, "test")
+        val marker = attach(feature, guest)
+        assertEquals("text from guest sensitive=false", clipboard.next())
+        // The push's handler has finished once the host's thread is past it.
+        harness.onHost {}
+
+        restart(marker)
+        feature.offer(text("from guest"))
+        feature.offer(text("after", at = 2))
+        assertEquals("after", sentText())
     }
 
     private companion object {
