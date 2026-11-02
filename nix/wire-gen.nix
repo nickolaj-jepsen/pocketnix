@@ -107,7 +107,15 @@
       ${lib.optionalString (g ? doc) "    // ${oneLine g.doc}\n"}${lib.concatMapStrings (e:
         lib.optionalString (e ? doc) "    /** ${oneLine e.doc} */\n"
         + "    const val ${ident "kotlin" e} = ${literal "kotlin" g e}\n")
-      g.entries}'';
+      g.entries}${ktLegacy g}'';
+  # A group's legacyMap: each entry's legacy message prefixes, to the entry's constant.
+  ktLegacy = g:
+    lib.optionalString (g ? legacyMap) ''
+
+          /** The constant an older peer means by a message that starts with the key. */
+          val ${g.legacyMap}: Map<String, String> = mapOf(
+      ${lib.concatMapStrings (e: lib.concatMapStrings (p: "        ${quote "kotlin" p} to ${ident "kotlin" e},\n") (e.legacy or [])) g.entries}    )
+    '';
   ktFile = package: object: doc: sections: ''
     // ${header}
     package ${package}

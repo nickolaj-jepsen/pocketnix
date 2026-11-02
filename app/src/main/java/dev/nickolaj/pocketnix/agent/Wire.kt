@@ -15,6 +15,15 @@ object Wire {
     const val CODE_NEEDS_BUILDS = "needs-builds"
     const val CODE_BUSY = "busy"
 
+    /** The constant an older peer means by a message that starts with the key. */
+    val LEGACY_CODES: Map<String, String> = mapOf(
+        "unknown request" to CODE_UNKNOWN_REQUEST,
+        "unknown stream" to CODE_UNKNOWN_STREAM,
+        "unknown file operation" to CODE_UNKNOWN_OP,
+        "GUI is not enabled" to CODE_DISABLED,
+        "audio is not enabled" to CODE_DISABLED
+    )
+
     // Messages the agent sends: replies, and pushes on the control stream ([Event] unless named otherwise). A push never has a top-level "id".
 
     /** Answers a Hello or a request that failed ([Error]). */

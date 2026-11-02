@@ -4,8 +4,8 @@
 # import it directly. A stale generated file fails `checks.<system>.wire`.
 #
 # Sections are attrsets of groups. A group is
-#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rust?; entries = [ ... ]; }
-# and an entry is { name; value; doc?; kotlin?; rust?; }. `name` is the Go identifier
+#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rust?; legacyMap?; entries = [ ... ]; }
+# and an entry is { name; value; doc?; kotlin?; rust?; legacy?; }. `name` is the Go identifier
 # where Go is a target; Kotlin and Rust use it in SCREAMING_SNAKE_CASE unless the entry
 # sets `kotlin` or `rust`. A group's `goType`, `kotlinType` and `rust` type its numbers
 # in that language (Go leaves them untyped otherwise; Rust needs one). `doc` is
@@ -487,30 +487,36 @@
       entries = [];
     };
     # Error codes, stable tokens never reworded. An entry may also carry `legacy`, the
-    # message prefix an agent without codes sends, which the app's fallback map matches.
-    # A new code arrives with its first emitter.
+    # message prefixes with which an agent without codes means it: Kotlin gets them as
+    # the group's `legacyMap`, the app's fallback. A new code arrives with its first
+    # emitter.
     errors = {
       doc = ''
         Error codes, in [Error].Code and [GuestReply].Code: stable tokens that
         receivers match instead of the message.
       '';
       targets = ["go" "kotlin"];
+      legacyMap = "LEGACY_CODES";
       entries = [
         {
           name = "CodeUnknownRequest";
           value = "unknown-request";
+          legacy = ["unknown request"];
         }
         {
           name = "CodeUnknownStream";
           value = "unknown-stream";
+          legacy = ["unknown stream"];
         }
         {
           name = "CodeUnknownOp";
           value = "unknown-op";
+          legacy = ["unknown file operation"];
         }
         {
           name = "CodeDisabled";
           value = "disabled";
+          legacy = ["GUI is not enabled" "audio is not enabled"];
         }
         {
           name = "CodeUnavailable";
