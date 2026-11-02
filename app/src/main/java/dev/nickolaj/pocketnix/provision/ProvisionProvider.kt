@@ -59,9 +59,9 @@ class ProvisionProvider : ContentProvider() {
             gpuFlagTypes = probe.gpuFlagTypes,
             rawConfigBinder = probe.rawConfigBinder,
             autoMemoryBalloon = probe.autoMemoryBalloon,
-            launched = ctx.vm.engine.value.launched,
+            launched = vm.engine.value.launched,
             appVersion = BuildConfig.VERSION_NAME,
-            memoryMb = ctx.vm.settings.memoryMb
+            memoryMb = vm.settings.memoryMb
         )
     }
 

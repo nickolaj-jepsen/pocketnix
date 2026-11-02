@@ -131,7 +131,7 @@ class ControlProvider : ContentProvider() {
                 "close" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("close needs a tab id"))) }
                     if (t.kind == Tab.Kind.Console) error("the console can't be closed")
-                    onMain { vm.tabs.close(t.id) }
+                    onMain { terminal.tabs.close(t.id) }
                 }
 
                 "links" -> {

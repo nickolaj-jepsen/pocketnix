@@ -25,11 +25,11 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds

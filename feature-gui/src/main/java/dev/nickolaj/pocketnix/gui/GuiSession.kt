@@ -850,8 +850,8 @@ class GuiSession(
         for (c in commits) {
             if (!c.buffer) continue
             when (c.encoding) {
-                Gui.ENCODING_PAGES -> pages++
-                Gui.ENCODING_ZSTD -> zstd++
+                GuiWire.ENCODING_PAGES -> pages++
+                GuiWire.ENCODING_ZSTD -> zstd++
                 else -> raw++
             }
         }
