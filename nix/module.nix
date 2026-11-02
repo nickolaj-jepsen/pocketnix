@@ -34,6 +34,9 @@
 
   wire = import ./wire.nix;
   sockets = wire.values wire.paths.sockets;
+  audio = wire.values wire.agent.audio;
+  rootLabel = (wire.values wire.image.root).RootLabel;
+  controlPort = toString (wire.values wire.agent.port).ControlPort;
 
   shared = import ./gui-units.nix {inherit lib pkgs;};
   agentConfig = shared.agentConfig {
@@ -226,7 +229,7 @@
                 repartConfig = {
                   Type = "root";
                   Format = "ext4";
-                  Label = "nixos";
+                  Label = rootLabel;
                   Minimize = "guess";
                 };
               };
@@ -274,8 +277,7 @@
         '';
       };
 
-  # What the app's theme takes (TerminalTheme's key); it drops anything else.
-  colorKey = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])";
+  colorKey = (wire.values wire.agent.theme).COLOR_KEY;
   # time.ParseDuration's syntax without a sign: the agent refuses negative intervals.
   goDuration = "0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+";
   # TCP and UDP ports are separate spaces: a forward of each may share a number.
@@ -308,8 +310,8 @@ in {
 
     agent.listen = mkOption {
       type = types.listOf types.str;
-      default = ["vsock:9100"];
-      example = ["vsock:9100" "tcp:0.0.0.0:9100"];
+      default = ["vsock:${controlPort}"];
+      example = ["vsock:${controlPort}" "tcp:0.0.0.0:${controlPort}"];
       description = ''
         Addresses the agent serves. Only vsock is limited to the app: a TCP
         listener hands a shell to anyone who reaches it, so add one only for
@@ -965,7 +967,7 @@ in {
       ''));
 
       fileSystems."/" = {
-        device = "/dev/disk/by-label/nixos";
+        device = "/dev/disk/by-label/${rootLabel}";
         fsType = "ext4";
         # The app grows the image file (docs/configuration.md, Storage).
         autoResize = true;
@@ -1221,10 +1223,9 @@ in {
             args = {
               "tunnel.mode" = "sink";
               "pipe.filename" = audioPipe;
-              # go/internal/protocol's StreamAudio format.
-              "audio.format" = "S16LE";
-              "audio.rate" = 48000;
-              "audio.channels" = 2;
+              "audio.format" = audio.AUDIO_FORMAT;
+              "audio.rate" = audio.AUDIO_RATE;
+              "audio.channels" = audio.AUDIO_CHANNELS;
               "audio.position" = ["FL" "FR"];
               "stream.props" = {
                 "node.name" = "pocketnix-android";

@@ -166,6 +166,7 @@
 
   files = {
     "go/internal/protocol/wire_gen.go" = goFile "protocol" [wire.agent wire.paths];
+    "go/internal/image/wire_gen.go" = goFile "image" [wire.image];
     "core/src/main/java/dev/nickolaj/pocketnix/agent/Wire.kt" =
       ktFile "dev.nickolaj.pocketnix.agent" "Wire" "The agent wire's constants (go/internal/protocol's, by the same names)." [wire.agent];
     "feature-gui/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =

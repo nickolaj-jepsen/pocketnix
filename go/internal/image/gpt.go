@@ -88,8 +88,8 @@ func ext4Label(r io.ReaderAt, p Partition) (string, bool) {
 	return string(bytes.TrimRight(label, "\x00")), true
 }
 
-// RootPartition finds the image's ext4 root: the one labelled "nixos" (as
-// the module labels it), or the only ext4 partition.
+// RootPartition finds the image's ext4 root: the one labelled [RootLabel], or
+// the only ext4 partition.
 func RootPartition(path string) (Partition, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -106,7 +106,7 @@ func RootPartition(path string) (Partition, error) {
 		if !ok {
 			continue
 		}
-		if label == "nixos" {
+		if label == RootLabel {
 			return p, nil
 		}
 		ext4 = append(ext4, p)

@@ -711,6 +711,36 @@ in rec {
         }
       ];
     };
+    # The theme colors' keys, as an ERE over the whole key; the app's theme drops any
+    # other. Rendered nowhere: the app's TerminalTheme holds a hand copy as `key`.
+    theme = {
+      targets = [];
+      entries = [
+        {
+          name = "COLOR_KEY";
+          value = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])";
+        }
+      ];
+    };
+    # The audio stream's PCM, which StreamAudio's doc gives in prose. Rendered nowhere:
+    # the app's GuestAudio holds hand copies as RATE, FRAME_BYTES and its AudioFormat.
+    audio = {
+      targets = [];
+      entries = [
+        {
+          name = "AUDIO_FORMAT";
+          value = "S16LE";
+        }
+        {
+          name = "AUDIO_RATE";
+          value = 48000;
+        }
+        {
+          name = "AUDIO_CHANNELS";
+          value = 2;
+        }
+      ];
+    };
     port = {
       targets = ["go" "kotlin"];
       kotlinType = "Long";
@@ -1240,6 +1270,20 @@ in rec {
             frames in flight (a slot more than it lets fly) of the largest buffer the GUI
             protocol allows.
           '';
+        }
+      ];
+    };
+  };
+
+  # The disk image go/internal/image reads and the module builds.
+  image = {
+    root = {
+      targets = ["go"];
+      entries = [
+        {
+          name = "RootLabel";
+          value = "nixos";
+          doc = "The label of the image's ext4 root partition.";
         }
       ];
     };
