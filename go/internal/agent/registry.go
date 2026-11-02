@@ -67,9 +67,9 @@ type GuestStreamHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequ
 // stream's negotiated protocol version.
 type Snapshot func(v int) any
 
-// A Handover reaches the guest process serving a stream kind. The agent runs
-// its own admission on the app's Hello and negotiates the version, rejecting
-// a mismatch itself; it then dials the backend's socket and sends the Hello's
+// A Handover reaches the guest process serving a stream kind. The agent's
+// listener admits the peer before any read, and the agent negotiates the
+// version, rejecting a mismatch itself; it then dials the backend's socket and sends the Hello's
 // JSON line, its "version" set to the negotiated one, with the stream's
 // descriptor in one SCM_RIGHTS message. The backend answers the Hello itself,
 // with that version. The backend's socket admits only root and its own uid,
