@@ -9,10 +9,16 @@
   };
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+  # Only checks.remote-hm evaluates it: homeManagerModules.remote takes the consumer's.
+  inputs.home-manager = {
+    url = "github:nix-community/home-manager/release-26.05";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs = {
     self,
     nixpkgs,
+    home-manager,
   }: let
     systems = ["aarch64-linux" "x86_64-linux"];
     forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
@@ -184,6 +190,8 @@
     nixosModules.buildHost = ./nix/build-host.nix;
     # A machine the app reaches over ssh.
     nixosModules.remote = import ./nix/remote.nix {inherit self;};
+    # The same, for a home-manager user.
+    homeManagerModules.remote = import ./nix/remote-hm.nix {inherit self;};
 
     templates.default = {
       path = ./templates/default;
@@ -346,6 +354,10 @@
         };
         x86_64-linux.remote = import ./nix/remote-test.nix {
           inherit self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+        x86_64-linux.remote-hm = import ./nix/remote-hm-test.nix {
+          inherit self home-manager;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         aarch64-linux.vgpu-relinquish = self.packages.aarch64-linux.vgpu-relinquish;
