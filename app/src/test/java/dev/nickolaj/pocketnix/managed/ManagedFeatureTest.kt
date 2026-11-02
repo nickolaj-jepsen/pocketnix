@@ -1,12 +1,15 @@
 package dev.nickolaj.pocketnix.managed
 
-import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.Visibility
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -46,7 +49,11 @@ class ManagedFeatureTest {
         override val packageDir = File("/nonexistent/packages")
         override fun grow(part: File) = error("no setup here")
         override fun keepAlive() {}
+        override fun diskAllocated() = 0L
+        override fun freeGb() = 0
     }
+
+    private val releaseUrl = Knob("releaseUrl", KnobType.STRING, "", Visibility.Always, KnobScope.LIVE, perGuest = false)
 
     /**
      * A managed guest's control stream: it answers selections as changed
@@ -133,7 +140,7 @@ class ManagedFeatureTest {
 
     private fun agent(guest: Guest) = FakeAgent { c -> if (c.hello.optString("stream") == Wire.STREAM_CONTROL) guest.serve(c) }.also { agents += it }
 
-    private fun feature(store: ManagedStore) = ManagedFeature(NoPhone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, KnobRegistry.releaseUrl, harness.scope)
+    private fun feature(store: ManagedStore) = ManagedFeature(NoPhone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, releaseUrl, harness.scope)
 
     @Test
     fun aRebuildReportsItsPlanThenItsProgress() {

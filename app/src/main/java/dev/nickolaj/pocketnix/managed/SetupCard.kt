@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.managed
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,14 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.Settings
-import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.megabytes
-import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.managed.SERVICES
-import dev.nickolaj.pocketnix.managed.Selections
+
+/** The free space a managed guest is set up in, in GB: it builds its own systems, so its store needs room past the base image. */
+private const val SETUP_ROOM_GB = 8
 
 /**
  * First run without a disk: who the user is and what the guest runs, then
@@ -40,15 +38,16 @@ import dev.nickolaj.pocketnix.managed.Selections
  * nothing else is missing. The guest's first rebuild applies the rest.
  */
 @Composable
-fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
+fun SetupCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val managed = vm.features.requireFeature<ManagedFeature>()
+    val guest = context.guestLifecycle
+    val managed = context.requireFeature<ManagedFeature>()
     val setup by managed.setup.collectAsState()
     var user by rememberSaveable { mutableStateOf("") }
     var services by rememberSaveable { mutableStateOf(setOf("ssh")) }
-    val freeGb = remember { DiskImage.freeGb(context) }
+    val freeGb = remember { managed.phone.freeGb() }
     val userError = if (user.isEmpty() || Selections.USER_NAME.matches(user)) null else "Lowercase letters, digits, - and _"
-    val noRoom = freeGb < Settings.SETUP_ROOM_GB
+    val noRoom = freeGb < SETUP_ROOM_GB
     val working = setup is ManagedFeature.Setup.Working
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Set up NixOS", style = MaterialTheme.typography.titleMedium)
@@ -77,7 +76,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
             }
         }
         if (noRoom) {
-            Text("Not enough free space: needs ${Settings.SETUP_ROOM_GB} GB, the phone has $freeGb GB", color = MaterialTheme.colorScheme.error)
+            Text("Not enough free space: needs ${SETUP_ROOM_GB} GB, the phone has $freeGb GB", color = MaterialTheme.colorScheme.error)
         }
         when (val s = setup) {
             is ManagedFeature.Setup.Working -> {
@@ -94,7 +93,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
             enabled = !working && user.isNotEmpty() && userError == null && !noRoom,
             onClick = {
                 // Asked when the download ends: the permissions may have come meanwhile.
-                managed.install(Selections(user, services)) { if (vm.unmetRequirements().isEmpty()) vm.start() }
+                managed.install(Selections(user, services)) { if (guest.unmetRequirements().isEmpty()) guest.start() }
             }
         ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
         Text(

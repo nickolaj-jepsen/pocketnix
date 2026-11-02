@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.managed
 
-import android.content.Context
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestStorage
@@ -13,7 +12,6 @@ import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobValues
-import dev.nickolaj.pocketnix.engine.DiskImage
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,7 +34,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Where [ManagedFeature] meets the phone: [AndroidManaged] on the phone. */
+/** Where [ManagedFeature] meets the phone; the app implements it, as the disk is its engines'. */
 interface ManagedPhone {
     /** Where the guest's disk image goes; a setup refuses while one is there. */
     val disk: File
@@ -49,17 +47,12 @@ interface ManagedPhone {
 
     /** Keeps the app's process alive while [ManagedFeature.setup] works; what keeps it ends with the setup. */
     fun keepAlive()
-}
 
-/** [ManagedPhone] on the app's [context]; [startKeeper] starts what keeps the process alive. */
-class AndroidManaged(private val context: Context, private val startKeeper: () -> Unit) : ManagedPhone {
-    override val disk: File get() = DiskImage.file(context)
-    override val packageDir: File get() = File(context.filesDir, "packages")
+    /** What the disk takes of the phone's storage, in bytes. */
+    fun diskAllocated(): Long
 
-    // The base image is this app's release, whose agent has the storage balloon.
-    override fun grow(part: File) = DiskImage.grow(context, part, balloon = true)
-
-    override fun keepAlive() = startKeeper()
+    /** The phone's free space for a new disk, in whole GB. */
+    fun freeGb(): Int
 }
 
 /**
@@ -71,7 +64,7 @@ class AndroidManaged(private val context: Context, private val startKeeper: () -
  * with why while the feature is detached.
  */
 class ManagedFeature(
-    private val phone: ManagedPhone,
+    val phone: ManagedPhone,
     /** The app's selections and packages, kept across disks. */
     val store: ManagedStore,
     app: AppInfo,

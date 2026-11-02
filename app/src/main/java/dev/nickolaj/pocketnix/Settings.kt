@@ -110,9 +110,6 @@ class Settings(
     companion object {
         /** The preference file of the local guest's knobs and the app-wide ones. */
         const val PREFS = "settings"
-
-        /** The free space a managed guest is set up in, in GB: it builds its own systems, so its store needs room past the base image. */
-        const val SETUP_ROOM_GB = 8
     }
 }
 

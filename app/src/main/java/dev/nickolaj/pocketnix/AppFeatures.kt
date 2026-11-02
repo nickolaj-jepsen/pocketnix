@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
@@ -41,15 +42,18 @@ import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
 import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
-import dev.nickolaj.pocketnix.managed.AndroidManaged
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
+import dev.nickolaj.pocketnix.managed.ManagedDialog
 import dev.nickolaj.pocketnix.managed.ManagedFeature
+import dev.nickolaj.pocketnix.managed.ManagedPhone
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.ManagedScreens
 import dev.nickolaj.pocketnix.managed.ManagedUi
 import dev.nickolaj.pocketnix.managed.STATUS_UPDATE
+import dev.nickolaj.pocketnix.managed.SetupCard
+import dev.nickolaj.pocketnix.managed.UpdatesDialog
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.SetupService
 import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
@@ -63,11 +67,8 @@ import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.backend
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.MainUiOrder
-import dev.nickolaj.pocketnix.ui.ManagedDialog
-import dev.nickolaj.pocketnix.ui.SetupCard
 import dev.nickolaj.pocketnix.ui.TerminalActions
 import dev.nickolaj.pocketnix.ui.TerminalTabs
-import dev.nickolaj.pocketnix.ui.UpdatesDialog
 import dev.nickolaj.pocketnix.ui.ranked
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -122,6 +123,21 @@ private val MENU_ORDER = listOf(
 
 private val BANNER_ORDER = listOf(BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
 
+/** [ManagedPhone] on the app's [context]; [startKeeper] starts what keeps the process alive. */
+private class AndroidManaged(private val context: Context, private val startKeeper: () -> Unit) : ManagedPhone {
+    override val disk: File get() = DiskImage.file(context)
+    override val packageDir: File get() = File(context.filesDir, "packages")
+
+    // The base image is this app's release, whose agent has the storage balloon.
+    override fun grow(part: File) = DiskImage.grow(context, part, balloon = true)
+
+    override fun keepAlive() = startKeeper()
+
+    override fun diskAllocated(): Long = DiskImage.allocated(context)
+
+    override fun freeGb(): Int = DiskImage.freeGb(context)
+}
+
 /**
  * The app's features, listed in code as R8 would shrink what reflection finds
  * ([list]), and the wiring between them, as one can't reach another itself.
@@ -165,10 +181,11 @@ internal class AppFeatures(
             control,
             scope,
             vm().appUi.unmet,
+            DiskImage.REQUIREMENT,
             ManagedScreens(
-                updates = { dismiss -> ComposeContent { UpdatesDialog(vm(), dismiss) } },
-                configure = { dismiss -> ComposeContent { ManagedDialog(vm(), dismiss) } },
-                setup = ComposeContent { SetupCard(vm()) }
+                updates = { dismiss -> ComposeContent { UpdatesDialog(host.source.state, { vm().reboot() }, dismiss) } },
+                configure = { dismiss -> ComposeContent { ManagedDialog(dismiss) } },
+                setup = ComposeContent { SetupCard() }
             )
         )
     }

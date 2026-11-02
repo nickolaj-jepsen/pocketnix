@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.managed
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,27 +25,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.managed.Package
-import dev.nickolaj.pocketnix.managed.PackageIndex
-import dev.nickolaj.pocketnix.managed.SERVICES
-import dev.nickolaj.pocketnix.managed.Selections
-import dev.nickolaj.pocketnix.managed.updateStatus
 import kotlinx.coroutines.launch
 
 /** A managed guest's configuration: the user, the service switches, kept generations and packages. */
 @Composable
-fun ManagedDialog(vm: Vm, onDismiss: () -> Unit) {
-    val managed = vm.features.requireFeature<ManagedFeature>()
-    val updates by vm.control.updates.collectAsState()
+fun ManagedDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val managed = context.requireFeature<ManagedFeature>()
+    val updates by context.featureHost.control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     val ask = remember { PlanAsk() }
     val saved = remember { managed.store.selections ?: Selections("", emptySet()) }

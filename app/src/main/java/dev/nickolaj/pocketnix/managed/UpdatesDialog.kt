@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.managed
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,47 +30,49 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
+import dev.nickolaj.pocketnix.agent.HostState
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.coreui.megabytes
-import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.host.HostFeature
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.managed.updateStatus
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The guest's updates and generations (docs/updates.md). */
+/**
+ * The guest's updates and generations (docs/updates.md). [hostState] tells a
+ * metered network, and [reboot] asks the guest to reboot.
+ */
 @Composable
-fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
-    val updates by vm.control.updates.collectAsState()
+fun UpdatesDialog(hostState: StateFlow<HostState?>, reboot: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val control = context.featureHost.control
+    val updates by control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
-    val host by vm.features.requireFeature<HostFeature>().source.state.collectAsState()
+    val host by hostState.collectAsState()
     var confirmingMetered by remember { mutableStateOf(false) }
-    val config by vm.control.config.collectAsState()
+    val config by control.config.collectAsState()
     val managed = config?.managedFlake != null
-    val feature = vm.features.requireFeature<ManagedFeature>()
+    val feature = context.requireFeature<ManagedFeature>()
     val ask = remember { PlanAsk() }
     PlanAskDialog(ask)
     // A desktop's `switch` changes generations without telling the agent.
-    LaunchedEffect(Unit) { vm.control.refreshUpdates() }
-    val context = LocalContext.current
+    LaunchedEffect(Unit) { control.refreshUpdates() }
     var storage by remember { mutableStateOf<StorageUse?>(null) }
     // Read again as each operation ends: a reclaim, a prune and an update all change it.
     val idleOp = updates?.takeIf { !it.busy }?.op
     LaunchedEffect(idleOp) {
         if (idleOp == null) return@LaunchedEffect
         val guest = feature.storage()
-        storage = StorageUse(withContext(Dispatchers.IO) { DiskImage.allocated(context) }, guest)
+        storage = StorageUse(withContext(Dispatchers.IO) { feature.phone.diskAllocated() }, guest)
     }
 
     fun send(type: String, generation: Int? = null) {
@@ -90,7 +92,7 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
             if (u == null) {
                 Text("The agent isn't connected.")
             } else {
-                UpdatesBody(u, refused, storage, onSwitch = { send("switch-generation", it) }, onReclaim = { send("reclaim") }, onReboot = vm::reboot)
+                UpdatesBody(u, refused, storage, onSwitch = { send("switch-generation", it) }, onReclaim = { send("reclaim") }, onReboot = reboot)
             }
         },
         confirmButton = {

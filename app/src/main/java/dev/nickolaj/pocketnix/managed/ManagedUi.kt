@@ -12,7 +12,6 @@ import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
-import dev.nickolaj.pocketnix.engine.DiskImage
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +30,7 @@ const val BANNER_UPDATES = "managed.updates"
 // A log line it quotes may be any length.
 private const val BANNER_LINES = 2
 
-/** What the managed feature's UI draws with, which reaches the app's VM. */
+/** What the managed feature's UI draws with, which the app assembles: one needs a neighbouring feature and the VM. */
 class ManagedScreens(
     /** System and updates. */
     val updates: (dismiss: () -> Unit) -> FeatureContent,
@@ -82,6 +81,8 @@ class ManagedUi(
     scope: CoroutineScope,
     /** What the active engine still needs from the phone. */
     unmet: StateFlow<List<Requirement>>,
+    /** The [Requirement.id] of a disk, which [ManagedScreens.setup] makes. */
+    diskRequirement: String,
     private val screens: ManagedScreens
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
@@ -106,7 +107,7 @@ class ManagedUi(
 
     // No text of its own: the form says it all.
     override val requirements: StateFlow<List<RequirementPrompt>> = unmet
-        .map { missing -> missing.filter { it.id == DiskImage.REQUIREMENT }.map { RequirementPrompt(it, "", null, screens.setup) } }
+        .map { missing -> missing.filter { it.id == diskRequirement }.map { RequirementPrompt(it, "", null, screens.setup) } }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 }
 
