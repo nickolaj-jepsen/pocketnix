@@ -10,8 +10,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/godbus/dbus/v5"
-
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
@@ -228,18 +226,4 @@ func validZone(id string, dirs []string) error {
 		}
 	}
 	return protocol.Errorf(protocol.CodeNotFound, "no zone %q in %v", id, dirs)
-}
-
-// setTimeZone sets the system timezone through timedated, as timedatectl does.
-func setTimeZone(id string) error {
-	if err := validZone(id, tzdirs()); err != nil {
-		return err
-	}
-	conn, err := dbus.ConnectSystemBus()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	return conn.Object("org.freedesktop.timedate1", "/org/freedesktop/timedate1").
-		Call("org.freedesktop.timedate1.SetTimezone", 0, id, false).Err
 }

@@ -1,3 +1,5 @@
+//go:build !remote
+
 package agent
 
 import (
@@ -21,6 +23,9 @@ import (
 // Mounting as root in a directory the user owns: the mount point is opened
 // one step at a time without following symlinks, and the mount and unmount
 // go through /proc/self/fd, so the user can't swap a path under them.
+
+// hostFSBuilt says this build can mount host folders, so serves the hostfs feature.
+const hostFSBuilt = true
 
 // hostFSType is the mounts' type, as /proc/self/mountinfo shows it.
 const hostFSType = "fuse.pocketnix"

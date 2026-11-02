@@ -282,13 +282,15 @@ func (s *Server) registerFeatures() {
 			protocol.GuestSaveData: transferHandler(pickWait, s.files.saveData),
 		},
 	})
-	s.Register(Feature{
-		Name: protocol.FeatureHostFS, Version: protocol.FeatureHostFSVersion,
-		Streams: map[string]StreamHandler{protocol.StreamHostFS: s.hostfs.serve},
-		Control: map[string]ControlHandler{
-			protocol.TypeHostFolders: acked(func(req protocol.Request) error { return s.hostfs.apply(req.Folders) }),
-		},
-	})
+	if hostFSBuilt {
+		s.Register(Feature{
+			Name: protocol.FeatureHostFS, Version: protocol.FeatureHostFSVersion,
+			Streams: map[string]StreamHandler{protocol.StreamHostFS: s.hostfs.serve},
+			Control: map[string]ControlHandler{
+				protocol.TypeHostFolders: acked(func(req protocol.Request) error { return s.hostfs.apply(req.Folders) }),
+			},
+		})
+	}
 	notify := func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
 		return replied(s.notes.guestNotify(req))
 	}

@@ -4,8 +4,8 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/agent"
-	"github.com/nickolaj-jepsen/pocketnix/go/internal/portwatch"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/transport"
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/unixsock"
 )
 
 var version = "dev"
@@ -95,7 +95,7 @@ func main() {
 	if *pollPorts {
 		srv.WatchPorts(nil)
 	} else {
-		srv.WatchPorts(loadEBPF)
+		srv.WatchPorts(portHints)
 	}
 	if *guestSocket != "" {
 		l, err := agent.ListenGuest(*guestSocket)
@@ -116,6 +116,9 @@ func main() {
 func serve(srv *agent.Server, addr string) {
 	for {
 		l, err := transport.Listen(addr)
+		if errors.Is(err, unixsock.ErrInUse) {
+			log.Fatalf("listen on %s: %v", addr, err)
+		}
 		if err != nil {
 			log.Printf("listen on %s: %v (retrying)", addr, err)
 			time.Sleep(2 * time.Second)
@@ -132,21 +135,3 @@ type systemdPower struct{}
 
 func (systemdPower) Poweroff() error { return exec.Command("systemctl", "poweroff").Start() }
 func (systemdPower) Reboot() error   { return exec.Command("systemctl", "reboot").Start() }
-
-// ebpfHints are the kernel's TCP sockets entering or leaving LISTEN.
-type ebpfHints struct{ *portwatch.EBPF }
-
-func loadEBPF() (agent.PortHints, error) {
-	w, err := portwatch.LoadEBPF()
-	if err != nil {
-		return nil, fmt.Errorf("eBPF: %w", err)
-	}
-	return ebpfHints{w}, nil
-}
-
-func (h ebpfHints) Wait() error {
-	_, err := h.Read()
-	return err
-}
-
-func (ebpfHints) String() string { return "eBPF on the inet_sock_set_state raw tracepoint" }

@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/client"
-	"github.com/nickolaj-jepsen/pocketnix/go/internal/notifyd"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
@@ -97,7 +96,7 @@ func run(args []string) error {
 		if len(rest) != 0 {
 			return errUsage
 		}
-		return notifyd.Run(socket(), version)
+		return notifyDaemon(socket(), version)
 	case "open":
 		if len(rest) != 1 {
 			return errUsage

@@ -1,3 +1,5 @@
+//go:build !remote
+
 package agent_test
 
 import (
