@@ -11,12 +11,12 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import dev.nickolaj.pocketnix.BuildConfig
+import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.AvfReflect
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.exemptHiddenApis
-import dev.nickolaj.pocketnix.vm
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.RandomAccessFile
@@ -45,7 +45,7 @@ class ProvisionProvider : ContentProvider() {
     private val disk: File get() = DiskImage.file(context!!)
     private val part: File get() = File(disk.path + ".part")
 
-    private fun running(): Boolean = diskInUse(context!!.vm.engine.value)
+    private fun running(): Boolean = diskInUse((context!!.applicationContext as PocketnixApp).vm.engine.value)
 
     private fun caps(): Caps {
         val ctx = context!!

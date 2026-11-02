@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotices
 import dev.nickolaj.pocketnix.notify.GuestNotification
 import dev.nickolaj.pocketnix.notify.NotifyFeature
@@ -143,10 +144,10 @@ class GuestNotificationReceiver : BroadcastReceiver() {
                 ACTION_CHOSEN -> {
                     // Android removes a notification on its own tap (auto-cancel), not on a button.
                     context.getSystemService(NotificationManager::class.java).cancel(GuestNotifications.TAG, id.toInt())
-                    context.vm.answerNotification(id, intent.getStringExtra(EXTRA_KEY) ?: return)
+                    context.requireFeature<NotifyFeature>().answer(id, intent.getStringExtra(EXTRA_KEY) ?: return)
                 }
 
-                ACTION_DISMISSED -> context.vm.answerNotification(id, null)
+                ACTION_DISMISSED -> context.requireFeature<NotifyFeature>().answer(id, null)
             }
         }.onFailure { Log.e(TAG, "guest notification answer", it) }
     }

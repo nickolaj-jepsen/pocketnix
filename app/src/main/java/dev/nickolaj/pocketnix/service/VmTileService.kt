@@ -5,10 +5,13 @@ import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.nickolaj.pocketnix.ControlActivity
+import dev.nickolaj.pocketnix.PocketnixApp
+import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.StopActivity
-import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 class VmTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watch: Job? = null
+    private val vm: Vm get() = (applicationContext as PocketnixApp).vm
 
     override fun onStartListening() {
         watch = scope.launch {
@@ -46,7 +50,7 @@ class VmTileService : TileService() {
         val s = vm.state.value
         if (s == VmState.Running || s == VmState.Starting) {
             // Open GUI windows close with it: that asks first.
-            if (vm.gui.windowTitles().isEmpty()) {
+            if (requireFeature<GuiFeature>().session.windowTitles().isEmpty()) {
                 vm.stop()
             } else {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))

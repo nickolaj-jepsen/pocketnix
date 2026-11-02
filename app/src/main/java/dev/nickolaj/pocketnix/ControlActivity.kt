@@ -5,8 +5,10 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.Plan
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiWindowActivity
 import dev.nickolaj.pocketnix.gui.validAppId
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.Selections
 import kotlinx.coroutines.launch
 
@@ -16,6 +18,8 @@ import kotlinx.coroutines.launch
  * a task relaunches it from its base intent, which would start the VM again.
  */
 class ControlActivity : Activity() {
+    private val vm: Vm get() = (applicationContext as PocketnixApp).vm
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         when (intent?.action) {
@@ -39,7 +43,7 @@ class ControlActivity : Activity() {
             // Debug builds: the setup screen's button (`--es user alice --es services ssh,gui`).
             ACTION_SETUP -> if (BuildConfig.DEBUG) {
                 knobs(intent, ACTION_SETUP)
-                vm.managed.install(Selections(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
+                requireFeature<ManagedFeature>().install(Selections(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
             }
 
             // Debug builds: what Configure and the launcher do; results show in `pocketnix control dump`.
@@ -53,7 +57,7 @@ class ControlActivity : Activity() {
     private fun services(intent: Intent): Set<String> = intent.getStringExtra(EXTRA_SERVICES).orEmpty().split(',').filter { it.isNotBlank() }.toSet()
 
     private fun managed(intent: Intent) {
-        val m = vm.managed
+        val m = requireFeature<ManagedFeature>()
         val allow = intent.getBooleanExtra(EXTRA_ALLOW_BUILDS, false)
         val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         val confirm: suspend (Plan) -> Boolean = { allow }

@@ -12,8 +12,8 @@ import android.os.IBinder
 import android.util.Log
 import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,7 +44,7 @@ class SetupService : Service() {
         startForeground(NOTIFICATION, notification(0, 0, "Setting up"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         if (watch == null) {
             watch = scope.launch {
-                vm.managed.setup.collect { s ->
+                requireFeature<ManagedFeature>().setup.collect { s ->
                     if (s is ManagedFeature.Setup.Working) {
                         val what = if (s.unpacking) "Unpacking NixOS" else "Downloading NixOS"
                         getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(s.done, s.total, what))

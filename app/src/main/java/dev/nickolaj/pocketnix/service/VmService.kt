@@ -12,11 +12,12 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import dev.nickolaj.pocketnix.MainActivity
+import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.gui.StopActivity
-import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -37,6 +38,8 @@ class VmService : Service() {
     private var lastText = notificationText(VmPhase.Starting)
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private val vm: Vm get() = (applicationContext as PocketnixApp).vm
 
     override fun onCreate() {
         super.onCreate()
