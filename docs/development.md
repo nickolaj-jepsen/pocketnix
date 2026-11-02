@@ -45,8 +45,9 @@ opens with what it covers, and the NixOS VM tests run on x86_64 only.
 - `nix run .#gradle` is `./gradlew` with the Android SDK and the real agent,
   compositor and foot, which the JVM integration tests opt into
   (`POCKETNIX_AGENT`, `POCKETNIX_COMPOSITOR`); plain `./gradlew` skips them.
-- Lint fails on errors; `app/lint-baseline.xml` holds the warnings from
-  before it ran in CI.
+- Lint fails on errors; each module's `lint-baseline.xml` holds the warnings
+  from before it ran in CI. A new module needs one, as lint fails without it:
+  `nix run .#gradle -- :<module>:updateLintBaseline`.
 - A NixOS VM test runs interactively with
   `nix run .#checks.x86_64-linux.<test>.driverInteractive`.
 

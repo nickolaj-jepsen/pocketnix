@@ -43,9 +43,6 @@ that cross directories.
 - Forwards share the phone's ports with other apps: another app holding
   `[::]:<port>` makes ours fail to listen, and `adb forward` reaches theirs.
 - Termux's `ByteQueue` throws on a zero-length write; keep empty writes out.
-- An app can't `FIONREAD` a vsock fd, so `available()` on its stream throws,
-  and a `BufferedInputStream` calls it after every short read: big PTY output
-  and forwards died. `AgentLink`'s buffer hides it; TCP tests can't catch it.
 - The Java config never sets several `VirtualMachineRawConfig` fields
   (`customMemoryBackingFiles`, `boostUclamp`); `AvfReflect.editRawConfig`
   reaches them through the binder `VirtualMachine.run` uses.
@@ -86,12 +83,6 @@ that cross directories.
   EPERM), so `--host-cpu-topology`'s pinning and `boostUclamp` do nothing; the
   vCPUs run anywhere, often on little cores. The app can't reach crosvm's
   threads either.
-- `SharedMemory.create` takes an `Int` size and hides its descriptor; the
-  NDK's `ASharedMemory_create` takes a `size_t`.
-- The app's vsock fds carry virtmgr's label
-  (`untrusted_app_all_virtualizationmanager`), and sepolicy denies the app
-  `setopt` and `shutdown` on them: `SO_VM_SOCKETS_BUFFER_SIZE` can't be
-  raised, so every stream keeps the kernel's 256 KiB window.
 
 ## Traps (verified on the desktop)
 

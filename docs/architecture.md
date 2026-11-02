@@ -42,8 +42,9 @@ flowchart TB
 ## App modules
 
 The app is split into Gradle modules by feature, each feature owning one or
-more of the agent's stream kinds on the app side. (The split is coming in
-F11a–e; until then their code lives in `:app`'s packages.)
+more of the agent's stream kinds on the app side. (`:build-logic`, `:core`,
+`:core-ui` and `:testing` exist; the rest of the split is coming in F11b–e,
+and until then their code lives in `:app`'s packages.)
 
 | Module | Holds |
 |---|---|
@@ -60,7 +61,8 @@ F11a–e; until then their code lives in `:app`'s packages.)
   `:feature-terminal` also on the vendored terminal modules. Engine modules
   depend on `:core` and `:engine-disk` only. Any module may use `:testing` for
   its tests, and `:app` may depend on everything. External libraries are
-  free.
+  free. `checks.<system>.module-deps` enforces this, from its rules in
+  `nix/module-deps.nix`.
 - Package and component class names stay `dev.nickolaj.pocketnix.*` whatever
   module holds them, since they are wire names (`ControlActivity`, the
   `AppsLauncher` alias, the tile, `BootReceiver`, `GuiWindowActivity` behind
@@ -73,7 +75,11 @@ F11a–e; until then their code lives in `:app`'s packages.)
   it holds the shared `android {}` defaults, so a module's build file has only
   its plugin, dependencies and own `buildFeatures`. AGP's built-in Kotlin
   compiles a library with no Kotlin plugin. `build-logic` takes AGP and the
-  compose plugin `compileOnly`, so their versions stay the catalog's.
+  compose plugin `compileOnly`, so their versions stay the catalog's. `:app`
+  takes the same defaults from `pocketnix.android.application`.
+- A module loads only its own native library, or one below it: `GuestRam`'s
+  native half, its gather of a PAGES commit included, is `libpocketnix_core`,
+  so the GUI's library holds no guest RAM.
 - R is non-transitive: a resource goes through the R of the module declaring
   it, so shared ones (the launcher icon, `app_name`) live in the lowest module
   using them. A library's BuildConfig has no `VERSION_NAME`, so the version

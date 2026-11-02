@@ -53,7 +53,8 @@ Fast loops run inside `nix develop`.
 |---|---|---|
 | `go/` | `go -C go test ./internal/<pkg> -run <Test>`, after `go/AGENTS.md`'s `go generate` on a fresh checkout | the `go` check |
 | `compositor/` | `cargo test` in `compositor/`; for speed, `bench --local` with and without `--guest-ram` (`docs/development.md`, "Benchmarks") | the `compositor` check, and `gui` when the app-facing behaviour changed |
-| `app/` | `nix run .#gradle -- :app:testDebugUnitTest --tests '*<Name>*'` (without `:app:`, the terminal modules fail on the filter) | `nix run .#gradle -- testDebugUnitTest lintDebug` |
+| `app/`, `core/`, `core-ui/`, `testing/` | `nix run .#gradle -- :<module>:testDebugUnitTest --tests '*<Name>*'` (without `:<module>:`, modules without a match fail on the filter) | `nix run .#gradle -- testDebugUnitTest lintDebug` |
+| a `build.gradle.kts`'s `project(":…")` | `nix build -L .#checks.x86_64-linux.module-deps` | the same |
 | `nix/`, `example/` | build the one VM test that covers it | `agent`, `gui`, and `avf-boot` for boot or image changes |
 | a module option or its description | `nix run .#options-doc` | the `options-doc` check |
 | `nix/managed/`, the module's `managed` options | the `managed` check (evaluation only) | `managed`, `managed-boot` (the base image's first boot, as a VM test), and `managed-all` (aarch64, CI builds it) |
