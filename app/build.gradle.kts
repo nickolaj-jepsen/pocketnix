@@ -78,6 +78,7 @@ dependencies {
     implementation(project(":core-ui"))
     implementation(project(":feature-host"))
     implementation(project(":feature-audio"))
+    implementation(project(":feature-notify"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
