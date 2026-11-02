@@ -96,7 +96,7 @@
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="132"
+            line="171"
             column="22"/>
     </issue>
 
@@ -107,7 +107,7 @@
         errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="133"
+            line="172"
             column="22"/>
     </issue>
 
@@ -118,7 +118,7 @@
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="148"
+            line="187"
             column="19"/>
     </issue>
 
@@ -129,8 +129,41 @@
         errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="163"
+            line="202"
             column="21"/>
+    </issue>
+
+    <issue
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="            val vs = Class.forName(&quot;$PKG.VirtualizationService&quot;)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
+            line="226"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="            val iface = Class.forName(&quot;android.system.virtualizationservice.IVirtualizationService&quot;)"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
+            line="233"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="        val cls = Class.forName(&quot;android.system.virtualizationservice.CustomMemoryBackingFile&quot;)"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
+            line="263"
+            column="19"/>
     </issue>
 
     <issue
@@ -140,7 +173,7 @@
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/KeyboardLayouts.kt"
-            line="197"
+            line="198"
             column="23"/>
     </issue>
 
@@ -150,7 +183,7 @@
         errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip"
         errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/wrapper/gradle-wrapper.properties"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/wrapper/gradle-wrapper.properties"
             line="5"
             column="17"/>
     </issue>
@@ -161,7 +194,7 @@
         errorLine1="agp = &quot;9.1.0&quot;"
         errorLine2="      ~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="2"
             column="7"/>
     </issue>
@@ -172,7 +205,18 @@
         errorLine1="agp = &quot;9.1.0&quot;"
         errorLine2="      ~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
+            line="2"
+            column="7"/>
+    </issue>
+
+    <issue
+        id="AndroidGradlePluginVersion"
+        message="A newer version of com.android.tools.build:gradle than 9.1.0 is available: 9.5.0. (There is also a newer version of 9.1.𝑥 available, if upgrading to 9.5.0 is difficult: 9.1.1)"
+        errorLine1="agp = &quot;9.1.0&quot;"
+        errorLine2="      ~~~~~~~">
+        <location
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="2"
             column="7"/>
     </issue>
@@ -183,7 +227,7 @@
         errorLine1="coreKtx = &quot;1.16.0&quot;"
         errorLine2="          ~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="4"
             column="11"/>
     </issue>
@@ -194,7 +238,7 @@
         errorLine1="activityCompose = &quot;1.10.1&quot;"
         errorLine2="                  ~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="5"
             column="19"/>
     </issue>
@@ -205,7 +249,7 @@
         errorLine1="lifecycle = &quot;2.9.0&quot;"
         errorLine2="            ~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="6"
             column="13"/>
     </issue>
@@ -216,7 +260,7 @@
         errorLine1="lifecycle = &quot;2.9.0&quot;"
         errorLine2="            ~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="6"
             column="13"/>
     </issue>
@@ -227,7 +271,7 @@
         errorLine1="composeBom = &quot;2026.03.01&quot;"
         errorLine2="             ~~~~~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="7"
             column="14"/>
     </issue>
@@ -239,7 +283,7 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="120"
+            line="83"
             column="24"/>
     </issue>
 
@@ -249,7 +293,7 @@
         errorLine1="kotlin = &quot;2.2.21&quot;"
         errorLine2="         ~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="3"
             column="10"/>
     </issue>
@@ -260,7 +304,7 @@
         errorLine1="coroutines = &quot;1.9.0&quot;"
         errorLine2="             ~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="8"
             column="14"/>
     </issue>
@@ -271,7 +315,7 @@
         errorLine1="hiddenApiBypass = &quot;6.1&quot;"
         errorLine2="                  ~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="9"
             column="19"/>
     </issue>
@@ -282,20 +326,9 @@
         errorLine1="json = &quot;20250517&quot;"
         errorLine2="       ~~~~~~~~~~">
         <location
-            file="$HOME/worktrees/pocketnix/tooling/gradle/libs.versions.toml"
+            file="$HOME/worktrees/pocketnix/modular-slices-F11a/gradle/libs.versions.toml"
             line="11"
             column="8"/>
-    </issue>
-
-    <issue
-        id="ChromeOsAbiSupport"
-        message="Missing x86_64 ABI support for ChromeOS"
-        errorLine1="            abiFilters += &quot;arm64-v8a&quot;"
-        errorLine2="                          ~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="30"
-            column="27"/>
     </issue>
 
     <issue
@@ -305,7 +338,7 @@
         errorLine2="                             ~~~~~">
         <location
             file="src/main/AndroidManifest.xml"
-            line="30"
+            line="31"
             column="30"/>
     </issue>
 
@@ -323,12 +356,12 @@
     <issue
         id="UsableSpace"
         message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
-        errorLine1="        return (((if (f.exists()) f.length() else 0L) + context.filesDir.usableSpace) shr 30).toInt()"
-        errorLine2="                                                                         ~~~~~~~~~~~">
+        errorLine1="    fun freeGb(context: Context): Int = (context.filesDir.usableSpace shr 30).toInt()"
+        errorLine2="                                                          ~~~~~~~~~~~">
         <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfEngine.kt"
-            line="238"
-            column="74"/>
+            file="src/main/java/dev/nickolaj/pocketnix/engine/DiskImage.kt"
+            line="33"
+            column="59"/>
     </issue>
 
     <issue
@@ -338,7 +371,7 @@
         errorLine2="     ~~~~~~~~~~~">
         <location
             file="src/main/AndroidManifest.xml"
-            line="28"
+            line="29"
             column="6"/>
     </issue>
 
@@ -349,7 +382,7 @@
         errorLine2="               ~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/SplashView.kt"
-            line="19"
+            line="20"
             column="16"/>
     </issue>
 
@@ -360,7 +393,7 @@
         errorLine2="        ^">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/AppShortcuts.kt"
-            line="104"
+            line="105"
             column="9"/>
     </issue>
 
@@ -382,19 +415,8 @@
         errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/AppShortcuts.kt"
-            line="125"
+            line="126"
             column="19"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            Intent(Intent.ACTION_VIEW, Uri.parse(url))"
-        errorLine2="                                       ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/GuestBridge.kt"
-            line="63"
-            column="40"/>
     </issue>
 
     <issue
@@ -420,24 +442,13 @@
     </issue>
 
     <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="    val hostFolders = HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, android.net.Uri.parse(it.uri)) }"
-        errorLine2="                                                                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/Vm.kt"
-            line="134"
-            column="93"/>
-    </issue>
-
-    <issue
         id="UseTomlInstead"
         message="Use version catalog instead"
         errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="120"
+            line="83"
             column="24"/>
     </issue>
 
@@ -448,7 +459,7 @@
         errorLine2="            ^">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
-            line="152"
+            line="153"
             column="13"/>
     </issue>
 
@@ -459,7 +470,7 @@
         errorLine2="                               ^">
         <location
             file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
-            line="152"
+            line="153"
             column="32"/>
     </issue>
 
