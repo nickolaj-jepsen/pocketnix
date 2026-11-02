@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import android.view.View
 import androidx.compose.foundation.combinedClickable
@@ -40,10 +40,6 @@ import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.TabSurface
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
-import dev.nickolaj.pocketnix.terminal.Tab
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.terminal.TerminalScreen
-import dev.nickolaj.pocketnix.terminal.TerminalUi
 
 /**
  * The terminal's composables: one view per screen, showing the selected tab,

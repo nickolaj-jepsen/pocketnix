@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -30,9 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.requireFeature
-import dev.nickolaj.pocketnix.terminal.Palette
-import dev.nickolaj.pocketnix.terminal.PaletteEntry
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
 
 /**
  * The command palette: the module's snippets and the user's shell history,

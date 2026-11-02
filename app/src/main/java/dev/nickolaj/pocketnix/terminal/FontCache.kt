@@ -1,5 +1,8 @@
-package dev.nickolaj.pocketnix.agent
+package dev.nickolaj.pocketnix.terminal
 
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.open
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException

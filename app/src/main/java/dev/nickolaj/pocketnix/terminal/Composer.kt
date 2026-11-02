@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth

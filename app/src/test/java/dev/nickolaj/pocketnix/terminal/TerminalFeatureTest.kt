@@ -7,7 +7,6 @@ import com.termux.terminal.end
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
-import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal

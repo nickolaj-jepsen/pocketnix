@@ -4,8 +4,6 @@ import android.graphics.Typeface
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.agent.FontCache
-import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Theme
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature

@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import android.content.Context
 import android.graphics.Typeface
@@ -17,9 +17,6 @@ import dev.nickolaj.pocketnix.coreui.FnKeys
 import dev.nickolaj.pocketnix.coreui.KeyAction
 import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
-import dev.nickolaj.pocketnix.terminal.Paste
-import dev.nickolaj.pocketnix.terminal.Tab
-import dev.nickolaj.pocketnix.terminal.Tabs
 
 /**
  * Wires one TerminalView to the tabs: shows the selected session, feeds it

@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import android.content.Context
 import android.util.Log
@@ -8,8 +8,6 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.files.Opens
-import dev.nickolaj.pocketnix.terminal.SHARE_TRANSCRIPT
-import dev.nickolaj.pocketnix.terminal.Tab
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch

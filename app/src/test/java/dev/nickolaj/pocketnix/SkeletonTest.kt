@@ -4,9 +4,7 @@ import android.content.ContextWrapper
 import com.termux.terminal.TerminalBackend
 import com.termux.terminal.drainOutput
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Protocol
-import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.RealAgent
 import dev.nickolaj.pocketnix.agent.open
 import dev.nickolaj.pocketnix.core.FeatureHarness
@@ -14,6 +12,8 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.terminal.FontCache
+import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalFeature

@@ -1,7 +1,13 @@
-package dev.nickolaj.pocketnix.agent
+package dev.nickolaj.pocketnix.terminal
 
 import android.util.Log
 import com.termux.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.AgentException
+import dev.nickolaj.pocketnix.agent.AgentStream
+import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.open
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors

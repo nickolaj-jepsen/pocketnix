@@ -1,6 +1,12 @@
-package dev.nickolaj.pocketnix.agent
+package dev.nickolaj.pocketnix.terminal
 
 import com.termux.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.GuestFiles
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.TcpDialer
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream

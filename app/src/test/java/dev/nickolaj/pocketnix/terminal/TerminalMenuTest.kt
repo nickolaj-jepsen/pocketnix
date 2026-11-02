@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.coreui.MenuAction
