@@ -2,10 +2,8 @@
 //! messages the app sends (window state, acks and input).
 
 use std::collections::HashMap;
-use std::io::BufWriter;
 use std::io::ErrorKind;
 use std::io::Read;
-use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
@@ -14,10 +12,6 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicUsize;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -50,6 +44,8 @@ use tracing::debug;
 use tracing::info;
 use tracing::warn;
 
+use crate::emitter::Emitter;
+use crate::emitter::GuiEmitter;
 use crate::protocol;
 use crate::protocol::Fields;
 use crate::protocol::FrameReader;
@@ -59,60 +55,31 @@ use crate::state::State;
 use crate::state::WindowCfg;
 use crate::state::apply_window_cfg;
 
-/// Above this many queued bytes the compositor stops sending content until
-/// the writer catches up; below half of it, it resumes.
-const BACKLOG: usize = 16 << 20;
-
 pub struct Gui {
     pub conns: HashMap<u64, Conn>,
     pub active: Option<u64>,
     next_id: u64,
     pub instance: String,
-    pub log_hashes: bool,
+    log_hashes: bool,
     /// Where frame buffers come from: the agent's guest socket.
     guest_socket: Arc<Path>,
     wake: Ping,
-    starved: Arc<AtomicBool>,
 }
 
+/// One connection: its inbound half here, its outbound half in `emitter`.
 pub struct Conn {
     stream: UnixStream,
-    tx: Option<mpsc::Sender<Vec<u8>>>,
-    queued: Arc<AtomicUsize>,
-    discard: Arc<AtomicBool>,
     token: Option<RegistrationToken>,
     reader: FrameReader,
     /// Nothing read yet: the connection may still be handed over.
     fresh: bool,
     ready: bool,
-    pub hashes: bool,
-    /// The app maps guest RAM: big data may go as PAGES.
-    pub guest_ram: bool,
-    pub frames: crate::guestram::Frames,
-    seq: u32,
-    /// The last `toplevel` message sent per toplevel id, with its window.
-    pub toplevels: HashMap<u32, (u32, Value)>,
-    /// The surfaces announced per window id, with their toplevel's id.
-    pub surfaces: HashMap<u32, Vec<(u32, u32)>>,
-    /// What this connection holds, per announced surface id.
-    pub wire: HashMap<u32, crate::flush::SurfaceWire>,
-    /// The last `apps` message sent.
-    pub apps: Option<Value>,
+    emitter: GuiEmitter,
 }
 
 impl Conn {
     pub fn send(&self, frame: Vec<u8>) {
-        if let Some(tx) = &self.tx {
-            self.queued.fetch_add(frame.len(), Ordering::AcqRel);
-            if tx.send(frame).is_err() {
-                self.discard.store(true, Ordering::Release);
-            }
-        }
-    }
-
-    pub fn next_seq(&mut self) -> u32 {
-        self.seq = self.seq.wrapping_add(1);
-        self.seq
+        self.emitter.send(frame);
     }
 }
 
@@ -126,27 +93,22 @@ impl Gui {
             log_hashes,
             guest_socket: guest_socket.into(),
             wake,
-            starved: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    pub fn active_conn(&self) -> Option<&Conn> {
-        self.active.and_then(|id| self.conns.get(&id))
+    /// The active connection's emitter.
+    pub fn active_conn(&self) -> Option<&GuiEmitter> {
+        self.active.and_then(|id| self.conns.get(&id)).map(|c| &c.emitter)
     }
 
-    pub fn active_conn_mut(&mut self) -> Option<&mut Conn> {
-        self.active.and_then(|id| self.conns.get_mut(&id))
+    /// The active connection's emitter.
+    pub fn active_conn_mut(&mut self) -> Option<&mut GuiEmitter> {
+        self.active.and_then(|id| self.conns.get_mut(&id)).map(|c| &mut c.emitter)
     }
 
-    /// Whether the active connection's writer is too far behind to take
-    /// more content; it wakes the loop once it has caught up.
-    pub fn backlogged(&self) -> bool {
-        let Some(conn) = self.active_conn() else { return false };
-        if conn.queued.load(Ordering::Acquire) < BACKLOG {
-            return false;
-        }
-        self.starved.store(true, Ordering::Release);
-        true
+    /// The emitters to flush: the protocol serves one connection at a time.
+    pub fn emitters_mut(&mut self) -> impl Iterator<Item = &mut dyn Emitter> {
+        self.active_conn_mut().map(|e| e as &mut dyn Emitter).into_iter()
     }
 }
 
@@ -225,41 +187,6 @@ fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
         )
     };
     (r == 0).then_some(cred.uid)
-}
-
-fn writer(
-    stream: UnixStream,
-    rx: mpsc::Receiver<Vec<u8>>,
-    queued: Arc<AtomicUsize>,
-    discard: Arc<AtomicBool>,
-    starved: Arc<AtomicBool>,
-    wake: Ping,
-) {
-    let mut out = BufWriter::with_capacity(1 << 16, stream);
-    while let Ok(mut frame) = rx.recv() {
-        loop {
-            if discard.load(Ordering::Acquire) {
-                return;
-            }
-            let len = frame.len();
-            if out.write_all(&frame).is_err() {
-                discard.store(true, Ordering::Release);
-                return;
-            }
-            let left = queued.fetch_sub(len, Ordering::AcqRel) - len;
-            if left < BACKLOG / 2 && starved.swap(false, Ordering::AcqRel) {
-                wake.ping();
-            }
-            match rx.try_recv() {
-                Ok(next) => frame = next,
-                Err(_) => break,
-            }
-        }
-        if out.flush().is_err() {
-            discard.store(true, Ordering::Release);
-            return;
-        }
-    }
 }
 
 #[derive(Deserialize, Default)]
@@ -383,17 +310,13 @@ impl State {
         stream.set_nonblocking(false)?;
         let id = self.gui.next_id;
         self.gui.next_id += 1;
-        let (tx, rx) = mpsc::channel();
-        let queued = Arc::new(AtomicUsize::new(0));
-        let discard = Arc::new(AtomicBool::new(false));
-        {
-            let stream = stream.try_clone()?;
-            let (queued, discard) = (queued.clone(), discard.clone());
-            let (starved, wake) = (self.gui.starved.clone(), self.gui.wake.clone());
-            std::thread::Builder::new()
-                .name("gui-writer".into())
-                .spawn(move || writer(stream, rx, queued, discard, starved, wake))?;
-        }
+        let emitter = GuiEmitter::new(
+            stream.try_clone()?,
+            self.gui.guest_socket.clone(),
+            self.frames_in_flight,
+            self.gui.log_hashes,
+            self.gui.wake.clone(),
+        )?;
         let token = self
             .lh
             .insert_source(
@@ -405,21 +328,11 @@ impl State {
             id,
             Conn {
                 stream,
-                tx: Some(tx),
-                queued,
-                discard,
                 token: Some(token),
                 reader: FrameReader::default(),
                 fresh: true,
                 ready: false,
-                hashes: false,
-                guest_ram: false,
-                frames: crate::guestram::Frames::new(self.gui.guest_socket.clone(), self.frames_in_flight),
-                seq: 0,
-                toplevels: HashMap::new(),
-                surfaces: HashMap::new(),
-                wire: HashMap::new(),
-                apps: None,
+                emitter,
             },
         );
         debug!("GUI connection {id}");
@@ -499,12 +412,14 @@ impl State {
             self.lh.remove(token);
         }
         if discard {
-            conn.discard.store(true, Ordering::Release);
+            conn.emitter.discard();
             let _ = conn.stream.shutdown(std::net::Shutdown::Both);
         }
-        // The writer sends what's queued (unless discarded) and then exits.
-        conn.tx = None;
+        let held = conn.emitter.finish();
         if self.gui.active == Some(id) {
+            for (window, callbacks) in held {
+                self.unclaimed_callbacks.entry(window).or_default().extend(callbacks);
+            }
             self.gui.active = None;
             info!("app disconnected");
             self.release_input();
@@ -565,12 +480,15 @@ impl State {
             }
             protocol::PRESENTED => {
                 let (window, seq) = (f.u32()?, f.u32()?);
-                self.presented(window, seq);
+                let time = self.time_ms();
+                if let Some(conn) = self.gui.conns.get_mut(&id) {
+                    conn.emitter.presented(window, seq, time, &mut self.stats);
+                }
             }
             protocol::RELEASED => {
                 let seq = f.u32()?;
                 if let Some(conn) = self.gui.conns.get_mut(&id) {
-                    conn.frames.release(seq);
+                    conn.emitter.released(seq);
                 }
             }
             protocol::POINTER_MOTION => {
@@ -642,8 +560,7 @@ impl State {
         let instance = self.gui.instance.clone();
         let Some(conn) = self.gui.conns.get_mut(&id) else { return Ok(()) };
         conn.ready = true;
-        conn.hashes = hello.hashes;
-        conn.guest_ram = hello.guest_ram;
+        conn.emitter.configure(hello.hashes, hello.guest_ram);
         conn.send(protocol::json_frame(&json!({
             "type": "hello",
             "version": version,
@@ -656,16 +573,15 @@ impl State {
         info!("app connected");
 
         // Callbacks sent on the old connection wait for the replay instead.
-        self.unpresented.clear();
-        for (window, held) in std::mem::take(&mut self.held) {
+        for (window, held) in std::mem::take(&mut self.unclaimed_callbacks) {
             let Some(toplevel) = self.toplevel_by_id(window) else {
                 let time = self.time_ms();
-                held.into_iter().for_each(|(_, cb)| cb.done(time));
+                held.into_iter().for_each(|cb| cb.done(time));
                 continue;
             };
             let root = toplevel.wl_surface().clone();
             compositor::with_states(&root, |data| {
-                crate::surface::with_surf(data, |s| s.callbacks.extend(held.into_iter().map(|(_, cb)| cb)));
+                crate::surface::with_surf(data, |s| s.callbacks.extend(held));
             });
             if !self.cb_surfaces.contains(&root) {
                 self.cb_surfaces.push(root);
@@ -790,29 +706,6 @@ impl State {
             let target = self.focus_target(window);
             self.set_keyboard_focus(target);
         }
-    }
-
-    fn presented(&mut self, window: u32, seq: u32) {
-        let time = self.time_ms();
-        self.stats.presented(window, seq);
-        let mut fired = 0;
-        if let Some(unpresented) = self.unpresented.get_mut(&window) {
-            while unpresented.front().is_some_and(|(s, _)| *s <= seq) {
-                unpresented.pop_front();
-            }
-        }
-        if let Some(held) = self.held.get_mut(&window) {
-            held.retain(|(s, cb)| {
-                if *s <= seq {
-                    cb.done(time);
-                    fired += 1;
-                    false
-                } else {
-                    true
-                }
-            });
-        }
-        self.stats.add("callbacksFired", fired);
     }
 
     /// The topmost surface of `window` that takes input at `p` (window

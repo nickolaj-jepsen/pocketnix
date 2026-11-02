@@ -1,9 +1,87 @@
 //! The scene: what the Wayland side keeps for whoever shows it. It holds no
 //! consumer's state; each consumer tracks how far it has read.
 
+use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::time::Instant;
+
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::utils::Logical;
+use smithay::utils::Point;
+use smithay::utils::Size;
+use smithay::wayland::compositor::RegionAttributes;
 
 use crate::protocol::Rect;
+use crate::windows::Meta;
+
+/// A surface as one layer of a window, bottom to top.
+pub struct Layer {
+    pub surface: WlSurface,
+    pub id: u32,
+    /// The toplevel whose tree it's in.
+    pub toplevel: u32,
+    pub role: &'static str,
+    pub parent: u32,
+    /// Origin in the window's logical coordinates (origin at the toplevel's
+    /// window geometry).
+    pub loc: Point<i32, Logical>,
+    pub size: Size<i32, Logical>,
+    pub mapped: bool,
+    pub input: Option<RegionAttributes>,
+}
+
+/// A toplevel's metadata as one flush saw it. Sizes are logical.
+pub struct ToplevelView {
+    pub id: u32,
+    /// The parent toplevel's id, 0 for a window.
+    pub parent: u32,
+    pub title: String,
+    pub app_id: String,
+    /// The app-list entry it belongs to.
+    pub app: String,
+    pub launch: String,
+    /// Where the window goes; empty for a dialog.
+    pub tab: String,
+    pub size: Size<i32, Logical>,
+    pub min_size: Size<i32, Logical>,
+    pub max_size: Size<i32, Logical>,
+    pub server_side: bool,
+    /// Whether its client has a wl_touch.
+    pub touch: bool,
+}
+
+/// A window as one flush saw it.
+pub struct WindowView {
+    pub id: u32,
+    pub scale: f64,
+    pub visible: bool,
+    /// The window's own toplevel, then its dialogs, parents before children.
+    pub toplevels: Vec<ToplevelView>,
+}
+
+/// What an emitter reads, once per flush. A surface's content, its log and
+/// its frame callbacks are behind its layer's `surface`.
+pub struct SceneView<'a> {
+    pub windows: &'a [WindowView],
+    /// Per window id, its layers.
+    pub layouts: &'a HashMap<u32, Vec<Layer>>,
+    /// Toplevel id → (window id, parent id or 0).
+    pub of: &'a HashMap<u32, (u32, u32)>,
+    pub meta: &'a mut HashMap<u32, Meta>,
+    pub start: Instant,
+}
+
+impl SceneView<'_> {
+    /// The window `toplevel` draws in, if it's mapped.
+    pub fn window_of(&self, toplevel: u32) -> Option<u32> {
+        self.of.get(&toplevel).map(|(window, _)| *window)
+    }
+
+    /// A timestamp for a frame callback.
+    pub fn time_ms(&self) -> u32 {
+        self.start.elapsed().as_millis() as u32
+    }
+}
 
 /// Entries a surface's [DamageLog] keeps.
 const LOG_ENTRIES: usize = 256;
@@ -92,7 +170,7 @@ impl Delta {
 /// fallen out of it gets a full [Delta], never a wrong one.
 #[derive(Default)]
 pub struct DamageLog {
-    /// The sequence after the newest entry.
+    /// The newest entry's sequence.
     seq: u64,
     entries: VecDeque<Change>,
     rects: usize,

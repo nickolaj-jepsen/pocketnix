@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 //
-// The damage-only commits and scroll detection come from the wprs fork's
-// damage_patch.rs; the mirror now holds wire-ready rows and the packing
-// produces the GUI protocol's commits.
+// The damage tracking and scroll detection come from the wprs fork's
+// damage_patch.rs.
 
 //! Per-surface state: the mirror of the surface's content (the reference
 //! copy a consumer holds once it has applied everything) and the log of how
@@ -31,7 +30,7 @@ use smithay::utils::Transform;
 use smithay::wayland::compositor::SurfaceData;
 
 use crate::damage::Viewport;
-use crate::protocol::{self, ContentHash, Rect};
+use crate::protocol::Rect;
 use crate::scene::Change;
 use crate::scene::DamageLog;
 
@@ -39,12 +38,32 @@ use crate::scene::DamageLog;
 /// and otherwise sent whole.
 const MAX_PATCH_FRACTION: f64 = 0.5;
 
+/// How a mirror's pixels are laid out: bytes R, G, B, A in memory,
+/// premultiplied. The GUI protocol's formats match them, so its data is the
+/// mirror's rows as they are.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PixelFormat {
+    Rgba8888,
+    /// The fourth byte is undefined; the surface is opaque.
+    Rgbx8888,
+}
+
+impl PixelFormat {
+    /// The format for a wl_shm format, if it's one we advertise.
+    pub fn from_shm(format: wl_shm::Format) -> Option<Self> {
+        match format {
+            wl_shm::Format::Argb8888 => Some(Self::Rgba8888),
+            wl_shm::Format::Xrgb8888 => Some(Self::Rgbx8888),
+            _ => None,
+        }
+    }
+}
+
 pub struct Mirror {
     pub width: u32,
     pub height: u32,
-    pub format: u8,
-    /// Tightly packed rows, `width * 4` bytes each, in the wire's byte order:
-    /// a whole buffer's data as it's sent. Reused while the size stays.
+    pub format: PixelFormat,
+    /// Tightly packed rows, `width * 4` bytes each. Reused while the size stays.
     pub pixels: Vec<u8>,
     /// Each row's [row_hash], kept current with `pixels`.
     row_hashes: Vec<u64>,
@@ -126,7 +145,7 @@ impl Surf {
 
     /// Takes a new committed buffer into the mirror and logs the change:
     /// `damage` in buffer pixels, `src` the client's buffer.
-    pub fn apply_buffer(&mut self, src: &[u8], width: u32, height: u32, stride: usize, format: u8, damage: Vec<Rect>) {
+    pub fn apply_buffer(&mut self, src: &[u8], width: u32, height: u32, stride: usize, format: PixelFormat, damage: Vec<Rect>) {
         let same = self
             .mirror
             .as_ref()
@@ -180,7 +199,7 @@ impl Mirror {
     fn take_whole(&mut self, src: &[u8], stride: usize) {
         let row = self.width as usize * 4;
         for (y, (dst, h)) in self.pixels.chunks_exact_mut(row.max(1)).zip(&mut self.row_hashes).enumerate() {
-            to_wire(&src[y * stride..y * stride + row], dst);
+            to_mirror(&src[y * stride..y * stride + row], dst);
             *h = row_hash(dst);
         }
     }
@@ -190,7 +209,7 @@ impl Mirror {
         for r in rects {
             let (x, w) = (r.x as usize * 4, r.w as usize * 4);
             for y in r.y as usize..(r.y + r.h) as usize {
-                to_wire(&src[y * stride + x..y * stride + x + w], &mut self.pixels[y * row + x..y * row + x + w]);
+                to_mirror(&src[y * stride + x..y * stride + x + w], &mut self.pixels[y * row + x..y * row + x + w]);
             }
         }
         let mut rows: Vec<(u32, u32)> = rects.iter().map(|r| (r.y, r.y + r.h)).collect();
@@ -203,40 +222,11 @@ impl Mirror {
             done = done.max(y1);
         }
     }
-
-    /// The wire bytes of `rects`, rows in rect order.
-    pub fn pack(&self, rects: &[Rect]) -> Vec<u8> {
-        let row = self.width as usize * 4;
-        let len: u64 = rects.iter().map(|r| r.area() * 4).sum();
-        let mut out = Vec::with_capacity(len as usize);
-        for r in rects {
-            let (x, w) = (r.x as usize * 4, r.w as usize * 4);
-            for y in r.y as usize..(r.y + r.h) as usize {
-                out.extend_from_slice(&self.pixels[y * row + x..y * row + x + w]);
-            }
-        }
-        out
-    }
-
-    pub fn hash(&self) -> u64 {
-        let mut h = ContentHash::default();
-        h.update(&self.pixels);
-        h.finish()
-    }
-}
-
-/// The wire format for a wl_shm format, if it's one we advertise.
-pub fn wire_format(format: wl_shm::Format) -> Option<u8> {
-    match format {
-        wl_shm::Format::Argb8888 => Some(protocol::FORMAT_RGBA8888),
-        wl_shm::Format::Xrgb8888 => Some(protocol::FORMAT_RGBX8888),
-        _ => None,
-    }
 }
 
 /// wl_shm's ARGB8888 and XRGB8888 are little-endian words, bytes B, G, R, A
-/// in memory; the wire wants R, G, B, A.
-fn to_wire(src: &[u8], dst: &mut [u8]) {
+/// in memory; a mirror holds R, G, B, A.
+fn to_mirror(src: &[u8], dst: &mut [u8]) {
     let (px, _) = src.as_chunks::<4>();
     let (out, _) = dst.as_chunks_mut::<4>();
     // Whole words with masks, so the loop vectorizes: swap bytes 0 and 2.
@@ -316,8 +306,8 @@ mod tests {
         (0..width * height * 4).map(|i| ((i / 4 / width + seed) * 31 + i % (width * 4)) as u8).collect()
     }
 
-    /// A client's BGRA pixels in the wire's RGBA order.
-    fn wire(bgra: &[u8]) -> Vec<u8> {
+    /// A client's BGRA pixels in a mirror's RGBA order.
+    fn rgba(bgra: &[u8]) -> Vec<u8> {
         bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
     }
 
@@ -334,7 +324,7 @@ mod tests {
 
         fn delta(&self, s: &Surf) -> Delta {
             let m = s.mirror.as_ref().unwrap();
-            s.log.since(self.seq, m.width as u64 * m.height as u64, protocol::MAX_RECTS)
+            s.log.since(self.seq, m.width as u64 * m.height as u64, crate::protocol::MAX_RECTS)
         }
 
         /// Applies the delta the way the spec's "Applying a commit" does, and
@@ -373,18 +363,18 @@ mod tests {
         let (w, h) = (64, 48);
         let mut s = Surf::new(1);
         let first = image(w, h, 0);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        s.apply_buffer(&first, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
 
         let mut next = first.clone();
         for b in &mut next[(10 * w as usize + 5) * 4..(10 * w as usize + 9) * 4] {
             *b ^= 0xff;
         }
-        s.apply_buffer(&next, w, h, w as usize * 4, 1, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
+        s.apply_buffer(&next, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
         let delta = copy.delta(&s);
         assert!(!delta.full);
         assert_eq!(delta.rects, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
-        assert_eq!(copy.applied(&s), wire(&next));
+        assert_eq!(copy.applied(&s), rgba(&next));
     }
 
     #[test]
@@ -400,15 +390,15 @@ mod tests {
             out
         };
         let mut s = Surf::new(1);
-        s.apply_buffer(&padded(&base[..(w * h * 4) as usize]), w, h, stride, 1, vec![]);
+        s.apply_buffer(&padded(&base[..(w * h * 4) as usize]), w, h, stride, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
 
         let scrolled = &base[(7 * w * 4) as usize..((h + 7) * w * 4) as usize];
-        s.apply_buffer(&padded(scrolled), w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        s.apply_buffer(&padded(scrolled), w, h, stride, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h }]);
         let delta = copy.delta(&s);
         assert_eq!(delta.scroll, Some(7));
         assert_eq!(delta.rects, vec![Rect { x: 0, y: h - 7, w, h: 7 }]);
-        assert_eq!(copy.applied(&s), wire(scrolled));
+        assert_eq!(copy.applied(&s), rgba(scrolled));
     }
 
     #[test]
@@ -417,7 +407,7 @@ mod tests {
         let stride = w as usize * 4;
         let base = image(w, h + 7, 5);
         let mut s = Surf::new(1);
-        s.apply_buffer(&base[..stride * h as usize], w, h, stride, 1, vec![]);
+        s.apply_buffer(&base[..stride * h as usize], w, h, stride, PixelFormat::Rgba8888, vec![]);
 
         // Every row changes in a small commit; the next scroll must match against these rows.
         let mut damaged = base.clone();
@@ -426,13 +416,13 @@ mod tests {
         }
         let rows: Vec<Rect> = (0..h).map(|y| Rect { x: 0, y, w, h: 1 }).collect();
         for r in rows.chunks(10) {
-            s.apply_buffer(&damaged[..stride * h as usize], w, h, stride, 1, r.to_vec());
+            s.apply_buffer(&damaged[..stride * h as usize], w, h, stride, PixelFormat::Rgba8888, r.to_vec());
         }
         let copy = Copy::taken(&s);
         let scrolled = &damaged[7 * stride..(h as usize + 7) * stride];
-        s.apply_buffer(scrolled, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        s.apply_buffer(scrolled, w, h, stride, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h }]);
         assert_eq!(copy.delta(&s).scroll, Some(7));
-        assert_eq!(copy.applied(&s), wire(scrolled));
+        assert_eq!(copy.applied(&s), rgba(scrolled));
     }
 
     #[test]
@@ -441,20 +431,20 @@ mod tests {
         let stride = w as usize * 4;
         let base = image(w, h + 7, 5);
         let mut s = Surf::new(1);
-        s.apply_buffer(&base[..stride * h as usize], w, h, stride, 1, vec![]);
+        s.apply_buffer(&base[..stride * h as usize], w, h, stride, PixelFormat::Rgba8888, vec![]);
         let behind = Copy::taken(&s);
 
         let mut touched = base.clone();
         touched[0] ^= 0xff;
-        s.apply_buffer(&touched[..stride * h as usize], w, h, stride, 1, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
+        s.apply_buffer(&touched[..stride * h as usize], w, h, stride, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
         let current = Copy::taken(&s);
         let scrolled = &touched[7 * stride..(h as usize + 7) * stride];
-        s.apply_buffer(scrolled, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        s.apply_buffer(scrolled, w, h, stride, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h }]);
 
         assert_eq!(current.delta(&s).scroll, Some(7));
-        assert_eq!(current.applied(&s), wire(scrolled));
+        assert_eq!(current.applied(&s), rgba(scrolled));
         assert_eq!(behind.delta(&s).scroll, None);
-        assert_eq!(behind.applied(&s), wire(scrolled));
+        assert_eq!(behind.applied(&s), rgba(scrolled));
     }
 
     #[test]
@@ -463,19 +453,19 @@ mod tests {
         let stride = w as usize * 4;
         let first = image(w, h, 0);
         let mut s = Surf::new(1);
-        s.apply_buffer(&first, w, h, stride, 1, vec![]);
+        s.apply_buffer(&first, w, h, stride, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
 
         let mut next = first.clone();
         for b in &mut next[12 * stride + 8..12 * stride + 12] {
             *b ^= 0xff;
         }
-        s.apply_buffer(&next, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        s.apply_buffer(&next, w, h, stride, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h }]);
         let delta = copy.delta(&s);
         assert!(!delta.full);
         assert_eq!(delta.scroll, None);
         assert_eq!(delta.rects, vec![Rect { x: 0, y: 12, w, h: 1 }]);
-        assert_eq!(copy.applied(&s), wire(&next));
+        assert_eq!(copy.applied(&s), rgba(&next));
     }
 
     #[test]
@@ -483,9 +473,9 @@ mod tests {
         let (w, h) = (16, 40);
         let first = image(w, h, 0);
         let mut s = Surf::new(1);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        s.apply_buffer(&first, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        s.apply_buffer(&first, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h }]);
         assert_eq!(copy.delta(&s), Delta::default());
     }
 
@@ -494,41 +484,37 @@ mod tests {
         let (w, h) = (16, 16);
         let mut s = Surf::new(1);
         let first = image(w, h, 0);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        s.apply_buffer(&first, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
 
         // A third of the buffer each time: none alone is big enough to send whole.
         let mut last = first;
         for seed in 1..=4 {
             last = image(w, h, seed);
-            s.apply_buffer(&last, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h: h / 3 }]);
+            s.apply_buffer(&last, w, h, w as usize * 4, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w, h: h / 3 }]);
         }
         let delta = copy.delta(&s);
         let area: u64 = delta.rects.iter().map(Rect::area).sum();
         assert!(delta.full || area <= (w * h) as u64, "pending rects cover {area} pixels");
         let mut want = copy.pixels.clone();
         let row = w as usize * 4;
-        want[..row * (h / 3) as usize].copy_from_slice(&wire(&last)[..row * (h / 3) as usize]);
+        want[..row * (h / 3) as usize].copy_from_slice(&rgba(&last)[..row * (h / 3) as usize]);
         assert_eq!(copy.applied(&s), want);
     }
 
     #[test]
     fn a_size_change_is_full() {
         let mut s = Surf::new(1);
-        s.apply_buffer(&image(8, 8, 0), 8, 8, 32, 1, vec![]);
+        s.apply_buffer(&image(8, 8, 0), 8, 8, 32, PixelFormat::Rgba8888, vec![]);
         let copy = Copy::taken(&s);
-        s.apply_buffer(&image(9, 8, 0), 9, 8, 36, 1, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
+        s.apply_buffer(&image(9, 8, 0), 9, 8, 36, PixelFormat::Rgba8888, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
         assert!(copy.delta(&s).full);
     }
 
     #[test]
-    fn packing_converts_to_rgba() {
-        let s = {
-            let mut s = Surf::new(1);
-            s.apply_buffer(&[1, 2, 3, 4, 5, 6, 7, 8], 2, 1, 8, 1, vec![]);
-            s
-        };
-        let m = s.mirror.as_ref().unwrap();
-        assert_eq!(m.pack(&[Rect { x: 1, y: 0, w: 1, h: 1 }]), vec![7, 6, 5, 8]);
+    fn a_mirror_holds_rgba() {
+        let mut s = Surf::new(1);
+        s.apply_buffer(&[1, 2, 3, 4, 5, 6, 7, 8], 2, 1, 8, PixelFormat::Rgba8888, vec![]);
+        assert_eq!(s.mirror.as_ref().unwrap().pixels, vec![3, 2, 1, 4, 7, 6, 5, 8]);
     }
 }

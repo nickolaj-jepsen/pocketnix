@@ -87,7 +87,6 @@ use crate::apps::AppList;
 use crate::apps::Env;
 use crate::damage::Viewport;
 use crate::damage::surface_damage_to_buffer;
-use crate::flush::Layer;
 use crate::gui::Gui;
 use crate::icons::HashCache;
 use crate::launch::Launch;
@@ -96,9 +95,10 @@ use crate::launcher::InputSerials;
 use crate::popup::solve_in_toplevel;
 use crate::protocol;
 use crate::protocol::Rect;
+use crate::scene::Layer;
+use crate::surface::PixelFormat;
 use crate::surface::Surf;
 use crate::surface::SurfCell;
-use crate::surface::wire_format;
 use crate::surface::with_surf;
 use crate::text_input::TextInputs;
 use crate::touch::PerPointGrab;
@@ -196,13 +196,10 @@ pub struct State {
     pub initial_scales: HashMap<u32, f64>,
     /// Per window id, the surfaces as the last flush laid them out.
     pub layouts: HashMap<u32, Vec<Layer>>,
-    /// Frame callbacks sent to the app with a commit, per window id, with
-    /// the seq the app must present before they fire.
-    pub held: HashMap<u32, Vec<(u32, smithay::reexports::wayland_server::protocol::wl_callback::WlCallback)>>,
-    /// Per window id, the groups sent and not yet presented, oldest first:
-    /// the last seq of each, and its bytes on the wire.
-    pub unpresented: HashMap<u32, std::collections::VecDeque<(u32, usize)>>,
-    /// See `flush::FRAMES_IN_FLIGHT`.
+    /// Frame callbacks the emitter that showed their window left waiting
+    /// when it went away, per window id, for the next one's replay.
+    pub unclaimed_callbacks: HashMap<u32, Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>>,
+    /// See `emitter::FRAMES_IN_FLIGHT`.
     pub frames_in_flight: usize,
     /// Surfaces that committed frame callbacks not yet sent or fired.
     pub cb_surfaces: Vec<WlSurface>,
@@ -320,9 +317,8 @@ impl State {
             windows: HashMap::new(),
             initial_scales: HashMap::new(),
             layouts: HashMap::new(),
-            held: HashMap::new(),
-            unpresented: HashMap::new(),
-            frames_in_flight: crate::flush::FRAMES_IN_FLIGHT,
+            unclaimed_callbacks: HashMap::new(),
+            frames_in_flight: crate::emitter::FRAMES_IN_FLIGHT,
             cb_surfaces: Vec::new(),
             client_scales: HashMap::new(),
             grabs: Vec::new(),
@@ -699,7 +695,7 @@ impl CompositorHandler for State {
 /// protocol error instead.
 fn take_buffer(s: &mut Surf, buffer: &WlBuffer, damage: &[Damage]) -> Result<(), String> {
     let result = shm::with_buffer_contents(buffer, |ptr, len, spec| {
-        let Some(format) = wire_format(spec.format) else {
+        let Some(format) = PixelFormat::from_shm(spec.format) else {
             warn!("unsupported shm format {:?}", spec.format);
             return Ok(());
         };

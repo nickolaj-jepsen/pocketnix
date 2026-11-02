@@ -4,6 +4,7 @@
 
 mod apps;
 mod damage;
+mod emitter;
 mod flush;
 mod gui;
 mod guestram;
@@ -72,7 +73,7 @@ fn parse_args() -> Result<Args> {
         guest_socket: guestram::GUEST_SOCKET.into(),
         wayland_display: "wayland-0".into(),
         log_hashes: std::env::var("POCKETNIX_COMPOSITOR_LOG_HASHES").is_ok_and(|v| v == "1"),
-        frames_in_flight: flush::FRAMES_IN_FLIGHT,
+        frames_in_flight: emitter::FRAMES_IN_FLIGHT,
     };
     let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
