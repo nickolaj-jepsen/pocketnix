@@ -49,6 +49,7 @@ commands:
                          check, fetch and switch to a newer system; --allow-builds
                          compiles what a managed guest's plan lists
   update-cancel          stop a running check or download
+  reclaim                collect garbage, optimise the store and trim
   switch-generation <n>  switch to generation <n> (a rollback, or forward again)
   history [limit]        print the user's shell history, newest first
   selections [json]      print a managed guest's selections (protocol.Selections),
@@ -126,7 +127,7 @@ func runAgent(args []string) error {
 		default:
 			return ctl.Reboot()
 		}
-	case "updates", "update-check", "update", "update-cancel", "switch-generation", "history",
+	case "updates", "update-check", "update", "update-cancel", "reclaim", "switch-generation", "history",
 		"package-add", "package-remove", "run":
 		ctl, err := c.Control()
 		if err != nil {
@@ -401,6 +402,8 @@ func agentUpdates(ctl *client.Control, cmd string, args []string) error {
 		}
 	case "update-cancel":
 		return ctl.UpdateCancel()
+	case "reclaim":
+		start = ctl.Reclaim
 	case "switch-generation":
 		if len(args) != 1 {
 			return errUsage
