@@ -17,7 +17,10 @@ import java.util.concurrent.LinkedBlockingQueue
  * The one GUI stream: dials it, says hello, and hands the compositor's
  * messages to [listener] on its own thread, reconnecting with backoff until
  * [stop]. The agent restarting or the compositor closing over an error only
- * costs a reconnect, whose replay restores everything.
+ * costs a reconnect, whose replay restores everything. The compositor answers
+ * the stream's Hello itself, so a compositor that is down
+ * ([Wire.CODE_UNAVAILABLE]) or never answers leaves the link unconnected,
+ * [Listener.connected] uncalled, and retrying.
  */
 class GuiLink(
     private val appVersion: String,
@@ -74,13 +77,21 @@ class GuiLink(
     private fun run(dialer: AgentDialer, hashes: Boolean) {
         val me = Thread.currentThread()
         var backoff = MIN_BACKOFF_MS
+        var downLogged = false
+        // Set from the dial on: [stop] must wake a thread still waiting for the compositor's Hello.
+        val dialing = AgentDialer {
+            dialer.dial().also {
+                stream = it
+                if (thread !== me) it.close()
+            }
+        }
         while (thread === me) {
             var s: AgentStream? = null
             var w: Writer? = null
             var announced = false
             var error: Throwable? = null
             try {
-                s = dialer.open(Protocol.hello("gui", appVersion)).first
+                s = dialing.open(Protocol.hello("gui", appVersion)).first
                 stream = s
                 if (thread !== me) break
                 w = Writer(s)
@@ -97,6 +108,7 @@ class GuiLink(
                 writer = w
                 announced = true
                 backoff = MIN_BACKOFF_MS
+                downLogged = false
                 Log.i(TAG, "connected to ${hello.compositor} (instance ${hello.instance})")
                 listener.connected(hello)
                 while (true) {
@@ -112,6 +124,10 @@ class GuiLink(
                     Log.i(TAG, "the agent has the GUI off: ${e.message}")
                     if (thread === me) runCatching { listener.disabled(e) }.onFailure { Log.w(TAG, "disabled handler failed", it) }
                     break
+                }
+                if (e.code == Wire.CODE_UNAVAILABLE && !downLogged) {
+                    downLogged = true
+                    Log.i(TAG, "the compositor is down: ${e.message}")
                 }
             } catch (e: GuiProtocolException) {
                 error = e

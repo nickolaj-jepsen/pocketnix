@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import java.net.ServerSocket
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -44,8 +45,8 @@ class GuiLinkUnavailableTest {
 
     @Test
     fun aBackendDownIsNotRunningAndComesUpLater() {
-        @Volatile var down = true
-        val agent = FakeAgent(refuse = { if (down) Refusal("GUI socket: no such file", Wire.CODE_UNAVAILABLE) else null }) { conn ->
+        val down = AtomicBoolean(true)
+        val agent = FakeAgent(refuse = { if (down.get()) Refusal("GUI socket: no such file", Wire.CODE_UNAVAILABLE) else null }) { conn ->
             conn.output.write(CompositorFrames().hello("i-1").ready().bytes())
             conn.output.flush()
             conn.input.read()
@@ -59,7 +60,7 @@ class GuiLinkUnavailableTest {
                 assertFalse(link.connected)
                 assertEquals(emptyList<String>(), events.toList())
 
-                down = false
+                down.set(false)
                 assertEquals("connected", events.poll(10, TimeUnit.SECONDS))
                 assertTrue(link.connected)
             } finally {
