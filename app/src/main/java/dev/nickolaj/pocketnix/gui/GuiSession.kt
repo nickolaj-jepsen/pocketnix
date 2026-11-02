@@ -20,7 +20,7 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
-import dev.nickolaj.pocketnix.core.Foreground
+import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.guard
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -147,7 +147,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
             },
             main
         )
-        Foreground.onVisible { launchPending() }
+        AppForeground.process.onVisible { launchPending() }
         appSettings.onChange = {
             sendSettings(force = false)
             onMain("app settings: windows") { for (v in views.values) v.host?.settingsChanged() }
@@ -432,7 +432,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
             state.instance
         } ?: return@onMain
         val intent = GuiWindowActivity.intent(app, instance, id)
-        if (Foreground.visible) {
+        if (AppForeground.process.visible.value) {
             Log.i(TAG, "window ${id.u}: opening")
             app.startActivity(intent)
         } else {
@@ -448,7 +448,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
      * its task, and Recents brings it back.
      */
     private fun launchPending() = onMain("launching waiting windows") {
-        if (!Foreground.visible) return@onMain
+        if (!AppForeground.process.visible.value) return@onMain
         val ids = synchronized(lock) {
             state.windows.values.filter { it.toplevel.tab.isEmpty() }.map { it.id }
                 .filter { id -> views[id]?.let { it.host == null && !it.closeAsked && !it.claimed } == true }
@@ -539,7 +539,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
     /** Selects window [id]'s tab and brings the terminal screen forward, while Android lets pocketnix. */
     private fun showTab(id: Int) {
         selectTab(id)
-        if (Foreground.visible) {
+        if (AppForeground.process.visible.value) {
             app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
@@ -766,7 +766,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
 
     /** Brings [window]'s task or tab forward, opening it when it has none; only while Android lets pocketnix. */
     internal fun raise(window: Int) {
-        if (!Foreground.visible) return
+        if (!AppForeground.process.visible.value) return
         val v = views[window] ?: return
         if (synchronized(lock) { state.windows[window]?.toplevel?.tab.orEmpty() }.isNotEmpty()) {
             v.claimed = false
@@ -891,7 +891,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
             guard("sweeping window tasks") { GuiWindowActivity.removeTasks(context) { true } }
             // A launch's task can't be told from a fresh one while the process starts, but by its first
             // activity every other launch task is a card from a dead session.
-            Foreground.onFirstCreated { activity ->
+            AppForeground.process.onFirstCreated { activity ->
                 for (t in activity.getSystemService(ActivityManager::class.java).appTasks) {
                     runCatching { if (GuiWindowActivity.isLaunchTask(t) && t.taskInfo.taskId != activity.taskId) t.finishAndRemoveTask() }
                 }

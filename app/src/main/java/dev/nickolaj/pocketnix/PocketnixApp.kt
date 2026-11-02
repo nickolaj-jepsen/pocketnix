@@ -2,7 +2,7 @@ package dev.nickolaj.pocketnix
 
 import android.app.Application
 import android.util.Log
-import dev.nickolaj.pocketnix.core.Foreground
+import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiSession
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -20,7 +20,7 @@ class PocketnixApp : Application() {
             if (t === mainLooper.thread) crash?.uncaughtException(t, e) else Log.e("PocketnixApp", "uncaught in ${t.name}; the thread ends, the app stays", e)
         }
         exemptHiddenApis()
-        registerActivityLifecycleCallbacks(Foreground)
+        registerActivityLifecycleCallbacks(AppForeground.process)
         // Every entry point runs this, so a stale guest window's card never shows a window that's gone.
         GuiSession.sweep(this)
         DiskImage.sweepParts(this)
