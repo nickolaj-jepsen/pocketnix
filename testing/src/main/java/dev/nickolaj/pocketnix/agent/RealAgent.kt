@@ -10,21 +10,24 @@ import org.junit.Assume.assumeTrue
 
 /**
  * The real Go agent, POCKETNIX_AGENT (which `nix run .#gradle` sets), serving
- * [config] (agent.json's JSON) over TCP on loopback. Without the binary the
- * calling test is skipped, and under CI it fails instead.
+ * over TCP on loopback the agent.json JSON that [config] returns, given the
+ * temporary [dir] this deletes on [close]. Without the binary the calling test
+ * is skipped, and under CI it fails instead.
  */
-class RealAgent(config: String) : Closeable {
+class RealAgent(config: (dir: File) -> String) : Closeable {
+    constructor(config: String) : this({ config })
+
     private val bin = System.getenv("POCKETNIX_AGENT").orEmpty().also { bin ->
         if (System.getenv("CI") == "true") check(bin.isNotEmpty()) { "POCKETNIX_AGENT must be set under CI" }
         assumeTrue("POCKETNIX_AGENT not set", bin.isNotEmpty())
     }
-    private val dir = Files.createTempDirectory("pocketnix-agent").toFile()
+    val dir: File = Files.createTempDirectory("pocketnix-agent").toFile()
     private val process: Process
     val port = ServerSocket(0).use { it.localPort }
     val dialer = TcpDialer("127.0.0.1", port)
 
     init {
-        File(dir, "agent.json").writeText(config)
+        File(dir, "agent.json").writeText(config(dir))
         process = ProcessBuilder(
             bin,
             "--config",

@@ -7,7 +7,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.PtyBackend
-import dev.nickolaj.pocketnix.agent.TcpDialer
+import dev.nickolaj.pocketnix.agent.RealAgent
 import dev.nickolaj.pocketnix.agent.open
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.VmState
@@ -20,9 +20,6 @@ import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.backend
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.ServerSocket
-import java.net.Socket
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -50,42 +47,19 @@ import org.junit.Test
  * is skipped as `pending: <item>`.
  */
 class SkeletonTest {
-    private lateinit var agent: Process
-    private lateinit var dir: File
-    private var port = 0
+    private lateinit var agent: RealAgent
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val dialer get() = TcpDialer("127.0.0.1", port)
+    private val dialer get() = agent.dialer
 
     @Before
     fun startAgent() {
-        val bin = System.getenv("POCKETNIX_AGENT")
-        if (System.getenv("CI") == "true") check(!bin.isNullOrEmpty()) { "POCKETNIX_AGENT must be set under CI" }
-        assumeTrue("POCKETNIX_AGENT not set", !bin.isNullOrEmpty())
-        dir = Files.createTempDirectory("pocketnix-skeleton").toFile()
-        File(dir, "agent.json").writeText("""{"shell":"/bin/sh", "terminal":{"profiles":[{"name":"shell"}]}}""")
-        port = ServerSocket(0).use { it.localPort }
-        agent = ProcessBuilder(
-            bin,
-            "--config",
-            File(dir, "agent.json").path,
-            "--listen",
-            "tcp:127.0.0.1:$port",
-            "--no-power",
-            "--guest-socket",
-            File(dir, "guest.sock").path
-        ).redirectErrorStream(true).redirectOutput(File(dir, "agent.log")).start()
-        val deadline = System.currentTimeMillis() + 10_000
-        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
-            check(System.currentTimeMillis() < deadline) { "agent didn't listen: " + File(dir, "agent.log").readText() }
-            Thread.sleep(50)
-        }
+        agent = RealAgent("""{"shell":"/bin/sh", "terminal":{"profiles":[{"name":"shell"}]}}""")
     }
 
     @After
     fun stop() {
         scope.cancel()
-        if (::agent.isInitialized) agent.destroy().also { agent.waitFor(5, TimeUnit.SECONDS) }
-        if (::dir.isInitialized) dir.deleteRecursively()
+        if (::agent.isInitialized) agent.close()
     }
 
     /** Dial, Hellos, the control stream's config, then a pty tab that echoes and closes. */
@@ -129,7 +103,7 @@ class SkeletonTest {
     fun aTabThroughTheTerminalFeature() = FeatureHarness().use { h ->
         val terminal = TerminalFeature(
             Tabs(ContextWrapper(null), ConsoleLog().backend(), "pocketnix skeleton"),
-            FontCache(File(dir, "fonts"), "pocketnix skeleton"),
+            FontCache(File(agent.dir, "fonts"), "pocketnix skeleton"),
             h.control,
             { dialer },
             "pocketnix skeleton",
@@ -157,7 +131,7 @@ class SkeletonTest {
     /** The debug TCP engine reaches the agent, and declares that it boots nothing: no power, no local disk. */
     @Test
     fun tcpEngineCapabilities() {
-        val engine = TcpEngine("127.0.0.1", port)
+        val engine = TcpEngine("127.0.0.1", agent.port)
         assertFalse(engine.capabilities.power)
         assertFalse(engine.capabilities.localDisk)
         engine.start({ VmSettings(memoryMb = 512, cpus = 1, network = false) }, ConsoleLog())

@@ -16,7 +16,6 @@ import java.net.SocketTimeoutException
 import java.net.UnixDomainSocketAddress
 import java.nio.ByteBuffer
 import java.nio.channels.SocketChannel
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +35,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -45,11 +43,10 @@ import org.junit.Test
  * POCKETNIX_AGENT, the agent binary, which `nix run .#gradle` sets.
  */
 class AgentIntegrationTest {
-    private lateinit var agent: Process
-    private lateinit var dir: File
-    private var port = 0
+    private lateinit var agent: RealAgent
+    private val dir get() = agent.dir
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val dialer get() = TcpDialer("127.0.0.1", port)
+    private val dialer get() = agent.dialer
 
     private fun freePort() = ServerSocket(0).use { it.localPort }
     private fun freeUdpPort() = DatagramSocket(0).use { it.localPort }
@@ -59,9 +56,6 @@ class AgentIntegrationTest {
 
     @Before
     fun startAgent() {
-        val bin = System.getenv("POCKETNIX_AGENT")
-        assumeTrue("POCKETNIX_AGENT not set", !bin.isNullOrEmpty())
-        dir = Files.createTempDirectory("pocketnix-agent").toFile()
         echo = ServerSocket(0)
         Thread {
             while (true) {
@@ -79,8 +73,8 @@ class AgentIntegrationTest {
                 runCatching { udpEcho.send(DatagramPacket(reply, reply.size, p.socketAddress)) }
             }
         }.apply { isDaemon = true }.start()
-        File(dir, "history").writeText("ls\nmake\n")
-        File(dir, "agent.json").writeText(
+        agent = RealAgent { dir ->
+            File(dir, "history").writeText("ls\nmake\n")
             """
             {"shell":"/bin/sh", "history":"${File(dir, "history").path}",
              "filesRoot":"${File(dir, "files").apply { mkdirs() }.path}", "share":{"directory":"${File(dir, "inbox").path}"},
@@ -91,33 +85,15 @@ class AgentIntegrationTest {
                {"name":"size","command":"while read l; do stty size; done"}],
                "theme":{"colors":{"background":"#123456"}}}}
             """.trimIndent()
-        )
-        port = freePort()
-        agent = ProcessBuilder(
-            bin,
-            "--config",
-            File(dir, "agent.json").path,
-            "--listen",
-            "tcp:127.0.0.1:$port",
-            "--no-power",
-            "--guest-socket",
-            File(dir, "guest.sock").path
-        )
-            .redirectErrorStream(true).redirectOutput(File(dir, "agent.log")).start()
-        val deadline = System.currentTimeMillis() + 10_000
-        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
-            check(System.currentTimeMillis() < deadline) { "agent didn't listen: " + File(dir, "agent.log").readText() }
-            Thread.sleep(50)
         }
     }
 
     @After
     fun stop() {
         scope.cancel()
-        if (::agent.isInitialized) agent.destroy()
+        if (::agent.isInitialized) agent.close()
         if (::echo.isInitialized) echo.close()
         if (::udpEcho.isInitialized) udpEcho.close()
-        if (::dir.isInitialized) dir.deleteRecursively()
     }
 
     @Test
