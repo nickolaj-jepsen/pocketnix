@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.host
 
 import dev.nickolaj.pocketnix.agent.HostState
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import kotlinx.coroutines.CoroutineScope
@@ -24,8 +25,7 @@ interface HostStateSource {
  * connected and sent to it as host-state ([HostStateSync]).
  */
 class HostFeature(val source: HostStateSource, private val debounceMs: Long = HostStateSync.DEBOUNCE_MS) : Feature {
-    // nix/wire.nix's FeatureHost.
-    override val id = "host"
+    override val id = Wire.FEATURE_HOST
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         source.start()

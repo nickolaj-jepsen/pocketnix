@@ -68,8 +68,7 @@ interface GuestNotices {
  * [notices], and what the user does with one goes back through [answer].
  */
 class NotifyFeature(private val notices: GuestNotices) : Feature {
-    // nix/wire.nix's FeatureNotify.
-    override val id = "notify"
+    override val id = Wire.FEATURE_NOTIFY
 
     // The live link's control and attach scope; null while detached.
     @Volatile private var live: Pair<ControlChannel, CoroutineScope>? = null

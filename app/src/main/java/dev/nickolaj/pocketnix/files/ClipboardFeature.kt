@@ -42,8 +42,7 @@ interface PhoneClipboard {
  * leaves them be.
  */
 class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion: String) : Feature {
-    // nix/wire.nix's FeatureClipboard, which the agent advertises from F4a on; older agents serve it unadvertised.
-    override val id = "clipboard"
+    override val id = Wire.FEATURE_CLIPBOARD
 
     private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val streams: TrackedDialer, val hostname: () -> String?)
 
