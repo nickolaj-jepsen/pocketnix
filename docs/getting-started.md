@@ -176,6 +176,67 @@ ssh -p 2022 alice@127.0.0.1
 or use `pocketnix ssh-proxy` as an ssh `ProxyCommand` (see
 `pocketnix ssh-proxy -h`). A VPN in the guest, such as Tailscale, works too.
 
+## A remote machine
+
+The agent and the compositor can run on another Linux machine instead of a
+phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
+its unix socket. They run as one ordinary user, never root, and the phone can't
+rebuild, reclaim, power off or re-time the machine, or get its listeners offered
+(`remoteAgentConfig` in `nix/gui-units.nix` lists what's off). Terminal tabs and
+Wayland apps work, drawn by the compositor and sent compressed on the stream, since a
+remote has no guest RAM. Shared Android folders don't: they need a root agent,
+and the agent's features map says so.
+
+The socket is `$XDG_RUNTIME_DIR/pocketnix/agent.sock`, in a directory only that
+user can enter. The agent also refuses any peer but root and its own user.
+
+On NixOS, with `nixosModules.remote` (its options are `pocketnix.remote.*` in
+[Options](options.md)):
+
+```nix
+{
+  imports = [pocketnix.nixosModules.remote];
+  pocketnix.remote = {
+    enable = true;
+    user = "alice";
+  };
+}
+```
+
+The user lingers, so the services run without a login. A desktop of the
+machine's own carries on undisturbed: the compositor has its own Wayland
+display, which only the app's tabs and the apps it launches see.
+
+On any Linux with Nix, in the foreground until interrupted:
+
+```bash
+nix run github:nickolaj-jepsen/pocketnix#remote-agent
+```
+
+It needs `$XDG_RUNTIME_DIR`, as a login session sets it, and refuses to start
+beside another copy or the services above. Its config is a file in the store,
+with no secrets in it.
+
+The app's key needs ssh forwarding and nothing else:
+
+```text
+restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
+```
+
+- Don't add `permitopen`: it can't name a unix socket, and any `permitopen`
+  refuses every socket forward.
+- sshd must allow it: `AllowTcpForwarding` set to `no`, or `DisableForwarding`,
+  also refuses socket forwards, whatever `AllowStreamLocalForwarding` says. The
+  NixOS module checks its own machine's `services.openssh.settings`.
+- This key can reach the agent, and so has that user's shell. It can also
+  forward to any other socket or local port that user can reach.
+- To try it from a computer, forward the socket and talk to the agent as the app does:
+
+  ```bash
+  ssh -N -L /tmp/agent.sock:/run/user/1000/pocketnix/agent.sock alice@machine &
+  pocketnix agent --connect unix:/tmp/agent.sock exec
+  ```
+
 ## Things to know
 
 - Uninstalling the app, or clearing its data, deletes the VM's disk. Back up

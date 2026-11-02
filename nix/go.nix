@@ -1,6 +1,7 @@
 # One Go module, built per use: by default the guest's binaries, from a
 # source without the tests or the other commands, so neither rebuilds the
-# guest's image; `withTests` vets and tests the whole module instead.
+# guest's image; `withTests` vets and tests the whole module instead. `tags`
+# are Go build tags: "remote" builds a remote's agent, without eBPF, FUSE or D-Bus.
 {
   lib,
   stdenv,
@@ -11,11 +12,14 @@
   pname ? "pocketnix",
   subPackages ? ["cmd/pocketnix-agent" "cmd/pocketnix-guest"],
   withTests ? false,
+  tags ? [],
 }: let
+  # bpf2go's output is only compiled by a build that imports internal/portwatch; `go vet ./...` does.
+  needsBPF = withTests || tags == [];
   otherCommands = lib.filter (c: !lib.elem "cmd/${c}" subPackages) (lib.attrNames (builtins.readDir ../go/cmd));
 in
   buildGoModule (finalAttrs: {
-    inherit pname;
+    inherit pname tags;
     # The app shares it; a git rev here would rebuild the agent, and so the image, on every commit.
     version = lib.fileContents ../VERSION;
     src = lib.fileset.toSource {
@@ -43,13 +47,22 @@ in
       // lib.optionalAttrs (stdenv.buildPlatform != stdenv.hostPlatform) {GO_EXTLINK_ENABLED = "0";};
     # bpf2go's clang and llvm-strip. Unwrapped: the wrapper's hardening flags aren't valid for BPF,
     # and its cross-compiling name is target-prefixed.
-    nativeBuildInputs = [llvmPackages.clang-unwrapped llvmPackages.llvm];
+    nativeBuildInputs = lib.optionals needsBPF [llvmPackages.clang-unwrapped llvmPackages.llvm];
     # The BPF object is git-ignored; GOOS/GOARCH cleared so the generator runs on the build platform.
-    preBuild = "GOOS= GOARCH= go generate ./internal/portwatch";
+    preBuild = lib.optionalString needsBPF "GOOS= GOARCH= go generate ./internal/portwatch";
     doCheck = withTests;
     # The --inject tests edit a real ext4 image; notifyd's run a private session bus.
     nativeCheckInputs = [e2fsprogs dbus];
-    preCheck = "go vet ./...";
+    preCheck = "go vet ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...";
+    # What the tags are for: stop the build if a dependency they leave out comes back.
+    postInstall = lib.optionalString (tags != [] && !withTests) ''
+      for bin in $out/bin/*; do
+        if go version -m "$bin" | grep -E 'cilium/ebpf|hanwen/go-fuse|godbus/dbus'; then
+          echo "$bin links what the tags ${toString tags} leave out" >&2
+          exit 1
+        fi
+      done
+    '';
     ldflags = [
       "-s"
       "-X main.version=${finalAttrs.version}"

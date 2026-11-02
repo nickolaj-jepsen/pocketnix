@@ -133,6 +133,10 @@ and until then their code lives in `:app`'s packages.)
   error. Core features stay inside the agent, since tabs are its children
   and an agent restart ends them; heavy or experimental backends run as
   their own processes. `gui` is the one served this way, by the compositor.
+- On a remote the agent listens on a unix socket instead, in a directory only
+  its user can enter; ssh is what carries the app there. A unix listener admits
+  only root and the agent's own uid by peer credentials, as vsock's admits only
+  the host, and it refuses a path another agent still serves.
 - Guest programs reach the agent on `/run/pocketnix/guest.sock`, which admits
   root and the session user by peer credentials. Requests can pass file
   descriptors, so the root agent never opens a path on a user's behalf. The

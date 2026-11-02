@@ -95,3 +95,12 @@ that cross directories.
   with "no symbol version", and `KBUILD_MODPOST_WARN=1` lets a symbol the
   Image lacks build fine and fail only at load (boot goes on without the
   module). Refresh `sourceRev` and `kernelSource`'s hash with the Image.
+- `systemd.user.*` units reach every user's manager: a unit for one user
+  needs `unitConfig.ConditionUser`, or a lingering second user runs it too.
+- A shell script's background job starts with SIGINT and SIGQUIT ignored, which
+  Go keeps and the agent would pass on to its tabs, where Ctrl-C would then stop
+  nothing: `remote-agent` starts them through `env --default-signal`.
+- `AllowTcpForwarding no` and `DisableForwarding` refuse streamlocal, and any
+  authorized_keys `permitopen` refuses every streamlocal channel, while one naming a
+  socket stops the key authenticating. `nixosModules.remote`'s assertion and
+  `checks.remote`'s sshd follow this.

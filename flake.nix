@@ -31,6 +31,11 @@
       {
         # The guest's agent and pocketnix-guest.
         pocketnix = pkgs.callPackage ./nix/go.nix {};
+        # A remote's agent and pocketnix-guest, without eBPF, FUSE or D-Bus.
+        pocketnix-remote = pkgs.callPackage ./nix/go.nix {
+          pname = "pocketnix-remote";
+          tags = ["remote"];
+        };
         pocketnix-cli = pkgs.callPackage ./nix/cli.nix {};
         default = own.pocketnix-cli;
         # On aarch64 it's the guest's gui.package; from x86_64 it builds under binfmt (slow).
@@ -76,6 +81,11 @@
           type = "app";
           program = nixpkgs.lib.getExe (import ./nix/dev-agent.nix {inherit pkgs self;});
           meta.description = "Run the example guest's agent on this machine for the app on the Android emulator";
+        };
+        remote-agent = {
+          type = "app";
+          program = nixpkgs.lib.getExe (import ./nix/remote-agent.nix {inherit pkgs self;});
+          meta.description = "Run the agent and compositor on this machine in the foreground, as a remote for the app to reach over ssh";
         };
         # The app's package search: pocketnix's nixpkgs for aarch64-linux, gzipped
         # lines of attribute, version and description (PackageIndex reads them).
@@ -172,6 +182,8 @@
       };
     # For the desktop the guests update from (`pocketnix.guest.updates.buildHost`).
     nixosModules.buildHost = ./nix/build-host.nix;
+    # A machine the app reaches over ssh.
+    nixosModules.remote = import ./nix/remote.nix {inherit self;};
 
     templates.default = {
       path = ./templates/default;
@@ -202,6 +214,11 @@
         own = self.packages.${pkgs.stdenv.hostPlatform.system};
       in {
         go = pkgs.callPackage ./nix/go.nix {withTests = true;};
+        go-remote = pkgs.callPackage ./nix/go.nix {
+          pname = "pocketnix-remote";
+          withTests = true;
+          tags = ["remote"];
+        };
         compositor = pkgs.callPackage ./nix/compositor.nix {withTests = true;};
         avf-boot = pkgs.callPackage ./nix/avf-boot-test.nix {
           name = "avf-boot";
@@ -324,6 +341,10 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         x86_64-linux.gui = import ./nix/gui-test.nix {
+          inherit self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+        x86_64-linux.remote = import ./nix/remote-test.nix {
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
