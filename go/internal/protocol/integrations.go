@@ -22,7 +22,8 @@ const (
 	TypeShareText = "share-text"
 )
 
-// Event is an agent push for the app to act on.
+// Event is an agent push for the app to act on. A push never has a
+// top-level "id": the app takes a message with one for a request's answer.
 type Event struct {
 	Type  string `json:"type"`
 	Title string `json:"title,omitempty"`
@@ -176,7 +177,9 @@ type GuestRequest struct {
 // GuestReply answers a GuestRequest: Error is set when it failed.
 type GuestReply struct {
 	Error string `json:"error,omitempty"`
-	Text  string `json:"text,omitempty"`
+	// Code is [Error]'s Code for a failed request.
+	Code string `json:"code,omitempty"`
+	Text string `json:"text,omitempty"`
 	// ID is a notify's notification id.
 	ID uint32 `json:"id,omitempty"`
 

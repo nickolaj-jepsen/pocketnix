@@ -1,0 +1,141 @@
+package dev.nickolaj.pocketnix
+
+import com.termux.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.PtyBackend
+import dev.nickolaj.pocketnix.agent.TcpDialer
+import dev.nickolaj.pocketnix.agent.open
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * The walking skeleton: the app's main path against the real Go agent over
+ * TCP, POCKETNIX_AGENT (which `nix run .#gradle` sets). Under CI it fails
+ * rather than skips without the agent. A step whose work item hasn't landed
+ * is skipped as `pending: <item>`.
+ */
+class SkeletonTest {
+    private lateinit var agent: Process
+    private lateinit var dir: File
+    private var port = 0
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dialer get() = TcpDialer("127.0.0.1", port)
+
+    @Before
+    fun startAgent() {
+        val bin = System.getenv("POCKETNIX_AGENT")
+        if (System.getenv("CI") == "true") check(!bin.isNullOrEmpty()) { "POCKETNIX_AGENT must be set under CI" }
+        assumeTrue("POCKETNIX_AGENT not set", !bin.isNullOrEmpty())
+        dir = Files.createTempDirectory("pocketnix-skeleton").toFile()
+        File(dir, "agent.json").writeText("""{"shell":"/bin/sh", "terminal":{"profiles":[{"name":"shell"}]}}""")
+        port = ServerSocket(0).use { it.localPort }
+        agent = ProcessBuilder(
+            bin,
+            "--config",
+            File(dir, "agent.json").path,
+            "--listen",
+            "tcp:127.0.0.1:$port",
+            "--no-power",
+            "--guest-socket",
+            File(dir, "guest.sock").path
+        ).redirectErrorStream(true).redirectOutput(File(dir, "agent.log")).start()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
+            check(System.currentTimeMillis() < deadline) { "agent didn't listen: " + File(dir, "agent.log").readText() }
+            Thread.sleep(50)
+        }
+    }
+
+    @After
+    fun stop() {
+        scope.cancel()
+        if (::agent.isInitialized) agent.destroy()
+        if (::dir.isInitialized) dir.deleteRecursively()
+    }
+
+    /** Dial, Hellos, the control stream's config, then a pty tab that echoes and closes. */
+    @Test
+    fun mainPath() = runBlocking {
+        val (s, hello) = dialer.open(Protocol.hello("control", "pocketnix skeleton"))
+        s.close()
+        assertEquals("hello", hello.getString("type"))
+        assertEquals(1, hello.getInt("version"))
+
+        val ctl = ControlChannel(scope, "pocketnix skeleton")
+        ctl.start(dialer)
+        withTimeout(10_000) { ctl.link.filterIsInstance<ControlChannel.Link.Up>().first() }
+        val cfg = withTimeout(10_000) { ctl.config.filterNotNull().first() }
+        assertEquals("shell", cfg.defaultProfile)
+
+        val sink = Recorder()
+        val pty = PtyBackend(dialer, null, "pocketnix skeleton")
+        pty.start(80, 24, 10, 20, sink)
+        val line = "echo skeleton-ok\r".toByteArray()
+        pty.write(line, 0, line.size)
+        sink.awaitLine("skeleton-ok")
+        pty.close()
+        assertTrue(sink.done.await(10, TimeUnit.SECONDS))
+        ctl.stop()
+    }
+
+    @Test
+    fun featuresMapIsExchanged() = pending("F3")
+
+    @Test
+    fun aTabThroughTheTerminalFeature() = pending("F8e")
+
+    @Test
+    fun tcpEngineCapabilities() = pending("F9")
+
+    @Test
+    fun activeGuestIsTheDebugTcpRecord() = pending("F12")
+
+    @Test
+    fun mainPathOverSsh() = pending("R3")
+
+    private fun pending(item: String) = assumeTrue("pending: $item", false)
+
+    private class Recorder : TerminalBackend.Sink {
+        private val out = ByteArrayOutputStream()
+        val done = CountDownLatch(1)
+
+        override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
+            synchronized(out) { out.write(data, offset, count) }
+            return true
+        }
+
+        override fun onExit(status: Int?, reason: String?) = done.countDown()
+
+        private fun text() = synchronized(out) { out.toString(Charsets.UTF_8.name()) }
+
+        /** Waits for a line that is exactly [want]: command output, not the echoed command. */
+        fun awaitLine(want: String) {
+            val deadline = System.currentTimeMillis() + 10_000
+            while (text().lines().none { it.trimEnd('\r') == want }) {
+                check(System.currentTimeMillis() < deadline) { "no line '$want' in '${text()}'" }
+                Thread.sleep(20)
+            }
+        }
+    }
+}

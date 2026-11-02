@@ -39,6 +39,53 @@ flowchart TB
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
 
+## App modules
+
+The app is split into Gradle modules by feature, each feature owning one or
+more of the agent's stream kinds on the app side. (The split is coming in
+F11a–e; until then these are packages of `:app`.)
+
+| Module | Holds |
+|---|---|
+| `:build-logic` | An included build of convention plugins: the shared `android {}` defaults. |
+| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, knob declarations, guest records, `guard`, the app's visibility signal, `AppInfo`, and `GuestRam` with its native part. |
+| `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
+| `:testing` | FakeAgent and the other JVM test fixtures. |
+| `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
+| `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF; a remote agent over SSH (and plain TCP in debug builds); QEMU (coming in Q1). |
+| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each. |
+| `:app` | `PocketnixApp` with the explicit lists of features and engines and the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver` and `StopActivity`. |
+
+- Feature modules depend on `:core` and `:core-ui`, never on each other;
+  `:feature-terminal` also on the vendored terminal modules. Engine modules
+  depend on `:core` and `:engine-disk` only. Any module may use `:testing` for
+  its tests, and `:app` may depend on everything. External libraries are
+  free.
+- Package and component class names stay `dev.nickolaj.pocketnix.*` whatever
+  module holds them, since they are wire names (`ControlActivity`, the
+  `AppsLauncher` alias, the tile, `BootReceiver`, `GuiWindowActivity` behind
+  pinned shortcuts, the provider authorities). Each module's `namespace` is
+  `dev.nickolaj.pocketnix.` plus the module's name with `-` read as `.`
+  (`:core-ui` → `dev.nickolaj.pocketnix.core.ui`), since a hyphen is no valid
+  package name; it names only the module's R and BuildConfig.
+- Each library applies one convention plugin from `build-logic`,
+  `pocketnix.android.library` or, with composables, `pocketnix.android.compose`;
+  it holds the shared `android {}` defaults, so a module's build file has only
+  its plugin, dependencies and own `buildFeatures`. AGP's built-in Kotlin
+  compiles a library with no Kotlin plugin. `build-logic` takes AGP and the
+  compose plugin `compileOnly`, so their versions stay the catalog's.
+- R is non-transitive: a resource goes through the R of the module declaring
+  it, so shared ones (the launcher icon, `app_name`) live in the lowest module
+  using them. A library's BuildConfig has no `VERSION_NAME`, so the version
+  reaches features through `AppInfo`, which `:app` fills in.
+- `:testing` may depend on `:core` with `api` while `:core`'s own tests use
+  it, and exports the real `org.json`, since android.jar's is a stub on the
+  JVM.
+- `:app` lists its features and engines in code, with no ServiceLoader or
+  reflection, since R8 shrinks release builds. Activities and providers in a
+  feature module reach their feature through the application,
+  `(applicationContext as FeatureHost).feature<T>()`.
+
 ## The agent link
 
 - The app always dials; an AVF guest can't dial the app. The agent listens on
@@ -62,6 +109,23 @@ flowchart TB
   doesn't freeze terminals.
 - The app pings a quiet control stream and drops one that stays silent, so a
   hung guest shows as "agent absent", never as running.
+- Both Hellos carry a features map, the sender's feature names and the
+  version of each it serves; a Hello without one is a legacy peer's. Errors
+  carry a stable `code` beside their text, and receivers match the code.
+  Both are additive, so the protocol version stays. (Coming in F2 and F3.)
+- The agent serves each stream kind, control request and guest request
+  through a registry of features (`Feature` in `go/internal/agent`), which
+  also builds its features map. (Coming in F4a.)
+- A stream kind can be served out of process. The agent reads the app's
+  Hello and runs its own admission (only the host), then dials the backend's
+  socket and sends the Hello's JSON line together with the connection's
+  descriptor in one SCM_RIGHTS message; the backend answers the Hello itself.
+  A backend's socket admits only root and the backend's own uid, by peer
+  credentials, and a backend that is down gets the app an `unavailable`
+  error. Core features stay inside the agent, since tabs are its children
+  and an agent restart ends them; heavy or experimental backends run as
+  their own processes. (Coming in F5; until then the agent answers `gui`'s
+  Hello itself and hands the compositor the descriptor with one zero byte.)
 - Guest programs reach the agent on `/run/pocketnix/guest.sock`, which admits
   root and the session user by peer credentials. Requests can pass file
   descriptors, so the root agent never opens a path on a user's behalf. The

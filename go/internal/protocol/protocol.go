@@ -180,6 +180,11 @@ type Hello struct {
 	// [HostState.StorageAvailable], so the disk may be larger than the phone
 	// has free. An agent without it leaves the disk's size the app's to bound.
 	StorageBalloon bool `json:"storageBalloon,omitempty"`
+	// Features are the sender's feature names (nix/wire.nix) and the version
+	// of each it serves, on either side's Hello. A Hello without them is a
+	// legacy peer's, which has protocol version 1's behaviours. Additive, like
+	// every field here: no Version bump.
+	Features map[string]int `json:"features,omitempty"`
 
 	Stream string `json:"stream,omitempty"`
 	// PTY: the profile to run (empty for the default one), and the initial size.
@@ -216,6 +221,11 @@ type Hello struct {
 type Error struct {
 	Type    string `json:"type"` // always "error"
 	Message string `json:"message"`
+	// Code is a stable token for what failed (the error codes in
+	// nix/wire.nix), which receivers match instead of Message. Message keeps
+	// its text for older apps, which match the "unknown request" prefix. An
+	// empty Code is any other failure.
+	Code string `json:"code,omitempty"`
 	// ID is the failed request's.
 	ID int `json:"id,omitempty"`
 }

@@ -1,0 +1,94 @@
+package dev.nickolaj.pocketnix.core
+
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import kotlin.reflect.KClass
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
+
+/**
+ * One slice of the app's behaviour around the agent's stream kinds: the
+ * streams, control requests, push events, knobs and UI it owns.
+ *
+ * The host calls [attach] when the guest's link comes up and [detach] when it
+ * goes down or the guest stops, on the main thread, and may attach again
+ * after a detach. A throw from [attach], [detach] or a handler is contained
+ * by the host ([guard]) and logged; it never reaches the process.
+ */
+interface Feature {
+    /** A feature name from nix/wire.nix; also the key of the agent's features map entry this needs, if any. */
+    val id: String
+
+    /**
+     * Starts the feature against the live link. [scope] is cancelled before
+     * [detach]; work launched in it needs no cleanup of its own.
+     */
+    fun attach(host: FeatureHost, scope: CoroutineScope)
+
+    /**
+     * Ends what [attach] started. [closeWindows] is false while the guest
+     * keeps running (an agent restart) and true when it stopped, so
+     * guest-backed windows close only then.
+     */
+    fun detach(closeWindows: Boolean)
+
+    /** The knobs this feature declares; the host stores and exposes their values. */
+    val knobs: List<Knob<*>> get() = emptyList()
+
+    /** Debug lines for the control dump, each a complete line; tabs keep their `|<id>| <line>` form. */
+    fun dump(): List<String> = emptyList()
+
+    /**
+     * Agent pushes this feature handles, keyed by the push's `type`. Each
+     * type has at most one handler across all features. Called on the main
+     * thread, only while attached.
+     */
+    val events: Map<String, (JSONObject) -> Unit> get() = emptyMap()
+
+    /** What the feature adds to the main screen, null for none. */
+    val ui: FeatureUi? get() = null
+}
+
+/**
+ * What a [Feature] reaches of the app. The application implements it, so
+ * activities and providers in feature modules find their feature with
+ * `(applicationContext as FeatureHost).feature<T>()`.
+ */
+interface FeatureHost {
+    /** Dials the active guest's agent; null while no guest runs. */
+    val dialer: AgentDialer?
+
+    val control: ControlChannel
+
+    /** The control link; [ControlChannel.Link.Up] carries the agent's features map. */
+    val link: StateFlow<ControlChannel.Link>
+
+    /** The active engine's capabilities; they change when the active guest or its engine does. */
+    val engine: StateFlow<EngineCapabilities>
+
+    val guest: StateFlow<GuestRecord>
+
+    val app: AppInfo
+
+    /** Knob values for the active guest (per-guest knobs) or the app (the rest). */
+    val knobs: KnobValues
+
+    /** True while an activity of ours other than a helper is started: Android lets only a visible app start activities. */
+    val appForeground: StateFlow<Boolean>
+
+    /** The registered feature of [type], or null if this build has none. */
+    fun <T : Feature> feature(type: KClass<T>): T?
+}
+
+inline fun <reified T : Feature> FeatureHost.feature(): T? = feature(T::class)
+
+/** Build facts a library module can't read from its own BuildConfig. */
+data class AppInfo(
+    /** The app's version name, e.g. `0.4.0`. */
+    val version: String,
+    val debug: Boolean
+) {
+    /** The `app` field of every stream's Hello. */
+    val helloName: String get() = "pocketnix $version"
+}
