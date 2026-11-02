@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.hostfs
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -23,22 +23,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.requireFeature
-import dev.nickolaj.pocketnix.hostfs.HostFsFeature
-import dev.nickolaj.pocketnix.hostfs.SharedFolder
-import dev.nickolaj.pocketnix.hostfs.SharedFolders
 
 /**
  * The Android folders mounted in the guest, under
  * `pocketnix.guest.hostFolders.mountPoint`. Changes reach a running guest at once.
  */
 @Composable
-fun SharedFoldersDialog(vm: Vm, onDismiss: () -> Unit) {
-    val store = vm.sharedFolders
+fun SharedFoldersDialog(onDismiss: () -> Unit) {
+    val feature = LocalContext.current.requireFeature<HostFsFeature>()
+    val store = feature.store
     val folders by store.folders.collectAsState()
-    val agentError by vm.features.requireFeature<HostFsFeature>().links.error.collectAsState()
+    val agentError by feature.links.error.collectAsState()
     var picked by remember { mutableStateOf<Uri?>(null) }
     var renaming by remember { mutableStateOf<SharedFolder?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -88,7 +86,7 @@ fun SharedFoldersDialog(vm: Vm, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun NameDialog(store: SharedFolders, initial: String, except: String?, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun NameDialog(store: FolderStore, initial: String, except: String?, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
     val problem = store.problem(name.trim(), except)
     AlertDialog(

@@ -31,6 +31,7 @@ import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.engine.MemoryLimit
+import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType
 
@@ -72,7 +73,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
-    if (sharedFolders) SharedFoldersDialog(vm) { sharedFolders = false }
+    if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
 }
 
 /** The row's editable form: a Boolean for a switch, else the text. */

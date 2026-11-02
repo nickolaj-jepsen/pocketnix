@@ -15,14 +15,33 @@ import org.json.JSONObject
 /** An Android folder shared with the guest, mounted at `<mount point>/<name>`; [uri] is its SAF tree. */
 data class SharedFolder(val name: String, val uri: String, val writable: Boolean)
 
+/** The folders the user shares with the guest: [SharedFolders] on the phone. */
+interface FolderStore {
+    val folders: StateFlow<List<SharedFolder>>
+
+    /** Why [name] can't name a new folder, or null. */
+    fun problem(name: String, except: String? = null): String?
+
+    /**
+     * Shares the tree [uri] picked with ACTION_OPEN_DOCUMENT_TREE, keeping
+     * its permission across reboots; read-only when only reading was
+     * granted. Throws SecurityException when nothing was.
+     */
+    fun add(uri: Uri, name: String)
+
+    fun update(folder: SharedFolder, name: String = folder.name, writable: Boolean = folder.writable)
+
+    fun remove(folder: SharedFolder)
+}
+
 /**
  * The folders the user shares with the guest: device state, so the app owns
  * it (docs/configuration.md, Shared Android folders). Each holds a persisted tree permission.
  */
-class SharedFolders(private val context: Context) {
+class SharedFolders(private val context: Context) : FolderStore {
     private val prefs = context.getSharedPreferences("host-folders", Context.MODE_PRIVATE)
     private val _folders = MutableStateFlow(load())
-    val folders: StateFlow<List<SharedFolder>> = _folders.asStateFlow()
+    override val folders: StateFlow<List<SharedFolder>> = _folders.asStateFlow()
 
     private fun load(): List<SharedFolder> = runCatching {
         val a = JSONArray(prefs.getString(KEY, "[]"))
@@ -37,8 +56,7 @@ class SharedFolders(private val context: Context) {
         _folders.value = list
     }
 
-    /** Why [name] can't name a new folder, or null. */
-    fun problem(name: String, except: String? = null): String? = when {
+    override fun problem(name: String, except: String?): String? = when {
         name.isEmpty() -> "Needs a name"
         name == "." || name == ".." || '/' in name || '\u0000' in name -> "Not a file name"
         name.toByteArray().size > 255 -> "Too long"
@@ -46,12 +64,7 @@ class SharedFolders(private val context: Context) {
         else -> null
     }
 
-    /**
-     * Shares the tree [uri] picked with ACTION_OPEN_DOCUMENT_TREE, keeping
-     * its permission across reboots; read-only when only reading was
-     * granted. Throws SecurityException when nothing was.
-     */
-    fun add(uri: Uri, name: String) {
+    override fun add(uri: Uri, name: String) {
         val resolver = context.contentResolver
         val writable = runCatching {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -60,11 +73,11 @@ class SharedFolders(private val context: Context) {
         save(folders.value + SharedFolder(name, uri.toString(), writable))
     }
 
-    fun update(folder: SharedFolder, name: String = folder.name, writable: Boolean = folder.writable) {
+    override fun update(folder: SharedFolder, name: String, writable: Boolean) {
         save(folders.value.map { if (it == folder) it.copy(name = name, writable = writable) else it })
     }
 
-    fun remove(folder: SharedFolder) {
+    override fun remove(folder: SharedFolder) {
         save(folders.value - folder)
         if (folders.value.none { it.uri == folder.uri }) {
             runCatching {

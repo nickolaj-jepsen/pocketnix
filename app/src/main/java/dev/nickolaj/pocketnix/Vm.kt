@@ -61,7 +61,6 @@ class Vm(private val app: Context) : GuestLifecycle {
 
     private val parts = AppFeatures(app, scope, appInfo, settings, console, control, { this }) { _engine.value.dialer }
 
-    val sharedFolders = parts.sharedFolders
     val terminalActions = parts.terminalActions
 
     private val engines = AppEngines(app, settings)

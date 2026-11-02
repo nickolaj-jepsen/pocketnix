@@ -173,10 +173,8 @@ internal class AppFeatures(
         )
     }
 
-    /** Android folders mounted in the guest. */
-    val sharedFolders = SharedFolders(app)
     private val hostFs = HostFsFeature(
-        sharedFolders.folders,
+        SharedFolders(app),
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
     private val session = GuiSession(app, appVersion)

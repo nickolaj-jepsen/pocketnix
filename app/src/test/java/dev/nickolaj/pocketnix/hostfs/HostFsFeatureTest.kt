@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.hostfs
 
+import android.net.Uri
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
@@ -52,8 +53,17 @@ class HostFsFeatureTest {
 
     private fun next(): String? = streams.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
 
+    /** Holds its folders; the feature only reads them. */
+    private class Folders(initial: List<SharedFolder>) : FolderStore {
+        override val folders = MutableStateFlow(initial)
+        override fun problem(name: String, except: String?): String? = null
+        override fun add(uri: Uri, name: String) = error("not the feature's")
+        override fun update(folder: SharedFolder, name: String, writable: Boolean) = error("not the feature's")
+        override fun remove(folder: SharedFolder) = error("not the feature's")
+    }
+
     private fun feature(): HostFsFeature {
-        val folders = MutableStateFlow(listOf(SharedFolder("Pictures", "content://tree", writable = false)))
+        val folders = Folders(listOf(SharedFolder("Pictures", "content://tree", writable = false)))
         return HostFsFeature(folders, HostFolderLinks(harness.control, "test") { DirectoryFolder(tmp.root) })
     }
 
