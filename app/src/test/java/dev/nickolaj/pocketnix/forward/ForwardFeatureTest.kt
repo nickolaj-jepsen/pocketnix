@@ -4,13 +4,19 @@ import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.FeatureHost
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -35,6 +41,22 @@ class ForwardFeatureTest {
         override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) = log.put("post ${offer.port}")
         override fun cancel(port: Int) = log.put("cancel $port")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** Sees the listeners the way [ForwardFeature] would; listed after it, it does so after the feature's own collector has. */
+    private class ListenersSeen : Feature {
+        override val id = "listeners-seen"
+
+        @Volatile var seen = false
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {
+            scope.launch {
+                combine(host.control.portListeners, host.control.config) { listeners, _ -> listeners }.first { it != null }
+                seen = true
+            }
+        }
+
+        override fun detach(closeWindows: Boolean) {}
     }
 
     private fun feature(notices: OfferNotices = Notices()) = ForwardFeature(PortForwards("test"), notices, harness.scope)
@@ -107,8 +129,9 @@ class ForwardFeatureTest {
         }.also { agents += it }
         val notices = Notices()
         val feature = feature(notices)
-        harness.start(agent.dialer, listOf(feature))
-        harness.awaitTrue("the listeners") { harness.control.portListeners.value != null }
+        val listeners = ListenersSeen()
+        harness.start(agent.dialer, listOf(feature, listeners))
+        harness.awaitTrue("the attached feature's listeners") { listeners.seen }
         harness.onHost {}
         assertTrue(feature.offers.value.offers.isEmpty())
         assertTrue(notices.log.isEmpty())
