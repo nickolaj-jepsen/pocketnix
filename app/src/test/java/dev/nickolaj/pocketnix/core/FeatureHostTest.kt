@@ -1,0 +1,179 @@
+package dev.nickolaj.pocketnix.core
+
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Refusal
+import dev.nickolaj.pocketnix.agent.Wire
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** [Features] runs its features against a FakeAgent's control link. */
+class FeatureHostTest {
+    private val failures = LinkedBlockingQueue<Throwable>()
+
+    // The host's thread, the main thread's stand-in.
+    private val thread = Executors.newSingleThreadExecutor()
+    private val scope = CoroutineScope(SupervisorJob() + thread.asCoroutineDispatcher() + CoroutineExceptionHandler { _, e -> failures.put(e) })
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val agents = mutableListOf<FakeAgent>()
+    private val running = MutableStateFlow(true)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        io.cancel()
+        agents.forEach { it.close() }
+        thread.shutdownNow()
+    }
+
+    /** Records what the host does to it; its attach scope runs one job until cancelled. */
+    private class Recording(
+        override val id: String,
+        override val events: Map<String, (JSONObject) -> Unit> = emptyMap(),
+        private val failAttach: Boolean = false
+    ) : Feature {
+        val log = LinkedBlockingQueue<String>()
+        private var work: Job? = null
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {
+            log.put("attach")
+            work = scope.launch { awaitCancellation() }
+            if (failAttach) error("attach fails")
+        }
+
+        override fun detach(closeWindows: Boolean) {
+            log.put("detach closeWindows=$closeWindows work=${if (work?.isCancelled == true) "cancelled" else "running"}")
+        }
+
+        fun next(): String? = log.poll(5, TimeUnit.SECONDS)
+    }
+
+    /** An agent that answers every request, sends [pushes] on each control stream, and drops one on [drop]. */
+    private inner class Agent(pushes: List<JSONObject> = emptyList()) {
+        @Volatile var refusing = false
+        private val conns = LinkedBlockingQueue<FakeConn>()
+        val fake = FakeAgent(refuse = { if (refusing) Refusal("the guest is going down", Wire.CODE_UNAVAILABLE) else null }) { c ->
+            conns.put(c)
+            pushes.forEach(c::send)
+            while (true) {
+                val req = c.readJson() ?: break
+                val type = req.optString("type")
+                if (req.has("id")) c.send(JSONObject().put("type", type).put("id", req.getInt("id")))
+            }
+        }.also { agents += it }
+
+        /** Closes the oldest open control stream. */
+        fun drop() = conns.poll(5, TimeUnit.SECONDS)!!.input.close()
+    }
+
+    private object DefaultKnobs : KnobValues {
+        override fun <T : Any> get(knob: Knob<T>): T = knob.default
+        override fun <T : Any> set(knob: Knob<T>, value: T) {}
+        override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = MutableStateFlow(knob.default)
+    }
+
+    private fun host(agent: Agent, features: List<Feature>, unhandled: (JSONObject) -> Unit = {}): Features {
+        val control = ControlChannel(io, "test")
+        val host = Features(
+            scope,
+            features,
+            control,
+            { agent.fake.dialer },
+            running,
+            MutableStateFlow(EngineCapabilities.REMOTE),
+            MutableStateFlow(GuestRecord.Local("test", "avf")),
+            AppInfo("0.0.0", debug = true),
+            DefaultKnobs,
+            MutableStateFlow(false),
+            unhandled
+        )
+        // The host's collectors subscribe before the agent can push.
+        runBlocking { scope.launch {}.join() }
+        control.start(agent.fake.dialer)
+        return host
+    }
+
+    @Test
+    fun attachesOnEveryLinkAndDetachesWhenItDropsOrTheGuestStops() {
+        val agent = Agent()
+        val f = Recording("one")
+        host(agent, listOf(f))
+        assertEquals("attach", f.next())
+        agent.drop()
+        assertEquals("detach closeWindows=false work=cancelled", f.next())
+        assertEquals("attach", f.next())
+        running.value = false
+        assertEquals("detach closeWindows=true work=cancelled", f.next())
+    }
+
+    @Test
+    fun aGuestThatStopsAfterItsLinkDroppedClosesWindows() {
+        val agent = Agent()
+        val f = Recording("one")
+        host(agent, listOf(f))
+        assertEquals("attach", f.next())
+        agent.refusing = true
+        agent.drop()
+        assertEquals("detach closeWindows=false work=cancelled", f.next())
+        running.value = false
+        assertEquals("detach closeWindows=true work=cancelled", f.next())
+    }
+
+    @Test
+    fun aPushReachesTheFeatureThatHandlesIt() {
+        val agent = Agent(
+            listOf(
+                JSONObject().put("type", "boom"),
+                JSONObject().put("type", "test-push").put("n", 7),
+                JSONObject().put("type", "stray")
+            )
+        )
+        val got = LinkedBlockingQueue<Int>()
+        val strays = LinkedBlockingQueue<String>()
+        val a = Recording("a", mapOf("test-push" to { ev -> got.put(ev.getInt("n")) }, "boom" to { _ -> error("handler fails") }))
+        val b = Recording("b", mapOf("other" to { _ -> got.put(-1) }))
+        host(agent, listOf(a, b)) { strays.put(it.getString("type")) }
+        assertEquals(7, got.poll(5, TimeUnit.SECONDS))
+        assertEquals("stray", strays.poll(5, TimeUnit.SECONDS))
+        assertEquals(null, got.poll(100, TimeUnit.MILLISECONDS))
+        assertTrue("host failures: $failures", failures.isEmpty())
+    }
+
+    @Test
+    fun aFeatureThatThrowsInAttachIsContained() {
+        val agent = Agent()
+        val bad = Recording("bad", failAttach = true)
+        val good = Recording("good")
+        host(agent, listOf(bad, good))
+        assertEquals("attach", good.next())
+        assertEquals("attach", bad.next())
+        assertEquals("detach closeWindows=false work=cancelled", bad.next())
+        // The host still follows the link: the next one attaches both again.
+        agent.drop()
+        assertEquals("detach closeWindows=false work=cancelled", good.next())
+        assertEquals("attach", good.next())
+        assertTrue(generateSequence { bad.next() }.any { it == "attach" })
+        assertTrue(scope.isActive)
+        assertTrue("host failures: $failures", failures.isEmpty())
+    }
+}

@@ -19,6 +19,10 @@ import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.Features
+import dev.nickolaj.pocketnix.core.GuestRamSpec
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.AvfEngine
@@ -36,6 +40,7 @@ import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.pickPhonePort
+import dev.nickolaj.pocketnix.gui.GuestRam
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.host.GuestAudio
 import dev.nickolaj.pocketnix.host.HostMonitor
@@ -176,8 +181,19 @@ class Vm(private val app: Context) {
     val sharedFolders = SharedFolders(app)
     val hostFolders = HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, android.net.Uri.parse(it.uri)) }
 
-    /** The limiter kill this process told the user of, for the debug dump. */
-    @Volatile private var limiterKill: LimiterKills.Exit? = null
+    /** The features, attached while the agent is connected. */
+    val features = Features(
+        scope,
+        listOf(),
+        control,
+        { _engine.value.dialer },
+        state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
+        _engine.map(::capabilitiesOf).stateIn(scope, SharingStarted.Eagerly, capabilitiesOf(_engine.value)),
+        MutableStateFlow(LOCAL_GUEST).asStateFlow(),
+        appInfo,
+        settings,
+        AppForeground.process.visible
+    ) { ev -> if (!transfers.onEvent(ev)) bridge.onEvent(ev) }
 
     init {
         settings.terminalColors?.let { applyColors(it, "saved") }
@@ -192,12 +208,6 @@ class Vm(private val app: Context) {
         tabs.alerts = TabAlerts(app) { control.config.value?.hostname }
         gui.selectTab = tabs::selectWindow
         scope.launch { gui.tabWindows.collect { ws -> tabs.windowsChanged(ws.map { it.id }) } }
-        scope.launch {
-            control.events.collect { ev ->
-                runCatching { if (!transfers.onEvent(ev)) bridge.onEvent(ev) }
-                    .onFailure { Log.e(TAG, "agent push ${ev.optString("type")}", it) }
-            }
-        }
         // The Files app lists the root either way, but says when it can't be opened.
         scope.launch {
             control.link.map { it is ControlChannel.Link.Up }.distinctUntilChanged().collect { up ->
@@ -345,6 +355,9 @@ class Vm(private val app: Context) {
             }
         }
     }
+
+    // Engines don't declare theirs: these are AVF's and a TCP agent's.
+    private fun capabilitiesOf(e: VmEngine): EngineCapabilities = if (e is TcpEngine) EngineCapabilities.REMOTE else AVF_CAPABILITIES
 
     private fun pickEngine(): VmEngine = if (settings.tcpBackend) {
         val (host, port) = settings.tcpAddress.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 9100) }
@@ -612,18 +625,17 @@ class Vm(private val app: Context) {
     /**
      * Debug builds, over adb, on the main thread: the VM's state and [phase], the
      * terminal background and where it came from, the setup, what the last
-     * launch gave the VM and the guest sound's stream, [VmEngine.guestReboots]
-     * (the CLI's dumpReboots reads that line), the updates (with their log's
-     * last [lines]), the last [lines] of every tab's transcript (only tab
-     * [only]'s if given) and, for all tabs, the GUI windows.
+     * launch gave the VM and the guest sound's stream, the features' lines,
+     * the updates (with their log's last [lines]), the last [lines] of every
+     * tab's transcript (only tab [only]'s if given) and, for all tabs, the GUI
+     * windows.
      */
     fun debugDump(only: Int?, lines: Int): List<String> = buildList {
         add("state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}")
         add("theme background=#%06x source=$themeSource".format(TerminalTheme.background and 0xffffff))
         add("setup=${managed.setup.value} managed=${control.config.value?.managedFlake}")
         add("${engineLine(_engine.value.launched)} audio=${audio.status.name.lowercase()}")
-        add("guest reboots=${_engine.value.guestReboots}")
-        limiterKill?.let { add("limiter kill at=${it.timestamp} description=${it.description}") }
+        addAll(features.dump())
         updates.value?.let { u ->
             add("updates state=${u.state} op=${u.op} available=${u.available} plan=${u.plan} blocked=${u.blocked} error=${u.error}")
             add("updates packages=${u.packages} run=${u.run} generations=${u.generations.map { "${it.number}${if (it.current) "*" else ""}" }}")
@@ -683,5 +695,19 @@ class Vm(private val app: Context) {
 
         // org.freedesktop.Notifications' "dismissed by the user".
         const val CLOSED_DISMISSED = 2
+
+        // Settings' guest: knob values and the active guest are the local one's.
+        val LOCAL_GUEST = GuestRecord.Local("This phone", "avf")
+
+        val AVF_CAPABILITIES = EngineCapabilities(
+            power = true,
+            bootMenu = true,
+            localDisk = true,
+            console = true,
+            guestRam = GuestRamSpec(GuestRam.BASE),
+            gpu = true,
+            sound = true,
+            reclaim = true
+        )
     }
 }
