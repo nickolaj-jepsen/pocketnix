@@ -80,12 +80,6 @@ type Done struct {
 	Path string `json:"path,omitempty"`
 }
 
-// GuestFrameBuffers is a guest request asking for Bytes of pinned memory for
-// GUI frames (the compositor's, see docs/gui-protocol.md's PAGES): answered
-// once with a memfd attached and Pages, then pinned until the connection
-// closes. No idle deadline applies.
-const GuestFrameBuffers = "frame-buffers"
-
 // GuestRequest is a guest program's request.
 type GuestRequest struct {
 	Type  string `json:"type"`
@@ -136,6 +130,3 @@ type GuestReply struct {
 	// Pages is the frame buffers' guest-physical address of each page, in order.
 	Pages []uint64 `json:"pages,omitempty"`
 }
-
-// GuestSocket is where the module's agent serves guest requests.
-const GuestSocket = "/run/pocketnix/guest.sock"

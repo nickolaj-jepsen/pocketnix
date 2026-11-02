@@ -14,9 +14,12 @@
 # name: the renderer wraps it for Go and Rust and puts it on one KDoc line for Kotlin.
 # `targets` keeps a Kotlin- or GUI-only edit out of the Go output, whose every change
 # rebuilds the guest image; an entry's narrow its group's. Entries keep list order;
-# groups render sorted by name. `release.cache` is plain data for Nix consumers and
-# checks, not a group.
+# groups render sorted by name. `release.cache` and `paths.remote` are plain data for Nix
+# consumers and checks, not groups; other Nix consumers read a group through `values`.
 let
+  # The compositor's default; the agent's MaxFrameBuffers follows from it.
+  framesInFlight = 3;
+
   # The Hellos' features map: one feature per area of stream kinds and requests, each with
   # the version this tree serves. `features` renders the names, `featureVersions` the versions.
   features = [
@@ -94,6 +97,9 @@ let
     }
   ];
 in rec {
+  # A group's entries by name, as Nix consumers read them.
+  values = group: builtins.listToAttrs (map (e: {inherit (e) name value;}) group.entries);
+
   # The agent wire (go/internal/protocol, the app's agent link). Struct fields stay
   # there, hand-written; protocol.go's package doc says what each stream carries.
   agent = {
@@ -1114,15 +1120,83 @@ in rec {
   paths = {
     sockets = {
       targets = ["go" "rust"];
-      entries = [];
+      entries = [
+        {
+          name = "GuestSocket";
+          value = "/run/pocketnix/guest.sock";
+          doc = "Where the module's agent serves guest requests.";
+        }
+        {
+          name = "GUISocket";
+          value = "pocketnix-gui.sock";
+          doc = "The compositor's GUI socket, in the session user's runtime directory.";
+        }
+        {
+          name = "WAYLAND_DISPLAY";
+          value = "wayland-0";
+          targets = ["rust"];
+          doc = "The compositor's Wayland socket, in the session user's runtime directory.";
+        }
+      ];
+    };
+    # A remote's sockets, under $XDG_RUNTIME_DIR: not sockets' guest ones, since an agent
+    # serves a user there rather than a machine, and its socket goes in that user's
+    # directory. The GUI's and Wayland's stay outside `dir`, which goes when the agent's
+    # unit stops: windows outlive the agent. A machine's own desktop may hold `wayland-0`.
+    remote = {
+      dir = "pocketnix";
+      agentSocket = "pocketnix/agent.sock";
+      guestSocket = "pocketnix/guest.sock";
+      waylandDisplay = "pocketnix-wayland";
     };
     fdNames = {
+      doc = "The compositor's socket-activated sockets, by their units' FileDescriptorName.";
       targets = ["rust"];
-      entries = [];
+      entries = [
+        {
+          name = "FD_GUI";
+          value = "gui";
+        }
+        {
+          name = "FD_WAYLAND";
+          value = "wayland";
+        }
+      ];
     };
     frameBuffers = {
       targets = ["go" "rust"];
-      entries = [];
+      entries = [
+        {
+          name = "GuestFrameBuffers";
+          value = "frame-buffers";
+          doc = ''
+            A guest request asking for [GuestRequest].Bytes of pinned memory for GUI frames
+            (the compositor's, docs/gui-protocol.md's PAGES): answered once with a memfd
+            attached and [GuestReply].Pages, then pinned until the connection closes. No idle
+            deadline applies.
+          '';
+        }
+        {
+          name = "FRAMES_IN_FLIGHT";
+          value = framesInFlight;
+          targets = ["rust"];
+          rustType = "usize";
+          doc = ''
+            How many of a visible window's groups may be on their way to the screen while
+            its clients draw the next frame, unless `--frames-in-flight` says.
+          '';
+        }
+        {
+          name = "MaxFrameBuffers";
+          value = (framesInFlight + 1) * (values gui.limits).MAX_BUFFER_BYTES;
+          targets = ["go"];
+          doc = ''
+            Bounds one [GuestFrameBuffers] request: the compositor's set at its default
+            frames in flight (a slot more than it lets fly) of the largest buffer the GUI
+            protocol allows.
+          '';
+        }
+      ];
     };
   };
 

@@ -39,7 +39,7 @@ type File struct {
 	// HostFolders is where Android folders the app shares are mounted.
 	HostFolders HostFoldersConfig `json:"hostFolders"`
 	// GUISocket is the compositor's GUI socket: absolute, or relative to the
-	// session user's runtime directory; empty is "pocketnix-gui.sock".
+	// session user's runtime directory; empty is [protocol.GUISocket].
 	GUISocket string `json:"guiSocket,omitempty"`
 	// ForwardOffers is absent, and so off, in a config the module didn't write.
 	ForwardOffers ForwardOffersConfig `json:"forwardOffers"`

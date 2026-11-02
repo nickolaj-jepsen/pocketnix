@@ -5,8 +5,10 @@
   lib,
   pkgs,
 }: let
+  wire = import ./wire.nix;
   # In the user's runtime directory, where the agent dials it.
-  guiSocketName = "pocketnix-gui.sock";
+  guiSocketName = (wire.values wire.paths.sockets).GUISocket;
+  fdNames = wire.values wire.paths.fdNames;
 
   # The agent's config file (`File` in go/internal/agent). `cfg` has the shape of
   # `pocketnix.guest`'s options; a null `audioPipe` serves no sound, and
@@ -161,7 +163,7 @@
         inherit unitConfig;
         socketConfig = {
           ListenStream = "%t/${guiSocketName}";
-          FileDescriptorName = "gui";
+          FileDescriptorName = fdNames.FD_GUI;
           SocketMode = "0600";
           Service = "pocketnix-compositor.service";
         };
@@ -172,7 +174,7 @@
         inherit unitConfig;
         socketConfig = {
           ListenStream = "%t/${waylandDisplay}";
-          FileDescriptorName = "wayland";
+          FileDescriptorName = fdNames.FD_WAYLAND;
           SocketMode = "0600";
           Service = "pocketnix-compositor.service";
         };
@@ -290,15 +292,7 @@
     '';
   };
 
-  # Where a remote's sockets are, under $XDG_RUNTIME_DIR. The GUI's and Wayland's
-  # stay outside `pocketnix/`, which goes when the agent's unit stops: windows
-  # outlive the agent. A machine's own desktop may hold `wayland-0`.
-  remote = {
-    dir = "pocketnix";
-    agentSocket = "pocketnix/agent.sock";
-    guestSocket = "pocketnix/guest.sock";
-    waylandDisplay = "pocketnix-wayland";
-  };
+  remote = wire.paths.remote;
 in {
   inherit agentConfig remoteAgentConfig guiUnits remoteUnits remote;
 }

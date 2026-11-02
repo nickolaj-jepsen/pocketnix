@@ -8,10 +8,12 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
 func TestPinFramesRefusesSizesOutOfRange(t *testing.T) {
-	for _, n := range []int64{0, -1, maxFrameBuffers + 1} {
+	for _, n := range []int64{0, -1, protocol.MaxFrameBuffers + 1} {
 		if fb, err := pinFrames(n); err == nil {
 			fb.close()
 			t.Errorf("pinFrames(%d) succeeded", n)

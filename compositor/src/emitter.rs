@@ -50,10 +50,6 @@ const BACKLOG: usize = 16 << 20;
 /// The most unpresented groups remembered per window.
 const MAX_UNPRESENTED: usize = 64;
 
-/// How many of a visible window's groups may be on their way to the screen
-/// while its clients draw the next frame, unless `--frames-in-flight` says.
-pub const FRAMES_IN_FLIGHT: usize = 3;
-
 /// How many bytes of groups older than a window's newest may be on their
 /// way to the screen while its clients draw the next frame: past that, more
 /// frames only queue in the transport and show later.

@@ -24,7 +24,7 @@ func guiSocket(cfg *File) (runtime, path string, err error) {
 	runtime = runtimeDir(u.uid)
 	path = cfg.GUISocket
 	if path == "" {
-		path = "pocketnix-gui.sock"
+		path = protocol.GUISocket
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(runtime, path)

@@ -319,3 +319,22 @@ const (
 	Version    = 1
 	MinVersion = 1
 )
+
+const (
+	// A guest request asking for [GuestRequest].Bytes of pinned memory for GUI
+	// frames (the compositor's, docs/gui-protocol.md's PAGES): answered once
+	// with a memfd attached and [GuestReply].Pages, then pinned until the
+	// connection closes. No idle deadline applies.
+	GuestFrameBuffers = "frame-buffers"
+	// Bounds one [GuestFrameBuffers] request: the compositor's set at its
+	// default frames in flight (a slot more than it lets fly) of the largest
+	// buffer the GUI protocol allows.
+	MaxFrameBuffers = 256 << 20
+)
+
+const (
+	// Where the module's agent serves guest requests.
+	GuestSocket = "/run/pocketnix/guest.sock"
+	// The compositor's GUI socket, in the session user's runtime directory.
+	GUISocket = "pocketnix-gui.sock"
+)

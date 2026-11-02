@@ -16,11 +16,6 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// maxFrameBuffers bounds one GuestFrameBuffers request: the compositor's
-// set at its default frames in flight (a slot more than it lets fly) of the
-// largest buffer the GUI protocol allows (the compositor's MAX_BUFFER_BYTES).
-const maxFrameBuffers = 256 << 20
-
 // frameBuffers serves a GuestFrameBuffers request: pinned memory, answered
 // with its memfd attached and its pages' guest-physical addresses, and held
 // until the connection closes. Pinning is root's to do, and pagemap shows
@@ -100,8 +95,8 @@ type pinnedFrames struct {
 
 func pinFrames(n int64) (*pinnedFrames, error) {
 	page := int64(os.Getpagesize())
-	if n <= 0 || n > maxFrameBuffers {
-		return nil, protocol.Errorf(protocol.CodeInvalid, "frame buffers of %d bytes: want 1..%d", n, maxFrameBuffers)
+	if n <= 0 || n > protocol.MaxFrameBuffers {
+		return nil, protocol.Errorf(protocol.CodeInvalid, "frame buffers of %d bytes: want 1..%d", n, protocol.MaxFrameBuffers)
 	}
 	n = (n + page - 1) / page * page
 	fd, err := unix.MemfdCreate("pocketnix-frames", unix.MFD_CLOEXEC)

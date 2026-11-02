@@ -199,7 +199,7 @@ pub struct State {
     /// Frame callbacks the emitter that showed their window left waiting
     /// when it went away, per window id, for the next one's replay.
     pub unclaimed_callbacks: HashMap<u32, Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>>,
-    /// See `emitter::FRAMES_IN_FLIGHT`.
+    /// See `protocol::FRAMES_IN_FLIGHT`.
     pub frames_in_flight: usize,
     /// Surfaces that committed frame callbacks not yet sent or fired.
     pub cb_surfaces: Vec<WlSurface>,
@@ -318,7 +318,7 @@ impl State {
             initial_scales: HashMap::new(),
             layouts: HashMap::new(),
             unclaimed_callbacks: HashMap::new(),
-            frames_in_flight: crate::emitter::FRAMES_IN_FLIGHT,
+            frames_in_flight: crate::protocol::FRAMES_IN_FLIGHT,
             cb_surfaces: Vec::new(),
             client_scales: HashMap::new(),
             grabs: Vec::new(),

@@ -32,6 +32,9 @@
     };
   };
 
+  wire = import ./wire.nix;
+  sockets = wire.values wire.paths.sockets;
+
   shared = import ./gui-units.nix {inherit lib pkgs;};
   agentConfig = shared.agentConfig {
     inherit cfg fontFile adhocProfile;
@@ -54,8 +57,7 @@
     echo '${builtins.toJSON mgd.selections}' > $out/pocketnix.json
   '';
 
-  # go/internal/protocol's GuestSocket, where pocketnix-guest looks by default.
-  guestSocket = "/run/pocketnix/guest.sock";
+  guestSocket = sockets.GuestSocket;
 
   # The agent's --prune-marker: outside /run/pocketnix, which systemd empties
   # whenever the agent stops, restarts included, so a restart would prune again.
@@ -66,7 +68,7 @@
   audioPipe = "/run/pocketnix-audio";
 
   gui = cfg.gui;
-  waylandDisplay = "wayland-0";
+  waylandDisplay = sockets.WAYLAND_DISPLAY;
 
   # The session variables the module sets, by what turns each on. pam_env
   # puts them in the user manager's environment too, and so in user services

@@ -70,10 +70,10 @@ fn parse_args() -> Result<Args> {
     let mut args = Args {
         gui_socket: None,
         stats_socket: None,
-        guest_socket: guestram::GUEST_SOCKET.into(),
-        wayland_display: "wayland-0".into(),
+        guest_socket: protocol::GUEST_SOCKET.into(),
+        wayland_display: protocol::WAYLAND_DISPLAY.into(),
         log_hashes: std::env::var("POCKETNIX_COMPOSITOR_LOG_HASHES").is_ok_and(|v| v == "1"),
-        frames_in_flight: emitter::FRAMES_IN_FLIGHT,
+        frames_in_flight: protocol::FRAMES_IN_FLIGHT,
     };
     let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
@@ -157,7 +157,7 @@ fn gui_listener(fd: Option<OwnedFd>, path: Option<PathBuf>) -> Result<UnixListen
         None => {
             let path = match path {
                 Some(path) => path,
-                None => runtime_dir()?.join("pocketnix-gui.sock"),
+                None => runtime_dir()?.join(protocol::GUI_SOCKET),
             };
             let listener = bind_private(&path)?;
             info!("GUI socket {}", path.display());
@@ -253,7 +253,7 @@ fn main() -> Result<()> {
         Err(e) => tracing::warn!("inotify: {e}; the app list rescans on SIGHUP only"),
     }
 
-    let gui_listener = gui_listener(sockets.remove("gui"), args.gui_socket)?;
+    let gui_listener = gui_listener(sockets.remove(protocol::FD_GUI), args.gui_socket)?;
     event_loop
         .handle()
         .insert_source(Generic::new(gui_listener, Interest::READ, Mode::Level), |_, listener, state| {
@@ -281,7 +281,7 @@ fn main() -> Result<()> {
             tracing::warn!("adding a Wayland client: {e}");
         }
     };
-    let wayland_display = match sockets.remove("wayland") {
+    let wayland_display = match sockets.remove(protocol::FD_WAYLAND) {
         Some(fd) => {
             let listener = UnixListener::from(fd);
             listener.set_nonblocking(true)?;

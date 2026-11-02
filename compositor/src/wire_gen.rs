@@ -73,3 +73,22 @@ pub const MOD_NUM: u8 = 1 << 5;
 // Protocol versions, negotiated by the hello (docs/gui-protocol.md "Handshake").
 pub const VERSION: u32 = 2;
 pub const MIN_VERSION: u32 = 2;
+
+// The compositor's socket-activated sockets, by their units' FileDescriptorName.
+pub const FD_GUI: &str = "gui";
+pub const FD_WAYLAND: &str = "wayland";
+
+/// A guest request asking for [GuestRequest].Bytes of pinned memory for GUI frames (the
+/// compositor's, docs/gui-protocol.md's PAGES): answered once with a memfd attached and
+/// [GuestReply].Pages, then pinned until the connection closes. No idle deadline applies.
+pub const GUEST_FRAME_BUFFERS: &str = "frame-buffers";
+/// How many of a visible window's groups may be on their way to the screen while its clients draw
+/// the next frame, unless `--frames-in-flight` says.
+pub const FRAMES_IN_FLIGHT: usize = 3;
+
+/// Where the module's agent serves guest requests.
+pub const GUEST_SOCKET: &str = "/run/pocketnix/guest.sock";
+/// The compositor's GUI socket, in the session user's runtime directory.
+pub const GUI_SOCKET: &str = "pocketnix-gui.sock";
+/// The compositor's Wayland socket, in the session user's runtime directory.
+pub const WAYLAND_DISPLAY: &str = "wayland-0";

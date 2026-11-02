@@ -20,8 +20,6 @@ use anyhow::bail;
 use crate::gui::read_with_fd;
 use crate::protocol;
 
-/// The agent's guest socket: go/internal/protocol's GuestSocket.
-pub const GUEST_SOCKET: &str = "/run/pocketnix/guest.sock";
 const PAGE: usize = protocol::GUEST_PAGE;
 /// How long the agent may take to pin a buffer set.
 const AGENT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -56,14 +54,14 @@ unsafe impl Send for Buffers {}
 
 impl Buffers {
     /// Asks for `slots` slots of at least `slot_len` bytes. Their total must
-    /// stay within the agent's maxFrameBuffers (go/internal/agent), which
+    /// stay within the agent's MaxFrameBuffers (go/internal/protocol), which
     /// refuses a bigger set.
     fn request(socket: &Path, id: u64, slot_len: usize, slots: usize) -> Result<Self> {
         let slot_len = slot_len.div_ceil(PAGE) * PAGE;
         let len = slot_len * slots;
         let mut agent = UnixStream::connect(socket).with_context(|| format!("connecting to {}", socket.display()))?;
         agent.set_read_timeout(Some(AGENT_TIMEOUT))?;
-        writeln!(agent, "{}", serde_json::json!({"type": "frame-buffers", "bytes": len}))?;
+        writeln!(agent, "{}", serde_json::json!({"type": protocol::GUEST_FRAME_BUFFERS, "bytes": len}))?;
         let (line, fd) = read_reply(&mut agent)?;
         let reply: serde_json::Value = serde_json::from_slice(&line).context("the agent's reply")?;
         if let Some(e) = reply.get("error").and_then(|e| e.as_str()) {
