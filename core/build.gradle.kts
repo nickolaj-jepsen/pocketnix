@@ -15,4 +15,6 @@ android {
 dependencies {
     // Flows and scopes are in the feature API.
     api(libs.kotlinx.coroutines.android)
+
+    testImplementation(project(":testing"))
 }
