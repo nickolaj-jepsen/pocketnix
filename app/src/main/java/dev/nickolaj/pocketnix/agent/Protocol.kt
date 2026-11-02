@@ -36,7 +36,12 @@ object Protocol {
         Wire.FEATURE_GUI to 1,
         Wire.FEATURE_AUDIO to 1,
         Wire.FEATURE_FILES to 1,
-        Wire.FEATURE_HOST_FS to 1
+        Wire.FEATURE_HOST_FS to 1,
+        Wire.FEATURE_CONTROL to 1,
+        Wire.FEATURE_MANAGED to 1,
+        Wire.FEATURE_HOST to 1,
+        Wire.FEATURE_NOTIFY to 1,
+        Wire.FEATURE_CLIPBOARD to 1
     )
 
     /** The Hello that opens every stream. */

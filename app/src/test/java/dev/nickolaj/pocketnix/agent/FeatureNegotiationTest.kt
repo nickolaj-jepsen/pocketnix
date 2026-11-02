@@ -93,6 +93,8 @@ class FeatureNegotiationTest {
         assertNull(up.features)
         assertTrue(up.serves("gui"))
         assertTrue(up.serves("hostfs"))
+        assertTrue(up.serves("managed"))
+        assertTrue(up.serves("clipboard"))
         assertFalse(up.serves("gui", version = 2))
         assertFalse(up.serves("teleport"))
         assertNotNull(cfg.gui)
