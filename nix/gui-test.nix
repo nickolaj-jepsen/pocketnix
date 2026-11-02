@@ -5,7 +5,14 @@
   pkgs,
   self,
 }: let
+  inherit (pkgs) lib;
   cli = self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-cli;
+  # nix/wire.nix's GUI constants, by their names, as Python.
+  guiConstants = lib.concatMapStrings (e: "${e.name} = ${
+    if e ? bit
+    then "1 << ${toString e.bit}"
+    else toString e.value
+  }\n") (lib.concatMap (g: g.entries) (lib.attrValues (import ./wire.nix).gui));
   silence = pkgs.runCommand "silence.wav" {} "${pkgs.sox}/bin/sox -n -r 48000 -c 2 -t wav $out trim 0 30";
   # Speaks the app's side of docs/gui-protocol.md through the command it's
   # given (`pocketnix agent … gui`) up to `ready`, and prints what the replay
@@ -25,9 +32,7 @@
     import sys
     import time
 
-    JSON, COMMIT, COMMIT_DATA, ICON, PRESENTED = 0x00, 0x01, 0x02, 0x03, 0x10
-    GROUPED = 1 << 4
-    PAGES = 2
+    ${guiConstants}
     HEADER = ">HHIIIHBBBBHiiIIIIIIIIiIIIQ"
 
 
@@ -40,7 +45,7 @@
 
     def read_frame(f):
         typ, length = struct.unpack(">BI", read_exact(f, 5))
-        if length > 1 << 20:
+        if length > MAX_FRAME_PAYLOAD:
             sys.exit(f"frame of {length} bytes")
         return typ, read_exact(f, length)
 
@@ -67,7 +72,7 @@
             launch = args[1]
         args = args[2:]
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    send_json(p.stdin, {"type": "hello", "version": 2, "minVersion": 2, "app": "gui-probe", "hashes": guest_ram, "guestRam": guest_ram})
+    send_json(p.stdin, {"type": "hello", "version": VERSION, "minVersion": MIN_VERSION, "app": "gui-probe", "hashes": guest_ram, "guestRam": guest_ram})
     out = {"toplevels": [], "surfaces": [], "commits": []}
     pending = None
     ready = False
@@ -152,19 +157,19 @@
             size, key_len = struct.unpack(">HB", payload[:3])
             out["icon"] = {"size": size, "key": payload[3:3 + key_len].decode(), "png": payload[3 + key_len:3 + key_len + 24].hex()}
         elif typ == COMMIT:
-            f = struct.unpack(HEADER, payload[:88])
+            f = struct.unpack(HEADER, payload[:COMMIT_HEADER_SIZE])
             header_size, flags, surface, window, seq = f[:5]
             rects, length = f[22], f[23]
             c = {"surface": surface, "window": window, "seq": seq, "flags": flags, "dataLength": length}
             data = payload[header_size + 16 * rects:]
             c["received"] = len(data)
-            if f[7] == PAGES:
+            if f[7] == ENCODING_PAGES:
                 c["data"] = bytearray(data)
                 c["hash"] = f[25]
                 c["pixelBytes"] = sum(w * h * 4 for _, _, w, h in struct.iter_unpack(">IIII", payload[header_size:header_size + 16 * rects]))
             out["commits"].append(c)
             # Typing needs the client to redraw, which waits for its frame callbacks.
-            if type_app and not flags & GROUPED:
+            if type_app and not flags & FLAG_GROUPED:
                 p.stdin.write(struct.pack(">BIII", PRESENTED, 8, window, seq))
                 p.stdin.flush()
             if c["received"] < length:
