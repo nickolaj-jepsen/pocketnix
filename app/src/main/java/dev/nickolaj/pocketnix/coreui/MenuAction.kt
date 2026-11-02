@@ -1,4 +1,12 @@
 package dev.nickolaj.pocketnix.coreui
 
+import dev.nickolaj.pocketnix.core.MenuEntry
+
 /** One menu entry: an action, or with [children] a page of them. */
 class MenuAction(val label: String, val enabled: Boolean = true, val children: List<MenuAction> = emptyList(), val run: () -> Unit = {})
+
+/** This entry and its pages as a menu shows them; what a throw from [MenuEntry.run] does is the menu's to contain. */
+fun MenuEntry.toAction(): MenuAction = MenuAction(label, enabled, children.map { it.toAction() }, run)
+
+/** This action and its pages as a contributed entry, its label for its id. */
+fun MenuAction.toEntry(): MenuEntry = MenuEntry(label, label, enabled, children = children.map { it.toEntry() }, run = run)
