@@ -80,6 +80,7 @@ dependencies {
     implementation(project(":feature-audio"))
     implementation(project(":feature-notify"))
     implementation(project(":feature-forward"))
+    implementation(project(":feature-hostfs"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
