@@ -53,14 +53,6 @@ const (
 	guestIdle = 30 * time.Second
 )
 
-// guestStreams serve the guest requests that keep their connection until
-// it closes, with no idle deadline; r is the connection's reader.
-var guestStreams = map[string]func(s *Server, c net.Conn, r *bufio.Reader, req protocol.GuestRequest){
-	protocol.GuestSubscribe:          func(s *Server, c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) { s.subscribe(c, r) },
-	protocol.GuestSubscribeClipboard: func(s *Server, c net.Conn, r *bufio.Reader, _ protocol.GuestRequest) { s.subscribeClipboard(c, r) },
-	protocol.GuestFrameBuffers:       (*Server).frameBuffers,
-}
-
 func (s *Server) handleGuest(c net.Conn) {
 	defer c.Close()
 	if err := s.guestAllowed(c); err != nil {
@@ -79,26 +71,17 @@ func (s *Server) handleGuest(c net.Conn) {
 		fds := conn.take()
 		var req protocol.GuestRequest
 		var reply protocol.GuestReply
-		err = json.Unmarshal(line, &req)
-		if serve := guestStreams[req.Type]; err == nil && serve != nil {
+		if err := json.Unmarshal(line, &req); err != nil {
+			reply = failed(protocol.Errorf(protocol.CodeInvalid, "bad request: %v", err))
+		} else if serve := s.features.guestStream(req.Type); serve != nil {
 			closeFiles(fds)
 			c.SetReadDeadline(time.Time{})
-			serve(s, c, r, req)
+			serve(c, r, req)
 			return
-		}
-		if err != nil {
-			reply = failed(protocol.Errorf(protocol.CodeInvalid, "bad request: %v", err))
-		} else if req.Type == protocol.GuestNotify || req.Type == protocol.GuestNotifyClose {
-			var err error
-			if reply, err = s.guestNotify(req); err != nil {
-				reply = failed(err)
-			}
-		} else if isTransfer(req) {
-			reply = s.runTransfer(c, r, req, fds)
-		} else if text, err := s.guest(req); err != nil {
-			reply = failed(err)
+		} else if h := s.features.guestHandler(req.Type); h != nil {
+			reply = h(c, r, req, fds)
 		} else {
-			reply.Text = text
+			reply = failed(protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type))
 		}
 		closeFiles(fds)
 		if protocol.WriteJSON(c, reply) != nil {
@@ -110,6 +93,22 @@ func (s *Server) handleGuest(c net.Conn) {
 // failed is the reply to a guest request that failed with err.
 func failed(err error) protocol.GuestReply {
 	return protocol.GuestReply{Error: err.Error(), Code: codeOf(err)}
+}
+
+// replied is the reply to a guest request: reply, or failed(err).
+func replied(reply protocol.GuestReply, err error) protocol.GuestReply {
+	if err != nil {
+		return failed(err)
+	}
+	return reply
+}
+
+// guestText serves a guest request that answers with text alone.
+func guestText(serve func(req protocol.GuestRequest) (string, error)) GuestHandler {
+	return func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
+		text, err := serve(req)
+		return replied(protocol.GuestReply{Text: text}, err)
+	}
 }
 
 // guestAllowed admits root and the session user, by the socket's peer credentials.
@@ -139,37 +138,50 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
 }
 
-func (s *Server) guest(req protocol.GuestRequest) (string, error) {
-	switch req.Type {
-	case protocol.GuestOpen:
-		if req.URL != "" {
-			u, err := url.Parse(req.URL)
-			if err != nil || u.Scheme == "" {
-				return "", protocol.Errorf(protocol.CodeInvalid, "%q is not a URL", req.URL)
-			}
-			return "", s.event(protocol.Event{Type: protocol.TypeOpen, URL: req.URL})
+// guestOpen asks the app to open a URL, or a file under the files root.
+func (s *Server) guestOpen(req protocol.GuestRequest) (string, error) {
+	if req.URL != "" {
+		u, err := url.Parse(req.URL)
+		if err != nil || u.Scheme == "" {
+			return "", protocol.Errorf(protocol.CodeInvalid, "%q is not a URL", req.URL)
 		}
-		rel, err := s.underFilesRoot(req.Path)
-		if err != nil {
-			return "", err
-		}
-		return "", s.event(protocol.Event{Type: protocol.TypeOpen, Path: rel})
-	case protocol.GuestCopy:
-		if len(req.Text) > protocol.MaxClipboardText {
-			return "", protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10)
-		}
-		s.setClipboard(req.Text)
-		s.setClipboardTypes(nil, req.Text, req.Sensitive, false)
-		s.publishClipboard()
-		return "", s.event(protocol.Event{Type: protocol.TypeGuestClipboard, Text: req.Text, Sensitive: req.Sensitive})
-	case protocol.GuestPaste:
-		return s.clipboardText(), nil
-	case protocol.GuestHost:
-		b, err := json.Marshal(s.hostState())
-		return string(b), err
-	default:
-		return "", protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
+		return "", s.event(protocol.Event{Type: protocol.TypeOpen, URL: req.URL})
 	}
+	rel, err := s.underFilesRoot(req.Path)
+	if err != nil {
+		return "", err
+	}
+	return "", s.event(protocol.Event{Type: protocol.TypeOpen, Path: rel})
+}
+
+// guestCopy serves a guest copy: text goes to the clipboard and the app, any
+// other type is a transfer.
+func (s *Server) guestCopy(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
+	if typedClipboard(req) {
+		return s.runTransfer(c, r, req, fds, copyWait, s.typedCopy)
+	}
+	if len(req.Text) > protocol.MaxClipboardText {
+		return failed(protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10))
+	}
+	s.setClipboard(req.Text)
+	s.setClipboardTypes(nil, req.Text, req.Sensitive, false)
+	s.publishClipboard()
+	return replied(protocol.GuestReply{}, s.event(protocol.Event{Type: protocol.TypeGuestClipboard, Text: req.Text, Sensitive: req.Sensitive}))
+}
+
+// guestPaste serves a guest paste: the clipboard's text, or for any other
+// type a transfer.
+func (s *Server) guestPaste(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, fds []*os.File) protocol.GuestReply {
+	if typedClipboard(req) {
+		return s.runTransfer(c, r, req, fds, pasteWait, s.typedPaste)
+	}
+	return protocol.GuestReply{Text: s.clipboardText()}
+}
+
+// guestHost answers with the phone's state as JSON.
+func (s *Server) guestHost(protocol.GuestRequest) (string, error) {
+	b, err := json.Marshal(s.hostState())
+	return string(b), err
 }
 
 // event pushes ev to every control stream, failing when the app isn't connected.

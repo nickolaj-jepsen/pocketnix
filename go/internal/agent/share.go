@@ -37,16 +37,16 @@ func (s *Server) shareDir() (*os.Root, string, error) {
 }
 
 // serveShare stores one shared file: Hello.Size bytes after the agent's Hello.
-func (s *Server) serveShare(c net.Conn, h protocol.Hello) {
+func (s *Server) serveShare(c net.Conn, h protocol.Hello, v int) {
 	if h.Ref != "" {
-		s.serveTransferShare(c, h)
+		s.serveTransferShare(c, h, v)
 		return
 	}
 	name := filepath.Base(h.Name)
 	if validName(name) != nil {
 		name = "shared"
 	}
-	ready := func() error { return protocol.WriteJSON(c, s.hello()) }
+	ready := func() error { return protocol.WriteJSON(c, s.hello(v)) }
 	p, err := s.deliver(name, ready, io.LimitReader(c, h.Size), h.Size)
 	if err != nil {
 		rejectErr(c, err)

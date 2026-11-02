@@ -217,12 +217,3 @@ func setTimeZone(id string) error {
 	return conn.Object("org.freedesktop.timedate1", "/org/freedesktop/timedate1").
 		Call("org.freedesktop.timedate1.SetTimezone", 0, id, false).Err
 }
-
-// controlRequest runs a request that belongs to the stream it came on, or
-// else hands it to [Server.request].
-func (s *Server) controlRequest(w *lockedWriter, req protocol.Request) (any, error) {
-	if req.Type == protocol.TypeHostState {
-		return protocol.Envelope{Type: req.Type}, s.setHostState(w, req.Host)
-	}
-	return s.request(req)
-}

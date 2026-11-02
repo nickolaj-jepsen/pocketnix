@@ -66,6 +66,8 @@ type Server struct {
 	// is /proc/net.
 	ProcNet string
 	ports   portWatch
+
+	features registry
 }
 
 // New loads the config file at path.
@@ -75,6 +77,7 @@ func New(path string) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{Version: "dev", path: path, cfg: cfg, controls: map[*lockedWriter]struct{}{}, Updates: NewUpdater()}
+	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }
 	s.Updates.Offline = s.knownOffline
@@ -175,42 +178,24 @@ func (s *Server) handle(c net.Conn) {
 		return
 	}
 	c.SetReadDeadline(time.Time{})
-	// While 1 is the only version, the replies' Version is the negotiated one;
-	// a second version would hand v to the stream handlers.
-	if _, ok := protocol.Negotiate(hello.MinVersion, hello.Version); !ok {
+	v, ok := protocol.Negotiate(hello.MinVersion, hello.Version)
+	if !ok {
 		reject(c, "", fmt.Sprintf("the app speaks protocol %d–%d, the agent %d–%d", max(hello.MinVersion, 1), hello.Version, protocol.MinVersion, protocol.Version))
 		return
 	}
-	switch hello.Stream {
-	case protocol.StreamControl:
-		s.serveControl(c)
-	case protocol.StreamPTY:
-		s.servePTY(c, hello)
-	case protocol.StreamForward:
-		s.serveForward(c, hello.Port)
-	case protocol.StreamUDP:
-		s.serveUDP(c, hello.Port)
-	case protocol.StreamFont:
-		s.serveFont(c)
-	case protocol.StreamGUI:
-		s.serveGUI(c)
-	case protocol.StreamAudio:
-		s.serveAudio(c)
-	case protocol.StreamFile:
-		s.serveFile(c, hello)
-	case protocol.StreamShare:
-		s.serveShare(c, hello)
-	case protocol.StreamSave:
-		s.serveSave(c, hello)
-	case protocol.StreamHostFS:
-		s.serveHostFS(c, hello)
-	default:
+	serve, handedOver := s.features.stream(hello.Stream)
+	if serve != nil {
+		serve(c, hello, v)
+	} else if handedOver {
+		reject(c, protocol.CodeUnavailable, fmt.Sprintf("stream %q is served by another process, which this agent can't hand it to", hello.Stream))
+	} else {
 		reject(c, protocol.CodeUnknownStream, fmt.Sprintf("unknown stream %q", hello.Stream))
 	}
 }
 
-func (s *Server) hello() protocol.Hello {
-	return protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Agent: s.Version, StorageBalloon: s.Balloon != "", Features: protocol.Features()}
+// hello is the agent's Hello for a stream at the negotiated version v.
+func (s *Server) hello(v int) protocol.Hello {
+	return protocol.Hello{Type: protocol.TypeHello, Version: v, Agent: s.Version, StorageBalloon: s.Balloon != "", Features: s.features.featureVersions()}
 }
 
 // reject answers a Hello, or a control line that isn't a request, with an
@@ -274,15 +259,14 @@ type unlocked struct{ l *lockedWriter }
 
 func (u unlocked) Write(b []byte) (int, error) { return u.l.write(b) }
 
-func (s *Server) serveControl(c net.Conn) {
+func (s *Server) serveControl(c net.Conn, _ protocol.Hello, v int) {
 	w := &lockedWriter{w: c, deadline: true}
-	// Register before taking the snapshot, so a reload in between can't be
+	// Register before taking the snapshots, so a reload in between can't be
 	// missed, and hold the writer meanwhile: a push waits until after the
-	// Hello and the snapshot, which it then supersedes.
+	// Hello and the snapshots, which it then supersedes.
 	w.mu.Lock()
 	s.mu.Lock()
 	s.controls[w] = struct{}{}
-	cfg := s.cfg
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -290,18 +274,14 @@ func (s *Server) serveControl(c net.Conn) {
 		s.mu.Unlock()
 		s.hostLost(w)
 	}()
-	err := protocol.WriteJSON(unlocked{w}, s.hello())
-	if err == nil {
-		err = protocol.WriteJSON(unlocked{w}, configMessage(cfg))
-	}
-	if err == nil {
-		err = protocol.WriteJSON(unlocked{w}, s.Updates.State())
-	}
-	if err == nil {
-		err = protocol.WriteJSON(unlocked{w}, s.wake())
-	}
-	if err == nil {
-		err = protocol.WriteJSON(unlocked{w}, s.portSnapshot())
+	err := protocol.WriteJSON(unlocked{w}, s.hello(v))
+	for _, snapshot := range s.features.snapshotList() {
+		if err != nil {
+			break
+		}
+		if m := snapshot(v); m != nil {
+			err = protocol.WriteJSON(unlocked{w}, m)
+		}
 	}
 	w.mu.Unlock()
 	if err != nil {
@@ -322,12 +302,22 @@ func (s *Server) serveControl(c net.Conn) {
 			reject(w, protocol.CodeInvalid, "bad message: "+err.Error())
 			continue
 		}
-		if reply, err := s.controlRequest(w, req); err != nil {
+		if reply, err := s.controlRequest(w, req, line, v); err != nil {
 			protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: err.Error(), Code: codeOf(err), ID: req.ID})
 		} else {
 			protocol.WriteJSON(w, withID(reply, req.ID))
 		}
 	}
+}
+
+// controlRequest runs one control request that came on w and returns its
+// answer.
+func (s *Server) controlRequest(w *lockedWriter, req protocol.Request, raw []byte, v int) (any, error) {
+	if h := s.features.controlHandler(req.Type); h != nil {
+		return h(w, req, raw, v)
+	}
+	// Answered, so a newer app's later requests still pair with their replies.
+	return nil, protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
 }
 
 // withID adds the request's id to its answer.
@@ -344,74 +334,6 @@ func withID(reply any, id int) any {
 	return m
 }
 
-// request runs one control request and returns its answer.
-func (s *Server) request(req protocol.Request) (any, error) {
-	ack := protocol.Envelope{Type: req.Type}
-	switch req.Type {
-	case protocol.TypePing:
-		return protocol.Envelope{Type: protocol.TypePong}, nil
-	case protocol.TypePoweroff, protocol.TypeReboot:
-		// The echo acknowledges; the VM stopping is the real answer.
-		return ack, s.power(req.Type)
-	case protocol.TypeUpdates:
-		return s.Updates.State(), nil
-	case protocol.TypeUpdateCheck:
-		return ack, s.Updates.Check(Options{Pin: req.Pin})
-	case protocol.TypeUpdateApply:
-		return ack, s.Updates.Apply(Options{Pin: req.Pin, AllowBuilds: req.AllowBuilds})
-	case protocol.TypeSelections:
-		changed := false
-		if req.Selections != nil {
-			var err error
-			if changed, err = s.Updates.WriteSelections(*req.Selections); err != nil {
-				return nil, err
-			}
-		}
-		sel, err := s.Updates.ReadSelections()
-		sel.Changed = changed
-		return sel, err
-	case protocol.TypePackageAdd:
-		return ack, s.Updates.AddPackages(req.Packages, req.AllowBuilds)
-	case protocol.TypePackageRemove:
-		return ack, s.Updates.RemovePackages(req.Packages)
-	case protocol.TypeRun:
-		return ack, s.Updates.Run(req.Package, req.AllowBuilds)
-	case protocol.TypeUpdateCancel:
-		return ack, s.Updates.Cancel()
-	case protocol.TypeStorage:
-		return rootStorage("/")
-	case protocol.TypeReclaim:
-		return ack, s.Updates.Reclaim()
-	case protocol.TypeSwitchGeneration:
-		return ack, s.Updates.SwitchGeneration(req.Generation)
-	case protocol.TypeHistory:
-		entries, err := history(s.config(), req.Limit)
-		return protocol.History{Type: protocol.TypeHistory, Entries: entries}, err
-	case protocol.TypeSetClipboard:
-		if len(req.Text) > protocol.MaxClipboardText {
-			return nil, protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10)
-		}
-		s.setClipboard(req.Text)
-		s.setClipboardTypes(req.Types, req.Text, req.Sensitive, true)
-		s.publishClipboard()
-		return ack, nil
-	case protocol.TypeShareText:
-		p, err := s.shareText(req.Text)
-		return protocol.Done{Type: protocol.TypeShareText, Path: p}, err
-	case protocol.TypeNotifyAction, protocol.TypeNotifyClosed:
-		return ack, s.notifyFromApp(req)
-	case protocol.TypeGuestDone:
-		return ack, s.guestDone(req)
-	case protocol.TypeHostFolders:
-		return ack, s.applyHostFolders(req.Folders)
-	case protocol.TypeResolvePath:
-		return s.resolvePath(req.Path)
-	default:
-		// Answered, so a newer app's later requests still pair with their replies.
-		return nil, protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
-	}
-}
-
 func (s *Server) power(action string) error {
 	if s.Power == nil {
 		return protocol.Errorf(protocol.CodeDisabled, "%s is disabled on this agent", action)
@@ -423,7 +345,8 @@ func (s *Server) power(action string) error {
 	return s.Power.Poweroff()
 }
 
-func (s *Server) serveForward(c net.Conn, port int) {
+func (s *Server) serveForward(c net.Conn, h protocol.Hello, v int) {
+	port := h.Port
 	if port < 1 || port > 65535 {
 		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
 		return
@@ -446,7 +369,7 @@ func (s *Server) serveForward(c net.Conn, port int) {
 		return
 	}
 	defer t.Close()
-	if protocol.WriteJSON(c, s.hello()) != nil {
+	if protocol.WriteJSON(c, s.hello(v)) != nil {
 		return
 	}
 	splice(c, t)
@@ -454,7 +377,8 @@ func (s *Server) serveForward(c net.Conn, port int) {
 
 // serveUDP relays datagrams between the stream and a UDP socket connected to
 // port on the loopback, until the app closes the stream.
-func (s *Server) serveUDP(c net.Conn, port int) {
+func (s *Server) serveUDP(c net.Conn, h protocol.Hello, v int) {
+	port := h.Port
 	if port < 1 || port > 65535 {
 		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
 		return
@@ -465,7 +389,7 @@ func (s *Server) serveUDP(c net.Conn, port int) {
 		return
 	}
 	defer u.Close()
-	if protocol.WriteJSON(c, s.hello()) != nil {
+	if protocol.WriteJSON(c, s.hello(v)) != nil {
 		return
 	}
 	go func() {
@@ -511,7 +435,7 @@ func splice(a, b net.Conn) {
 	<-done
 }
 
-func (s *Server) serveFont(c net.Conn) {
+func (s *Server) serveFont(c net.Conn, _ protocol.Hello, v int) {
 	path := s.config().Terminal.Theme.Font
 	if path == "" {
 		reject(c, protocol.CodeDisabled, "no font configured")
@@ -531,7 +455,7 @@ func (s *Server) serveFont(c net.Conn) {
 		rejectErr(c, err)
 		return
 	}
-	h := s.hello()
+	h := s.hello(v)
 	h.Size = fi.Size()
 	if protocol.WriteJSON(c, h) != nil {
 		return

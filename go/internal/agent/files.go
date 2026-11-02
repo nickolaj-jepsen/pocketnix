@@ -20,7 +20,7 @@ import (
 // path escapes it, symlinks included), and what it creates belongs to the
 // session user.
 
-func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
+func (s *Server) serveFile(c net.Conn, h protocol.Hello, v int) {
 	root, err := s.openFilesRoot()
 	if err != nil {
 		rejectErr(c, err)
@@ -33,7 +33,7 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 		return
 	}
 	owner := s.owner()
-	reply := s.hello()
+	reply := s.hello(v)
 	switch h.Op {
 	case protocol.FileStat:
 		fi, err := stat(root, p)
@@ -89,7 +89,7 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 		}
 		protocol.WriteJSON(c, protocol.Done{Type: protocol.TypeDone, Path: p})
 	case protocol.FileOpen:
-		s.serveOpen(c, root, p, h.Mode, owner)
+		s.serveOpen(c, root, p, h.Mode, owner, v)
 	case protocol.FileCreate:
 		fi, err := create(root, p, h.Name, h.Dir, owner)
 		if err != nil {

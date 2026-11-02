@@ -18,7 +18,7 @@ import (
 
 // serveGUI hands the stream to the compositor over its GUI socket, so the
 // compositor and the app speak the GUI protocol to each other directly.
-func (s *Server) serveGUI(c net.Conn) {
+func (s *Server) serveGUI(c net.Conn, _ protocol.Hello, v int) {
 	cfg := s.config()
 	if cfg.GUI == nil || !cfg.GUI.Enable {
 		reject(c, protocol.CodeDisabled, "GUI is not enabled")
@@ -30,7 +30,7 @@ func (s *Server) serveGUI(c net.Conn) {
 		return
 	}
 	defer g.Close()
-	if protocol.WriteJSON(c, s.hello()) != nil {
+	if protocol.WriteJSON(c, s.hello(v)) != nil {
 		return
 	}
 	if err := handOver(c, g); err != nil {

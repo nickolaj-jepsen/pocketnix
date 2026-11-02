@@ -115,7 +115,7 @@ F11a–e; until then their code lives in `:app`'s packages.)
   Both are additive, so the protocol version stays.
 - The agent serves each stream kind, control request and guest request
   through a registry of features (`Feature` in `go/internal/agent`), which
-  also builds its features map. (Coming in F4a.)
+  also builds its features map.
 - A stream kind can be served out of process. The agent reads the app's
   Hello, runs its own admission (only the host) and negotiates the version,
   then dials the backend's socket and sends the Hello's JSON line, carrying

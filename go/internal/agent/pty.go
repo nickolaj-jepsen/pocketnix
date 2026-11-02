@@ -31,7 +31,7 @@ const exitDrain = 500 * time.Millisecond
 // hangupGrace is how long a hung-up session gets to exit before it's killed.
 const hangupGrace = 10 * time.Second
 
-func (s *Server) servePTY(c net.Conn, hello protocol.Hello) {
+func (s *Server) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	cfg := s.config()
 	prof, ok := cfg.profile(hello.Profile)
 	if !ok {
@@ -57,7 +57,7 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello) {
 	}
 	defer ptmx.Close()
 	w := &lockedWriter{w: c}
-	h := s.hello()
+	h := s.hello(v)
 	h.Tab = tab
 	if protocol.WriteJSON(w, h) != nil {
 		cmd.Process.Kill()

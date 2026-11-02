@@ -21,7 +21,7 @@ var audioReader struct {
 
 // serveAudio streams the guest's sound to the app: the raw PCM that
 // PipeWire's pipe sink writes to the configured FIFO ([protocol.StreamAudio]).
-func (s *Server) serveAudio(c net.Conn) {
+func (s *Server) serveAudio(c net.Conn, _ protocol.Hello, v int) {
 	path := s.config().AudioPipe
 	if path == "" {
 		reject(c, protocol.CodeDisabled, "audio is not enabled")
@@ -64,7 +64,7 @@ func (s *Server) serveAudio(c net.Conn) {
 	}()
 
 	drainPipe(f)
-	if protocol.WriteJSON(c, s.hello()) != nil {
+	if protocol.WriteJSON(c, s.hello(v)) != nil {
 		return
 	}
 	// The app sends nothing: its end closing ends the stream, even while the guest is silent.

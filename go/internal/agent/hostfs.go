@@ -164,13 +164,13 @@ func (s *Server) hostFolder(name string) *hostFolder {
 }
 
 // serveHostFS adds an app's stream to its folder until either side closes it.
-func (s *Server) serveHostFS(c net.Conn, h protocol.Hello) {
+func (s *Server) serveHostFS(c net.Conn, h protocol.Hello, v int) {
 	f := s.hostFolder(h.Name)
 	if f == nil {
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("no host folder %q", h.Name))
 		return
 	}
-	if protocol.WriteJSON(c, s.hello()) != nil {
+	if protocol.WriteJSON(c, s.hello(v)) != nil {
 		return
 	}
 	f.link.serve(c)

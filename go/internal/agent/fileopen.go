@@ -54,7 +54,7 @@ type openFile struct {
 }
 
 // serveOpen serves a FileOpen stream (protocol.FileOpen).
-func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fileOwner) {
+func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fileOwner, v int) {
 	m, err := parseMode(mode)
 	if err != nil {
 		rejectErr(c, err)
@@ -85,7 +85,7 @@ func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fil
 	if m.truncate {
 		fi.Size = 0
 	}
-	reply := s.hello()
+	reply := s.hello(v)
 	reply.File = &fi
 	if protocol.WriteJSON(c, reply) != nil {
 		return
