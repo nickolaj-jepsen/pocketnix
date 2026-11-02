@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.audio.AudioFeature
 import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
@@ -64,7 +64,8 @@ import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalActions
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.terminal.TerminalTabs
+import dev.nickolaj.pocketnix.terminal.TerminalLinks
+import dev.nickolaj.pocketnix.terminal.TerminalSettings
 import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.backend
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
@@ -76,7 +77,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import org.json.JSONObject
 
 /**
  * The order on screen across contributors, which no contributor can state:
@@ -156,6 +156,26 @@ internal class AppFeatures(
     private val appVersion = appInfo.helloName
     private val hostname = { control.config.value?.hostname }
 
+    // Reaches the features built below only when a link is opened.
+    private val terminalActions = TerminalActions(
+        app,
+        scope,
+        control,
+        object : TerminalLinks {
+            override fun openUrl(url: String) = opens.openUrl(url, chosen = true)
+
+            override fun openDocument(path: String) = opens.openDocument(path, chosen = true)
+
+            override fun shareText(text: String, name: String) = opens.shareText(text, name)
+
+            override fun listening() = forward.listeningForwards()
+
+            override fun offerable() = forward.offers.value.listening
+
+            override suspend fun forward(port: Int): Forward = forward.forwardForLink(port)
+        }
+    )
+
     private val terminal = TerminalFeature(
         Tabs(app, console.backend(), appVersion).apply { alerts = TabAlerts(app, hostname) },
         FontCache(File(app.cacheDir, "fonts"), appVersion),
@@ -165,7 +185,8 @@ internal class AppFeatures(
         settings.terminalColors,
         { settings.terminalColors = it },
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn),
-        uiOf = { f -> TerminalUi(f, control, scope, settings, KnobRegistry.keepScreenOn, shownWindow) { ui -> TerminalTabs(f, ui, vm) } }
+        actions = terminalActions,
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow) }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
@@ -214,11 +235,6 @@ internal class AppFeatures(
 
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
-
-    /** Links and shares from the terminal: see [TerminalActions]. */
-    val terminalActions = TerminalActions(app, scope, opens, hostname, forward::listeningForwards, { forward.offers.value.listening }, forward::forwardForLink) { path ->
-        control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
-    }
 
     /** A setup's progress, whose end made the disk. */
     val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup

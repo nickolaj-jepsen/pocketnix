@@ -17,8 +17,8 @@ import androidx.compose.runtime.remember
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
+import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.terminal.TerminalTheme
 import dev.nickolaj.pocketnix.ui.MainScreen
 import dev.nickolaj.pocketnix.ui.TerminalChromeTheme
 import dev.nickolaj.pocketnix.ui.isDarkBackground
@@ -29,8 +29,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Through vm: making it applies the saved terminal colours.
-        systemBars(dark = vm.let { isDarkBackground(TerminalTheme.background) })
+        // Through the feature: making it applies the saved terminal colours.
+        systemBars(dark = isDarkBackground(terminal.background))
         openTab(intent)
         guestNotificationOpened(intent)
         // Tab notifications; `pocketnix provision` grants it, this asks otherwise. Asked once.
@@ -39,9 +39,9 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val themeRevision by terminal.themeRevision.collectAsState()
-            // TerminalTheme isn't snapshot state: the revision says when it changed.
-            val background = remember(themeRevision) { TerminalTheme.background }
-            val foreground = remember(themeRevision) { TerminalTheme.foreground }
+            // The colours aren't snapshot state: the revision says when they changed.
+            val background = remember(themeRevision) { terminal.background }
+            val foreground = remember(themeRevision) { terminal.foreground }
             val dark = isDarkBackground(background)
             LaunchedEffect(dark) { systemBars(dark) }
             TerminalChromeTheme(background, foreground) {
@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
 
     /** A tab notification opens its tab. */
     private fun openTab(intent: Intent?) {
-        val id = intent?.getIntExtra(EXTRA_TAB, -1) ?: -1
+        val id = intent?.getIntExtra(TabAlerts.EXTRA_TAB, -1) ?: -1
         if (id >= 0) terminal.tabs.select(id)
     }
 
@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_TAB = "dev.nickolaj.pocketnix.extra.TAB"
         const val EXTRA_GUEST_NOTIFICATION = "dev.nickolaj.pocketnix.extra.GUEST_NOTIFICATION"
     }
 }

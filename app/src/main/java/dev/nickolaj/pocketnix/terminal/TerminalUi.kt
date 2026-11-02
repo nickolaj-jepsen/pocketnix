@@ -1,10 +1,7 @@
 package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
-import dev.nickolaj.pocketnix.core.Knob
-import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.MenuPlacement
 import dev.nickolaj.pocketnix.core.NoFeatureUi
@@ -13,7 +10,6 @@ import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
-import dev.nickolaj.pocketnix.coreui.TabSurface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,23 +33,6 @@ const val TAB_NEW = "terminal.new-tab"
 
 /** Terminal tab [id]'s entry in the tab strip. */
 fun terminalTabEntry(id: Int) = "terminal.tab:$id"
-
-/** What the terminal's UI draws with, which needs the app's terminal view. */
-interface TerminalScreen {
-    /** The one view every terminal tab shows in. */
-    val surface: TabSurface
-
-    /** The tab strip's "new tab" control. */
-    val newTab: FeatureContent
-
-    /** The command palette. */
-    fun palette(dismiss: () -> Unit): FeatureContent
-
-    /** Asks for [tab]'s new title. */
-    fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent
-
-    fun shareTranscript(tab: Tab)
-}
 
 /**
  * A terminal tab's long-press menu: the console gets only Share transcript,
@@ -119,15 +98,14 @@ class TerminalUi(
     private val feature: TerminalFeature,
     private val control: ControlChannel,
     scope: CoroutineScope,
-    knobs: KnobValues,
-    keepScreenOn: Knob<Boolean>,
+    settings: TerminalSettings,
+    actions: TerminalActions,
     /** The window shown in place of the selected terminal, 0 for none. */
-    shownWindow: StateFlow<Int>,
-    screenOf: (TerminalUi) -> TerminalScreen
+    shownWindow: StateFlow<Int>
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
-    private val screen = screenOf(this)
+    private val screen = TerminalTabs(feature, this, control, settings, actions)
     private val _composerOpen = MutableStateFlow(false)
 
     /** Whether the composer shows under the extra keys. */
@@ -140,7 +118,7 @@ class TerminalUi(
 
     override val dialogs: StateFlow<List<FeatureDialog>> get() = open.list
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(tabs.tabs, tabs.revision, control.link, knobs.flow(keepScreenOn), composerOpen) { list, _, link, keepOn, composer ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(tabs.tabs, tabs.revision, control.link, settings.keepScreenOnFlow, composerOpen) { list, _, link, keepOn, composer ->
         terminalMenuEntries(
             endedTabs = list.any { it.ended },
             agentUp = link is ControlChannel.Link.Up,
@@ -148,7 +126,7 @@ class TerminalUi(
             composerOpen = composer,
             reopenEnded = feature::reopenEndedTabs,
             commands = { open.show("terminal.palette", screen::palette) },
-            toggleKeepScreenOn = { knobs[keepScreenOn] = !knobs[keepScreenOn] },
+            toggleKeepScreenOn = { settings.keepScreenOn = !settings.keepScreenOn },
             toggleComposer = { _composerOpen.value = !_composerOpen.value }
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())

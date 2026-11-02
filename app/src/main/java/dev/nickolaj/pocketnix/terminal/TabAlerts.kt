@@ -9,8 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
-import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.mainActivityIntent
 
 /**
  * Session-aware tabs: an OSC 9/777 notification from a tab nobody watches,
@@ -37,7 +37,7 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
         val open = PendingIntent.getActivity(
             context,
             tab.id,
-            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            context.mainActivityIntent().putExtra(EXTRA_TAB, tab.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val where = listOfNotNull(hostname()?.takeIf { it.isNotEmpty() }, tab.title).joinToString(" · ")
@@ -57,6 +57,9 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
     }
 
     companion object {
+        /** On the main activity's intent: the tab a notification opens. */
+        const val EXTRA_TAB = "dev.nickolaj.pocketnix.extra.TAB"
+
         private const val CHANNEL = "terminal"
 
         // Below this the VM service's notification.

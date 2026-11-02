@@ -4,13 +4,15 @@ import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import com.termux.terminal.TerminalBuffer
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
-import dev.nickolaj.pocketnix.files.Opens
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 const val OPEN_LINK = "Open link…"
 const val SHARE_SELECTION = "Share selection"
@@ -203,37 +205,48 @@ fun terminalMenu(
     MenuAction(RESET_TERMINAL) { guard("resetting the terminal") { reset() } }
 )
 
-/**
- * The terminal's link and share actions, on the main thread, where the
- * emulator lives. [listening] is the forwards a localhost link may go
- * through, and [offerable] the guest ports a session forward may be allowed
- * for; [forward] allows one and returns it once it listens, or throws.
- * [resolve] asks the agent for a guest path's document.
- */
+/** What the terminal's links and shares take from the app's other features. */
+interface TerminalLinks {
+    /** Opens web [url], offering only what's safe for a link. */
+    fun openUrl(url: String)
+
+    /** Opens the guest's document [path], offering only what's safe for a link. */
+    fun openDocument(path: String)
+
+    /** Shares [text], called [name] if it has to go as a file. */
+    fun shareText(text: String, name: String)
+
+    /** The forwards a localhost link may go through. */
+    fun listening(): List<Forward>
+
+    /** The guest ports a session forward may be allowed for. */
+    fun offerable(): Set<Int>
+
+    /** Allows a session forward of guest [port] and returns it once it listens, or throws. */
+    suspend fun forward(port: Int): Forward
+}
+
+/** The terminal's link and share actions, on the main thread, where the emulator lives. */
 class TerminalActions(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val opens: Opens,
-    private val hostname: () -> String?,
-    private val listening: () -> List<Forward>,
-    private val offerable: () -> Set<Int>,
-    private val forward: suspend (Int) -> Forward,
-    private val resolve: suspend (String) -> String
+    private val control: ControlChannel,
+    private val links: TerminalLinks
 ) {
     /** Opens a link printed in a tab, if it is one Android may: see [classifyLink]. */
     fun open(url: String) = guard("opening $url") {
-        when (val target = classifyLink(url, hostname()?.ifEmpty { null })) {
-            is LinkTarget.Web -> when (val w = webOpen(target.url, listening(), offerable())) {
-                is WebOpen.Now -> opens.openUrl(w.url, chosen = true)
+        when (val target = classifyLink(url, control.config.value?.hostname?.ifEmpty { null })) {
+            is LinkTarget.Web -> when (val w = webOpen(target.url, links.listening(), links.offerable())) {
+                is WebOpen.Now -> links.openUrl(w.url)
 
                 is WebOpen.AllowThenOpen -> scope.launch {
-                    val f = runCatching { forward(w.port) }
+                    val f = runCatching { links.forward(w.port) }
                         .onFailure { Log.w(TAG, "forwarding guest port ${w.port}: ${it.message}") }
                         .getOrElse {
                             toast("Can't forward guest port ${w.port}: ${it.message}")
                             return@launch
                         }
-                    guard("opening ${w.url}") { opens.openUrl(rewriteLocalhost(w.url, listOf(f)), chosen = true) }
+                    guard("opening ${w.url}") { links.openUrl(rewriteLocalhost(w.url, listOf(f))) }
                 }
             }
 
@@ -244,7 +257,7 @@ class TerminalActions(
                         toast("Can't open ${target.path}: ${it.message}")
                         return@launch
                     }
-                guard("opening ${target.path}") { opens.openDocument(rel, chosen = true) }
+                guard("opening ${target.path}") { links.openDocument(rel) }
             }
 
             is LinkTarget.OtherHost -> toast("$url is a file on ${target.host}, not this guest")
@@ -274,7 +287,7 @@ class TerminalActions(
         links(tab),
         selection,
         open = ::open,
-        share = { opens.shareText(it, name = "selection") },
+        share = { links.shareText(it, name = "selection") },
         shareTranscript = { shareTranscript(tab) },
         reset = { tab.session.reset() }
     )
@@ -282,8 +295,11 @@ class TerminalActions(
     /** Shares [tab]'s scrollback, the shell's even while a full-screen program shows. */
     fun shareTranscript(tab: Tab) = guard("sharing the transcript") {
         val text = tab.session.emulator?.mainBuffer?.transcriptText ?: return@guard
-        opens.shareText(text, name = "transcript")
+        links.shareText(text, name = "transcript")
     }
+
+    // The agent's name for a guest path's document.
+    private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 

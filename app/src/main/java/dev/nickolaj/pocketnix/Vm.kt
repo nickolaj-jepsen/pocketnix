@@ -61,8 +61,6 @@ class Vm(private val app: Context) : GuestLifecycle {
 
     private val parts = AppFeatures(app, scope, appInfo, settings, console, control, { this }) { _engine.value.dialer }
 
-    val terminalActions = parts.terminalActions
-
     private val engines = AppEngines(app, settings)
     private val _engine = MutableStateFlow(engines.picked())
     val engine: StateFlow<VmEngine> = _engine.asStateFlow()

@@ -5,7 +5,7 @@ import com.termux.terminal.TextStyle
 import java.util.Properties
 
 /** The module's terminal colors, applied to Termux's process-wide default palette. */
-object TerminalTheme {
+internal object TerminalTheme {
     private val key = Regex("foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])")
     private val value = Regex("#[0-9a-fA-F]{6}")
 

@@ -83,6 +83,7 @@ class ControlProvider : ContentProvider() {
             if (!BuildConfig.DEBUG) error("debug builds only")
             val vm = (context!!.applicationContext as PocketnixApp).vm
             val terminal = vm.features.requireFeature<TerminalFeature>()
+            fun actions() = terminal.actions ?: error("this build has no terminal screen")
             val input = extras?.getString("input").orEmpty()
             val enter = extras?.getBoolean("enter", false) ?: false
             when (method) {
@@ -97,13 +98,13 @@ class ControlProvider : ContentProvider() {
 
                 "menu" -> {
                     val id = tabId(arg ?: error("menu needs a tab id"))
-                    menu(out, extras) { vm.terminalActions.menu(tab(vm, id), null) }
+                    menu(out, extras) { actions().menu(tab(vm, id), null) }
                 }
 
                 "chip-menu" -> {
                     val id = tabId(arg ?: error("chip-menu needs a tab id"))
                     var asked = false
-                    menu(out, extras) { terminal.chipMenu(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, vm.terminalActions::shareTranscript) { asked = true }.map { it.toAction() } }
+                    menu(out, extras) { terminal.chipMenu(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()::shareTranscript) { asked = true }.map { it.toAction() } }
                     if (asked) error("$RENAME asks on the screen: use rename")
                 }
 
@@ -135,7 +136,7 @@ class ControlProvider : ContentProvider() {
 
                 "links" -> {
                     val id = tabId(arg ?: error("links needs a tab id"))
-                    out.putString("links", encode(onMain { vm.terminalActions.links(tab(vm, id)) }))
+                    out.putString("links", encode(onMain { actions().links(tab(vm, id)) }))
                 }
 
                 "offers" -> out.putString("offers", encode(vm.features.requireFeature<ForwardFeature>().offers.value.describe()))

@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import dev.nickolaj.pocketnix.KnobRegistry
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.guard
@@ -41,38 +39,44 @@ import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.TabSurface
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 
-/**
- * The terminal's composables: one view per screen, showing the selected tab,
- * and what goes with it. [vm] is reached when drawn, after it's built.
- */
-class TerminalTabs(private val terminal: TerminalFeature, private val ui: TerminalUi, private val vm: () -> Vm) : TerminalScreen {
+/** The terminal's composables: one view per screen, showing the selected tab, and what goes with it. */
+internal class TerminalTabs(
+    private val terminal: TerminalFeature,
+    private val ui: TerminalUi,
+    private val control: ControlChannel,
+    private val settings: TerminalSettings,
+    private val actions: TerminalActions
+) {
     // The screen's controller, made with its first draw and gone with the activity.
     private var controller by mutableStateOf<TerminalController?>(null)
     private var modifierRevision by mutableIntStateOf(0)
 
-    override val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { Footer() })
+    /** The one view every terminal tab shows in. */
+    val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { Footer() })
 
-    override val newTab: FeatureContent = ComposeContent { NewTabButton() }
+    /** The tab strip's "new tab" control. */
+    val newTab: FeatureContent = ComposeContent { NewTabButton() }
 
-    override fun palette(dismiss: () -> Unit): FeatureContent = ComposeContent {
-        controller?.let { PaletteDialog(vm(), it, dismiss) }
+    /** The command palette. */
+    fun palette(dismiss: () -> Unit): FeatureContent = ComposeContent {
+        controller?.let { PaletteDialog(terminal, control, it, dismiss) }
     }
 
-    override fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent = ComposeContent {
+    /** Asks for [tab]'s new title. */
+    fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent = ComposeContent {
         RenameDialog(tab.title, onDismiss = dismiss) { terminal.tabs.rename(tab.id, it) }
     }
 
-    override fun shareTranscript(tab: Tab) = vm().terminalActions.shareTranscript(tab)
+    fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
 
     @Composable
     private fun Body(shown: Boolean) {
-        val vm = vm()
         val context = LocalContext.current
         // Where the context menu opens, in the view's pixels; null while it's closed.
         var menuAt by remember { mutableStateOf<IntOffset?>(null) }
         val c = remember {
-            TerminalController(context, terminal.tabs, vm.settings, Modifiers()) { modifierRevision++ }.apply {
-                onOpenLink = vm.terminalActions::open
+            TerminalController(context, terminal.tabs, settings, Modifiers()) { modifierRevision++ }.apply {
+                onOpenLink = actions::open
                 onContextMenu = { x, y -> menuAt = IntOffset(x.toInt(), y.toInt()) }
                 controller = this
             }
@@ -89,7 +93,7 @@ class TerminalTabs(private val terminal: TerminalFeature, private val ui: Termin
         val selected by terminal.tabs.selected.collectAsState()
         val typeface by terminal.typeface.collectAsState()
         val themeRevision by terminal.themeRevision.collectAsState()
-        val keepScreenOn by vm.settings.flow(KnobRegistry.keepScreenOn).collectAsState()
+        val keepScreenOn by settings.keepScreenOnFlow.collectAsState()
         LaunchedEffect(selected, tabs, shown) { if (shown) c.show(terminal.tabs.current()) }
         LaunchedEffect(typeface) { c.setTypeface(typeface) }
         LaunchedEffect(themeRevision) { c.redraw() }
@@ -108,14 +112,14 @@ class TerminalTabs(private val terminal: TerminalFeature, private val ui: Termin
                     menuAt = null
                     c.clearStoredSelection()
                 }
-            ) { vm.terminalActions.menu(terminal.tabs.current(), c.storedSelection()) }
+            ) { actions.menu(terminal.tabs.current(), c.storedSelection()) }
         }
     }
 
     @Composable
     private fun Footer() {
         val c = controller ?: return
-        val config by vm().control.config.collectAsState()
+        val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
         ExtraKeysBar(rows = extraKeyRows(config), modifiers = c.modifiers, revision = modifierRevision, onKey = c::press)
         if (composerOpen) Composer(c)
@@ -123,7 +127,6 @@ class TerminalTabs(private val terminal: TerminalFeature, private val ui: Termin
 
     @Composable
     private fun NewTabButton() {
-        val control = vm().control
         val config by control.config.collectAsState()
         val link by control.link.collectAsState()
         val profiles = config?.profiles?.map { it.name }.orEmpty()

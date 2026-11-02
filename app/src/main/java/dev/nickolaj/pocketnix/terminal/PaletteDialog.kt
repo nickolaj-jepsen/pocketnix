@@ -28,8 +28,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.Vm
-import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.agent.ControlChannel
 
 /**
  * The command palette: the module's snippets and the user's shell history,
@@ -37,14 +36,14 @@ import dev.nickolaj.pocketnix.core.requireFeature
  * presses Enter.
  */
 @Composable
-fun PaletteDialog(vm: Vm, controller: TerminalController, onDismiss: () -> Unit) {
-    val config by vm.control.config.collectAsState()
+internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, controller: TerminalController, onDismiss: () -> Unit) {
+    val config by control.config.collectAsState()
     var history by remember { mutableStateOf<List<String>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         focus.requestFocus()
-        history = vm.features.requireFeature<TerminalFeature>().history()
+        history = terminal.history()
     }
     val rows = remember(config, history, query) { Palette.entries(config?.snippets.orEmpty(), history, query) }
 

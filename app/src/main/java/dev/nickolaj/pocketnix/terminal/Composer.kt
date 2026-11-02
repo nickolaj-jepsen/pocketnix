@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
  * dictation; its text goes to the terminal as a bracketed paste.
  */
 @Composable
-fun Composer(controller: TerminalController) {
+internal fun Composer(controller: TerminalController) {
     var text by rememberSaveable { mutableStateOf("") }
 
     // Kept when no running tab took it, so a dictated paragraph isn't lost to an ended tab.

@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.coreui.MenuAction
-import dev.nickolaj.pocketnix.forward.ForwardOffers
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -71,13 +70,12 @@ class TerminalMenuTest {
     @Test
     fun aLocalhostLinkToAnOfferedListenerAllowsThenOpensOnTheChosenPort() {
         val url = "http://localhost:8765/"
-        val offers = ForwardOffers().observe(listOf(8765), lan = false, module = emptyList(), now = 0)
-        val tap = webOpen(url, emptyList(), offers.listening)
+        val tap = webOpen(url, emptyList(), setOf(8765))
         assertEquals(WebOpen.AllowThenOpen(8765, url), tap)
-        val allowed = offers.allow(8765, 18765)
-        assertEquals("http://localhost:18765/", rewriteLocalhost((tap as WebOpen.AllowThenOpen).url, allowed.forwards(emptyList())))
+        val allowed = listOf(Forward("web", 8765, 18765, lan = false))
+        assertEquals("http://localhost:18765/", rewriteLocalhost((tap as WebOpen.AllowThenOpen).url, allowed))
         // Once its forward listens, the next tap just goes through it.
-        assertEquals(WebOpen.Now("http://localhost:18765/"), webOpen(url, allowed.forwards(emptyList()), allowed.listening))
+        assertEquals(WebOpen.Now("http://localhost:18765/"), webOpen(url, allowed, setOf(8765)))
     }
 
     @Test

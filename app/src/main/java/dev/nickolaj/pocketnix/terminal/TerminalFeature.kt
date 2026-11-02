@@ -43,6 +43,8 @@ class TerminalFeature(
     private val saveColors: (Map<String, String>) -> Unit,
     override val knobs: List<Knob<*>> = emptyList(),
     private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile,
+    /** The tabs' links and shares; null without a screen. */
+    val actions: TerminalActions? = null,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((TerminalFeature) -> FeatureUi)? = null
 ) : Feature {
@@ -59,6 +61,12 @@ class TerminalFeature(
 
     /** Bumped when the module's colors change, for views to redraw. */
     val themeRevision: StateFlow<Int> = _themeRevision.asStateFlow()
+
+    /** The terminal's background colour; [themeRevision] says when it changed. */
+    val background: Int get() = TerminalTheme.background
+
+    /** The terminal's text colour; [themeRevision] says when it changed. */
+    val foreground: Int get() = TerminalTheme.foreground
 
     /** Where the terminal colours came from: default, saved or module. */
     private var themeSource = "default"

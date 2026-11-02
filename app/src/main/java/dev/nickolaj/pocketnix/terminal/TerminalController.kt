@@ -10,7 +10,6 @@ import com.termux.terminal.KeyHandler
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
-import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ExtraKeys
 import dev.nickolaj.pocketnix.coreui.FnKeys
@@ -22,10 +21,10 @@ import dev.nickolaj.pocketnix.coreui.Modifiers
  * Wires one TerminalView to the tabs: shows the selected session, feeds it
  * extra keys, and holds the modifier state the view reads.
  */
-class TerminalController(
+internal class TerminalController(
     private val context: Context,
     private val tabs: Tabs,
-    private val settings: Settings,
+    private val settings: TerminalSettings,
     val modifiers: Modifiers,
     private val onModifiersChanged: () -> Unit
 ) {
