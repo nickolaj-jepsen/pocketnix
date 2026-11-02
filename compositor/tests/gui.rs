@@ -893,6 +893,82 @@ fn a_client_window_reaches_the_app_with_matching_pixels() {
     }
 }
 
+#[test]
+fn a_held_frame_callback_waits_for_the_next_connections_replay() {
+    let compositor = Compositor::start("held");
+    let mut first = App::connect(&compositor);
+    first.wait_json("ready");
+    first.sync();
+    let (w, h) = (64, 48);
+    let mut client = Pattern::connect(&compositor, w, h);
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], true);
+    let window = first.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    first.wait_commit("the first commit", |c| c.surface == window);
+    drop(first);
+
+    let mut second = App::connect(&compositor);
+    let replay = second.wait_commit("the replay", |c| c.surface == window);
+    assert_eq!(replay.seq, 1, "a connection's seqs start over");
+    second.wait_json("ready");
+    client.roundtrip();
+    assert_eq!(client.state.frames, 0, "a frame callback fired before the replay was presented");
+    second.presented(window, replay.seq);
+    client.dispatch_until("the frame callback", |s| s.frames == 1);
+}
+
+#[test]
+fn a_held_frame_callback_fires_when_its_window_goes() {
+    let compositor = Compositor::start("held-gone");
+    let mut app = App::connect(&compositor);
+    app.wait_json("ready");
+    app.sync();
+    let (w, h) = (64, 48);
+    let mut client = Pattern::connect(&compositor, w, h);
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], true);
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    app.wait_commit("the first commit", |c| c.surface == window);
+    client.toplevel.destroy();
+    client.xdg_surface.destroy();
+    client.dispatch_until("the frame callback of a window nothing will present", |s| s.frames == 1);
+    app.wait_json_where("toplevel-removed", |v| v["id"] == window);
+}
+
+#[test]
+fn a_frame_callback_held_while_no_app_is_connected_fires_when_one_finds_its_window_gone() {
+    let compositor = Compositor::start("held-gone-away");
+    let mut first = App::connect(&compositor);
+    first.wait_json("ready");
+    first.sync();
+    let (w, h) = (64, 48);
+    let mut client = Pattern::connect(&compositor, w, h);
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], true);
+    let window = first.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    first.wait_commit("the first commit", |c| c.surface == window);
+    drop(first);
+    wait_for("the compositor to see the app go", || {
+        compositor.log.lock().unwrap().iter().any(|l| l.contains("app disconnected"))
+    });
+
+    client.toplevel.destroy();
+    client.xdg_surface.destroy();
+    client.roundtrip();
+    assert_eq!(client.state.frames, 0);
+    let mut second = App::connect(&compositor);
+    second.wait_json("ready");
+    client.dispatch_until("the frame callback", |s| s.frames == 1);
+}
+
+#[test]
+fn a_buffer_past_the_limits_is_the_clients_protocol_error() {
+    let compositor = Compositor::start("too-big");
+    let mut app = App::connect(&compositor);
+    app.wait_json("ready");
+    let (w, h) = (16385, 1);
+    let mut client = Pattern::connect(&compositor, w, h);
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], false);
+    assert!(client.queue.roundtrip(&mut client.state).is_err());
+}
+
 /// A counter from the compositor's stats socket.
 fn stat(socket: &Path, name: &str) -> u64 {
     let mut line = String::new();
