@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -99,9 +100,10 @@ fun MainScreen(vm: Vm) {
             guard("building the ⋮ menu", emptyList()) { ui.menu() }
         }
         for (b in banners) BannerLine(b)
-        if (showsRequirements(phase, missing)) {
+        val requirementsShow = showsRequirements(phase, missing)
+        if (requirementsShow) {
             val listed = prompts.filter { it.text.isNotEmpty() }
-            Column(Modifier.weight(1f, fill = false).padding(16.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                 if (listed.isNotEmpty()) Requirements(listed)
                 for (p in prompts) p.content?.let { key(p.requirement.id) { it.Draw() } }
             }
@@ -109,13 +111,15 @@ fun MainScreen(vm: Vm) {
         TabRow(tabs)
         val shown = tabs.firstOrNull { it.selected }?.content as? TabSurface
         val surfaces = tabs.mapNotNull { it.content as? TabSurface }.distinctBy { it.key }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        // The prompts get the height and the surfaces give up focus, which would open the keyboard over them.
+        // Zero height keeps a lasting surface composed; a TerminalView keeps its rows through it.
+        Box(if (requirementsShow) Modifier.height(0.dp).fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()) {
             // The lasting ones first: what's selected draws over them.
             for (s in surfaces.filter { it.lasting } + surfaces.filter { !it.lasting && it.key == shown?.key }) {
-                key(s.key) { s.body(s.key == shown?.key) }
+                key(s.key) { s.body(!requirementsShow && s.key == shown?.key) }
             }
         }
-        shown?.let { key(it.key) { it.footer() } }
+        if (!requirementsShow) shown?.let { key(it.key) { it.footer() } }
     }
 }
 

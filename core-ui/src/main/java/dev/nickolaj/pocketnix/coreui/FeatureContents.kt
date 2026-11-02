@@ -25,7 +25,7 @@ fun FeatureContent.Draw() {
 class TabSurface(
     val key: String,
     val lasting: Boolean,
-    /** Fills the content area; `shown` is whether its tab is the one showing. */
+    /** Fills the content area; `shown` is whether the screen shows it: its tab is selected and has the room. */
     val body: @Composable (shown: Boolean) -> Unit,
     /** What goes below the content area while its tab shows. */
     val footer: @Composable () -> Unit

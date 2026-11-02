@@ -74,7 +74,8 @@ data class FeatureDialog(val id: String, val content: FeatureContent, val dismis
 
 /**
  * An unmet [Requirement] with the feature's prompt to fix it. [content], when
- * set, is an inline form drawn after [text] and [fix].
+ * set, is an inline form drawn after [text] and [fix]. The screen scrolls the
+ * prompts as one, so it mustn't scroll vertically itself: unbounded height throws there.
  */
 data class RequirementPrompt(
     val requirement: Requirement,

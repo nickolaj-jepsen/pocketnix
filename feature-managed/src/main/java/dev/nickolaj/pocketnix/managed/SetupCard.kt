@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -49,7 +47,7 @@ fun SetupCard(modifier: Modifier = Modifier) {
     val userError = if (user.isEmpty() || Selections.USER_NAME.matches(user)) null else "Lowercase letters, digits, - and _"
     val noRoom = freeGb < SETUP_ROOM_GB
     val working = setup is ManagedFeature.Setup.Working
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Set up NixOS", style = MaterialTheme.typography.titleMedium)
         Text(
             "pocketnix downloads a NixOS image, then the guest configures itself. You can change all of it later under Configure.",
