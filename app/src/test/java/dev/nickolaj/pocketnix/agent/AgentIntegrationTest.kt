@@ -1,8 +1,8 @@
 package dev.nickolaj.pocketnix.agent
 
 import com.termux.terminal.TerminalBackend
-import dev.nickolaj.pocketnix.ClipSnapshot
-import dev.nickolaj.pocketnix.GuestCopy
+import dev.nickolaj.pocketnix.files.ClipSnapshot
+import dev.nickolaj.pocketnix.files.GuestCopy
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.UdpForwarder
 import java.io.ByteArrayOutputStream

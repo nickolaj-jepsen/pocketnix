@@ -12,9 +12,9 @@ import dev.nickolaj.pocketnix.vm
 import org.json.JSONObject
 
 /**
- * Shows Android's document picker for a guest's pick or save (a
- * [Transfers] push) and hands the result to the guest. Invisible; reports
- * with a toast.
+ * Shows Android's document picker for a guest's pick or save
+ * ([Opens.pickOrSave]) and hands the result to the guest ([Transfers]).
+ * Invisible; reports with a toast.
  */
 class PickerActivity :
     Activity(),

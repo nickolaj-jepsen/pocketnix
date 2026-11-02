@@ -1,5 +1,6 @@
-package dev.nickolaj.pocketnix
+package dev.nickolaj.pocketnix.files
 
+import dev.nickolaj.pocketnix.agent.Wire
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,7 +13,7 @@ data class ClipSnapshot(val text: String, val types: List<String>, val timestamp
     val isText get() = types.any { it.startsWith("text/") }
 
     /** The set-clipboard request (go/internal/protocol's Request) that hands this clip to the agent. */
-    fun request(): JSONObject = JSONObject().put("type", "set-clipboard").put("text", text).put("types", JSONArray(types)).put("sensitive", sensitive)
+    fun request(): JSONObject = JSONObject().put("type", Wire.TYPE_SET_CLIPBOARD).put("text", text).put("types", JSONArray(types)).put("sensitive", sensitive)
 }
 
 /**
@@ -61,8 +62,8 @@ data class GuestCopy(val text: String?, val sensitive: Boolean) {
     companion object {
         /** The guest copy in [msg], or null for any other push. */
         fun parse(msg: JSONObject): GuestCopy? = when (msg.optString("type")) {
-            "guest-clipboard" -> GuestCopy(msg.optString("text"), msg.optBoolean("sensitive"))
-            "guest-clipboard-data" -> GuestCopy(null, msg.optBoolean("sensitive"))
+            Wire.TYPE_GUEST_CLIPBOARD -> GuestCopy(msg.optString("text"), msg.optBoolean("sensitive"))
+            Wire.TYPE_GUEST_CLIPBOARD_DATA -> GuestCopy(null, msg.optBoolean("sensitive"))
             else -> null
         }
     }

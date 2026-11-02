@@ -48,7 +48,7 @@ class PackageCycleTest {
             "gui" to "ui" to "missingRequirements, MainItem, PlanAsk",
             "gui" to "managed" to "the launcher's package search, SERVICES",
             "managed" to "service" to "SetupService",
-            "files" to "root" to "GuestBridge, GuestNotifications, Context.vm, R",
+            "files" to "root" to "GuestNotifications, Context.vm, R",
             "forward" to "root" to "Context.vm, R",
             "managed" to "root" to "Settings",
             "terminal" to "root" to "MainActivity, R",

@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix
 
 import android.content.ClipData
-import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
@@ -30,8 +29,12 @@ import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.engineLine
-import dev.nickolaj.pocketnix.files.GuestDocumentsProvider
-import dev.nickolaj.pocketnix.files.PendingUploads
+import dev.nickolaj.pocketnix.files.AndroidClipboard
+import dev.nickolaj.pocketnix.files.AndroidFiles
+import dev.nickolaj.pocketnix.files.AndroidStarter
+import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.files.FilesFeature
+import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.files.Transfers
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
@@ -147,11 +150,16 @@ class Vm(private val app: Context) {
 
     private val notifications = GuestNotifications(app) { control.config.value?.hostname }
     private val notify = NotifyFeature(notifications)
-    private val bridge = GuestBridge(app, AppForeground.process.visible, notifications) { control.config.value?.hostname }
-    val transfers = Transfers(app, scope, control, bridge, ::files) { control.config.value?.hostname }
+    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice)) { control.config.value?.hostname }
+    private val filesFeature = FilesFeature(opens, appVersion, AndroidFiles(app))
+    private val androidClipboard = AndroidClipboard(app)
+    private val clipboard = ClipboardFeature(androidClipboard, appVersion)
+
+    /** A guest's picks and saves, once the user answered the picker. */
+    val transfers = Transfers(app, control, filesFeature::files)
 
     /** Links and shares from the terminal: see [TerminalActions]. */
-    val terminalActions = TerminalActions(app, scope, bridge, { control.config.value?.hostname }, ::listeningForwards, { offers.value.listening }, forward::forwardForLink) { path ->
+    val terminalActions = TerminalActions(app, scope, opens, { control.config.value?.hostname }, ::listeningForwards, { offers.value.listening }, forward::forwardForLink) { path ->
         control.call(JSONObject().put("type", "resolve-path").put("path", path)).optString("path")
     }
 
@@ -184,7 +192,7 @@ class Vm(private val app: Context) {
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature, forward, audio, notify, hostFs),
+        listOf(hostFeature, forward, audio, notify, hostFs, filesFeature, clipboard),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -193,7 +201,7 @@ class Vm(private val app: Context) {
         appInfo,
         settings,
         AppForeground.process.visible
-    ) { ev -> if (!transfers.onEvent(ev)) bridge.onEvent(ev) }
+    ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
         settings.terminalColors?.let { applyColors(it, "saved") }
@@ -208,15 +216,10 @@ class Vm(private val app: Context) {
         tabs.alerts = TabAlerts(app) { control.config.value?.hostname }
         gui.selectTab = tabs::selectWindow
         scope.launch { gui.tabWindows.collect { ws -> tabs.windowsChanged(ws.map { it.id }) } }
-        // The Files app lists the root either way, but says when it can't be opened.
         scope.launch {
             control.link.map { it is ControlChannel.Link.Up }.distinctUntilChanged().collect { up ->
-                GuestDocumentsProvider.rootsChanged(app)
                 // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
                 if (up && tabs.all().none { it.kind is Tab.Kind.Pty && it.session.isRunning }) openTab()
-                // Saves that missed the guest go in now.
-                val f = if (up) files() else null
-                if (f != null) withContext(Dispatchers.IO) { PendingUploads.retry(app, f) }
             }
         }
         scope.launch {
@@ -367,33 +370,15 @@ class Vm(private val app: Context) {
     /** The guest's root filesystem's use, or null while the agent can't say. */
     suspend fun storage(): GuestStorage? = runCatching { GuestStorage.parse(control.call(JSONObject().put("type", "storage"))) }.getOrNull()
 
-    /** The guest's files (the file provider and shares), or null while the agent can't be reached. */
-    fun files(): GuestFiles? {
-        if (control.link.value !is ControlChannel.Link.Up) return null
-        return _engine.value.dialer?.let { GuestFiles(it, appVersion) }
-    }
+    /** See [FilesFeature.files]. */
+    fun files(): GuestFiles? = filesFeature.files()
 
     /**
-     * Hands Android's clipboard to the agent for a guest paste: its text and
-     * MIME types, the data only when a paste asks ([Transfers]). Called when
-     * the app gains focus, the only time Android lets it read the clipboard.
+     * Hands Android's clipboard, read on focus ([AndroidClipboard.seen]), to
+     * the guest ([ClipboardFeature.offer]).
      */
     fun syncClipboard(clip: ClipData) {
-        // A guest's own copy, handed straight back.
-        if (clip.getItemAt(0).uri?.authority == Transfers.clipAuthority(app)) return
-        transfers.clip = clip
-        val desc = clip.description
-        val types = (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.distinct()
-        // An image's "text" is its URI.
-        val text = if (types.any { it.startsWith("text/") }) clip.getItemAt(0).coerceToText(app)?.toString().orEmpty() else ""
-        val sensitive = desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
-        val snapshot = ClipSnapshot(text, types, desc.timestamp, sensitive)
-        val before = bridge.clipSync
-        if (!before.isNew(snapshot)) return
-        if (control.link.value !is ControlChannel.Link.Up) return
-        scope.launch {
-            if (runCatching { control.call(snapshot.request()) }.isSuccess) bridge.clipSent(before, snapshot)
-        }
+        androidClipboard.seen(clip)?.let(clipboard::offer)
     }
 
     /** See [NotifyFeature.answer]. */
@@ -408,8 +393,8 @@ class Vm(private val app: Context) {
     /** See [ForwardFeature.answerOfferLater]. */
     fun answerOfferLater(port: Int, allow: Boolean) = forward.answerOfferLater(port, allow)
 
-    /** Shares text as the share sheet does; returns where it landed, or throws. */
-    suspend fun shareText(text: String): String = control.call(JSONObject().put("type", "share-text").put("text", text)).optString("path")
+    /** See [FilesFeature.shareText]. */
+    suspend fun shareText(text: String): String = filesFeature.shareText(text)
 
     /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */
     suspend fun history(): List<String> = runCatching {

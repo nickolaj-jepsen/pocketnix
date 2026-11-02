@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix
+package dev.nickolaj.pocketnix.files
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

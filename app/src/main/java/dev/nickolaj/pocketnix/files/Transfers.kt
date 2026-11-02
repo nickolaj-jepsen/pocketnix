@@ -1,60 +1,27 @@
 package dev.nickolaj.pocketnix.files
 
-import android.content.ClipData
-import android.content.ClipDescription
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.util.Log
-import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
-import dev.nickolaj.pocketnix.GuestBridge
-import dev.nickolaj.pocketnix.GuestCopy
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestFiles
+import dev.nickolaj.pocketnix.agent.Wire
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
 /**
- * Guest requests the app carries out (go/internal/protocol/transfers.go):
- * picks and saves through Android's document pickers ([PickerActivity]),
- * and clipboard data beyond text, which crosses only when asked for.
+ * The phone's half of a guest's pick or save (go/internal/protocol/transfers.go),
+ * once the user has answered Android's document picker ([PickerActivity]).
  */
 class Transfers(
     private val context: Context,
-    private val scope: CoroutineScope,
     private val control: ControlChannel,
-    private val bridge: GuestBridge,
-    private val files: () -> GuestFiles?,
-    private val hostname: () -> String?
+    private val files: () -> GuestFiles?
 ) {
-    /** Android's clipboard as the app last saw it (on focus), which a guest's typed paste reads. */
-    @Volatile var clip: ClipData? = null
-
-    /** Acts on a transfer push; false for any other push. */
-    fun onEvent(msg: JSONObject): Boolean {
-        val host = hostname() ?: "the guest"
-        when (msg.optString("type")) {
-            "pick" -> bridge.startOrNotify(PickerActivity.intent(context, msg), "Pick files for $host", "Tap to choose")
-            "save" -> bridge.startOrNotify(PickerActivity.intent(context, msg), "Save ${msg.optString("name")} from $host", "Tap to choose where")
-            "guest-clipboard-data" -> io("guest clipboard") { guestClip(msg) }
-            "clipboard-request" -> io("clipboard request") { sendClip(msg.optString("ref"), msg.optString("mime")) }
-            else -> return false
-        }
-        return true
-    }
-
-    private fun io(what: String, block: () -> Unit) {
-        scope.launch(Dispatchers.IO) { runCatching(block).onFailure { Log.w(TAG, "$what: ${it.message}") } }
-    }
-
     private fun agentFiles() = files() ?: throw IOException("the VM isn't running")
 
     /** Sends the picked [uris] for the pick [ref], then ends it. Blocks. */
@@ -87,65 +54,14 @@ class Transfers(
     fun cancel(ref: String) = done(ref, cancelled = true)
 
     private fun done(ref: String, cancelled: Boolean = false, error: String? = null) {
-        val req = JSONObject().put("type", "guest-done").put("ref", ref)
+        val req = JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref)
         if (cancelled) req.put("cancelled", true)
         if (error != null) req.put("error", error)
         runBlocking { control.call(req) }
     }
 
-    /** Fetches a guest's typed copy into the cache and puts it on Android's clipboard. */
-    private fun guestClip(msg: JSONObject) {
-        val mime = msg.optString("mime")
-        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
-        val dir = File(context.cacheDir, CLIP_DIR).apply { mkdirs() }
-        val file = File(dir, "clip-${System.currentTimeMillis()}.$ext")
-        try {
-            agentFiles().fetch(msg.optString("ref")) { _, _, input -> file.outputStream().use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
-        } catch (e: Exception) {
-            file.delete()
-            throw e
-        }
-        val uri = FileProvider.getUriForFile(context, clipAuthority(context), file)
-        val label = hostname() ?: "pocketnix"
-        bridge.setGuestClip(ClipData(ClipDescription(label, arrayOf(mime)), ClipData.Item(uri)), GuestCopy.parse(msg)?.sensitive == true, null)
-        // The previous copies aren't on the clipboard any more.
-        dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
-    }
-
-    /** Sends the clipboard's data of [mime] for the paste [ref], or says why not. */
-    private fun sendClip(ref: String, mime: String) {
-        try {
-            val f = agentFiles()
-            val c = clip ?: throw IOException("the app hasn't seen the clipboard yet")
-            for (i in 0 until c.itemCount) {
-                val item = c.getItemAt(i)
-                val uri = item.uri
-                if (uri != null) {
-                    val type = context.contentResolver.getType(uri) ?: continue
-                    if (!mimeMatches(mime, type)) continue
-                    withSize(context, uri) { _, size, input -> f.share("clipboard", size, input, ref) }
-                    return
-                }
-                val text = when {
-                    item.htmlText != null && mimeMatches(mime, "text/html") -> item.htmlText
-                    item.text != null && mimeMatches(mime, "text/plain") -> item.text.toString()
-                    else -> continue
-                }
-                val bytes = text.toByteArray()
-                f.share("clipboard", bytes.size.toLong(), bytes.inputStream(), ref)
-                return
-            }
-            throw IOException("the clipboard has no $mime any more")
-        } catch (e: Exception) {
-            runCatching { done(ref, error = e.message ?: e.toString()) }
-            throw e
-        }
-    }
-
     companion object {
-        private const val TAG = "Transfers"
-        private const val CLIP_DIR = "clipboard"
-
+        /** The clip provider's authority: guest copies and long shared texts, from the cache. */
         fun clipAuthority(context: Context) = "${context.packageName}.clipboard"
 
         /** Whether a requested MIME type, which may end in a wildcard subtype, covers [type]. */
