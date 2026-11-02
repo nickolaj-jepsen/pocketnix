@@ -112,7 +112,7 @@ F11a–e; until then their code lives in `:app`'s packages.)
 - Both Hellos carry a features map, the sender's feature names and the
   version of each it serves; a Hello without one is a legacy peer's. Errors
   carry a stable `code` beside their text, and receivers match the code.
-  Both are additive, so the protocol version stays. (Coming in F2 and F3.)
+  Both are additive, so the protocol version stays.
 - The agent serves each stream kind, control request and guest request
   through a registry of features (`Feature` in `go/internal/agent`), which
   also builds its features map. (Coming in F4a.)
