@@ -14,7 +14,7 @@ import org.json.JSONObject
  * The host calls [attach] when the guest's link comes up and [detach] when it
  * goes down or the guest stops, on the main thread, and may attach again
  * after a detach. A throw from [attach], [detach] or a handler is contained
- * by the host ([guard]) and logged; it never reaches the process.
+ * by the host (`guard`) and logged; it never reaches the process.
  */
 interface Feature {
     /** A feature name from nix/wire.nix; also the key of the agent's features map entry this needs, if any. */
@@ -27,9 +27,9 @@ interface Feature {
     fun attach(host: FeatureHost, scope: CoroutineScope)
 
     /**
-     * Ends what [attach] started. [closeWindows] is false while the guest
-     * keeps running (an agent restart) and true when it stopped, so
-     * guest-backed windows close only then.
+     * Ends what [attach] started. [closeWindows] is true when the guest's
+     * windows end (the guest stopped, or the app switched to another guest)
+     * and false when they outlive the link (an agent restart).
      */
     fun detach(closeWindows: Boolean)
 
@@ -53,7 +53,9 @@ interface Feature {
 /**
  * What a [Feature] reaches of the app. The application implements it, so
  * activities and providers in feature modules find their feature with
- * `(applicationContext as FeatureHost).feature<T>()`.
+ * `(applicationContext as FeatureHost).feature<T>()`. Every member is safe
+ * from any thread and from `attachBaseContext` on, before
+ * `Application.onCreate`, since providers are created first.
  */
 interface FeatureHost {
     /** Dials the active guest's agent; null while no guest runs. */
@@ -77,7 +79,7 @@ interface FeatureHost {
     /** True while an activity of ours other than a helper is started: Android lets only a visible app start activities. */
     val appForeground: StateFlow<Boolean>
 
-    /** The registered feature of [type], or null if this build has none. */
+    /** The registered feature of [type], attached or not, or null if this build has none. */
     fun <T : Feature> feature(type: KClass<T>): T?
 }
 

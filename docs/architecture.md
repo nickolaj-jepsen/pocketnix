@@ -43,7 +43,7 @@ flowchart TB
 
 The app is split into Gradle modules by feature, each feature owning one or
 more of the agent's stream kinds on the app side. (The split is coming in
-F11a–e; until then these are packages of `:app`.)
+F11a–e; until then their code lives in `:app`'s packages.)
 
 | Module | Holds |
 |---|---|
@@ -117,11 +117,13 @@ F11a–e; until then these are packages of `:app`.)
   through a registry of features (`Feature` in `go/internal/agent`), which
   also builds its features map. (Coming in F4a.)
 - A stream kind can be served out of process. The agent reads the app's
-  Hello and runs its own admission (only the host), then dials the backend's
-  socket and sends the Hello's JSON line together with the connection's
-  descriptor in one SCM_RIGHTS message; the backend answers the Hello itself.
+  Hello, runs its own admission (only the host) and negotiates the version,
+  then dials the backend's socket and sends the Hello's JSON line, carrying
+  the negotiated version, together with the connection's descriptor in one
+  SCM_RIGHTS message; the backend answers the Hello itself.
   A backend's socket admits only root and the backend's own uid, by peer
-  credentials, and a backend that is down gets the app an `unavailable`
+  credentials (on a remote, in tests and under dev-agent the agent runs as
+  that same user), and a backend that is down gets the app an `unavailable`
   error. Core features stay inside the agent, since tabs are its children
   and an agent restart ends them; heavy or experimental backends run as
   their own processes. (Coming in F5; until then the agent answers `gui`'s

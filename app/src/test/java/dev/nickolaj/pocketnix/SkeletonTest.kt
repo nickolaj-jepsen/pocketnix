@@ -70,7 +70,7 @@ class SkeletonTest {
     @After
     fun stop() {
         scope.cancel()
-        if (::agent.isInitialized) agent.destroy()
+        if (::agent.isInitialized) agent.destroy().also { agent.waitFor(5, TimeUnit.SECONDS) }
         if (::dir.isInitialized) dir.deleteRecursively()
     }
 

@@ -182,8 +182,9 @@ type Hello struct {
 	StorageBalloon bool `json:"storageBalloon,omitempty"`
 	// Features are the sender's feature names (nix/wire.nix) and the version
 	// of each it serves, on either side's Hello. A Hello without them is a
-	// legacy peer's, which has protocol version 1's behaviours. Additive, like
-	// every field here: no Version bump.
+	// legacy peer's, which has protocol version 1's behaviours; a sender with
+	// features sends at least one. Additive, like every field here: no Version
+	// bump.
 	Features map[string]int `json:"features,omitempty"`
 
 	Stream string `json:"stream,omitempty"`

@@ -9,7 +9,8 @@
 # where Go is a target; Kotlin and Rust use it in SCREAMING_SNAKE_CASE unless the entry
 # sets `kotlin` or `rust`. `targets` keeps a Kotlin- or GUI-only edit out of the Go
 # output, whose every change rebuilds the guest image. Entries keep list order; groups
-# render sorted by name.
+# render sorted by name. `release.cache` is plain data for Nix consumers and checks,
+# not a group.
 {
   # The agent wire (go/internal/protocol, the app's agent link).
   agent = {
@@ -18,7 +19,7 @@
       targets = ["go" "kotlin"];
       entries = [];
     };
-    # Control request and push types, and guest-socket request types.
+    # Control request types (app to agent), push types (agent to app), guest-socket request types.
     requests = {
       targets = ["go" "kotlin"];
       entries = [];
@@ -36,11 +37,53 @@
       targets = ["go" "kotlin"];
       entries = [];
     };
-    # Error codes: an entry also carries `legacy`, the message prefix an agent without
-    # codes sends, which the app's fallback map matches.
+    # Error codes, stable tokens never reworded. An entry may also carry `legacy`, the
+    # message prefix an agent without codes sends, which the app's fallback map matches.
+    # A new code arrives with its first emitter.
     errors = {
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "CodeUnknownRequest";
+          value = "unknown-request";
+        }
+        {
+          name = "CodeUnknownStream";
+          value = "unknown-stream";
+        }
+        {
+          name = "CodeUnknownOp";
+          value = "unknown-op";
+        }
+        {
+          name = "CodeDisabled";
+          value = "disabled";
+        }
+        {
+          name = "CodeUnavailable";
+          value = "unavailable";
+        }
+        {
+          name = "CodeNotFound";
+          value = "not-found";
+        }
+        {
+          name = "CodeInvalid";
+          value = "invalid";
+        }
+        {
+          name = "CodeDenied";
+          value = "denied";
+        }
+        {
+          name = "CodeNeedsBuilds";
+          value = "needs-builds";
+        }
+        {
+          name = "CodeBusy";
+          value = "busy";
+        }
+      ];
     };
     # The port, the protocol versions, frame types and limits.
     versions = {

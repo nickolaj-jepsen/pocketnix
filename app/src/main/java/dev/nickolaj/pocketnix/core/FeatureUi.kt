@@ -25,8 +25,17 @@ data class Banner(val id: String, val text: String, val actions: List<UiAction> 
 /** An entry in the main ⋮ menu. */
 data class MenuEntry(val id: String, val label: String, val enabled: Boolean = true, val run: () -> Unit)
 
-/** A tab beside the terminal tabs (a guest window, the console). */
-data class TabEntry(val id: String, val title: String, val select: () -> Unit)
+/**
+ * A tab in the tab strip: a terminal, a guest window, the console. The
+ * feature draws its [content] and contributes its tab menu.
+ */
+data class TabEntry(
+    val id: String,
+    val title: String,
+    val content: FeatureContent,
+    val menu: List<MenuEntry> = emptyList(),
+    val select: () -> Unit
+)
 
 /** A dialog the feature wants shown until [dismiss]; [content] is drawn by `:core-ui`. */
 data class FeatureDialog(val id: String, val content: FeatureContent, val dismiss: () -> Unit)

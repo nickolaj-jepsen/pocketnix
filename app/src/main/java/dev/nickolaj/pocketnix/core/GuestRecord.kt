@@ -5,11 +5,9 @@ package dev.nickolaj.pocketnix.core
  * `filesDir/guests.json`.
  *
  * A guest's preferences are the app's preference files named [prefsName], and
- * its files live under [filesDir]. The local record adopts the names from
- * before guest records (`settings`, `managed`, `gui-apps`, `host-folders`;
- * `disk.img`, `pending-uploads/`, `gui/`, `packages/` in `filesDir`), so an
- * upgrade moves nothing. An intent naming no guest (a pinned shortcut) means
- * the local one.
+ * its files live under [filesDir]. The local record keeps the preference
+ * and file names from before guest records, so an upgrade moves nothing. An
+ * intent naming no guest (a pinned shortcut) means the local one.
  */
 sealed interface GuestRecord {
     val id: String
@@ -26,7 +24,7 @@ sealed interface GuestRecord {
         override val id: String get() = LOCAL_ID
     }
 
-    /** An agent on another machine. */
+    /** An agent on another machine. Its [id] is never [LOCAL_ID] and is safe as a file name. */
     data class Remote(
         override val id: String,
         override val name: String,

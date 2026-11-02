@@ -1,11 +1,23 @@
 package dev.nickolaj.pocketnix.core
 
+import android.content.Context
+
 /**
- * What an engine can do for its guest. `VmEngine` exposes it as
- * `capabilities`, beside `id: String` and `requirements(context)`; code asks
- * these instead of testing for an engine type. `VmEngine.start` still sets
- * `Starting` before it returns, since `VmService` stops itself on an off phase.
+ * What every engine declares about itself; `VmEngine` extends it. Code asks
+ * these instead of testing for an engine type or a setting. `VmEngine.start`
+ * sets `Starting` before it returns, since `VmService` stops itself on an off
+ * phase.
  */
+interface EngineInfo {
+    /** Stable: stored as a local guest record's engine id, e.g. `avf`, `qemu`. */
+    val id: String
+    val capabilities: EngineCapabilities
+
+    /** What the phone must provide first; an empty list or all satisfied means it can start. */
+    fun requirements(context: Context): List<Requirement>
+}
+
+/** What an engine can do for its guest. */
 data class EngineCapabilities(
     /** The app can power the guest off and reboot it (else Stop only disconnects). */
     val power: Boolean,

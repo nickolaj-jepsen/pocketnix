@@ -13,10 +13,11 @@ import (
 // name and version. The agent's features map ([protocol.Hello] "features") is
 // the registered features' names and versions.
 //
-// Registering two handlers for one key in the same namespace panics at
-// startup. Keys repeat across namespaces on purpose ("share", "open",
-// "notify" and "save" are each a stream, a control type or a guest request),
-// so each namespace is its own map.
+// Registering one key twice in a namespace panics at startup, and a stream
+// kind counts once across Streams and OutOfProcess. Keys repeat across
+// namespaces on purpose, so each namespace is its own map. A guest request
+// whose handling depends on more than its type (copy and paste are transfers
+// for a MIME type other than text) has one handler that branches.
 type Feature struct {
 	// Name is one of the feature names in nix/wire.nix; Version is what this
 	// build serves of it.
@@ -33,11 +34,10 @@ type Feature struct {
 	// Guest answers guest-socket requests by type with one reply.
 	Guest map[string]GuestHandler
 	// GuestStreams keep the guest connection after the request, with no
-	// idle deadline (subscribe, subscribe-clipboard, frame-buffers).
+	// idle deadline.
 	GuestStreams map[string]GuestStreamHandler
 	// Snapshots are written to every new control stream after the Hello,
-	// under the writer's lock, in registration order across features: the
-	// order is Config, Updates, Wake, PortListeners.
+	// under the writer's lock, in registration order across features.
 	Snapshots []Snapshot
 }
 
@@ -59,15 +59,18 @@ type GuestHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, f
 // A GuestStreamHandler owns the guest connection from the request on.
 type GuestStreamHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest)
 
-// A Snapshot is one connect-time message for a new control stream.
-type Snapshot func() any
+// A Snapshot is one connect-time message for a new control stream; v is the
+// stream's negotiated protocol version.
+type Snapshot func(v int) any
 
 // A Handover reaches the guest process serving a stream kind. The agent runs
-// its own admission on the app's Hello, dials the backend's socket, and sends
-// the Hello's JSON line with the stream's descriptor in one SCM_RIGHTS
-// message; the backend answers the Hello itself. The backend's socket admits
-// only root and its own uid, by peer credentials. A backend that can't be
-// reached gets the app an "unavailable" error.
+// its own admission on the app's Hello and negotiates the version, rejecting
+// a mismatch itself; it then dials the backend's socket and sends the Hello's
+// JSON line, its "version" set to the negotiated one, with the stream's
+// descriptor in one SCM_RIGHTS message. The backend answers the Hello itself,
+// with that version. The backend's socket admits only root and its own uid,
+// by peer credentials. A backend that can't be reached gets the app an
+// "unavailable" error.
 type Handover struct {
 	// Dial connects to the backend's socket for the current config. It opens
 	// the path without following a user-planted symlink, as dialGUI does.
