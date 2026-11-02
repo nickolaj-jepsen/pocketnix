@@ -7,6 +7,7 @@ import android.util.Log
 import com.termux.terminal.TerminalBackend
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
+import dev.nickolaj.pocketnix.engine.ConsoleLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -254,3 +255,6 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
         const val TRANSCRIPT_ROWS = 5000
     }
 }
+
+/** The app's tabs, starting with [console]'s; their alerts name [hostname] ([TabAlerts]). */
+fun appTabs(context: Context, console: ConsoleLog, appVersion: String, hostname: () -> String?): Tabs = Tabs(context, console.backend(), appVersion).apply { alerts = TabAlerts(context, hostname) }

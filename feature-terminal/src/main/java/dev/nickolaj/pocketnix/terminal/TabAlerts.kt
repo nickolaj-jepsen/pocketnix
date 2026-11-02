@@ -9,8 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.core.mainActivityIntent
+import dev.nickolaj.pocketnix.feature.terminal.R
 
 /**
  * Session-aware tabs: an OSC 9/777 notification from a tab nobody watches,

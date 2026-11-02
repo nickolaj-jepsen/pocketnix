@@ -60,14 +60,12 @@ import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
-import dev.nickolaj.pocketnix.terminal.TabAlerts
-import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalActions
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.TerminalLinks
 import dev.nickolaj.pocketnix.terminal.TerminalSettings
 import dev.nickolaj.pocketnix.terminal.TerminalUi
-import dev.nickolaj.pocketnix.terminal.backend
+import dev.nickolaj.pocketnix.terminal.appTabs
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ranked
@@ -177,7 +175,7 @@ internal class AppFeatures(
     )
 
     private val terminal = TerminalFeature(
-        Tabs(app, console.backend(), appVersion).apply { alerts = TabAlerts(app, hostname) },
+        appTabs(app, console, appVersion, hostname),
         FontCache(File(app.cacheDir, "fonts"), appVersion),
         control,
         dialer,

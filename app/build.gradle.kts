@@ -83,9 +83,11 @@ dependencies {
     implementation(project(":feature-hostfs"))
     implementation(project(":feature-files"))
     implementation(project(":feature-managed"))
-    implementation(project(":terminal-view"))
+    implementation(project(":feature-terminal"))
 
     testImplementation(project(":testing"))
+    // SkeletonTest and AgentIntegrationTest read a pty stream and a tab's emulator themselves.
+    testImplementation(project(":terminal-view"))
     // A pure-Java zstd, to mirror a real compositor's commits on the JVM.
     testImplementation("io.airlift:aircompressor:0.27")
 }
