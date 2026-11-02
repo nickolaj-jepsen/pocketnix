@@ -1,8 +1,8 @@
 package dev.nickolaj.pocketnix.ui
 
 import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.forward.ForwardOffers
-import dev.nickolaj.pocketnix.gui.MenuAction
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

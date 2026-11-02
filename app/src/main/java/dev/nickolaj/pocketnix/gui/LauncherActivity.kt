@@ -52,11 +52,12 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.PocketnixTheme
 import dev.nickolaj.pocketnix.managed.Package
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.ui.PlanAsk
 import dev.nickolaj.pocketnix.ui.PlanAskDialog
-import dev.nickolaj.pocketnix.ui.PocketnixTheme
 import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull

@@ -2,8 +2,8 @@ package dev.nickolaj.pocketnix
 
 import android.app.Application
 import android.util.Log
+import dev.nickolaj.pocketnix.core.Foreground
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.gui.Foreground
 import dev.nickolaj.pocketnix.gui.GuiSession
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 

@@ -17,6 +17,8 @@ import dev.nickolaj.pocketnix.agent.HostStateSync
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.BootMenu
 import dev.nickolaj.pocketnix.engine.ConsoleLog
@@ -24,7 +26,6 @@ import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmEngine
-import dev.nickolaj.pocketnix.engine.VmState
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.GuestDocumentsProvider
 import dev.nickolaj.pocketnix.files.PendingUploads
@@ -34,7 +35,6 @@ import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.pickPhonePort
 import dev.nickolaj.pocketnix.gui.GuiSession
-import dev.nickolaj.pocketnix.gui.guard
 import dev.nickolaj.pocketnix.host.GuestAudio
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.hostfs.HostFolderLinks

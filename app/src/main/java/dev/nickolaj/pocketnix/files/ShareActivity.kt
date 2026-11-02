@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
-import dev.nickolaj.pocketnix.gui.Helper
+import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.vm
 import java.io.File
 import kotlinx.coroutines.runBlocking

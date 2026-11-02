@@ -6,7 +6,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.nickolaj.pocketnix.ControlActivity
 import dev.nickolaj.pocketnix.VmPhase
-import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.StopActivity
 import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.CoroutineScope

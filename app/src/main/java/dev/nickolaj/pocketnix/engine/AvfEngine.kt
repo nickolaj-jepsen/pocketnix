@@ -13,6 +13,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.GuestRam
 import dev.nickolaj.pocketnix.host.StorageBalloon
 import java.io.File

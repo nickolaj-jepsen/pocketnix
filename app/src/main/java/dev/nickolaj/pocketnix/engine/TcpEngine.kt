@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.engine
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.TcpDialer
+import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

@@ -10,6 +10,7 @@ import android.view.InputDevice
 import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import dev.nickolaj.pocketnix.core.guard
 import java.util.Locale
 
 /** An XKB layout and variant; "" for the compositor's default. */

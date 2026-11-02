@@ -1,7 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.core.VmState
 
 /** The VM as every status surface tells it: the engine's state, the agent link and the app's own flags in one. */
 sealed interface VmPhase {

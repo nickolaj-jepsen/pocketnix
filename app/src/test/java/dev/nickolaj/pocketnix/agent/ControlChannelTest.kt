@@ -1,6 +1,6 @@
 package dev.nickolaj.pocketnix.agent
 
-import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

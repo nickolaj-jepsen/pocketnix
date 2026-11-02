@@ -6,8 +6,8 @@ import android.widget.Toast
 import com.termux.terminal.TerminalBuffer
 import dev.nickolaj.pocketnix.GuestBridge
 import dev.nickolaj.pocketnix.agent.Forward
-import dev.nickolaj.pocketnix.gui.MenuAction
-import dev.nickolaj.pocketnix.gui.guard
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.terminal.Tab
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope

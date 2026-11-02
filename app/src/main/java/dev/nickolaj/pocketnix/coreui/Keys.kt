@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.terminal
+package dev.nickolaj.pocketnix.coreui
 
 import android.view.KeyEvent
 

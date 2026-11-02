@@ -1,6 +1,6 @@
 package dev.nickolaj.pocketnix.ui
 
-import dev.nickolaj.pocketnix.gui.MenuAction
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

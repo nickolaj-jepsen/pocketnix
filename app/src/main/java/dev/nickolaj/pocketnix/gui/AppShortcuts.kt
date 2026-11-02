@@ -17,6 +17,7 @@ import android.os.HandlerThread
 import android.util.Log
 import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.guard
 import kotlin.math.roundToInt
 
 /**

@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import dev.nickolaj.pocketnix.core.Helper
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.vm
 
 /** Stops the VM, asking first while GUI windows are open, since they close with it. */

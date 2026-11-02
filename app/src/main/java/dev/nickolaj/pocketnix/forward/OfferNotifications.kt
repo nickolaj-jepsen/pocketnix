@@ -11,7 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import dev.nickolaj.pocketnix.R
-import dev.nickolaj.pocketnix.gui.guard
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.vm
 
 /** Posts and withdraws [ForwardOffers]' offers; Allow, Dismiss and a swipe go through [ForwardOfferReceiver]. */

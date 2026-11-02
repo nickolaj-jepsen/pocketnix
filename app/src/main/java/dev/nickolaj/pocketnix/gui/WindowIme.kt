@@ -21,11 +21,12 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
-import dev.nickolaj.pocketnix.terminal.ExtraKeys
-import dev.nickolaj.pocketnix.terminal.FnKeys
-import dev.nickolaj.pocketnix.terminal.KeyAction
-import dev.nickolaj.pocketnix.terminal.Modifier
-import dev.nickolaj.pocketnix.terminal.Modifiers
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.ExtraKeys
+import dev.nickolaj.pocketnix.coreui.FnKeys
+import dev.nickolaj.pocketnix.coreui.KeyAction
+import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.coreui.Modifiers
 
 /**
  * A window's phone keyboard (docs/gui.md, Input): the InputConnection

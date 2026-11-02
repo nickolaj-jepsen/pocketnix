@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.ui
+package dev.nickolaj.pocketnix.coreui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -11,32 +11,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.agent.ExtraKey
 import dev.nickolaj.pocketnix.agent.GuestConfig
-import dev.nickolaj.pocketnix.terminal.ExtraKeys
-import dev.nickolaj.pocketnix.terminal.KeyAction
-import dev.nickolaj.pocketnix.terminal.Modifiers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -128,31 +115,5 @@ private fun ExtraKeyButton(key: ExtraKey, modifiers: Modifiers, revision: Int, o
                 modifier = Modifier.align(Alignment.TopEnd).padding(end = 3.dp)
             )
         }
-    }
-}
-
-/**
- * A native text field above the keys, for the IME's autocorrect and
- * dictation; its text goes to the terminal as a bracketed paste.
- */
-@Composable
-fun Composer(controller: TerminalController) {
-    var text by rememberSaveable { mutableStateOf("") }
-
-    // Kept when no running tab took it, so a dictated paragraph isn't lost to an ended tab.
-    fun send(submit: Boolean) {
-        if (controller.paste(text, submit)) text = ""
-    }
-    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            maxLines = 4,
-            placeholder = { Text("Compose", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)
-        )
-        TextButton(onClick = { send(submit = false) }) { Text("Paste") }
-        Button(onClick = { send(submit = true) }) { Text("Send") }
     }
 }

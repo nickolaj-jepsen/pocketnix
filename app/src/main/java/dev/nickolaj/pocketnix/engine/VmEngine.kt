@@ -1,16 +1,8 @@
 package dev.nickolaj.pocketnix.engine
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.StateFlow
-
-sealed interface VmState {
-    data object Stopped : VmState
-    data object Starting : VmState
-
-    /** The hypervisor runs the guest; the agent may not be up yet. */
-    data object Running : VmState
-    data class Failed(val message: String) : VmState
-}
 
 /** The set-once hardware the app UI owns (docs/configuration.md), but for [gpu], the guest's last config's. */
 data class VmSettings(

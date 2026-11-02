@@ -48,10 +48,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import dev.nickolaj.pocketnix.engine.VmState
-import dev.nickolaj.pocketnix.ui.ExtraKeysBar
-import dev.nickolaj.pocketnix.ui.PocketnixTheme
-import dev.nickolaj.pocketnix.ui.extraKeyRows
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
+import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.ui.missingRequirements
 import dev.nickolaj.pocketnix.vm
 import java.util.UUID

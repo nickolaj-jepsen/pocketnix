@@ -1,7 +1,7 @@
 package dev.nickolaj.pocketnix.agent
 
 import android.util.Log
-import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

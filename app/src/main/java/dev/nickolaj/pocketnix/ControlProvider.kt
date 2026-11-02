@@ -7,8 +7,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.forward.ForwardOffers
-import dev.nickolaj.pocketnix.gui.MenuAction
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.ui.MainItem

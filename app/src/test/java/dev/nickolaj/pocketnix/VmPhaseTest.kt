@@ -1,7 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.ControlChannel.Link
-import dev.nickolaj.pocketnix.engine.VmState
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.launcherStatus
 import dev.nickolaj.pocketnix.gui.splashStatus

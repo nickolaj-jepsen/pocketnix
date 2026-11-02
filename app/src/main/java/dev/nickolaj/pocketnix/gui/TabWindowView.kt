@@ -6,6 +6,7 @@ import android.view.PointerIcon
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import dev.nickolaj.pocketnix.core.guard
 
 /**
  * A guest window in a terminal tab, shown in place of the TerminalView

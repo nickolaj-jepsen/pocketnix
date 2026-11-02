@@ -23,9 +23,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
-/** One window-menu entry: an action, or with [children] a page of them. */
-class MenuAction(val label: String, val enabled: Boolean = true, val children: List<MenuAction> = emptyList(), val run: () -> Unit = {})
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.MenuAction
 
 const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_OUT = "Move to its own window"

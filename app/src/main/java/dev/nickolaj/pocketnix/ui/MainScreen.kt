@@ -63,20 +63,22 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
+import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.Modifiers
+import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.engine.VmState
 import dev.nickolaj.pocketnix.gui.LauncherActivity
 import dev.nickolaj.pocketnix.gui.MOVE_OUT
-import dev.nickolaj.pocketnix.gui.MenuAction
 import dev.nickolaj.pocketnix.gui.TabStripItem
 import dev.nickolaj.pocketnix.gui.WindowMenu
 import dev.nickolaj.pocketnix.gui.WindowSurface
 import dev.nickolaj.pocketnix.gui.closingWindows
-import dev.nickolaj.pocketnix.gui.guard
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.gui.tabStrip
 import dev.nickolaj.pocketnix.gui.windowMenu
-import dev.nickolaj.pocketnix.terminal.Modifiers
 import dev.nickolaj.pocketnix.terminal.Tab
 
 @Composable

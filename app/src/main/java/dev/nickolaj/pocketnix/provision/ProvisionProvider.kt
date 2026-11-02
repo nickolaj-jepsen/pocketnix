@@ -11,9 +11,9 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import dev.nickolaj.pocketnix.BuildConfig
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.AvfReflect
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.engine.VmState
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import dev.nickolaj.pocketnix.vm
 import java.io.File

@@ -6,6 +6,7 @@ import android.hardware.HardwareBuffer
 import android.hardware.SyncFence
 import android.util.Log
 import android.view.SurfaceControl
+import dev.nickolaj.pocketnix.core.guard
 import java.time.Duration
 import java.util.function.Consumer
 

@@ -20,9 +20,10 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
+import dev.nickolaj.pocketnix.core.Foreground
+import dev.nickolaj.pocketnix.core.guard
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
@@ -881,71 +882,22 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
         private const val SMALL_ICON_DP = 48
         private const val LARGE_ICON_DP = 96
 
-        /** Removes every window task: at process start, those belong to a dead session. */
-        fun sweep(context: Context) = guard("sweeping window tasks") {
-            GuiWindowActivity.removeTasks(context) { true }
-        }
-    }
-}
-
-/**
- * Runs [block] and logs what it throws, returning [fallback] then. For the
- * main thread and callbacks Android runs, where an exception would kill the
- * process and so the VM.
- */
-internal inline fun <T> guard(what: String, fallback: T, block: () -> T): T = try {
-    block()
-} catch (e: Exception) {
-    Log.e("GuiSession", "$what failed", e)
-    fallback
-}
-
-internal inline fun guard(what: String, block: () -> Unit) = guard(what, Unit, block)
-
-/**
- * A translucent helper over another app (a dialog, a picker): it doesn't
- * make pocketnix visible to [Foreground], so a window waiting to open doesn't
- * cover it.
- */
-interface Helper
-
-/** Whether any of the app's activities but a [Helper] is started: Android only lets a visible app launch activities. */
-object Foreground : android.app.Application.ActivityLifecycleCallbacks {
-    @Volatile private var started = 0
-    private var created = false
-    private val listeners = CopyOnWriteArrayList<() -> Unit>()
-    val visible: Boolean get() = started > 0
-
-    /** Calls [listener] on the main thread whenever the app becomes visible. */
-    fun onVisible(listener: () -> Unit) {
-        listeners += listener
-    }
-
-    override fun onActivityStarted(activity: android.app.Activity) {
-        if (activity is Helper) return
-        if (started++ == 0) for (l in listeners) l()
-    }
-
-    override fun onActivityStopped(activity: android.app.Activity) {
-        if (activity is Helper) return
-        started = (started - 1).coerceAtLeast(0)
-    }
-
-    override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {
-        if (created) return
-        created = true
-        // A launch's task can't be told from a fresh one while the process starts, but by its first
-        // activity every other launch task is a card from a dead session.
-        guard("sweeping launch tasks") {
-            for (t in activity.getSystemService(ActivityManager::class.java).appTasks) {
-                runCatching { if (GuiWindowActivity.isLaunchTask(t) && t.taskInfo.taskId != activity.taskId) t.finishAndRemoveTask() }
+        /**
+         * Removes every window task, and once the first activity is created
+         * every launch task but its own: at process start, those belong to a
+         * dead session.
+         */
+        fun sweep(context: Context) {
+            guard("sweeping window tasks") { GuiWindowActivity.removeTasks(context) { true } }
+            // A launch's task can't be told from a fresh one while the process starts, but by its first
+            // activity every other launch task is a card from a dead session.
+            Foreground.onFirstCreated { activity ->
+                for (t in activity.getSystemService(ActivityManager::class.java).appTasks) {
+                    runCatching { if (GuiWindowActivity.isLaunchTask(t) && t.taskInfo.taskId != activity.taskId) t.finishAndRemoveTask() }
+                }
             }
         }
     }
-    override fun onActivityResumed(activity: android.app.Activity) {}
-    override fun onActivityPaused(activity: android.app.Activity) {}
-    override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
-    override fun onActivityDestroyed(activity: android.app.Activity) {}
 }
 
 /** The window id in a task's base intent, or 0 for another kind of task. */

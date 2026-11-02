@@ -3,9 +3,9 @@ package dev.nickolaj.pocketnix.ui
 import android.content.Context
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.engine.VmState
-import dev.nickolaj.pocketnix.gui.MenuAction
-import dev.nickolaj.pocketnix.gui.guard
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.terminal.Tab
 
 const val RENAME = "Rename…"
