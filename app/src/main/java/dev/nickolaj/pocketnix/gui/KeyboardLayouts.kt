@@ -140,8 +140,8 @@ internal class KeyboardLayouts(private val context: Context, private val onChang
         private set
 
     init {
-        // A layout chosen in the settings reloads the device's key map, which is a change.
-        inputManager.registerInputDeviceListener(
+        // A layout chosen in the settings reloads the device's key map, which is a change. JVM tests have no service.
+        inputManager?.registerInputDeviceListener(
             object : InputManager.InputDeviceListener {
                 override fun onInputDeviceAdded(deviceId: Int) = update()
                 override fun onInputDeviceRemoved(deviceId: Int) = update()

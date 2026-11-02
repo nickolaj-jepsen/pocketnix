@@ -40,7 +40,11 @@ import org.json.JSONObject
  * list and the launches. Owned by the app's Vm, so windows outlive their
  * activities and a reconnect.
  */
-class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listener {
+class GuiSession(
+    private val app: Context,
+    appVersion: String,
+    overrides: OverrideStore = PrefsOverrideStore(app)
+) : GuiLink.Listener {
     // Guards the state and the renderers; the link's thread, the render thread and the main thread take it.
     private val lock = Any()
     private val state = GuiState()
@@ -52,7 +56,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
     val shortcuts = AppShortcuts(app, catalog) { iconSize(large = true) }
 
     /** Each app's size preset and input mode: the module's, under the user's changes. */
-    val appSettings = AppSettings(PrefsOverrideStore(app))
+    val appSettings = AppSettings(overrides)
 
     // The factors the compositor last got on this connection.
     @Volatile private var sentFactors: Pair<Float, Map<String, Float>>? = null
@@ -135,8 +139,8 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
                 Log.e(TAG, "hash mismatch surface=${surface.u} seq=${seq.u}: compositor %016x, app %016x".format(expected, actual))
             }
         }
-        // Rotation, display size and refresh rate changes all come as display changes.
-        app.getSystemService(DisplayManager::class.java).registerDisplayListener(
+        // Rotation, display size and refresh rate changes all come as display changes. JVM tests have no service.
+        app.getSystemService(DisplayManager::class.java)?.registerDisplayListener(
             object : DisplayManager.DisplayListener {
                 override fun onDisplayChanged(displayId: Int) = guard("display change") {
                     if (displayId == Display.DEFAULT_DISPLAY && link.connected) link.send(output())
@@ -815,7 +819,7 @@ class GuiSession(private val app: Context, appVersion: String) : GuiLink.Listene
     /** The display a new window opens on. */
     private fun output(): ByteArray {
         val dm = app.resources.displayMetrics
-        val display = app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val display = app.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
         val refresh = ((display?.refreshRate ?: 60f) * 1000).roundToInt()
         frameNs = 1_000_000_000_000L / refresh
         return Gui.output(dm.widthPixels, dm.heightPixels, dm.densityDpi / 160f, refresh)
