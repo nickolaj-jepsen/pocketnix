@@ -52,12 +52,18 @@ interface PhoneClipboard {
 class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion: String) : Feature {
     override val id = Wire.FEATURE_CLIPBOARD
 
-    private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val streams: TrackedDialer, val hostname: () -> String?)
+    private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val streams: TrackedDialer, val hostname: () -> String?, val served: Boolean)
 
     @Volatile private var live: Live? = null
 
     /** What the guest has of the clipboard, so a clip isn't sent twice or handed straight back. */
     @Volatile private var sync = ClipboardSync()
+
+    /** A clip on its way to the guest, not yet in [sync]: a focus meanwhile doesn't send it again. */
+    private var sending = ClipboardSync()
+
+    /** The latest clip seen while detached, for [attach]. It stays in memory: never written out, logged or dumped. */
+    private var pending: ClipSnapshot? = null
     private val lock = Any()
 
     override val events: Map<String, (JSONObject) -> Unit> = mapOf(
@@ -69,31 +75,69 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val dialer = host.dialer ?: return
         val streams = TrackedDialer(dialer)
-        live = Live(host.control, scope, GuestFiles(streams, appVersion), streams) { host.control.config.value?.hostname }
+        val served = (host.link.value as? ControlChannel.Link.Up)?.serves(id) != false
+        val l = Live(host.control, scope, GuestFiles(streams, appVersion), streams, { host.control.config.value?.hostname }, served)
+        val clip = synchronized(lock) {
+            live = l
+            pending.also { pending = null }
+        }
+        clip?.let { send(l, it) }
     }
 
     override fun detach(closeWindows: Boolean) {
-        val l = live ?: return
-        live = null
+        val l = synchronized(lock) {
+            // Even if already detached (a guest's stop after a link drop): a kept clip isn't the next guest's.
+            if (closeWindows) pending = null
+            sending = ClipboardSync()
+            live.also { live = null }
+        } ?: return
         if (closeWindows) l.streams.closeAll()
     }
 
     /**
      * Hands Android's clipboard, as [clip], to the guest for a paste, unless
-     * the guest has it already. Dropped while detached.
+     * the guest has it already or its agent doesn't serve the clipboard.
+     *
+     * While detached, [clip] is kept for the next attach instead, in place of
+     * any clip kept before. A sensitive one isn't kept, and still ends the one
+     * before, which Android's clipboard no longer holds. A guest's stop forgets
+     * the kept clip; a link drop doesn't.
      */
     fun offer(clip: ClipSnapshot) {
-        val before = sync
-        if (!before.isNew(clip)) return
-        val l = live ?: return
-        l.scope.launch {
-            if (runCatching { l.control.call(clip.request()) }.isSuccess) synchronized(lock) { sync = sync.afterSend(before, clip) }
+        val l = synchronized(lock) {
+            live ?: run {
+                pending = clip.takeUnless { it.sensitive }
+                return
+            }
         }
+        send(l, clip)
     }
 
-    /** Hands Android's clipboard, read on focus ([PhoneClipboard.seen]), to the guest ([offer]). */
+    /**
+     * Hands Android's clipboard, read on focus ([PhoneClipboard.seen]), to the
+     * guest ([offer]). A guest's copy coming back ends a kept clip, as a newer
+     * clip does.
+     */
     fun clipboardSeen(clip: ClipData) {
-        phone.seen(clip)?.let(::offer)
+        val seen = phone.seen(clip)
+        if (seen != null) offer(seen) else synchronized(lock) { pending = null }
+    }
+
+    private fun send(l: Live, clip: ClipSnapshot) {
+        if (!l.served) return
+        val mine = ClipboardSync().sent(clip)
+        val before = synchronized(lock) {
+            if (!sync.isNew(clip) || !sending.isNew(clip)) return
+            sending = mine
+            sync
+        }
+        l.scope.launch {
+            val sent = runCatching { l.control.call(clip.request()) }.isSuccess
+            synchronized(lock) {
+                if (sending === mine) sending = ClipboardSync()
+                if (sent) sync = sync.afterSend(before, clip)
+            }
+        }
     }
 
     private fun guestText(ev: JSONObject) {

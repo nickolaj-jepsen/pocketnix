@@ -29,7 +29,8 @@ class AndroidClipboard(private val context: Context) : PhoneClipboard {
         val types = (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.distinct()
         // An image's "text" is its URI.
         val text = if (types.any { it.startsWith("text/") }) clip.getItemAt(0).coerceToText(context)?.toString().orEmpty() else ""
-        val sensitive = desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        // A flag that can't be read counts as set: a clip mistaken for a secret costs a paste, the reverse leaks it.
+        val sensitive = runCatching { desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true }.getOrDefault(true)
         return ClipSnapshot(text, types, desc.timestamp, sensitive)
     }
 

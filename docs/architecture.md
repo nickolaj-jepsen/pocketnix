@@ -188,9 +188,10 @@ ref. With no app connected, a request fails instead of queueing.
   Actions and dismissals come back over one long-lived `subscribe`
   connection.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the
-  clipboard while focused, so the app sends it when it gains focus. Types
-  other than text are lazy both ways: only the MIME types cross until a paste
-  asks for the bytes. Wayland apps' selection is bridged by
+  clipboard while focused, so the app sends it when it gains focus; a clip seen
+  before the agent is up waits in memory for it, unless it's marked sensitive.
+  Types other than text are lazy both ways: only the MIME types cross until a
+  paste asks for the bytes. Wayland apps' selection is bridged by
   `pocketnix-guest clipboard`, which copies theirs out like any guest copy and
   takes Android's from a `subscribe-clipboard` connection. A password
   manager's copy stays marked sensitive on either side (Android's

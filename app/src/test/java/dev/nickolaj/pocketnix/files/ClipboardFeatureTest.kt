@@ -1,8 +1,10 @@
 package dev.nickolaj.pocketnix.files
 
 import android.content.ClipData
+import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
@@ -27,6 +29,7 @@ class ClipboardFeatureTest {
     private val harness = FeatureHarness()
     private val agents = mutableListOf<FakeAgent>()
     private val requests = LinkedBlockingQueue<JSONObject>()
+    private val controls = LinkedBlockingQueue<FakeConn>()
 
     @After
     fun tearDown() {
@@ -63,9 +66,15 @@ class ClipboardFeatureTest {
      * An agent whose control stream sends [pushes], then answers every
      * request; its save and share streams go to [streams].
      */
-    private fun agent(pushes: List<JSONObject>, answer: (JSONObject) -> Map<String, Any> = { emptyMap() }, streams: (FakeConn) -> Unit = {}) = FakeAgent(answer = answer) { c ->
+    private fun agent(
+        pushes: List<JSONObject>,
+        answer: (JSONObject) -> Map<String, Any> = { emptyMap() },
+        features: Map<String, Int>? = SERVING,
+        streams: (FakeConn) -> Unit = {}
+    ) = FakeAgent(features = features, answer = answer) { c ->
         when (c.hello.optString("stream")) {
             Wire.STREAM_CONTROL -> {
+                controls.put(c)
                 pushes.forEach(c::send)
                 while (true) {
                     val req = c.readJson() ?: break
@@ -78,16 +87,41 @@ class ClipboardFeatureTest {
         }
     }.also { agents += it }
 
-    private class AttachSeen : Feature {
-        override val id = "attach-seen"
+    /**
+     * Listed after the clipboard: the host attaches in list order and detaches
+     * in reverse, on one thread, so what [FeatureHarness.awaitTrue] reads here
+     * tells the clipboard's state too. A link up doesn't: [FeatureHarness.onHost]
+     * can run before the host has acted on it.
+     */
+    private class Marker : Feature {
+        override val id = "marker"
 
-        @Volatile var seen = false
+        var attached = false
+        var stopped = false
 
         override fun attach(host: FeatureHost, scope: CoroutineScope) {
-            seen = true
+            attached = true
+            stopped = false
         }
 
-        override fun detach(closeWindows: Boolean) {}
+        override fun detach(closeWindows: Boolean) {
+            attached = false
+            stopped = closeWindows
+        }
+    }
+
+    /** A guest whose agent answers only while [up], as one that's booting or restarting does. */
+    private inner class Guest(features: Map<String, Int>? = SERVING, pushes: List<JSONObject> = emptyList()) {
+        @Volatile var up = true
+        private val agent = agent(pushes, features = features)
+        val dialer = AgentDialer { if (up) agent.dialer.dial() else throw IOException("the agent isn't listening") }
+
+        /** Drops the link and keeps it down; the feature has detached on return. */
+        fun drop(marker: Marker) {
+            up = false
+            controls.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!.input.close()
+            harness.awaitTrue("the drop's detach") { !marker.attached }
+        }
     }
 
     private fun nextRequest(): JSONObject? = requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
@@ -113,10 +147,9 @@ class ClipboardFeatureTest {
         val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
         val clipboard = Clipboard()
         val feature = ClipboardFeature(clipboard, "test")
-        // The host attaches in list order, so this one's attach means the clipboard's is done: a link up doesn't.
-        val attached = AttachSeen()
-        harness.start(agent(emptyList()).dialer, listOf(feature, attached))
-        harness.awaitTrue("the feature's attach") { attached.seen }
+        val marker = Marker()
+        harness.start(agent(emptyList()).dialer, listOf(feature, marker))
+        harness.awaitTrue("the feature's attach") { marker.attached }
 
         feature.clipboardSeen(clip)
         clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
@@ -172,5 +205,209 @@ class ClipboardFeatureTest {
         harness.running.value = false
         assertTrue("the copy's stream ended", ended.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
         assertTrue("nothing reached the clipboard", clipboard.log.isEmpty())
+    }
+
+    private fun text(s: String, at: Long = 1, sensitive: Boolean = false) = ClipSnapshot(s, listOf("text/plain"), at, sensitive)
+
+    private fun sentText(): String? = nextRequest()?.takeIf { it.getString("type") == Wire.TYPE_SET_CLIPBOARD }?.getString("text")
+
+    /** Attaches [feature] to [guest] and waits until it has. */
+    private fun attach(feature: ClipboardFeature, guest: Guest, marker: Marker = Marker()): Marker {
+        harness.start(guest.dialer, listOf(feature, marker))
+        harness.awaitTrue("the feature's attach") { marker.attached }
+        return marker
+    }
+
+    @Test
+    fun aClipSeenBeforeTheAgentIsUpIsOfferedOnAttach() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("seen early"))
+        attach(feature, Guest())
+        assertEquals("seen early", sentText())
+    }
+
+    @Test
+    fun aKeptClipIsOfferedOnce() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("seen early"))
+        attach(feature, Guest())
+        assertEquals("seen early", sentText())
+
+        // Focus reads the same clip again, and the next clip shows nothing came before it.
+        feature.offer(text("seen early"))
+        feature.offer(text("newer", at = 2))
+        assertEquals("newer", sentText())
+    }
+
+    @Test
+    fun aKeptClipIsNotOfferedAgainOnTheNextAttach() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("seen early"))
+        val marker = attach(feature, guest)
+        assertEquals("seen early", sentText())
+        // The guest moves on, so only a kept clip could bring the first one back.
+        feature.offer(text("newer", at = 2))
+        assertEquals("newer", sentText())
+
+        guest.drop(marker)
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+        feature.offer(text("after", at = 3))
+        assertEquals("after", sentText())
+    }
+
+    @Test
+    fun aFocusWhileTheKeptClipIsOnItsWayDoesNotSendItAgain() {
+        val answer = CountDownLatch(1)
+        val a = FakeAgent(features = SERVING) { c ->
+            while (true) {
+                val req = c.readJson() ?: break
+                if (req.optString("type") == Wire.TYPE_PING) continue
+                requests.put(req)
+                answer.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                c.send(JSONObject().put("type", req.optString("type")).put("id", req.getInt("id")))
+            }
+        }.also { agents += it }
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("seen early"))
+        harness.start(a.dialer, listOf(feature))
+        // Unanswered until [answer]: the clip is on its way.
+        assertEquals("seen early", sentText())
+
+        feature.offer(text("seen early"))
+        answer.countDown()
+        feature.offer(text("newer", at = 2))
+        assertEquals("newer", sentText())
+    }
+
+    @Test
+    fun aNewerClipReplacesTheKeptOne() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("older"))
+        feature.offer(text("newer", at = 2))
+        attach(feature, Guest())
+        assertEquals("newer", sentText())
+    }
+
+    @Test
+    fun aSensitiveClipIsNotKeptAndEndsTheOneBefore() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("older"))
+        feature.offer(text("hunter2", at = 2, sensitive = true))
+        attach(feature, Guest())
+
+        feature.offer(text("after", at = 3))
+        assertEquals("after", sentText())
+    }
+
+    @Test
+    fun aSensitiveClipStillGoesToAnAttachedGuest() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        attach(feature, Guest())
+        feature.offer(text("hunter2", sensitive = true))
+        val sent = nextRequest()!!
+        assertEquals("hunter2", sent.getString("text"))
+        assertTrue(sent.getBoolean("sensitive"))
+    }
+
+    @Test
+    fun aGuestCopyComingBackEndsTheKeptClip() {
+        val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
+        val clipboard = Clipboard()
+        val feature = ClipboardFeature(clipboard, "test")
+        feature.offer(text("older"))
+        // [Clipboard.snapshot] null: what [PhoneClipboard.seen] says of a guest's own copy.
+        feature.clipboardSeen(clip)
+        attach(feature, Guest())
+
+        feature.offer(text("after", at = 2))
+        assertEquals("after", sentText())
+    }
+
+    @Test
+    fun aKeptClipThatIsAGuestsCopyIsNotHandedBack() {
+        val guest = Guest(pushes = listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "from guest")))
+        val clipboard = Clipboard()
+        val feature = ClipboardFeature(clipboard, "test")
+        val marker = attach(feature, guest)
+        assertEquals("text from guest sensitive=false", clipboard.next())
+        // The push's handler has finished once the host's thread is past it.
+        harness.onHost {}
+        guest.drop(marker)
+
+        feature.offer(text("from guest"))
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+        feature.offer(text("after", at = 2))
+        assertEquals("after", sentText())
+    }
+
+    @Test
+    fun aKeptClipSurvivesALinkDrop() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, guest)
+        guest.drop(marker)
+
+        feature.offer(text("seen while down"))
+        // The host may detach a detached feature again.
+        harness.onHost { feature.detach(closeWindows = false) }
+        guest.up = true
+        assertEquals("seen while down", sentText())
+    }
+
+    @Test
+    fun aGuestStopForgetsTheKeptClip() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, guest)
+        guest.drop(marker)
+        feature.offer(text("the old guest's"))
+
+        harness.running.value = false
+        harness.awaitTrue("the stop's detach") { marker.stopped }
+        guest.up = true
+        harness.running.value = true
+        harness.awaitTrue("the next guest's attach") { marker.attached }
+        feature.offer(text("after", at = 2))
+        assertEquals("after", sentText())
+    }
+
+    @Test
+    fun aClipSeenWhileTheGuestIsStoppedIsOfferedOnItsNextStart() {
+        val guest = Guest()
+        val feature = ClipboardFeature(Clipboard(), "test")
+        val marker = attach(feature, guest)
+        harness.running.value = false
+        harness.awaitTrue("the stop's detach") { marker.stopped }
+
+        feature.offer(text("seen while stopped"))
+        harness.running.value = true
+        assertEquals("seen while stopped", sentText())
+    }
+
+    @Test
+    fun anAgentWithoutTheClipboardFeatureGetsNoClip() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("kept"))
+        attach(feature, Guest(features = Protocol.FEATURES - Wire.FEATURE_CLIPBOARD))
+        feature.offer(text("attached", at = 2))
+
+        // Requests are answered in order, and this one is queued after any the attach or the offer sent.
+        harness.onHost { harness.control.call(JSONObject().put("type", "after")) }
+        assertEquals("after", nextRequest()!!.getString("type"))
+    }
+
+    @Test
+    fun aLegacyAgentGetsTheKeptClip() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        feature.offer(text("kept"))
+        attach(feature, Guest(features = null))
+        assertEquals("kept", sentText())
+    }
+
+    private companion object {
+        val SERVING = Protocol.FEATURES + (Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION)
     }
 }
