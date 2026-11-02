@@ -77,6 +77,7 @@ in
 
       start_all()
       remote.wait_for_unit("sshd.service")
+      manager_up("alice")
       remote.wait_for_unit("pocketnix-agent.service", "alice")
       remote.wait_for_file("${rt "alice"}/${remote.agentSocket}")
       client.wait_for_unit("multi-user.target")
@@ -86,6 +87,7 @@ in
           kept_off(json.loads(remote.succeed("cat /etc/pocketnix/agent.json")))
 
       with subtest("only the module's user gets the services"):
+          manager_up("bob")
           remote.wait_for_unit("default.target", "bob")
           remote.fail(user("bob", "systemctl --user is-active pocketnix-agent.service"))
           remote.fail(user("bob", "systemctl --user is-active pocketnix-wayland.socket"))

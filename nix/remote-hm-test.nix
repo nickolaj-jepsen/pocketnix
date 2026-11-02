@@ -128,6 +128,7 @@ in
       remote.wait_for_unit("sshd.service")
       # Until then the agent's unit may not exist yet, which wait_for_unit fails on.
       remote.wait_for_unit("home-manager-alice.service")
+      manager_up("alice")
       remote.wait_for_unit("pocketnix-agent.service", "alice")
       remote.wait_for_file(AGENT)
       client.wait_for_unit("multi-user.target")
@@ -140,6 +141,7 @@ in
           remote.succeed("test -d /home/alice/.local/state/pocketnix && ! test -L /home/alice/.local/state/pocketnix")
 
       with subtest("a user without the module has no agent"):
+          manager_up("bob")
           remote.wait_for_unit("default.target", "bob")
           remote.fail(user("bob", "systemctl --user cat pocketnix-agent.service"))
 
@@ -178,6 +180,7 @@ in
           no_tcp_listener()
 
       with subtest("a switch with the manager running starts the services"):
+          manager_up("carol")
           remote.wait_for_unit("default.target", "carol")
           remote.fail("test -e ${rt "carol"}/${remote.agentSocket}")
           activate("${firstGeneration}")

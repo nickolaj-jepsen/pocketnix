@@ -122,6 +122,11 @@ in {
     W = json.loads(${builtins.toJSON (builtins.toJSON agentNames)})
 
 
+    # wait_for_unit with a user fails, not waits, while that user's manager has no bus yet.
+    def manager_up(name):
+        remote.wait_for_unit(f"user@{UIDS[name]}.service")
+
+
     def rundir(name):
         return f"/run/user/{UIDS[name]}"
 
