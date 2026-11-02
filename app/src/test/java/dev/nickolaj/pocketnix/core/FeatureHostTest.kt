@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix.core
 
+import android.content.Context
+import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
@@ -29,6 +31,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,6 +122,28 @@ class FeatureHostTest {
         runBlocking { scope.launch {}.join() }
         control.start(agent.fake.dialer)
         return host
+    }
+
+    /** An application as [PocketnixApp][dev.nickolaj.pocketnix.PocketnixApp] is: the features' host. */
+    private class App(host: FeatureHost) :
+        ContextWrapper(null),
+        FeatureHost by host
+
+    private class Absent : Feature {
+        override val id = "absent"
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {}
+        override fun detach(closeWindows: Boolean) {}
+    }
+
+    @Test
+    fun aContextFindsItsFeatureThroughTheApplication() {
+        val f = Recording("one")
+        val app = App(host(Agent(), listOf(f)))
+        val activity = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = app
+        }
+        assertSame(f, activity.requireFeature<Recording>())
+        assertThrows(IllegalStateException::class.java) { activity.requireFeature<Absent>() }
     }
 
     @Test

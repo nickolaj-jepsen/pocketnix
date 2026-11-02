@@ -3,15 +3,39 @@ package dev.nickolaj.pocketnix
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.AppForeground
+import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiSession
+import kotlin.reflect.KClass
+import kotlinx.coroutines.flow.StateFlow
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
-class PocketnixApp : Application() {
+/** The process's one [Vm], and through it the [FeatureHost] that activities, services and providers reach. */
+class PocketnixApp :
+    Application(),
+    FeatureHost {
     // Lazy: the provision provider can be called before onCreate runs.
     val vm: Vm by lazy { Vm(this) }
+
+    override val dialer: AgentDialer? get() = vm.features.dialer
+    override val control: ControlChannel get() = vm.features.control
+    override val link: StateFlow<ControlChannel.Link> get() = vm.features.link
+    override val engine: StateFlow<EngineCapabilities> get() = vm.features.engine
+    override val guest: StateFlow<GuestRecord> get() = vm.features.guest
+    override val app: AppInfo get() = vm.features.app
+    override val knobs: KnobValues get() = vm.features.knobs
+    override val appForeground: StateFlow<Boolean> get() = vm.features.appForeground
+
+    override fun <T : Feature> feature(type: KClass<T>): T? = vm.features.feature(type)
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
@@ -33,8 +57,6 @@ class PocketnixApp : Application() {
         DiskImage.sweepParts(this)
     }
 }
-
-val android.content.Context.vm: Vm get() = (applicationContext as PocketnixApp).vm
 
 /**
  * The process's hidden-API exemptions: every module's prefixes in one list,
@@ -68,3 +90,5 @@ private val hiddenApis = HiddenApiExemptions(
  * called before [PocketnixApp.onCreate].
  */
 fun exemptHiddenApis(): Boolean = hiddenApis.apply()
+
+val android.content.Context.vm: Vm get() = (applicationContext as PocketnixApp).vm
