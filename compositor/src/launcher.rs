@@ -166,7 +166,7 @@ impl State {
     }
 
     pub fn on_icon(&mut self, conn: u64, m: IconMsg) {
-        let size = m.size.clamp(16, 512);
+        let size = m.size.clamp(protocol::MIN_ICON_SIZE, protocol::MAX_ICON_SIZE);
         let files = self.apps.icons.get(&m.icon).cloned();
         let key: String = m.icon.chars().take(255).collect();
         let _ = self.icon_jobs.send(IconJob { conn, key, size, files });

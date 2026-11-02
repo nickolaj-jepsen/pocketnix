@@ -926,9 +926,11 @@ impl State {
             return;
         }
         let source = match source {
-            1 => AxisSource::Finger,
-            2 => AxisSource::Continuous,
-            3 => AxisSource::WheelTilt,
+            protocol::AXIS_FINGER => AxisSource::Finger,
+            protocol::AXIS_CONTINUOUS => AxisSource::Continuous,
+            protocol::AXIS_WHEEL_TILT => AxisSource::WheelTilt,
+            protocol::AXIS_WHEEL => AxisSource::Wheel,
+            // An unknown source scrolls as a wheel.
             _ => AxisSource::Wheel,
         };
         let mut frame = AxisFrame::new(self.time_ms()).source(source);
@@ -1024,8 +1026,8 @@ impl State {
         let Some(keyboard) = self.seat.get_keyboard() else { return };
         let current = keyboard.modifier_state();
         for (want, have, key) in [
-            (mods & 1 << 4 != 0, current.caps_lock, KEY_CAPSLOCK),
-            (mods & 1 << 5 != 0, current.num_lock, KEY_NUMLOCK),
+            (mods & protocol::MOD_CAPS != 0, current.caps_lock, KEY_CAPSLOCK),
+            (mods & protocol::MOD_NUM != 0, current.num_lock, KEY_NUMLOCK),
         ] {
             if want != have {
                 for state in [KeyState::Pressed, KeyState::Released] {
@@ -1037,7 +1039,12 @@ impl State {
             }
         }
         let mut m = keyboard.modifier_state();
-        let want = (mods & 1 != 0, mods & 1 << 1 != 0, mods & 1 << 2 != 0, mods & 1 << 3 != 0);
+        let want = (
+            mods & protocol::MOD_SHIFT != 0,
+            mods & protocol::MOD_CTRL != 0,
+            mods & protocol::MOD_ALT != 0,
+            mods & protocol::MOD_LOGO != 0,
+        );
         if (m.shift, m.ctrl, m.alt, m.logo) != want {
             (m.shift, m.ctrl, m.alt, m.logo) = want;
             if keyboard.set_modifier_state(m) != 0

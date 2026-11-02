@@ -3,47 +3,7 @@
 
 use anyhow::{Result, bail};
 
-pub const VERSION: u32 = 2;
-pub const MIN_VERSION: u32 = 2;
-pub const MAX_FRAME_PAYLOAD: usize = 1 << 20;
-
-pub const JSON: u8 = 0x00;
-pub const COMMIT: u8 = 0x01;
-pub const COMMIT_DATA: u8 = 0x02;
-pub const ICON: u8 = 0x03;
-pub const PRESENTED: u8 = 0x10;
-pub const RELEASED: u8 = 0x11;
-pub const POINTER_MOTION: u8 = 0x20;
-pub const POINTER_BUTTON: u8 = 0x21;
-pub const POINTER_AXIS: u8 = 0x22;
-pub const POINTER_LEAVE: u8 = 0x23;
-pub const KEY: u8 = 0x30;
-pub const MODIFIERS: u8 = 0x31;
-pub const TOUCH_DOWN: u8 = 0x40;
-pub const TOUCH_UP: u8 = 0x41;
-pub const TOUCH_MOTION: u8 = 0x42;
-pub const TOUCH_CANCEL: u8 = 0x43;
-pub const TOUCH_FRAME: u8 = 0x44;
-
-pub const FLAG_BUFFER: u16 = 1 << 0;
-pub const FLAG_FULL: u16 = 1 << 1;
-pub const FLAG_SCROLL: u16 = 1 << 2;
-pub const FLAG_HASH: u16 = 1 << 3;
-pub const FLAG_GROUPED: u16 = 1 << 4;
-pub const FLAG_HIDDEN: u16 = 1 << 5;
-
-pub const FORMAT_RGBA8888: u8 = 1;
-pub const FORMAT_RGBX8888: u8 = 2;
-
-pub const ENCODING_RAW: u8 = 0;
-pub const ENCODING_ZSTD: u8 = 1;
-pub const ENCODING_PAGES: u8 = 2;
-
-pub const COMMIT_HEADER_SIZE: usize = 88;
-pub const MAX_RECTS: usize = 4096;
-/// The largest buffer the app takes, per side and in bytes at 4 bytes a pixel.
-pub const MAX_DIMENSION: u32 = 16384;
-pub const MAX_BUFFER_BYTES: u64 = 64 << 20;
+include!("wire_gen.rs");
 
 /// Negotiates a version with a peer speaking `min..=max`, by the agent's
 /// `Negotiate` rule: a `min` of 0 means `max`.

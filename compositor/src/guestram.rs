@@ -18,10 +18,11 @@ use anyhow::Result;
 use anyhow::bail;
 
 use crate::gui::read_with_fd;
+use crate::protocol;
 
 /// The agent's guest socket: go/internal/protocol's GuestSocket.
 pub const GUEST_SOCKET: &str = "/run/pocketnix/guest.sock";
-const PAGE: usize = 4096;
+const PAGE: usize = protocol::GUEST_PAGE;
 /// How long the agent may take to pin a buffer set.
 const AGENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The first wait before asking again after a failure, such as the agent
