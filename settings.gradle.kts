@@ -28,3 +28,4 @@ include(":app", ":core", ":core-ui", ":terminal-emulator", ":terminal-view", ":t
 include(":feature-host")
 include(":feature-audio")
 include(":feature-notify")
+include(":feature-forward")

@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * [idleMs] without a datagram either way, and at most [maxFlows] exist: UDP
  * sources are trivially forged on a LAN.
  */
-internal class UdpForwarder(
+class UdpForwarder(
     private val f: Forward,
     private val dialer: AgentDialer,
     private val appVersion: String,

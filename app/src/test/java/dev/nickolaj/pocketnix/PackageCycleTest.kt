@@ -67,13 +67,15 @@ class PackageCycleTest {
         // Known edges that close cycles, with what makes them; each goes when that code moves.
         val TOLERATED = mapOf(
             "gui" to "managed" to "the launcher's package search, SERVICES",
-            "forward" to "root" to "R",
             "terminal" to "root" to "MainActivity, R",
             "gui" to "root" to "MainActivity, R, and StopActivity's PocketnixApp and Vm: it stays in :app",
             "ui" to "root" to "Vm, Settings, KnobRegistry: screens that stay in :app",
             "provision" to "root" to "PocketnixApp: ProvisionProvider stays in :app",
             "service" to "root" to "PocketnixApp, Vm, MainActivity, R: VmService, VmTileService and BootReceiver stay in :app"
         )
+
+        // What's under PKG that's no package: a feature module's namespace, for its R.
+        const val MODULE_NAMESPACES = "feature"
 
         val PACKAGE = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)
         val STRING = Regex(""""(?:\\.|[^"\\])*"""")
@@ -113,6 +115,7 @@ class PackageCycleTest {
                     val code = line.trim().replace(STRING, "\"\"").substringBefore("//")
                     if (code.startsWith("*") || code.startsWith("/*") || code.startsWith("package ")) continue
                     for (m in REFERENCE.findAll(code)) {
+                        if (m.groupValues[1] == MODULE_NAMESPACES) continue
                         val to = unitOf(m.groupValues[1], packages)
                         if (to == from) continue
                         val name = code.substring(m.range.first + PKG.length + 1).takeWhile { it.isLetterOrDigit() || it == '_' || it == '.' }

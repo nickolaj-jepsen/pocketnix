@@ -10,10 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.feature.forward.R
 
 /** Posts and withdraws [ForwardOffers]' offers; Allow, Dismiss and a swipe go through [ForwardOfferReceiver]. */
 class OfferNotifications(private val context: Context) : OfferNotices {
