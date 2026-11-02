@@ -9,8 +9,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.feature.gui.R
 
 /**
  * A launch's splash: the app's icon and name, what's happening, and the

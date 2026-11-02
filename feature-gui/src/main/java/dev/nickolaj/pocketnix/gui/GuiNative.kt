@@ -7,7 +7,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/** The renderer's C half (app/src/main/cpp/gui.c). */
+/** The renderer's C half (feature-gui/src/main/cpp/gui.c). */
 object GuiNative : Unpacker {
     init {
         System.loadLibrary("pocketnix_gui")

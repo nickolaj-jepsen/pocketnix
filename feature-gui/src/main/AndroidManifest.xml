@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- One document task per guest toplevel (gui/GuiSession). Resizes and docking come as
+             surface changes, never a recreate. -->
+        <activity
+            android:name="dev.nickolaj.pocketnix.gui.GuiWindowActivity"
+            android:exported="false"
+            android:theme="@style/GuiWindow"
+            android:documentLaunchMode="intoExisting"
+            android:autoRemoveFromRecents="true"
+            android:persistableMode="persistNever"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
+        <!-- The guest's apps, in a task of its own beside the terminal's. -->
+        <activity
+            android:name="dev.nickolaj.pocketnix.gui.LauncherActivity"
+            android:exported="false"
+            android:label="@string/gui_launcher"
+            android:icon="@drawable/ic_apps_launcher"
+            android:taskAffinity=":apps"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Its drawer icon, enabled while the guest has GUI on (gui/AppShortcuts). Android wants the target declared first. -->
+        <activity-alias
+            android:name="dev.nickolaj.pocketnix.AppsLauncher"
+            android:targetActivity="dev.nickolaj.pocketnix.gui.LauncherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/gui_launcher"
+            android:icon="@drawable/ic_apps_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

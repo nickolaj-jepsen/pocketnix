@@ -5,7 +5,7 @@ pkgs.treefmt.withConfig {
   settings = {
     tree-root-file = "flake.nix";
     # The compositor isn't rustfmt'ed; the rest is vendored.
-    excludes = ["compositor/*" "terminal-emulator/*" "terminal-view/*" "app/src/main/cpp/*"];
+    excludes = ["compositor/*" "terminal-emulator/*" "terminal-view/*" "feature-gui/src/main/cpp/*"];
     on-unmatched = "debug";
     formatter = {
       nix = {

@@ -167,17 +167,6 @@
     </issue>
 
     <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val idClass = Class.forName(&quot;android.hardware.input.InputDeviceIdentifier&quot;)"
-        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/KeyboardLayouts.kt"
-            line="198"
-            column="23"/>
-    </issue>
-
-    <issue
         id="AndroidGradlePluginVersion"
         message="A newer version of Gradle than 9.3.1 is available: 9.8.2"
         errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip"
@@ -278,17 +267,6 @@
 
     <issue
         id="NewerVersionAvailable"
-        message="A newer version of io.airlift:aircompressor than 0.27 is available: 2.0.3"
-        errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="83"
-            column="24"/>
-    </issue>
-
-    <issue
-        id="NewerVersionAvailable"
         message="A newer version of org.jetbrains.kotlin.plugin.compose than 2.2.21 is available: 2.4.21"
         errorLine1="kotlin = &quot;2.2.21&quot;"
         errorLine2="         ~~~~~~~~">
@@ -343,17 +321,6 @@
     </issue>
 
     <issue
-        id="DrawAllocation"
-        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
-        errorLine1="                val white = Paint(stroke).apply {"
-        errorLine2="                            ~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/TrackpadCursor.kt"
-            line="76"
-            column="29"/>
-    </issue>
-
-    <issue
         id="UsableSpace"
         message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
         errorLine1="    fun freeGb(context: Context): Int = (context.filesDir.usableSpace shr 30).toInt()"
@@ -373,83 +340,6 @@
             file="src/main/AndroidManifest.xml"
             line="29"
             column="6"/>
-    </issue>
-
-    <issue
-        id="ViewConstructor"
-        message="Custom view `SplashView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
-        errorLine1="internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {"
-        errorLine2="               ~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/SplashView.kt"
-            line="20"
-            column="16"/>
-    </issue>
-
-    <issue
-        id="ReportShortcutUsage"
-        message="Calling this method indicates use of dynamic shortcuts, but there are no calls to methods that track shortcut usage, such as `pushDynamicShortcut` or `reportShortcutUsed`. Calling these methods is recommended, as they track shortcut usage and allow launchers to adjust which shortcuts appear based on activation history. Please see https://developer.android.com/develop/ui/views/launch/shortcuts/managing-shortcuts#track-usage"
-        errorLine1="        sm.dynamicShortcuts = activities.flatMap { (prefix, activity) ->"
-        errorLine2="        ^">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/AppShortcuts.kt"
-            line="105"
-            column="9"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="        val e = prefs.edit()"
-        errorLine2="                ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/AppSettings.kt"
-            line="127"
-            column="17"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX function `createBitmap` instead?"
-        errorLine1="        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)"
-        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/AppShortcuts.kt"
-            line="126"
-            column="19"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="83"
-            column="24"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="Custom view ``SurfaceView`` has `setOnTouchListener` called on it but does not override `performClick`"
-        errorLine1="            setOnTouchListener { v, e ->"
-        errorLine2="            ^">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
-            line="153"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="ClickableViewAccessibility"
-        message="`onTouch` lambda should call `View#performClick` when a click is detected"
-        errorLine1="            setOnTouchListener { v, e ->"
-        errorLine2="                               ^">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
-            line="153"
-            column="32"/>
     </issue>
 
 </issues>

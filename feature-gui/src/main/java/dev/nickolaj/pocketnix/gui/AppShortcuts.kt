@@ -15,9 +15,9 @@ import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.feature.gui.R
 import kotlin.math.roundToInt
 
 /**

@@ -4,6 +4,4 @@
     <string name="guest_low_channel">Guest notifications, low urgency</string>
     <string name="guest_critical_channel">Guest notifications, critical</string>
     <string name="app_alerts_channel">VM alerts</string>
-    <string name="gui_channel">Guest windows</string>
-    <string name="gui_launcher">pocketnix apps</string>
 </resources>

@@ -153,7 +153,7 @@
     "go/internal/protocol/wire_gen.go" = goFile "protocol" [wire.agent wire.paths];
     "core/src/main/java/dev/nickolaj/pocketnix/agent/Wire.kt" =
       ktFile "dev.nickolaj.pocketnix.agent" "Wire" "The agent wire's constants (go/internal/protocol's, by the same names)." [wire.agent];
-    "app/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =
+    "feature-gui/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =
       ktFile "dev.nickolaj.pocketnix.gui" "GuiWire" "The GUI protocol's constants (docs/gui-protocol.md; the compositor's protocol module has the same names)." [wire.gui];
     "compositor/src/wire_gen.rs" = rsFile [wire.gui wire.paths];
   };

@@ -20,14 +20,6 @@ android {
         versionName = pocketnixVersion
     }
 
-    // The GUI renderer's C half.
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = libs.versions.cmake.get()
-        }
-    }
-
     // CI passes the release key as Gradle properties; without them release builds stay unsigned.
     val releaseStore = project.findProperty("POCKETNIX_RELEASE_STORE_FILE") as? String
     signingConfigs {
@@ -84,10 +76,9 @@ dependencies {
     implementation(project(":feature-files"))
     implementation(project(":feature-managed"))
     implementation(project(":feature-terminal"))
+    implementation(project(":feature-gui"))
 
     testImplementation(project(":testing"))
     // SkeletonTest and AgentIntegrationTest read a pty stream and a tab's emulator themselves.
     testImplementation(project(":terminal-view"))
-    // A pure-Java zstd, to mirror a real compositor's commits on the JVM.
-    testImplementation("io.airlift:aircompressor:0.27")
 }

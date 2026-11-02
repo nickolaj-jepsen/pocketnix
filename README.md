@@ -67,5 +67,5 @@ libraries come from [Termux](https://github.com/termux/termux-app) (Apache-2.0).
 The guest compositor (`compositor/`) started from
 [wprs](https://github.com/wayland-transpositor/wprs) and stays Apache-2.0
 (see `compositor/LICENSE` and `compositor/NOTICE`). The app's zstd decoder
-(`app/src/main/cpp/zstd`) is [Zstandard](https://github.com/facebook/zstd)'s,
+(`feature-gui/src/main/cpp/zstd`) is [Zstandard](https://github.com/facebook/zstd)'s,
 under its BSD licence.

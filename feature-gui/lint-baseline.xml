@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 9.1.0" type="baseline" client="gradle" dependencies="false" name="AGP (9.1.0)" variant="all" version="9.1.0">
+
+    <issue
+        id="PrivateApi"
+        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
+        errorLine1="        val idClass = Class.forName(&quot;android.hardware.input.InputDeviceIdentifier&quot;)"
+        errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/KeyboardLayouts.kt"
+            line="198"
+            column="23"/>
+    </issue>
+
+    <issue
+        id="NewerVersionAvailable"
+        message="A newer version of io.airlift:aircompressor than 0.27 is available: 2.0.3"
+        errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="24"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="                val white = Paint(stroke).apply {"
+        errorLine2="                            ~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/TrackpadCursor.kt"
+            line="76"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `SplashView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {"
+        errorLine2="               ~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/SplashView.kt"
+            line="20"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val e = prefs.edit()"
+        errorLine2="                ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/AppSettings.kt"
+            line="127"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)"
+        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/AppShortcuts.kt"
+            line="126"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"
+        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="24"
+            column="24"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view ``SurfaceView`` has `setOnTouchListener` called on it but does not override `performClick`"
+        errorLine1="            setOnTouchListener { v, e ->"
+        errorLine2="            ^">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
+            line="153"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="`onTouch` lambda should call `View#performClick` when a click is detected"
+        errorLine1="            setOnTouchListener { v, e ->"
+        errorLine2="                               ^">
+        <location
+            file="src/main/java/dev/nickolaj/pocketnix/gui/WindowSurface.kt"
+            line="153"
+            column="32"/>
+    </issue>
+
+</issues>
