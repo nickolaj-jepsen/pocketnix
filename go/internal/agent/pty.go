@@ -268,7 +268,9 @@ func sessionEnv(u *sessUser, shell string) []string {
 		path = "/run/wrappers/bin:/run/current-system/sw/bin:/usr/bin:/bin"
 	}
 	env = append(env, "PATH="+path)
-	for _, k := range []string{"LANG", "LOCALE_ARCHIVE", "TZDIR"} {
+	// The last two are a remote's agent's, for its tabs alone: the machine's
+	// own sessions keep their desktop's display.
+	for _, k := range []string{"LANG", "LOCALE_ARCHIVE", "TZDIR", "POCKETNIX_GUEST_SOCKET", "WAYLAND_DISPLAY"} {
 		if v, ok := os.LookupEnv(k); ok {
 			env = append(env, k+"="+v)
 		}
@@ -282,8 +284,14 @@ func sessionEnv(u *sessUser, shell string) []string {
 	return env
 }
 
-// runtimeDir is the user's $XDG_RUNTIME_DIR, which their user manager keeps.
-func runtimeDir(uid int) string { return fmt.Sprintf("/run/user/%d", uid) }
+// runtimeDir is the user's $XDG_RUNTIME_DIR: which their user manager keeps,
+// or an agent running as that user has been told.
+func runtimeDir(uid int) string {
+	if d := os.Getenv("XDG_RUNTIME_DIR"); uid == os.Getuid() && filepath.IsAbs(d) {
+		return d
+	}
+	return fmt.Sprintf("/run/user/%d", uid)
+}
 
 func dirExists(p string) bool {
 	fi, err := os.Stat(p)
