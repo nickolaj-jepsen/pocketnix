@@ -12,33 +12,12 @@ import (
 // agent mounts each with FUSE and asks the app for its files over hostfs
 // streams, which only the app can dial.
 
-// TypeHostFolders (app → agent, Request.Folders) replaces the set of mounted
-// folders: new names are mounted, missing ones unmounted. Answered by its own
-// type, or an Error naming the folders that couldn't be mounted (the rest are).
-const TypeHostFolders = "host-folders"
-
 // HostFolder is one folder the app shares.
 type HostFolder struct {
 	// Name is its directory under the mount point: a single path element.
 	Name     string `json:"name"`
 	Writable bool   `json:"writable,omitempty"`
 }
-
-// StreamHostFS carries one folder's file operations, Hello.Name naming the
-// folder. The roles flip after the Hellos: the agent sends HostFSRequest
-// frames and the app answers each with a HostFSReply frame carrying its ID,
-// in any order. The app keeps a few open per folder; while it has none, the
-// mount's operations fail with EIO.
-const StreamHostFS = "hostfs"
-
-// Frames on a hostfs stream ([WriteFrame]'s format), both
-// [id u32][header length u32][JSON header][data].
-const (
-	// FrameHostFSRequest is the agent's: a HostFSRequest, and a write's bytes.
-	FrameHostFSRequest byte = 0x30
-	// FrameHostFSReply is the app's: a HostFSReply, and a read's bytes.
-	FrameHostFSReply byte = 0x31
-)
 
 // Operations on a hostfs stream, in HostFSRequest.Op. Paths are relative to
 // the folder, slash-separated; "" is the folder itself.
@@ -90,9 +69,6 @@ type HostFSReply struct {
 	Handle int64      `json:"handle,omitempty"`
 	Size   int64      `json:"size,omitempty"`
 }
-
-// MaxHostFSData bounds a frame's data: a FUSE read or write is at most this.
-const MaxHostFSData = 512 << 10
 
 const hostFSPrefix = 8
 

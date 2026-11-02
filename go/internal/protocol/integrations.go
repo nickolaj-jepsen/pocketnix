@@ -3,25 +3,6 @@ package protocol
 // Integrations (docs/architecture.md, Integrations): guest programs reach Android
 // through the agent, and Android shares and files reach the guest.
 
-// Agent → app pushes on the control stream, sent as an [Event].
-const (
-	// TypeNotify posts an Android notification (Title, Body).
-	TypeNotify = "notify"
-	// TypeOpen opens URL on Android, or Path: a file under the file provider's root.
-	TypeOpen = "open"
-	// TypeGuestClipboard sets Android's clipboard to Text.
-	TypeGuestClipboard = "guest-clipboard"
-)
-
-// App → agent requests on the control stream, fields in [Request].
-const (
-	// TypeSetClipboard hands the agent Android's clipboard, which a guest
-	// paste returns.
-	TypeSetClipboard = "set-clipboard"
-	// TypeShareText delivers shared text to the share directory or command.
-	TypeShareText = "share-text"
-)
-
 // Event is an agent push for the app to act on. A push never has a
 // top-level "id": the app takes a message with one for a request's answer.
 type Event struct {
@@ -50,15 +31,6 @@ type Event struct {
 	// secret (a password manager's), which Android hides from its previews.
 	Sensitive bool `json:"sensitive,omitempty"`
 }
-
-// Streams for shared files and the file provider.
-const (
-	// StreamShare carries one shared file: Hello.Name and Hello.Size, then
-	// Size bytes; the agent answers [Done] with where it went.
-	StreamShare = "share"
-	// StreamFile is one file-provider operation, Hello.Op on Hello.Path.
-	StreamFile = "file"
-)
 
 // File-provider operations, in Hello.Op. Paths are slash-separated and
 // relative to the provider's root; "" is the root itself.
@@ -90,24 +62,6 @@ const (
 	FileOpen = "open"
 )
 
-// Frames on a FileOpen stream ([WriteFrame]'s format).
-const (
-	// FileFrameRead is [offset u64][length u32]; the answer's payload is up
-	// to length bytes, fewer only at the end of the file.
-	FileFrameRead byte = 0x10
-	// FileFrameWrite is [offset u64] and the bytes to write there.
-	FileFrameWrite byte = 0x11
-	// FileFrameSync flushes the writes so far to disk.
-	FileFrameSync byte = 0x12
-	// FileFrameCommit puts the written file in place of Path, keeping an
-	// existing file's mode and owner; it ends the stream.
-	FileFrameCommit byte = 0x13
-	// FileFrameOK answers a request; a read's carries the bytes.
-	FileFrameOK byte = 0x20
-	// FileFrameError carries a message; the agent closes after it.
-	FileFrameError byte = 0x21
-)
-
 // FileInfo is one file under the file provider's root.
 type FileInfo struct {
 	// Path is relative to the root; Name is its last element.
@@ -120,29 +74,17 @@ type FileInfo struct {
 	Writable bool  `json:"writable,omitempty"`
 }
 
-// TypeDone ends a share or file-write stream.
-const TypeDone = "done"
-
 // Done reports where a shared file or a write landed.
 type Done struct {
 	Type string `json:"type"` // "done"
 	Path string `json:"path,omitempty"`
 }
 
-// Guest requests, on the agent's guest-local unix socket: one JSON line each
-// way per request, as many as the connection likes. The agent answers with
-// [GuestReply].
-const (
-	GuestNotify = "notify" // Title, Body, and the notification fields
-	GuestOpen   = "open"   // URL, or Path (absolute in the guest)
-	GuestCopy   = "copy"   // Text
-	GuestPaste  = "paste"  // answers Text
-	// GuestFrameBuffers asks for Bytes of pinned memory for GUI frames (the
-	// compositor's, see docs/gui-protocol.md's PAGES): answered once with a
-	// memfd attached and Pages, then pinned until the connection closes. No
-	// idle deadline applies.
-	GuestFrameBuffers = "frame-buffers"
-)
+// GuestFrameBuffers is a guest request asking for Bytes of pinned memory for
+// GUI frames (the compositor's, see docs/gui-protocol.md's PAGES): answered
+// once with a memfd attached and Pages, then pinned until the connection
+// closes. No idle deadline applies.
+const GuestFrameBuffers = "frame-buffers"
 
 // GuestRequest is a guest program's request.
 type GuestRequest struct {

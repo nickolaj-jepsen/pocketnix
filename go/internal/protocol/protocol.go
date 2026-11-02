@@ -19,17 +19,6 @@
 //   - audio: the guest's sound as raw PCM ([StreamAudio]).
 package protocol
 
-// Version is bumped on any incompatible change. Additive changes (new
-// optional fields, new message types, which receivers ignore when unknown)
-// keep it. A side speaks every version from MinVersion to Version: the app's
-// Hello sends its range, the agent answers with the highest version both
-// speak (see [Negotiate]), so a newer app can still reach an older guest, say
-// to update it.
-const (
-	Version    = 1
-	MinVersion = 1
-)
-
 // Negotiate returns the version a peer speaking [min, max] (min 0: just max)
 // and this side share, or false when there is none.
 func Negotiate(min, max int) (int, bool) {
@@ -42,68 +31,6 @@ func Negotiate(min, max int) (int, bool) {
 	}
 	return v, v >= min && v >= MinVersion
 }
-
-// ControlPort is the vsock port the agent listens on for every stream.
-const ControlPort = 9100
-
-// Stream kinds a Hello can open.
-const (
-	StreamControl = "control"
-	StreamPTY     = "pty"
-	StreamForward = "forward"
-	// StreamUDP is a stream kind of its own, not a forward option, so an
-	// agent without it refuses rather than splicing datagrams into TCP.
-	StreamUDP  = "udp"
-	StreamFont = "font"
-	// StreamAudio carries the guest's sound to the app after the Hello: raw
-	// PCM, signed 16-bit little-endian, 48 kHz, 2 channels interleaved, as
-	// it plays. Nothing comes while the guest is silent. A newer audio
-	// stream ends the older one.
-	StreamAudio = "audio"
-)
-
-// Message types on the control stream, and the Hello/Error replies.
-const (
-	TypeHello    = "hello"
-	TypeError    = "error"
-	TypeConfig   = "config"
-	TypePing     = "ping"
-	TypePong     = "pong"
-	TypePoweroff = "poweroff"
-	TypeReboot   = "reboot"
-
-	// TypeUpdates is the agent's push of [Updates], and the app's request for
-	// a fresh one (a desktop's `switch` changes generations under the app).
-	TypeUpdates = "updates"
-	// TypeUpdateCheck looks for a newer system now.
-	TypeUpdateCheck = "update-check"
-	// TypeUpdateApply fetches and switches to the newest system, checking
-	// first when no check has found one.
-	TypeUpdateApply = "update-apply"
-	// TypeSwitchGeneration switches to [Request.Generation]: a rollback, or
-	// forward again. It cancels a running check or download first.
-	TypeSwitchGeneration = "switch-generation"
-	// TypeUpdateCancel stops a running check or download.
-	TypeUpdateCancel = "update-cancel"
-	// TypeHistory asks for the user's shell history, answered with [History].
-	TypeHistory = "history"
-
-	// TypeSelections writes a managed guest's [Selections] for its next
-	// rebuild, and is answered with them.
-	TypeSelections = "selections"
-	// TypePackageAdd and TypePackageRemove change a managed guest's user
-	// profile ([Request.Packages], nixpkgs attributes).
-	TypePackageAdd    = "package-add"
-	TypePackageRemove = "package-remove"
-	// TypeRun fetches [Request.Package] to run it once; its outcome arrives
-	// as [Updates.Run].
-	TypeRun = "run"
-	// TypeStorage asks for the guest's root filesystem's [Storage].
-	TypeStorage = "storage"
-	// TypeReclaim prunes old generations, collects garbage, hard-links the
-	// store's identical files and trims, as an [UpdateCleaning] operation.
-	TypeReclaim = "reclaim"
-)
 
 // Storage answers a storage request: the root filesystem's size, what's in
 // use, and what the guest may still write, all in bytes. Available is also

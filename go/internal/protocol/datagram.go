@@ -9,10 +9,6 @@ import (
 // UDP streams carry datagrams as [length u16 BE][payload], each way.
 const datagramHeader = 2
 
-// MaxDatagram is the largest payload a UDP stream carries (an IPv4 UDP
-// datagram's maximum).
-const MaxDatagram = 65507
-
 // ErrDatagramTooLarge is returned for a payload over MaxDatagram.
 var ErrDatagramTooLarge = errors.New("datagram too large")
 

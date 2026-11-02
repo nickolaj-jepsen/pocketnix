@@ -2,15 +2,6 @@ package protocol
 
 import "encoding/json"
 
-// TypePortListeners is the agent's push of [PortListeners], on connect and
-// whenever the set changes. While the module's forwardOffers is off the set
-// is empty, so turning it off withdraws the offers.
-const TypePortListeners = "port-listeners"
-
-// MaxPortListeners caps [PortListeners.Ports], whose lowest ports the agent
-// keeps: each port is a notification and a bind probe on the phone.
-const MaxPortListeners = 32
-
 // PortListeners is the guest's TCP listeners the app may offer to forward:
 // the session user's, on an address a forward can dial, minus module
 // forwards and the agent's own ports. It is the whole set each time; the app

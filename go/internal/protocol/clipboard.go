@@ -4,15 +4,6 @@ package protocol
 // its clipboard, whether Android's or a guest copy, to each
 // [GuestSubscribeClipboard] connection.
 
-// GuestSubscribeClipboard is answered once, then the connection carries a
-// [ClipboardEvent] line for the clipboard as it is (when it holds anything)
-// and one for each change after it, until either side closes it. A reader
-// that falls behind gets only the latest change. No idle deadline applies.
-const GuestSubscribeClipboard = "subscribe-clipboard"
-
-// TypeClipboard is a [ClipboardEvent]'s type.
-const TypeClipboard = "clipboard"
-
 // ClipboardEvent is the agent's clipboard after a change: its MIME types,
 // and its text when one of them is text/plain. Other types' bytes come from
 // a typed [GuestPaste].

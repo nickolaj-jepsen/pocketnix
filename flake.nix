@@ -40,6 +40,8 @@
         # What the app downloads on first run: a managed guest the app hasn't configured yet.
         base-image = self.nixosConfigurations.base.config.system.build.pocketnixImage.${pkgs.stdenv.hostPlatform.system};
         options-doc = import ./nix/options-doc.nix {inherit pkgs nixpkgs self;};
+        # The files nix/wire.nix renders, at their paths in the repo.
+        wire = import ./nix/wire-gen.nix {inherit pkgs;};
       }
       // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # `pocketnix deploy agent`'s default: a static aarch64 agent in seconds, not minutes under binfmt.
@@ -101,6 +103,18 @@
             text = ''install -m 0644 ${own.options-doc} "$(git rev-parse --show-toplevel)/docs/options.md"'';
           });
           meta.description = "Write docs/options.md from the modules' option descriptions";
+        };
+        wire = {
+          type = "app";
+          program = nixpkgs.lib.getExe (pkgs.writeShellApplication {
+            name = "wire";
+            runtimeInputs = [pkgs.git pkgs.coreutils];
+            text = ''
+              root=$(git rev-parse --show-toplevel)
+              ${nixpkgs.lib.concatMapStrings (f: "install -D -m 0644 ${own.wire}/${f} \"$root/${f}\"\n") own.wire.files}
+            '';
+          });
+          meta.description = "Write the files generated from nix/wire.nix";
         };
         # --local finds this system's compositor and pocketnix-gui-bench on PATH.
         bench = {
@@ -197,6 +211,18 @@
         format = (import ./nix/treefmt.nix {inherit pkgs;}).check self;
         options-doc = pkgs.runCommand "pocketnix-options-doc-check" {} ''
           diff -u ${./docs/options.md} ${own.options-doc} || { echo "docs/options.md is stale: nix run .#options-doc" >&2; exit 1; }
+          touch $out
+        '';
+        wire = pkgs.runCommand "pocketnix-wire-check" {} ''
+          stale=
+          ${nixpkgs.lib.concatMapStrings (f: let
+            committed = ./. + "/${f}";
+          in
+            if builtins.pathExists committed
+            then "diff -u ${committed} ${own.wire}/${f} || stale=1\n"
+            else "echo 'missing: ${f}' >&2; stale=1\n")
+          own.wire.files}
+          [ -z "$stale" ] || { echo "generated files are stale: nix run .#wire" >&2; exit 1; }
           touch $out
         '';
         # Evaluates a managed guest's seed flake against this checkout, the way

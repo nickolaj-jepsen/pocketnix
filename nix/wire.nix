@@ -4,33 +4,482 @@
 # import it directly. A stale generated file fails `checks.<system>.wire`.
 #
 # Sections are attrsets of groups. A group is
-#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; rust?; kotlinType?; entries = [ ... ]; }
+#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rust?; entries = [ ... ]; }
 # and an entry is { name; value; doc?; kotlin?; rust?; }. `name` is the Go identifier
 # where Go is a target; Kotlin and Rust use it in SCREAMING_SNAKE_CASE unless the entry
-# sets `kotlin` or `rust`. `targets` keeps a Kotlin- or GUI-only edit out of the Go
-# output, whose every change rebuilds the guest image. Entries keep list order; groups
-# render sorted by name. `release.cache` is plain data for Nix consumers and checks,
-# not a group.
+# sets `kotlin` or `rust`. A group's `goType`, `kotlinType` and `rust` type its numbers
+# in that language (Go leaves them untyped otherwise; Rust needs one). `doc` is
+# language-neutral prose, without the constant's own name: the renderer wraps it for
+# Go and puts it on one KDoc line for Kotlin. `targets` keeps a Kotlin- or GUI-only edit
+# out of the Go output, whose every change rebuilds the guest image. Entries keep list
+# order; groups render sorted by name. `release.cache` is plain data for Nix consumers
+# and checks, not a group.
 {
-  # The agent wire (go/internal/protocol, the app's agent link).
+  # The agent wire (go/internal/protocol, the app's agent link). Struct fields stay
+  # there, hand-written; protocol.go's package doc says what each stream carries.
   agent = {
     streams = {
       doc = "Stream kinds a Hello can open.";
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "StreamControl";
+          value = "control";
+        }
+        {
+          name = "StreamPTY";
+          value = "pty";
+        }
+        {
+          name = "StreamForward";
+          value = "forward";
+        }
+        {
+          name = "StreamUDP";
+          value = "udp";
+          doc = ''
+            A stream kind of its own, not a forward option, so an agent without it
+            refuses rather than splicing datagrams into TCP.
+          '';
+        }
+        {
+          name = "StreamFont";
+          value = "font";
+        }
+        {
+          name = "StreamAudio";
+          value = "audio";
+          doc = ''
+            Carries the guest's sound to the app after the Hello: raw PCM, signed
+            16-bit little-endian, 48 kHz, 2 channels interleaved, as it plays.
+            Nothing comes while the guest is silent. A newer audio stream ends the
+            older one.
+          '';
+        }
+        {
+          name = "StreamGUI";
+          value = "gui";
+          doc = ''
+            Handed to the guest compositor, over its GUI socket, after the agent's
+            Hello. The agent refuses it while [GUI.Enable] is off.
+          '';
+        }
+        {
+          name = "StreamShare";
+          value = "share";
+          doc = ''
+            Carries one shared file: Hello.Name and Hello.Size, then Size bytes; the
+            agent answers [Done] with where it went. With Hello.Ref it carries bytes
+            the other way, answering a pick or a clipboard request instead of being
+            a share.
+          '';
+        }
+        {
+          name = "StreamFile";
+          value = "file";
+          doc = "One file-provider operation, Hello.Op on Hello.Path.";
+        }
+        {
+          name = "StreamSave";
+          value = "save";
+          doc = ''
+            Carries a transfer's bytes to the app: Hello.Ref names it, and the
+            agent's Hello (Name, Size) comes once the bytes are there, then the
+            bytes; the app answers [Done] once it stored them, or an [Error].
+          '';
+        }
+        {
+          name = "StreamHostFS";
+          value = "hostfs";
+          doc = ''
+            Carries one shared Android folder's file operations, Hello.Name naming
+            the folder. The roles flip after the Hellos: the agent sends
+            HostFSRequest frames and the app answers each with a HostFSReply frame
+            carrying its ID, in any order. The app keeps a few open per folder;
+            while it has none, the mount's operations fail with EIO.
+          '';
+        }
+      ];
     };
-    # Control request types (app to agent), push types (agent to app), guest-socket request types.
+
     requests = {
+      doc = ''
+        Messages the app sends: the Hello that opens every stream, and the
+        control stream's requests ([Request]), each answered in order by a
+        message of its own type or an [Error].
+      '';
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "TypeHello";
+          value = "hello";
+          doc = "Opens every stream, and is the agent's answer to it.";
+        }
+        {
+          name = "TypePing";
+          value = "ping";
+          doc = "Answered by pong.";
+        }
+        {
+          name = "TypePoweroff";
+          value = "poweroff";
+        }
+        {
+          name = "TypeReboot";
+          value = "reboot";
+        }
+        {
+          name = "TypeUpdateCheck";
+          value = "update-check";
+          doc = "Looks for a newer system now.";
+        }
+        {
+          name = "TypeUpdateApply";
+          value = "update-apply";
+          doc = ''
+            Fetches and switches to the newest system, checking first when no check
+            has found one.
+          '';
+        }
+        {
+          name = "TypeSwitchGeneration";
+          value = "switch-generation";
+          doc = ''
+            Switches to [Request.Generation]: a rollback, or forward again. It
+            cancels a running check or download first.
+          '';
+        }
+        {
+          name = "TypeUpdateCancel";
+          value = "update-cancel";
+          doc = "Stops a running check or download.";
+        }
+        {
+          name = "TypeHistory";
+          value = "history";
+          doc = "Asks for the user's shell history, answered with [History].";
+        }
+        {
+          name = "TypeSelections";
+          value = "selections";
+          doc = ''
+            Writes a managed guest's [Selections] for its next rebuild, and is
+            answered with them.
+          '';
+        }
+        {
+          name = "TypePackageAdd";
+          value = "package-add";
+          doc = ''
+            Adds [Request.Packages] (nixpkgs attributes) to a managed guest's user
+            profile.
+          '';
+        }
+        {
+          name = "TypePackageRemove";
+          value = "package-remove";
+          doc = "Removes [Request.Packages] from a managed guest's user profile.";
+        }
+        {
+          name = "TypeRun";
+          value = "run";
+          doc = ''
+            Fetches [Request.Package] to run it once; its outcome arrives as
+            [Updates.Run].
+          '';
+        }
+        {
+          name = "TypeStorage";
+          value = "storage";
+          doc = "Asks for the guest's root filesystem's [Storage].";
+        }
+        {
+          name = "TypeReclaim";
+          value = "reclaim";
+          doc = ''
+            Prunes old generations, collects garbage, hard-links the store's
+            identical files and trims, as an [UpdateCleaning] operation.
+          '';
+        }
+        {
+          name = "TypeHostState";
+          value = "host-state";
+          doc = ''
+            Carries [Request.Host]: on connect, and when the phone's state changes.
+            Agents older than this answer an Error.
+          '';
+        }
+        {
+          name = "TypeHostFolders";
+          value = "host-folders";
+          doc = ''
+            Replaces the set of mounted Android folders ([Request.Folders]): new
+            names are mounted, missing ones unmounted. Answered by its own type, or
+            an Error naming the folders that couldn't be mounted (the rest are).
+          '';
+        }
+        {
+          name = "TypeSetClipboard";
+          value = "set-clipboard";
+          doc = "Hands the agent Android's clipboard, which a guest paste returns.";
+        }
+        {
+          name = "TypeShareText";
+          value = "share-text";
+          doc = "Delivers shared text to the share directory or command.";
+        }
+        {
+          name = "TypeResolvePath";
+          value = "resolve-path";
+          doc = ''
+            Asks which file-provider document the absolute guest Path is (a
+            terminal's file:// link). The answer is a [Done] of this type whose
+            Path is relative to files.root ("" for the root itself), or an error
+            when the path, symlinks resolved, is outside it.
+          '';
+        }
+        {
+          name = "TypeNotifyAction";
+          value = "notify-action";
+          doc = ''
+            Reports that the user chose Request.Key on Request.Notification; the app
+            has removed the notification.
+          '';
+        }
+        {
+          name = "TypeNotifyClosed";
+          value = "notify-closed";
+          doc = ''
+            Reports that notification Request.Notification went away with
+            Request.Reason (a Closed* value).
+          '';
+        }
+        {
+          name = "TypeGuestDone";
+          value = "guest-done";
+          doc = ''
+            Ends the transfer Ref: Request.Cancelled when the user backed out,
+            Request.Error when it failed, otherwise done (a pick, after its files).
+          '';
+        }
+      ];
     };
     events = {
+      doc = ''
+        Messages the agent sends: replies, and pushes on the control stream
+        ([Event] unless named otherwise). A push never has a top-level "id".
+      '';
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "TypeError";
+          value = "error";
+          doc = "Answers a Hello or a request that failed ([Error]).";
+        }
+        {
+          name = "TypePong";
+          value = "pong";
+        }
+        {
+          name = "TypeConfig";
+          value = "config";
+          doc = "The module's [Config], on connect and on every change.";
+        }
+        {
+          name = "TypeUpdates";
+          value = "updates";
+          doc = ''
+            The push of [Updates], and the app's request for a fresh one (a
+            desktop's `switch` changes generations under the app).
+          '';
+        }
+        {
+          name = "TypeWake";
+          value = "wake";
+          doc = "The push of [Wake], on connect and on every change.";
+        }
+        {
+          name = "TypePortListeners";
+          value = "port-listeners";
+          doc = ''
+            The push of [PortListeners], on connect and whenever the set changes.
+            While the module's forwardOffers is off the set is empty, so turning it
+            off withdraws the offers.
+          '';
+        }
+        {
+          name = "TypeNotify";
+          value = "notify";
+          doc = "Posts an Android notification (Title, Body).";
+        }
+        {
+          name = "TypeNotifyClose";
+          value = "notify-close";
+          doc = "Withdraws notification Event.Notification.";
+        }
+        {
+          name = "TypeOpen";
+          value = "open";
+          doc = "Opens URL on Android, or Path: a file under the file provider's root.";
+        }
+        {
+          name = "TypeGuestClipboard";
+          value = "guest-clipboard";
+          doc = "Sets Android's clipboard to Text.";
+        }
+        {
+          name = "TypeShare";
+          value = "share";
+          doc = ''
+            Offers Paths (relative to the file provider's root) or Text through
+            Android's share sheet.
+          '';
+        }
+        {
+          name = "TypePick";
+          value = "pick";
+          doc = ''
+            Shows Android's document picker (Types, Multiple). The app sends each
+            picked file on a share stream with Ref, then guest-done.
+          '';
+        }
+        {
+          name = "TypeSave";
+          value = "save";
+          doc = ''
+            Asks where to store Name (MIME, Size; 0 when deferred) on Android. The
+            app fetches it on a save stream with Ref, or answers guest-done
+            Cancelled.
+          '';
+        }
+        {
+          name = "TypeGuestClipboardData";
+          value = "guest-clipboard-data";
+          doc = ''
+            Puts a guest copy of MIME (Size bytes) on Android's clipboard; the app
+            fetches it on a save stream with Ref. Older apps ignore it, where a
+            guest-clipboard would clear the clipboard.
+          '';
+        }
+        {
+          name = "TypeClipboardRequest";
+          value = "clipboard-request";
+          doc = ''
+            Asks for the clipboard's data of MIME, which the app sends on a share
+            stream with Ref, or answers guest-done with Error.
+          '';
+        }
+        {
+          name = "TypeDone";
+          value = "done";
+          doc = "Ends a share or file-write stream ([Done]).";
+        }
+      ];
     };
     guestRequests = {
+      doc = ''
+        Requests on the agent's guest-local unix socket ([GuestSocket]): one
+        JSON line each way per request, as many as the connection likes. The
+        agent answers with [GuestReply].
+      '';
       targets = ["go"];
-      entries = [];
+      entries = [
+        {
+          name = "GuestNotify";
+          value = "notify";
+          doc = ''
+            Posts a notification (Title, Body, and the notification fields),
+            answered with its id ([GuestReply].ID), which the agent assigns.
+          '';
+        }
+        {
+          name = "GuestNotifyClose";
+          value = "notify-close";
+          doc = ''
+            Withdraws notification ID (CloseNotification, or an expiry); the app
+            gets a notify-close event.
+          '';
+        }
+        {
+          name = "GuestSubscribe";
+          value = "subscribe";
+          doc = ''
+            Answered once, then the connection carries [GuestEvent] lines until
+            either side closes it. No idle deadline applies.
+          '';
+        }
+        {
+          name = "GuestOpen";
+          value = "open";
+          doc = "Opens URL, or Path (absolute in the guest), on Android.";
+        }
+        {
+          name = "GuestCopy";
+          value = "copy";
+          doc = "Copies Text to Android's clipboard.";
+        }
+        {
+          name = "GuestPaste";
+          value = "paste";
+          doc = "Answers Android's clipboard as Text.";
+        }
+        {
+          name = "GuestSubscribeClipboard";
+          value = "subscribe-clipboard";
+          doc = ''
+            Answered once, then the connection carries a [ClipboardEvent] line for
+            the clipboard as it is (when it holds anything) and one for each change
+            after it, until either side closes it. A reader that falls behind gets
+            only the latest change. No idle deadline applies.
+          '';
+        }
+        {
+          name = "TypeClipboard";
+          value = "clipboard";
+          doc = "A [ClipboardEvent]'s type.";
+        }
+        {
+          name = "GuestShare";
+          value = "share";
+          doc = ''
+            Offers Paths (absolute, under the file provider's root) or Text to
+            Android's share sheet. It doesn't wait for the user.
+          '';
+        }
+        {
+          name = "GuestPick";
+          value = "pick";
+          doc = ''
+            Asks the user for files on Android (Types: MIME types such as image/*,
+            Multiple). They land in the share directory, and the answer's Paths
+            name them; Cancelled when the user backed out.
+          '';
+        }
+        {
+          name = "GuestSave";
+          value = "save";
+          doc = ''
+            Stores the attached file on Android where the user picks, as Name
+            (MIME); answered once stored, or Cancelled. With nothing attached it is
+            answered (Ref) once the user picked, and save-data brings the bytes.
+          '';
+        }
+        {
+          name = "GuestSaveData";
+          value = "save-data";
+          doc = "Supplies the attached file to the deferred save Ref; answered once stored.";
+        }
+        {
+          name = "GuestClipboardTypes";
+          value = "clipboard-types";
+          doc = "Answers the clipboard's MIME types in Types.";
+        }
+        {
+          name = "GuestHost";
+          value = "host";
+          doc = "Answers the agent's current [HostState] as JSON text.";
+        }
+      ];
     };
     # Feature names of the Hellos' features map, each with the version this tree serves.
     features = {
@@ -41,6 +490,10 @@
     # message prefix an agent without codes sends, which the app's fallback map matches.
     # A new code arrives with its first emitter.
     errors = {
+      doc = ''
+        Error codes, in [Error].Code and [GuestReply].Code: stable tokens that
+        receivers match instead of the message.
+      '';
       targets = ["go" "kotlin"];
       entries = [
         {
@@ -85,23 +538,155 @@
         }
       ];
     };
-    # The port, the protocol versions, frame types and limits.
     versions = {
+      doc = ''
+        Protocol versions. Version is bumped on any incompatible change.
+        Additive changes (new optional fields, new message types, which
+        receivers ignore when unknown) keep it. A side speaks every version from
+        MinVersion to Version: the app's Hello sends its range, the agent answers
+        with the highest version both speak (see [Negotiate]), so a newer app can
+        still reach an older guest, say to update it.
+      '';
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "Version";
+          value = 1;
+        }
+        {
+          name = "MinVersion";
+          value = 1;
+        }
+      ];
     };
     port = {
       targets = ["go" "kotlin"];
-      entries = [];
+      kotlinType = "Long";
+      entries = [
+        {
+          name = "ControlPort";
+          value = 9100;
+          doc = "The vsock port the agent listens on for every stream.";
+        }
+      ];
     };
     frames = {
+      doc = ''
+        Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty
+        streams, on file streams opened with FileOpen, and on hostfs streams.
+      '';
       targets = ["go" "kotlin"];
       hex = true;
-      entries = [];
+      goType = "byte";
+      entries = [
+        {
+          name = "FrameData";
+          value = 0;
+          doc = "Terminal bytes: keyboard input from the app, output from the guest.";
+        }
+        {
+          name = "FrameResize";
+          value = 1;
+          doc = "App to agent: [rows u16][cols u16][xpixel u16][ypixel u16].";
+        }
+        {
+          name = "FrameExit";
+          value = 2;
+          doc = ''
+            Agent to app: [status i32], the exit code, or minus the signal number
+            that killed the process. The agent closes after it.
+          '';
+        }
+        {
+          name = "FileFrameRead";
+          value = 16;
+          doc = ''
+            [offset u64][length u32]; the answer's payload is up to length bytes,
+            fewer only at the end of the file.
+          '';
+        }
+        {
+          name = "FileFrameWrite";
+          value = 17;
+          doc = "[offset u64] and the bytes to write there.";
+        }
+        {
+          name = "FileFrameSync";
+          value = 18;
+          doc = "Flushes the writes so far to disk.";
+        }
+        {
+          name = "FileFrameCommit";
+          value = 19;
+          doc = ''
+            Puts the written file in place of Path, keeping an existing file's mode
+            and owner; it ends the stream.
+          '';
+        }
+        {
+          name = "FileFrameOK";
+          value = 32;
+          doc = "Answers a request; a read's carries the bytes.";
+        }
+        {
+          name = "FileFrameError";
+          value = 33;
+          doc = "Carries a message; the agent closes after it.";
+        }
+        {
+          name = "FrameHostFSRequest";
+          value = 48;
+          doc = ''
+            The agent's: a HostFSRequest, and a write's bytes, as [id u32][header
+            length u32][JSON header][data].
+          '';
+        }
+        {
+          name = "FrameHostFSReply";
+          value = 49;
+          doc = "The app's: a HostFSReply, and a read's bytes, laid out as a request is.";
+        }
+      ];
     };
     limits = {
+      doc = "Limits both sides keep to.";
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = [
+        {
+          name = "MaxLine";
+          value = 1024 * 1024;
+          doc = "Bounds one JSON line.";
+        }
+        {
+          name = "MaxFramePayload";
+          value = 1024 * 1024;
+          doc = ''
+            Bounds a frame so a corrupt length can't make a reader allocate without
+            limit.
+          '';
+        }
+        {
+          name = "MaxDatagram";
+          value = 65507;
+          doc = ''
+            The largest payload a UDP stream carries (an IPv4 UDP datagram's
+            maximum).
+          '';
+        }
+        {
+          name = "MaxHostFSData";
+          value = 512 * 1024;
+          doc = "Bounds a hostfs frame's data: a FUSE read or write is at most this.";
+        }
+        {
+          name = "MaxPortListeners";
+          value = 32;
+          doc = ''
+            Caps [PortListeners.Ports], whose lowest ports the agent keeps: each
+            port is a notification and a bind probe on the phone.
+          '';
+        }
+      ];
     };
   };
 

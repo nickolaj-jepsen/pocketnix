@@ -7,21 +7,6 @@ import (
 	"io"
 )
 
-// PTY streams carry frames of [type u8][length u32 BE][payload].
-const (
-	// FrameData is terminal bytes: keyboard input from the app, output from the guest.
-	FrameData byte = 0
-	// FrameResize (app → agent) is [rows u16][cols u16][xpixel u16][ypixel u16].
-	FrameResize byte = 1
-	// FrameExit (agent → app) is [status i32]: the exit code, or minus the
-	// signal number that killed the process. The agent closes after it.
-	FrameExit byte = 2
-)
-
-// MaxFramePayload bounds a frame so a corrupt length can't make a reader
-// allocate without limit.
-const MaxFramePayload = 1 << 20
-
 const frameHeader = 5
 
 // ErrFrameTooLarge is returned for a frame longer than MaxFramePayload.

@@ -7,29 +7,6 @@ package protocol
 // Event.Notification; Android's actions and dismissals come back as control
 // requests, which the agent hands to every [GuestSubscribe] connection.
 
-const (
-	// GuestNotifyClose withdraws notification ID (CloseNotification, or an
-	// expiry); the app gets a [TypeNotifyClose] event.
-	GuestNotifyClose = "notify-close"
-	// GuestSubscribe is answered once, then the connection carries
-	// [GuestEvent] lines until either side closes it. No idle deadline applies.
-	GuestSubscribe = "subscribe"
-)
-
-// TypeNotifyClose (agent → app event) withdraws Event.Notification.
-const TypeNotifyClose = "notify-close"
-
-// App → agent requests about a notification the app posted, in
-// Request.Notification.
-const (
-	// TypeNotifyAction reports that the user chose Request.Key; the app has
-	// removed the notification.
-	TypeNotifyAction = "notify-action"
-	// TypeNotifyClosed reports that the notification went away with
-	// Request.Reason (a Closed* value).
-	TypeNotifyClosed = "notify-closed"
-)
-
 // Why a notification closed, as org.freedesktop.Notifications numbers them.
 const (
 	ClosedExpired   = 1

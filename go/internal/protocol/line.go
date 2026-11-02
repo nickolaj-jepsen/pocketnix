@@ -7,9 +7,6 @@ import (
 	"io"
 )
 
-// MaxLine bounds one JSON line.
-const MaxLine = 1 << 20
-
 // ErrLineTooLong is returned for a JSON line longer than MaxLine.
 var ErrLineTooLong = errors.New("line too long")
 
