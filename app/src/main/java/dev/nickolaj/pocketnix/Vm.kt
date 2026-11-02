@@ -177,7 +177,7 @@ class Vm(private val app: Context) {
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The guest the app sets up and configures, when its module says it's one. */
-    val managed = ManagedGuest(app, scope, control, settings, Release(appInfo))
+    val managed = ManagedGuest(app, scope, control, Release(appInfo) { settings.releaseUrl })
 
     /** Android folders mounted in the guest. */
     val sharedFolders = SharedFolders(app)

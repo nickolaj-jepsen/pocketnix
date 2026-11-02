@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.managed
 
-import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.core.AppInfo
 import java.io.File
 import java.io.IOException
@@ -14,8 +13,9 @@ import java.util.zip.GZIPInputStream
 /**
  * [app]'s GitHub release: the base image and the package index it
  * downloads, named as .github/workflows/release.yml publishes them.
+ * [override] is a base URL to take them from instead, or empty for GitHub.
  */
-class Release(app: AppInfo) {
+class Release(app: AppInfo, private val override: () -> String = { "" }) {
     /** The app's version without a build's suffix: the release whose files it uses. */
     val version: String = app.version.substringBefore('-')
 
@@ -26,9 +26,9 @@ class Release(app: AppInfo) {
 
     fun packageIndex() = "pocketnix-packages-$version.tsv.gz"
 
-    /** Where the release's files are; debug builds may point elsewhere ([Settings.releaseUrl]). */
-    fun url(settings: Settings, name: String): URL {
-        val base = settings.releaseUrl.ifEmpty { "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v$version/" }
+    /** Where the release's file [name] is. */
+    fun url(name: String): URL {
+        val base = override().ifEmpty { "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v$version/" }
         return URL(base.trimEnd('/') + "/" + name)
     }
 

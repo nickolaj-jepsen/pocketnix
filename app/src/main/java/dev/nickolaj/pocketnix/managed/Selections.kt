@@ -33,10 +33,20 @@ data class Selections(val user: String, val services: Set<String>, val keepGener
  * The managed guest's settings, kept by the app so a fresh disk rebuilds to
  * the same system: the selections (null until set up) and the packages.
  */
-class ManagedStore(context: Context) {
+interface ManagedStore {
+    var selections: Selections?
+
+    /** The guest may not run [selections] yet: set until a rebuild to them finishes. */
+    var rebuildPending: Boolean
+
+    var packages: Set<String>
+}
+
+/** [ManagedStore] in the app's `managed` prefs. */
+class ManagedPrefs(context: Context) : ManagedStore {
     private val prefs = context.getSharedPreferences("managed", Context.MODE_PRIVATE)
 
-    var selections: Selections?
+    override var selections: Selections?
         get() {
             val j = prefs.getString("selections", null) ?: return null
             return runCatching {
@@ -51,12 +61,11 @@ class ManagedStore(context: Context) {
         }
         set(v) = prefs.edit { putString("selections", v?.toJson()?.toString()) }
 
-    /** The guest may not run [selections] yet: set until a rebuild to them finishes. */
-    var rebuildPending: Boolean
+    override var rebuildPending: Boolean
         get() = prefs.getBoolean("rebuildPending", false)
         set(v) = prefs.edit { putBoolean("rebuildPending", v) }
 
-    var packages: Set<String>
+    override var packages: Set<String>
         get() {
             val a = JSONArray(prefs.getString("packages", "[]"))
             return (0 until a.length()).map { a.getString(it) }.toSet()

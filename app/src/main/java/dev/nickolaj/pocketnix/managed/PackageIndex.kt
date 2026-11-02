@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.managed
 
-import dev.nickolaj.pocketnix.Settings
 import java.io.File
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +14,7 @@ data class Package(val attr: String, val version: String, val description: Strin
  * The release's list of the packages in its nixpkgs, which the app searches
  * offline. Downloaded once per release, then kept.
  */
-class PackageIndex(private val dir: File, private val settings: Settings, private val release: Release) {
+class PackageIndex(private val dir: File, private val release: Release) {
     private val lock = Mutex()
     private var loaded: List<Package>? = null
 
@@ -28,7 +27,7 @@ class PackageIndex(private val dir: File, private val settings: Settings, privat
                 dir.mkdirs()
                 dir.listFiles()?.forEach { it.delete() }
                 val part = File(dir, "$name.part")
-                Release.download(release.url(settings, name), part)
+                Release.download(release.url(name), part)
                 part.renameTo(file)
             }
             parse(file)

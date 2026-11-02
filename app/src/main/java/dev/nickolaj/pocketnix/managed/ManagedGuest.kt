@@ -3,7 +3,6 @@ package dev.nickolaj.pocketnix.managed
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.agent.Updates
@@ -38,12 +37,11 @@ class ManagedGuest(
     private val app: Context,
     private val scope: CoroutineScope,
     private val control: ControlChannel,
-    private val settings: Settings,
     /** This app's release, whose base image and packages it installs and whose version its flake pins. */
     val release: Release
 ) {
-    val store = ManagedStore(app)
-    val index = PackageIndex(File(app.filesDir, "packages"), settings, release)
+    val store: ManagedStore = ManagedPrefs(app)
+    val index = PackageIndex(File(app.filesDir, "packages"), release)
 
     /** Setting up a disk from the base image. */
     sealed interface Setup {
@@ -107,8 +105,8 @@ class ManagedGuest(
         if (disk.exists()) throw IOException("a disk image exists already")
         val name = release.baseImage()
         val gz = File(app.filesDir, "$name.part")
-        Release.download(release.url(settings, name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
-        Release.verify(release.url(settings, "$name.sha256"), gz)
+        Release.download(release.url(name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
+        Release.verify(release.url("$name.sha256"), gz)
         val part = File(disk.path + ".part")
         Release.unpack(gz, part) { done, total -> _setup.value = Setup.Working(done, total, true) }
         // The base image is this app's release, whose agent has the storage balloon.
