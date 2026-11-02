@@ -22,10 +22,15 @@ import androidx.core.content.FileProvider
 import dev.nickolaj.pocketnix.files.GuestDocumentsProvider
 import dev.nickolaj.pocketnix.files.Transfers
 import java.io.File
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
-/** Guest programs reaching Android: see docs/architecture.md, Integrations. */
-class GuestBridge(private val context: Context, private val hostname: () -> String?) {
+/**
+ * Guest programs reaching Android: see docs/architecture.md, Integrations.
+ * [foreground] is `AppForeground.visible`: a start the guest asks for while
+ * it's false becomes a notification.
+ */
+class GuestBridge(private val context: Context, private val foreground: StateFlow<Boolean>, private val hostname: () -> String?) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
     private var nextId = NOTIFICATION_BASE
@@ -42,17 +47,17 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
         )
     }
 
-    /** Acts on an agent push; [appVisible] decides whether an open can start an activity. */
-    fun onEvent(msg: JSONObject, appVisible: Boolean) {
+    /** Acts on an agent push. */
+    fun onEvent(msg: JSONObject) {
         when (msg.optString("type")) {
             "notify" -> GuestNotification.parse(msg)?.let { notifications.post(it) }
                 ?: notify(msg.optString("title"), msg.optString("body"), null)
 
             "notify-close" -> notifications.cancel(msg.optLong("notification"))
 
-            "open" -> open(msg, appVisible)
+            "open" -> open(msg)
 
-            "share" -> share(msg, appVisible)
+            "share" -> share(msg)
 
             "guest-clipboard" -> {
                 val copy = GuestCopy.parse(msg) ?: return
@@ -83,17 +88,17 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
         clipSync = clipSync.afterSend(before, clip)
     }
 
-    private fun open(msg: JSONObject, appVisible: Boolean) {
+    private fun open(msg: JSONObject) {
         val url = msg.optString("url")
-        if (url.isNotEmpty()) openUrl(url, appVisible) else openDocument(msg.optString("path"), appVisible)
+        if (url.isNotEmpty()) openUrl(url) else openDocument(msg.optString("path"))
     }
 
-    private fun share(msg: JSONObject, appVisible: Boolean) {
+    private fun share(msg: JSONObject) {
         val paths = msg.optJSONArray("paths")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
         if (paths.isEmpty()) {
-            shareText(msg.optString("text"), appVisible)
+            shareText(msg.optString("text"))
         } else {
-            shareFiles(paths.map(::documentUri), paths.map(::mimeType), appVisible, paths.joinToString(", "))
+            shareFiles(paths.map(::documentUri), paths.map(::mimeType), paths.joinToString(", "))
         }
     }
 
@@ -101,20 +106,20 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
      * Opens [url]: a guest's request through a chooser, or with [chosen] (a
      * link the user picked in the app) straight in its default app.
      */
-    fun openUrl(url: String, appVisible: Boolean, chosen: Boolean = false) {
+    fun openUrl(url: String, chosen: Boolean = false) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         // Without a chooser, only activities that declare themselves safe for links (browsers and the like) may take it.
         if (chosen) intent.addCategory(Intent.CATEGORY_BROWSABLE)
-        open(intent, url, appVisible, chosen)
+        open(intent, url, chosen)
     }
 
     /** Opens the document at [path], relative to the files root, as [openUrl] does. */
-    fun openDocument(path: String, appVisible: Boolean, chosen: Boolean = false) {
+    fun openDocument(path: String, chosen: Boolean = false) {
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(documentUri(path), mimeType(path)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        open(intent, path, appVisible, chosen)
+        open(intent, path, chosen)
     }
 
-    private fun open(intent: Intent, what: String, appVisible: Boolean, chosen: Boolean) {
+    private fun open(intent: Intent, what: String, chosen: Boolean) {
         if (chosen) {
             try {
                 context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -124,18 +129,18 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
             return
         }
         val chooser = Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startOrNotify(chooser, appVisible, "Open from ${hostname() ?: "the guest"}", what)
+        startOrNotify(chooser, "Open from ${hostname() ?: "the guest"}", what)
     }
 
     /**
      * Shares [text] through the share sheet; text too long for an intent
      * goes as a text file named after [name].
      */
-    fun shareText(text: String, appVisible: Boolean, name: String = "text") {
+    fun shareText(text: String, name: String = "text") {
         if (text.length <= MAX_CLIP_CHARS) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
             val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            startOrNotify(chooser, appVisible, "Share from ${hostname() ?: "the guest"}", text.take(200))
+            startOrNotify(chooser, "Share from ${hostname() ?: "the guest"}", text.take(200))
             return
         }
         val dir = File(context.cacheDir, SHARE_DIR).apply { mkdirs() }
@@ -145,11 +150,11 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
         dir.listFiles()?.sortedByDescending { it.lastModified() }?.forEachIndexed { i, f ->
             if (f != file && (i >= SHARE_KEEP_FILES || now - f.lastModified() > SHARE_KEEP_MS)) f.delete()
         }
-        shareFiles(listOf(FileProvider.getUriForFile(context, Transfers.clipAuthority(context), file)), listOf("text/plain"), appVisible, file.name)
+        shareFiles(listOf(FileProvider.getUriForFile(context, Transfers.clipAuthority(context), file)), listOf("text/plain"), file.name)
     }
 
     /** Shares the content [uris], of MIME [types], through the share sheet. */
-    fun shareFiles(uris: List<Uri>, types: List<String>, appVisible: Boolean, what: String) {
+    fun shareFiles(uris: List<Uri>, types: List<String>, what: String) {
         val distinct = types.distinct()
         val type = distinct.singleOrNull() ?: distinct.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" } ?: "*/*"
         val intent = if (uris.size == 1) {
@@ -161,17 +166,18 @@ class GuestBridge(private val context: Context, private val hostname: () -> Stri
             clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
         }
         val chooser = Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        startOrNotify(chooser, appVisible, "Share from ${hostname() ?: "the guest"}", what)
+        startOrNotify(chooser, "Share from ${hostname() ?: "the guest"}", what)
     }
 
     private fun documentUri(path: String) = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(context), GuestDocumentsProvider.docId(path))
 
     /**
-     * Starts [intent] while the app is visible; Android stops background apps
-     * starting activities, so otherwise a notification titled [title] does.
+     * Starts [intent] while the app is in the [foreground]; Android stops
+     * background apps starting activities, so otherwise a notification titled
+     * [title] does.
      */
-    fun startOrNotify(intent: Intent, appVisible: Boolean, title: String, body: String) {
-        if (appVisible && runCatching { context.startActivity(intent) }.isSuccess) return
+    fun startOrNotify(intent: Intent, title: String, body: String) {
+        if (foreground.value && runCatching { context.startActivity(intent) }.isSuccess) return
         notify(title, body, PendingIntent.getActivity(context, nextId, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 

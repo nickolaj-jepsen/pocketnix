@@ -39,11 +39,11 @@ class Transfers(
     @Volatile var clip: ClipData? = null
 
     /** Acts on a transfer push; false for any other push. */
-    fun onEvent(msg: JSONObject, appVisible: Boolean): Boolean {
+    fun onEvent(msg: JSONObject): Boolean {
         val host = hostname() ?: "the guest"
         when (msg.optString("type")) {
-            "pick" -> bridge.startOrNotify(PickerActivity.intent(context, msg), appVisible, "Pick files for $host", "Tap to choose")
-            "save" -> bridge.startOrNotify(PickerActivity.intent(context, msg), appVisible, "Save ${msg.optString("name")} from $host", "Tap to choose where")
+            "pick" -> bridge.startOrNotify(PickerActivity.intent(context, msg), "Pick files for $host", "Tap to choose")
+            "save" -> bridge.startOrNotify(PickerActivity.intent(context, msg), "Save ${msg.optString("name")} from $host", "Tap to choose where")
             "guest-clipboard-data" -> io("guest clipboard") { guestClip(msg) }
             "clipboard-request" -> io("clipboard request") { sendClip(msg.optString("ref"), msg.optString("mime")) }
             else -> return false

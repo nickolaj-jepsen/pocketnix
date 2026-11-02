@@ -226,7 +226,7 @@ class TerminalActions(
     fun open(url: String) = guard("opening $url") {
         when (val target = classifyLink(url, hostname()?.ifEmpty { null })) {
             is LinkTarget.Web -> when (val w = webOpen(target.url, listening(), offerable())) {
-                is WebOpen.Now -> bridge.openUrl(w.url, appVisible = true, chosen = true)
+                is WebOpen.Now -> bridge.openUrl(w.url, chosen = true)
 
                 is WebOpen.AllowThenOpen -> scope.launch {
                     val f = runCatching { forward(w.port) }
@@ -235,7 +235,7 @@ class TerminalActions(
                             toast("Can't forward guest port ${w.port}: ${it.message}")
                             return@launch
                         }
-                    guard("opening ${w.url}") { bridge.openUrl(rewriteLocalhost(w.url, listOf(f)), appVisible = true, chosen = true) }
+                    guard("opening ${w.url}") { bridge.openUrl(rewriteLocalhost(w.url, listOf(f)), chosen = true) }
                 }
             }
 
@@ -246,7 +246,7 @@ class TerminalActions(
                         toast("Can't open ${target.path}: ${it.message}")
                         return@launch
                     }
-                guard("opening ${target.path}") { bridge.openDocument(rel, appVisible = true, chosen = true) }
+                guard("opening ${target.path}") { bridge.openDocument(rel, chosen = true) }
             }
 
             is LinkTarget.OtherHost -> toast("$url is a file on ${target.host}, not this guest")
@@ -276,7 +276,7 @@ class TerminalActions(
         links(tab),
         selection,
         open = ::open,
-        share = { bridge.shareText(it, appVisible = true, name = "selection") },
+        share = { bridge.shareText(it, name = "selection") },
         shareTranscript = { shareTranscript(tab) },
         reset = { tab.session.reset() }
     )
@@ -284,7 +284,7 @@ class TerminalActions(
     /** Shares [tab]'s scrollback, the shell's even while a full-screen program shows. */
     fun shareTranscript(tab: Tab) = guard("sharing the transcript") {
         val text = tab.session.emulator?.mainBuffer?.transcriptText ?: return@guard
-        bridge.shareText(text, appVisible = true, name = "transcript")
+        bridge.shareText(text, name = "transcript")
     }
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()

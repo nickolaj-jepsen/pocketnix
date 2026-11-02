@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.agent.HostStateSync
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
@@ -149,7 +150,7 @@ class Vm(private val app: Context) {
 
     val updates: StateFlow<Updates?> get() = control.updates
 
-    private val bridge = GuestBridge(app) { control.config.value?.hostname }
+    private val bridge = GuestBridge(app, AppForeground.process.visible) { control.config.value?.hostname }
     val transfers = Transfers(app, scope, control, bridge, ::files) { control.config.value?.hostname }
 
     /** Links and shares from the terminal: see [TerminalActions]. */
@@ -193,7 +194,7 @@ class Vm(private val app: Context) {
         scope.launch { gui.tabWindows.collect { ws -> tabs.windowsChanged(ws.map { it.id }) } }
         scope.launch {
             control.events.collect { ev ->
-                runCatching { if (!transfers.onEvent(ev, tabs.visible)) bridge.onEvent(ev, tabs.visible) }
+                runCatching { if (!transfers.onEvent(ev)) bridge.onEvent(ev) }
                     .onFailure { Log.e(TAG, "agent push ${ev.optString("type")}", it) }
             }
         }
