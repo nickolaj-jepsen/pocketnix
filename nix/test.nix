@@ -223,7 +223,8 @@ in
           phone.wait_for_open_port(22)
           client.succeed("install -m 600 ${snakeOilPrivateKey} /tmp/key")
           out = client.succeed(
-              "ssh -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+              # -n: ssh reading the driver's shell's stdin eats the driver's next line, hanging the test.
+              "ssh -n -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
               f"-o ProxyCommand='{A} forward 22' nixos@phone echo via-forward"
           )
           assert "via-forward" in out, out
