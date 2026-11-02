@@ -71,7 +71,7 @@ class PackageCycleTest {
             "gui" to "root" to "MainActivity, R, and StopActivity's PocketnixApp and Vm: it stays in :app",
             "ui" to "root" to "Vm, Settings, KnobRegistry: screens that stay in :app",
             "provision" to "root" to "PocketnixApp: ProvisionProvider stays in :app",
-            "service" to "root" to "PocketnixApp, Vm, MainActivity, R: VmService, VmTileService and BootReceiver stay in :app"
+            "service" to "root" to "PocketnixApp, Vm, MainActivity: VmService, VmTileService and BootReceiver stay in :app"
         )
 
         // What's under PKG that's no package: a feature module's namespace, for its R.
