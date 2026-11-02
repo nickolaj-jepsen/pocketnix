@@ -205,6 +205,16 @@ pub fn read_with_fd(stream: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usi
 
 /// Whether the peer is our own user or root (the agent).
 pub fn peer_allowed(stream: &UnixStream) -> bool {
+    // SAFETY: getuid can't fail.
+    peer_uid(stream).is_some_and(|peer| uid_allowed(peer, unsafe { libc::getuid() }))
+}
+
+/// Whether `own`, this process's uid, admits a peer of uid `peer`.
+fn uid_allowed(peer: libc::uid_t, own: libc::uid_t) -> bool {
+    peer == 0 || peer == own
+}
+
+fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: SO_PEERCRED writes a ucred of at most `len` bytes.
@@ -217,8 +227,7 @@ pub fn peer_allowed(stream: &UnixStream) -> bool {
             &mut len,
         )
     };
-    // SAFETY: getuid can't fail.
-    r == 0 && (cred.uid == 0 || cred.uid == unsafe { libc::getuid() })
+    (r == 0).then_some(cred.uid)
 }
 
 fn writer(
@@ -355,7 +364,25 @@ impl State {
         }
     }
 
-    fn add_conn(&mut self, stream: UnixStream) -> Result<()> {
+    /// Serves `stream`, which came with `message`. A refused handover drops the
+    /// stream, which the app sees end before any Hello.
+    fn take_handover(&mut self, stream: UnixStream, message: &[u8]) -> Result<()> {
+        // A switch restarts neither the agent nor this process, so a compositor
+        // started since then can face an agent that answered the Hello itself.
+        if message == [0] {
+            self.add_conn(stream)?;
+            return Ok(());
+        }
+        let answer = protocol::answer_stream_hello(message)?;
+        let id = self.add_conn(stream)?;
+        if let Some(conn) = self.gui.conns.get(&id) {
+            conn.send(answer);
+        }
+        Ok(())
+    }
+
+    /// Starts serving `stream`; returns the connection's id.
+    fn add_conn(&mut self, stream: UnixStream) -> Result<u64> {
         stream.set_nonblocking(false)?;
         let id = self.gui.next_id;
         self.gui.next_id += 1;
@@ -398,7 +425,7 @@ impl State {
             },
         );
         debug!("GUI connection {id}");
-        Ok(())
+        Ok(id)
     }
 
     fn gui_readable(&mut self, id: u64, stream: &UnixStream) -> PostAction {
@@ -413,10 +440,8 @@ impl State {
             Ok((n, Some(fd))) => {
                 // gui-protocol.md's Agent contract: the agent hands over the app's stream.
                 self.close_conn(id, false, false);
-                if n != 1 || buf[0] != 0 {
-                    warn!("GUI connection {id}: a handover with {n} bytes");
-                } else if let Err(e) = self.add_conn(UnixStream::from(fd)) {
-                    warn!("GUI connection handed over: {e:#}");
+                if let Err(e) = self.take_handover(UnixStream::from(fd), &buf[..n]) {
+                    warn!("GUI connection {id}: a handover: {e:#}");
                 }
                 return PostAction::Remove;
             }
@@ -1054,5 +1079,27 @@ impl State {
                 focus.modifiers(&seat, self, keyboard.modifier_state(), SERIAL_COUNTER.next_serial());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_root_and_our_own_uid_are_admitted() {
+        const OWN: libc::uid_t = 1000;
+        assert!(uid_allowed(OWN, OWN));
+        assert!(uid_allowed(0, OWN));
+        assert!(!uid_allowed(1001, OWN));
+        assert!(!uid_allowed(65534, OWN));
+    }
+
+    #[test]
+    fn a_connected_peer_is_seen_by_its_real_uid() {
+        let (a, _b) = UnixStream::pair().unwrap();
+        // SAFETY: getuid can't fail.
+        assert_eq!(peer_uid(&a), Some(unsafe { libc::getuid() }));
+        assert!(peer_allowed(&a));
     }
 }

@@ -280,13 +280,12 @@ impl App {
         }
     }
 
-    /// Connects the way the agent does: hands one end of a socket pair over
-    /// on the GUI socket and speaks the protocol on the other.
-    fn handed_over(compositor: &Compositor) -> Self {
+    /// Hands one end of a socket pair over on the GUI socket with `message`,
+    /// as the agent does, and returns the other.
+    fn hand_over(compositor: &Compositor, message: &[u8]) -> UnixStream {
         let agent = UnixStream::connect(compositor.gui_socket()).unwrap();
         let (stream, theirs) = UnixStream::pair().unwrap();
-        let mut byte = [0u8];
-        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: 1 };
+        let mut iov = libc::iovec { iov_base: message.as_ptr().cast_mut().cast(), iov_len: message.len() };
         let mut control = [0u64; 4];
         // SAFETY: an all-zero msghdr is a valid empty one; the CMSG_* macros
         // fill in one SCM_RIGHTS header with a descriptor we own, in control.
@@ -303,9 +302,25 @@ impl App {
             libc::CMSG_DATA(c).cast::<libc::c_int>().write_unaligned(theirs.as_raw_fd());
             libc::sendmsg(agent.as_raw_fd(), &msg, 0)
         };
-        assert_eq!(sent, 1, "{}", std::io::Error::last_os_error());
+        assert_eq!(sent, message.len() as isize, "{}", std::io::Error::last_os_error());
         drop((agent, theirs));
-        Self::over(stream, None)
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        stream
+    }
+
+    /// Connects the way the agent hands a stream over: reads the compositor's
+    /// answer to the Hello, returned here, and goes on as the app.
+    fn handed_over(compositor: &Compositor) -> (Self, Value) {
+        let line = br#"{"app":"test","minVersion":1,"stream":"gui","teleport":"yes","type":"hello","version":1}
+"#;
+        let mut stream = Self::hand_over(compositor, line);
+        let mut answer = Vec::new();
+        let mut byte = [0u8];
+        while byte != *b"\n" {
+            stream.read_exact(&mut byte).unwrap();
+            answer.push(byte[0]);
+        }
+        (Self::over(stream, None), serde_json::from_slice(&answer).unwrap())
     }
 
     fn send_frame(&mut self, ty: u8, payload: &[u8]) {
@@ -931,11 +946,38 @@ fn big_frames_cross_as_guest_pages_and_on_the_stream_while_every_slot_is_lent() 
 }
 
 #[test]
-fn a_stream_handed_over_on_the_gui_socket_becomes_the_connection() {
+fn a_stream_handed_over_on_the_gui_socket_becomes_the_connection_and_gets_its_hello() {
     let compositor = Compositor::start("handover");
-    let mut app = App::handed_over(&compositor);
+    let (mut app, answer) = App::handed_over(&compositor);
+    assert_eq!(answer["type"], "hello");
+    assert_eq!(answer["version"], 1);
     app.wait_json("hello");
     app.wait_json("ready");
+}
+
+// An agent keeps running across a switch, so a newer compositor can face one
+// that answers the Hello itself and sends a single zero byte.
+#[test]
+fn a_handover_from_an_agent_that_answered_the_hello_itself_still_works() {
+    let compositor = Compositor::start("handover-old");
+    // The first byte after it is the GUI hello's: an answer here would break the frame.
+    let mut app = App::over(App::hand_over(&compositor, &[0]), None);
+    app.wait_json("hello");
+    app.wait_json("ready");
+}
+
+#[test]
+fn a_handover_without_a_hello_ends_its_stream_and_nothing_else() {
+    let compositor = Compositor::start("handover-bad");
+    let mut alive = App::connect(&compositor);
+    alive.wait_json("ready");
+    for message in [&b"not json\n"[..], &br#"{"type":"error"}"#[..], &b"{\"type\":\"hello\",\"ver"[..]] {
+        let mut stream = App::hand_over(&compositor, message);
+        assert_eq!(stream.read(&mut [0u8]).unwrap(), 0, "after {:?}", String::from_utf8_lossy(message));
+    }
+    // The served app kept its connection: it still gets an answer.
+    alive.send_json(json!({"type": "launch", "id": "l1", "app": "no.such.app", "action": "", "tab": ""}));
+    alive.wait_json_where("launch-failed", |v| v["id"] == "l1");
 }
 
 #[test]

@@ -26,6 +26,29 @@ pub fn json_frame(value: &serde_json::Value) -> Vec<u8> {
     frame(JSON, &serde_json::to_vec(value).expect("a JSON value always serializes"))
 }
 
+/// The answer to the agent's Hello for a stream handed over with `line`, the
+/// app's Hello as a JSON line at the version the agent negotiated: the
+/// compositor's own Hello at that version, as a JSON line. Errors unless `line`
+/// is that.
+pub fn answer_stream_hello(line: &[u8]) -> Result<Vec<u8>> {
+    let Some(line) = line.strip_suffix(b"\n") else {
+        bail!("no whole Hello line in {} bytes", line.len());
+    };
+    let hello: serde_json::Value = serde_json::from_slice(line)?;
+    let version = hello.get("version").and_then(serde_json::Value::as_u64).unwrap_or(0);
+    if hello.get("type").and_then(serde_json::Value::as_str) != Some("hello") || version == 0 {
+        bail!("not a Hello with a version");
+    }
+    let mut answer = serde_json::to_vec(&serde_json::json!({
+        "type": "hello",
+        "version": version,
+        "agent": concat!("pocketnix-compositor ", env!("CARGO_PKG_VERSION")),
+    }))
+    .expect("a JSON value always serializes");
+    answer.push(b'\n');
+    Ok(answer)
+}
+
 /// Splits a byte stream into frames.
 #[derive(Default)]
 pub struct FrameReader {
