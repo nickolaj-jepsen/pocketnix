@@ -10,11 +10,9 @@
   ...
 }: let
   cfg = config.pocketnix.remote;
-  inherit (lib) mkOption mkEnableOption mkIf mkDefault types;
+  inherit (lib) mkOption mkIf mkDefault types;
   shared = import ./gui-units.nix {inherit lib pkgs;};
   inherit (shared) remote;
-  own = self.packages.${pkgs.stdenv.hostPlatform.system} or {};
-  buildsHere = pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform;
 
   agentConfigFile = (pkgs.formats.json {}).generate "pocketnix-agent.json" (shared.remoteAgentConfig {
     hostname = config.networking.hostName;
@@ -22,88 +20,27 @@
     inherit (cfg) settings;
   });
   agentConfigPath = "pocketnix/agent.json";
-  guestExe = lib.getExe' cfg.package "pocketnix-guest";
-  # Every user's manager reads these units: only this user's starts them.
-  unitConfig.ConditionUser = cfg.user;
-  guiUnits = shared.guiUnits {
+  units = shared.remoteUnits {
+    inherit (cfg) package;
     compositor = cfg.gui.package;
-    inherit guestExe unitConfig;
-    guestSocket = "%t/${remote.guestSocket}";
-    inherit (remote) waylandDisplay;
-    environment.POCKETNIX_GUEST_SOCKET = "%t/${remote.guestSocket}";
+    configPath = "/etc/${agentConfigPath}";
+    # Every user's manager reads these units: only this user's starts them.
+    unitConfig.ConditionUser = cfg.user;
   };
   systemctl = "${config.systemd.package}/bin/systemctl";
   # What sshd takes as no local forwarding.
   forwardingOff = v: lib.elem v [false "no" "remote"];
 in {
-  options.pocketnix.remote = {
-    enable = mkEnableOption "the agent for the pocketnix app to reach over ssh";
-    user = mkOption {
-      type = types.str;
-      example = "alice";
-      description = ''
-        The user the agent and compositor run as, and the app's tabs and windows
-        with them. Whoever holds an ssh key that may forward to their socket has
-        this user's shell. It lingers, so the services run without a login.
-      '';
-    };
-    package = mkOption {
-      type = types.package;
-      default =
-        if buildsHere && own ? pocketnix-remote
-        then own.pocketnix-remote
-        else
-          pkgs.callPackage ./go.nix {
-            pname = "pocketnix-remote";
-            tags = ["remote"];
-          };
-      defaultText = lib.literalExpression "pocketnix.packages.\${system}.pocketnix-remote";
-      description = "The pocketnix package providing `pocketnix-agent` and `pocketnix-guest`.";
-    };
-    gui = {
-      enable = mkOption {
-        type = types.bool;
-        default = true;
-        description = ''
-          Show this machine's Wayland apps on the phone, through the compositor.
-          It runs beside any desktop of the machine's own, with a Wayland display
-          of its own: only the app's tabs and the apps it launches get that display.
-        '';
-      };
-      package = mkOption {
-        type = types.package;
-        default =
-          if buildsHere && own ? pocketnix-compositor
-          then own.pocketnix-compositor
-          else pkgs.callPackage ./compositor.nix {};
-        defaultText = lib.literalExpression "pocketnix.packages.\${system}.pocketnix-compositor";
-        description = "The package providing `pocketnix-compositor`.";
-      };
-    };
-    settings = mkOption {
-      type = types.attrsOf (pkgs.formats.json {}).type;
-      default = {};
-      example = {
-        terminal.profiles = [
-          {
-            name = "tmux";
-            command = "tmux new-session -A -s main";
-          }
-        ];
-        forwards = [
-          {
-            name = "dev";
-            guestPort = 8000;
-          }
-        ];
-      };
-      description = ''
-        More of the agent's config file (`File` in `go/internal/agent/config.go`):
-        terminal profiles, forwards, the share directory and so on. They can't
-        turn back on what a remote keeps off: updates, reclaim, timezone sync,
-        wake locks and forward offers.
-      '';
-    };
+  imports = [(import ./remote-options.nix {inherit self;})];
+
+  options.pocketnix.remote.user = mkOption {
+    type = types.str;
+    example = "alice";
+    description = ''
+      The user the agent and compositor run as, and the app's tabs and windows
+      with them. Whoever holds an ssh key that may forward to their socket has
+      this user's shell. It lingers, so the services run without a login.
+    '';
   };
 
   config = mkIf cfg.enable (lib.mkMerge [
@@ -129,13 +66,7 @@ in {
       ];
       users.users.${cfg.user}.linger = mkDefault true;
       environment.etc.${agentConfigPath}.source = agentConfigFile;
-      # Only the guest command: no xdg-open, since the machine's apps open on the machine.
-      environment.systemPackages = [
-        (pkgs.runCommand "pocketnix-guest-tools" {} ''
-          mkdir -p $out/bin
-          ln -s ${guestExe} $out/bin/pocketnix-guest
-        '')
-      ];
+      environment.systemPackages = [units.guestTools];
       # For the user's own shells: WAYLAND_DISPLAY stays their desktop's.
       environment.extraInit = ''
         if [ "''${USER:-}" = ${lib.escapeShellArg cfg.user} ] && [ -n "''${XDG_RUNTIME_DIR:-}" ]; then
@@ -143,51 +74,15 @@ in {
         fi
       '';
 
-      systemd.user.services.pocketnix-agent = {
-        description = "pocketnix agent";
-        wantedBy = ["default.target"];
-        inherit unitConfig;
-        # Terminal tabs run under the agent, and a switch may be run from one.
-        restartIfChanged = false;
-        # What the agent passes on to tabs (sessionEnv in go/internal/agent).
-        environment = {
-          POCKETNIX_GUEST_SOCKET = "%t/${remote.guestSocket}";
-          WAYLAND_DISPLAY = remote.waylandDisplay;
-        };
-        serviceConfig = {
-          ExecStart = lib.escapeShellArgs [
-            (lib.getExe' cfg.package "pocketnix-agent")
-            "--config"
-            "/etc/${agentConfigPath}"
-            "--listen"
-            "unix:%t/${remote.agentSocket}"
-            "--guest-socket"
-            "%t/${remote.guestSocket}"
-            "--state-dir"
-            "%S/pocketnix"
-            "--no-power"
-          ];
-          RuntimeDirectory = remote.dir;
-          RuntimeDirectoryMode = "0700";
-          StateDirectory = "pocketnix";
-          StateDirectoryMode = "0700";
-          ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
-          Restart = "always";
-          RestartSec = 1;
-        };
-      };
-      # A switch turning this on finds the user manager running; one changing the
-      # config reloads it live. ConditionUser leaves other users' managers out.
-      system.userActivationScripts.pocketnix-remote = ''
-        ${systemctl} --user start --no-block pocketnix-agent.service
-        ${systemctl} --user reload --no-block pocketnix-agent.service || true
-      '';
+      systemd.user.services.pocketnix-agent = units.agent;
+      # ConditionUser leaves other users' managers out.
+      system.userActivationScripts.pocketnix-remote = units.agentActivation systemctl;
     }
 
     (mkIf cfg.gui.enable {
-      systemd.user.sockets = guiUnits.sockets;
-      systemd.user.services = {inherit (guiUnits.services) pocketnix-compositor pocketnix-clipboard;};
-      system.userActivationScripts.pocketnix-gui = guiUnits.activation systemctl;
+      systemd.user.sockets = units.gui.sockets;
+      systemd.user.services = {inherit (units.gui.services) pocketnix-compositor pocketnix-clipboard;};
+      system.userActivationScripts.pocketnix-gui = units.gui.activation systemctl;
     })
   ]);
 }

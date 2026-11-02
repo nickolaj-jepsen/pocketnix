@@ -226,8 +226,70 @@
       fi
     '';
   };
-in {
-  inherit agentConfig remoteAgentConfig guiUnits;
+
+  # A remote's agent and compositor as one user's units. `configPath` is the
+  # agent's config at a path a switch doesn't move, so reloading the agent is
+  # enough to apply it. `unitConfig` goes on each unit.
+  remoteUnits = {
+    package,
+    compositor,
+    configPath,
+    unitConfig ? {},
+  }: let
+    guestExe = lib.getExe' package "pocketnix-guest";
+  in {
+    agent = {
+      description = "pocketnix agent";
+      wantedBy = ["default.target"];
+      inherit unitConfig;
+      # Terminal tabs run under the agent, and a switch may be run from one.
+      restartIfChanged = false;
+      # What the agent passes on to tabs (sessionEnv in go/internal/agent).
+      environment = {
+        POCKETNIX_GUEST_SOCKET = "%t/${remote.guestSocket}";
+        WAYLAND_DISPLAY = remote.waylandDisplay;
+      };
+      serviceConfig = {
+        ExecStart = lib.escapeShellArgs [
+          (lib.getExe' package "pocketnix-agent")
+          "--config"
+          configPath
+          "--listen"
+          "unix:%t/${remote.agentSocket}"
+          "--guest-socket"
+          "%t/${remote.guestSocket}"
+          "--state-dir"
+          "%S/pocketnix"
+          "--no-power"
+        ];
+        RuntimeDirectory = remote.dir;
+        RuntimeDirectoryMode = "0700";
+        StateDirectory = "pocketnix";
+        StateDirectoryMode = "0700";
+        ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+        Restart = "always";
+        RestartSec = 1;
+      };
+    };
+    # A switch turning this on finds the user manager running; one changing the
+    # config reloads it live. Takes the path of `systemctl`.
+    agentActivation = systemctl: ''
+      ${systemctl} --user start --no-block pocketnix-agent.service
+      ${systemctl} --user reload --no-block pocketnix-agent.service || true
+    '';
+    gui = guiUnits {
+      inherit compositor guestExe unitConfig;
+      guestSocket = "%t/${remote.guestSocket}";
+      inherit (remote) waylandDisplay;
+      environment.POCKETNIX_GUEST_SOCKET = "%t/${remote.guestSocket}";
+    };
+    # Only the guest command: no xdg-open, since the machine's apps open on the machine.
+    guestTools = pkgs.runCommand "pocketnix-guest-tools" {} ''
+      mkdir -p $out/bin
+      ln -s ${guestExe} $out/bin/pocketnix-guest
+    '';
+  };
+
   # Where a remote's sockets are, under $XDG_RUNTIME_DIR. The GUI's and Wayland's
   # stay outside `pocketnix/`, which goes when the agent's unit stops: windows
   # outlive the agent. A machine's own desktop may hold `wayland-0`.
@@ -237,4 +299,6 @@ in {
     guestSocket = "pocketnix/guest.sock";
     waylandDisplay = "pocketnix-wayland";
   };
+in {
+  inherit agentConfig remoteAgentConfig guiUnits remoteUnits remote;
 }
