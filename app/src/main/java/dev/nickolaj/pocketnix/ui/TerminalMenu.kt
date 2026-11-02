@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.files.Opens
+import dev.nickolaj.pocketnix.terminal.SHARE_TRANSCRIPT
 import dev.nickolaj.pocketnix.terminal.Tab
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +16,6 @@ import kotlinx.coroutines.launch
 
 const val OPEN_LINK = "Open link…"
 const val SHARE_SELECTION = "Share selection"
-const val SHARE_TRANSCRIPT = "Share transcript"
 const val RESET_TERMINAL = "Reset terminal"
 
 // Guest output is untrusted: these bound the main-thread work and the menu a tab's text can cause.

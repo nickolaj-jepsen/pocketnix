@@ -1,8 +1,6 @@
 package dev.nickolaj.pocketnix.ui
 
 import android.content.Context
-import android.content.Intent
-import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -13,170 +11,71 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
-import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
-import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
+import dev.nickolaj.pocketnix.coreui.Draw
 import dev.nickolaj.pocketnix.coreui.MenuAction
-import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.PagedMenu
-import dev.nickolaj.pocketnix.coreui.extraKeyRows
-import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.forward.ForwardFeature
-import dev.nickolaj.pocketnix.gui.GuiFeature
-import dev.nickolaj.pocketnix.gui.LauncherActivity
-import dev.nickolaj.pocketnix.gui.MOVE_OUT
-import dev.nickolaj.pocketnix.gui.TabStripItem
-import dev.nickolaj.pocketnix.gui.WindowSurface
-import dev.nickolaj.pocketnix.gui.closingWindows
-import dev.nickolaj.pocketnix.gui.stopQuestion
-import dev.nickolaj.pocketnix.gui.tabStrip
-import dev.nickolaj.pocketnix.gui.windowMenu
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.terminal.Tab
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.coreui.TabSurface
+import dev.nickolaj.pocketnix.coreui.toAction
 
 @Composable
 fun MainScreen(vm: Vm) {
-    val context = LocalContext.current
-    val terminal = vm.features.requireFeature<TerminalFeature>()
-    val gui = vm.features.requireFeature<GuiFeature>().session
-    val managed = vm.features.requireFeature<ManagedFeature>()
+    val ui = vm.ui
     val state by vm.state.collectAsState()
-    val link by vm.control.link.collectAsState()
     val phase by vm.phase.collectAsState()
-    val config by vm.control.config.collectAsState()
-    val syncError by managed.syncError.collectAsState()
-    val setup by managed.setup.collectAsState()
-    val tabs by terminal.tabs.tabs.collectAsState()
-    val selected by terminal.tabs.selected.collectAsState()
-    val revision by terminal.tabs.revision.collectAsState()
-    val typeface by terminal.typeface.collectAsState()
-    val themeRevision by terminal.themeRevision.collectAsState()
-    val forwardErrors by vm.features.requireFeature<ForwardFeature>().errors.collectAsState()
-    val updates by vm.control.updates.collectAsState()
-    val serviceRefused by vm.serviceRefused.collectAsState()
-    val windowTabs by gui.tabWindows.collectAsState()
-    val selectedWindow by terminal.tabs.selectedWindow.collectAsState()
-    // A window that just left its tab may still be selected for a moment.
-    val shownWindow = selectedWindow.takeIf { id -> windowTabs.any { it.id == id } } ?: 0
-    var showSettings by remember { mutableStateOf(false) }
-    var showUpdates by remember { mutableStateOf(false) }
-    var showManaged by remember { mutableStateOf(false) }
-    var showPalette by remember { mutableStateOf(false) }
-    var composerOpen by rememberSaveable { mutableStateOf(false) }
-    var modifierRevision by remember { mutableIntStateOf(0) }
-    // Where the terminal's context menu opens, in the view's pixels; null while it's closed.
-    var terminalMenuAt by remember { mutableStateOf<IntOffset?>(null) }
-    val controller = remember {
-        TerminalController(context, terminal.tabs, vm.settings, Modifiers()) { modifierRevision++ }.apply {
-            onOpenLink = vm.terminalActions::open
-            onContextMenu = { x, y -> terminalMenuAt = IntOffset(x.toInt(), y.toInt()) }
-        }
-    }
+    val banners by ui.banners.collectAsState()
+    val statusEntries by ui.statusEntries.collectAsState()
+    val tabs by ui.tabEntries.collectAsState()
+    val dialogs by ui.dialogs.collectAsState()
+    val prompts by ui.requirements.collectAsState()
+    val missing = prompts.map { it.requirement }
 
-    DisposableEffect(controller) { onDispose { controller.release() } }
-
-    // The window tab's own keyboard, which the extra keys type into while it shows; bound once its view is.
-    var windowSurface by remember { mutableStateOf<WindowSurface?>(null) }
-    DisposableEffect(shownWindow) {
-        val s = gui.surfaceOf(shownWindow)
-        s?.ime?.onModifiers = { modifierRevision++ }
-        windowSurface = s
-        onDispose { windowSurface = null }
-    }
-    val density = LocalDensity.current
-    val imeBottom = WindowInsets.ime.getBottom(density)
-    // The fit measures a tab's window as if the keyboard weren't there.
-    val keyboardHeight = (imeBottom - WindowInsets.systemBars.getBottom(density)).coerceAtLeast(0)
-    SideEffect { windowSurface?.keyboardHeight = keyboardHeight }
-    LaunchedEffect(imeBottom > 0, windowSurface) { if (imeBottom == 0) windowSurface?.ime?.keyboardHidden() }
-
-    // Resumes count: `pocketnix provision` grants and pushes while the app is open. A setup that ends made the disk.
-    var resumes by remember { mutableIntStateOf(0) }
+    // A dialog lasts as long as the screen it opened on.
+    DisposableEffect(ui) { onDispose { ui.dialogs.value.forEach { it.dismiss() } } }
     LifecycleResumeEffect(Unit) {
-        resumes++
+        vm.appUi.checkRequirements()
         onPauseOrDispose {}
     }
-    val missing = remember(state, showSettings, resumes, setup) { missingRequirements(context, vm) }
-    LaunchedEffect(selected, tabs, shownWindow) { if (shownWindow == 0) controller.show(terminal.tabs.current()) }
-    LaunchedEffect(typeface) { controller.setTypeface(typeface) }
-    LaunchedEffect(themeRevision) { controller.redraw() }
 
-    // A destructive tap asks first: the question, and what a yes does.
-    var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    confirm?.let { (question, action) ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            text = { Text(question) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = null
-                    action()
-                }) { Text("Yes") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
-        )
-    }
-
-    // The terminal tab being renamed, from its long-press menu.
-    var renaming by remember { mutableStateOf<Tab?>(null) }
-    renaming?.let { tab -> RenameDialog(tab.title, onDismiss = { renaming = null }) { terminal.tabs.rename(tab.id, it) } }
-
-    if (showSettings) SettingsDialog(vm) { showSettings = false }
-    if (showUpdates) UpdatesDialog(vm) { showUpdates = false }
-    if (showManaged) ManagedDialog(vm) { showManaged = false }
-    if (showPalette) PaletteDialog(vm, controller) { showPalette = false }
+    for (d in dialogs) key(d.id) { d.content.Draw() }
 
     val running = state == VmState.Running || state == VmState.Starting
     Column(
@@ -192,161 +91,31 @@ fun MainScreen(vm: Vm) {
             running = running,
             canStart = missing.isEmpty(),
             onStart = { vm.start() },
-            onStop = {
-                confirm = stopQuestion(gui.windowTitles()) to vm::stop
-            },
-            composerOpen = composerOpen,
-            onComposer = { composerOpen = !composerOpen },
-            updateAvailable = updates?.available != null,
-            onUpdates = { showUpdates = true }
+            onStop = vm.appUi::askStop,
+            entries = statusEntries,
+            onMenu = vm.appUi::checkRequirements
         ) {
             // Built during composition: a throw here would kill the app and the VM.
-            guard("building the ⋮ menu", emptyList()) {
-                mainMenu(mainMenuState(context, vm, shownWindow)) { item ->
-                    when (item) {
-                        MainItem.APPS -> context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        MainItem.MOVE_OUT -> gui.move(shownWindow, "")
-                        MainItem.REOPEN_ENDED -> terminal.reopenEndedTabs()
-                        MainItem.COMMANDS -> showPalette = true
-                        MainItem.CONFIGURE -> showManaged = true
-                        MainItem.UPDATES -> showUpdates = true
-                        MainItem.SETTINGS -> showSettings = true
-                        MainItem.KEEP_SCREEN_ON -> controller.setKeepScreenOn(!vm.settings.keepScreenOn)
-                        MainItem.REBOOT -> confirm = "Reboot the guest? Every tab ends. ${closingWindows(gui.windowTitles())}".trim() to vm::reboot
-                        MainItem.RESTART_BOOT_MENU -> confirm = "Restart into the boot menu? This stops the guest at once, without shutting it down." to vm::restartWithBootMenu
-                        MainItem.START_BOOT_MENU -> vm.start(bootMenu = true)
-                    }
-                }
-            }
+            guard("building the ⋮ menu", emptyList()) { ui.menu() }
         }
-        for (e in forwardErrors) {
-            Text(e, color = LocalContentColor.current.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
-        }
-        if (serviceRefused && running) {
-            Text(
-                "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries.",
-                color = LocalContentColor.current.copy(alpha = 0.8f),
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-        }
-        if (phase == VmPhase.AgentLate) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.",
-                    color = LocalContentColor.current.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = vm::restartWithBootMenu) { Text("Boot menu") }
-            }
-        }
-        // A guest the phone is working on (its first rebuild, say): what it does, and the way to the details.
-        val u = updates
-        val failed = syncError?.takeIf { u != null && !u.busy && u.blocked == null }
-        if (config?.managedFlake != null && u != null && (u.busy || u.blocked != null || failed != null)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    when {
-                        u.busy -> "${updateStatus(u)} ${u.log.lastOrNull().orEmpty()}"
-                        failed != null -> "Your settings aren't applied yet: $failed"
-                        else -> "An update waits for your yes to compile on the phone."
-                    },
-                    color = LocalContentColor.current.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (failed != null) TextButton(onClick = managed::retrySync) { Text("Retry") }
-                TextButton(onClick = { showUpdates = true }) { Text("Details") }
-            }
-        }
+        for (b in banners) BannerLine(b)
         if (showsRequirements(phase, missing)) {
-            val needDisk = missing.any { it.id == DiskImage.REQUIREMENT }
-            val others = missing.filter { it.id != DiskImage.REQUIREMENT }
+            val listed = prompts.filter { it.text.isNotEmpty() }
             Column(Modifier.weight(1f, fill = false).padding(16.dp)) {
-                if (others.isNotEmpty()) Requirements(others)
-                if (needDisk) SetupCard(vm)
+                if (listed.isNotEmpty()) Requirements(listed)
+                for (p in prompts) p.content?.let { key(p.requirement.id) { it.Draw() } }
             }
         }
-        // Read for its side effect: titles and finished states redraw the row.
-        revision.let {}
-        TabRow(
-            strip = tabStrip(tabs, { it.agentId }, windowTabs),
-            selected = selected,
-            selectedWindow = shownWindow,
-            profiles = config?.profiles?.map { it.name }.orEmpty(),
-            canOpen = link is ControlChannel.Link.Up,
-            onSelect = terminal.tabs::select,
-            onClose = { id ->
-                val tab = tabs.firstOrNull { it.id == id }
-                if (tab != null && tab.session.isRunning) confirm = "Close ${tab.title}? What runs in it gets a hangup." to { terminal.tabs.close(id) } else terminal.tabs.close(id)
-            },
-            onSelectWindow = terminal.tabs::selectWindow,
-            // The client decides: it may ask about unsaved work first.
-            onCloseWindow = gui::requestClose,
-            tabMenu = { tab -> chipMenu(vm, tab) { renaming = tab } },
-            windowMenu = { id ->
-                windowMenu(
-                    gui,
-                    id,
-                    listOf(
-                        MenuAction("Keyboard") { gui.surfaceOf(id)?.ime?.toggleKeyboard() },
-                        MenuAction(MOVE_OUT) { gui.move(id, "") }
-                    )
-                )
-            },
-            onOpen = terminal::openTab
-        )
+        TabRow(tabs)
+        val shown = tabs.firstOrNull { it.selected }?.content as? TabSurface
+        val surfaces = tabs.mapNotNull { it.content as? TabSurface }.distinctBy { it.key }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                factory = { controller.create().also { controller.show(terminal.tabs.current()) } },
-                // Hidden rather than removed: the controller keeps its one view.
-                update = { it.visibility = if (shownWindow != 0) View.INVISIBLE else View.VISIBLE },
-                modifier = Modifier.fillMaxSize()
-            )
-            // A zero-size anchor at the touch point: the menu drops from it.
-            Box(Modifier.offset { terminalMenuAt ?: IntOffset.Zero }) {
-                PagedMenu(
-                    expanded = terminalMenuAt != null,
-                    onDismiss = {
-                        terminalMenuAt = null
-                        controller.clearStoredSelection()
-                    }
-                ) { vm.terminalActions.menu(terminal.tabs.current(), controller.storedSelection()) }
-            }
-            if (shownWindow != 0) {
-                key(shownWindow) {
-                    AndroidView(
-                        factory = { ctx -> gui.tabView(ctx, shownWindow) },
-                        onRelease = gui::release,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            // The lasting ones first: what's selected draws over them.
+            for (s in surfaces.filter { it.lasting } + surfaces.filter { !it.lasting && it.key == shown?.key }) {
+                key(s.key) { s.body(s.key == shown?.key) }
             }
         }
-        // The extra keys and the composer type into the terminal, or into the window tab that shows.
-        val ime = windowSurface?.ime
-        if (shownWindow != 0 && ime != null) {
-            modifierRevision.let {}
-            ExtraKeysBar(
-                rows = extraKeyRows(config),
-                modifiers = ime.modifiers,
-                revision = modifierRevision,
-                onKey = ime::extraKey
-            )
-        }
-        if (shownWindow == 0) {
-            modifierRevision.let {}
-            ExtraKeysBar(
-                rows = extraKeyRows(config),
-                modifiers = controller.modifiers,
-                revision = modifierRevision,
-                onKey = controller::press
-            )
-            if (composerOpen) Composer(controller)
-        }
+        shown?.let { key(it.key) { it.footer() } }
     }
 }
 
@@ -365,24 +134,6 @@ internal fun statusText(phase: VmPhase): String = when (phase) {
     VmPhase.Booting -> "Booting (waiting for the agent)"
 }
 
-/** Asks for a tab's new title, starting from [current]; an empty one clears the user's. */
-@Composable
-private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
-    var title by remember { mutableStateOf(current) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rename tab") },
-        text = { OutlinedTextField(title, { title = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = {
-            TextButton(onClick = {
-                onDismiss()
-                guard("renaming the tab") { onRename(title) }
-            }) { Text("Rename") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
 @Composable
 private fun StatusBar(
     status: String,
@@ -390,21 +141,23 @@ private fun StatusBar(
     canStart: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    composerOpen: Boolean,
-    onComposer: () -> Unit,
-    updateAvailable: Boolean,
-    onUpdates: () -> Unit,
+    /** The buttons left of the ⋮ menu. */
+    entries: List<MenuEntry>,
+    /** The ⋮ menu is about to open. */
+    onMenu: () -> Unit,
     /** The ⋮ menu, read when it opens. */
     menu: () -> List<MenuAction>
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (updateAvailable) TextButton(onClick = onUpdates) { Text("Update") }
-        TextButton(onClick = onComposer) { Text(if (composerOpen) "Keys" else "Compose") }
+        for (e in entries) TextButton(onClick = { guard(e.label) { e.run() } }) { Text(e.label) }
         Box {
             // A TextButton tints its text with the accent; the menu glyph stays the text colour.
-            TextButton(onClick = { menuOpen = true }) { Text("⋮", color = MaterialTheme.colorScheme.onBackground) }
+            TextButton(onClick = {
+                onMenu()
+                menuOpen = true
+            }) { Text("⋮", color = MaterialTheme.colorScheme.onBackground) }
             PagedMenu(menuOpen, onDismiss = { menuOpen = false }, items = menu)
         }
         if (running) {
@@ -416,80 +169,28 @@ private fun StatusBar(
 }
 
 @Composable
-private fun TabRow(
-    strip: List<TabStripItem<Tab>>,
-    selected: Int,
-    selectedWindow: Int,
-    profiles: List<String>,
-    canOpen: Boolean,
-    onSelect: (Int) -> Unit,
-    onClose: (Int) -> Unit,
-    onSelectWindow: (Int) -> Unit,
-    onCloseWindow: (Int) -> Unit,
-    /** A terminal tab's long-press menu, read when it opens. */
-    tabMenu: (Tab) -> List<MenuAction>,
-    /** A window tab's menu, read when it opens. */
-    windowMenu: (Int) -> List<MenuAction>,
-    onOpen: (String?) -> Unit
-) {
-    var menu by remember { mutableStateOf(false) }
-    val foreground = LocalContentColor.current
+private fun TabRow(entries: List<TabEntry>) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        for (item in strip) {
-            when (item) {
-                is TabStripItem.Terminal -> {
-                    val tab = item.tab
-                    var tabMenuOpen by remember(tab.id) { mutableStateOf(false) }
-                    Box {
-                        TabChip(
-                            mark = if (tab.attention) "● " else "",
-                            title = tab.title + if (tab.ended) " (ended)" else "",
-                            selected = selectedWindow == 0 && tab.id == selected,
-                            onSelect = { onSelect(tab.id) },
-                            onLongPress = { tabMenuOpen = true },
-                            onClose = if (tab.kind != Tab.Kind.Console) ({ onClose(tab.id) }) else null
-                        )
-                        PagedMenu(tabMenuOpen, onDismiss = { tabMenuOpen = false }) { tabMenu(tab) }
-                    }
-                }
-
-                is TabStripItem.Window -> {
-                    val w = item.window
-                    var windowMenuOpen by remember(w.id) { mutableStateOf(false) }
-                    Box {
-                        TabChip(
-                            mark = "▣ ",
-                            title = w.title,
-                            selected = w.id == selectedWindow,
-                            onSelect = { onSelectWindow(w.id) },
-                            onLongPress = { windowMenuOpen = true },
-                            onClose = { onCloseWindow(w.id) }
-                        )
-                        PagedMenu(windowMenuOpen, onDismiss = { windowMenuOpen = false }) { windowMenu(w.id) }
-                    }
-                }
+        for (e in entries) {
+            if (e.content !is TabSurface) {
+                e.content.Draw()
+                continue
             }
-        }
-        Box {
-            Text(
-                " + ",
-                color = foreground.copy(alpha = if (canOpen) 1f else 0.3f),
-                fontSize = 18.sp,
-                modifier = Modifier
-                    .combinedClickable(enabled = canOpen, onLongClick = { menu = profiles.size > 1 }, onClick = { onOpen(null) })
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (p in profiles) {
-                    DropdownMenuItem(text = { Text(p) }, onClick = {
-                        menu = false
-                        onOpen(p)
-                    })
-                }
+            var menuOpen by remember(e.id) { mutableStateOf(false) }
+            Box {
+                TabChip(
+                    mark = e.mark,
+                    title = e.title,
+                    selected = e.selected,
+                    onSelect = e.select,
+                    onLongPress = { menuOpen = true },
+                    onClose = e.close
+                )
+                PagedMenu(menuOpen, onDismiss = { menuOpen = false }) { guard("building the tab menu", emptyList()) { e.menu().map { it.toAction() } } }
             }
         }
     }
@@ -535,10 +236,27 @@ private fun TabChip(
 fun missingRequirements(context: Context, vm: Vm): List<Requirement> = vm.engine.value.requirements(context).filter { !it.satisfied }
 
 @Composable
-private fun Requirements(missing: List<Requirement>, modifier: Modifier = Modifier) {
+private fun BannerLine(b: Banner) {
+    val color = LocalContentColor.current.copy(alpha = 0.8f)
+    val overflow = if (b.maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+    if (b.actions.isEmpty()) {
+        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.padding(horizontal = 8.dp))
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f))
+        for (a in b.actions) TextButton(onClick = { guard(a.label) { a.run() } }) { Text(a.label) }
+    }
+}
+
+@Composable
+private fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Before the VM can start:", style = MaterialTheme.typography.titleMedium)
-        for (r in missing) Text("✗ ${r.fix}")
+        for (p in prompts) {
+            Text("✗ ${p.text}")
+            p.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
+        }
         Spacer(Modifier.padding(4.dp))
     }
 }

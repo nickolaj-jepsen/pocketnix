@@ -85,11 +85,6 @@ class TerminalController(
         view = null
     }
 
-    fun setKeepScreenOn(on: Boolean) {
-        settings.keepScreenOn = on
-        view?.keepScreenOn = on
-    }
-
     private fun releaseHeld() {
         modifiers.releaseHeld()
         onModifiersChanged()

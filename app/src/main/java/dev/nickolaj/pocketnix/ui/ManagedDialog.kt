@@ -36,6 +36,7 @@ import dev.nickolaj.pocketnix.managed.Package
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.managed.SERVICES
 import dev.nickolaj.pocketnix.managed.Selections
+import dev.nickolaj.pocketnix.managed.updateStatus
 import kotlinx.coroutines.launch
 
 /** A managed guest's configuration: the user, the service switches, kept generations and packages. */

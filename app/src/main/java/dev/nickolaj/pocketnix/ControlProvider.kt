@@ -7,20 +7,19 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.toAction
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
-import dev.nickolaj.pocketnix.gui.GuiFeature
+import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
+import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
+import dev.nickolaj.pocketnix.terminal.RENAME
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.ui.MainItem
-import dev.nickolaj.pocketnix.ui.RENAME
-import dev.nickolaj.pocketnix.ui.chipMenu
-import dev.nickolaj.pocketnix.ui.mainMenu
-import dev.nickolaj.pocketnix.ui.mainMenuState
-import dev.nickolaj.pocketnix.ui.reopenEndedTabs
+import dev.nickolaj.pocketnix.terminal.chipMenu
 import java.io.FileNotFoundException
 import java.net.URLEncoder
 import kotlin.concurrent.thread
@@ -51,7 +50,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *   same for the tab's long-press menu (`chipMenu`); Rename… asks on the
  *   screen, so it answers an error here
  * - `--method main-menu [--extra label0:s:<label> …]`: the same for the ⋮
- *   menu (`mainMenu`); entries that open a dialog or ask first answer an error
+ *   menu (`MainUi.menu`); entries that open a dialog or ask first answer an error
  * - `--method links --arg <tab id>`: the tab's Open link… list as `links`,
  *   one URL per line, newest first
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal
@@ -104,22 +103,16 @@ class ControlProvider : ContentProvider() {
                 "chip-menu" -> {
                     val id = tabId(arg ?: error("chip-menu needs a tab id"))
                     var asked = false
-                    menu(out, extras) { chipMenu(vm, tab(vm, id)) { asked = true } }
+                    menu(out, extras) { terminal.chipMenu(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, vm.terminalActions::shareTranscript) { asked = true }.map { it.toAction() } }
                     if (asked) error("$RENAME asks on the screen: use rename")
                 }
 
                 "main-menu" -> {
-                    var screenOnly: MainItem? = null
+                    var screenOnly: String? = null
                     menu(out, extras) {
-                        mainMenu(mainMenuState(context!!, vm, terminal.tabs.selectedWindow.value)) { item ->
-                            when (item) {
-                                MainItem.REOPEN_ENDED -> terminal.reopenEndedTabs()
-                                MainItem.MOVE_OUT -> vm.features.requireFeature<GuiFeature>().session.move(terminal.tabs.selectedWindow.value, "")
-                                else -> screenOnly = item
-                            }
-                        }
+                        vm.ui.menu { entry -> if (entry.id in SCRIPTABLE_MENU) entry.run() else screenOnly = entry.label }
                     }
-                    screenOnly?.let { error("${it.label} needs the screen") }
+                    screenOnly?.let { error("$it needs the screen") }
                 }
 
                 "rename" -> {
@@ -267,5 +260,8 @@ class ControlProvider : ContentProvider() {
         const val TAB_TIMEOUT_MS = 60_000L
         const val OFFER_TIMEOUT_MS = 5_000L
         const val OFFER_POLL_MS = 50L
+
+        // The ⋮ entries that act without the screen: the others open a dialog or ask first.
+        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_MOVE_OUT)
     }
 }

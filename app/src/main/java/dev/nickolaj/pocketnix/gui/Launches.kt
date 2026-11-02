@@ -1,8 +1,8 @@
 package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.SERVICES
-import dev.nickolaj.pocketnix.ui.MainItem
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,7 +138,7 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
 data class SplashStatus(val text: String, val failed: Boolean = false, val canRetry: Boolean = false)
 
 /** What turns GUI apps on: the app's switch on a [managed] guest, which the user never writes a flake for, else the module option. */
-fun guiSwitch(managed: Boolean): String = if (managed) "${SERVICES.first { it.id == "gui" }.label} in ⋮ → ${MainItem.CONFIGURE.label}" else "pocketnix.guest.gui.enable"
+fun guiSwitch(managed: Boolean): String = if (managed) "${SERVICES.first { it.id == "gui" }.label} in ⋮ → $CONFIGURE" else "pocketnix.guest.gui.enable"
 
 /** Why a guest with `gui.enable` off has no apps; [managed] as for [guiSwitch]. */
 fun guiOffHint(managed: Boolean): String = "GUI apps are off in this guest (${guiSwitch(managed)})."

@@ -38,6 +38,7 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature
+import dev.nickolaj.pocketnix.managed.updateStatus
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -195,18 +196,6 @@ private fun GenerationRow(g: Generation, enabled: Boolean, confirming: Boolean, 
     }
 }
 
-fun updateStatus(u: Updates): String = when {
-    u.state == "checking" -> "Checking for an update…"
-    u.state == "fetching" -> "Downloading ${u.available?.let(::storeName) ?: "the update"}…"
-    u.state == "switching" -> "Switching…"
-    u.state == "installing" -> "Installing packages…"
-    u.state == "cleaning" -> "Freeing space…"
-    u.sources.isEmpty() -> "No update source is configured (pocketnix.guest.updates)."
-    u.available != null -> "Update available from ${sourceName(u.source)}: ${storeName(u.available)}"
-    u.checkedAt > 0 -> "Up to date (checked ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(u.checkedAt * 1000))})."
-    else -> "Not checked yet."
-}
-
 /** What the disk takes of the phone ([phone], bytes), and the guest's own view of it when the agent answered. */
 private data class StorageUse(val phone: Long, val guest: GuestStorage?)
 
@@ -215,13 +204,3 @@ private fun storageText(s: StorageUse): String {
     val g = s.guest ?: return phone
     return "$phone The guest uses ${megabytes(g.used)} and has room for ${megabytes(g.available)} more."
 }
-
-private fun sourceName(s: String?) = when (s) {
-    "buildHost" -> "the build host"
-    "published" -> "the published path"
-    "local" -> "this guest's flake"
-    else -> s ?: "?"
-}
-
-/** /nix/store/<hash>-nixos-system-host-26.05… → nixos-system-host-26.05… */
-private fun storeName(path: String) = path.substringAfterLast('/').substringAfter('-')
