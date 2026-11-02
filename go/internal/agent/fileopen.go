@@ -33,7 +33,7 @@ func parseMode(m string) (openMode, error) {
 	case "wa", "rw":
 		return openMode{write: true}, nil
 	}
-	return openMode{}, fmt.Errorf("bad open mode %q", m)
+	return openMode{}, protocol.Errorf(protocol.CodeInvalid, "bad open mode %q", m)
 }
 
 // openFile is one FileOpen stream's file. Reads come from the original until
@@ -57,11 +57,11 @@ type openFile struct {
 func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fileOwner) {
 	m, err := parseMode(mode)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	if p == "" && m.write {
-		reject(c, "can't write the root")
+		reject(c, protocol.CodeDenied, "can't write the root")
 		return
 	}
 	o := &openFile{s: s, root: root, path: p, mode: m, owner: owner}
@@ -73,13 +73,13 @@ func (s *Server) serveOpen(c net.Conn, root *os.Root, p, mode string, owner *fil
 		o.src = src
 		st, err := src.Stat()
 		if err != nil || st.IsDir() {
-			reject(c, fmt.Sprintf("%s: not a file", p))
+			reject(c, protocol.CodeInvalid, fmt.Sprintf("%s: not a file", p))
 			return
 		}
 		fi = info(p, st)
 	case errors.Is(err, fs.ErrNotExist) && m.write:
 	default:
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	if m.truncate {

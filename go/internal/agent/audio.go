@@ -24,7 +24,7 @@ var audioReader struct {
 func (s *Server) serveAudio(c net.Conn) {
 	path := s.config().AudioPipe
 	if path == "" {
-		reject(c, "audio is not enabled")
+		reject(c, protocol.CodeDisabled, "audio is not enabled")
 		return
 	}
 	// Read-write, so the pipe always has a writer and a read waits for sound rather
@@ -38,7 +38,8 @@ func (s *Server) serveAudio(c net.Conn) {
 		}
 	}
 	if err != nil {
-		reject(c, err.Error())
+		// PipeWire may not have made its pipe yet.
+		rejectErr(c, protocol.WithCode(protocol.CodeUnavailable, err))
 		return
 	}
 	defer f.Close()

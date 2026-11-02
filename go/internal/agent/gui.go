@@ -21,12 +21,12 @@ import (
 func (s *Server) serveGUI(c net.Conn) {
 	cfg := s.config()
 	if cfg.GUI == nil || !cfg.GUI.Enable {
-		reject(c, "GUI is not enabled")
+		reject(c, protocol.CodeDisabled, "GUI is not enabled")
 		return
 	}
 	g, err := dialGUI(cfg)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, protocol.WithCode(protocol.CodeUnavailable, err))
 		return
 	}
 	defer g.Close()

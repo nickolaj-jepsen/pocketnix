@@ -27,7 +27,7 @@ const maxFrameBuffers = 256 << 20
 func (s *Server) frameBuffers(c net.Conn, r *bufio.Reader, req protocol.GuestRequest) {
 	fb, err := pinFrames(req.Bytes)
 	if err != nil {
-		protocol.WriteJSON(c, protocol.GuestReply{Error: err.Error()})
+		protocol.WriteJSON(c, failed(err))
 		return
 	}
 	defer fb.close()
@@ -80,7 +80,7 @@ type pinnedFrames struct {
 func pinFrames(n int64) (*pinnedFrames, error) {
 	page := int64(os.Getpagesize())
 	if n <= 0 || n > maxFrameBuffers {
-		return nil, fmt.Errorf("frame buffers of %d bytes: want 1..%d", n, maxFrameBuffers)
+		return nil, protocol.Errorf(protocol.CodeInvalid, "frame buffers of %d bytes: want 1..%d", n, maxFrameBuffers)
 	}
 	n = (n + page - 1) / page * page
 	fd, err := unix.MemfdCreate("pocketnix-frames", unix.MFD_CLOEXEC)

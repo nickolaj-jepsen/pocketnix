@@ -146,3 +146,23 @@ func TestPortListenersKeepTheLatest(t *testing.T) {
 		t.Fatal("no snapshot")
 	}
 }
+
+func TestErrorCarriesItsCode(t *testing.T) {
+	ctl := fakeAgent(t, func(w net.Conn, req protocol.Request) {
+		line(w, `{"type":"error","message":"nope","code":%q,"id":%d}`, protocol.CodeDisabled, req.ID)
+	})
+	if err := ctl.Poweroff(); !protocol.HasCode(err, protocol.CodeDisabled) {
+		t.Fatalf("poweroff: %v, want code %s", err, protocol.CodeDisabled)
+	}
+}
+
+func TestCodedErrorWithoutIDAnswersNothing(t *testing.T) {
+	ctl := fakeAgent(t, func(w net.Conn, req protocol.Request) {
+		// A line the agent couldn't read, then this request's answer.
+		line(w, `{"type":"error","message":"bad message","code":%q}`, protocol.CodeInvalid)
+		line(w, `{"type":"pong","id":%d}`, req.ID)
+	})
+	if err := ctl.Ping(); err != nil {
+		t.Fatal(err)
+	}
+}

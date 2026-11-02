@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/url"
@@ -35,7 +34,7 @@ func (s *Server) ServeGuest(l net.Listener) error {
 		select {
 		case slots <- struct{}{}:
 		default:
-			protocol.WriteJSON(c, protocol.GuestReply{Error: "too many guest connections"})
+			protocol.WriteJSON(c, protocol.GuestReply{Error: "too many guest connections", Code: protocol.CodeUnavailable})
 			c.Close()
 			continue
 		}
@@ -65,7 +64,7 @@ var guestStreams = map[string]func(s *Server, c net.Conn, r *bufio.Reader, req p
 func (s *Server) handleGuest(c net.Conn) {
 	defer c.Close()
 	if err := s.guestAllowed(c); err != nil {
-		protocol.WriteJSON(c, protocol.GuestReply{Error: err.Error()})
+		protocol.WriteJSON(c, failed(err))
 		return
 	}
 	conn := &fdConn{Conn: c}
@@ -88,16 +87,16 @@ func (s *Server) handleGuest(c net.Conn) {
 			return
 		}
 		if err != nil {
-			reply.Error = "bad request: " + err.Error()
+			reply = failed(protocol.Errorf(protocol.CodeInvalid, "bad request: %v", err))
 		} else if req.Type == protocol.GuestNotify || req.Type == protocol.GuestNotifyClose {
 			var err error
 			if reply, err = s.guestNotify(req); err != nil {
-				reply.Error = err.Error()
+				reply = failed(err)
 			}
 		} else if isTransfer(req) {
 			reply = s.runTransfer(c, r, req, fds)
 		} else if text, err := s.guest(req); err != nil {
-			reply.Error = err.Error()
+			reply = failed(err)
 		} else {
 			reply.Text = text
 		}
@@ -106,6 +105,11 @@ func (s *Server) handleGuest(c net.Conn) {
 			return
 		}
 	}
+}
+
+// failed is the reply to a guest request that failed with err.
+func failed(err error) protocol.GuestReply {
+	return protocol.GuestReply{Error: err.Error(), Code: codeOf(err)}
 }
 
 // guestAllowed admits root and the session user, by the socket's peer credentials.
@@ -132,7 +136,7 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	if u, err := sessionUser(s.config().User); err == nil && int(cred.Uid) == u.uid {
 		return nil
 	}
-	return fmt.Errorf("uid %d may not use the pocketnix agent", cred.Uid)
+	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
 }
 
 func (s *Server) guest(req protocol.GuestRequest) (string, error) {
@@ -141,7 +145,7 @@ func (s *Server) guest(req protocol.GuestRequest) (string, error) {
 		if req.URL != "" {
 			u, err := url.Parse(req.URL)
 			if err != nil || u.Scheme == "" {
-				return "", fmt.Errorf("%q is not a URL", req.URL)
+				return "", protocol.Errorf(protocol.CodeInvalid, "%q is not a URL", req.URL)
 			}
 			return "", s.event(protocol.Event{Type: protocol.TypeOpen, URL: req.URL})
 		}
@@ -152,7 +156,7 @@ func (s *Server) guest(req protocol.GuestRequest) (string, error) {
 		return "", s.event(protocol.Event{Type: protocol.TypeOpen, Path: rel})
 	case protocol.GuestCopy:
 		if len(req.Text) > protocol.MaxClipboardText {
-			return "", fmt.Errorf("clipboard text over %d KiB", protocol.MaxClipboardText>>10)
+			return "", protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10)
 		}
 		s.setClipboard(req.Text)
 		s.setClipboardTypes(nil, req.Text, req.Sensitive, false)
@@ -164,7 +168,7 @@ func (s *Server) guest(req protocol.GuestRequest) (string, error) {
 		b, err := json.Marshal(s.hostState())
 		return string(b), err
 	default:
-		return "", fmt.Errorf("unknown request %q", req.Type)
+		return "", protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
 	}
 }
 
@@ -174,7 +178,7 @@ func (s *Server) event(ev protocol.Event) error {
 	n := len(s.controls)
 	s.mu.Unlock()
 	if n == 0 {
-		return errors.New("the pocketnix app isn't connected")
+		return protocol.Errorf(protocol.CodeUnavailable, "the pocketnix app isn't connected")
 	}
 	s.push(ev)
 	return nil
@@ -231,7 +235,7 @@ func userHome(name string) string {
 // provider's root, which is how the app names files.
 func (s *Server) underFilesRoot(path string) (string, error) {
 	if !filepath.IsAbs(path) {
-		return "", fmt.Errorf("%q is not an absolute path", path)
+		return "", protocol.Errorf(protocol.CodeInvalid, "%q is not an absolute path", path)
 	}
 	root, err := s.filesRoot()
 	if err != nil {
@@ -247,7 +251,7 @@ func (s *Server) underFilesRoot(path string) (string, error) {
 	}
 	rel, err := filepath.Rel(realRoot, real)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-		return "", fmt.Errorf("%s is outside %s, which is all the app can open (pocketnix.guest.files.root)", path, root)
+		return "", protocol.Errorf(protocol.CodeDenied, "%s is outside %s, which is all the app can open (pocketnix.guest.files.root)", path, root)
 	}
 	if rel == "." {
 		rel = ""

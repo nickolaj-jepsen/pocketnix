@@ -190,7 +190,7 @@ func (s *Server) runTransfer(c net.Conn, r *bufio.Reader, req protocol.GuestRequ
 	if errors.Is(err, errCancelled) {
 		reply.Cancelled = true
 	} else if err != nil {
-		reply.Error = err.Error()
+		reply.Error, reply.Code = err.Error(), codeOf(err)
 	}
 	c.SetReadDeadline(time.Now())
 	<-watched
@@ -224,7 +224,7 @@ func (s *Server) serveTransfer(ctx context.Context, req protocol.GuestRequest, f
 	case protocol.GuestSaveData:
 		t := s.transfer(req.Ref)
 		if t == nil || t.kind != protocol.GuestSave {
-			return reply, fmt.Errorf("no save %q waiting for its data", req.Ref)
+			return reply, protocol.Errorf(protocol.CodeNotFound, "no save %q waiting for its data", req.Ref)
 		}
 		src, err := fileSource(fd)
 		if err != nil {
@@ -233,20 +233,20 @@ func (s *Server) serveTransfer(ctx context.Context, req protocol.GuestRequest, f
 		select {
 		case t.src <- src:
 		default:
-			return reply, fmt.Errorf("save %q has its data", req.Ref)
+			return reply, protocol.Errorf(protocol.CodeInvalid, "save %q has its data", req.Ref)
 		}
 		defer s.dropTransfer(req.Ref)
 		return reply, t.wait(ctx)
 	case protocol.GuestCopy:
 		if fd == nil {
-			return reply, errors.New("a typed copy reads an attached descriptor")
+			return reply, protocol.Errorf(protocol.CodeInvalid, "a typed copy reads an attached descriptor")
 		}
 		data, err := readAll(ctx, fd, protocol.MaxClipboardData+1)
 		if err != nil {
 			return reply, err
 		}
 		if len(data) > protocol.MaxClipboardData {
-			return reply, fmt.Errorf("clipboard data over %d MiB", protocol.MaxClipboardData>>20)
+			return reply, protocol.Errorf(protocol.CodeInvalid, "clipboard data over %d MiB", protocol.MaxClipboardData>>20)
 		}
 		s.setClipboard("")
 		x := &s.transfers
@@ -265,7 +265,7 @@ func (s *Server) serveTransfer(ctx context.Context, req protocol.GuestRequest, f
 		return reply, t.wait(ctx)
 	case protocol.GuestPaste:
 		if fd == nil {
-			return reply, errors.New("a typed paste writes to an attached descriptor")
+			return reply, protocol.Errorf(protocol.CodeInvalid, "a typed paste writes to an attached descriptor")
 		}
 		x := &s.transfers
 		x.mu.Lock()
@@ -277,7 +277,7 @@ func (s *Server) serveTransfer(ctx context.Context, req protocol.GuestRequest, f
 		}
 		if !matchesAny(req.MIME, types) {
 			if len(types) == 0 {
-				return reply, errors.New("the clipboard is empty, or Android hasn't handed it over (it does when the app gains focus)")
+				return reply, protocol.Errorf(protocol.CodeUnavailable, "the clipboard is empty, or Android hasn't handed it over (it does when the app gains focus)")
 			}
 			return reply, fmt.Errorf("the clipboard has %s, not %s", strings.Join(types, ", "), req.MIME)
 		}
@@ -289,7 +289,7 @@ func (s *Server) serveTransfer(ctx context.Context, req protocol.GuestRequest, f
 		}
 		return reply, t.wait(ctx)
 	}
-	return reply, fmt.Errorf("unknown request %q", req.Type)
+	return reply, protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
 }
 
 // save sends fd's file to Android, or with fd nil asks only where to, and
@@ -365,14 +365,14 @@ func readAll(ctx context.Context, r io.Reader, limit int64) ([]byte, error) {
 // fileSource reads an attached regular file from its start.
 func fileSource(fd *os.File) (*io.SectionReader, error) {
 	if fd == nil {
-		return nil, errors.New("no file attached")
+		return nil, protocol.Errorf(protocol.CodeInvalid, "no file attached")
 	}
 	fi, err := fd.Stat()
 	if err != nil {
 		return nil, err
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, errors.New("the attached file isn't a regular file")
+		return nil, protocol.Errorf(protocol.CodeInvalid, "the attached file isn't a regular file")
 	}
 	return io.NewSectionReader(fd, 0, fi.Size()), nil
 }
@@ -381,10 +381,10 @@ func fileSource(fd *os.File) (*io.SectionReader, error) {
 func (s *Server) shareOut(req protocol.GuestRequest) error {
 	if len(req.Paths) == 0 {
 		if req.Text == "" {
-			return errors.New("nothing to share")
+			return protocol.Errorf(protocol.CodeInvalid, "nothing to share")
 		}
 		if len(req.Text) > protocol.MaxClipboardText {
-			return fmt.Errorf("shared text over %d KiB", protocol.MaxClipboardText>>10)
+			return protocol.Errorf(protocol.CodeInvalid, "shared text over %d KiB", protocol.MaxClipboardText>>10)
 		}
 		return s.event(protocol.Event{Type: protocol.TypeShare, Text: req.Text})
 	}
@@ -430,7 +430,7 @@ func matchesAny(want string, types []string) bool {
 func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello) {
 	t := s.transfer(h.Ref)
 	if t == nil || (t.kind != protocol.GuestPick && t.kind != protocol.GuestPaste) {
-		reject(c, fmt.Sprintf("no request %q waits for a file (it may have timed out)", h.Ref))
+		reject(c, protocol.CodeNotFound, fmt.Sprintf("no request %q waits for a file (it may have timed out)", h.Ref))
 		return
 	}
 	if t.kind == protocol.GuestPaste {
@@ -443,7 +443,7 @@ func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello) {
 		}
 		t.finish(err)
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		protocol.WriteJSON(c, protocol.Done{Type: protocol.TypeDone})
@@ -456,7 +456,7 @@ func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello) {
 	ready := func() error { return protocol.WriteJSON(c, s.hello()) }
 	p, err := s.store(name, ready, io.LimitReader(c, h.Size), h.Size)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	t.mu.Lock()
@@ -470,7 +470,7 @@ func (s *Server) serveTransferShare(c net.Conn, h protocol.Hello) {
 func (s *Server) serveSave(c net.Conn, h protocol.Hello) {
 	t := s.transfer(h.Ref)
 	if t == nil || (t.kind != protocol.GuestSave && t.kind != protocol.GuestCopy) {
-		reject(c, fmt.Sprintf("no request %q has bytes to fetch (it may have timed out)", h.Ref))
+		reject(c, protocol.CodeNotFound, fmt.Sprintf("no request %q has bytes to fetch (it may have timed out)", h.Ref))
 		return
 	}
 	t.choose()
@@ -478,7 +478,7 @@ func (s *Server) serveSave(c net.Conn, h protocol.Hello) {
 	select {
 	case src = <-t.src:
 	case <-t.ended:
-		reject(c, "the guest gave up on the save")
+		reject(c, "", "the guest gave up on the save")
 		return
 	}
 	reply := s.hello()
@@ -510,7 +510,7 @@ func (s *Server) serveSave(c net.Conn, h protocol.Hello) {
 func (s *Server) guestDone(req protocol.Request) error {
 	t := s.transfer(req.Ref)
 	if t == nil {
-		return fmt.Errorf("no request %q (it may have timed out)", req.Ref)
+		return protocol.Errorf(protocol.CodeNotFound, "no request %q (it may have timed out)", req.Ref)
 	}
 	switch {
 	case req.Cancelled:

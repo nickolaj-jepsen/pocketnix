@@ -65,22 +65,22 @@ func (u *Updater) WriteSelections(s protocol.Selections) (bool, error) {
 	m := u.cfg.managed
 	u.mu.Unlock()
 	if m == nil {
-		return false, errors.New("this guest isn't managed by the phone")
+		return false, protocol.Errorf(protocol.CodeDisabled, "this guest isn't managed by the phone")
 	}
 	if s.User != "" && !userName.MatchString(s.User) {
-		return false, fmt.Errorf("user %q is not a valid user name", s.User)
+		return false, protocol.Errorf(protocol.CodeInvalid, "user %q is not a valid user name", s.User)
 	}
 	services := map[string]bool{}
 	for name, on := range s.Services {
 		if !slices.Contains(protocol.Services, name) {
-			return false, fmt.Errorf("unknown service %q", name)
+			return false, protocol.Errorf(protocol.CodeInvalid, "unknown service %q", name)
 		}
 		if on {
 			services[name] = true
 		}
 	}
 	if s.KeepGenerations < 0 {
-		return false, fmt.Errorf("keepGenerations %d is negative", s.KeepGenerations)
+		return false, protocol.Errorf(protocol.CodeInvalid, "keepGenerations %d is negative", s.KeepGenerations)
 	}
 	b, err := json.MarshalIndent(protocol.Selections{User: s.User, Services: services, KeepGenerations: s.KeepGenerations}, "", "  ")
 	if err != nil {
@@ -105,7 +105,7 @@ func (u *Updater) ReadSelections() (protocol.Selections, error) {
 	u.mu.Unlock()
 	s := protocol.Selections{Type: protocol.TypeSelections, Services: map[string]bool{}}
 	if m == nil {
-		return s, errors.New("this guest isn't managed by the phone")
+		return s, protocol.Errorf(protocol.CodeDisabled, "this guest isn't managed by the phone")
 	}
 	b, err := os.ReadFile(filepath.Join(m.Flake, selectionsFile))
 	if err != nil {
@@ -126,7 +126,7 @@ func (u *Updater) ReadSelections() (protocol.Selections, error) {
 func (u *Updater) localTarget(c UpdatesConfig, o Options) (string, error) {
 	m := c.managed
 	if o.Pin != "" && !semver.MatchString(o.Pin) {
-		return "", fmt.Errorf("pin %q is not a release version", o.Pin)
+		return "", protocol.Errorf(protocol.CodeInvalid, "pin %q is not a release version", o.Pin)
 	}
 	override, err := pinOverride(m.Flake, o.Pin)
 	if err != nil {
@@ -186,7 +186,7 @@ func (u *Updater) localFetch(c UpdatesConfig, o Options, path string) error {
 	}
 	if len(lc.plan.Builds) > 0 && !o.AllowBuilds {
 		u.block(lc.plan)
-		return fmt.Errorf("would build on the phone: %s", strings.Join(lc.plan.Builds, ", "))
+		return protocol.Errorf(protocol.CodeNeedsBuilds, "would build on the phone: %s", strings.Join(lc.plan.Builds, ", "))
 	}
 	u.logf("building %s", lc.drv)
 	return u.runArgv(fetchTimeout, nil, u.throttled(c.managed, "", u.NixStore, "--realise", lc.drv))

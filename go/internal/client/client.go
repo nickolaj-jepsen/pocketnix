@@ -123,6 +123,7 @@ func (c *Control) read() {
 		var env struct {
 			Type    string `json:"type"`
 			Message string `json:"message"`
+			Code    string `json:"code"`
 			ID      int    `json:"id"`
 		}
 		if json.Unmarshal(line, &env) != nil {
@@ -186,7 +187,12 @@ func (c *Control) read() {
 				}
 			}
 		case protocol.TypeError:
-			c.answer(env.ID, env.Type, reply{err: &protocol.RemoteError{Message: env.Message}})
+			// An agent with codes names the request each answer is for: a coded
+			// error without an id (a line it couldn't read) answers nothing.
+			if env.ID == 0 && env.Code != "" {
+				continue
+			}
+			c.answer(env.ID, env.Type, reply{err: &protocol.RemoteError{Message: env.Message, Code: env.Code}})
 		default:
 			c.answer(env.ID, env.Type, reply{typ: env.Type, line: line})
 		}
@@ -473,13 +479,14 @@ func sendAndAwaitDone(conn net.Conn, r io.Reader, done *protocol.Done) error {
 	var env struct {
 		Type    string `json:"type"`
 		Message string `json:"message"`
+		Code    string `json:"code"`
 		Path    string `json:"path"`
 	}
 	if err := json.Unmarshal(line, &env); err != nil {
 		return err
 	}
 	if env.Type == protocol.TypeError {
-		return &protocol.RemoteError{Message: env.Message}
+		return &protocol.RemoteError{Message: env.Message, Code: env.Code}
 	}
 	if done != nil {
 		*done = protocol.Done{Type: env.Type, Path: env.Path}

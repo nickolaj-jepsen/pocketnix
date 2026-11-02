@@ -67,7 +67,7 @@ func GuestCallContext(ctx context.Context, path string, req protocol.GuestReques
 		return reply, err
 	}
 	if reply.Error != "" {
-		return reply, errors.New(reply.Error)
+		return reply, replyError(reply)
 	}
 	return reply, nil
 }
@@ -85,7 +85,7 @@ func guestRoundTrip(w io.Writer, r io.Reader, req protocol.GuestRequest) (protoc
 		return reply, err
 	}
 	if reply.Error != "" {
-		return reply, errors.New(reply.Error)
+		return reply, replyError(reply)
 	}
 	return reply, nil
 }
@@ -159,3 +159,8 @@ func (s *ClipboardSubscription) Next() (protocol.ClipboardEvent, error) {
 }
 
 func (s *ClipboardSubscription) Close() error { return s.conn.Close() }
+
+// replyError is a failed reply's error, with its text and its code.
+func replyError(reply protocol.GuestReply) error {
+	return protocol.WithCode(reply.Code, errors.New(reply.Error))
+}

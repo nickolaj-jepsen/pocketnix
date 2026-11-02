@@ -81,6 +81,7 @@ func ReadHello(r io.Reader) (Hello, error) {
 	var env struct {
 		Hello
 		Message string `json:"message"`
+		Code    string `json:"code"`
 	}
 	if err := json.Unmarshal(line, &env); err != nil {
 		return Hello{}, err
@@ -89,13 +90,18 @@ func ReadHello(r io.Reader) (Hello, error) {
 	case TypeHello:
 		return env.Hello, nil
 	case TypeError:
-		return Hello{}, &RemoteError{Message: env.Message}
+		return Hello{}, &RemoteError{Message: env.Message, Code: env.Code}
 	default:
 		return Hello{}, errors.New("expected hello, got " + env.Type)
 	}
 }
 
-// RemoteError is an Error message the peer sent.
-type RemoteError struct{ Message string }
+// RemoteError is an Error message the peer sent; Code is its error code, ""
+// from a peer that sends none.
+type RemoteError struct {
+	Message string
+	Code    string
+}
 
-func (e *RemoteError) Error() string { return "agent: " + e.Message }
+func (e *RemoteError) Error() string     { return "agent: " + e.Message }
+func (e *RemoteError) ErrorCode() string { return e.Code }

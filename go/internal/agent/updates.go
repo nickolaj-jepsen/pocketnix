@@ -285,7 +285,7 @@ func (u *Updater) SwitchGeneration(n int) error {
 	link := fmt.Sprintf("%s-%d-link", u.Profile, n)
 	path := resolve(link)
 	if path == "" {
-		return fmt.Errorf("no generation %d", n)
+		return protocol.Errorf(protocol.CodeNotFound, "no generation %d", n)
 	}
 	if err := switchable(path); err != nil {
 		return err
@@ -309,7 +309,7 @@ func (u *Updater) SwitchGeneration(n int) error {
 		// takes over when it has.
 		if u.pending != nil {
 			u.mu.Unlock()
-			return errors.New("a switch is already waiting")
+			return protocol.Errorf(protocol.CodeBusy, "a switch is already waiting")
 		}
 		u.pending = op
 		u.cancel()
@@ -347,7 +347,7 @@ func (u *Updater) runOp(state string, op func(UpdatesConfig) error) error {
 	none := len(u.cfg.sources()) == 0
 	u.mu.Unlock()
 	if none {
-		return errors.New("no update source is configured (pocketnix.guest.updates)")
+		return protocol.Errorf(protocol.CodeDisabled, "no update source is configured (pocketnix.guest.updates)")
 	}
 	return u.start(state, op)
 }
@@ -366,7 +366,7 @@ func (u *Updater) start(state string, op func(UpdatesConfig) error) error {
 // startLocked is start with u.mu held; the caller reports the change.
 func (u *Updater) startLocked(state string, op func(UpdatesConfig) error) error {
 	if u.state != protocol.UpdateIdle {
-		return fmt.Errorf("busy (%s)", u.state)
+		return protocol.Errorf(protocol.CodeBusy, "busy (%s)", u.state)
 	}
 	u.state, u.err, u.log, u.blocked = state, "", nil, nil
 	u.op++

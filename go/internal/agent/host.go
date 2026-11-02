@@ -2,8 +2,6 @@ package agent
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -46,7 +44,7 @@ type hostTracker struct {
 // setHostState takes the phone's state from the control stream w.
 func (s *Server) setHostState(w *lockedWriter, st *protocol.HostState) error {
 	if st == nil {
-		return errors.New("host-state without a host")
+		return protocol.Errorf(protocol.CodeInvalid, "host-state without a host")
 	}
 	h := &s.host
 	h.mu.Lock()
@@ -196,14 +194,14 @@ func tzdirs() []string {
 // validZone checks that id names a zone file under one of dirs.
 func validZone(id string, dirs []string) error {
 	if !zoneName.MatchString(id) {
-		return fmt.Errorf("%q is not a tz database id", id)
+		return protocol.Errorf(protocol.CodeInvalid, "%q is not a tz database id", id)
 	}
 	for _, d := range dirs {
 		if fi, err := os.Stat(filepath.Join(d, id)); err == nil && fi.Mode().IsRegular() {
 			return nil
 		}
 	}
-	return fmt.Errorf("no zone %q in %v", id, dirs)
+	return protocol.Errorf(protocol.CodeNotFound, "no zone %q in %v", id, dirs)
 }
 
 // setTimeZone sets the system timezone through timedated, as timedatectl does.

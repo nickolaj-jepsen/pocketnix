@@ -42,7 +42,7 @@ func (u *Updater) AddPackages(attrs []string, allowBuilds bool) error {
 		}
 		if len(plan.Builds) > 0 && !allowBuilds {
 			u.block(plan)
-			return fmt.Errorf("would build on the phone: %s", strings.Join(plan.Builds, ", "))
+			return protocol.Errorf(protocol.CodeNeedsBuilds, "would build on the phone: %s", strings.Join(plan.Builds, ", "))
 		}
 		u.logf("adding %s", strings.Join(attrs, ", "))
 		err = u.runArgv(fetchTimeout, nil, u.throttled(c.managed, user, u.Nix, nixArgs(append([]string{"profile", "add"}, inst...)...)...))
@@ -100,7 +100,7 @@ func (u *Updater) upgradePackages(c UpdatesConfig) {
 			return err
 		}
 		if len(plan.Builds) > 0 {
-			return fmt.Errorf("would build on the phone: %s", strings.Join(plan.Builds, ", "))
+			return protocol.Errorf(protocol.CodeNeedsBuilds, "would build on the phone: %s", strings.Join(plan.Builds, ", "))
 		}
 		names := make([]string, len(attrs))
 		for i, a := range attrs {
@@ -174,7 +174,7 @@ func (u *Updater) Run(attr string, allowBuilds bool) error {
 		}
 		if len(plan.Builds) > 0 && !allowBuilds {
 			u.block(plan)
-			return fmt.Errorf("would build on the phone: %s", strings.Join(plan.Builds, ", "))
+			return protocol.Errorf(protocol.CodeNeedsBuilds, "would build on the phone: %s", strings.Join(plan.Builds, ", "))
 		}
 		u.logf("fetching %s", attr)
 		out, _, err := u.capture(fetchTimeout, u.throttled(c.managed, user, u.Nix, nixArgs("build", "--no-link", "--print-out-paths", inst[0])...))
@@ -296,14 +296,14 @@ func (u *Updater) profileStorePaths(c UpdatesConfig, profile string) (map[string
 
 func (u *Updater) checkPackages(attrs []string) error {
 	if u.config().managed == nil {
-		return errors.New("this guest isn't managed by the phone")
+		return protocol.Errorf(protocol.CodeDisabled, "this guest isn't managed by the phone")
 	}
 	if len(attrs) == 0 {
-		return errors.New("no packages named")
+		return protocol.Errorf(protocol.CodeInvalid, "no packages named")
 	}
 	for _, a := range attrs {
 		if !attrName.MatchString(a) {
-			return fmt.Errorf("%q is not a nixpkgs attribute", a)
+			return protocol.Errorf(protocol.CodeInvalid, "%q is not a nixpkgs attribute", a)
 		}
 	}
 	return nil

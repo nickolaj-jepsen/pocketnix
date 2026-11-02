@@ -49,7 +49,7 @@ func (s *Server) serveShare(c net.Conn, h protocol.Hello) {
 	ready := func() error { return protocol.WriteJSON(c, s.hello()) }
 	p, err := s.deliver(name, ready, io.LimitReader(c, h.Size), h.Size)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	protocol.WriteJSON(c, protocol.Done{Type: protocol.TypeDone, Path: p})

@@ -23,13 +23,13 @@ import (
 func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 	root, err := s.openFilesRoot()
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	defer root.Close()
 	p, err := cleanRel(h.Path)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	owner := s.owner()
@@ -38,7 +38,7 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 	case protocol.FileStat:
 		fi, err := stat(root, p)
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		reply.File = &fi
@@ -46,7 +46,7 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 	case protocol.FileList:
 		entries, err := list(root, p)
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		reply.Size = int64(len(entries))
@@ -61,13 +61,13 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 	case protocol.FileRead:
 		f, err := root.Open(osPath(p))
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		defer f.Close()
 		fi, err := f.Stat()
 		if err != nil || fi.IsDir() {
-			reject(c, fmt.Sprintf("%s: not a file", p))
+			reject(c, protocol.CodeInvalid, fmt.Sprintf("%s: not a file", p))
 			return
 		}
 		reply.Size = fi.Size()
@@ -77,14 +77,14 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 		io.CopyN(c, f, fi.Size())
 	case protocol.FileWrite:
 		if p == "" {
-			reject(c, "can't write the root")
+			reject(c, protocol.CodeDenied, "can't write the root")
 			return
 		}
 		if protocol.WriteJSON(c, reply) != nil {
 			return
 		}
 		if err := s.writeFile(root, p, c, h.Size, owner); err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		protocol.WriteJSON(c, protocol.Done{Type: protocol.TypeDone, Path: p})
@@ -93,44 +93,44 @@ func (s *Server) serveFile(c net.Conn, h protocol.Hello) {
 	case protocol.FileCreate:
 		fi, err := create(root, p, h.Name, h.Dir, owner)
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		reply.File = &fi
 		protocol.WriteJSON(c, reply)
 	case protocol.FileDelete:
 		if p == "" {
-			reject(c, "can't delete the root")
+			reject(c, protocol.CodeDenied, "can't delete the root")
 			return
 		}
 		if err := root.RemoveAll(osPath(p)); err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		protocol.WriteJSON(c, reply)
 	case protocol.FileRename:
 		if err := validName(h.Name); err != nil || p == "" {
-			reject(c, fmt.Sprintf("can't rename %q to %q", p, h.Name))
+			reject(c, protocol.CodeInvalid, fmt.Sprintf("can't rename %q to %q", p, h.Name))
 			return
 		}
 		to := path.Join(path.Dir(p), h.Name)
 		if _, err := root.Lstat(osPath(to)); err == nil {
-			reject(c, to+" exists")
+			reject(c, "", to+" exists")
 			return
 		}
 		if err := root.Rename(osPath(p), osPath(to)); err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		fi, err := stat(root, to)
 		if err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 		reply.File = &fi
 		protocol.WriteJSON(c, reply)
 	default:
-		reject(c, fmt.Sprintf("unknown file operation %q", h.Op))
+		reject(c, protocol.CodeUnknownOp, fmt.Sprintf("unknown file operation %q", h.Op))
 	}
 }
 
@@ -141,7 +141,7 @@ func cleanRel(p string) (string, error) {
 	}
 	c := path.Clean(p)
 	if path.IsAbs(c) || c == ".." || strings.HasPrefix(c, "../") {
-		return "", fmt.Errorf("bad path %q", p)
+		return "", protocol.Errorf(protocol.CodeInvalid, "bad path %q", p)
 	}
 	return c, nil
 }
@@ -155,7 +155,7 @@ func osPath(p string) string {
 
 func validName(n string) error {
 	if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00") {
-		return fmt.Errorf("bad name %q", n)
+		return protocol.Errorf(protocol.CodeInvalid, "bad name %q", n)
 	}
 	return nil
 }

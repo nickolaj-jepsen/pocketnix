@@ -35,7 +35,7 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello) {
 	cfg := s.config()
 	prof, ok := cfg.profile(hello.Profile)
 	if !ok {
-		reject(c, fmt.Sprintf("unknown profile %q", hello.Profile))
+		reject(c, protocol.CodeNotFound, fmt.Sprintf("unknown profile %q", hello.Profile))
 		return
 	}
 	if hello.Command != "" {
@@ -43,7 +43,7 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello) {
 	}
 	cmd, err := sessionCommand(cfg, prof)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	tab := newTabID()
@@ -52,7 +52,7 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello) {
 	ws := &pty.Winsize{Rows: clampSize(hello.Rows, 24), Cols: clampSize(hello.Cols, 80)}
 	ptmx, err := startPTY(cmd, ws)
 	if err != nil {
-		reject(c, "start session: "+err.Error())
+		reject(c, codeOf(err), "start session: "+err.Error())
 		return
 	}
 	defer ptmx.Close()

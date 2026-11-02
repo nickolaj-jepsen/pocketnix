@@ -2,8 +2,6 @@ package agent
 
 import (
 	"bufio"
-	"errors"
-	"fmt"
 	"log"
 	"net"
 	"sync"
@@ -76,24 +74,24 @@ func (n *notifications) publish(ev protocol.GuestEvent) {
 func (s *Server) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, error) {
 	if req.Type == protocol.GuestNotifyClose {
 		if req.ID == 0 {
-			return protocol.GuestReply{}, errors.New("no notification id")
+			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "no notification id")
 		}
 		return protocol.GuestReply{}, s.event(protocol.Event{Type: protocol.TypeNotifyClose, Notification: req.ID})
 	}
 	if req.Title == "" && req.Body == "" {
-		return protocol.GuestReply{}, errors.New("an empty notification")
+		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an empty notification")
 	}
 	switch req.Urgency {
 	case "", protocol.UrgencyLow, protocol.UrgencyNormal, protocol.UrgencyCritical:
 	default:
-		return protocol.GuestReply{}, fmt.Errorf("unknown urgency %q", req.Urgency)
+		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "unknown urgency %q", req.Urgency)
 	}
 	if len(req.Actions) > maxActions {
-		return protocol.GuestReply{}, fmt.Errorf("more than %d actions", maxActions)
+		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "more than %d actions", maxActions)
 	}
 	for _, a := range req.Actions {
 		if a.Key == "" {
-			return protocol.GuestReply{}, errors.New("an action without a key")
+			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an action without a key")
 		}
 	}
 	id := s.notes.id(req.Replaces)
@@ -111,12 +109,12 @@ func (s *Server) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, er
 // (no daemon runs) it goes nowhere.
 func (s *Server) notifyFromApp(req protocol.Request) error {
 	if req.Notification == 0 {
-		return errors.New("no notification id")
+		return protocol.Errorf(protocol.CodeInvalid, "no notification id")
 	}
 	ev := protocol.GuestEvent{Type: req.Type, ID: req.Notification}
 	if req.Type == protocol.TypeNotifyAction {
 		if req.Key == "" {
-			return errors.New("no action key")
+			return protocol.Errorf(protocol.CodeInvalid, "no action key")
 		}
 		ev.Key = req.Key
 	} else {

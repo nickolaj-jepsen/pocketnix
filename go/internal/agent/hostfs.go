@@ -167,7 +167,7 @@ func (s *Server) hostFolder(name string) *hostFolder {
 func (s *Server) serveHostFS(c net.Conn, h protocol.Hello) {
 	f := s.hostFolder(h.Name)
 	if f == nil {
-		reject(c, fmt.Sprintf("no host folder %q", h.Name))
+		reject(c, protocol.CodeNotFound, fmt.Sprintf("no host folder %q", h.Name))
 		return
 	}
 	if protocol.WriteJSON(c, s.hello()) != nil {

@@ -112,4 +112,8 @@ func TestReadHelloError(t *testing.T) {
 	if !errors.As(err, &re) || re.Message != "nope" {
 		t.Fatalf("got %v", err)
 	}
+	_, err = ReadHello(bytes.NewReader([]byte(`{"type":"error","message":"nope","code":"disabled"}` + "\n")))
+	if !HasCode(err, CodeDisabled) {
+		t.Fatalf("got %v, code %q", err, CodeOf(err))
+	}
 }

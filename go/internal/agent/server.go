@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -177,7 +178,7 @@ func (s *Server) handle(c net.Conn) {
 	// While 1 is the only version, the replies' Version is the negotiated one;
 	// a second version would hand v to the stream handlers.
 	if _, ok := protocol.Negotiate(hello.MinVersion, hello.Version); !ok {
-		reject(c, fmt.Sprintf("the app speaks protocol %d–%d, the agent %d–%d", max(hello.MinVersion, 1), hello.Version, protocol.MinVersion, protocol.Version))
+		reject(c, "", fmt.Sprintf("the app speaks protocol %d–%d, the agent %d–%d", max(hello.MinVersion, 1), hello.Version, protocol.MinVersion, protocol.Version))
 		return
 	}
 	switch hello.Stream {
@@ -204,7 +205,7 @@ func (s *Server) handle(c net.Conn) {
 	case protocol.StreamHostFS:
 		s.serveHostFS(c, hello)
 	default:
-		reject(c, fmt.Sprintf("unknown stream %q", hello.Stream))
+		reject(c, protocol.CodeUnknownStream, fmt.Sprintf("unknown stream %q", hello.Stream))
 	}
 }
 
@@ -212,8 +213,28 @@ func (s *Server) hello() protocol.Hello {
 	return protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Agent: s.Version, StorageBalloon: s.Balloon != ""}
 }
 
-func reject(w io.Writer, msg string) {
-	protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: msg})
+// reject answers a Hello, or a control line that isn't a request, with an
+// error with code (the protocol's Code*, or "" for any other failure).
+func reject(w io.Writer, code, msg string) {
+	protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: msg, Code: code})
+}
+
+// rejectErr rejects with err's text and code.
+func rejectErr(w io.Writer, err error) { reject(w, codeOf(err), err.Error()) }
+
+// codeOf is err's error code: the one it carries, or else what a missing or
+// forbidden file means.
+func codeOf(err error) string {
+	if code := protocol.CodeOf(err); code != "" {
+		return code
+	}
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return protocol.CodeNotFound
+	case errors.Is(err, fs.ErrPermission):
+		return protocol.CodeDenied
+	}
+	return ""
 }
 
 // lockedWriter serializes whole-message writes from the reply path and from
@@ -298,11 +319,11 @@ func (s *Server) serveControl(c net.Conn) {
 		}
 		var req protocol.Request
 		if err := json.Unmarshal(line, &req); err != nil {
-			reject(w, "bad message: "+err.Error())
+			reject(w, protocol.CodeInvalid, "bad message: "+err.Error())
 			continue
 		}
 		if reply, err := s.controlRequest(w, req); err != nil {
-			protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: err.Error(), ID: req.ID})
+			protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: err.Error(), Code: codeOf(err), ID: req.ID})
 		} else {
 			protocol.WriteJSON(w, withID(reply, req.ID))
 		}
@@ -368,7 +389,7 @@ func (s *Server) request(req protocol.Request) (any, error) {
 		return protocol.History{Type: protocol.TypeHistory, Entries: entries}, err
 	case protocol.TypeSetClipboard:
 		if len(req.Text) > protocol.MaxClipboardText {
-			return nil, fmt.Errorf("clipboard text over %d KiB", protocol.MaxClipboardText>>10)
+			return nil, protocol.Errorf(protocol.CodeInvalid, "clipboard text over %d KiB", protocol.MaxClipboardText>>10)
 		}
 		s.setClipboard(req.Text)
 		s.setClipboardTypes(req.Types, req.Text, req.Sensitive, true)
@@ -387,13 +408,13 @@ func (s *Server) request(req protocol.Request) (any, error) {
 		return s.resolvePath(req.Path)
 	default:
 		// Answered, so a newer app's later requests still pair with their replies.
-		return nil, fmt.Errorf("unknown request %q", req.Type)
+		return nil, protocol.Errorf(protocol.CodeUnknownRequest, "unknown request %q", req.Type)
 	}
 }
 
 func (s *Server) power(action string) error {
 	if s.Power == nil {
-		return errors.New(action + " is disabled on this agent")
+		return protocol.Errorf(protocol.CodeDisabled, "%s is disabled on this agent", action)
 	}
 	log.Printf("%s requested by the app", action)
 	if action == protocol.TypeReboot {
@@ -404,12 +425,12 @@ func (s *Server) power(action string) error {
 
 func (s *Server) serveForward(c net.Conn, port int) {
 	if port < 1 || port > 65535 {
-		reject(c, fmt.Sprintf("port %d out of range", port))
+		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
 		return
 	}
 	if !moduleForward(s.config().Forwards, port) {
 		if err := s.sessionListener(port); err != nil {
-			reject(c, err.Error())
+			rejectErr(c, err)
 			return
 		}
 	}
@@ -421,7 +442,7 @@ func (s *Server) serveForward(c net.Conn, port int) {
 		}
 	}
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	defer t.Close()
@@ -435,12 +456,12 @@ func (s *Server) serveForward(c net.Conn, port int) {
 // port on the loopback, until the app closes the stream.
 func (s *Server) serveUDP(c net.Conn, port int) {
 	if port < 1 || port > 65535 {
-		reject(c, fmt.Sprintf("port %d out of range", port))
+		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
 		return
 	}
 	u, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	defer u.Close()
@@ -493,12 +514,12 @@ func splice(a, b net.Conn) {
 func (s *Server) serveFont(c net.Conn) {
 	path := s.config().Terminal.Theme.Font
 	if path == "" {
-		reject(c, "no font configured")
+		reject(c, protocol.CodeDisabled, "no font configured")
 		return
 	}
 	f, err := configuredFile(userHome(s.config().User), path)
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	defer f.Close()
@@ -507,7 +528,7 @@ func (s *Server) serveFont(c net.Conn) {
 		err = fmt.Errorf("font %s is not a regular file", path)
 	}
 	if err != nil {
-		reject(c, err.Error())
+		rejectErr(c, err)
 		return
 	}
 	h := s.hello()
