@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.Closeable
 import java.io.InputStream
@@ -12,13 +13,14 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
 /**
  * The port forwards, the module's and those allowed from [ForwardOffers]: a
  * listener on the phone per forward, each accepted connection relayed to the
  * guest over its own forward stream, and each UDP client address over its own
- * udp stream.
+ * udp stream. A forward that goes ends its connections and streams.
  *
  * A phone client's half-close never reaches the guest over vsock: sepolicy
  * denies the app `shutdown` on its vsock fds, so [AgentStream.shutdownOutput]
@@ -69,6 +71,11 @@ class PortForwards(private val appVersion: String) {
         // Bounds threads and guest streams under a connection flood.
         private val slots = Semaphore(MAX_CONNECTIONS)
 
+        // The live connections' sockets and guest streams, which end with the listener.
+        private val live = ConcurrentHashMap.newKeySet<Closeable>()
+
+        @Volatile private var closed = false
+
         init {
             server.reuseAddress = true
             Thread(::acceptLoop, "forward-${f.hostPort}").apply { isDaemon = true }.start()
@@ -86,6 +93,7 @@ class PortForwards(private val appVersion: String) {
                     client.close()
                     continue
                 }
+                live += client
                 Thread({
                     try {
                         relay(client)
@@ -94,6 +102,7 @@ class PortForwards(private val appVersion: String) {
                         Log.w(TAG, "forward ${f.name}: ${e.message}")
                         runCatching { client.close() }
                     } finally {
+                        live -= client
                         slots.release()
                     }
                 }, "forward-${f.hostPort}-conn").apply { isDaemon = true }.start()
@@ -102,25 +111,35 @@ class PortForwards(private val appVersion: String) {
 
         private fun relay(client: Socket) {
             val guest = try {
-                dialer.open(Protocol.hello("forward", appVersion) { put("port", f.guestPort) }).first
+                dialer.open(Protocol.hello(Wire.STREAM_FORWARD, appVersion) { put("port", f.guestPort) }).first
             } catch (e: Exception) {
                 Log.w(TAG, "forward ${f.name}: ${e.message}")
                 client.close()
                 return
             }
-            client.tcpNoDelay = true
-            val up = Thread({ copy(client.getInputStream(), guest.output) { guest.shutdownOutput() } }, "forward-up")
-            up.isDaemon = true
-            up.start()
-            copy(guest.input, client.getOutputStream()) { runCatching { client.shutdownOutput() } }
-            // Once the guest side is done, upload left in flight gets a moment to land.
-            up.join(1_000)
-            runCatching { client.close() }
-            runCatching { guest.close() }
+            live += guest
+            try {
+                // close() may have run while this dialed, and missed both.
+                if (closed) return
+                client.tcpNoDelay = true
+                val up = Thread({ copy(client.getInputStream(), guest.output) { guest.shutdownOutput() } }, "forward-up")
+                up.isDaemon = true
+                up.start()
+                copy(guest.input, client.getOutputStream()) { runCatching { client.shutdownOutput() } }
+                // Once the guest side is done, upload left in flight gets a moment to land.
+                up.join(1_000)
+            } finally {
+                runCatching { client.close() }
+                runCatching { guest.close() }
+                live -= guest
+            }
         }
 
+        /** Stops listening and ends the live connections. */
         override fun close() {
+            closed = true
             runCatching { server.close() }
+            for (c in live) runCatching { c.close() }
         }
     }
 
