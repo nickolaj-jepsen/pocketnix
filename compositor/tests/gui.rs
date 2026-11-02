@@ -893,6 +893,97 @@ fn a_client_window_reaches_the_app_with_matching_pixels() {
     }
 }
 
+/// A counter from the compositor's stats socket.
+fn stat(socket: &Path, name: &str) -> u64 {
+    let mut line = String::new();
+    UnixStream::connect(socket).unwrap().read_to_string(&mut line).unwrap();
+    let stats: Value = serde_json::from_str(&line).unwrap();
+    stats["counters"][name].as_u64().unwrap_or(0)
+}
+
+/// ARGB8888 rows that don't compress.
+fn noise(width: i32, height: i32, seed: u64) -> Vec<u8> {
+    let mut v = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..width as u64 * height as u64)
+        .flat_map(|_| {
+            v ^= v << 13;
+            v ^= v >> 7;
+            v ^= v << 17;
+            (v as u32).to_le_bytes()
+        })
+        .collect()
+}
+
+#[test]
+fn backlog_bounded_per_emitter() {
+    const MIB: u64 = 1 << 20;
+    // 4 MiB a frame on the wire, so `FRAMES` of them are twice `BOUND` and then some.
+    const FRAMES: u64 = 20;
+    const BOUND: u64 = 32 * MIB;
+    let (w, h) = (1024, 1024);
+    let frames: Vec<Vec<u8>> = (1..=FRAMES).map(|seed| noise(w, h, seed)).collect();
+
+    let dir = test_dir("backlog-stats");
+    let stats = dir.join("stats.sock");
+    // Nothing to watch in the data dirs: a change there would wake the compositor too.
+    let compositor = Compositor::start_with("backlog", |cmd| {
+        cmd.arg("--stats-socket").arg(&stats).env("XDG_DATA_HOME", &dir).env("XDG_DATA_DIRS", &dir);
+    });
+    wait_for("the stats socket", || stats.exists());
+    let mut first = connect_ready(&compositor);
+    first.auto_ack = false;
+    first.sync();
+    let mut client = Pattern::connect(&compositor, w, h);
+
+    // A client that doesn't wait for frame callbacks, an app that stops reading.
+    let flood = |client: &mut Pattern, last_frame: bool| {
+        let sent = stat(&stats, "bytesSent");
+        for (i, frame) in frames.iter().enumerate() {
+            client.draw(frame, [0, 0, w, h], last_frame && i + 1 == frames.len());
+            client.roundtrip();
+        }
+        stat(&stats, "bytesSent") - sent
+    };
+    let sent = flood(&mut client, true);
+    assert!(sent < BOUND, "{sent} bytes queued for an app that reads nothing");
+    assert!(stat(&stats, "backlogged") > 0);
+
+    // It catches up with no further commit and no message from the app to wake the compositor:
+    // what piled up arrives, in fewer commits than frames, with the frame callback asked for meanwhile.
+    let last = to_rgba(frames.last().unwrap());
+    let window = first.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    let (mut commits, mut seq) = (0, 0);
+    while first.layers.get(&window).is_none_or(|l| l.pixels != last) {
+        if let Msg::Commit(c) = first.next()
+            && c.surface == window
+        {
+            commits += 1;
+            seq = c.seq;
+        }
+    }
+    assert!(commits < FRAMES, "{commits} commits for {FRAMES} frames");
+    first.presented(window, seq);
+    client.dispatch_until("the frame callback asked for during the backlog", |s| s.frames == 1);
+
+    // Stalled again: the next connection's emitter takes nothing of its backlog,
+    // and gets the replay while the old connection still has queued bytes.
+    let sent = flood(&mut client, false);
+    assert!(sent < BOUND, "{sent} bytes queued for the same app stalled again");
+    let mut second = App::connect(&compositor);
+    let replay = second.wait_commit("the replay", |c| c.surface == window);
+    assert_eq!(replay.flags & (FLAG_BUFFER | FLAG_FULL), FLAG_BUFFER | FLAG_FULL);
+    assert_eq!(second.layers[&window].pixels, last);
+    second.wait_json("ready");
+    client.draw(frames.last().unwrap(), [0, 0, 1, 1], false);
+    let patch = second.wait_commit("a commit relative to the replay", |c| c.surface == window);
+    assert_eq!(patch.flags & FLAG_FULL, 0);
+
+    // This emitter has a bound of its own.
+    let sent = flood(&mut client, false);
+    assert!(sent < BOUND, "{sent} bytes queued for the second app");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn big_frames_cross_as_guest_pages_and_on_the_stream_while_every_slot_is_lent() {
     let agent = test_dir("guest-ram-agent");
