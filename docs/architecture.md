@@ -42,9 +42,9 @@ flowchart TB
 ## App modules
 
 The app is split into Gradle modules by feature, each feature owning one or
-more of the agent's stream kinds on the app side. (`:feature-terminal`,
-`:feature-gui` and the engine modules are coming in F11c–e; until then their
-code lives in `:app`'s packages.)
+more of the agent's stream kinds on the app side. (`:feature-gui` and the
+engine modules are coming in F11d–e; until then their code lives in `:app`'s
+packages.)
 
 | Module | Holds |
 |---|---|

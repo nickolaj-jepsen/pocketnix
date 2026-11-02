@@ -42,7 +42,6 @@ that cross directories.
   VM again then, and leave it stopped on `poweroff`.
 - Forwards share the phone's ports with other apps: another app holding
   `[::]:<port>` makes ours fail to listen, and `adb forward` reaches theirs.
-- Termux's `ByteQueue` throws on a zero-length write; keep empty writes out.
 - The Java config never sets several `VirtualMachineRawConfig` fields
   (`customMemoryBackingFiles`, `boostUclamp`); `AvfReflect.editRawConfig`
   reaches them through the binder `VirtualMachine.run` uses.
