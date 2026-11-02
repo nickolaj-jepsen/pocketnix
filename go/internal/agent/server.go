@@ -39,15 +39,8 @@ type Server struct {
 	cfg      *File
 	controls map[*lockedWriter]struct{}
 
-	// HostFile is where the phone's state goes as JSON; empty writes none.
-	HostFile string
-	// Systemctl drives the module's pocketnix-*.target units from the
-	// phone's state; empty leaves them alone.
-	Systemctl string
-	// Balloon is a path on the ext4 filesystem whose free space the phone's
-	// [protocol.HostState.StorageAvailable] caps; empty caps none.
-	Balloon string
-	host    hostTracker
+	// HostStateConfig tunes the host feature.
+	HostStateConfig
 
 	// PortWatchConfig tunes the forward feature's port watcher.
 	PortWatchConfig
@@ -56,6 +49,7 @@ type Server struct {
 	// agentCore.
 	terminal  *terminal
 	forward   *forward
+	host      *hostTracker
 	wakes     *wakeTracker
 	gui       *gui
 	audio     *audio
@@ -88,6 +82,7 @@ func New(path string) (*Server, error) {
 	s := &Server{Version: "dev", path: path, cfg: cfg, controls: map[*lockedWriter]struct{}{}, Updates: NewUpdater()}
 	s.terminal = &terminal{core: s}
 	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
+	s.host = &hostTracker{core: s, tune: &s.HostStateConfig, targets: moduleTargets()}
 	s.wakes = &wakeTracker{core: s}
 	s.gui = &gui{core: s}
 	s.audio = &audio{core: s}
@@ -98,7 +93,7 @@ func New(path string) (*Server, error) {
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }
-	s.Updates.Offline = s.knownOffline
+	s.Updates.Offline = s.host.knownOffline
 	s.forward.configured()
 	return s, nil
 }
@@ -290,7 +285,7 @@ func (s *Server) serveControl(c net.Conn, _ protocol.Hello, v int) {
 		s.mu.Lock()
 		delete(s.controls, w)
 		s.mu.Unlock()
-		s.hostLost(w)
+		s.host.hostLost(w)
 	}()
 	err := protocol.WriteJSON(unlocked{w}, s.hello(v))
 	for _, snapshot := range s.features.snapshotList() {

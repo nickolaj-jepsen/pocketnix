@@ -234,10 +234,10 @@ func (s *Server) registerFeatures() {
 		Control: map[string]ControlHandler{
 			// Host state belongs to the stream it came on.
 			protocol.TypeHostState: func(w *lockedWriter, req protocol.Request, _ []byte, _ int) (any, error) {
-				return protocol.Envelope{Type: req.Type}, s.setHostState(w, req.Host)
+				return protocol.Envelope{Type: req.Type}, s.host.setHostState(w, req.Host)
 			},
 		},
-		Guest:     map[string]GuestHandler{protocol.GuestHost: guestText(s.guestHost)},
+		Guest:     map[string]GuestHandler{protocol.GuestHost: guestText(s.host.guestHost)},
 		Snapshots: []Snapshot{func(int) any { return s.wakes.snapshot() }},
 	})
 	s.Register(Feature{

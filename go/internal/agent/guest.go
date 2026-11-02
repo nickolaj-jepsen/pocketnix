@@ -136,12 +136,6 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
 }
 
-// guestHost answers with the phone's state as JSON.
-func (s *Server) guestHost(protocol.GuestRequest) (string, error) {
-	b, err := json.Marshal(s.hostState())
-	return string(b), err
-}
-
 // event pushes ev to every control stream, failing when the app isn't connected.
 func (s *Server) event(ev protocol.Event) error {
 	s.mu.Lock()

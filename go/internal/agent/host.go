@@ -15,19 +15,42 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// hostTargets are the module's targets, each active while its condition holds.
-var hostTargets = []struct {
-	unit string
-	on   func(protocol.HostState) bool
-}{
-	{"pocketnix-online.target", func(h protocol.HostState) bool { return h.Online }},
-	{"pocketnix-unmetered.target", func(h protocol.HostState) bool { return h.Online && !h.Metered }},
-	{"pocketnix-charging.target", func(h protocol.HostState) bool { return h.Charging }},
-	{"pocketnix-power-save.target", func(h protocol.HostState) bool { return h.PowerSave }},
+// HostStateConfig is where the host feature puts the phone's state.
+type HostStateConfig struct {
+	// HostFile is where the phone's state goes as JSON; empty writes none.
+	HostFile string
+	// Systemctl drives the module's pocketnix-*.target units from the
+	// phone's state; empty leaves them alone.
+	Systemctl string
+	// Balloon is a path on the ext4 filesystem whose free space the phone's
+	// [protocol.HostState.StorageAvailable] caps; empty caps none.
+	Balloon string
 }
 
-// hostTracker keeps the phone's state, as the app last sent it.
+// A hostTarget is a systemd unit that is active while on holds.
+type hostTarget struct {
+	unit string
+	on   func(protocol.HostState) bool
+}
+
+// moduleTargets are the module's targets.
+func moduleTargets() []hostTarget {
+	return []hostTarget{
+		{"pocketnix-online.target", func(h protocol.HostState) bool { return h.Online }},
+		{"pocketnix-unmetered.target", func(h protocol.HostState) bool { return h.Online && !h.Metered }},
+		{"pocketnix-charging.target", func(h protocol.HostState) bool { return h.Charging }},
+		{"pocketnix-power-save.target", func(h protocol.HostState) bool { return h.PowerSave }},
+	}
+}
+
+// hostTracker is the host feature's phone state, as the app last sent it,
+// and what follows from it.
 type hostTracker struct {
+	core agentCore
+	// tune is [Server.HostStateConfig], which is set after New.
+	tune    *HostStateConfig
+	targets []hostTarget
+
 	mu    sync.Mutex
 	state protocol.HostState
 	// owner is the control stream that sent state; its end makes the state unknown.
@@ -42,25 +65,23 @@ type hostTracker struct {
 }
 
 // setHostState takes the phone's state from the control stream w.
-func (s *Server) setHostState(w *lockedWriter, st *protocol.HostState) error {
+func (h *hostTracker) setHostState(w *lockedWriter, st *protocol.HostState) error {
 	if st == nil {
 		return protocol.Errorf(protocol.CodeInvalid, "host-state without a host")
 	}
-	h := &s.host
 	h.mu.Lock()
 	h.owner = w
 	h.state = *st
 	h.state.Connected = true
 	h.mu.Unlock()
-	s.hostChanged()
+	h.hostChanged()
 	return nil
 }
 
 // hostLost forgets what w said about the phone, if it said the latest:
 // with no app, the guest is offline and on battery as far as it knows. The
 // timezone and power saving stay as they were.
-func (s *Server) hostLost(w *lockedWriter) {
-	h := &s.host
+func (h *hostTracker) hostLost(w *lockedWriter) {
 	h.mu.Lock()
 	if h.owner != w || w == nil {
 		h.mu.Unlock()
@@ -69,29 +90,34 @@ func (s *Server) hostLost(w *lockedWriter) {
 	h.owner = nil
 	h.state.Connected, h.state.Online, h.state.Charging = false, false, false
 	h.mu.Unlock()
-	s.hostChanged()
+	h.hostChanged()
 }
 
 // hostState is the phone's state as the agent knows it.
-func (s *Server) hostState() protocol.HostState {
-	s.host.mu.Lock()
-	defer s.host.mu.Unlock()
-	return s.host.state
+func (h *hostTracker) hostState() protocol.HostState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.state
+}
+
+// guestHost answers with the phone's state as JSON.
+func (h *hostTracker) guestHost(protocol.GuestRequest) (string, error) {
+	b, err := json.Marshal(h.hostState())
+	return string(b), err
 }
 
 // knownOffline is true only when the app said the phone is offline.
-func (s *Server) knownOffline() bool {
-	st := s.hostState()
+func (h *hostTracker) knownOffline() bool {
+	st := h.hostState()
 	return st.Connected && !st.Online
 }
 
 // hostChanged has the applier catch up with the latest state. Applying runs
 // systemctl and D-Bus calls, which a control request mustn't wait for.
-func (s *Server) hostChanged() {
-	h := &s.host
+func (h *hostTracker) hostChanged() {
 	h.once.Do(func() {
 		h.kick = make(chan struct{}, 1)
-		go s.applyHost()
+		go h.applyHost()
 	})
 	select {
 	case h.kick <- struct{}{}:
@@ -99,42 +125,42 @@ func (s *Server) hostChanged() {
 	}
 }
 
-func (s *Server) applyHost() {
-	for range s.host.kick {
-		st := s.hostState()
-		if s.HostFile != "" {
-			if err := writeHostFile(s.HostFile, st); err != nil {
+func (h *hostTracker) applyHost() {
+	for range h.kick {
+		st := h.hostState()
+		if h.tune.HostFile != "" {
+			if err := writeHostFile(h.tune.HostFile, st); err != nil {
 				log.Printf("host state: %v", err)
 			}
 		}
-		if s.Systemctl != "" {
-			s.applyTargets(st)
+		if h.tune.Systemctl != "" {
+			h.applyTargets(st)
 		}
 		// Without an app the balloon stays as it was: the phone's space isn't known.
-		if s.Balloon != "" && st.StorageAvailable != nil {
-			if err := applyBalloon(s.Balloon, *st.StorageAvailable); err != nil {
+		if h.tune.Balloon != "" && st.StorageAvailable != nil {
+			if err := applyBalloon(h.tune.Balloon, *st.StorageAvailable); err != nil {
 				log.Printf("storage balloon: %v", err)
 			}
 		}
-		if s.config().Host.TimeZone && st.TimeZone != "" && st.TimeZone != s.host.zone {
+		if h.core.config().Host.TimeZone && st.TimeZone != "" && st.TimeZone != h.zone {
 			if err := setTimeZone(st.TimeZone); err != nil {
 				log.Printf("timezone %s: %v", st.TimeZone, err)
 			} else {
 				log.Printf("timezone set to %s", st.TimeZone)
-				s.host.zone = st.TimeZone
+				h.zone = st.TimeZone
 			}
 		}
 	}
 }
 
 // applyTargets starts and stops the module's targets to match st.
-func (s *Server) applyTargets(st protocol.HostState) {
+func (h *hostTracker) applyTargets(st protocol.HostState) {
 	var start, stop []string
 	want := map[string]bool{}
-	for _, t := range hostTargets {
+	for _, t := range h.targets {
 		on := t.on(st)
 		want[t.unit] = on
-		if cur, known := s.host.active[t.unit]; known && cur == on {
+		if cur, known := h.active[t.unit]; known && cur == on {
 			continue
 		}
 		if on {
@@ -143,7 +169,7 @@ func (s *Server) applyTargets(st protocol.HostState) {
 			stop = append(stop, t.unit)
 		}
 	}
-	s.host.active = want
+	h.active = want
 	for _, c := range []struct {
 		verb  string
 		units []string
@@ -152,10 +178,10 @@ func (s *Server) applyTargets(st protocol.HostState) {
 			continue
 		}
 		// --no-block: a target's wanted units may take their time.
-		out, err := exec.Command(s.Systemctl, append([]string{"--no-block", "--no-ask-password", c.verb}, c.units...)...).CombinedOutput()
+		out, err := exec.Command(h.tune.Systemctl, append([]string{"--no-block", "--no-ask-password", c.verb}, c.units...)...).CombinedOutput()
 		if err != nil {
 			log.Printf("systemctl %s %v: %v: %s", c.verb, c.units, err, out)
-			s.host.active = nil // try them all again next time
+			h.active = nil // try them all again next time
 		}
 	}
 }
