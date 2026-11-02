@@ -37,7 +37,7 @@ import org.json.JSONObject
  * The guest's GUI windows: the one GUI stream while the guest has GUI on,
  * the windows and surfaces it describes, what shows each window (its own
  * task's [GuiWindowActivity], or a terminal tab's [TabWindowView]), the app
- * list and the launches. Owned by the app's Vm, so windows outlive their
+ * list and the launches. Owned by [GuiFeature], so windows outlive their
  * activities and a reconnect.
  */
 class GuiSession(

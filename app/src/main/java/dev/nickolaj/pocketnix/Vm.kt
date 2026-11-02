@@ -38,6 +38,7 @@ import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
@@ -112,8 +113,10 @@ class Vm(private val app: Context) {
     /** See [TerminalFeature.tabs]. */
     val tabs: Tabs get() = terminal.tabs
 
-    /** The guest's GUI windows, while its config turns GUI on. */
-    val gui = GuiSession(app, appVersion)
+    private val guiFeature = GuiFeature(GuiSession(app, appVersion), KnobRegistry.guiHashes, scope, tabs::selectWindow, tabs::windowsChanged)
+
+    /** See [GuiFeature.session]. */
+    val gui: GuiSession get() = guiFeature.session
 
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
 
@@ -198,7 +201,7 @@ class Vm(private val app: Context) {
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature, terminal, forward, audio, notify, hostFs, filesFeature, clipboard, managed),
+        listOf(hostFeature, terminal, forward, audio, notify, hostFs, filesFeature, clipboard, managed, guiFeature),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -210,8 +213,6 @@ class Vm(private val app: Context) {
     ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
-        gui.selectTab = tabs::selectWindow
-        scope.launch { gui.tabWindows.collect { ws -> tabs.windowsChanged(ws.map { it.id }) } }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                 if (_engine.value.capabilities.localDisk) {
@@ -234,26 +235,6 @@ class Vm(private val app: Context) {
                 }
         }
         scope.launch { state.collect { s -> control.follow(s, _engine.value.dialer) } }
-        scope.launch {
-            // An agent restart keeps the windows; the reconnect's replay restores them. A stopped guest takes them along.
-            combine(control.config, control.link, state) { cfg, link, s ->
-                Triple(cfg?.gui?.enable == true, link is ControlChannel.Link.Up, s == VmState.Running)
-            }.distinctUntilChanged().collect { (on, up, running) ->
-                val dialer = _engine.value.dialer
-                when {
-                    !on || !running -> gui.stop(closeWindows = true)
-                    up && dialer != null -> gui.start(dialer, settings.guiHashes)
-                    else -> gui.stop(closeWindows = false)
-                }
-            }
-        }
-        scope.launch {
-            // Only a config the agent sent says anything: none arrives while the VM is off.
-            control.config.map { cfg -> cfg?.let { it.gui?.enable == true } }.distinctUntilChanged().collect { on ->
-                if (on != null) gui.shortcuts.setLauncherEnabled(on)
-            }
-        }
-        scope.launch { control.config.map { it?.gui }.distinctUntilChanged().collect { gui.config(it) } }
         scope.launch {
             // Kept for the next start: the GPU is fixed while the VM runs.
             control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
