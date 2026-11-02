@@ -32,64 +32,15 @@
     };
   };
 
-  agentConfig =
-    {
-      user = cfg.user;
-      hostname = config.networking.hostName;
-      forwards =
-        lib.mapAttrsToList (name: f: {
-          inherit name;
-          inherit (f) guestPort hostPort lan protocol;
-        })
-        cfg.forwards;
-      forwardOffers = {inherit (cfg.forwardOffers) enable lan;};
-      terminal = {
-        profiles = lib.mapAttrsToList (name: p: {inherit name;} // lib.optionalAttrs (p.command != null) {inherit (p) command;}) cfg.terminal.profiles;
-        inherit (cfg.terminal) defaultProfile;
-        extraKeys = map (map (k: lib.filterAttrs (_: v: v != null) k)) cfg.terminal.extraKeys;
-        theme =
-          {inherit (cfg.terminal.theme) colors;}
-          // lib.optionalAttrs (fontFile != null) {font = "${fontFile}";};
-        snippets =
-          lib.mapAttrsToList (name: s: {
-            inherit name;
-            inherit (s) command submit;
-          })
-          cfg.terminal.snippets;
-      };
-      updates =
-        lib.optionalAttrs (upd.buildHost.host != null) {
-          buildHost =
-            {inherit (upd.buildHost) host installable;}
-            // lib.optionalAttrs (upd.buildHost.sshKey != null) {inherit (upd.buildHost) sshKey;};
-        }
-        // lib.optionalAttrs (upd.published.url != null) {published = {inherit (upd.published) url;};}
-        // lib.optionalAttrs (upd.checkInterval != null) {inherit (upd) checkInterval;}
-        // lib.optionalAttrs (upd.keepGenerations != null) {inherit (upd) keepGenerations;};
-      share = lib.filterAttrs (_: v: v != null) {inherit (cfg.share) directory command;};
-      power.wakeLocks = {inherit (cfg.power.wakeLocks) enable ignore;};
-      host = {inherit (cfg.host) timeZone;};
-    }
-    // lib.optionalAttrs (cfg.terminal.historyFile != null) {history = cfg.terminal.historyFile;}
-    // lib.optionalAttrs (cfg.files.root != null) {filesRoot = cfg.files.root;}
-    // lib.optionalAttrs (cfg.hostFolders.mountPoint != null) {hostFolders = {inherit (cfg.hostFolders) mountPoint;};}
-    // lib.optionalAttrs cfg.managed.enable {
-      managed = {
-        inherit (cfg.managed) flake cpuQuota;
-        attr = config.networking.hostName;
-        inherit adhocProfile;
-      };
-    }
-    // lib.optionalAttrs gui.enable {
-      gui = {
-        enable = true;
-        defaults = {inherit (gui.defaults) size input;};
-        appDefaults = lib.mapAttrs (_: a: lib.filterAttrs (_: v: v != null) {inherit (a) size input;}) gui.appDefaults;
-      };
-      guiSocket = guiSocketName;
-    }
-    // lib.optionalAttrs (gui.enable && config.services.pipewire.enable) {inherit audioPipe;}
-    // lib.optionalAttrs cfg.gpu.enable {gpu = true;};
+  shared = import ./gui-units.nix {inherit lib pkgs;};
+  agentConfig = shared.agentConfig {
+    inherit cfg fontFile adhocProfile;
+    hostname = config.networking.hostName;
+    audioPipe =
+      if config.services.pipewire.enable
+      then audioPipe
+      else null;
+  };
   upd = cfg.updates;
   mgd = cfg.managed;
   # Relative to the user's home. Apps run without being kept live here; it's
@@ -115,8 +66,6 @@
   audioPipe = "/run/pocketnix-audio";
 
   gui = cfg.gui;
-  # In the user's runtime directory, where the agent dials it as root.
-  guiSocketName = "pocketnix-gui.sock";
   waylandDisplay = "wayland-0";
 
   # The session variables the module sets, by what turns each on. pam_env
@@ -199,6 +148,10 @@
     NoDisplay=true
   '';
   agentConfigFile = (pkgs.formats.json {}).generate "pocketnix-agent.json" agentConfig;
+  guiUnits = shared.guiUnits {
+    compositor = gui.package;
+    inherit guestExe guestSocket waylandDisplay;
+  };
 
   portalBusName = "org.freedesktop.impl.portal.desktop.pocketnix";
   # The portal definition and its D-Bus activation.
@@ -1241,77 +1194,12 @@ in {
     })
 
     (mkIf gui.enable {
-      # A client or the app connecting starts the compositor, which holds both
-      # sockets: clients outlive the app's connection.
-      systemd.user.sockets = {
-        pocketnix-gui = {
-          description = "pocketnix GUI socket";
-          wantedBy = ["sockets.target"];
-          socketConfig = {
-            ListenStream = "%t/${guiSocketName}";
-            FileDescriptorName = "gui";
-            SocketMode = "0600";
-            Service = "pocketnix-compositor.service";
-          };
-        };
-        pocketnix-wayland = {
-          description = "pocketnix Wayland socket";
-          wantedBy = ["sockets.target"];
-          socketConfig = {
-            ListenStream = "%t/${waylandDisplay}";
-            FileDescriptorName = "wayland";
-            SocketMode = "0600";
-            Service = "pocketnix-compositor.service";
-          };
-        };
-      };
-      systemd.user.services.pocketnix-compositor = {
-        description = "pocketnix Wayland compositor";
-        requires = ["pocketnix-gui.socket" "pocketnix-wayland.socket"];
-        after = ["pocketnix-gui.socket" "pocketnix-wayland.socket"];
-        # Its clients die with it: a switch mustn't close every window. Newer
-        # switch-to-configuration restarts changed user units too.
-        restartIfChanged = false;
-        # Apps' Exec and TryExec resolve through the user manager's PATH (the
-        # profiles, from pam_env), which a unit's own PATH would replace.
-        enableDefaultPath = false;
-        serviceConfig = {
-          ExecStart = lib.escapeShellArgs [(lib.getExe' gui.package "pocketnix-compositor") "--guest-socket" guestSocket];
-          # Rescans the app list.
-          ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
-          Sockets = ["pocketnix-gui.socket" "pocketnix-wayland.socket"];
-        };
-      };
-      # Started with the compositor, not by default.target: dialing the Wayland
-      # socket would socket-activate the compositor at every boot.
-      systemd.user.services.pocketnix-clipboard = {
-        description = "pocketnix clipboard between Wayland apps and Android";
-        wantedBy = ["pocketnix-compositor.service"];
-        bindsTo = ["pocketnix-compositor.service"];
-        partOf = ["pocketnix-compositor.service"];
-        after = ["pocketnix-compositor.service"];
-        path = [pkgs.wl-clipboard];
-        environment.WAYLAND_DISPLAY = waylandDisplay;
-        serviceConfig = {
-          ExecStart = "${guestExe} clipboard";
-          Restart = "on-failure";
-          RestartSec = 1;
-        };
-      };
-      # A switch turning GUI on finds the user manager running, and an older
-      # switch-to-configuration starts no new user units. Every boot and switch
-      # runs this in each user's manager, and a running compositor rescans the
-      # apps the switch changed.
-      system.userActivationScripts.pocketnix-gui = let
-        systemctl = "${config.systemd.package}/bin/systemctl";
-      in {
+      systemd.user.sockets = guiUnits.sockets;
+      systemd.user.services = {inherit (guiUnits.services) pocketnix-compositor pocketnix-clipboard;};
+      # Every boot and switch runs this in each user's manager.
+      system.userActivationScripts.pocketnix-gui = {
         deps = ["pocketnix-env"];
-        text = ''
-          ${systemctl} --user start --no-block pocketnix-gui.socket pocketnix-wayland.socket
-          if ${systemctl} --user --quiet is-active pocketnix-compositor.service; then
-            ${systemctl} --user reload --no-block pocketnix-compositor.service || true
-          fi
-        '';
+        text = guiUnits.activation "${config.systemd.package}/bin/systemctl";
       };
 
       services.pipewire = {
