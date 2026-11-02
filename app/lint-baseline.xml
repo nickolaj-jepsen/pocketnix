@@ -420,28 +420,6 @@
     </issue>
 
     <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                    Uri.parse(folder.uri),"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/hostfs/SharedFolders.kt"
-            line="72"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="            DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(&apos;:&apos;)"
-        errorLine2="                                                ~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/hostfs/SharedFolders.kt"
-            line="90"
-            column="49"/>
-    </issue>
-
-    <issue
         id="UseTomlInstead"
         message="Use version catalog instead"
         errorLine1="    testImplementation(&quot;io.airlift:aircompressor:0.27&quot;)"

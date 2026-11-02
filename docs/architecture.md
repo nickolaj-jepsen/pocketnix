@@ -42,20 +42,20 @@ flowchart TB
 ## App modules
 
 The app is split into Gradle modules by feature, each feature owning one or
-more of the agent's stream kinds on the app side. (`:build-logic`, `:core`,
-`:core-ui` and `:testing` exist; the rest of the split is coming in F11b–e,
-and until then their code lives in `:app`'s packages.)
+more of the agent's stream kinds on the app side. (`:feature-terminal`,
+`:feature-gui` and the engine modules are coming in F11c–e; until then their
+code lives in `:app`'s packages.)
 
 | Module | Holds |
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults. |
-| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, knob declarations, guest records, `guard`, the app's visibility signal, `AppInfo`, and `GuestRam` with its native part. |
+| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, knob declarations, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, and the main activity's name. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF; a remote agent over SSH (and plain TCP in debug builds); QEMU (coming in Q1). |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each. |
-| `:app` | `PocketnixApp` with the explicit lists of features and engines and the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver` and `StopActivity`. |
+| `:app` | `PocketnixApp` with the explicit lists of features and engines and the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules
@@ -69,7 +69,10 @@ and until then their code lives in `:app`'s packages.)
   pinned shortcuts, the provider authorities). Each module's `namespace` is
   `dev.nickolaj.pocketnix.` plus the module's name with `-` read as `.`
   (`:core-ui` → `dev.nickolaj.pocketnix.core.ui`), since a hyphen is no valid
-  package name; it names only the module's R and BuildConfig.
+  package name; it names only the module's R and BuildConfig. A library's
+  manifest therefore names its components in full, as `.Foo` would resolve
+  against the namespace. Each package lives in one module, except `service`:
+  `SetupService` is `:feature-managed`'s under its component name.
 - Each library applies one convention plugin from `build-logic`,
   `pocketnix.android.library` or, with composables, `pocketnix.android.compose`;
   it holds the shared `android {}` defaults, so a module's build file has only
