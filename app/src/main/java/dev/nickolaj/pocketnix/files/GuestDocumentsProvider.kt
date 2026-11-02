@@ -18,10 +18,10 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
 import android.webkit.MimeTypeMap
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.GuestFile
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.RangedFile
+import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.mimeTypeOf
 import dev.nickolaj.pocketnix.core.requireFeature

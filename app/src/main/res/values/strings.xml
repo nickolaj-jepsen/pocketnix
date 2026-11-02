@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">pocketnix</string>
-    <string name="notification_channel">Running VM</string>
     <string name="terminal_channel">Terminal tabs</string>
     <string name="guest_channel">Guest notifications</string>
     <string name="guest_low_channel">Guest notifications, low urgency</string>

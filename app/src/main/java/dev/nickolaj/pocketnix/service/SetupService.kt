@@ -10,8 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
-import dev.nickolaj.pocketnix.MainActivity
-import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.R
+import dev.nickolaj.pocketnix.core.VM_CHANNEL
+import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import kotlinx.coroutines.CoroutineScope
@@ -64,7 +65,7 @@ class SetupService : Service() {
     }
 
     private fun notification(done: Long, total: Long, text: String): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, mainActivityIntent(), PendingIntent.FLAG_IMMUTABLE)
         // Progress in MiB, so it fits an Int.
         val max = (total shr 20).toInt()
         return Notification.Builder(this, CHANNEL)
@@ -78,9 +79,7 @@ class SetupService : Service() {
 
     companion object {
         private const val TAG = "SetupService"
-
-        // VmService's channel: both say what the VM is doing.
-        private const val CHANNEL = VmService.CHANNEL
+        private const val CHANNEL = VM_CHANNEL
         private const val NOTIFICATION = 2
 
         /** Starts the service, which ends itself once the setup stops working; Android may refuse it from the background. */

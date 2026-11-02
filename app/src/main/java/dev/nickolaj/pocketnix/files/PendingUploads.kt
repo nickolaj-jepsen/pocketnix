@@ -6,9 +6,9 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
-import dev.nickolaj.pocketnix.GuestNotifications
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.GuestFiles
+import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
+import dev.nickolaj.pocketnix.core.R
 import java.io.File
 import java.util.UUID
 
@@ -54,7 +54,7 @@ object PendingUploads {
     /** Posts the file provider's save notice (one at a time). */
     fun notify(context: Context, title: String, text: String) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val n = Notification.Builder(context, GuestNotifications.CHANNEL)
+        val n = Notification.Builder(context, GUEST_CHANNEL)
             .setSmallIcon(R.drawable.ic_pocketnix)
             .setContentTitle(title)
             .setContentText(text)

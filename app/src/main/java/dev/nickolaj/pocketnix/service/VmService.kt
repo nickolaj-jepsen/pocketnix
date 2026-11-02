@@ -13,9 +13,10 @@ import android.os.PowerManager
 import android.util.Log
 import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.PocketnixApp
-import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.R
+import dev.nickolaj.pocketnix.core.VM_CHANNEL
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.StopActivity
 import kotlinx.coroutines.CoroutineScope
@@ -118,7 +119,7 @@ class VmService : Service() {
     }
 
     companion object {
-        internal const val CHANNEL = "vm"
+        private const val CHANNEL = VM_CHANNEL
         private const val NOTIFICATION = 1
         private const val TAG = "VmService"
     }

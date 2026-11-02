@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import dev.nickolaj.pocketnix.R
+import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 
@@ -34,7 +35,7 @@ class OfferNotifications(private val context: Context) : OfferNotices {
         }
         val text = listOfNotNull(offer.failure, where).joinToString(" ")
         val b = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_pocketnix)
+            .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle("Guest port $port is listening")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))

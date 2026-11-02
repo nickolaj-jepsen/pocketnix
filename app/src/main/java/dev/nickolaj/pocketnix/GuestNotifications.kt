@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
+import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotices
 import dev.nickolaj.pocketnix.notify.GuestNotification
@@ -51,7 +53,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             .setData(uri(n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
         val b = Notification.Builder(context, channel(n.urgency))
-            .setSmallIcon(R.drawable.ic_pocketnix)
+            .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { hostname() ?: "pocketnix" } })
             .setContentText(n.body)
             .setStyle(Notification.BigTextStyle().bigText(n.body))
@@ -86,7 +88,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
                 PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             }
             val n = Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_pocketnix)
+                .setSmallIcon(CoreR.drawable.ic_pocketnix)
                 .setContentTitle(title.ifEmpty { hostname() ?: "pocketnix" })
                 .setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body))
@@ -111,8 +113,8 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         // Tagged, so guest ids don't collide with the app's own notification ids. The CLI's guestNotificationTag mirrors it.
         const val TAG = "guest"
 
-        /** The guest's notifications of normal urgency, and the app's own notices for the guest. */
-        const val CHANNEL = "guest"
+        /** See [GUEST_CHANNEL]. */
+        const val CHANNEL = GUEST_CHANNEL
         const val CHANNEL_LOW = "guest-low"
         const val CHANNEL_CRITICAL = "guest-critical"
         private const val MAX_BUTTONS = 3

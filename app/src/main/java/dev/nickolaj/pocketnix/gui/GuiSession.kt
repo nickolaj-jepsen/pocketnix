@@ -21,6 +21,7 @@ import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.AppForeground
+import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.guard
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -472,7 +473,7 @@ class GuiSession(
         nm.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.gui_channel), NotificationManager.IMPORTANCE_HIGH))
         val pi = PendingIntent.getActivity(app, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_pocketnix)
+            .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(title)
             .setContentText("Opened a window. Tap to show it.")
             .setContentIntent(pi)
@@ -812,7 +813,7 @@ class GuiSession(
         for ((key, size) in ask) link.send(Gui.icon(key, size))
     }
 
-    internal fun title(id: Int): String = views[id]?.title?.ifEmpty { null } ?: app.getString(R.string.app_name)
+    internal fun title(id: Int): String = views[id]?.title?.ifEmpty { null } ?: app.getString(CoreR.string.app_name)
 
     private fun title(t: GuiMessage.Toplevel): String = t.title.ifEmpty { t.appId }
 
