@@ -203,9 +203,7 @@ class ManagedFeatureTest {
         harness.start(agent.dialer, listOf(feature))
         assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
 
-        harness.running.value = false
-        // The host detaches on its thread, in the order the stop came.
-        harness.onHost {}
+        harness.stopGuest()
         assertNotNull(runBlocking { feature.rebuild(Selections("bob", emptySet()), null) })
         assertNotNull(runBlocking { feature.updateRequest(Wire.TYPE_UPDATE_CHECK) })
         assertTrue("no request reached the agent", guest.requests.isEmpty())

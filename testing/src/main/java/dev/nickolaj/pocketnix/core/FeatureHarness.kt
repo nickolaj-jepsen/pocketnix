@@ -33,12 +33,13 @@ class FeatureHarness : Closeable {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val control = ControlChannel(io, "test")
     val running = MutableStateFlow(true)
+    private val detachSeen = DetachSeen()
 
     /** Hosts [features] and connects to [dialer]'s agent; pushes no feature takes go to [unhandled]. */
     fun start(dialer: AgentDialer, features: List<Feature>, unhandled: (JSONObject) -> Unit = {}): Features {
         val host = Features(
             scope,
-            features,
+            listOf(detachSeen) + features,
             control,
             { dialer.takeIf { running.value } },
             running,
@@ -67,6 +68,12 @@ class FeatureHarness : Closeable {
         }
     }
 
+    /** Stops the guest and waits until every attached feature has detached; setting [running] alone returns before that. */
+    fun stopGuest() {
+        running.value = false
+        awaitTrue("the features' detach") { !detachSeen.attached }
+    }
+
     /** Waits until [control]'s link is up. */
     fun awaitUp(): ControlChannel.Link.Up = runBlocking { withTimeout(TIMEOUT_MS) { control.link.first { it is ControlChannel.Link.Up } as ControlChannel.Link.Up } }
 
@@ -75,6 +82,21 @@ class FeatureHarness : Closeable {
         scope.cancel()
         io.cancel()
         thread.shutdownNow()
+    }
+
+    /** First in the list, so the host detaches it last. */
+    private class DetachSeen : Feature {
+        override val id = "detach-seen"
+
+        @Volatile var attached = false
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {
+            attached = true
+        }
+
+        override fun detach(closeWindows: Boolean) {
+            attached = false
+        }
     }
 
     companion object {

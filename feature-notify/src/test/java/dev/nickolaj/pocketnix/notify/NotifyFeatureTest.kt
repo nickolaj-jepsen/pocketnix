@@ -67,8 +67,7 @@ class NotifyFeatureTest {
         feature.answer(7, null)
         assertEquals(Wire.TYPE_NOTIFY_CLOSED, nextRequest()!!.getString("type"))
 
-        harness.running.value = false
-        harness.onHost {}
+        harness.stopGuest()
         feature.answer(7, null)
         // The next request the agent sees is this one: the detached feature's answer was dropped.
         runBlocking { harness.control.call(JSONObject().put("type", "after-detach")) }
