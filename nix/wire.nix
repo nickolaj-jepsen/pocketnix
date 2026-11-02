@@ -4,8 +4,10 @@
 # import it directly. A stale generated file fails `checks.<system>.wire`.
 #
 # Sections are attrsets of groups. A group is
-#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rustType?; legacyMap?; entries = [ ... ]; }
+#   { doc?; targets = ["go" "kotlin" "rust"]; hex?; goType?; kotlinType?; rustType?; legacyMap?; list?; entries = [ ... ]; }
 # and an entry is { name; value or bit; doc?; targets?; kotlin?; rust?; kotlinType?; rustType?; legacy?; }.
+# A group with `list = { go; kotlin; }` renders as one Go string slice and one Kotlin enum
+# of those names, its entries being the enum's: the app's `when` over one is then exhaustive.
 # `name` is the Go identifier where Go is a target; Kotlin and Rust use it in
 # SCREAMING_SNAKE_CASE unless the entry sets `kotlin` or `rust`. A group's `goType`,
 # `kotlinType` and `rustType` type its numbers in that language (Go leaves them untyped
@@ -663,6 +665,49 @@ in rec {
         {
           name = "MinVersion";
           value = 1;
+        }
+      ];
+    };
+    services = {
+      doc = ''
+        The switches of [Selections], the options of the module's
+        pocketnix.guest.managed.selections.services.
+      '';
+      targets = ["go" "kotlin"];
+      list = {
+        go = "Services";
+        kotlin = "ServiceId";
+      };
+      entries = [
+        {
+          name = "SSH";
+          value = "ssh";
+        }
+        {
+          name = "TAILSCALE";
+          value = "tailscale";
+        }
+        {
+          name = "PODMAN";
+          value = "podman";
+        }
+        {
+          name = "GUI";
+          value = "gui";
+        }
+      ];
+    };
+    selections = {
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "UserNamePattern";
+          value = "[a-z_][a-z0-9_-]{0,31}";
+          doc = ''
+            A managed guest's user, as a regular expression over the whole name. Go's
+            regexp, Kotlin's Regex and Nix's POSIX builtins.match all read it, so it stays
+            within what they share.
+          '';
         }
       ];
     };

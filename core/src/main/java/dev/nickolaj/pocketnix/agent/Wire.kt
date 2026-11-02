@@ -242,6 +242,17 @@ object Wire {
     /** Ends the transfer Ref: Request.Cancelled when the user backed out, Request.Error when it failed, otherwise done (a pick, after its files). */
     const val TYPE_GUEST_DONE = "guest-done"
 
+    /** A managed guest's user, as a regular expression over the whole name. Go's regexp, Kotlin's Regex and Nix's POSIX builtins.match all read it, so it stays within what they share. */
+    const val USER_NAME_PATTERN = "[a-z_][a-z0-9_-]{0,31}"
+
+    // The switches of [Selections], the options of the module's pocketnix.guest.managed.selections.services.
+    enum class ServiceId(val id: String) {
+        SSH("ssh"),
+        TAILSCALE("tailscale"),
+        PODMAN("podman"),
+        GUI("gui")
+    }
+
     // Stream kinds a Hello can open.
     const val STREAM_CONTROL = "control"
     const val STREAM_PTY = "pty"

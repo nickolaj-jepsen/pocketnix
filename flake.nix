@@ -291,8 +291,14 @@
             "Desktop apps' Android sound output" = system.services.pipewire.extraConfig.pipewire ? pocketnix-audio;
           };
           missing = builtins.attrNames (nixpkgs.lib.filterAttrs (_: ok: !ok) reached);
+          # What the module's option makes of a user name the agent and the app also judge.
+          userType = outputs.nixosConfigurations.pocketnix.options.pocketnix.guest.managed.selections.user.type;
+          wrongNames =
+            builtins.filter (n: !userType.check n) ["" "alice" "_svc" "a-b_1" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+            ++ builtins.filter userType.check ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Alice" "1abc" "-x" "a b" "al.ice" "alice\n"];
         in
           assert nixpkgs.lib.assertMsg (missing == []) "a managed guest's selections don't reach the system: ${nixpkgs.lib.concatStringsSep ", " missing}";
+          assert nixpkgs.lib.assertMsg (wrongNames == []) "pocketnix.guest.managed.selections.user misjudges: ${builtins.toJSON wrongNames}";
             pkgs.writeText "pocketnix-managed" (builtins.unsafeDiscardStringContext system.system.build.toplevel.drvPath);
         # Evaluates the template against this checkout without building it: its systems' drv paths.
         template = let

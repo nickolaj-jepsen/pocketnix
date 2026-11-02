@@ -95,14 +95,21 @@
     (lib.concatMap (s: lib.filter (g: lib.elem lang (g.targets or [])) (lib.attrValues s)) sections);
 
   goGroup = g:
-    lib.optionalString (g.entries != []) ''
+    lib.optionalString (g.entries != []) (
+      if g ? list
+      then ''
 
-      ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}const (
-      ${lib.concatMapStrings (e:
-        lib.optionalString (e ? doc) (goComment "\t" 72 e.doc)
-        + "\t${ident "go" e}${lib.optionalString (g ? goType) " ${g.goType}"} = ${literal "go" g e}\n")
-      g.entries})
-    '';
+        ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}var ${g.list.go} = []string{${lib.concatMapStringsSep ", " (e: quote "go" e.value) g.entries}}
+      ''
+      else ''
+
+        ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}const (
+        ${lib.concatMapStrings (e:
+          lib.optionalString (e ? doc) (goComment "\t" 72 e.doc)
+          + "\t${ident "go" e}${lib.optionalString (g ? goType) " ${g.goType}"} = ${literal "go" g e}\n")
+        g.entries})
+      ''
+    );
   goFile = package: sections: ''
     // ${header}
 
@@ -111,12 +118,20 @@
 
   # Indented here: ktlint leaves a comment at column 0 alone, taking it for commented-out code.
   ktGroup = g:
-    lib.optionalString (g.entries != []) ''
+    lib.optionalString (g.entries != []) (
+      if g ? list
+      then ''
 
-      ${lib.optionalString (g ? doc) "    // ${oneLine g.doc}\n"}${lib.concatMapStrings (e:
-        lib.optionalString (e ? doc) "    /** ${oneLine e.doc} */\n"
-        + "    const val ${ident "kotlin" e} = ${literal "kotlin" g e}\n")
-      g.entries}${ktLegacy g}'';
+        ${lib.optionalString (g ? doc) "    // ${oneLine g.doc}\n"}    enum class ${g.list.kotlin}(val id: String) {
+        ${lib.concatMapStrings (e: "        ${ident "kotlin" e}(${quote "kotlin" e.value}),\n") g.entries}    }
+      ''
+      else ''
+
+        ${lib.optionalString (g ? doc) "    // ${oneLine g.doc}\n"}${lib.concatMapStrings (e:
+          lib.optionalString (e ? doc) "    /** ${oneLine e.doc} */\n"
+          + "    const val ${ident "kotlin" e} = ${literal "kotlin" g e}\n")
+        g.entries}${ktLegacy g}''
+    );
   # A group's legacyMap: each entry's legacy message prefixes, to the entry's constant.
   ktLegacy = g:
     lib.optionalString (g ? legacyMap) ''

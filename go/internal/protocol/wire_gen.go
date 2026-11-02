@@ -273,6 +273,17 @@ const (
 	TypeGuestDone = "guest-done"
 )
 
+const (
+	// A managed guest's user, as a regular expression over the whole name.
+	// Go's regexp, Kotlin's Regex and Nix's POSIX builtins.match all read it,
+	// so it stays within what they share.
+	UserNamePattern = "[a-z_][a-z0-9_-]{0,31}"
+)
+
+// The switches of [Selections], the options of the module's
+// pocketnix.guest.managed.selections.services.
+var Services = []string{"ssh", "tailscale", "podman", "gui"}
+
 // Stream kinds a Hello can open.
 const (
 	StreamControl = "control"

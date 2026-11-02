@@ -2,19 +2,25 @@ package dev.nickolaj.pocketnix.managed
 
 import android.content.Context
 import androidx.core.content.edit
+import dev.nickolaj.pocketnix.agent.Wire
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A service switch; [id] is a key of go/internal/protocol's Services. */
+/** A service switch; [id] is a [Wire.ServiceId]'s. */
 data class Service(val id: String, val label: String, val detail: String)
 
-val SERVICES = listOf(
-    // Port 2022 is the module's forwards.ssh hostPort for this switch.
-    Service("ssh", "SSH", "Log in from your computer: phone port 2022, keys only"),
-    Service("tailscale", "Tailscale", "Join your tailnet"),
-    Service("podman", "Podman", "Run containers"),
-    Service("gui", "Desktop apps", "Show Linux apps as Android windows, with their sound and the clipboard")
-)
+val SERVICES = Wire.ServiceId.entries.map {
+    when (it) {
+        // Port 2022 is the module's forwards.ssh hostPort for this switch.
+        Wire.ServiceId.SSH -> Service(it.id, "SSH", "Log in from your computer: phone port 2022, keys only")
+
+        Wire.ServiceId.TAILSCALE -> Service(it.id, "Tailscale", "Join your tailnet")
+
+        Wire.ServiceId.PODMAN -> Service(it.id, "Podman", "Run containers")
+
+        Wire.ServiceId.GUI -> Service(it.id, "Desktop apps", "Show Linux apps as Android windows, with their sound and the clipboard")
+    }
+}
 
 /** What the app configures in a managed guest: its flake's pocketnix.json (go/internal/protocol Selections). */
 data class Selections(val user: String, val services: Set<String>, val keepGenerations: Int = 0) {
@@ -24,8 +30,8 @@ data class Selections(val user: String, val services: Set<String>, val keepGener
         .put("keepGenerations", keepGenerations)
 
     companion object {
-        /** A Linux user name, as the module's selections.user takes it (and go/internal/agent's userName). */
-        val USER_NAME = Regex("[a-z_][a-z0-9_-]{0,31}")
+        /** A Linux user name. */
+        val USER_NAME = Regex(Wire.USER_NAME_PATTERN)
     }
 }
 

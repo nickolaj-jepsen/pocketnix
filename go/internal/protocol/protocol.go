@@ -215,10 +215,6 @@ type Selections struct {
 	Changed bool `json:"changed,omitempty"`
 }
 
-// Services are the switches of [Selections], the options of the module's
-// pocketnix.guest.managed.selections.services.
-var Services = []string{"ssh", "tailscale", "podman", "gui"}
-
 // Forward is one port the app exposes on the phone.
 type Forward struct {
 	Name      string `json:"name"`

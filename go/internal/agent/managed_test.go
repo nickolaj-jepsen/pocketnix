@@ -231,6 +231,30 @@ func TestManagedSelections(t *testing.T) {
 	}
 }
 
+func TestManagedSelectionsUserNames(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	for name, want := range map[string]bool{
+		"":                      true, // runs tabs as root until the app has set a user
+		"alice":                 true,
+		"_svc":                  true,
+		"a-b_1":                 true,
+		strings.Repeat("a", 32): true,
+		strings.Repeat("a", 33): false,
+		"Alice":                 false,
+		"1abc":                  false,
+		"-x":                    false,
+		"a b":                   false,
+		"al.ice":                false,
+		"alice\n":               false,
+	} {
+		_, err := ctl.Selections(&protocol.Selections{User: name, Services: map[string]bool{}})
+		if (err == nil) != want {
+			t.Errorf("user %q: err = %v, want accepted = %v", name, err, want)
+		}
+	}
+}
+
 func TestManagedRebuild(t *testing.T) {
 	g := newManagedGuest(t)
 	ctl, _ := startManaged(t, g)

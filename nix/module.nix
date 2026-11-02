@@ -571,8 +571,7 @@ in {
       };
       selections = {
         user = mkOption {
-          # As go/internal/agent's userName and the app's Selections.USER_NAME.
-          type = types.strMatching "|[a-z_][a-z0-9_-]{0,31}";
+          type = types.strMatching "|${(wire.values wire.agent.selections).UserNamePattern}";
           default = "";
           description = "The user the app set up; empty runs tabs as root until it has.";
         };
@@ -581,8 +580,7 @@ in {
           default = 0;
           description = "The app's `updates.keepGenerations`.";
         };
-        # Hand-copied as go/internal/protocol's Services and the app's managed SERVICES.
-        services = lib.genAttrs ["ssh" "tailscale" "podman" "gui"] (name:
+        services = lib.genAttrs (lib.attrValues (wire.values wire.agent.services)) (name:
           mkOption {
             type = types.bool;
             default = false;
