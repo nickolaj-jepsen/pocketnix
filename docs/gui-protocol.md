@@ -309,8 +309,11 @@ data into one of their slots instead of sending it.
   data is those pages' bytes, cut to the commit's length (`Σ w × h × 4`);
   `count` covers exactly that. An address outside the guest RAM the app maps
   is a protocol error.
-- Guest RAM starts at guest-physical `0x8000_0000` (crosvm's
-  `AARCH64_PHYS_MEM_START`) and is one range of the VM's memory size.
+- Guest RAM is one range of the VM's memory size. Its guest-physical base
+  is the engine's (`EngineCapabilities.guestRam`): crosvm, under AVF, starts
+  RAM at `0x8000_0000`, and QEMU's virt machine at `0x4000_0000`. Addresses
+  on the wire are absolute; the base never travels, and only the app
+  subtracts it.
 - A slot is the app's until it sends **RELEASED (`0x11`)**, `[seq u32]`: it
   has copied commit `seq`'s pages, so the compositor may write them again.
   The app sends it for every PAGES commit, after copying and whether or not
