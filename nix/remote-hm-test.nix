@@ -69,6 +69,19 @@ in
         programs.zsh.enable = true;
         programs.fish.enable = true;
       };
+      # What a first boot may do: alice's manager looks for units before they're
+      # linked, and is still starting when home-manager's reloadSystemd asks.
+      systemd.services.home-manager-alice.serviceConfig.ExecStartPre = "${pkgs.coreutils}/bin/sleep 3";
+      systemd.user.services.slow-startup = {
+        wantedBy = ["default.target"];
+        before = ["default.target"];
+        unitConfig.ConditionUser = "alice";
+        serviceConfig.Type = "oneshot";
+        script = ''
+          until [ -e "$HOME/.config/systemd/user/pocketnix-agent.service" ]; do sleep 0.2; done
+          sleep 3
+        '';
+      };
       services.openssh = {
         enable = true;
         settings = {
