@@ -12,6 +12,7 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -115,7 +116,8 @@ class HostFolderLinks(
 
     /** Serves [s] until it ends or the caller is cancelled, which closes it. */
     private suspend fun serve(s: AgentStream, server: HostFsServer) = coroutineScope {
-        val closer = launch {
+        // Undispatched, so a cancel that comes before it would have run still closes the stream.
+        val closer = launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 awaitCancellation()
             } finally {
