@@ -17,8 +17,8 @@
 # groups render sorted by name. `release.cache` is plain data for Nix consumers and
 # checks, not a group.
 let
-  # The Hellos' features map: one feature per area of stream kinds, each with the version
-  # this tree serves. `features` renders the names, `featureVersions` the versions.
+  # The Hellos' features map: one feature per area of stream kinds and requests, each with
+  # the version this tree serves. `features` renders the names, `featureVersions` the versions.
   features = [
     {
       name = "FeatureTerminal";
@@ -58,6 +58,39 @@ let
       value = "hostfs";
       version = 1;
       doc = "Android folders shared into the guest: the hostfs stream.";
+    }
+    {
+      name = "FeatureControl";
+      value = "control";
+      version = 1;
+      doc = "The control stream itself: its config, ping and power requests.";
+    }
+    {
+      name = "FeatureManaged";
+      value = "managed";
+      version = 1;
+      doc = ''
+        The managed guest's updates, generations, packages and storage: their control
+        requests and the updates state.
+      '';
+    }
+    {
+      name = "FeatureHost";
+      value = "host";
+      version = 1;
+      doc = "The phone's state in the guest, and the guest's wake locks on the phone.";
+    }
+    {
+      name = "FeatureNotify";
+      value = "notify";
+      version = 1;
+      doc = "Guest notifications on Android, and their actions back in the guest.";
+    }
+    {
+      name = "FeatureClipboard";
+      value = "clipboard";
+      version = 1;
+      doc = "The clipboard shared between Android and the guest, text and typed.";
     }
   ];
 in rec {

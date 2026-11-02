@@ -79,6 +79,11 @@ object Wire {
     const val FEATURE_AUDIO_VERSION = 1
     const val FEATURE_FILES_VERSION = 1
     const val FEATURE_HOST_FS_VERSION = 1
+    const val FEATURE_CONTROL_VERSION = 1
+    const val FEATURE_MANAGED_VERSION = 1
+    const val FEATURE_HOST_VERSION = 1
+    const val FEATURE_NOTIFY_VERSION = 1
+    const val FEATURE_CLIPBOARD_VERSION = 1
 
     // Feature names, the keys of a Hello's features map. A peer that sends the map serves only the features in it.
 
@@ -99,6 +104,21 @@ object Wire {
 
     /** Android folders shared into the guest: the hostfs stream. */
     const val FEATURE_HOST_FS = "hostfs"
+
+    /** The control stream itself: its config, ping and power requests. */
+    const val FEATURE_CONTROL = "control"
+
+    /** The managed guest's updates, generations, packages and storage: their control requests and the updates state. */
+    const val FEATURE_MANAGED = "managed"
+
+    /** The phone's state in the guest, and the guest's wake locks on the phone. */
+    const val FEATURE_HOST = "host"
+
+    /** Guest notifications on Android, and their actions back in the guest. */
+    const val FEATURE_NOTIFY = "notify"
+
+    /** The clipboard shared between Android and the guest, text and typed. */
+    const val FEATURE_CLIPBOARD = "clipboard"
 
     // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty streams, on file streams opened with FileOpen, and on hostfs streams.
 

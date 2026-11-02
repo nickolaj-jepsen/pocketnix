@@ -36,12 +36,17 @@ func Negotiate(min, max int) (int, bool) {
 // defines, each at the version it defines. Every call returns a new map.
 func Features() map[string]int {
 	return map[string]int{
-		FeatureTerminal: FeatureTerminalVersion,
-		FeatureForward:  FeatureForwardVersion,
-		FeatureGUI:      FeatureGUIVersion,
-		FeatureAudio:    FeatureAudioVersion,
-		FeatureFiles:    FeatureFilesVersion,
-		FeatureHostFS:   FeatureHostFSVersion,
+		FeatureTerminal:  FeatureTerminalVersion,
+		FeatureForward:   FeatureForwardVersion,
+		FeatureGUI:       FeatureGUIVersion,
+		FeatureAudio:     FeatureAudioVersion,
+		FeatureFiles:     FeatureFilesVersion,
+		FeatureHostFS:    FeatureHostFSVersion,
+		FeatureControl:   FeatureControlVersion,
+		FeatureManaged:   FeatureManagedVersion,
+		FeatureHost:      FeatureHostVersion,
+		FeatureNotify:    FeatureNotifyVersion,
+		FeatureClipboard: FeatureClipboardVersion,
 	}
 }
 

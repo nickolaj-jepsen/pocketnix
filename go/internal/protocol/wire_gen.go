@@ -67,12 +67,17 @@ const (
 // features map. A change to a feature that a peer must know of bumps its
 // version.
 const (
-	FeatureTerminalVersion = 1
-	FeatureForwardVersion  = 1
-	FeatureGUIVersion      = 1
-	FeatureAudioVersion    = 1
-	FeatureFilesVersion    = 1
-	FeatureHostFSVersion   = 1
+	FeatureTerminalVersion  = 1
+	FeatureForwardVersion   = 1
+	FeatureGUIVersion       = 1
+	FeatureAudioVersion     = 1
+	FeatureFilesVersion     = 1
+	FeatureHostFSVersion    = 1
+	FeatureControlVersion   = 1
+	FeatureManagedVersion   = 1
+	FeatureHostVersion      = 1
+	FeatureNotifyVersion    = 1
+	FeatureClipboardVersion = 1
 )
 
 // Feature names, the keys of a Hello's features map. A peer that sends the
@@ -91,6 +96,17 @@ const (
 	FeatureFiles = "files"
 	// Android folders shared into the guest: the hostfs stream.
 	FeatureHostFS = "hostfs"
+	// The control stream itself: its config, ping and power requests.
+	FeatureControl = "control"
+	// The managed guest's updates, generations, packages and storage: their
+	// control requests and the updates state.
+	FeatureManaged = "managed"
+	// The phone's state in the guest, and the guest's wake locks on the phone.
+	FeatureHost = "host"
+	// Guest notifications on Android, and their actions back in the guest.
+	FeatureNotify = "notify"
+	// The clipboard shared between Android and the guest, text and typed.
+	FeatureClipboard = "clipboard"
 )
 
 // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty
