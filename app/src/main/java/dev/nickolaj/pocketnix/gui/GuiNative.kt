@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.hardware.HardwareBuffer
 import android.os.Process
+import dev.nickolaj.pocketnix.core.GuestRam
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -42,16 +43,8 @@ object GuiNative : Unpacker {
      */
     @JvmStatic external fun copyRects(buffer: HardwareBuffer, src: ByteArray, srcWidth: Int, rects: IntArray?, count: Int): Int
 
-    /**
-     * Copies the first [len] bytes of the guest pages [src] lists (a PAGES
-     * commit's data) into [dst], from the guest RAM
-     * [dev.nickolaj.pocketnix.core.GuestRam] maps. Returns 0, or a negative
-     * error for a list that doesn't cover exactly [len] bytes of it.
-     */
-    @JvmStatic external fun guestRamGather(src: ByteArray, dst: ByteArray, len: Int): Int
-
     override fun guestPages(src: ByteArray, dst: ByteArray, len: Int) {
-        val err = guestRamGather(src, dst, len)
+        val err = GuestRam.gather(src, dst, len)
         if (err != 0) throw GuiProtocolException("guest pages don't fit $len bytes of guest RAM ($err)")
     }
 

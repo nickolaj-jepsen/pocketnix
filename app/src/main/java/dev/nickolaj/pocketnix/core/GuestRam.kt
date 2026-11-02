@@ -46,13 +46,20 @@ object GuestRam {
         fd?.close()
         fd = null
     }
+
+    /**
+     * Copies the first [len] bytes of the guest pages [src] lists (a PAGES
+     * commit's data, gui-protocol.md) into [dst]. Returns 0, or a negative
+     * error for a list that doesn't cover exactly [len] bytes of guest RAM,
+     * or with none mapped. Safe against a concurrent [release].
+     */
+    fun gather(src: ByteArray, dst: ByteArray, len: Int): Int = GuestRamNative.gather(src, dst, len)
 }
 
 // Apart from GuestRam so that reading [GuestRam.mapped] loads no library (JVM tests).
-// The gather that reads this memory is the GUI's (GuiNative.guestRamGather), in the same library.
 private object GuestRamNative {
     init {
-        System.loadLibrary("pocketnix_gui")
+        System.loadLibrary("pocketnix_core")
     }
 
     /**
@@ -62,6 +69,8 @@ private object GuestRamNative {
      */
     @JvmStatic external fun create(base: Long, size: Long): Int
 
-    /** Unmaps guest RAM once no gather reads it. */
+    /** Unmaps guest RAM once no [gather] reads it. */
     @JvmStatic external fun release()
+
+    @JvmStatic external fun gather(src: ByteArray, dst: ByteArray, len: Int): Int
 }
