@@ -5,6 +5,7 @@
 package dev.nickolaj.pocketnix.engine
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -12,8 +13,11 @@ import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.GuestRam
+import dev.nickolaj.pocketnix.core.GuestRamSpec
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.gui.GuestRam
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -31,7 +35,11 @@ import kotlinx.coroutines.flow.asStateFlow
 class AvfEngine(private val context: Context) : VmEngine {
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
-    override val ownsGuest = true
+    override val id = ID
+    override val capabilities = CAPABILITIES
+
+    // PackageManager.FEATURE_VIRTUALIZATION_FRAMEWORK is @SystemApi, so spell it out.
+    override fun requirements(context: Context): List<Requirement> = avfRequirements(context, context.packageManager.hasSystemFeature("android.software.virtualization_framework"))
 
     // Lifecycle work and VM callbacks run here, one at a time.
     private val lifecycle = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "avf-lifecycle") }
@@ -187,7 +195,7 @@ class AvfEngine(private val context: Context) : VmEngine {
             return false
         }
         val bytes = settings.memoryMb.toLong() shl 20
-        val fd = runCatching { GuestRam.create(bytes) }.getOrElse {
+        val fd = runCatching { GuestRam.create(RAM, bytes) }.getOrElse {
             Log.w(TAG, "guest RAM stays in crosvm", it)
             AvfReflect.editRawConfig(null)
             return false
@@ -196,7 +204,7 @@ class AvfEngine(private val context: Context) : VmEngine {
         // virtio buffer across a region's edge breaks the device.
         val edited = AvfReflect.editRawConfig { raw ->
             check(AvfReflect.rawMemoryMib(raw).toLong() shl 20 == bytes) { "the VM's RAM isn't the ${settings.memoryMb} MiB shared" }
-            AvfReflect.addMemoryBackingFile(raw, fd, GuestRam.BASE, bytes)
+            AvfReflect.addMemoryBackingFile(raw, fd, RAM.base, bytes)
             GuestRam.backsVm()
         }
         if (!edited) GuestRam.release()
@@ -335,14 +343,50 @@ class AvfEngine(private val context: Context) : VmEngine {
         consoleStreams = null
     }
 
-    private companion object {
-        const val TAG = "AvfEngine"
-        const val VM_NAME = "pocketnix"
+    companion object {
+        const val ID = "avf"
+
+        /** The hidden APIs [AvfReflect] reaches: the AVF API is @SystemApi, VirtualMachineCustomImageConfig @hide. */
+        val HIDDEN_APIS = listOf("Landroid/system/virtualmachine/", "Landroid/system/virtualizationservice/")
+
+        // Guest RAM starts at crosvm's AARCH64_PHYS_MEM_START.
+        private val RAM = GuestRamSpec(base = 0x8000_0000L)
+
+        val CAPABILITIES = EngineCapabilities(
+            power = true,
+            bootMenu = true,
+            localDisk = true,
+            console = true,
+            guestRam = RAM,
+            gpu = true,
+            sound = true,
+            reclaim = true
+        )
+
+        private const val TAG = "AvfEngine"
+        private const val VM_NAME = "pocketnix"
 
         /** AVF's EFI loader: it finds the image's ESP and runs the image's boot loader. */
-        const val UBOOT = "/apex/com.android.virt/etc/u-boot.bin"
+        private const val UBOOT = "/apex/com.android.virt/etc/u-boot.bin"
     }
 }
+
+/**
+ * What AVF needs from the phone: the feature ([hasAvf]), the two
+ * permissions only adb grants, and a disk image ([DiskImage.requirement]).
+ */
+internal fun avfRequirements(context: Context, hasAvf: Boolean): List<Requirement> {
+    val grant = "from a computer with adb: adb shell pm grant ${context.packageName}"
+    return listOf(Requirement("avf.feature", hasAvf, "This phone has no Android Virtualization Framework.")) +
+        AVF_PERMISSIONS.map { (id, p) ->
+            val granted = context.checkSelfPermission("android.permission.$p") == PackageManager.PERMISSION_GRANTED
+            Requirement(id, granted, "Grant $p $grant android.permission.$p")
+        } +
+        DiskImage.requirement(context)
+}
+
+// The permissions `pocketnix provision` grants (go/cmd/pocketnix's avfPermissions), by requirement id.
+private val AVF_PERMISSIONS = listOf("avf.grant.manage" to "MANAGE_VIRTUAL_MACHINE", "avf.grant.custom" to "USE_CUSTOM_VIRTUAL_MACHINE")
 
 /** A connected vsock socket; shutdown wakes threads blocked reading it, as close alone may not. */
 class VsockStream(private val pfd: ParcelFileDescriptor) : AgentStream {

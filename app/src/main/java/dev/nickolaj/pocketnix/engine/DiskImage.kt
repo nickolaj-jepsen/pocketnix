@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.StatFs
 import android.system.Os
 import android.util.Log
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.host.StorageBalloon
 import java.io.File
 import java.io.RandomAccessFile
@@ -11,6 +12,12 @@ import java.io.RandomAccessFile
 /** The guest's disk: one raw GPT image in app-private storage (virtmgr can't open FUSE paths). */
 object DiskImage {
     fun file(context: Context): File = File(context.filesDir, "disk.img")
+
+    /** [Requirement.id] of [requirement]. */
+    const val REQUIREMENT = "disk.image"
+
+    /** An engine that boots this disk needs it to exist. */
+    fun requirement(context: Context) = Requirement(REQUIREMENT, file(context).exists(), "Set up a disk image in pocketnix, or run `pocketnix provision --image …`.")
 
     /**
      * The disk's size: all of the storage it's on, in whole MiB. The file is

@@ -12,7 +12,7 @@ import org.json.JSONObject
 class GuiProtocolException(message: String) : IOException(message)
 
 object Gui {
-    /** [guestRam]: the app maps guest RAM ([GuestRam]), so commits may be PAGES. */
+    /** [guestRam]: the app maps guest RAM ([dev.nickolaj.pocketnix.core.GuestRam]), so commits may be PAGES. */
     fun hello(app: String, hashes: Boolean, guestRam: Boolean = false): ByteArray = json(
         JSONObject().put("type", "hello").put("version", GuiWire.VERSION).put("minVersion", GuiWire.MIN_VERSION).put("app", app).put("hashes", hashes)
             .apply { if (guestRam) put("guestRam", true) }

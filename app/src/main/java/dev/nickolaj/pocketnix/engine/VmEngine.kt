@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.engine
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.core.EngineInfo
 import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,7 +16,7 @@ data class VmSettings(
     /** A virtio-snd speaker (no microphone), played through AAudio. */
     val audio: Boolean = false,
     /**
-     * Guest RAM in the app's memory ([dev.nickolaj.pocketnix.gui.GuestRam]).
+     * Guest RAM in the app's memory ([dev.nickolaj.pocketnix.core.GuestRam]), where the engine has it.
      * AVF's sound device can't run on it, so [audio] wins.
      */
     val guestRam: Boolean = true
@@ -41,16 +42,17 @@ fun engineLine(launched: Launched?): String = launched?.run {
 } ?: "engine launched=none"
 
 /** What runs the guest: AVF on the phone, or (debug builds) an agent on another machine. */
-interface VmEngine {
+interface VmEngine : EngineInfo {
     val state: StateFlow<VmState>
 
     /** Dials the guest agent; non-null while [state] is Running. */
     val dialer: AgentDialer?
 
-    /** False for an agent the app doesn't own, which a stop must not power off. */
-    val ownsGuest: Boolean
-
-    /** Boots the guest with [settings], read at every launch (a reboot's too); the hvc0 console goes to [console]. */
+    /**
+     * Boots the guest with [settings], read at every launch (a reboot's too);
+     * the hvc0 console goes to [console]. [state] leaves Stopped before this
+     * returns.
+     */
     fun start(settings: () -> VmSettings, console: ConsoleLog)
 
     /** The last launch's, null before one. */

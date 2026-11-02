@@ -1,7 +1,10 @@
 package dev.nickolaj.pocketnix.engine
 
+import android.content.Context
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.TcpDialer
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +19,10 @@ import kotlinx.coroutines.flow.asStateFlow
 class TcpEngine(private val host: String, private val port: Int) : VmEngine {
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
-    override val ownsGuest = false
+    override val id = ID
+    override val capabilities = EngineCapabilities.REMOTE
+
+    override fun requirements(context: Context): List<Requirement> = emptyList()
 
     override val dialer: AgentDialer?
         get() = if (_state.value == VmState.Running) TcpDialer(host, port) else null
@@ -28,5 +34,9 @@ class TcpEngine(private val host: String, private val port: Int) : VmEngine {
 
     override fun forceStop() {
         _state.value = VmState.Stopped
+    }
+
+    companion object {
+        const val ID = "tcp"
     }
 }

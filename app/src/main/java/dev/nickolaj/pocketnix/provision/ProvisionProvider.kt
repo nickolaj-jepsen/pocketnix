@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.AvfReflect
 import dev.nickolaj.pocketnix.engine.DiskImage
+import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import dev.nickolaj.pocketnix.vm
 import java.io.File
@@ -25,7 +26,7 @@ import java.io.RandomAccessFile
  * user only (`content call` / `content write`), so it works for release
  * builds, where `run-as` doesn't. The image is written to a part file:
  *
- * - call `status`: disk=<bool>, running=<bool>
+ * - call `status`: disk=<bool>, running=<bool> (the VM runs on the disk: [diskInUse])
  * - call `begin`, arg <bytes>: a fresh sparse part file of that size
  * - write `content://<authority>/disk?offset=<n>`: bytes at that offset
  * - call `commit`, arg `replace` to overwrite: the part file becomes the disk
@@ -44,10 +45,7 @@ class ProvisionProvider : ContentProvider() {
     private val disk: File get() = DiskImage.file(context!!)
     private val part: File get() = File(disk.path + ".part")
 
-    private fun running(): Boolean {
-        val s = context!!.vm.state.value
-        return s == VmState.Running || s == VmState.Starting
-    }
+    private fun running(): Boolean = diskInUse(context!!.vm.engine.value)
 
     private fun caps(): Caps {
         val ctx = context!!
@@ -125,6 +123,15 @@ class ProvisionProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+}
+
+/**
+ * Whether [engine] runs a guest on the disk image, which provision must then
+ * leave alone; an engine without a local disk never does.
+ */
+fun diskInUse(engine: VmEngine): Boolean {
+    val s = engine.state.value
+    return engine.capabilities.localDisk && (s == VmState.Running || s == VmState.Starting)
 }
 
 /** Throws unless the binder call in progress comes from the adb shell (or root); [what] names the refused action. */

@@ -18,9 +18,7 @@ import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
-import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Features
-import dev.nickolaj.pocketnix.core.GuestRamSpec
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
@@ -39,7 +37,6 @@ import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.pickPhonePort
-import dev.nickolaj.pocketnix.gui.GuestRam
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.host.GuestAudio
 import dev.nickolaj.pocketnix.host.HostFeature
@@ -191,7 +188,7 @@ class Vm(private val app: Context) {
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
-        _engine.map(::capabilitiesOf).stateIn(scope, SharingStarted.Eagerly, capabilitiesOf(_engine.value)),
+        _engine.map { it.capabilities }.stateIn(scope, SharingStarted.Eagerly, _engine.value.capabilities),
         MutableStateFlow(LOCAL_GUEST).asStateFlow(),
         appInfo,
         settings,
@@ -233,7 +230,7 @@ class Vm(private val app: Context) {
         }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
-                if (_engine.value is AvfEngine) {
+                if (_engine.value.capabilities.localDisk) {
                     withContext(Dispatchers.IO) {
                         runCatching { DiskImage.setBalloon(app, up.storageBalloon) }.onFailure { Log.w(TAG, "disk balloon mark: ${it.message}") }
                     }
@@ -353,9 +350,6 @@ class Vm(private val app: Context) {
         }
     }
 
-    // Engines don't declare theirs: these are AVF's and a TCP agent's.
-    private fun capabilitiesOf(e: VmEngine): EngineCapabilities = if (e is TcpEngine) EngineCapabilities.REMOTE else AVF_CAPABILITIES
-
     private fun pickEngine(): VmEngine = if (settings.tcpBackend) {
         val (host, port) = settings.tcpAddress.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 9100) }
         TcpEngine(host, port)
@@ -387,7 +381,7 @@ class Vm(private val app: Context) {
         reloadEngine()
         if (state.value == VmState.Running || state.value == VmState.Starting) return
         val e = _engine.value
-        if (bootMenu && e.ownsGuest) {
+        if (bootMenu && e.capabilities.bootMenu) {
             tabs.select(tabs.console.id)
             BootMenu(console, scope).tap()
         }
@@ -566,7 +560,8 @@ class Vm(private val app: Context) {
         scope.launch {
             try {
                 val e = _engine.value
-                val asked = e.ownsGuest && control.link.value is ControlChannel.Link.Up && control.request("poweroff")
+                // Without power, the guest outlives the app's stop, which only disconnects.
+                val asked = e.capabilities.power && control.link.value is ControlChannel.Link.Up && control.request("poweroff")
                 if (asked) {
                     val down = withTimeoutOrNull(GRACEFUL_STOP_MS) { state.first { it != VmState.Running && it != VmState.Starting } }
                     if (down == null) {
@@ -694,17 +689,6 @@ class Vm(private val app: Context) {
         const val CLOSED_DISMISSED = 2
 
         // Settings' guest: knob values and the active guest are the local one's.
-        val LOCAL_GUEST = GuestRecord.Local("This phone", "avf")
-
-        val AVF_CAPABILITIES = EngineCapabilities(
-            power = true,
-            bootMenu = true,
-            localDisk = true,
-            console = true,
-            guestRam = GuestRamSpec(GuestRam.BASE),
-            gpu = true,
-            sound = true,
-            reclaim = true
-        )
+        val LOCAL_GUEST = GuestRecord.Local("This phone", AvfEngine.ID)
     }
 }

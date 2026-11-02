@@ -43,7 +43,7 @@ class TabMenuTest {
         chip(ended = true, reopen = { throw IllegalStateException("boom") }).entry("Reopen").run()
     }
 
-    private val up = MainMenuState(apps = false, windowShown = false, agentUp = true, endedTabs = true, keepScreenOn = false, running = true, ownsGuest = true, canStart = true)
+    private val up = MainMenuState(apps = false, windowShown = false, agentUp = true, endedTabs = true, keepScreenOn = false, running = true, bootMenu = true, canStart = true)
 
     @Test
     fun reopenEndedTabsNeedsAnEndedTabAndTheAgent() {
@@ -61,7 +61,7 @@ class TabMenuTest {
         val stopped = mainMenu(up.copy(running = false)) {}.labels()
         assertEquals(true, "Start with boot menu" in stopped)
         assertEquals(false, "Reboot" in stopped)
-        assertEquals(false, "Start with boot menu" in mainMenu(up.copy(running = false, ownsGuest = false)) {}.labels())
+        assertEquals(false, "Start with boot menu" in mainMenu(up.copy(running = false, bootMenu = false)) {}.labels())
     }
 
     @Test

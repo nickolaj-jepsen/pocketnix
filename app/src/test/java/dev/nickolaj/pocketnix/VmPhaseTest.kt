@@ -1,13 +1,13 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.ControlChannel.Link
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.launcherStatus
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
-import dev.nickolaj.pocketnix.ui.Requirement
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import dev.nickolaj.pocketnix.ui.statusText
 import org.junit.Assert.assertEquals
@@ -78,7 +78,7 @@ class VmPhaseTest {
 
     @Test
     fun theSetupFormShowsWhileTheVmIsOffAFailedStartIncluded() {
-        val missing = listOf(Requirement("Disk image", "set it up"))
+        val missing = listOf(Requirement("disk.image", satisfied = false, fix = "set it up"))
         assertTrue(showsRequirements(VmPhase.Stopped, missing))
         assertTrue(showsRequirements(VmPhase.Failed("No disk image yet"), missing))
         assertFalse(showsRequirements(VmPhase.Running("box"), missing))

@@ -79,7 +79,8 @@ data class MainMenuState(
     val endedTabs: Boolean,
     val keepScreenOn: Boolean,
     val running: Boolean,
-    val ownsGuest: Boolean,
+    /** The engine reaches a boot menu ([dev.nickolaj.pocketnix.core.EngineCapabilities.bootMenu]). */
+    val bootMenu: Boolean,
     val canStart: Boolean,
     /** The guest is managed: the app configures it. */
     val managed: Boolean = false
@@ -100,8 +101,7 @@ fun mainMenuState(context: Context, vm: Vm, shownWindow: Int) = MainMenuState(
     endedTabs = vm.tabs.all().any { it.ended },
     keepScreenOn = vm.settings.keepScreenOn,
     running = vm.state.value == VmState.Running || vm.state.value == VmState.Starting,
-    // The debug TCP backend has no console, so no boot menu.
-    ownsGuest = vm.engine.value.ownsGuest,
+    bootMenu = vm.engine.value.capabilities.bootMenu,
     canStart = missingRequirements(context, vm).isEmpty(),
     managed = vm.config.value?.managedFlake != null
 )
@@ -119,8 +119,8 @@ fun mainMenu(s: MainMenuState, run: (MainItem) -> Unit): List<MenuAction> = buil
     item(MainItem.KEEP_SCREEN_ON, label = if (s.keepScreenOn) "✓ ${MainItem.KEEP_SCREEN_ON.label}" else MainItem.KEEP_SCREEN_ON.label)
     if (s.running) {
         item(MainItem.REBOOT, enabled = s.agentUp)
-        if (s.ownsGuest) item(MainItem.RESTART_BOOT_MENU)
-    } else if (s.ownsGuest) {
+        if (s.bootMenu) item(MainItem.RESTART_BOOT_MENU)
+    } else if (s.bootMenu) {
         item(MainItem.START_BOOT_MENU, enabled = s.canStart)
     }
 }

@@ -158,7 +158,7 @@ JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_copyRects(
 	return s ? 0 : -12;
 }
 
-// Guest RAM, mapped read-only from the shared memory that backs it ([GuestRam]).
+// Guest RAM, mapped read-only from the shared memory that backs it (core's GuestRam).
 // The lock keeps it mapped while a copy reads from it.
 #define GUEST_PAGE 4096
 static pthread_rwlock_t guest_ram_lock = PTHREAD_RWLOCK_INITIALIZER;
@@ -167,8 +167,9 @@ static size_t guest_ram_len;
 static uint64_t guest_ram_base;
 
 // Makes and maps shared memory of `size` bytes standing for guest-physical
-// [base, base + size), replacing any mapped before. Returns its fd, or -errno.
-JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_guestRamCreate(JNIEnv *env, jclass cls, jlong base, jlong size) {
+// [base, base + size), replacing any mapped before; base is the engine's
+// (EngineCapabilities.guestRam). Returns its fd, or -errno.
+JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_create(JNIEnv *env, jclass cls, jlong base, jlong size) {
 	int fd = ASharedMemory_create("pocketnix-guest-ram", (size_t)size);
 	if (fd < 0) return -errno;
 	void *m = mmap(NULL, (size_t)size, PROT_READ, MAP_SHARED, fd, 0);
@@ -186,7 +187,7 @@ JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_guestRamCreate(
 	return fd;
 }
 
-JNIEXPORT void JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_guestRamRelease(JNIEnv *env, jclass cls) {
+JNIEXPORT void JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_release(JNIEnv *env, jclass cls) {
 	pthread_rwlock_wrlock(&guest_ram_lock);
 	if (guest_ram) munmap((void *)guest_ram, guest_ram_len);
 	guest_ram = NULL;

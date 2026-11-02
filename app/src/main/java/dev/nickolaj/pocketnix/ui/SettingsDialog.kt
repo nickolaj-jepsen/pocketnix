@@ -29,6 +29,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType

@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
+import dev.nickolaj.pocketnix.core.GuestRam
 import java.io.EOFException
 import java.io.IOException
 import java.nio.ByteBuffer

@@ -299,7 +299,7 @@ class GuiWindowActivity :
         if (s == VmState.Stopped || s is VmState.Failed) {
             val missing = missingRequirements(this, vm)
             if (missing.isNotEmpty()) {
-                splash?.show(SplashStatus("The VM can't start yet: ${missing.joinToString { it.name }}. pocketnix shows what's missing.", failed = true))
+                splash?.show(SplashStatus("The VM can't start yet (${missing.joinToString { it.id }}): pocketnix shows what's missing.", failed = true))
                 return
             }
             vm.start()

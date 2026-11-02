@@ -43,19 +43,10 @@ object GuiNative : Unpacker {
     @JvmStatic external fun copyRects(buffer: HardwareBuffer, src: ByteArray, srcWidth: Int, rects: IntArray?, count: Int): Int
 
     /**
-     * Makes shared memory of [size] bytes standing for guest-physical
-     * [base, base + size) and maps it for [guestRamGather], replacing any
-     * mapped before. Returns its fd, or minus errno.
-     */
-    @JvmStatic external fun guestRamCreate(base: Long, size: Long): Int
-
-    /** Unmaps guest RAM once no gather reads it. */
-    @JvmStatic external fun guestRamRelease()
-
-    /**
      * Copies the first [len] bytes of the guest pages [src] lists (a PAGES
-     * commit's data) into [dst]. Returns 0, or a negative error for a list
-     * that doesn't cover exactly [len] bytes of mapped guest RAM.
+     * commit's data) into [dst], from the guest RAM
+     * [dev.nickolaj.pocketnix.core.GuestRam] maps. Returns 0, or a negative
+     * error for a list that doesn't cover exactly [len] bytes of it.
      */
     @JvmStatic external fun guestRamGather(src: ByteArray, dst: ByteArray, len: Int): Int
 

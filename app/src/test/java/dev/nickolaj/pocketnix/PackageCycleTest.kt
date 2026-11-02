@@ -30,7 +30,7 @@ class PackageCycleTest {
                 mapOf(
                     "Vm.kt" to "package dev.nickolaj.pocketnix\n\nimport dev.nickolaj.pocketnix.gui.GuiSession\n",
                     "gui/GuiSession.kt" to "package dev.nickolaj.pocketnix.gui\n\nimport dev.nickolaj.pocketnix.R\n",
-                    "engine/VmEngine.kt" to "package dev.nickolaj.pocketnix.engine\n\n/** [dev.nickolaj.pocketnix.gui.GuestRam] */\nconst val A = \"dev.nickolaj.pocketnix.gui.START\"\n"
+                    "engine/VmEngine.kt" to "package dev.nickolaj.pocketnix.engine\n\n/** [dev.nickolaj.pocketnix.core.GuestRam] */\nconst val A = \"dev.nickolaj.pocketnix.gui.START\"\n"
                 )
             )
         ).single()
@@ -45,7 +45,6 @@ class PackageCycleTest {
 
         // Known edges that close cycles, with what makes them; each goes when that code moves.
         val TOLERATED = mapOf(
-            "engine" to "gui" to "GuestRam",
             "gui" to "ui" to "missingRequirements, MainItem, PlanAsk",
             "gui" to "managed" to "the launcher's package search, SERVICES",
             "managed" to "service" to "SetupService",

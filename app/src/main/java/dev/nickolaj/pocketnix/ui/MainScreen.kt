@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -63,6 +62,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
@@ -255,8 +255,8 @@ fun MainScreen(vm: Vm) {
             }
         }
         if (showsRequirements(phase, missing)) {
-            val needDisk = missing.any { it.name == DISK_REQUIREMENT }
-            val others = missing.filter { it.name != DISK_REQUIREMENT }
+            val needDisk = missing.any { it.id == DiskImage.REQUIREMENT }
+            val others = missing.filter { it.id != DiskImage.REQUIREMENT }
             Column(Modifier.weight(1f, fill = false).padding(16.dp)) {
                 if (others.isNotEmpty()) Requirements(others)
                 if (needDisk) SetupCard(vm)
@@ -523,35 +523,14 @@ private fun TabChip(
     }
 }
 
-private const val DISK_REQUIREMENT = "Disk image"
-
-/** One prerequisite of booting a VM, with the fix shown while it's missing. */
-data class Requirement(val name: String, val fix: String)
-
-fun missingRequirements(context: Context, vm: Vm): List<Requirement> {
-    if (vm.settings.tcpBackend) return emptyList()
-    fun granted(p: String) = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-    val grant = "from a computer with adb: adb shell pm grant ${context.packageName}"
-    return buildList {
-        // PackageManager.FEATURE_VIRTUALIZATION_FRAMEWORK is @SystemApi, so spell it out.
-        if (!context.packageManager.hasSystemFeature("android.software.virtualization_framework")) {
-            add(Requirement("Android Virtualization Framework", "this device has no AVF"))
-        }
-        for (p in listOf("MANAGE_VIRTUAL_MACHINE", "USE_CUSTOM_VIRTUAL_MACHINE")) {
-            if (!granted("android.permission.$p")) add(Requirement(p, "$grant android.permission.$p"))
-        }
-        if (!DiskImage.file(context).exists()) add(Requirement(DISK_REQUIREMENT, "set it up below, or run `pocketnix provision --image …`"))
-    }
-}
+/** What the active engine still needs from the phone before it can start. */
+fun missingRequirements(context: Context, vm: Vm): List<Requirement> = vm.engine.value.requirements(context).filter { !it.satisfied }
 
 @Composable
 private fun Requirements(missing: List<Requirement>, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Before the VM can start:", style = MaterialTheme.typography.titleMedium)
-        for (r in missing) {
-            Text("✗ ${r.name}")
-            Text(r.fix, color = LocalContentColor.current.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
-        }
+        for (r in missing) Text("✗ ${r.fix}")
         Spacer(Modifier.padding(4.dp))
     }
 }

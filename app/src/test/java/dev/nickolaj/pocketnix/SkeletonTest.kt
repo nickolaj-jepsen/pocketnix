@@ -6,6 +6,10 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.TcpDialer
 import dev.nickolaj.pocketnix.agent.open
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.TcpEngine
+import dev.nickolaj.pocketnix.engine.VmSettings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ServerSocket
@@ -24,6 +28,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -113,8 +119,20 @@ class SkeletonTest {
     @Test
     fun aTabThroughTheTerminalFeature() = pending("F8e")
 
+    /** The debug TCP engine reaches the agent, and declares that it boots nothing: no power, no local disk. */
     @Test
-    fun tcpEngineCapabilities() = pending("F9")
+    fun tcpEngineCapabilities() {
+        val engine = TcpEngine("127.0.0.1", port)
+        assertFalse(engine.capabilities.power)
+        assertFalse(engine.capabilities.localDisk)
+        engine.start({ VmSettings(memoryMb = 512, cpus = 1, network = false) }, ConsoleLog())
+        assertEquals(VmState.Running, engine.state.value)
+        val (s, hello) = engine.dialer!!.open(Protocol.hello("control", "pocketnix skeleton"))
+        s.close()
+        assertEquals("hello", hello.getString("type"))
+        engine.forceStop()
+        assertNull(engine.dialer)
+    }
 
     @Test
     fun activeGuestIsTheDebugTcpRecord() = pending("F12")
