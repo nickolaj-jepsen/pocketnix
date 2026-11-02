@@ -9,8 +9,8 @@ import android.provider.DocumentsContract.Document
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import dev.nickolaj.pocketnix.GuestBridge
 import dev.nickolaj.pocketnix.agent.GuestFile
+import dev.nickolaj.pocketnix.core.mimeTypeOf
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -77,7 +77,7 @@ class SafFolder(private val resolver: ContentResolver, private val tree: Uri) : 
     override fun list(path: String): List<GuestFile> = children(path)
 
     override fun create(dir: String, name: String, isDir: Boolean): GuestFile {
-        val mime = if (isDir) Document.MIME_TYPE_DIR else GuestBridge.mimeType(name)
+        val mime = if (isDir) Document.MIME_TYPE_DIR else mimeTypeOf(name)
         val created = withId(dir) { DocumentsContract.createDocument(resolver, uri(it), mime, name) }
             ?: throw IOException("the provider didn't create $name")
         val id = DocumentsContract.getDocumentId(created)

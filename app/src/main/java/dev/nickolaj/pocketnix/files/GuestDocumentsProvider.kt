@@ -18,11 +18,11 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
 import android.webkit.MimeTypeMap
-import dev.nickolaj.pocketnix.GuestBridge
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.GuestFile
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.RangedFile
+import dev.nickolaj.pocketnix.core.mimeTypeOf
 import dev.nickolaj.pocketnix.vm
 import java.io.File
 import java.io.FileNotFoundException
@@ -257,7 +257,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId(f.path))
             add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { ctx.vm.config.value?.hostname ?: ctx.getString(R.string.app_name) })
-            add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else GuestBridge.mimeType(f.name))
+            add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else mimeTypeOf(f.name))
             add(Document.COLUMN_SIZE, if (f.dir) null else f.size)
             add(Document.COLUMN_LAST_MODIFIED, f.mtime.takeIf { it > 0 })
             add(Document.COLUMN_FLAGS, flags)

@@ -50,7 +50,6 @@ class PackageCycleTest {
             "managed" to "service" to "SetupService",
             "files" to "root" to "GuestBridge, GuestNotifications, Context.vm, R",
             "forward" to "root" to "Context.vm, R",
-            "hostfs" to "root" to "GuestBridge",
             "managed" to "root" to "Settings",
             "terminal" to "root" to "MainActivity, R",
             "gui" to "root" to "Context.vm, Vm, VmPhase, MainActivity, R",
