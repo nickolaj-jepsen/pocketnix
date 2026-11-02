@@ -1,0 +1,157 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.graphics.Typeface
+import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.FontCache
+import dev.nickolaj.pocketnix.agent.PtyBackend
+import dev.nickolaj.pocketnix.agent.Theme
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.Knob
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The terminal tabs and the module's theme, on the main thread.
+ *
+ * Each attach gives a guest with no running terminal a first tab, and applies
+ * the config's theme and font. A tab needs nothing from the control link, so
+ * tabs open, run and reopen while it's down; a detach leaves them to their own
+ * streams, which end with the agent. An agent without the terminal feature
+ * gets no tabs and no theme.
+ */
+class TerminalFeature(
+    val tabs: Tabs,
+    private val fonts: FontCache,
+    private val control: ControlChannel,
+    /** The active guest's agent, null while none runs: [FeatureHost.dialer], reachable before the first attach. */
+    private val dialer: () -> AgentDialer?,
+    private val appVersion: String,
+    /** The last module's colours, applied at once: the agent answers long after the first frame. */
+    savedColors: Map<String, String>?,
+    private val saveColors: (Map<String, String>) -> Unit,
+    override val knobs: List<Knob<*>> = emptyList(),
+    private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile
+) : Feature {
+    override val id = Wire.FEATURE_TERMINAL
+
+    private val _typeface = MutableStateFlow<Typeface?>(null)
+
+    /** The module's font, or null for the default monospace. */
+    val typeface: StateFlow<Typeface?> = _typeface.asStateFlow()
+
+    private val _themeRevision = MutableStateFlow(0)
+
+    /** Bumped when the module's colors change, for views to redraw. */
+    val themeRevision: StateFlow<Int> = _themeRevision.asStateFlow()
+
+    /** Where the terminal colours came from: default, saved or module. */
+    private var themeSource = "default"
+
+    // What an agent restart mustn't apply again: it would reset the colours a running tab's program set.
+    private var applied: Theme? = null
+
+    init {
+        savedColors?.let { applyColors(it, "saved") }
+    }
+
+    private val unserved: Boolean get() = (control.link.value as? ControlChannel.Link.Up)?.serves(id) == false
+
+    override fun attach(host: FeatureHost, scope: CoroutineScope) {
+        if (unserved) return
+        scope.launch {
+            host.control.config.map { it?.theme }.collect { theme ->
+                if (theme == null || theme == applied) return@collect
+                applied = theme
+                applyColors(theme.colors, "module")
+                saveColors(theme.colors)
+                loadFont(theme.font, theme.fontSha256)
+            }
+        }
+        // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
+        if (tabs.all().none { it.kind is Tab.Kind.Pty && it.session.isRunning }) openTab()
+    }
+
+    override fun detach(closeWindows: Boolean) {
+        if (closeWindows) applied = null
+    }
+
+    /** A new terminal tab running [profile], or [command] when set; null while the agent can't be reached. */
+    fun openTab(profile: String? = null, command: String? = null): Tab? {
+        val cfg = control.config.value
+        val name = profile ?: cfg?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
+        val backend = backend(name, command) ?: return null
+        return tabs.open(Tab.Kind.Pty(name, command), backend) { backend.agentTab }
+    }
+
+    /** Starts ended tab [id] again in a new session of its profile and command ([Tabs.reopen]); null if it can't. */
+    fun reopenTab(id: Int): Tab? {
+        val kind = tabs.all().firstOrNull { it.id == id && it.ended }?.kind as? Tab.Kind.Pty ?: return null
+        val backend = backend(kind.profile, kind.command) ?: return null
+        return tabs.reopen(id, backend) { backend.agentTab }
+    }
+
+    private fun backend(profile: String, command: String?): PtyBackend? {
+        if (unserved) return null
+        return dialer()?.let { PtyBackend(it, profile, appVersion, command) }
+    }
+
+    /** Debug builds, over adb: types [input] into tab [id], then Enter if [enter]; throws without such a tab. */
+    fun debugType(id: Int, input: String, enter: Boolean) {
+        val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
+        val text = if (enter) "$input\r" else input
+        if (text.isNotEmpty()) tab.session.write(text)
+    }
+
+    /** The control dump's line for the terminal's colours. */
+    fun themeLine(): String = "theme background=#%06x source=$themeSource".format(TerminalTheme.background and 0xffffff)
+
+    /**
+     * The control dump's tab lines, which `pocketnix control wait` parses: for
+     * every tab (only tab [only] if given; throws without it), its header and
+     * then the last [lines] of its transcript as `|<id>| <line>`. They aren't
+     * [dump]'s because each dump picks [only] and [lines].
+     */
+    fun tabLines(only: Int?, lines: Int): List<String> = buildList {
+        val shown = tabs.all().filter { only == null || it.id == only }
+        if (shown.isEmpty()) error("no tab $only")
+        for (tab in shown) {
+            add("tab ${tab.id} ${tab.kind} '${tab.title}' running=${tab.session.isRunning}")
+            val text = tab.session.emulator?.screen?.transcriptText ?: "(no emulator yet)"
+            for (line in text.lines().takeLast(lines)) add("|${tab.id}| $line")
+        }
+    }
+
+    private fun applyColors(colors: Map<String, String>, source: String) {
+        themeSource = source
+        TerminalTheme.apply(colors)
+        for (tab in tabs.all()) tab.session.emulator?.mColors?.reset()
+        _themeRevision.value++
+    }
+
+    private suspend fun loadFont(path: String?, sha: String?) {
+        if (path == null || sha == null) {
+            _typeface.value = null
+            return
+        }
+        val dialer = dialer() ?: return
+        val file = withContext(Dispatchers.IO) {
+            runCatching { fonts.get(dialer, sha) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
+        } ?: return
+        _typeface.value = runCatching { loadTypeface(file) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
+    }
+
+    private companion object {
+        const val TAG = "TerminalFeature"
+    }
+}

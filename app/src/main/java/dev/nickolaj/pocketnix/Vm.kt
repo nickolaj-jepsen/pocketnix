@@ -10,7 +10,6 @@ import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.GuestFiles
-import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.audio.AudioFeature
@@ -57,7 +56,7 @@ import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.Tabs
-import dev.nickolaj.pocketnix.terminal.TerminalTheme
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.TerminalActions
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -98,8 +97,20 @@ class Vm(private val app: Context) {
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
     private val appVersion = appInfo.helloName
     val control = ControlChannel(scope, appVersion)
-    private val fonts = FontCache(File(app.cacheDir, "fonts"), appVersion)
-    val tabs = Tabs(app, console.backend(), appVersion)
+
+    private val terminal = TerminalFeature(
+        Tabs(app, console.backend(), appVersion).apply { alerts = TabAlerts(app) { control.config.value?.hostname } },
+        FontCache(File(app.cacheDir, "fonts"), appVersion),
+        control,
+        { _engine.value.dialer },
+        appVersion,
+        settings.terminalColors,
+        { settings.terminalColors = it },
+        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn)
+    )
+
+    /** See [TerminalFeature.tabs]. */
+    val tabs: Tabs get() = terminal.tabs
 
     /** The guest's GUI windows, while its config turns GUI on. */
     val gui = GuiSession(app, appVersion)
@@ -125,17 +136,11 @@ class Vm(private val app: Context) {
     /** See [ForwardFeature.offers]. */
     val offers: StateFlow<ForwardOffers> get() = forward.offers
 
-    private val _typeface = MutableStateFlow<Typeface?>(null)
+    /** See [TerminalFeature.typeface]. */
+    val typeface: StateFlow<Typeface?> get() = terminal.typeface
 
-    /** The module's font, or null for the default monospace. */
-    val typeface: StateFlow<Typeface?> = _typeface.asStateFlow()
-
-    /** Bumped when the module's colors change, for views to redraw. */
-    private val _themeRevision = MutableStateFlow(0)
-    val themeRevision: StateFlow<Int> = _themeRevision.asStateFlow()
-
-    /** Where the terminal colours came from: default, saved or module. */
-    private var themeSource = "default"
+    /** See [TerminalFeature.themeRevision]. */
+    val themeRevision: StateFlow<Int> get() = terminal.themeRevision
 
     private val _agentLate = MutableStateFlow(false)
 
@@ -193,7 +198,7 @@ class Vm(private val app: Context) {
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature, forward, audio, notify, hostFs, filesFeature, clipboard, managed),
+        listOf(hostFeature, terminal, forward, audio, notify, hostFs, filesFeature, clipboard, managed),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -205,24 +210,8 @@ class Vm(private val app: Context) {
     ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
-        settings.terminalColors?.let { applyColors(it, "saved") }
-        scope.launch(Dispatchers.IO) {
-            LimiterKills.newest(LimiterKills.read(app), settings.limiterKillSeen)?.let { kill ->
-                settings.limiterKillSeen = kill.timestamp
-                limiterKill = kill
-                console.append("\r\n[pocketnix: ${LimiterKills.MESSAGE}]\r\n")
-                LimiterKills.notify(app)
-            }
-        }
-        tabs.alerts = TabAlerts(app) { control.config.value?.hostname }
         gui.selectTab = tabs::selectWindow
         scope.launch { gui.tabWindows.collect { ws -> tabs.windowsChanged(ws.map { it.id }) } }
-        scope.launch {
-            control.link.map { it is ControlChannel.Link.Up }.distinctUntilChanged().collect { up ->
-                // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
-                if (up && tabs.all().none { it.kind is Tab.Kind.Pty && it.session.isRunning }) openTab()
-            }
-        }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                 if (_engine.value.capabilities.localDisk) {
@@ -268,14 +257,6 @@ class Vm(private val app: Context) {
         scope.launch {
             // Kept for the next start: the GPU is fixed while the VM runs.
             control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
-        }
-        scope.launch {
-            control.config.map { it?.theme }.distinctUntilChanged().collect { theme ->
-                if (theme == null) return@collect
-                applyColors(theme.colors, "module")
-                settings.terminalColors = theme.colors
-                loadFont(theme.font, theme.fontSha256)
-            }
         }
     }
 
@@ -413,22 +394,11 @@ class Vm(private val app: Context) {
         }
     }
 
-    /** A new terminal tab running [profile], or [command] when set; null while the agent can't be reached. */
-    fun openTab(profile: String? = null, command: String? = null): Tab? {
-        val dialer = _engine.value.dialer ?: return null
-        val cfg = control.config.value
-        val name = profile ?: cfg?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
-        val backend = PtyBackend(dialer, name, appVersion, command)
-        return tabs.open(Tab.Kind.Pty(name, command), backend) { backend.agentTab }
-    }
+    /** See [TerminalFeature.openTab]. */
+    fun openTab(profile: String? = null, command: String? = null): Tab? = terminal.openTab(profile, command)
 
-    /** Starts ended tab [id] again in a new session of its profile and command ([Tabs.reopen]); null if it can't. */
-    fun reopenTab(id: Int): Tab? {
-        val dialer = _engine.value.dialer ?: return null
-        val kind = tabs.all().firstOrNull { it.id == id && it.ended }?.kind as? Tab.Kind.Pty ?: return null
-        val backend = PtyBackend(dialer, kind.profile, appVersion, kind.command)
-        return tabs.reopen(id, backend) { backend.agentTab }
-    }
+    /** See [TerminalFeature.reopenTab]. */
+    fun reopenTab(id: Int): Tab? = terminal.reopenTab(id)
 
     val config: StateFlow<GuestConfig?> get() = control.config
 
@@ -443,12 +413,8 @@ class Vm(private val app: Context) {
         tab.id
     }
 
-    /** Debug builds, over adb, on the main thread: types [input] into tab [id], then Enter if [enter]. */
-    fun debugType(id: Int, input: String, enter: Boolean) {
-        val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
-        val text = if (enter) "$input\r" else input
-        if (text.isNotEmpty()) tab.session.write(text)
-    }
+    /** See [TerminalFeature.debugType]. */
+    fun debugType(id: Int, input: String, enter: Boolean) = terminal.debugType(id, input, enter)
 
     /**
      * Debug builds, over adb, on the main thread: the VM's state and [phase], the
@@ -459,17 +425,11 @@ class Vm(private val app: Context) {
      */
     fun debugDump(only: Int?, lines: Int): List<String> = buildList {
         add("state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}")
-        add("theme background=#%06x source=$themeSource".format(TerminalTheme.background and 0xffffff))
+        add(terminal.themeLine())
         add("${engineLine(_engine.value.launched)} audio=${audio.status.name.lowercase()}")
         addAll(features.dump())
         for (line in managed.log(lines)) add("|log| $line")
-        val shown = tabs.all().filter { only == null || it.id == only }
-        if (shown.isEmpty()) error("no tab $only")
-        for (tab in shown) {
-            add("tab ${tab.id} ${tab.kind} '${tab.title}' running=${tab.session.isRunning}")
-            val text = tab.session.emulator?.screen?.transcriptText ?: "(no emulator yet)"
-            for (line in text.lines().takeLast(lines)) add("|${tab.id}| $line")
-        }
+        addAll(terminal.tabLines(only, lines))
         if (only == null) for (line in gui.dump()) add("gui $line")
     }
 
@@ -480,25 +440,6 @@ class Vm(private val app: Context) {
     fun debugStats(): String {
         val launched = _engine.value.launched
         return gui.stats().put("guestRam", launched?.guestRam).put("gpu", launched?.gpu).toString()
-    }
-
-    private fun applyColors(colors: Map<String, String>, source: String) {
-        themeSource = source
-        TerminalTheme.apply(colors)
-        for (tab in tabs.all()) tab.session.emulator?.mColors?.reset()
-        _themeRevision.value++
-    }
-
-    private suspend fun loadFont(path: String?, sha: String?) {
-        if (path == null || sha == null) {
-            _typeface.value = null
-            return
-        }
-        val dialer = _engine.value.dialer ?: return
-        val file = withContext(Dispatchers.IO) {
-            runCatching { fonts.get(dialer, sha) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
-        } ?: return
-        _typeface.value = runCatching { Typeface.createFromFile(file) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
     }
 
     private companion object {

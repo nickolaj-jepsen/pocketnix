@@ -1,0 +1,334 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.content.ContextWrapper
+import android.graphics.Typeface
+import com.termux.terminal.drainOutput
+import com.termux.terminal.end
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.FontCache
+import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Refusal
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineScope
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** [TerminalFeature] opens tabs on their own pty streams and applies the module's theme. */
+class TerminalFeatureTest {
+    private val harness = FeatureHarness()
+    private val agents = mutableListOf<FakeAgent>()
+    private val cache = Files.createTempDirectory("terminal-feature").toFile()
+    private val saved = LinkedBlockingQueue<Map<String, String>>()
+
+    @After
+    fun tearDown() {
+        harness.close()
+        agents.forEach { it.close() }
+        cache.deleteRecursively()
+        TerminalTheme.apply(emptyMap())
+    }
+
+    /** Counts its attaches and detaches; listed after the terminal, it attaches after the terminal and detaches before it. */
+    private class Attaches : Feature {
+        override val id = "attaches"
+        val count = AtomicInteger()
+        val detaches = AtomicInteger()
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {
+            count.incrementAndGet()
+        }
+
+        override fun detach(closeWindows: Boolean) {
+            detaches.incrementAndGet()
+        }
+    }
+
+    /**
+     * A guest whose control stream pushes [config] and stays until [dropControl]
+     * ends it, whose pty streams are recorded in [ptys] and write [output], and
+     * whose font stream sends [font].
+     */
+    private inner class Guest(
+        private val config: JSONObject = JSONObject().put("type", Wire.TYPE_CONFIG),
+        private val output: String = "",
+        private val font: ByteArray = ByteArray(0),
+        features: Map<String, Int>? = Protocol.FEATURES,
+        refuse: (JSONObject) -> Refusal? = { null }
+    ) {
+        val ptys = LinkedBlockingQueue<JSONObject>()
+        val typed = ByteArrayOutputStream()
+
+        @Volatile private var drop = CountDownLatch(1)
+
+        val agent = FakeAgent(
+            refuse = refuse,
+            features = features,
+            answer = { hello ->
+                when (hello.optString("stream")) {
+                    Wire.STREAM_PTY -> mapOf("tab" to "agent-tab")
+                    Wire.STREAM_FONT -> mapOf("size" to font.size)
+                    else -> emptyMap()
+                }
+            }
+        ) { c -> serve(c) }.also { agents += it }
+
+        val dialer: AgentDialer get() = agent.dialer
+
+        private fun serve(c: FakeConn) {
+            when (c.hello.optString("stream")) {
+                Wire.STREAM_CONTROL -> {
+                    c.send(config)
+                    drop.await()
+                }
+
+                Wire.STREAM_PTY -> {
+                    ptys.put(c.hello)
+                    if (output.isNotEmpty()) Frames.write(c.output, Frames.DATA, output.toByteArray())
+                    while (true) {
+                        val f = Frames.read(c.input) ?: break
+                        if (f.type == Frames.DATA) synchronized(typed) { typed.write(f.payload) }
+                    }
+                }
+
+                Wire.STREAM_FONT -> {
+                    c.output.write(font)
+                    c.output.flush()
+                }
+            }
+        }
+
+        /** Ends the control stream, as an agent restart does; the channel dials again. */
+        fun dropControl() {
+            val old = drop
+            drop = CountDownLatch(1)
+            old.countDown()
+        }
+
+        fun typed(): String = synchronized(typed) { typed.toString(Charsets.UTF_8.name()) }
+
+        fun nextPty(): JSONObject = checkNotNull(ptys.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no pty stream" }
+    }
+
+    private fun feature(guest: Guest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = TerminalFeature(
+        Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"),
+        FontCache(cache, "test"),
+        harness.control,
+        { guest?.dialer },
+        "test",
+        savedColors,
+        { saved.put(it) },
+        loadTypeface = loadTypeface
+    )
+
+    private fun themed(colors: Map<String, String> = emptyMap(), font: String? = null, sha: String? = null): JSONObject {
+        val theme = JSONObject().put("colors", JSONObject(colors))
+        font?.let { theme.put("font", it).put("fontSha256", sha) }
+        return JSONObject().put("type", Wire.TYPE_CONFIG).put("terminal", JSONObject().put("theme", theme))
+    }
+
+    private fun TerminalFeature.running() = tabs.all().filter { it.kind is Tab.Kind.Pty && it.session.isRunning }
+
+    @Test
+    fun aBootLandsInAShellAndAReconnectKeepsIt() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        val attaches = Attaches()
+        harness.start(guest.dialer, listOf(terminal, attaches))
+        guest.nextPty()
+        harness.awaitTrue("the first attach") { attaches.count.get() == 1 }
+        assertEquals(1, harness.onHost { terminal.running().size })
+
+        guest.dropControl()
+        harness.awaitTrue("the reconnect") { attaches.count.get() == 2 }
+        assertEquals(1, harness.onHost { terminal.running().size })
+        assertNull("no second tab", guest.ptys.poll())
+    }
+
+    @Test
+    fun aReconnectWithNoRunningTabOpensOne() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        harness.onHost { terminal.tabs.close(terminal.running().single().id) }
+        guest.dropControl()
+        guest.nextPty()
+    }
+
+    @Test
+    fun aLegacyAgentGetsATab() {
+        val guest = Guest(features = null)
+        harness.start(guest.dialer, listOf(feature(guest)))
+        guest.nextPty()
+    }
+
+    @Test
+    fun anAgentWithoutTheTerminalFeatureGetsNoTabsAndNoTheme() {
+        val guest = Guest(themed(mapOf("background" to "#1e1e2e")), features = Protocol.FEATURES - Wire.FEATURE_TERMINAL)
+        val terminal = feature(guest)
+        val attaches = Attaches()
+        harness.start(guest.dialer, listOf(terminal, attaches))
+        harness.awaitTrue("the attach") { attaches.count.get() == 1 }
+        harness.awaitTrue("the config") { harness.control.config.value != null }
+        assertNull(harness.onHost { terminal.openTab() })
+        assertEquals(listOf(Tab.Kind.Console), harness.onHost { terminal.tabs.all().map { it.kind } })
+        assertEquals(1, guest.agent.connections.get())
+        assertEquals("default", harness.onHost { terminal.themeLine() }.substringAfter("source="))
+    }
+
+    @Test
+    fun aTabOpensWhileTheLinkIsDown() {
+        val guest = Guest(refuse = { h -> if (h.optString("stream") == Wire.STREAM_CONTROL) Refusal("no", Wire.CODE_DISABLED) else null })
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+
+        val tab = harness.onHost { terminal.openTab("work", "/bin/top") }
+        assertNotNull(tab)
+        val hello = guest.nextPty()
+        assertEquals("work", hello.getString("profile"))
+        assertEquals("/bin/top", hello.getString("command"))
+        assertEquals(Tab.Kind.Pty("work", "/bin/top"), tab!!.kind)
+        harness.awaitTrue("the agent's id for the session") { tab.agentId == "agent-tab" }
+    }
+
+    @Test
+    fun noTabOpensWithoutAnAgent() {
+        val terminal = feature(null)
+        assertNull(harness.onHost { terminal.openTab() })
+    }
+
+    @Test
+    fun anEndedTabReopensInPlace() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val tab = harness.onHost { terminal.openTab("work", "/bin/top") }!!
+        guest.nextPty()
+        assertNull("a running tab doesn't reopen", harness.onHost { terminal.reopenTab(tab.id) })
+
+        harness.onHost { tab.session.end() }
+        val again = harness.onHost { terminal.reopenTab(tab.id) }!!
+        assertEquals(tab.id, again.id)
+        assertEquals("work", guest.nextPty().getString("profile"))
+        assertSame(again, harness.onHost { terminal.tabs.all().first { it.id == tab.id } })
+    }
+
+    @Test
+    fun typingReachesTheTabsStream() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val id = harness.onHost { terminal.running().single().id }
+        harness.onHost { terminal.debugType(id, "ls", enter = true) }
+        harness.awaitTrue("the typed line") { guest.typed() == "ls\r" }
+        assertThrows(IllegalStateException::class.java) { harness.onHost { terminal.debugType(99, "ls", enter = false) } }
+    }
+
+    @Test
+    fun tabLinesKeepTheFormThatControlWaitParses() {
+        val guest = Guest(output = "hello\r\nworld\r\n")
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val id = harness.onHost { terminal.running().single().id }
+
+        harness.awaitTrue("the output in the transcript") {
+            terminal.running().single().session.drainOutput()
+            "|$id| world" in terminal.tabLines(id, LINES)
+        }
+        val one = harness.onHost { terminal.tabLines(id, LINES) }
+        assertTrue(one.first(), one.first().startsWith("tab $id "))
+        assertTrue("|$id| hello" in one)
+
+        val all = harness.onHost { terminal.tabLines(null, 1) }
+        assertTrue(all.any { it.startsWith("tab ${terminal.tabs.console.id} ") })
+        assertTrue(all.any { it.startsWith("tab $id ") })
+        assertThrows(IllegalStateException::class.java) { harness.onHost { terminal.tabLines(99, 1) } }
+    }
+
+    @Test
+    fun savedColorsApplyBeforeTheAgentAnswers() {
+        val terminal = feature(null, savedColors = mapOf("background" to "#102030"))
+        assertEquals("theme background=#102030 source=saved", terminal.themeLine())
+    }
+
+    @Test
+    fun theModulesThemeAppliesAndIsSaved() {
+        val colors = mapOf("background" to "#1e1e2e")
+        val guest = Guest(themed(colors))
+        val terminal = feature(guest)
+        assertEquals("default", terminal.themeLine().substringAfter("source="))
+        harness.start(guest.dialer, listOf(terminal))
+        assertEquals(colors, saved.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        harness.awaitTrue("the colours") { terminal.themeLine() == "theme background=#1e1e2e source=module" }
+        assertEquals(1, terminal.themeRevision.value)
+    }
+
+    @Test
+    fun anAgentRestartKeepsTheThemeAndAGuestStopForgetsIt() {
+        val guest = Guest(themed(mapOf("background" to "#1e1e2e")))
+        val terminal = feature(guest)
+        val attaches = Attaches()
+        harness.start(guest.dialer, listOf(terminal, attaches))
+        harness.awaitTrue("the theme") { terminal.themeRevision.value == 1 }
+
+        guest.dropControl()
+        harness.awaitTrue("the reconnect") { attaches.count.get() == 2 }
+        // The attach's collector has seen the config once the host's thread is past it.
+        harness.onHost {}
+        assertEquals(1, terminal.themeRevision.value)
+
+        val before = attaches.detaches.get()
+        harness.running.value = false
+        harness.awaitTrue("the guest's stop") { attaches.detaches.get() > before }
+        harness.running.value = true
+        harness.awaitTrue("the theme again") { terminal.themeRevision.value == 2 }
+    }
+
+    @Test
+    fun aThemesFontArrivesOverAFontStream() {
+        val font = "not really a font".toByteArray()
+        val sha = MessageDigest.getInstance("SHA-256").digest(font).joinToString("") { "%02x".format(it) }
+        val loaded = LinkedBlockingQueue<File>()
+        val guest = Guest(themed(font = "/etc/font.ttf", sha = sha), font = font)
+        harness.start(
+            guest.dialer,
+            listOf(
+                feature(guest) {
+                    loaded.put(it)
+                    null
+                }
+            )
+        )
+        val file = checkNotNull(loaded.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no font fetched" }
+        assertArrayEquals(font, file.readBytes())
+    }
+
+    private companion object {
+        const val LINES = 40
+    }
+}
