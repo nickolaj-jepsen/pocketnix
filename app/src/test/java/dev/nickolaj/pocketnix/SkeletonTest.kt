@@ -1,15 +1,22 @@
 package dev.nickolaj.pocketnix
 
+import android.content.ContextWrapper
 import com.termux.terminal.TerminalBackend
+import com.termux.terminal.drainOutput
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.TcpDialer
 import dev.nickolaj.pocketnix.agent.open
+import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.Tabs
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.ServerSocket
@@ -116,8 +123,35 @@ class SkeletonTest {
         ctl.stop()
     }
 
+    /** The first tab of a boot, through the terminal feature in a host: a typed command's output reaches the dump's tab lines. */
     @Test
-    fun aTabThroughTheTerminalFeature() = pending("F8e")
+    fun aTabThroughTheTerminalFeature() = FeatureHarness().use { h ->
+        val terminal = TerminalFeature(
+            Tabs(ContextWrapper(null), ConsoleLog().backend(), "pocketnix skeleton"),
+            FontCache(File(dir, "fonts"), "pocketnix skeleton"),
+            h.control,
+            { dialer },
+            "pocketnix skeleton",
+            null,
+            {}
+        )
+        h.start(dialer, listOf(terminal))
+        val deadline = System.currentTimeMillis() + 10_000
+        fun await(what: String, condition: () -> Boolean) {
+            while (!h.onHost(condition)) {
+                check(System.currentTimeMillis() < deadline) { "no $what: " + h.onHost { terminal.tabLines(null, 40) } }
+                Thread.sleep(20)
+            }
+        }
+        await("first tab") { terminal.tabs.all().any { it.kind is Tab.Kind.Pty } }
+        val tab = h.onHost { terminal.tabs.all().first { it.kind is Tab.Kind.Pty } }
+        h.onHost { terminal.debugType(tab.id, "echo skeleton-$((6*7))", enter = true) }
+        await("echo") {
+            tab.session.drainOutput()
+            "|${tab.id}| skeleton-42" in terminal.tabLines(tab.id, 40)
+        }
+        assertTrue("the agent names its session", tab.agentId.isNotEmpty())
+    }
 
     /** The debug TCP engine reaches the agent, and declares that it boots nothing: no power, no local disk. */
     @Test
