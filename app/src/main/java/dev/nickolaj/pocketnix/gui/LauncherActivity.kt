@@ -59,9 +59,6 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.managed.Package
-import dev.nickolaj.pocketnix.managed.PackageIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -84,7 +81,7 @@ class LauncherActivity : ComponentActivity() {
         setContent {
             PocketnixTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Launcher(guestLifecycle.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature(), ::open, ::pin, ::runInTab)
+                    Launcher(guestLifecycle.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature<GuiFeature>().managedGuest, ::open, ::pin, ::runInTab)
                 }
             }
         }
@@ -114,7 +111,7 @@ private fun Launcher(
     phases: StateFlow<VmPhase>,
     configs: StateFlow<GuestConfig?>,
     gui: GuiSession,
-    guest: ManagedFeature,
+    guest: ManagedGuest,
     open: (AppEntry, String, Boolean) -> Unit,
     pin: (AppEntry) -> Unit,
     runInTab: (String) -> Unit
@@ -128,10 +125,11 @@ private fun Launcher(
     }
     val iconSize = remember { gui.iconSize(large = false) }
     // Before the agent sends a config, the app's own selections say so.
-    val managedGuest = config?.managedFlake != null || (config == null && guest.store.selections != null)
+    val managedGuest = config?.managedFlake != null || (config == null && guest.hasSelections)
+    val guiSwitch = guest.switchFor(managedGuest)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
         Text(
-            launcherStatus(phase, config?.gui?.enable, managedGuest),
+            launcherStatus(phase, config?.gui?.enable, guiSwitch),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp)
         )
@@ -144,7 +142,7 @@ private fun Launcher(
         )
         if (gui.catalog.apps.isEmpty()) {
             Text(
-                "No apps yet. With ${guiSwitch(managedGuest)} on, start the VM once: pocketnix keeps the guest's " +
+                "No apps yet. With $guiSwitch on, start the VM once: pocketnix keeps the guest's " +
                     "app list for when it's off.",
                 modifier = Modifier.padding(vertical = 24.dp)
             )
@@ -217,12 +215,12 @@ private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int
 }
 
 /** Runs nixpkgs packages ad hoc: fetched into the guest, then launched or opened in a tab. */
-private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedFeature, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
+private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
     val ask = PlanAsk()
     var status by mutableStateOf<String?>(null)
     var running by mutableStateOf(false)
 
-    suspend fun run(pkg: Package) {
+    suspend fun run(pkg: GuestPackage) {
         running = true
         status = "Fetching ${pkg.attr}…"
         try {
@@ -252,11 +250,11 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedFeature, val 
         }
     }
 
-    suspend fun keep(pkg: Package) {
+    suspend fun keep(pkg: GuestPackage) {
         running = true
         try {
-            var u = guest.addPackage(pkg.attr, false)
-            u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.addPackage(pkg.attr, true) else return }
+            var u = guest.keep(pkg.attr, false)
+            u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.keep(pkg.attr, true) else return }
             status = u.error ?: "${pkg.attr} is kept"
         } finally {
             running = false
@@ -269,15 +267,15 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedFeature, val 
 }
 
 @Composable
-private fun NixpkgsResults(guest: ManagedFeature, runner: NixpkgsRunner, query: String) {
+private fun NixpkgsResults(guest: ManagedGuest, runner: NixpkgsRunner, query: String) {
     val scope = rememberCoroutineScope()
-    var all by remember { mutableStateOf<List<Package>?>(null) }
+    var all by remember { mutableStateOf<PackageSearch?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        runCatching { guest.index.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
+        runCatching { guest.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
     }
-    val results = remember(all, query) { all?.let { PackageIndex.search(it, query, limit = 20) }.orEmpty() }
-    val kept = guest.store.packages
+    val results = remember(all, query) { all?.search(query, limit = 20).orEmpty() }
+    val kept = guest.kept
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("From nixpkgs", style = MaterialTheme.typography.titleSmall)
         Text("Run fetches one for now; Keep installs it for good.", style = MaterialTheme.typography.bodySmall)
@@ -299,9 +297,10 @@ private fun NixpkgsResults(guest: ManagedFeature, runner: NixpkgsRunner, query: 
 
 /**
  * The launcher's line above the apps; [guiEnabled] is the guest config's
- * `gui.enable`, null before one arrived, and [managed] as for [guiSwitch].
+ * `gui.enable`, null before one arrived, and [guiSwitch] what turns GUI apps
+ * on in this guest.
  */
-internal fun launcherStatus(phase: VmPhase, guiEnabled: Boolean?, managed: Boolean = false): String = when (phase) {
+fun launcherStatus(phase: VmPhase, guiEnabled: Boolean?, guiSwitch: String = MODULE_GUI_SWITCH): String = when (phase) {
     VmPhase.Stopped -> "The VM is off. Tapping an app starts it."
 
     is VmPhase.Failed -> "The VM failed: ${phase.message}. Tapping an app starts it again."
@@ -315,7 +314,7 @@ internal fun launcherStatus(phase: VmPhase, guiEnabled: Boolean?, managed: Boole
     is VmPhase.Refused -> "The guest's agent refused pocketnix: ${phase.reason}"
 
     is VmPhase.Running -> if (guiEnabled == false) {
-        guiOffHint(managed)
+        guiOffHint(guiSwitch)
     } else {
         "Apps of ${phase.host ?: "the guest"}"
     }

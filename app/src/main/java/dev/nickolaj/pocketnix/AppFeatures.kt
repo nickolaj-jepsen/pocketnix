@@ -25,11 +25,14 @@ import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
+import dev.nickolaj.pocketnix.gui.GuestPackage
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.gui.GuiUi
 import dev.nickolaj.pocketnix.gui.MENU_APPS
 import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
+import dev.nickolaj.pocketnix.gui.ManagedGuest
+import dev.nickolaj.pocketnix.gui.PackageSearch
 import dev.nickolaj.pocketnix.gui.TabStripItem
 import dev.nickolaj.pocketnix.gui.WindowTab
 import dev.nickolaj.pocketnix.gui.WindowTarget
@@ -42,6 +45,7 @@ import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
+import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.managed.ManagedDialog
@@ -50,6 +54,8 @@ import dev.nickolaj.pocketnix.managed.ManagedPhone
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.ManagedScreens
 import dev.nickolaj.pocketnix.managed.ManagedUi
+import dev.nickolaj.pocketnix.managed.PackageIndex
+import dev.nickolaj.pocketnix.managed.SERVICES
 import dev.nickolaj.pocketnix.managed.STATUS_UPDATE
 import dev.nickolaj.pocketnix.managed.SetupCard
 import dev.nickolaj.pocketnix.managed.UpdatesDialog
@@ -134,6 +140,25 @@ private class AndroidManaged(private val context: Context, private val startKeep
     override fun diskAllocated(): Long = DiskImage.allocated(context)
 
     override fun freeGb(): Int = DiskImage.freeGb(context)
+}
+
+/** What turns GUI apps on in a managed guest, which the user never writes a flake for: the app's switch. */
+internal val MANAGED_GUI_SWITCH = "${SERVICES.first { it.id == "gui" }.label} in ⋮ → $CONFIGURE"
+
+/** [ManagedGuest] on the app's [managed] feature. */
+internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGuest {
+    override val hasSelections get() = managed.store.selections != null
+    override val guiSwitch get() = MANAGED_GUI_SWITCH
+    override val kept get() = managed.store.packages
+
+    override suspend fun packages(): PackageSearch {
+        val all = managed.index.packages()
+        return PackageSearch { query, limit -> PackageIndex.search(all, query, limit).map { GuestPackage(it.attr, it.version, it.description) } }
+    }
+
+    override suspend fun run(attr: String, allowBuilds: Boolean) = managed.run(attr, allowBuilds)
+
+    override suspend fun keep(attr: String, allowBuilds: Boolean) = managed.addPackage(attr, allowBuilds)
 }
 
 /**
@@ -228,6 +253,7 @@ internal class AppFeatures(
         { terminal.tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
         { command -> terminal.openTab(command = command) != null },
         clipboard::clipboardSeen,
+        ManagedGuestOf(managed),
         uiOf = { f -> GuiUi(f.session, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
     )
 

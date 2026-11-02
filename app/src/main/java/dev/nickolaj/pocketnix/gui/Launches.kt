@@ -1,8 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.managed.CONFIGURE
-import dev.nickolaj.pocketnix.managed.SERVICES
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,11 +135,11 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
 /** What a launch's splash says, and whether it ended without a window. */
 data class SplashStatus(val text: String, val failed: Boolean = false, val canRetry: Boolean = false)
 
-/** What turns GUI apps on: the app's switch on a [managed] guest, which the user never writes a flake for, else the module option. */
-fun guiSwitch(managed: Boolean): String = if (managed) "${SERVICES.first { it.id == "gui" }.label} in ⋮ → $CONFIGURE" else "pocketnix.guest.gui.enable"
+/** What turns GUI apps on in a guest the user writes a flake for; a managed one has [ManagedGuest.guiSwitch]. */
+const val MODULE_GUI_SWITCH = "pocketnix.guest.gui.enable"
 
-/** Why a guest with `gui.enable` off has no apps; [managed] as for [guiSwitch]. */
-fun guiOffHint(managed: Boolean): String = "GUI apps are off in this guest (${guiSwitch(managed)})."
+/** Why a guest with `gui.enable` off has no apps, naming [guiSwitch]. */
+fun guiOffHint(guiSwitch: String): String = "GUI apps are off in this guest ($guiSwitch)."
 
 /** Why app-list entry [name] can't launch any more. */
 fun appGone(name: String): String = "$name is no longer installed in the guest."
@@ -150,7 +148,8 @@ fun appGone(name: String): String = "$name is no longer installed in the guest."
  * The splash's line for launching [name]: the VM booting, the GUI stream
  * connecting, the app starting, or why none of it worked. [guiEnabled] is
  * the guest config's `gui.enable`, null before the agent sent one;
- * [guiReady] that the GUI stream finished a replay; [managed] as for [guiSwitch].
+ * [guiReady] that the GUI stream finished a replay; [guiSwitch] is what turns
+ * GUI apps on in this guest.
  */
 fun splashStatus(
     name: String,
@@ -158,7 +157,7 @@ fun splashStatus(
     guiEnabled: Boolean?,
     guiReady: Boolean,
     launch: LaunchState,
-    managed: Boolean = false
+    guiSwitch: String = MODULE_GUI_SWITCH
 ): SplashStatus = when {
     launch is LaunchState.Failed -> when (launch.reason) {
         LaunchState.UNKNOWN -> SplashStatus(appGone(name), failed = true)
@@ -181,7 +180,7 @@ fun splashStatus(
 
     vm !is VmPhase.Running -> SplashStatus("Starting the VM…")
 
-    guiEnabled == false -> SplashStatus(guiOffHint(managed), failed = true)
+    guiEnabled == false -> SplashStatus(guiOffHint(guiSwitch), failed = true)
 
     !guiReady -> SplashStatus("Connecting to the guest's display…")
 

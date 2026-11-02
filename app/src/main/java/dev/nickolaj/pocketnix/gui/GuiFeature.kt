@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
 import android.content.ClipData
+import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -13,6 +14,38 @@ import kotlinx.coroutines.launch
 
 /** A running terminal tab a guest window can move into: [agentId] is its id in the guest. */
 data class WindowTarget(val agentId: String, val title: String)
+
+/** A package of nixpkgs the launcher can offer. */
+data class GuestPackage(val attr: String, val version: String, val description: String)
+
+/** The packages matching [search]'s query, best first, at most its limit. */
+fun interface PackageSearch {
+    fun search(query: String, limit: Int): List<GuestPackage>
+}
+
+/** What the launcher offers of a guest the app manages, which is another feature's. */
+interface ManagedGuest {
+    /** The app's own selections make this guest managed: all there is to go on before the agent sends a config. */
+    val hasSelections: Boolean
+
+    /** What turns GUI apps on in a managed guest. */
+    val guiSwitch: String
+
+    /** The attributes the user chose to keep. */
+    val kept: Set<String>
+
+    /** The package list's search, downloading the list if it isn't here yet; throws if that fails. */
+    suspend fun packages(): PackageSearch
+
+    /** Fetches a package to run once; the answer's run says how to start it, or its blocked plan what it would build. */
+    suspend fun run(attr: String, allowBuilds: Boolean): Updates
+
+    /** Installs a package and keeps it; the answer's blocked plan says what it would build. */
+    suspend fun keep(attr: String, allowBuilds: Boolean): Updates
+}
+
+/** What turns GUI apps on in this guest, given whether it's [managed] by the app. */
+fun ManagedGuest.switchFor(managed: Boolean): String = if (managed) guiSwitch else MODULE_GUI_SWITCH
 
 /**
  * The guest's GUI windows: [session]'s stream runs while the agent is
@@ -36,6 +69,8 @@ class GuiFeature(
     val runInTab: (String) -> Boolean,
     /** A window with focus read Android's clipboard. */
     val clipboardSeen: (ClipData) -> Unit,
+    /** The launcher's packages, for a guest the app manages. */
+    val managedGuest: ManagedGuest,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((GuiFeature) -> FeatureUi)? = null
 ) : Feature {

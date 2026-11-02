@@ -90,9 +90,9 @@ class VmPhaseTest {
     @Test
     fun aManagedGuestsGuiOffHintNamesAnotherSwitch() {
         val running = VmPhase.Running("box")
-        assertNotEquals(launcherStatus(running, guiEnabled = false), launcherStatus(running, guiEnabled = false, managed = true))
+        assertNotEquals(launcherStatus(running, guiEnabled = false), launcherStatus(running, guiEnabled = false, guiSwitch = MANAGED_GUI_SWITCH))
         val unmanaged = splashStatus("Foot", running, false, true, LaunchState.Pending)
-        val managed = splashStatus("Foot", running, false, true, LaunchState.Pending, managed = true)
+        val managed = splashStatus("Foot", running, false, true, LaunchState.Pending, guiSwitch = MANAGED_GUI_SWITCH)
         assertTrue(managed.failed)
         assertNotEquals(unmanaged.text, managed.text)
     }

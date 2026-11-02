@@ -151,7 +151,7 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(session, hashes, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {})
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(session, hashes, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {}, NoManagedGuest)
 
     private fun knob(default: Boolean) = Knob("hashes", KnobType.BOOL, default, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
 
@@ -301,4 +301,13 @@ class GuiFeatureLifecycleTest {
         // A dial stays on this machine: one the feature wrongly started shows well within this.
         const val NO_DIAL_MS = 500L
     }
+}
+
+private object NoManagedGuest : ManagedGuest {
+    override val hasSelections = false
+    override val guiSwitch = ""
+    override val kept = emptySet<String>()
+    override suspend fun packages() = error("not a managed guest")
+    override suspend fun run(attr: String, allowBuilds: Boolean) = error("not a managed guest")
+    override suspend fun keep(attr: String, allowBuilds: Boolean) = error("not a managed guest")
 }

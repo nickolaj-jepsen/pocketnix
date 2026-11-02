@@ -318,7 +318,7 @@ class GuiWindowActivity :
         watch?.cancel()
         watch = scope.launch {
             val vmFlows = combine(guestLifecycle.phase, featureHost.control.config, gui.ready) { phase, cfg, ready ->
-                { ls: LaunchState -> splashStatus(name, phase, cfg?.gui?.enable, ready, ls, managed = cfg?.managedFlake != null) }
+                { ls: LaunchState -> splashStatus(name, phase, cfg?.gui?.enable, ready, ls, guiSwitch = feature.managedGuest.switchFor(cfg?.managedFlake != null)) }
             }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
                 when (ls) {
