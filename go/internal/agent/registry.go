@@ -238,22 +238,17 @@ func (s *Server) registerFeatures() {
 			},
 		},
 		Guest:     map[string]GuestHandler{protocol.GuestHost: guestText(s.guestHost)},
-		Snapshots: []Snapshot{func(int) any { return s.wake() }},
+		Snapshots: []Snapshot{func(int) any { return s.wakes.snapshot() }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureForward, Version: protocol.FeatureForwardVersion,
-		Streams:   map[string]StreamHandler{protocol.StreamForward: s.serveForward, protocol.StreamUDP: s.serveUDP},
-		Snapshots: []Snapshot{func(int) any { return s.portSnapshot() }},
+		Streams:   map[string]StreamHandler{protocol.StreamForward: s.forward.serveForward, protocol.StreamUDP: s.forward.serveUDP},
+		Snapshots: []Snapshot{func(int) any { return s.forward.snapshot() }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureTerminal, Version: protocol.FeatureTerminalVersion,
-		Streams: map[string]StreamHandler{protocol.StreamPTY: s.servePTY, protocol.StreamFont: s.serveFont},
-		Control: map[string]ControlHandler{
-			protocol.TypeHistory: answer(func(req protocol.Request) (any, error) {
-				entries, err := history(s.config(), req.Limit)
-				return protocol.History{Type: protocol.TypeHistory, Entries: entries}, err
-			}),
-		},
+		Streams: map[string]StreamHandler{protocol.StreamPTY: s.terminal.servePTY, protocol.StreamFont: s.terminal.serveFont},
+		Control: map[string]ControlHandler{protocol.TypeHistory: answer(s.terminal.history)},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureGUI, Version: protocol.FeatureGUIVersion,

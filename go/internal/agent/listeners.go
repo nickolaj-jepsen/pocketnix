@@ -64,19 +64,21 @@ type portWatch struct {
 // forwardOffers is on, from now and across reloads, and pushes them to every
 // control stream. Unless load is nil or fails, its hints say when to rescan;
 // otherwise /proc is polled every PortPoll.
-func (s *Server) WatchPorts(load func() (PortHints, error)) {
-	s.ports.mu.Lock()
-	s.ports.watching, s.ports.load = true, load
-	s.ports.mu.Unlock()
-	s.portsConfigured()
+func (s *Server) WatchPorts(load func() (PortHints, error)) { s.forward.watch(load) }
+
+func (f *forward) watch(load func() (PortHints, error)) {
+	f.ports.mu.Lock()
+	f.ports.watching, f.ports.load = true, load
+	f.ports.mu.Unlock()
+	f.configured()
 }
 
-// portsConfigured follows a new config: it resolves the session user's uid,
+// configured follows a new config: it resolves the session user's uid,
 // starts or stops the watcher, and pushes what the new filter leaves.
-func (s *Server) portsConfigured() {
-	p := &s.ports
+func (f *forward) configured() {
+	p := &f.ports
 	p.mu.Lock()
-	cfg := s.config()
+	cfg := f.core.config()
 	on := p.watching && cfg.ForwardOffers.Enable
 	p.uid = -1
 	if u, err := sessionUser(cfg.User); err == nil {
@@ -89,18 +91,18 @@ func (s *Server) portsConfigured() {
 		var ctx context.Context
 		ctx, p.stop = context.WithCancel(context.Background())
 		p.gen++
-		go s.watchPorts(ctx, p.gen, p.load)
+		go f.watchPorts(ctx, p.gen, p.load)
 	case !on && p.stop != nil:
 		p.stop()
 		p.stop, p.socks = nil, nil
 		p.gen++
 	}
 	p.mu.Unlock()
-	s.portsChanged()
+	f.changed()
 }
 
-func (s *Server) watchPorts(ctx context.Context, gen int, load func() (PortHints, error)) {
-	poll := s.PortPoll
+func (f *forward) watchPorts(ctx context.Context, gen int, load func() (PortHints, error)) {
+	poll := f.tune.PortPoll
 	if poll <= 0 {
 		poll = PortPollInterval
 	}
@@ -138,7 +140,7 @@ func (s *Server) watchPorts(ctx context.Context, gen int, load func() (PortHints
 	}
 	var lastErr string
 	for {
-		socks, err := scanSockets(s.procNet())
+		socks, err := scanSockets(f.procNet())
 		if err != nil {
 			if err.Error() != lastErr {
 				log.Printf("port watcher: %v", err)
@@ -146,7 +148,7 @@ func (s *Server) watchPorts(ctx context.Context, gen int, load func() (PortHints
 			lastErr = err.Error()
 		} else {
 			lastErr = ""
-			s.portsScanned(gen, socks)
+			f.scanned(gen, socks)
 		}
 		select {
 		case <-ctx.Done():
@@ -170,50 +172,50 @@ func (s *Server) watchPorts(ctx context.Context, gen int, load func() (PortHints
 	}
 }
 
-func (s *Server) procNet() string {
-	if s.ProcNet == "" {
+func (f *forward) procNet() string {
+	if f.tune.ProcNet == "" {
 		return "/proc/net"
 	}
-	return s.ProcNet
+	return f.tune.ProcNet
 }
 
-func (s *Server) portsScanned(gen int, socks []socket) {
-	s.ports.mu.Lock()
-	if gen != s.ports.gen {
-		s.ports.mu.Unlock()
+func (f *forward) scanned(gen int, socks []socket) {
+	f.ports.mu.Lock()
+	if gen != f.ports.gen {
+		f.ports.mu.Unlock()
 		return
 	}
-	s.ports.socks = socks
-	s.ports.mu.Unlock()
-	s.portsChanged()
+	f.ports.socks = socks
+	f.ports.mu.Unlock()
+	f.changed()
 }
 
 // ownPort counts one more (d 1) or one fewer (d -1) agent listener on port.
-func (s *Server) ownPort(port, d int) {
-	s.ports.mu.Lock()
-	if s.ports.own == nil {
-		s.ports.own = map[int]int{}
+func (f *forward) ownPort(port, d int) {
+	f.ports.mu.Lock()
+	if f.ports.own == nil {
+		f.ports.own = map[int]int{}
 	}
-	if s.ports.own[port] += d; s.ports.own[port] <= 0 {
-		delete(s.ports.own, port)
+	if f.ports.own[port] += d; f.ports.own[port] <= 0 {
+		delete(f.ports.own, port)
 	}
-	s.ports.mu.Unlock()
-	s.portsChanged()
+	f.ports.mu.Unlock()
+	f.changed()
 }
 
-// portsChanged pushes the snapshot if it differs from the last one pushed:
+// changed pushes the snapshot if it differs from the last one pushed:
 // after a scan, or a config or listener of the agent's that filters it
 // differently. With offers off it is empty, which withdraws the offers an
 // earlier config, or an earlier run of the agent, made.
-func (s *Server) portsChanged() {
-	p := &s.ports
+func (f *forward) changed() {
+	p := &f.ports
 	p.mu.Lock()
 	on := p.stop != nil
 	if on && p.socks == nil {
 		p.mu.Unlock()
 		return
 	}
-	cfg := s.config()
+	cfg := f.core.config()
 	snap := protocol.PortListeners{LAN: cfg.ForwardOffers.LAN, Ports: []int{}}
 	if on {
 		snap.Ports = offerable(p.socks, p.uid, cfg.Forwards, p.own)
@@ -235,19 +237,19 @@ func (s *Server) portsChanged() {
 	case prev != nil:
 		log.Printf("port offers: off, withdrawn")
 	}
-	s.pushLatest(func() any { return s.portSnapshot() })
+	f.core.pushLatest(func() any { return f.snapshot() })
 }
 
-// portSnapshot is the snapshot for a control stream: empty before the first
+// snapshot is the snapshot for a control stream: empty before the first
 // scan and while offers are off.
-func (s *Server) portSnapshot() protocol.PortListeners {
-	p := &s.ports
+func (f *forward) snapshot() protocol.PortListeners {
+	p := &f.ports
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.last != nil {
 		return *p.last
 	}
-	return protocol.PortListeners{LAN: s.config().ForwardOffers.LAN}
+	return protocol.PortListeners{LAN: f.core.config().ForwardOffers.LAN}
 }
 
 // socket is a line of /proc/net/tcp or tcp6.
@@ -306,14 +308,14 @@ func moduleForward(forwards []protocol.Forward, port int) bool {
 // sessionListener errs unless the session user owns every dialable
 // listener on port, read from /proc now: a forward the module didn't
 // declare reaches only the session user's servers.
-func (s *Server) sessionListener(port int) error {
-	socks, err := scanSockets(s.procNet())
+func (f *forward) sessionListener(port int) error {
+	socks, err := scanSockets(f.procNet())
 	if err != nil {
 		return err
 	}
-	s.ports.mu.Lock()
-	uid := s.ports.uid
-	s.ports.mu.Unlock()
+	f.ports.mu.Lock()
+	uid := f.ports.uid
+	f.ports.mu.Unlock()
 	mine, listening := owned(socks, uid)[port]
 	switch {
 	case !listening:

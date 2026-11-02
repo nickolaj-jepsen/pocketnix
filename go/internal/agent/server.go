@@ -12,9 +12,7 @@ import (
 	"log"
 	"net"
 	"os"
-	"strconv"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
@@ -56,18 +54,28 @@ type Server struct {
 	// [protocol.HostState.StorageAvailable] caps; empty caps none.
 	Balloon string
 	host    hostTracker
-	wakes   wakeTracker
 	hostfs  hostFolders
 
-	// PortPoll is how often the port watcher polls /proc without hints;
-	// zero is PortPollInterval.
-	PortPoll time.Duration
-	// ProcNet holds the tcp and tcp6 tables the port watcher reads; empty
-	// is /proc/net.
-	ProcNet string
-	ports   portWatch
+	// PortWatchConfig tunes the forward feature's port watcher.
+	PortWatchConfig
+
+	// Features with state of their own, which reach the agent only through
+	// agentCore.
+	terminal *terminal
+	forward  *forward
+	wakes    *wakeTracker
 
 	features registry
+}
+
+// agentCore is what a feature reaches of the agent outside its own state.
+type agentCore interface {
+	// config is the config in force.
+	config() *File
+	// hello is the agent's Hello for a stream at the negotiated version v.
+	hello(v int) protocol.Hello
+	// pushLatest sends msg() to every control stream (see [Server.pushLatest]).
+	pushLatest(msg func() any)
 }
 
 // New loads the config file at path.
@@ -77,11 +85,14 @@ func New(path string) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{Version: "dev", path: path, cfg: cfg, controls: map[*lockedWriter]struct{}{}, Updates: NewUpdater()}
+	s.terminal = &terminal{core: s}
+	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
+	s.wakes = &wakeTracker{core: s}
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }
 	s.Updates.Offline = s.knownOffline
-	s.portsConfigured()
+	s.forward.configured()
 	return s, nil
 }
 
@@ -97,8 +108,8 @@ func (s *Server) Reload() error {
 	s.mu.Unlock()
 	s.pushLatest(func() any { return configMessage(s.config()) })
 	s.Updates.Configure(cfg.Updates)
-	s.wakeChanged()
-	s.portsConfigured()
+	s.wakes.changed()
+	s.forward.configured()
 	return nil
 }
 
@@ -150,8 +161,8 @@ func configMessage(f *File) protocol.Config {
 // offered for forwarding.
 func (s *Server) Serve(l net.Listener) error {
 	if a, ok := l.Addr().(*net.TCPAddr); ok {
-		s.ownPort(a.Port, 1)
-		defer s.ownPort(a.Port, -1)
+		s.forward.ownPort(a.Port, 1)
+		defer s.forward.ownPort(a.Port, -1)
 	}
 	for {
 		c, err := l.Accept()
@@ -343,122 +354,4 @@ func (s *Server) power(action string) error {
 		return s.Power.Reboot()
 	}
 	return s.Power.Poweroff()
-}
-
-func (s *Server) serveForward(c net.Conn, h protocol.Hello, v int) {
-	port := h.Port
-	if port < 1 || port > 65535 {
-		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
-		return
-	}
-	if !moduleForward(s.config().Forwards, port) {
-		if err := s.sessionListener(port); err != nil {
-			rejectErr(c, err)
-			return
-		}
-	}
-	t, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 10*time.Second)
-	// A server for "localhost" may listen on ::1 alone (Node, Vite).
-	if errors.Is(err, syscall.ECONNREFUSED) {
-		if t6, err6 := net.DialTimeout("tcp", net.JoinHostPort("::1", strconv.Itoa(port)), 10*time.Second); err6 == nil {
-			t, err = t6, nil
-		}
-	}
-	if err != nil {
-		rejectErr(c, err)
-		return
-	}
-	defer t.Close()
-	if protocol.WriteJSON(c, s.hello(v)) != nil {
-		return
-	}
-	splice(c, t)
-}
-
-// serveUDP relays datagrams between the stream and a UDP socket connected to
-// port on the loopback, until the app closes the stream.
-func (s *Server) serveUDP(c net.Conn, h protocol.Hello, v int) {
-	port := h.Port
-	if port < 1 || port > 65535 {
-		reject(c, protocol.CodeInvalid, fmt.Sprintf("port %d out of range", port))
-		return
-	}
-	u, err := net.Dial("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		rejectErr(c, err)
-		return
-	}
-	defer u.Close()
-	if protocol.WriteJSON(c, s.hello(v)) != nil {
-		return
-	}
-	go func() {
-		defer c.Close()
-		buf := make([]byte, protocol.MaxDatagram)
-		for {
-			n, err := u.Read(buf)
-			// Nothing listening yet (ICMP port unreachable): the service may start later.
-			if errors.Is(err, syscall.ECONNREFUSED) {
-				continue
-			}
-			if err != nil || protocol.WriteDatagram(c, buf[:n]) != nil {
-				return
-			}
-		}
-	}()
-	r := bufio.NewReader(c)
-	buf := make([]byte, protocol.MaxDatagram)
-	for {
-		n, err := protocol.ReadDatagram(r, buf)
-		if err != nil {
-			return
-		}
-		u.Write(buf[:n])
-	}
-}
-
-// splice copies both ways, passing each side's EOF on as a half-close.
-func splice(a, b net.Conn) {
-	done := make(chan struct{}, 2)
-	cp := func(dst, src net.Conn) {
-		io.Copy(dst, src)
-		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
-			cw.CloseWrite()
-		} else {
-			dst.Close()
-		}
-		done <- struct{}{}
-	}
-	go cp(a, b)
-	go cp(b, a)
-	<-done
-	<-done
-}
-
-func (s *Server) serveFont(c net.Conn, _ protocol.Hello, v int) {
-	path := s.config().Terminal.Theme.Font
-	if path == "" {
-		reject(c, protocol.CodeDisabled, "no font configured")
-		return
-	}
-	f, err := configuredFile(userHome(s.config().User), path)
-	if err != nil {
-		rejectErr(c, err)
-		return
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err == nil && !fi.Mode().IsRegular() {
-		err = fmt.Errorf("font %s is not a regular file", path)
-	}
-	if err != nil {
-		rejectErr(c, err)
-		return
-	}
-	h := s.hello(v)
-	h.Size = fi.Size()
-	if protocol.WriteJSON(c, h) != nil {
-		return
-	}
-	io.CopyN(c, f, fi.Size())
 }

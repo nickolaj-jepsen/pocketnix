@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -31,8 +32,14 @@ const exitDrain = 500 * time.Millisecond
 // hangupGrace is how long a hung-up session gets to exit before it's killed.
 const hangupGrace = 10 * time.Second
 
-func (s *Server) servePTY(c net.Conn, hello protocol.Hello, v int) {
-	cfg := s.config()
+// terminal is the terminal feature: tabs on a pty, the theme's font and the
+// shell history. It keeps no state of its own; each tab is its stream's.
+type terminal struct{ core agentCore }
+
+// servePTY runs a login shell for one tab, until it exits or the app closes
+// the stream.
+func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
+	cfg := t.core.config()
 	prof, ok := cfg.profile(hello.Profile)
 	if !ok {
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("unknown profile %q", hello.Profile))
@@ -57,7 +64,7 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	}
 	defer ptmx.Close()
 	w := &lockedWriter{w: c}
-	h := s.hello(v)
+	h := t.core.hello(v)
 	h.Tab = tab
 	if protocol.WriteJSON(w, h) != nil {
 		cmd.Process.Kill()
@@ -126,6 +133,42 @@ func (s *Server) servePTY(c net.Conn, hello protocol.Hello, v int) {
 		ptmx.Close()
 	}
 	protocol.WriteFrame(w, protocol.FrameExit, protocol.EncodeExit(status))
+}
+
+// serveFont sends the theme's font file.
+func (t *terminal) serveFont(c net.Conn, _ protocol.Hello, v int) {
+	cfg := t.core.config()
+	path := cfg.Terminal.Theme.Font
+	if path == "" {
+		reject(c, protocol.CodeDisabled, "no font configured")
+		return
+	}
+	f, err := configuredFile(userHome(cfg.User), path)
+	if err != nil {
+		rejectErr(c, err)
+		return
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("font %s is not a regular file", path)
+	}
+	if err != nil {
+		rejectErr(c, err)
+		return
+	}
+	h := t.core.hello(v)
+	h.Size = fi.Size()
+	if protocol.WriteJSON(c, h) != nil {
+		return
+	}
+	io.CopyN(c, f, fi.Size())
+}
+
+// history answers a history request from the session user's shell history.
+func (t *terminal) history(req protocol.Request) (any, error) {
+	entries, err := history(t.core.config(), req.Limit)
+	return protocol.History{Type: protocol.TypeHistory, Entries: entries}, err
 }
 
 // hangup signals the session's group: closing the master would hang up the

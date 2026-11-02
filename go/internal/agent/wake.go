@@ -52,38 +52,40 @@ func wakeOf(list []inhibitor, c WakeLocksConfig) protocol.Wake {
 	return w
 }
 
-// wakeTracker keeps logind's last inhibitor list and the wake state the
-// app last heard.
+// wakeTracker is the host feature's wake state: logind's last inhibitor
+// list and the wake state the app last heard.
 type wakeTracker struct {
+	core agentCore
+
 	mu   sync.Mutex
 	list []inhibitor
 	last protocol.Wake
 }
 
-// wake is the current wake state, for a control stream that just opened.
-func (s *Server) wake() protocol.Wake {
-	s.wakes.mu.Lock()
-	defer s.wakes.mu.Unlock()
-	return wakeOf(s.wakes.list, s.config().Power.WakeLocks)
+// snapshot is the current wake state, for a control stream that just opened.
+func (t *wakeTracker) snapshot() protocol.Wake {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return wakeOf(t.list, t.core.config().Power.WakeLocks)
 }
 
 // setInhibitors takes logind's list (nil: unknown) and pushes the wake
 // state when it changed.
-func (s *Server) setInhibitors(list []inhibitor) {
-	s.wakes.mu.Lock()
-	s.wakes.list = list
-	s.wakes.mu.Unlock()
-	s.wakeChanged()
+func (t *wakeTracker) setInhibitors(list []inhibitor) {
+	t.mu.Lock()
+	t.list = list
+	t.mu.Unlock()
+	t.changed()
 }
 
-// wakeChanged pushes the wake state if it differs from the last one pushed:
+// changed pushes the wake state if it differs from the last one pushed:
 // after a new inhibitor list, or a config that filters it differently.
-func (s *Server) wakeChanged() {
-	s.wakes.mu.Lock()
-	w := wakeOf(s.wakes.list, s.config().Power.WakeLocks)
-	same := w.Held == s.wakes.last.Held && slices.Equal(w.Holders, s.wakes.last.Holders)
-	s.wakes.last = w
-	s.wakes.mu.Unlock()
+func (t *wakeTracker) changed() {
+	t.mu.Lock()
+	w := wakeOf(t.list, t.core.config().Power.WakeLocks)
+	same := w.Held == t.last.Held && slices.Equal(w.Holders, t.last.Holders)
+	t.last = w
+	t.mu.Unlock()
 	if same {
 		return
 	}
@@ -92,15 +94,17 @@ func (s *Server) wakeChanged() {
 	} else {
 		log.Printf("nothing keeps the phone awake")
 	}
-	s.pushLatest(func() any { return s.wake() })
+	t.core.pushLatest(func() any { return t.snapshot() })
 }
 
 // WatchInhibitors follows logind's inhibitors until ctx ends. logind
 // signals every change, so an idle guest isn't woken to look.
-func (s *Server) WatchInhibitors(ctx context.Context) {
+func (s *Server) WatchInhibitors(ctx context.Context) { s.wakes.watch(ctx) }
+
+func (t *wakeTracker) watch(ctx context.Context) {
 	for {
-		err := s.watchInhibitors(ctx)
-		s.setInhibitors(nil)
+		err := t.watchInhibitors(ctx)
+		t.setInhibitors(nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -113,7 +117,7 @@ func (s *Server) WatchInhibitors(ctx context.Context) {
 	}
 }
 
-func (s *Server) watchInhibitors(ctx context.Context) error {
+func (t *wakeTracker) watchInhibitors(ctx context.Context) error {
 	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
 	if err != nil {
 		return err
@@ -135,7 +139,7 @@ func (s *Server) watchInhibitors(ctx context.Context) error {
 		if err := obj.CallWithContext(ctx, login1Manager+".ListInhibitors", 0).Store(&list); err != nil {
 			return err
 		}
-		s.setInhibitors(list)
+		t.setInhibitors(list)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
