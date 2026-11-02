@@ -1,66 +1,21 @@
 package dev.nickolaj.pocketnix
 
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
-import dev.nickolaj.pocketnix.agent.FontCache
-import dev.nickolaj.pocketnix.agent.Forward
-import dev.nickolaj.pocketnix.agent.GuestConfig
-import dev.nickolaj.pocketnix.agent.GuestFiles
-import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
-import dev.nickolaj.pocketnix.audio.AudioFeature
-import dev.nickolaj.pocketnix.audio.GuestAudio
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Features
-import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.BootMenu
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.engine.MemoryLimit
-import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmEngine
-import dev.nickolaj.pocketnix.engine.engineLine
-import dev.nickolaj.pocketnix.files.AndroidClipboard
-import dev.nickolaj.pocketnix.files.AndroidFiles
-import dev.nickolaj.pocketnix.files.AndroidStarter
-import dev.nickolaj.pocketnix.files.ClipboardFeature
-import dev.nickolaj.pocketnix.files.FilesFeature
-import dev.nickolaj.pocketnix.files.Opens
-import dev.nickolaj.pocketnix.files.Transfers
-import dev.nickolaj.pocketnix.forward.ForwardFeature
-import dev.nickolaj.pocketnix.forward.ForwardOffers
-import dev.nickolaj.pocketnix.forward.OfferNotifications
-import dev.nickolaj.pocketnix.forward.PortForwards
-import dev.nickolaj.pocketnix.gui.GuiFeature
-import dev.nickolaj.pocketnix.gui.GuiSession
-import dev.nickolaj.pocketnix.gui.WindowTarget
-import dev.nickolaj.pocketnix.host.HostFeature
-import dev.nickolaj.pocketnix.host.HostMonitor
-import dev.nickolaj.pocketnix.host.HostStateSource
-import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
-import dev.nickolaj.pocketnix.hostfs.HostFsFeature
-import dev.nickolaj.pocketnix.hostfs.SafFolder
-import dev.nickolaj.pocketnix.hostfs.SharedFolders
-import dev.nickolaj.pocketnix.managed.AndroidManaged
-import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.managed.ManagedPrefs
-import dev.nickolaj.pocketnix.notify.NotifyFeature
-import dev.nickolaj.pocketnix.service.SetupService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
-import dev.nickolaj.pocketnix.terminal.Tab
-import dev.nickolaj.pocketnix.terminal.TabAlerts
-import dev.nickolaj.pocketnix.terminal.Tabs
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.ui.TerminalActions
-import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,11 +37,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
 
 /**
- * The app's one VM and everything that lives with it. Owned by [PocketnixApp];
- * the foreground service keeps the process (and so this) alive while the VM runs.
+ * The app's one VM: its engine and lifecycle, the agent's control link, and
+ * the features ([features]) that run on it. Owned by [PocketnixApp]; the
+ * foreground service keeps the process (and so this) alive while the VM runs.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Vm(private val app: Context) {
@@ -97,63 +52,20 @@ class Vm(private val app: Context) {
     val settings = Settings(app)
     val console = ConsoleLog()
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
-    private val appVersion = appInfo.helloName
-    val control = ControlChannel(scope, appVersion)
+    val control = ControlChannel(scope, appInfo.helloName)
 
-    private val terminal = TerminalFeature(
-        Tabs(app, console.backend(), appVersion).apply { alerts = TabAlerts(app) { control.config.value?.hostname } },
-        FontCache(File(app.cacheDir, "fonts"), appVersion),
-        control,
-        { _engine.value.dialer },
-        appVersion,
-        settings.terminalColors,
-        { settings.terminalColors = it },
-        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn)
-    )
+    private val parts = AppFeatures(app, scope, appInfo, settings, console, control) { _engine.value.dialer }
 
-    /** See [TerminalFeature.tabs]. */
-    val tabs: Tabs get() = terminal.tabs
+    val sharedFolders = parts.sharedFolders
+    val terminalActions = parts.terminalActions
 
-    private val guiFeature = GuiFeature(
-        GuiSession(app, appVersion),
-        KnobRegistry.guiHashes,
-        scope,
-        tabs::selectWindow,
-        tabs::windowsChanged,
-        { tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
-        { command -> openTab(command = command) != null },
-        { syncClipboard(it) }
-    )
-
-    /** See [GuiFeature.session]. */
-    val gui: GuiSession get() = guiFeature.session
-
-    private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
-
-    private val avf by lazy { AvfEngine(app) }
-    private val _engine = MutableStateFlow(pickEngine())
+    private val engines = AppEngines(app, settings)
+    private val _engine = MutableStateFlow(engines.picked())
     val engine: StateFlow<VmEngine> = _engine.asStateFlow()
     val state: StateFlow<VmState> = _engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, VmState.Stopped)
 
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
-
-    private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
-
-    /** See [ForwardFeature.errors]. */
-    val forwardErrors: StateFlow<List<String>> get() = forward.errors
-
-    /** See [ForwardFeature.listeningForwards]. */
-    fun listeningForwards(): List<Forward> = forward.listeningForwards()
-
-    /** See [ForwardFeature.offers]. */
-    val offers: StateFlow<ForwardOffers> get() = forward.offers
-
-    /** See [TerminalFeature.typeface]. */
-    val typeface: StateFlow<Typeface?> get() = terminal.typeface
-
-    /** See [TerminalFeature.themeRevision]. */
-    val themeRevision: StateFlow<Int> get() = terminal.themeRevision
 
     private val _agentLate = MutableStateFlow(false)
 
@@ -165,28 +77,6 @@ class Vm(private val app: Context) {
         combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) }
             .stateIn(scope, SharingStarted.Eagerly, vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname))
 
-    val updates: StateFlow<Updates?> get() = control.updates
-
-    private val notifications = GuestNotifications(app) { control.config.value?.hostname }
-    private val notify = NotifyFeature(notifications)
-    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice)) { control.config.value?.hostname }
-    private val filesFeature = FilesFeature(opens, appVersion, AndroidFiles(app))
-    private val androidClipboard = AndroidClipboard(app)
-    private val clipboard = ClipboardFeature(androidClipboard, appVersion)
-
-    /** A guest's picks and saves, once the user answered the picker. */
-    val transfers = Transfers(app, control, filesFeature::files)
-
-    /** Links and shares from the terminal: see [TerminalActions]. */
-    val terminalActions = TerminalActions(app, scope, opens, { control.config.value?.hostname }, ::listeningForwards, { offers.value.listening }, forward::forwardForLink) { path ->
-        control.call(JSONObject().put("type", "resolve-path").put("path", path)).optString("path")
-    }
-
-    private val hostFeature = HostFeature(HostMonitor(app))
-
-    /** The phone's network, power and timezone, watched while the agent is connected. */
-    val host: HostStateSource get() = hostFeature.source
-
     private val wakeLocksAllowed = settings.flow(KnobRegistry.wakeLocks)
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
@@ -195,28 +85,15 @@ class Vm(private val app: Context) {
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    /** The guest the app sets up and configures, when its module says it's one. */
-    val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app), appInfo, settings, KnobRegistry.releaseUrl, scope)
-
-    /** Android folders mounted in the guest. */
-    val sharedFolders = SharedFolders(app)
-    private val hostFs = HostFsFeature(
-        sharedFolders.folders,
-        HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, android.net.Uri.parse(it.uri)) }
-    )
-
-    /** See [HostFsFeature.links]. */
-    val hostFolders: HostFolderLinks get() = hostFs.links
-
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature, terminal, forward, audio, notify, hostFs, filesFeature, clipboard, managed, guiFeature),
+        parts.list,
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
         _engine.map { it.capabilities }.stateIn(scope, SharingStarted.Eagerly, _engine.value.capabilities),
-        MutableStateFlow(LOCAL_GUEST).asStateFlow(),
+        MutableStateFlow(AppEngines.LOCAL_GUEST).asStateFlow(),
         appInfo,
         settings,
         AppForeground.process.visible
@@ -251,17 +128,10 @@ class Vm(private val app: Context) {
         }
     }
 
-    private fun pickEngine(): VmEngine = if (settings.tcpBackend) {
-        val (host, port) = settings.tcpAddress.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 9100) }
-        TcpEngine(host, port)
-    } else {
-        avf
-    }
-
     /** Re-reads the backend setting; only while stopped. */
     fun reloadEngine() {
         if (state.value == VmState.Running || state.value == VmState.Starting) return
-        _engine.value = pickEngine()
+        _engine.value = engines.picked()
     }
 
     /**
@@ -283,7 +153,7 @@ class Vm(private val app: Context) {
         if (state.value == VmState.Running || state.value == VmState.Starting) return
         val e = _engine.value
         if (bootMenu && e.capabilities.bootMenu) {
-            tabs.select(tabs.console.id)
+            parts.showConsole()
             BootMenu(console, scope).tap()
         }
         if (e.ownsGuest) {
@@ -325,34 +195,8 @@ class Vm(private val app: Context) {
 
     /** Asks the guest to reboot; the engine boots it again (into the default generation). */
     fun reboot() {
-        scope.launch { control.request("reboot") }
+        scope.launch { control.request(Wire.TYPE_REBOOT) }
     }
-
-    /** See [FilesFeature.files]. */
-    fun files(): GuestFiles? = filesFeature.files()
-
-    /**
-     * Hands Android's clipboard, read on focus ([AndroidClipboard.seen]), to
-     * the guest ([ClipboardFeature.offer]).
-     */
-    fun syncClipboard(clip: ClipData) {
-        clipboard.clipboardSeen(clip)
-    }
-
-    /** See [NotifyFeature.answer]. */
-    fun answerNotification(id: Long, key: String?) = notify.answer(id, key)
-
-    /** See [ForwardFeature.answerOffer]. */
-    suspend fun answerOffer(port: Int, allow: Boolean) = forward.answerOffer(port, allow)
-
-    /** See [ForwardFeature.forwardForLink]. */
-    suspend fun forwardForLink(port: Int): Forward = forward.forwardForLink(port)
-
-    /** See [ForwardFeature.answerOfferLater]. */
-    fun answerOfferLater(port: Int, allow: Boolean) = forward.answerOfferLater(port, allow)
-
-    /** See [FilesFeature.shareText]. */
-    suspend fun shareText(text: String): String = filesFeature.shareText(text)
 
     /** Graceful: the agent powers the guest off; a hard stop follows if it can't or doesn't in time. */
     fun stop() {
@@ -362,7 +206,7 @@ class Vm(private val app: Context) {
             try {
                 val e = _engine.value
                 // Without power, the guest outlives the app's stop, which only disconnects.
-                val asked = e.capabilities.power && control.link.value is ControlChannel.Link.Up && control.request("poweroff")
+                val asked = e.capabilities.power && control.link.value is ControlChannel.Link.Up && control.request(Wire.TYPE_POWEROFF)
                 if (asked) {
                     val down = withTimeoutOrNull(GRACEFUL_STOP_MS) { state.first { it != VmState.Running && it != VmState.Starting } }
                     if (down == null) {
@@ -378,52 +222,24 @@ class Vm(private val app: Context) {
         }
     }
 
-    /** See [TerminalFeature.openTab]. */
-    fun openTab(profile: String? = null, command: String? = null): Tab? = terminal.openTab(profile, command)
-
-    /** See [TerminalFeature.reopenTab]. */
-    fun reopenTab(id: Int): Tab? = terminal.reopenTab(id)
-
-    val config: StateFlow<GuestConfig?> get() = control.config
-
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope
 
-    /** See [TerminalFeature.debugType]. */
-    fun debugType(id: Int, input: String, enter: Boolean) = terminal.debugType(id, input, enter)
+    /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
+    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(
+        "state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}",
+        _engine.value.launched,
+        features.dump(),
+        only,
+        lines
+    )
 
-    /**
-     * Debug builds, over adb, on the main thread: the VM's state and [phase], the
-     * terminal background and where it came from, what the last launch gave
-     * the VM and the guest sound's stream, the features' lines, the updates'
-     * log's last [lines], the last [lines] of every tab's transcript (only tab
-     * [only]'s if given) and, for all tabs, the GUI windows.
-     */
-    fun debugDump(only: Int?, lines: Int): List<String> = buildList {
-        add("state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}")
-        add(terminal.themeLine())
-        add("${engineLine(_engine.value.launched)} audio=${audio.status.name.lowercase()}")
-        addAll(features.dump())
-        for (line in managed.log(lines)) add("|log| $line")
-        addAll(terminal.tabLines(only, lines))
-        if (only == null) for (line in gui.dump()) add("gui $line")
-    }
-
-    /**
-     * Debug builds, over adb: the GUI link's [GuiSession.stats] as JSON, with
-     * the last launch's `guestRam` and `gpu` ([Launched]) once there is one.
-     */
-    fun debugStats(): String {
-        val launched = _engine.value.launched
-        return gui.stats().put("guestRam", launched?.guestRam).put("gpu", launched?.gpu).toString()
-    }
+    /** Debug builds, over adb: see [AppFeatures.debugStats]. */
+    fun debugStats(): String = parts.debugStats(_engine.value.launched)
 
     private companion object {
         const val TAG = "Vm"
         const val GRACEFUL_STOP_MS = 30_000L
         const val AGENT_LATE_MS = 120_000L
-
-        // Settings' guest: knob values and the active guest are the local one's.
-        val LOCAL_GUEST = GuestRecord.Local("This phone", AvfEngine.ID)
     }
 }

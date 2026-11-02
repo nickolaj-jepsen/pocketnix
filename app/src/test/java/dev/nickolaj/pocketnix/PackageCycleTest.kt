@@ -47,13 +47,13 @@ class PackageCycleTest {
         val TOLERATED = mapOf(
             "gui" to "ui" to "missingRequirements, MainItem, PlanAsk",
             "gui" to "managed" to "the launcher's package search, SERVICES",
-            "files" to "root" to "GuestNotifications, Context.vm, R",
-            "forward" to "root" to "Context.vm, R",
+            "files" to "root" to "GuestNotifications, R",
+            "forward" to "root" to "R",
             "terminal" to "root" to "MainActivity, R",
-            "gui" to "root" to "Context.vm, Vm, VmPhase, MainActivity, R",
+            "gui" to "root" to "PocketnixApp, Vm, VmPhase, MainActivity, R",
             "ui" to "root" to "Vm, Settings, KnobRegistry: screens that stay in :app",
-            "provision" to "root" to "Context.vm: ProvisionProvider stays in :app",
-            "service" to "root" to "Context.vm, MainActivity, R: VmService, VmTileService and BootReceiver stay in :app"
+            "provision" to "root" to "PocketnixApp: ProvisionProvider stays in :app",
+            "service" to "root" to "PocketnixApp, Vm, MainActivity, R: VmService, VmTileService and BootReceiver stay in :app"
         )
 
         val PACKAGE = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)

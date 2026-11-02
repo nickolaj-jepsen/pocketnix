@@ -90,5 +90,3 @@ private val hiddenApis = HiddenApiExemptions(
  * called before [PocketnixApp.onCreate].
  */
 fun exemptHiddenApis(): Boolean = hiddenApis.apply()
-
-val android.content.Context.vm: Vm get() = (applicationContext as PocketnixApp).vm
