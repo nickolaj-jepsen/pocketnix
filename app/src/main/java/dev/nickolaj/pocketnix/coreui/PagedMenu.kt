@@ -1,0 +1,43 @@
+package dev.nickolaj.pocketnix.coreui
+
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import dev.nickolaj.pocketnix.core.guard
+
+/**
+ * A dropdown of [items], whose entries with children open as a page of
+ * their own. [items] is read each time it opens.
+ */
+@Composable
+fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAction>) {
+    // The page shown, as the path of labels from the top; reset whenever the menu closes.
+    var page by remember(expanded) { mutableStateOf<List<String>>(emptyList()) }
+    val top = remember(expanded) { if (expanded) items() else emptyList() }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        var shown = top
+        for (label in page) shown = shown.firstOrNull { it.label == label }?.children ?: shown
+        if (page.isNotEmpty()) {
+            DropdownMenuItem(text = { Text("‹ ${page.last()}") }, onClick = { page = page.dropLast(1) })
+        }
+        for (a in shown) {
+            DropdownMenuItem(
+                text = { Text(if (a.children.isNotEmpty()) "${a.label} ›" else a.label) },
+                enabled = a.enabled,
+                onClick = {
+                    if (a.children.isNotEmpty()) {
+                        page = page + a.label
+                    } else {
+                        onDismiss()
+                        guard("menu: ${a.label}") { a.run() }
+                    }
+                }
+            )
+        }
+    }
+}

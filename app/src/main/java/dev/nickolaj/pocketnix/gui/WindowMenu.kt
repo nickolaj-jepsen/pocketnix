@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.PagedMenu
 
 const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_OUT = "Move to its own window"
@@ -78,38 +77,6 @@ fun windowMenu(gui: GuiSession, id: Int, extra: List<MenuAction>): List<MenuActi
 private fun checked(on: Boolean, label: String) = if (on) "✓ $label" else label
 
 /**
- * A dropdown of [items], whose entries with children open as a page of
- * their own. [items] is read each time it opens.
- */
-@Composable
-fun WindowMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAction>) {
-    // The page shown, as the path of labels from the top; reset whenever the menu closes.
-    var page by remember(expanded) { mutableStateOf<List<String>>(emptyList()) }
-    val top = remember(expanded) { if (expanded) items() else emptyList() }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        var shown = top
-        for (label in page) shown = shown.firstOrNull { it.label == label }?.children ?: shown
-        if (page.isNotEmpty()) {
-            DropdownMenuItem(text = { Text("‹ ${page.last()}") }, onClick = { page = page.dropLast(1) })
-        }
-        for (a in shown) {
-            DropdownMenuItem(
-                text = { Text(if (a.children.isNotEmpty()) "${a.label} ›" else a.label) },
-                enabled = a.enabled,
-                onClick = {
-                    if (a.children.isNotEmpty()) {
-                        page = page + a.label
-                    } else {
-                        onDismiss()
-                        guard("window menu: ${a.label}") { a.run() }
-                    }
-                }
-            )
-        }
-    }
-}
-
-/**
  * The slim bar along the bottom of a window on the phone: the keyboard
  * button, the title and the menu. While [typingRow] is set (the extra keys
  * row, while typing), it shows that in their place.
@@ -145,7 +112,7 @@ fun WindowBar(
                 open = true
                 onMenu(true)
             }
-            WindowMenu(open, onDismiss = {
+            PagedMenu(open, onDismiss = {
                 open = false
                 onMenu(false)
             }, items = menu)

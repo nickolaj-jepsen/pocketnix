@@ -69,6 +69,7 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.Modifiers
+import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.forward.ForwardFeature
@@ -76,7 +77,6 @@ import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.LauncherActivity
 import dev.nickolaj.pocketnix.gui.MOVE_OUT
 import dev.nickolaj.pocketnix.gui.TabStripItem
-import dev.nickolaj.pocketnix.gui.WindowMenu
 import dev.nickolaj.pocketnix.gui.WindowSurface
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
@@ -308,7 +308,7 @@ fun MainScreen(vm: Vm) {
             )
             // A zero-size anchor at the touch point: the menu drops from it.
             Box(Modifier.offset { terminalMenuAt ?: IntOffset.Zero }) {
-                WindowMenu(
+                PagedMenu(
                     expanded = terminalMenuAt != null,
                     onDismiss = {
                         terminalMenuAt = null
@@ -405,7 +405,7 @@ private fun StatusBar(
         Box {
             // A TextButton tints its text with the accent; the menu glyph stays the text colour.
             TextButton(onClick = { menuOpen = true }) { Text("⋮", color = MaterialTheme.colorScheme.onBackground) }
-            WindowMenu(menuOpen, onDismiss = { menuOpen = false }, items = menu)
+            PagedMenu(menuOpen, onDismiss = { menuOpen = false }, items = menu)
         }
         if (running) {
             OutlinedButton(onClick = onStop) { Text("Stop") }
@@ -453,7 +453,7 @@ private fun TabRow(
                             onLongPress = { tabMenuOpen = true },
                             onClose = if (tab.kind != Tab.Kind.Console) ({ onClose(tab.id) }) else null
                         )
-                        WindowMenu(tabMenuOpen, onDismiss = { tabMenuOpen = false }) { tabMenu(tab) }
+                        PagedMenu(tabMenuOpen, onDismiss = { tabMenuOpen = false }) { tabMenu(tab) }
                     }
                 }
 
@@ -469,7 +469,7 @@ private fun TabRow(
                             onLongPress = { windowMenuOpen = true },
                             onClose = { onCloseWindow(w.id) }
                         )
-                        WindowMenu(windowMenuOpen, onDismiss = { windowMenuOpen = false }) { windowMenu(w.id) }
+                        PagedMenu(windowMenuOpen, onDismiss = { windowMenuOpen = false }) { windowMenu(w.id) }
                     }
                 }
             }
