@@ -81,6 +81,7 @@ dependencies {
     implementation(project(":feature-notify"))
     implementation(project(":feature-forward"))
     implementation(project(":feature-hostfs"))
+    implementation(project(":feature-files"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
