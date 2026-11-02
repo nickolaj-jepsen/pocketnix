@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -55,13 +57,22 @@ class TerminalFeatureTest {
         TerminalTheme.apply(emptyMap())
     }
 
-    /** Counts its attaches and detaches; listed after the terminal, it attaches after the terminal and detaches before it. */
+    /**
+     * Counts its attaches and detaches; listed after the terminal, it attaches
+     * after the terminal and detaches before it, and [configSeen] counts the
+     * attaches whose collector saw a config, after the terminal's did.
+     */
     private class Attaches : Feature {
         override val id = "attaches"
         val count = AtomicInteger()
         val detaches = AtomicInteger()
+        val configSeen = AtomicInteger()
         override fun attach(host: FeatureHost, scope: CoroutineScope) {
             count.incrementAndGet()
+            scope.launch {
+                host.control.config.first { it != null }
+                configSeen.incrementAndGet()
+            }
         }
 
         override fun detach(closeWindows: Boolean) {
@@ -194,8 +205,7 @@ class TerminalFeatureTest {
         val terminal = feature(guest)
         val attaches = Attaches()
         harness.start(guest.dialer, listOf(terminal, attaches))
-        harness.awaitTrue("the attach") { attaches.count.get() == 1 }
-        harness.awaitTrue("the config") { harness.control.config.value != null }
+        harness.awaitTrue("the config") { attaches.configSeen.get() == 1 }
         assertNull(harness.onHost { terminal.openTab() })
         assertEquals(listOf(Tab.Kind.Console), harness.onHost { terminal.tabs.all().map { it.kind } })
         assertEquals(1, guest.agent.connections.get())
@@ -341,9 +351,7 @@ class TerminalFeatureTest {
         harness.awaitTrue("the theme") { terminal.themeRevision.value == 1 }
 
         guest.dropControl()
-        harness.awaitTrue("the reconnect") { attaches.count.get() == 2 }
-        // The attach's collector has seen the config once the host's thread is past it.
-        harness.onHost {}
+        harness.awaitTrue("the reconnect's config") { attaches.configSeen.get() == 2 }
         assertEquals(1, terminal.themeRevision.value)
 
         val before = attaches.detaches.get()
