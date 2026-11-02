@@ -1,4 +1,4 @@
-// The app's side of the agent wire protocol; go/internal/protocol is the contract.
+// The app's side of the agent wire protocol; go/internal/protocol is the contract, and [Wire] its constants.
 package dev.nickolaj.pocketnix.agent
 
 import java.io.ByteArrayOutputStream
@@ -11,14 +11,13 @@ import org.json.JSONObject
 
 object Protocol {
     /** The app speaks MIN_VERSION..VERSION; the agent picks one (go/internal/protocol Negotiate). */
-    const val VERSION = 1
-    const val MIN_VERSION = 1
-    const val PORT = 9100L
-    private const val MAX_LINE = 1 shl 20
+    const val VERSION = Wire.VERSION
+    const val MIN_VERSION = Wire.MIN_VERSION
+    const val PORT = Wire.CONTROL_PORT
 
     /** The Hello that opens every stream. */
     fun hello(stream: String, app: String, extra: JSONObject.() -> Unit = {}): JSONObject = JSONObject().apply {
-        put("type", "hello")
+        put("type", Wire.TYPE_HELLO)
         put("version", VERSION)
         put("minVersion", MIN_VERSION)
         put("app", app)
@@ -39,7 +38,7 @@ object Protocol {
             val b = input.read()
             if (b < 0) throw EOFException("stream ended inside a line")
             if (b == '\n'.code) return buf.toString(Charsets.UTF_8.name())
-            if (buf.size() >= MAX_LINE) throw IOException("line too long")
+            if (buf.size() >= Wire.MAX_LINE) throw IOException("line too long")
             buf.write(b)
         }
     }
@@ -48,13 +47,13 @@ object Protocol {
     fun readHello(input: InputStream): JSONObject {
         val msg = JSONObject(readLine(input))
         when (msg.optString("type")) {
-            "hello" -> {
+            Wire.TYPE_HELLO -> {
                 val v = msg.optInt("version")
                 if (v !in MIN_VERSION..VERSION) throw AgentException("the agent chose protocol $v; the app speaks $MIN_VERSION–$VERSION")
                 return msg
             }
 
-            "error" -> throw AgentException(msg.optString("message"))
+            Wire.TYPE_ERROR -> throw AgentException(msg.optString("message"))
 
             else -> throw IOException("expected hello, got ${msg.optString("type")}")
         }
@@ -243,16 +242,13 @@ data class PortListeners(
     val ports: List<Int>
 ) {
     companion object {
-        const val TYPE = "port-listeners"
-
-        /** Each port is a notification and a bind probe; go/internal/protocol's MaxPortListeners is the agent's side. */
-        const val MAX_PORTS = 32
+        const val MAX_PORTS = Wire.MAX_PORT_LISTENERS
 
         /** Null for anything but a well-formed port-listeners message; never throws. */
         fun parse(line: String): PortListeners? = runCatching { JSONObject(line) }.getOrNull()?.let(::parse)
 
         fun parse(o: JSONObject): PortListeners? {
-            if (o.optString("type") != TYPE) return null
+            if (o.optString("type") != Wire.TYPE_PORT_LISTENERS) return null
             val a = o.optJSONArray("ports") ?: return null
             val ports = (0 until a.length()).map { i ->
                 (a.opt(i) as? Int)?.takeIf { it in 1..65535 } ?: return null

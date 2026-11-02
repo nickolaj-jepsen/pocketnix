@@ -8,18 +8,18 @@ import java.nio.ByteBuffer
 
 /** PTY and FileOpen stream frames: [type u8][length u32 BE][payload]. */
 object Frames {
-    const val DATA: Int = 0
-    const val RESIZE: Int = 1
-    const val EXIT: Int = 2
+    const val DATA = Wire.FRAME_DATA
+    const val RESIZE = Wire.FRAME_RESIZE
+    const val EXIT = Wire.FRAME_EXIT
 
-    // FileOpen streams (go/internal/protocol FileFrame*).
-    const val FILE_READ: Int = 0x10
-    const val FILE_WRITE: Int = 0x11
-    const val FILE_SYNC: Int = 0x12
-    const val FILE_COMMIT: Int = 0x13
-    const val FILE_OK: Int = 0x20
-    const val FILE_ERROR: Int = 0x21
-    const val MAX_PAYLOAD = 1 shl 20
+    // FileOpen streams.
+    const val FILE_READ = Wire.FILE_FRAME_READ
+    const val FILE_WRITE = Wire.FILE_FRAME_WRITE
+    const val FILE_SYNC = Wire.FILE_FRAME_SYNC
+    const val FILE_COMMIT = Wire.FILE_FRAME_COMMIT
+    const val FILE_OK = Wire.FILE_FRAME_OK
+    const val FILE_ERROR = Wire.FILE_FRAME_ERROR
+    const val MAX_PAYLOAD = Wire.MAX_FRAME_PAYLOAD
 
     class Frame(val type: Int, val payload: ByteArray)
 
@@ -72,7 +72,7 @@ object Frames {
 
 /** UDP stream datagrams: [length u16 BE][payload], each way. */
 object Datagrams {
-    const val MAX_PAYLOAD = 65507
+    const val MAX_PAYLOAD = Wire.MAX_DATAGRAM
 
     /** Encodes one datagram; write it with a single write so datagrams don't interleave. */
     fun encode(payload: ByteArray, offset: Int = 0, count: Int = payload.size): ByteArray {

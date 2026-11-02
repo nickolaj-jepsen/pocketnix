@@ -101,7 +101,7 @@ class ControlChannel(
             while (isActive) {
                 var s: AgentStream? = null
                 try {
-                    val (opened, hello) = dialer.open(Protocol.hello("control", appVersion))
+                    val (opened, hello) = dialer.open(Protocol.hello(Wire.STREAM_CONTROL, appVersion))
                     s = opened
                     // stop() ran while this dialed: the stream is no one's.
                     if (!isActive) break
@@ -161,7 +161,7 @@ class ControlChannel(
             // No id: whichever pong comes back only shows the agent is alive.
             if (quiet >= keepaliveMs) {
                 scope.launch(Dispatchers.IO) {
-                    runCatching { synchronized(s) { Protocol.writeJson(s.output, JSONObject().put("type", "ping")) } }
+                    runCatching { synchronized(s) { Protocol.writeJson(s.output, JSONObject().put("type", Wire.TYPE_PING)) } }
                 }
             }
         }
@@ -184,16 +184,16 @@ class ControlChannel(
         val type = msg.optString("type")
         val p = pending
         when {
-            type == "config" -> _config.value = GuestConfig.parse(msg)
+            type == Wire.TYPE_CONFIG -> _config.value = GuestConfig.parse(msg)
 
             // Pushed, and the answer to [refreshUpdates]; never a pending request's reply.
-            type == "updates" -> _updates.value = Updates.parse(msg)
+            type == Wire.TYPE_UPDATES -> _updates.value = Updates.parse(msg)
 
-            type == "wake" -> _wake.value = Wake.parse(msg)
+            type == Wire.TYPE_WAKE -> _wake.value = Wake.parse(msg)
 
-            type == PortListeners.TYPE -> PortListeners.parse(msg)?.let { _portListeners.value = it } ?: Log.w(TAG, "malformed $type push")
+            type == Wire.TYPE_PORT_LISTENERS -> PortListeners.parse(msg)?.let { _portListeners.value = it } ?: Log.w(TAG, "malformed $type push")
 
-            type == "error" -> p?.takeIf { it.answers(msg) }?.answer?.complete(Result.failure(AgentException(msg.optString("message"))))
+            type == Wire.TYPE_ERROR -> p?.takeIf { it.answers(msg) }?.answer?.complete(Result.failure(AgentException(msg.optString("message"))))
                 ?: Log.w(TAG, "agent error: ${msg.optString("message")}")
 
             p != null && type == p.type && p.answers(msg) -> p.answer.complete(Result.success(msg))
@@ -202,7 +202,7 @@ class ControlChannel(
             msg.has("id") -> Log.w(TAG, "late answer: $type")
 
             // The keepalive's.
-            type == "pong" -> {}
+            type == Wire.TYPE_PONG -> {}
 
             else -> _events.tryEmit(msg)
         }
@@ -220,7 +220,7 @@ class ControlChannel(
         val answer = CompletableDeferred<Result<JSONObject>>()
         val id = ++nextId
         req.put("id", id)
-        pending = Pending(if (type == "ping") "pong" else type, id, answer)
+        pending = Pending(if (type == Wire.TYPE_PING) Wire.TYPE_PONG else type, id, answer)
         try {
             scope.launch(Dispatchers.IO) {
                 runCatching { synchronized(s) { Protocol.writeJson(s.output, req) } }
@@ -243,7 +243,7 @@ class ControlChannel(
     fun refreshUpdates() {
         val s = stream ?: return
         scope.launch(Dispatchers.IO) {
-            runCatching { synchronized(s) { Protocol.writeJson(s.output, JSONObject().put("type", "updates")) } }
+            runCatching { synchronized(s) { Protocol.writeJson(s.output, JSONObject().put("type", Wire.TYPE_UPDATES)) } }
         }
     }
 
