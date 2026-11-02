@@ -47,12 +47,15 @@ in {
       type = types.attrsOf (pkgs.formats.json {}).type;
       default = {};
       example = {
-        terminal.profiles = [
-          {
-            name = "tmux";
-            command = "tmux new-session -A -s main";
-          }
-        ];
+        terminal = {
+          profiles = [
+            {
+              name = "tmux";
+              command = "tmux new-session -A -s main";
+            }
+          ];
+          defaultProfile = "tmux";
+        };
         forwards = [
           {
             name = "dev";

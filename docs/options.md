@@ -1873,6 +1873,7 @@ attribute set of (JSON value)
     }
   ];
   terminal = {
+    defaultProfile = "tmux";
     profiles = [
       {
         command = "tmux new-session -A -s main";
