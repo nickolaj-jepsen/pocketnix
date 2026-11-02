@@ -1,21 +1,24 @@
 package dev.nickolaj.pocketnix
 
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * No import cycle between the app's top-level packages (the files directly in
- * `dev.nickolaj.pocketnix` are the package `root`), so each can become a
- * Gradle module of its own (docs/architecture.md), but through the edges in
- * [TOLERATED] until the item named there removes them.
+ * No import cycle between the top-level packages of all the Gradle modules
+ * (the files directly in `dev.nickolaj.pocketnix` are the package `root`), so
+ * each can become a module of its own (docs/architecture.md), but through the
+ * edges in [TOLERATED] until the item named there removes them. Gradle only
+ * sees the cycles between modules; this also sees those inside `:app`.
  */
 class PackageCycleTest {
     @Test
     fun topLevelPackagesFormNoCycle() {
-        val dir = File("src/main/java/dev/nickolaj/pocketnix")
-        val sources = dir.walk().filter { it.extension == "kt" }.associate { it.relativeTo(dir).path to it.readText() }
-        assertTrue("no sources under ${dir.absolutePath}", sources.isNotEmpty())
+        // Gradle runs a module's tests in its directory.
+        val repo = File("..")
+        val sources = sources(repo)
+        assertTrue("no sources under ${repo.absolutePath}", sources.isNotEmpty())
         val edges = edges(sources)
         val gone = TOLERATED.keys.filter { (from, to) -> edges[from]?.containsKey(to) != true }
         assertTrue("tolerated edges that are gone, to drop from TOLERATED: $gone", gone.isEmpty())
@@ -35,6 +38,24 @@ class PackageCycleTest {
             )
         ).single()
         assertTrue(cycle, cycle.contains("gui <-> root:"))
+    }
+
+    @Test
+    fun aCycleAcrossModulesIsFound() {
+        val repo = Files.createTempDirectory("package-cycle").toFile()
+        try {
+            fun module(name: String, file: String, text: String) {
+                val root = File(repo, name).apply { mkdirs() }
+                File(root, "build.gradle.kts").writeText("")
+                File(root, "src/main/java/dev/nickolaj/pocketnix/$file").apply { parentFile?.mkdirs() }.writeText(text)
+            }
+            module("core", "core/Feature.kt", "package dev.nickolaj.pocketnix.core\n\nimport dev.nickolaj.pocketnix.gui.GuiSession\n")
+            module("app", "gui/GuiSession.kt", "package dev.nickolaj.pocketnix.gui\n\nimport dev.nickolaj.pocketnix.core.Feature\n")
+            val cycle = cycles(edges(sources(repo))).single()
+            assertTrue(cycle, cycle.contains("core <-> gui:"))
+        } finally {
+            repo.deleteRecursively()
+        }
     }
 
     private companion object {
@@ -59,6 +80,19 @@ class PackageCycleTest {
         val PACKAGE = Regex("""^package\s+([\w.]+)""", RegexOption.MULTILINE)
         val STRING = Regex(""""(?:\\.|[^"\\])*"""")
         val REFERENCE = Regex("""\b${Regex.escape(PKG)}\.([A-Za-z_]\w*)""")
+
+        /**
+         * The Kotlin sources of every Gradle module directly under [repo], by
+         * `<module>/<path from its package root>`; a package split across modules
+         * counts as one.
+         */
+        fun sources(repo: File): Map<String, String> {
+            val modules = repo.listFiles().orEmpty().filter { File(it, "build.gradle.kts").isFile }
+            return modules.flatMap { module ->
+                val root = File(module, "src/main/java/dev/nickolaj/pocketnix")
+                root.walk().filter { it.extension == "kt" }.map { "${module.name}/${it.relativeTo(root).path}" to it.readText() }.toList()
+            }.toMap()
+        }
 
         fun unitOf(pkg: String, packages: Set<String>): String = if (pkg in packages) UNITS[pkg] ?: pkg else "root"
 
