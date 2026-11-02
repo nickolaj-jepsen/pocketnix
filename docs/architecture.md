@@ -116,8 +116,8 @@ F11a–e; until then their code lives in `:app`'s packages.)
 - The agent serves each stream kind, control request and guest request
   through a registry of features (`Feature` in `go/internal/agent`), which
   also builds its features map.
-- A stream kind can be served out of process. The agent reads the app's
-  Hello, runs its own admission (only the host) and negotiates the version,
+- A stream kind can be served out of process. Past the listener's admission
+  (only the host), the agent reads the app's Hello and negotiates the version,
   then dials the backend's socket and sends the Hello's JSON line, carrying
   the negotiated version, together with the connection's descriptor in one
   SCM_RIGHTS message; the backend answers the Hello itself.
@@ -126,8 +126,7 @@ F11a–e; until then their code lives in `:app`'s packages.)
   that same user), and a backend that is down gets the app an `unavailable`
   error. Core features stay inside the agent, since tabs are its children
   and an agent restart ends them; heavy or experimental backends run as
-  their own processes. (Coming in F5; until then the agent answers `gui`'s
-  Hello itself and hands the compositor the descriptor with one zero byte.)
+  their own processes. `gui` is the one served this way, by the compositor.
 - Guest programs reach the agent on `/run/pocketnix/guest.sock`, which admits
   root and the session user by peer credentials. Requests can pass file
   descriptors, so the root agent never opens a path on a user's behalf. The

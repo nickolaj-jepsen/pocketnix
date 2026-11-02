@@ -4,6 +4,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,7 +52,6 @@ type Server struct {
 	forward   *forward
 	host      *hostTracker
 	wakes     *wakeTracker
-	gui       *gui
 	audio     *audio
 	files     *files
 	hostfs    *hostFolders
@@ -84,7 +84,6 @@ func New(path string) (*Server, error) {
 	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
 	s.host = &hostTracker{core: s, tune: &s.HostStateConfig, targets: moduleTargets()}
 	s.wakes = &wakeTracker{core: s}
-	s.gui = &gui{core: s}
 	s.audio = &audio{core: s}
 	s.files = &files{core: s, stateDir: &s.StateDir}
 	s.hostfs = newHostFolders(s)
@@ -185,7 +184,8 @@ func (s *Server) handle(c net.Conn) {
 	defer c.Close()
 	// A peer that connects and never says hello mustn't hold a goroutine forever.
 	c.SetReadDeadline(time.Now().Add(30 * time.Second))
-	hello, err := protocol.ReadHello(c)
+	var line bytes.Buffer
+	hello, err := protocol.ReadHello(io.TeeReader(c, &line))
 	if err != nil {
 		log.Printf("read hello from %v: %v", c.RemoteAddr(), err)
 		return
@@ -196,11 +196,11 @@ func (s *Server) handle(c net.Conn) {
 		reject(c, "", fmt.Sprintf("the app speaks protocol %d–%d, the agent %d–%d", max(hello.MinVersion, 1), hello.Version, protocol.MinVersion, protocol.Version))
 		return
 	}
-	serve, handedOver := s.features.stream(hello.Stream)
+	serve, backend, handedOver := s.features.stream(hello.Stream)
 	if serve != nil {
 		serve(c, hello, v)
 	} else if handedOver {
-		reject(c, protocol.CodeUnavailable, fmt.Sprintf("stream %q is served by another process, which this agent can't hand it to", hello.Stream))
+		s.handOver(c, backend, hello.Stream, line.Bytes(), v)
 	} else {
 		reject(c, protocol.CodeUnknownStream, fmt.Sprintf("unknown stream %q", hello.Stream))
 	}

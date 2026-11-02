@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -65,6 +66,26 @@ func sendFd(c net.Conn, payload []byte, fd int) error {
 		_, err = uc.Write(payload[n:])
 	}
 	return err
+}
+
+// sendConn writes line to g, a backend's socket, with a copy of c's descriptor
+// attached: the one SCM_RIGHTS message of a handover ([Handover]).
+func sendConn(g *net.UnixConn, line []byte, c net.Conn) error {
+	sc, ok := c.(syscall.Conn)
+	if !ok {
+		return fmt.Errorf("a %T has no descriptor", c)
+	}
+	rc, err := sc.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var werr error
+	if err := rc.Control(func(fd uintptr) {
+		werr = sendFd(g, line, int(fd))
+	}); err != nil {
+		return err
+	}
+	return werr
 }
 
 // pinnedFrames is memory whose pages stay put: what the app reads through

@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -27,16 +28,22 @@ func guiConfig(socket string) map[string]any {
 	return cfg
 }
 
-// fakeCompositor accepts GUI connections on path and passes on the streams
-// the agent hands over on them.
-func fakeCompositor(t *testing.T, path string) <-chan net.Conn {
+// handoff is a stream the agent handed over, and the Hello that came with it.
+type handoff struct {
+	net.Conn
+	hello map[string]any
+}
+
+// fakeBackend accepts handovers on path, answers each stream's Hello the way
+// a backend does (naming itself "backend"), and passes the streams on.
+func fakeBackend(t *testing.T, path string) <-chan *handoff {
 	t.Helper()
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.Close() })
-	conns := make(chan net.Conn, 4)
+	conns := make(chan *handoff, 4)
 	go func() {
 		for {
 			c, err := l.AcceptUnix()
@@ -49,43 +56,56 @@ func fakeCompositor(t *testing.T, path string) <-chan net.Conn {
 	return conns
 }
 
-// handedOver reads the agent's handover from c and returns the stream it
-// carries; c itself on anything else, which the test then sees.
-func handedOver(t *testing.T, c *net.UnixConn) net.Conn {
-	buf, oob := make([]byte, 16), make([]byte, unix.CmsgSpace(4))
+// handedOver reads the agent's handover from c, which it closes, and returns
+// the stream it carries with its Hello answered.
+func handedOver(t *testing.T, c *net.UnixConn) *handoff {
+	defer c.Close()
+	buf, oob := make([]byte, 1<<16), make([]byte, unix.CmsgSpace(4))
 	c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	n, oobn, _, _, err := c.ReadMsgUnix(buf, oob)
-	c.SetReadDeadline(time.Time{})
-	if err != nil || n != 1 || buf[0] != 0 {
-		return c
+	if err != nil {
+		t.Errorf("reading the handover: %v", err)
+		return nil
 	}
 	msgs, err := unix.ParseSocketControlMessage(oob[:oobn])
 	if err != nil || len(msgs) != 1 {
-		return c
+		t.Errorf("the handover's control messages: %v %v", msgs, err)
+		return nil
 	}
 	fds, err := unix.ParseUnixRights(&msgs[0])
 	if err != nil || len(fds) != 1 {
-		return c
+		t.Errorf("the handover's descriptors: %v %v", fds, err)
+		return nil
 	}
-	c.Close()
 	f := os.NewFile(uintptr(fds[0]), "handed over")
 	defer f.Close()
 	stream, err := net.FileConn(f)
 	if err != nil {
 		t.Errorf("the handed-over descriptor: %v", err)
-		return c
+		return nil
 	}
-	return stream
+	var hello map[string]any
+	if !strings.HasSuffix(string(buf[:n]), "\n") || json.Unmarshal(buf[:n], &hello) != nil {
+		t.Errorf("the handover carries %q, not a JSON line", buf[:n])
+	}
+	version, _ := hello["version"].(float64)
+	if err := protocol.WriteJSON(stream, protocol.Hello{Type: protocol.TypeHello, Version: int(version), Agent: "backend"}); err != nil {
+		t.Errorf("answering the Hello: %v", err)
+	}
+	return &handoff{stream, hello}
 }
 
-func accepted(t *testing.T, conns <-chan net.Conn) net.Conn {
+func accepted(t *testing.T, conns <-chan *handoff) *handoff {
 	t.Helper()
 	select {
 	case c := <-conns:
+		if c == nil {
+			t.Fatal("no stream in the handover")
+		}
 		t.Cleanup(func() { c.Close() })
 		return c
 	case <-time.After(5 * time.Second):
-		t.Fatal("the agent never connected to the GUI socket")
+		t.Fatal("the agent never connected to the backend's socket")
 	}
 	panic("unreachable")
 }
@@ -102,7 +122,7 @@ func readN(t *testing.T, r net.Conn, n int) string {
 
 func TestGUIHandsTheStreamToTheCompositor(t *testing.T) {
 	sock := filepath.Join(t.TempDir(), "gui.sock")
-	conns := fakeCompositor(t, sock)
+	conns := fakeBackend(t, sock)
 	h := start(t, guiConfig(sock), unixAddr)
 
 	app, err := h.client.GUI()
@@ -145,7 +165,7 @@ func TestGUIHandsTheStreamToTheCompositor(t *testing.T) {
 func TestGUIRefused(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real.sock")
-	conns := fakeCompositor(t, real)
+	conns := fakeBackend(t, real)
 	link := filepath.Join(dir, "link.sock")
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
@@ -190,6 +210,169 @@ func TestGUIRefused(t *testing.T) {
 			case <-time.After(100 * time.Millisecond):
 			}
 		})
+	}
+}
+
+// dialBackend is a [agent.Handover]'s Dial for the socket at path.
+func dialBackend(path string) func(*agent.File) (*net.UnixConn, error) {
+	return func(*agent.File) (*net.UnixConn, error) {
+		return net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	}
+}
+
+// TestHandoverPassesTheHello: any registered kind can be out of process. Its
+// backend gets the app's Hello at the negotiated version, unknown fields too,
+// and the app's answer is the backend's, with the agent's nowhere before it.
+func TestHandoverPassesTheHello(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "backend.sock")
+	conns := fakeBackend(t, sock)
+	h := start(t, baseConfig(), unixAddr)
+	h.srv.Register(agent.Feature{
+		Name: "probe", Version: 1,
+		OutOfProcess: map[string]agent.Handover{"probe": {Dial: dialBackend(sock)}},
+	})
+
+	app, err := h.client.Dial()
+	must(t, err)
+	defer app.Close()
+	// A range only partly this agent's: the version it picks is what the backend must see.
+	must(t, protocol.WriteJSON(app, map[string]any{"type": "hello", "version": protocol.Version + 5, "minVersion": 1, "stream": "probe", "teleport": "yes"}))
+	reply, err := protocol.ReadHello(app)
+	must(t, err)
+	if reply.Agent != "backend" || reply.Version != protocol.Version {
+		t.Errorf("the app's answer = %+v, want the backend's at version %d", reply, protocol.Version)
+	}
+
+	back := accepted(t, conns)
+	if back.hello["stream"] != "probe" || back.hello["teleport"] != "yes" {
+		t.Errorf("the backend's Hello = %v, want the app's fields", back.hello)
+	}
+	if back.hello["version"] != float64(protocol.Version) {
+		t.Errorf("the backend's version = %v, want %d", back.hello["version"], protocol.Version)
+	}
+
+	// Past the Hello the stream is the app's and the backend's alone.
+	app.Write([]byte("app"))
+	if got := readN(t, back, 3); got != "app" {
+		t.Errorf("backend got %q", got)
+	}
+}
+
+// TestHandoverBackendDown: no backend at the socket gets the app an
+// "unavailable" error, and a later backend still gets the stream.
+func TestHandoverBackendDown(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, "stale.sock")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: stale, Net: "unix"})
+	must(t, err)
+	l.SetUnlinkOnClose(false)
+	l.Close()
+
+	for name, cfg := range map[string]map[string]any{
+		"gui, no socket":       guiConfig(filepath.Join(dir, "missing.sock")),
+		"gui, nothing listens": guiConfig(stale),
+		"gui, no directory":    guiConfig(filepath.Join(dir, "missing", "gui.sock")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := start(t, cfg, unixAddr)
+			c, err := h.client.GUI()
+			if c != nil {
+				c.Close()
+			}
+			if !protocol.HasCode(err, protocol.CodeUnavailable) {
+				t.Errorf("GUI() = %v, want code %q", err, protocol.CodeUnavailable)
+			}
+		})
+	}
+
+	t.Run("another kind, then up", func(t *testing.T) {
+		sock := filepath.Join(dir, "later.sock")
+		h := start(t, baseConfig(), unixAddr)
+		h.srv.Register(agent.Feature{
+			Name: "probe", Version: 1,
+			OutOfProcess: map[string]agent.Handover{"probe": {Dial: dialBackend(sock)}},
+		})
+		open := func() (*protocol.Hello, net.Conn, error) {
+			c, err := h.client.Dial()
+			must(t, err)
+			must(t, protocol.WriteJSON(c, protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Stream: "probe"}))
+			reply, err := protocol.ReadHello(c)
+			return &reply, c, err
+		}
+		_, c, err := open()
+		c.Close()
+		if !protocol.HasCode(err, protocol.CodeUnavailable) {
+			t.Errorf("with the backend down: %v, want code %q", err, protocol.CodeUnavailable)
+		}
+		conns := fakeBackend(t, sock)
+		reply, c, err := open()
+		must(t, err)
+		defer c.Close()
+		if reply.Agent != "backend" {
+			t.Errorf("with the backend up: %+v", reply)
+		}
+		accepted(t, conns)
+	})
+}
+
+// TestHandoverRefusesAVersionMismatch: the agent negotiates before it reaches
+// for the backend, so an app it can't speak to never gets there.
+func TestHandoverRefusesAVersionMismatch(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "backend.sock")
+	conns := fakeBackend(t, sock)
+	h := start(t, baseConfig(), unixAddr)
+	h.srv.Register(agent.Feature{
+		Name: "probe", Version: 1,
+		OutOfProcess: map[string]agent.Handover{"probe": {Dial: dialBackend(sock)}},
+	})
+	c, err := h.client.Dial()
+	must(t, err)
+	defer c.Close()
+	must(t, protocol.WriteJSON(c, protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version + 5, MinVersion: protocol.Version + 1, Stream: "probe"}))
+	if _, err := protocol.ReadHello(c); err == nil {
+		t.Error("an app outside the agent's range got a Hello")
+	}
+	select {
+	case b := <-conns:
+		b.Close()
+		t.Error("the stream reached the backend")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// TestHandoverBackendDropsTheStream: a backend that takes the stream and
+// closes it (a compositor that doesn't know this handover) ends the app's
+// stream rather than leaving it waiting for a Hello, and the agent goes on.
+func TestHandoverBackendDropsTheStream(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "gui.sock")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	must(t, err)
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.AcceptUnix()
+			if err != nil {
+				return
+			}
+			buf, oob := make([]byte, 1<<16), make([]byte, unix.CmsgSpace(4))
+			_, oobn, _, _, _ := c.ReadMsgUnix(buf, oob)
+			if msgs, err := unix.ParseSocketControlMessage(oob[:oobn]); err == nil && len(msgs) == 1 {
+				fds, _ := unix.ParseUnixRights(&msgs[0])
+				for _, fd := range fds {
+					unix.Close(fd)
+				}
+			}
+			c.Close()
+		}
+	}()
+	h := start(t, guiConfig(sock), unixAddr)
+	for range 2 {
+		if c, err := h.client.GUI(); !errors.Is(err, io.EOF) {
+			if c != nil {
+				c.Close()
+			}
+			t.Errorf("GUI() = %v, want EOF", err)
+		}
 	}
 }
 

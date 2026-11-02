@@ -147,13 +147,13 @@ func add[V any](to, from map[string]V) map[string]V {
 	return to
 }
 
-// stream is kind's in-process handler, or nil with handedOver true when
-// another process serves it.
-func (r *registry) stream(kind string) (serve StreamHandler, handedOver bool) {
+// stream is kind's in-process handler, or nil with handedOver true and the
+// backend when another process serves it.
+func (r *registry) stream(kind string) (serve StreamHandler, backend Handover, handedOver bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	_, handedOver = r.outOfProcess[kind]
-	return r.streams[kind], handedOver
+	backend, handedOver = r.outOfProcess[kind]
+	return r.streams[kind], backend, handedOver
 }
 
 func (r *registry) controlHandler(typ string) ControlHandler {
@@ -252,7 +252,7 @@ func (s *Server) registerFeatures() {
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureGUI, Version: protocol.FeatureGUIVersion,
-		Streams:      map[string]StreamHandler{protocol.StreamGUI: s.gui.serve},
+		OutOfProcess: map[string]Handover{protocol.StreamGUI: {Dial: dialGUI}},
 		GuestStreams: map[string]GuestStreamHandler{protocol.GuestFrameBuffers: frameBuffers},
 	})
 	s.Register(Feature{

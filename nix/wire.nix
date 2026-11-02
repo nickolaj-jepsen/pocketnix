@@ -139,7 +139,7 @@ in rec {
           name = "StreamGUI";
           value = "gui";
           doc = ''
-            Handed to the guest compositor, over its GUI socket, after the agent's
+            Handed to the guest compositor over its GUI socket; the compositor answers the
             Hello. The agent refuses it while [GUI.Enable] is off.
           '';
         }

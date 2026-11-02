@@ -9,10 +9,10 @@ agent, the NixOS module and the app.
 ## Transport
 
 - The app opens an agent connection whose Hello names stream `gui`
-  (`protocol.StreamGUI`). After the agent's Hello line, the agent hands the
-  connection itself to the compositor (see Contract), so the app and the
-  compositor share one socket. From there on, every byte belongs to this
-  protocol.
+  (`protocol.StreamGUI`). The agent hands the connection itself to the
+  compositor (see Contract), which answers that Hello with a Hello line of
+  its own, so the app and the compositor share one socket. After that line,
+  every byte belongs to this protocol.
 - Both directions carry frames framed like PTY frames: `[type u8][length u32
   BE][payload]`, payload at most `MaxFramePayload` (1 MiB). A longer length
   is a protocol error.
@@ -950,9 +950,20 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
     the usual `<NAME>.lock`
 - It sets `WAYLAND_DISPLAY` for the processes it starts.
 - It accepts GUI connections from its own uid and root (`SO_PEERCRED`), one
-  at a time, the newest winning. A connection whose first byte carries a
-  descriptor is the agent handing over the app's stream: that descriptor
-  replaces it.
+  at a time, the newest winning. A connection whose first message carries a
+  descriptor is the agent handing over the app's stream, and that descriptor
+  replaces it. The message is one of:
+  - the app's Hello, a JSON line of at most 64 KiB at the version the agent
+    negotiated. On the stream, before any frame, the compositor answers
+    with its own line,
+    `{"type":"hello","version":<v>,"agent":"pocketnix-compositor <build>"}`,
+    at that version. The features map stays the control stream's.
+  - one zero byte, from an agent that has answered the Hello itself. A switch
+    restarts neither process, so a compositor started since can face that
+    agent. It sends no line.
+
+  With anything else it drops the stream, which the app sees end before any
+  Hello.
 - It keeps running, with its clients, while no app is connected.
 - `--log-hashes`, or `POCKETNIX_COMPOSITOR_LOG_HASHES=1`, logs one stderr line
   per BUFFER commit: `hash surface=<id> seq=<seq> <width>x<height> <hash as %016x>`.
@@ -980,14 +991,19 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
 ### Agent
 
 - Stream kind `protocol.StreamGUI = "gui"`; its Hello has no other fields.
-  - With GUI off, the agent rejects it with an Error, "GUI is not enabled".
-  - Otherwise it dials the GUI socket and rejects with the dial error if that
-    fails.
-  - On success it sends its Hello, then sends the stream's descriptor over
-    the GUI socket: one zero byte carrying it (`SCM_RIGHTS`), and closes its
-    own copies. It never reads past the app's Hello line, so the compositor
-    gets the stream from the app's first GUI byte, and it never parses the
-    GUI protocol.
+  - With GUI off, the agent rejects it with an Error, code `disabled`, "GUI is
+    not enabled".
+  - Otherwise it dials the GUI socket and rejects with code `unavailable` if
+    that fails, or if the handover can't be sent.
+  - On success it sends the app's Hello JSON line, its `version` the negotiated
+    one, over the GUI socket with the stream's descriptor attached, as one
+    `SCM_RIGHTS` message, and closes its own copies. It writes nothing to the
+    stream: the compositor answers the Hello. It never reads past the app's
+    Hello line, so the compositor gets the stream from the app's first GUI
+    byte, and it never parses the GUI protocol.
+  - A compositor that takes only the zero byte (see Compositor), still running
+    after a switch and an agent restart, drops the stream. The app keeps
+    retrying with the GUI not running until that compositor restarts.
 - Agent config file: `guiSocket` (`agent.File.GUISocket`) is the GUI
   socket it dials.
 - Control stream `Config` push: `gui` (`protocol.GUI`), the module's

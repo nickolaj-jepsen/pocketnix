@@ -287,8 +287,8 @@ const (
 	// Nothing comes while the guest is silent. A newer audio stream ends the
 	// older one.
 	StreamAudio = "audio"
-	// Handed to the guest compositor, over its GUI socket, after the agent's
-	// Hello. The agent refuses it while [GUI.Enable] is off.
+	// Handed to the guest compositor over its GUI socket; the compositor
+	// answers the Hello. The agent refuses it while [GUI.Enable] is off.
 	StreamGUI = "gui"
 	// Carries one shared file: Hello.Name and Hello.Size, then Size bytes; the
 	// agent answers [Done] with where it went. With Hello.Ref it carries bytes
