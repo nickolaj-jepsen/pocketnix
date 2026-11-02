@@ -40,6 +40,7 @@ import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
+import dev.nickolaj.pocketnix.gui.WindowTarget
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.host.HostStateSource
@@ -113,7 +114,16 @@ class Vm(private val app: Context) {
     /** See [TerminalFeature.tabs]. */
     val tabs: Tabs get() = terminal.tabs
 
-    private val guiFeature = GuiFeature(GuiSession(app, appVersion), KnobRegistry.guiHashes, scope, tabs::selectWindow, tabs::windowsChanged)
+    private val guiFeature = GuiFeature(
+        GuiSession(app, appVersion),
+        KnobRegistry.guiHashes,
+        scope,
+        tabs::selectWindow,
+        tabs::windowsChanged,
+        { tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
+        { command -> openTab(command = command) != null },
+        { syncClipboard(it) }
+    )
 
     /** See [GuiFeature.session]. */
     val gui: GuiSession get() = guiFeature.session
@@ -326,7 +336,7 @@ class Vm(private val app: Context) {
      * the guest ([ClipboardFeature.offer]).
      */
     fun syncClipboard(clip: ClipData) {
-        androidClipboard.seen(clip)?.let(clipboard::offer)
+        clipboard.clipboardSeen(clip)
     }
 
     /** See [NotifyFeature.answer]. */

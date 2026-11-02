@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.files
 
+import android.content.ClipData
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestFiles
@@ -15,6 +16,13 @@ import org.json.JSONObject
 
 /** Android's clipboard as [ClipboardFeature] uses it: [AndroidClipboard] on the phone. */
 interface PhoneClipboard {
+    /**
+     * Keeps [clip], Android's clipboard as the app sees it on focus (the only
+     * time Android lets it read it), and returns what the guest is offered of
+     * it: its text and MIME types. Null for a guest copy coming back.
+     */
+    fun seen(clip: ClipData): ClipSnapshot?
+
     /** Puts a guest's text copy on the clipboard, labelled [label], kept out of previews when [sensitive]. */
     fun putText(label: String, text: String, sensitive: Boolean)
 
@@ -81,6 +89,11 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
         l.scope.launch {
             if (runCatching { l.control.call(clip.request()) }.isSuccess) synchronized(lock) { sync = sync.afterSend(before, clip) }
         }
+    }
+
+    /** Hands Android's clipboard, read on focus ([PhoneClipboard.seen]), to the guest ([offer]). */
+    fun clipboardSeen(clip: ClipData) {
+        phone.seen(clip)?.let(::offer)
     }
 
     private fun guestText(ev: JSONObject) {

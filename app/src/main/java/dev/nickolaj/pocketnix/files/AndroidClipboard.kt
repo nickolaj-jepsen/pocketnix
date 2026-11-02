@@ -22,13 +22,7 @@ class AndroidClipboard(private val context: Context) : PhoneClipboard {
     /** Android's clipboard as the app last saw it (on focus), which a guest's typed paste reads. */
     @Volatile private var clip: ClipData? = null
 
-    /**
-     * Keeps [clip], Android's clipboard as the app sees it on focus (the
-     * only time Android lets it read it), and returns what the guest is
-     * offered of it: its text and MIME types. Null for a guest copy coming
-     * back.
-     */
-    fun seen(clip: ClipData): ClipSnapshot? {
+    override fun seen(clip: ClipData): ClipSnapshot? {
         if (clip.getItemAt(0).uri?.authority == Transfers.clipAuthority(context)) return null
         this.clip = clip
         val desc = clip.description

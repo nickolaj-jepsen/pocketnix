@@ -151,7 +151,7 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(session, hashes, harness.scope, { selected.put(it) }) { tabs.add(it) }
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(session, hashes, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {})
 
     private fun knob(default: Boolean) = Knob("hashes", KnobType.BOOL, default, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
 

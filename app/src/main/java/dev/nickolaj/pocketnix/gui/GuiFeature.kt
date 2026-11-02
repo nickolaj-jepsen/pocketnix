@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -8,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+/** A running terminal tab a guest window can move into: [agentId] is its id in the guest. */
+data class WindowTarget(val agentId: String, val title: String)
 
 /**
  * The guest's GUI windows: [session]'s stream runs while the agent is
@@ -24,7 +28,13 @@ class GuiFeature(
     /** Selects a window's tab in the terminal screen. */
     selectWindow: (Int) -> Unit,
     /** The windows shown as tabs are now these. */
-    windowsChanged: (List<Int>) -> Unit
+    windowsChanged: (List<Int>) -> Unit,
+    /** The terminal tabs a window can move into now. */
+    val windowTargets: () -> List<WindowTarget>,
+    /** Runs a command in a new terminal tab; false while the agent can't be reached. */
+    val runInTab: (String) -> Boolean,
+    /** A window with focus read Android's clipboard. */
+    val clipboardSeen: (ClipData) -> Unit
 ) : Feature {
     override val id = Wire.FEATURE_GUI
 

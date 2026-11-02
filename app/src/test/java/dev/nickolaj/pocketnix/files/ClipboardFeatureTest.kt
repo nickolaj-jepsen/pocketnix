@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.files
 
+import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Wire
@@ -14,6 +15,7 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,6 +34,11 @@ class ClipboardFeatureTest {
     /** Android's clipboard: records the copies put on it, and holds [pasted] for a guest paste. */
     private class Clipboard(private val pasted: String? = null) : PhoneClipboard {
         val log = LinkedBlockingQueue<String>()
+
+        /** What the next clip seen on focus offers the guest. */
+        @Volatile var snapshot: ClipSnapshot? = null
+
+        override fun seen(clip: ClipData): ClipSnapshot? = snapshot
 
         override fun putText(label: String, text: String, sensitive: Boolean) = log.put("text $text sensitive=$sensitive")
 
@@ -84,6 +91,23 @@ class ClipboardFeatureTest {
         val sent = nextRequest()!!
         assertEquals(Wire.TYPE_SET_CLIPBOARD, sent.getString("type"))
         assertEquals("from android", sent.getString("text"))
+    }
+
+    @Test
+    fun aClipSeenOnFocusIsOfferedUnlessItIsAGuestCopyComingBack() {
+        val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
+        val clipboard = Clipboard()
+        val feature = ClipboardFeature(clipboard, "test")
+        harness.start(agent(emptyList()).dialer, listOf(feature))
+        harness.awaitUp()
+        // The attach is done once the host's thread is past it.
+        harness.onHost {}
+
+        feature.clipboardSeen(clip)
+        clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
+        feature.clipboardSeen(clip)
+        assertEquals("from android", nextRequest()!!.getString("text"))
+        assertNull(requests.poll())
     }
 
     @Test
