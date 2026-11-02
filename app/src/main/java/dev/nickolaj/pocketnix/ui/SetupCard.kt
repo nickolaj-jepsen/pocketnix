@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.SERVICES
@@ -40,7 +41,8 @@ import dev.nickolaj.pocketnix.managed.Selections
 @Composable
 fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val setup by vm.managed.setup.collectAsState()
+    val managed = vm.features.requireFeature<ManagedFeature>()
+    val setup by managed.setup.collectAsState()
     var user by rememberSaveable { mutableStateOf("") }
     var services by rememberSaveable { mutableStateOf(setOf("ssh")) }
     val freeGb = remember { DiskImage.freeGb(context) }
@@ -91,7 +93,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
             enabled = !working && user.isNotEmpty() && userError == null && !noRoom,
             onClick = {
                 // Asked when the download ends: the permissions may have come meanwhile.
-                vm.managed.install(Selections(user, services)) { if (missingRequirements(context, vm).isEmpty()) vm.start() }
+                managed.install(Selections(user, services)) { if (missingRequirements(context, vm).isEmpty()) vm.start() }
             }
         ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
         Text(

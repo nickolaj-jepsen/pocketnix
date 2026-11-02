@@ -5,8 +5,11 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 
 const val RENAME = "Rename…"
 const val NEW_TAB = "New tab"
@@ -40,19 +43,20 @@ fun tabMenu(
  * kill the app and the VM.
  */
 fun chipMenu(vm: Vm, tab: Tab, rename: () -> Unit): List<MenuAction> = guard("building the tab menu", emptyList()) {
+    val terminal = vm.features.requireFeature<TerminalFeature>()
     tabMenu(
         console = tab.kind == Tab.Kind.Console,
         ended = tab.ended,
         canOpen = vm.control.link.value is ControlChannel.Link.Up,
         rename = rename,
-        newTab = { (tab.kind as? Tab.Kind.Pty)?.let { vm.openTab(it.profile) } },
+        newTab = { (tab.kind as? Tab.Kind.Pty)?.let { terminal.openTab(it.profile) } },
         shareTranscript = { vm.terminalActions.shareTranscript(tab) },
-        reopen = { vm.reopenTab(tab.id)?.let { vm.tabs.select(it.id) } }
+        reopen = { terminal.reopenTab(tab.id)?.let { terminal.tabs.select(it.id) } }
     )
 }
 
 /** Starts every ended terminal tab again, each in its place. */
-fun Vm.reopenEndedTabs() {
+fun TerminalFeature.reopenEndedTabs() {
     for (tab in tabs.all().filter { it.ended }) reopenTab(tab.id)
 }
 
@@ -95,15 +99,15 @@ internal fun showsApps(guiEnabled: Boolean?, listed: Boolean, managed: Boolean):
 
 /** [vm]'s ⋮ menu state now, with window [shownWindow] on screen (0: the terminal). */
 fun mainMenuState(context: Context, vm: Vm, shownWindow: Int) = MainMenuState(
-    apps = showsApps(vm.config.value?.gui?.enable, vm.gui.catalog.apps.isNotEmpty(), vm.config.value?.managedFlake != null),
+    apps = showsApps(vm.control.config.value?.gui?.enable, vm.features.requireFeature<GuiFeature>().session.catalog.apps.isNotEmpty(), vm.control.config.value?.managedFlake != null),
     windowShown = shownWindow != 0,
     agentUp = vm.control.link.value is ControlChannel.Link.Up,
-    endedTabs = vm.tabs.all().any { it.ended },
+    endedTabs = vm.features.requireFeature<TerminalFeature>().tabs.all().any { it.ended },
     keepScreenOn = vm.settings.keepScreenOn,
     running = vm.state.value == VmState.Running || vm.state.value == VmState.Starting,
     bootMenu = vm.engine.value.capabilities.bootMenu,
     canStart = missingRequirements(context, vm).isEmpty(),
-    managed = vm.config.value?.managedFlake != null
+    managed = vm.control.config.value?.managedFlake != null
 )
 
 /** The ⋮ menu for [s]; choosing an entry calls [run] with it, inside [guard]. */

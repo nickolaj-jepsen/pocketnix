@@ -30,6 +30,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.Package
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.managed.SERVICES
@@ -39,14 +41,15 @@ import kotlinx.coroutines.launch
 /** A managed guest's configuration: the user, the service switches, kept generations and packages. */
 @Composable
 fun ManagedDialog(vm: Vm, onDismiss: () -> Unit) {
-    val updates by vm.updates.collectAsState()
+    val managed = vm.features.requireFeature<ManagedFeature>()
+    val updates by vm.control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     val ask = remember { PlanAsk() }
-    val saved = remember { vm.managed.store.selections ?: Selections("", emptySet()) }
+    val saved = remember { managed.store.selections ?: Selections("", emptySet()) }
     var user by remember { mutableStateOf(saved.user) }
     var services by remember { mutableStateOf(saved.services) }
     var keep by remember { mutableStateOf(saved.keepGenerations.toString()) }
-    var packages by remember { mutableStateOf(vm.managed.store.packages) }
+    var packages by remember { mutableStateOf(managed.store.packages) }
     var message by remember { mutableStateOf<String?>(null) }
     val busy = updates?.busy == true
     val userError = if (Selections.USER_NAME.matches(user)) null else "Lowercase letters, digits, - and _"
@@ -87,7 +90,7 @@ fun ManagedDialog(vm: Vm, onDismiss: () -> Unit) {
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Button(enabled = !busy && userError == null, onClick = {
                     message = null
-                    scope.launch { message = vm.managed.rebuild(wanted, ask::ask) }
+                    scope.launch { message = managed.rebuild(wanted, ask::ask) }
                 }) { Text(if (wanted == saved) "Rebuild" else "Apply and rebuild") }
 
                 Text("Packages", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
@@ -97,16 +100,16 @@ fun ManagedDialog(vm: Vm, onDismiss: () -> Unit) {
                         Text(p, Modifier.weight(1f))
                         TextButton(enabled = !busy, onClick = {
                             packages = packages - p
-                            scope.launch { message = vm.managed.removePackage(p).error }
+                            scope.launch { message = managed.removePackage(p).error }
                         }) { Text("Remove") }
                     }
                 }
-                PackageSearch(vm, enabled = !busy, have = packages) { pkg ->
+                PackageSearch(managed, enabled = !busy, have = packages) { pkg ->
                     scope.launch {
                         message = null
-                        var u = vm.managed.addPackage(pkg.attr, false)
-                        u.blocked?.let { plan -> if (ask.ask(plan)) u = vm.managed.addPackage(pkg.attr, true) }
-                        packages = vm.managed.store.packages
+                        var u = managed.addPackage(pkg.attr, false)
+                        u.blocked?.let { plan -> if (ask.ask(plan)) u = managed.addPackage(pkg.attr, true) }
+                        packages = managed.store.packages
                         message = u.error.takeIf { u.blocked == null }
                     }
                 }
@@ -118,13 +121,13 @@ fun ManagedDialog(vm: Vm, onDismiss: () -> Unit) {
 
 /** A search of the release's package index, offering [onPick] for each result not in [have]. */
 @Composable
-fun PackageSearch(vm: Vm, enabled: Boolean, have: Set<String>, action: String = "Add", onPick: (Package) -> Unit) {
+fun PackageSearch(managed: ManagedFeature, enabled: Boolean, have: Set<String>, action: String = "Add", onPick: (Package) -> Unit) {
     var query by remember { mutableStateOf("") }
     var all by remember { mutableStateOf<List<Package>?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(query.isNotBlank()) {
         if (query.isNotBlank() && all == null) {
-            runCatching { vm.managed.index.packages() }
+            runCatching { managed.index.packages() }
                 .onSuccess { all = it }
                 .onFailure { failed = "The package list didn't download: ${it.message}" }
         }

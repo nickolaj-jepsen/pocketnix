@@ -65,11 +65,14 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.engine.DiskImage
+import dev.nickolaj.pocketnix.forward.ForwardFeature
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.LauncherActivity
 import dev.nickolaj.pocketnix.gui.MOVE_OUT
 import dev.nickolaj.pocketnix.gui.TabStripItem
@@ -79,27 +82,32 @@ import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.gui.tabStrip
 import dev.nickolaj.pocketnix.gui.windowMenu
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 
 @Composable
 fun MainScreen(vm: Vm) {
     val context = LocalContext.current
+    val terminal = vm.features.requireFeature<TerminalFeature>()
+    val gui = vm.features.requireFeature<GuiFeature>().session
+    val managed = vm.features.requireFeature<ManagedFeature>()
     val state by vm.state.collectAsState()
     val link by vm.control.link.collectAsState()
     val phase by vm.phase.collectAsState()
-    val config by vm.config.collectAsState()
-    val syncError by vm.managed.syncError.collectAsState()
-    val setup by vm.managed.setup.collectAsState()
-    val tabs by vm.tabs.tabs.collectAsState()
-    val selected by vm.tabs.selected.collectAsState()
-    val revision by vm.tabs.revision.collectAsState()
-    val typeface by vm.typeface.collectAsState()
-    val themeRevision by vm.themeRevision.collectAsState()
-    val forwardErrors by vm.forwardErrors.collectAsState()
-    val updates by vm.updates.collectAsState()
+    val config by vm.control.config.collectAsState()
+    val syncError by managed.syncError.collectAsState()
+    val setup by managed.setup.collectAsState()
+    val tabs by terminal.tabs.tabs.collectAsState()
+    val selected by terminal.tabs.selected.collectAsState()
+    val revision by terminal.tabs.revision.collectAsState()
+    val typeface by terminal.typeface.collectAsState()
+    val themeRevision by terminal.themeRevision.collectAsState()
+    val forwardErrors by vm.features.requireFeature<ForwardFeature>().errors.collectAsState()
+    val updates by vm.control.updates.collectAsState()
     val serviceRefused by vm.serviceRefused.collectAsState()
-    val windowTabs by vm.gui.tabWindows.collectAsState()
-    val selectedWindow by vm.tabs.selectedWindow.collectAsState()
+    val windowTabs by gui.tabWindows.collectAsState()
+    val selectedWindow by terminal.tabs.selectedWindow.collectAsState()
     // A window that just left its tab may still be selected for a moment.
     val shownWindow = selectedWindow.takeIf { id -> windowTabs.any { it.id == id } } ?: 0
     var showSettings by remember { mutableStateOf(false) }
@@ -111,7 +119,7 @@ fun MainScreen(vm: Vm) {
     // Where the terminal's context menu opens, in the view's pixels; null while it's closed.
     var terminalMenuAt by remember { mutableStateOf<IntOffset?>(null) }
     val controller = remember {
-        TerminalController(context, vm.tabs, vm.settings, Modifiers()) { modifierRevision++ }.apply {
+        TerminalController(context, terminal.tabs, vm.settings, Modifiers()) { modifierRevision++ }.apply {
             onOpenLink = vm.terminalActions::open
             onContextMenu = { x, y -> terminalMenuAt = IntOffset(x.toInt(), y.toInt()) }
         }
@@ -122,7 +130,7 @@ fun MainScreen(vm: Vm) {
     // The window tab's own keyboard, which the extra keys type into while it shows; bound once its view is.
     var windowSurface by remember { mutableStateOf<WindowSurface?>(null) }
     DisposableEffect(shownWindow) {
-        val s = vm.gui.surfaceOf(shownWindow)
+        val s = gui.surfaceOf(shownWindow)
         s?.ime?.onModifiers = { modifierRevision++ }
         windowSurface = s
         onDispose { windowSurface = null }
@@ -141,7 +149,7 @@ fun MainScreen(vm: Vm) {
         onPauseOrDispose {}
     }
     val missing = remember(state, showSettings, resumes, setup) { missingRequirements(context, vm) }
-    LaunchedEffect(selected, tabs, shownWindow) { if (shownWindow == 0) controller.show(vm.tabs.current()) }
+    LaunchedEffect(selected, tabs, shownWindow) { if (shownWindow == 0) controller.show(terminal.tabs.current()) }
     LaunchedEffect(typeface) { controller.setTypeface(typeface) }
     LaunchedEffect(themeRevision) { controller.redraw() }
 
@@ -163,7 +171,7 @@ fun MainScreen(vm: Vm) {
 
     // The terminal tab being renamed, from its long-press menu.
     var renaming by remember { mutableStateOf<Tab?>(null) }
-    renaming?.let { tab -> RenameDialog(tab.title, onDismiss = { renaming = null }) { vm.tabs.rename(tab.id, it) } }
+    renaming?.let { tab -> RenameDialog(tab.title, onDismiss = { renaming = null }) { terminal.tabs.rename(tab.id, it) } }
 
     if (showSettings) SettingsDialog(vm) { showSettings = false }
     if (showUpdates) UpdatesDialog(vm) { showUpdates = false }
@@ -185,7 +193,7 @@ fun MainScreen(vm: Vm) {
             canStart = missing.isEmpty(),
             onStart = { vm.start() },
             onStop = {
-                confirm = stopQuestion(vm.gui.windowTitles()) to vm::stop
+                confirm = stopQuestion(gui.windowTitles()) to vm::stop
             },
             composerOpen = composerOpen,
             onComposer = { composerOpen = !composerOpen },
@@ -197,14 +205,14 @@ fun MainScreen(vm: Vm) {
                 mainMenu(mainMenuState(context, vm, shownWindow)) { item ->
                     when (item) {
                         MainItem.APPS -> context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        MainItem.MOVE_OUT -> vm.gui.move(shownWindow, "")
-                        MainItem.REOPEN_ENDED -> vm.reopenEndedTabs()
+                        MainItem.MOVE_OUT -> gui.move(shownWindow, "")
+                        MainItem.REOPEN_ENDED -> terminal.reopenEndedTabs()
                         MainItem.COMMANDS -> showPalette = true
                         MainItem.CONFIGURE -> showManaged = true
                         MainItem.UPDATES -> showUpdates = true
                         MainItem.SETTINGS -> showSettings = true
                         MainItem.KEEP_SCREEN_ON -> controller.setKeepScreenOn(!vm.settings.keepScreenOn)
-                        MainItem.REBOOT -> confirm = "Reboot the guest? Every tab ends. ${closingWindows(vm.gui.windowTitles())}".trim() to vm::reboot
+                        MainItem.REBOOT -> confirm = "Reboot the guest? Every tab ends. ${closingWindows(gui.windowTitles())}".trim() to vm::reboot
                         MainItem.RESTART_BOOT_MENU -> confirm = "Restart into the boot menu? This stops the guest at once, without shutting it down." to vm::restartWithBootMenu
                         MainItem.START_BOOT_MENU -> vm.start(bootMenu = true)
                     }
@@ -250,7 +258,7 @@ fun MainScreen(vm: Vm) {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (failed != null) TextButton(onClick = vm.managed::retrySync) { Text("Retry") }
+                if (failed != null) TextButton(onClick = managed::retrySync) { Text("Retry") }
                 TextButton(onClick = { showUpdates = true }) { Text("Details") }
             }
         }
@@ -270,30 +278,30 @@ fun MainScreen(vm: Vm) {
             selectedWindow = shownWindow,
             profiles = config?.profiles?.map { it.name }.orEmpty(),
             canOpen = link is ControlChannel.Link.Up,
-            onSelect = vm.tabs::select,
+            onSelect = terminal.tabs::select,
             onClose = { id ->
                 val tab = tabs.firstOrNull { it.id == id }
-                if (tab != null && tab.session.isRunning) confirm = "Close ${tab.title}? What runs in it gets a hangup." to { vm.tabs.close(id) } else vm.tabs.close(id)
+                if (tab != null && tab.session.isRunning) confirm = "Close ${tab.title}? What runs in it gets a hangup." to { terminal.tabs.close(id) } else terminal.tabs.close(id)
             },
-            onSelectWindow = vm.tabs::selectWindow,
+            onSelectWindow = terminal.tabs::selectWindow,
             // The client decides: it may ask about unsaved work first.
-            onCloseWindow = vm.gui::requestClose,
+            onCloseWindow = gui::requestClose,
             tabMenu = { tab -> chipMenu(vm, tab) { renaming = tab } },
             windowMenu = { id ->
                 windowMenu(
-                    vm.gui,
+                    gui,
                     id,
                     listOf(
-                        MenuAction("Keyboard") { vm.gui.surfaceOf(id)?.ime?.toggleKeyboard() },
-                        MenuAction(MOVE_OUT) { vm.gui.move(id, "") }
+                        MenuAction("Keyboard") { gui.surfaceOf(id)?.ime?.toggleKeyboard() },
+                        MenuAction(MOVE_OUT) { gui.move(id, "") }
                     )
                 )
             },
-            onOpen = vm::openTab
+            onOpen = terminal::openTab
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
-                factory = { controller.create().also { controller.show(vm.tabs.current()) } },
+                factory = { controller.create().also { controller.show(terminal.tabs.current()) } },
                 // Hidden rather than removed: the controller keeps its one view.
                 update = { it.visibility = if (shownWindow != 0) View.INVISIBLE else View.VISIBLE },
                 modifier = Modifier.fillMaxSize()
@@ -306,13 +314,13 @@ fun MainScreen(vm: Vm) {
                         terminalMenuAt = null
                         controller.clearStoredSelection()
                     }
-                ) { vm.terminalActions.menu(vm.tabs.current(), controller.storedSelection()) }
+                ) { vm.terminalActions.menu(terminal.tabs.current(), controller.storedSelection()) }
             }
             if (shownWindow != 0) {
                 key(shownWindow) {
                     AndroidView(
-                        factory = { ctx -> vm.gui.tabView(ctx, shownWindow) },
-                        onRelease = vm.gui::release,
+                        factory = { ctx -> gui.tabView(ctx, shownWindow) },
+                        onRelease = gui::release,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

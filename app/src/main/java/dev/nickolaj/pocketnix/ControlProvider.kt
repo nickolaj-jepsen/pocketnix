@@ -9,7 +9,9 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
@@ -80,18 +82,19 @@ class ControlProvider : ContentProvider() {
         val out = Bundle()
         try {
             if (!BuildConfig.DEBUG) error("debug builds only")
-            val vm = context!!.vm
+            val vm = (context!!.applicationContext as PocketnixApp).vm
+            val terminal = vm.features.requireFeature<TerminalFeature>()
             val input = extras?.getString("input").orEmpty()
             val enter = extras?.getBoolean("enter", false) ?: false
             when (method) {
                 "tab" -> {
                     val timeout = extras?.getLong("timeoutMs", TAB_TIMEOUT_MS) ?: TAB_TIMEOUT_MS
-                    val id = runBlocking { withTimeoutOrNull(timeout) { withContext(Dispatchers.Main) { vm.features.requireFeature<TerminalFeature>().debugOpenTab(arg, input, enter) } } }
+                    val id = runBlocking { withTimeoutOrNull(timeout) { withContext(Dispatchers.Main) { terminal.debugOpenTab(arg, input, enter) } } }
                         ?: error("the agent wasn't up within $timeout ms")
                     out.putInt("tab", id)
                 }
 
-                "type" -> onMain { vm.debugType(tabId(arg ?: error("type needs a tab id")), input, enter) }
+                "type" -> onMain { terminal.debugType(tabId(arg ?: error("type needs a tab id")), input, enter) }
 
                 "menu" -> {
                     val id = tabId(arg ?: error("menu needs a tab id"))
@@ -108,10 +111,10 @@ class ControlProvider : ContentProvider() {
                 "main-menu" -> {
                     var screenOnly: MainItem? = null
                     menu(out, extras) {
-                        mainMenu(mainMenuState(context!!, vm, vm.tabs.selectedWindow.value)) { item ->
+                        mainMenu(mainMenuState(context!!, vm, terminal.tabs.selectedWindow.value)) { item ->
                             when (item) {
-                                MainItem.REOPEN_ENDED -> vm.reopenEndedTabs()
-                                MainItem.MOVE_OUT -> vm.gui.move(vm.tabs.selectedWindow.value, "")
+                                MainItem.REOPEN_ENDED -> terminal.reopenEndedTabs()
+                                MainItem.MOVE_OUT -> vm.features.requireFeature<GuiFeature>().session.move(terminal.tabs.selectedWindow.value, "")
                                 else -> screenOnly = item
                             }
                         }
@@ -122,13 +125,13 @@ class ControlProvider : ContentProvider() {
                 "rename" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("rename needs a tab id"))) }
                     if (t.kind == Tab.Kind.Console) error("the console can't be renamed")
-                    onMain { vm.tabs.rename(t.id, extras?.getString("title").orEmpty()) }
+                    onMain { terminal.tabs.rename(t.id, extras?.getString("title").orEmpty()) }
                 }
 
                 "reopen" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("reopen needs a tab id"))) }
                     if (!t.ended) error("tab ${t.id} hasn't ended")
-                    onMain { vm.reopenTab(t.id) } ?: error("the agent can't be reached")
+                    onMain { terminal.reopenTab(t.id) } ?: error("the agent can't be reached")
                 }
 
                 "close" -> {
@@ -142,7 +145,7 @@ class ControlProvider : ContentProvider() {
                     out.putString("links", encode(onMain { vm.terminalActions.links(tab(vm, id)) }))
                 }
 
-                "offers" -> out.putString("offers", encode(vm.offers.value.describe()))
+                "offers" -> out.putString("offers", encode(vm.features.requireFeature<ForwardFeature>().offers.value.describe()))
 
                 "hog" -> MemoryHog.hold(arg?.toIntOrNull()?.takeIf { it >= 0 } ?: error("hog needs a size in MiB"))
 
@@ -165,7 +168,7 @@ class ControlProvider : ContentProvider() {
                         "dismiss" -> false
                         else -> error("offer needs answer allow or dismiss")
                     }
-                    runBlocking { vm.answerOffer(port, allow) }
+                    runBlocking { vm.features.requireFeature<ForwardFeature>().answerOffer(port, allow) }
                     if (allow) awaitForward(vm, port)
                 }
 
@@ -184,11 +187,11 @@ class ControlProvider : ContentProvider() {
         val text = try {
             if (!BuildConfig.DEBUG) error("debug builds only")
             if (uri.path == "/stats") {
-                context!!.vm.debugStats()
+                (context!!.applicationContext as PocketnixApp).vm.debugStats()
             } else {
                 val tab = uri.getQueryParameter("tab")?.let(::tabId)
                 val lines = uri.getQueryParameter("lines")?.toIntOrNull() ?: DUMP_LINES
-                onMain { context!!.vm.debugDump(tab, lines) }.joinToString("\n")
+                onMain { (context!!.applicationContext as PocketnixApp).vm.debugDump(tab, lines) }.joinToString("\n")
             }
         } catch (e: Exception) {
             "error: ${e.message ?: e.javaClass.simpleName}"
@@ -218,17 +221,18 @@ class ControlProvider : ContentProvider() {
 
     /** Waits until allowed guest [port]'s phone port listens; throws when it went back to an offer, or in [OFFER_TIMEOUT_MS]. */
     private fun awaitForward(vm: Vm, port: Int) {
+        val forward = vm.features.requireFeature<ForwardFeature>()
         val deadline = System.currentTimeMillis() + OFFER_TIMEOUT_MS
         while (true) {
-            val o = vm.offers.value.offers[port]
+            val o = forward.offers.value.offers[port]
             if (o?.state != ForwardOffers.State.ALLOWED) error(o?.failure ?: "guest port $port is no longer allowed")
-            if (vm.listeningForwards().any { it.guestPort == port && it.hostPort == o.phonePort }) return
+            if (forward.listeningForwards().any { it.guestPort == port && it.hostPort == o.phonePort }) return
             if (System.currentTimeMillis() > deadline) error("phone port ${o.phonePort} isn't listening after $OFFER_TIMEOUT_MS ms")
             Thread.sleep(OFFER_POLL_MS)
         }
     }
 
-    private fun tab(vm: Vm, id: Int) = vm.tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
+    private fun tab(vm: Vm, id: Int) = vm.features.requireFeature<TerminalFeature>().tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
 
     /**
      * Follows [labels] through [items] as the menu's pages do: returns the

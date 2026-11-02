@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SharedFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 
@@ -36,7 +38,7 @@ import dev.nickolaj.pocketnix.hostfs.SharedFolders
 fun SharedFoldersDialog(vm: Vm, onDismiss: () -> Unit) {
     val store = vm.sharedFolders
     val folders by store.folders.collectAsState()
-    val agentError by vm.hostFolders.error.collectAsState()
+    val agentError by vm.features.requireFeature<HostFsFeature>().links.error.collectAsState()
     var picked by remember { mutableStateOf<Uri?>(null) }
     var renaming by remember { mutableStateOf<SharedFolder?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }

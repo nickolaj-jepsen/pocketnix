@@ -34,7 +34,10 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.engine.DiskImage
+import dev.nickolaj.pocketnix.host.HostFeature
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -44,13 +47,14 @@ import kotlinx.coroutines.withContext
 /** The guest's updates and generations (docs/updates.md). */
 @Composable
 fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
-    val updates by vm.updates.collectAsState()
+    val updates by vm.control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
-    val host by vm.host.state.collectAsState()
+    val host by vm.features.requireFeature<HostFeature>().source.state.collectAsState()
     var confirmingMetered by remember { mutableStateOf(false) }
-    val config by vm.config.collectAsState()
+    val config by vm.control.config.collectAsState()
     val managed = config?.managedFlake != null
+    val feature = vm.features.requireFeature<ManagedFeature>()
     val ask = remember { PlanAsk() }
     PlanAskDialog(ask)
     // A desktop's `switch` changes generations without telling the agent.
@@ -61,17 +65,17 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
     val idleOp = updates?.takeIf { !it.busy }?.op
     LaunchedEffect(idleOp) {
         if (idleOp == null) return@LaunchedEffect
-        val guest = vm.managed.storage()
+        val guest = feature.storage()
         storage = StorageUse(withContext(Dispatchers.IO) { DiskImage.allocated(context) }, guest)
     }
 
     fun send(type: String, generation: Int? = null) {
-        scope.launch { refused = vm.managed.updateRequest(type, generation) }
+        scope.launch { refused = feature.updateRequest(type, generation) }
     }
 
     // A managed guest checks against this app's release, and asks before compiling on the phone.
     fun update() {
-        scope.launch { refused = if (managed) vm.managed.update(ask::ask) else vm.managed.updateRequest("update-apply") }
+        scope.launch { refused = if (managed) feature.update(ask::ask) else feature.updateRequest("update-apply") }
     }
 
     AlertDialog(
@@ -91,7 +95,7 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
                 Row {
                     // A check or download can hang on a build host that went away; a switch must finish.
                     if (u.busy && u.state != "switching") TextButton(onClick = { send("update-cancel") }) { Text("Cancel") }
-                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = vm.managed.updateRequest("update-check", pin = if (managed) vm.managed.release.pin else null) } }) {
+                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = feature.updateRequest("update-check", pin = if (managed) feature.release.pin else null) } }) {
                         Text("Check")
                     }
                     // A system's closure can be gigabytes: on a metered network the first tap only asks.
