@@ -14,7 +14,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- While the guest holds a logind sleep inhibitor (and Settings allow it). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Opt-in (Settings): start the VM when the phone boots. -->
@@ -105,11 +104,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Runs a user-started virtual machine until the user stops it" />
         </service>
-
-        <service
-            android:name=".service.SetupService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
 
         <!-- A guest notification's actions and dismissal; only its own PendingIntents reach it. -->
         <receiver

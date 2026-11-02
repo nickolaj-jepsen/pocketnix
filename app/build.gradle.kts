@@ -82,6 +82,7 @@ dependencies {
     implementation(project(":feature-forward"))
     implementation(project(":feature-hostfs"))
     implementation(project(":feature-files"))
+    implementation(project(":feature-managed"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
