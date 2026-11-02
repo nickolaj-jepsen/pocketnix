@@ -5,7 +5,6 @@ import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
-import android.os.SystemClock
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FontCache
@@ -16,12 +15,13 @@ import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.audio.AudioFeature
+import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.BootMenu
 import dev.nickolaj.pocketnix.engine.ConsoleLog
@@ -33,20 +33,21 @@ import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.GuestDocumentsProvider
 import dev.nickolaj.pocketnix.files.PendingUploads
 import dev.nickolaj.pocketnix.files.Transfers
+import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
-import dev.nickolaj.pocketnix.forward.pickPhonePort
 import dev.nickolaj.pocketnix.gui.GuiSession
-import dev.nickolaj.pocketnix.host.GuestAudio
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.host.HostStateSource
 import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
+import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.ManagedGuest
 import dev.nickolaj.pocketnix.managed.Release
+import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.terminal.Tab
@@ -73,7 +74,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -94,15 +94,13 @@ class Vm(private val app: Context) {
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
     private val appVersion = appInfo.helloName
     val control = ControlChannel(scope, appVersion)
-    private val forwards = PortForwards(appVersion)
     private val fonts = FontCache(File(app.cacheDir, "fonts"), appVersion)
     val tabs = Tabs(app, console.backend(), appVersion)
 
     /** The guest's GUI windows, while its config turns GUI on. */
     val gui = GuiSession(app, appVersion)
 
-    /** The guest's sound, played while the agent is up. */
-    private val audio = GuestAudio(appVersion)
+    private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
 
     private val avf by lazy { AvfEngine(app) }
     private val _engine = MutableStateFlow(pickEngine())
@@ -112,22 +110,16 @@ class Vm(private val app: Context) {
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
 
-    private val _forwardErrors = MutableStateFlow<List<String>>(emptyList())
+    private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
 
-    /** Forwards that couldn't listen, for the UI. */
-    val forwardErrors: StateFlow<List<String>> = _forwardErrors.asStateFlow()
+    /** See [ForwardFeature.errors]. */
+    val forwardErrors: StateFlow<List<String>> get() = forward.errors
 
-    // What forwards.listening() said after the last apply, to wait on.
-    private val listening = MutableStateFlow<List<Forward>>(emptyList())
+    /** See [ForwardFeature.listeningForwards]. */
+    fun listeningForwards(): List<Forward> = forward.listeningForwards()
 
-    /** The TCP forwards listening on their phone port now, which a localhost link may be pointed at. */
-    fun listeningForwards(): List<Forward> = listening.value
-
-    private val _offers = MutableStateFlow(ForwardOffers())
-
-    /** The guest listeners offered as forwards this boot, and the user's answers. */
-    val offers: StateFlow<ForwardOffers> = _offers.asStateFlow()
-    private val offerNotifications = OfferNotifications(app)
+    /** See [ForwardFeature.offers]. */
+    val offers: StateFlow<ForwardOffers> get() = forward.offers
 
     private val _typeface = MutableStateFlow<Typeface?>(null)
 
@@ -153,11 +145,13 @@ class Vm(private val app: Context) {
 
     val updates: StateFlow<Updates?> get() = control.updates
 
-    private val bridge = GuestBridge(app, AppForeground.process.visible) { control.config.value?.hostname }
+    private val notifications = GuestNotifications(app) { control.config.value?.hostname }
+    private val notify = NotifyFeature(notifications)
+    private val bridge = GuestBridge(app, AppForeground.process.visible, notifications) { control.config.value?.hostname }
     val transfers = Transfers(app, scope, control, bridge, ::files) { control.config.value?.hostname }
 
     /** Links and shares from the terminal: see [TerminalActions]. */
-    val terminalActions = TerminalActions(app, scope, bridge, { control.config.value?.hostname }, ::listeningForwards, { _offers.value.listening }, ::forwardForLink) { path ->
+    val terminalActions = TerminalActions(app, scope, bridge, { control.config.value?.hostname }, ::listeningForwards, { offers.value.listening }, forward::forwardForLink) { path ->
         control.call(JSONObject().put("type", "resolve-path").put("path", path)).optString("path")
     }
 
@@ -179,12 +173,18 @@ class Vm(private val app: Context) {
 
     /** Android folders mounted in the guest. */
     val sharedFolders = SharedFolders(app)
-    val hostFolders = HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, android.net.Uri.parse(it.uri)) }
+    private val hostFs = HostFsFeature(
+        sharedFolders.folders,
+        HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, android.net.Uri.parse(it.uri)) }
+    )
+
+    /** See [HostFsFeature.links]. */
+    val hostFolders: HostFolderLinks get() = hostFs.links
 
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature),
+        listOf(hostFeature, forward, audio, notify, hostFs),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -218,15 +218,6 @@ class Vm(private val app: Context) {
                 val f = if (up) files() else null
                 if (f != null) withContext(Dispatchers.IO) { PendingUploads.retry(app, f) }
             }
-        }
-        scope.launch {
-            // On the config's word, not the link's: a reload can bring sound with the link up.
-            combine(control.link, control.config) { link, cfg -> link is ControlChannel.Link.Up && cfg?.audio == true }
-                .distinctUntilChanged()
-                .collect { on ->
-                    val dialer = _engine.value.dialer
-                    if (on && dialer != null) audio.start(dialer) else audio.stop()
-                }
         }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
@@ -273,72 +264,6 @@ class Vm(private val app: Context) {
         scope.launch {
             // Kept for the next start: the GPU is fixed while the VM runs.
             control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
-        }
-        scope.launch {
-            // Offers belong to one guest boot; a dropped stream keeps the last snapshot, the next one replaces it.
-            combine(state, control.portListeners, control.config) { s, l, cfg -> Triple(s == VmState.Running, l, cfg?.forwards.orEmpty()) }
-                .collect { (running, l, module) ->
-                    _offers.update { o ->
-                        when {
-                            !running -> ForwardOffers()
-                            l == null -> o
-                            else -> o.observe(l.ports, l.lan, module, SystemClock.elapsedRealtime())
-                        }
-                    }
-                }
-        }
-        scope.launch {
-            _offers.collectLatest { o ->
-                val at = o.nextExpiry() ?: return@collectLatest
-                delay(at - SystemClock.elapsedRealtime())
-                _offers.update { it.expire(SystemClock.elapsedRealtime()) }
-            }
-        }
-        scope.launch {
-            var before = ForwardOffers()
-            _offers.collect { after ->
-                val notices = after.noticesSince(before)
-                before = after
-                for (port in notices.cancel) guard("withdrawing the offer of $port") { offerNotifications.cancel(port) }
-                for (o in notices.post) {
-                    val taken = after.takenPhonePorts(control.config.value?.forwards.orEmpty())
-                    val phone = withContext(Dispatchers.IO) { pickPhonePort(o.port, after.lan, taken) }
-                    guard("offering ${o.port}") { offerNotifications.post(o, phone, after.lan, control.config.value?.hostname) }
-                }
-            }
-        }
-        scope.launch {
-            combine(control.config, state, _offers) { cfg, s, o ->
-                val module = cfg?.forwards.orEmpty()
-                Triple(module, o.forwards(module), s == VmState.Running)
-            }
-                .distinctUntilChanged()
-                .collectLatest { (module, session, running) ->
-                    val fw = module + session
-                    val dialer = if (running) _engine.value.dialer else null
-                    _forwardErrors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
-                    listening.value = forwards.listening()
-                    // A session forward that can't listen goes back to an offer rather than into the retries.
-                    if (dialer != null) {
-                        for (f in session.filter { forwards.failure(it) != null }) {
-                            _offers.update { it.bindFailed(f.guestPort, f.hostPort, "Phone port ${f.hostPort} couldn't listen.") }
-                        }
-                    }
-                    // A port another app holds may come free (that app stopped): keep trying, less and less often.
-                    var wait = FORWARD_RETRY_MS
-                    while (_forwardErrors.value.isNotEmpty() && dialer != null) {
-                        delay(wait)
-                        wait = (wait * 2).coerceAtMost(FORWARD_RETRY_MAX_MS)
-                        _forwardErrors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
-                        listening.value = forwards.listening()
-                    }
-                }
-        }
-        scope.launch {
-            combine(control.link, sharedFolders.folders) { link, folders -> link to folders }.collectLatest { (link, folders) ->
-                val dialer = _engine.value.dialer
-                if (link is ControlChannel.Link.Up && dialer != null) hostFolders.share(link, dialer, folders)
-            }
         }
         scope.launch {
             control.config.map { it?.theme }.distinctUntilChanged().collect { theme ->
@@ -471,77 +396,17 @@ class Vm(private val app: Context) {
         }
     }
 
-    /**
-     * Tells the guest what became of its notification [id]: the user chose
-     * action [key], or (null) dismissed it. Dropped while the agent can't be
-     * reached.
-     */
-    fun answerNotification(id: Long, key: String?) {
-        if (control.link.value !is ControlChannel.Link.Up) return
-        val req = if (key != null) {
-            JSONObject().put("type", "notify-action").put("notification", id).put("key", key)
-        } else {
-            JSONObject().put("type", "notify-closed").put("notification", id).put("reason", CLOSED_DISMISSED)
-        }
-        scope.launch {
-            // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.
-            runCatching { control.call(req) }.onFailure { Log.w(TAG, "${req.optString("type")}: ${it.message}") }
-        }
-    }
+    /** See [NotifyFeature.answer]. */
+    fun answerNotification(id: Long, key: String?) = notify.answer(id, key)
 
-    /**
-     * Answers guest [port]'s offer: allowing picks its phone port
-     * ([pickPhonePort]) and makes it a session forward, which listens once
-     * the forwards are applied; dismissing hides it for the rest of the boot.
-     * Throws when the port isn't offered, or no phone port is free (which the
-     * offer then says).
-     */
-    suspend fun answerOffer(port: Int, allow: Boolean) {
-        val o = _offers.value
-        val offer = o.offers[port] ?: error("guest port $port isn't offered")
-        if (!allow) {
-            _offers.update { it.dismiss(port) }
-            return
-        }
-        if (offer.state == ForwardOffers.State.ALLOWED) return
-        if (port !in o.listening) error("nothing listens on guest port $port")
-        val module = control.config.value?.forwards.orEmpty()
-        // Another Allow may take the picked port while this one probes: pick again then.
-        repeat(ALLOW_ATTEMPTS) {
-            val taken = _offers.value.takenPhonePorts(module)
-            val phone = withContext(Dispatchers.IO) { pickPhonePort(port, o.lan, taken) }
-            if (phone == null) {
-                _offers.update { it.allowFailed(port, "No phone port from $port up is free.") }
-                error("no phone port from $port up is free")
-            }
-            var allowed = false
-            _offers.update { s -> s.allowUnlessTaken(port, phone, module)?.also { allowed = true } ?: s.also { allowed = false } }
-            if (allowed) return
-        }
-        error("guest port $port's phone port kept being taken")
-    }
+    /** See [ForwardFeature.answerOffer]. */
+    suspend fun answerOffer(port: Int, allow: Boolean) = forward.answerOffer(port, allow)
 
-    /**
-     * Guest [port]'s forward once it listens, allowing its offer first as a
-     * tap on a localhost link does. Throws as [answerOffer] does, when
-     * the forward's phone port couldn't listen, or after [LINK_FORWARD_WAIT_MS].
-     */
-    suspend fun forwardForLink(port: Int): Forward {
-        answerOffer(port, allow = true)
-        return withTimeoutOrNull(LINK_FORWARD_WAIT_MS) {
-            combine(listening, _offers) { l, o -> l.firstOrNull { !it.udp && it.guestPort == port } to o.offers[port] }
-                .map { (f, o) ->
-                    if (f == null && o?.state != ForwardOffers.State.ALLOWED) error(o?.failure ?: "guest port $port is no longer allowed")
-                    f
-                }
-                .first { it != null }
-        } ?: error("guest port $port's forward isn't listening")
-    }
+    /** See [ForwardFeature.forwardForLink]. */
+    suspend fun forwardForLink(port: Int): Forward = forward.forwardForLink(port)
 
-    /** [answerOffer] from a notification: a failure is logged. */
-    fun answerOfferLater(port: Int, allow: Boolean) {
-        scope.launch { runCatching { answerOffer(port, allow) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
-    }
+    /** See [ForwardFeature.answerOfferLater]. */
+    fun answerOfferLater(port: Int, allow: Boolean) = forward.answerOfferLater(port, allow)
 
     /** Shares text as the share sheet does; returns where it landed, or throws. */
     suspend fun shareText(text: String): String = control.call(JSONObject().put("type", "share-text").put("text", text)).optString("path")
@@ -675,18 +540,7 @@ class Vm(private val app: Context) {
         const val TAG = "Vm"
         const val GRACEFUL_STOP_MS = 30_000L
         const val AGENT_LATE_MS = 120_000L
-        const val FORWARD_RETRY_MS = 30_000L
-        const val FORWARD_RETRY_MAX_MS = 600_000L
-
-        // How long a link tap waits for its new session forward to listen.
-        const val LINK_FORWARD_WAIT_MS = 10_000L
-
-        /** How often an Allow picks a phone port again when another Allow took it meanwhile. */
-        private const val ALLOW_ATTEMPTS = 3
         const val HISTORY_LIMIT = 1000
-
-        // org.freedesktop.Notifications' "dismissed by the user".
-        const val CLOSED_DISMISSED = 2
 
         // Settings' guest: knob values and the active guest are the local one's.
         val LOCAL_GUEST = GuestRecord.Local("This phone", AvfEngine.ID)

@@ -1,0 +1,234 @@
+package dev.nickolaj.pocketnix.forward
+
+import android.os.SystemClock
+import android.util.Log
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.FeatureDialog
+import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.FeatureUi
+import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.guard
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Where offers are shown: [OfferNotifications] on the phone. */
+interface OfferNotices {
+    /** Offers [offer], naming [phonePort] (null: none is free) as where Allow would forward it. */
+    fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?)
+
+    fun cancel(port: Int)
+}
+
+/**
+ * Port forwards to the guest ([forwards]): the module's, and those the user
+ * allows from offers of the guest's listeners ([ForwardOffers], shown by
+ * [notices]). They listen through an agent restart and end with the guest,
+ * as the offers do. An agent without the forward feature gets neither.
+ */
+class ForwardFeature(
+    private val forwards: PortForwards,
+    private val notices: OfferNotices,
+    /** Outlives the attaches: an answer from a notification runs here. */
+    private val scope: CoroutineScope,
+    /** A monotonic clock in milliseconds. */
+    private val now: () -> Long = SystemClock::elapsedRealtime
+) : Feature {
+    override val id = Wire.FEATURE_FORWARD
+
+    private val _errors = MutableStateFlow<List<String>>(emptyList())
+
+    /** Why forwards couldn't listen, for the UI. */
+    val errors: StateFlow<List<String>> = _errors.asStateFlow()
+
+    // What forwards.listening() said after the last apply, to wait on.
+    private val listening = MutableStateFlow<List<Forward>>(emptyList())
+
+    /** The TCP forwards listening on their phone port now, which a localhost link may be pointed at. */
+    fun listeningForwards(): List<Forward> = listening.value
+
+    private val _offers = MutableStateFlow(ForwardOffers())
+
+    /** The guest listeners offered as forwards this boot, and the user's answers. */
+    val offers: StateFlow<ForwardOffers> = _offers.asStateFlow()
+
+    // What the offer notifications show; touched only on the host's thread.
+    private var noticed = ForwardOffers()
+
+    // The last attach's host, for answers while the agent restarts.
+    @Volatile private var host: FeatureHost? = null
+
+    private val module: List<Forward> get() = host?.control?.config?.value?.forwards.orEmpty()
+
+    override val ui: FeatureUi = Contributions(
+        _errors.map { errs -> errs.map { Banner("forward-error:$it", it) } }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    )
+
+    override fun attach(host: FeatureHost, scope: CoroutineScope) {
+        this.host = host
+        val control = host.control
+        if ((host.link.value as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_FORWARD) == true) {
+            scope.launch {
+                // A dropped stream keeps the last snapshot; the next one replaces it.
+                combine(control.portListeners, control.config) { l, cfg -> l to cfg?.forwards.orEmpty() }.collect { (l, module) ->
+                    if (l != null) _offers.update { it.observe(l.ports, l.lan, module, now()) }
+                }
+            }
+        }
+        scope.launch {
+            _offers.collectLatest { o ->
+                val at = o.nextExpiry() ?: return@collectLatest
+                delay(at - now())
+                _offers.update { it.expire(now()) }
+            }
+        }
+        scope.launch {
+            _offers.collect { after ->
+                val n = after.noticesSince(noticed)
+                noticed = after
+                for (port in n.cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
+                for (o in n.post) {
+                    val taken = after.takenPhonePorts(module)
+                    val phone = withContext(Dispatchers.IO) { pickPhonePort(o.port, after.lan, taken) }
+                    guard("offering ${o.port}") { notices.post(o, phone, after.lan, control.config.value?.hostname) }
+                }
+            }
+        }
+        scope.launch {
+            combine(control.config, _offers) { cfg, o ->
+                val module = cfg?.forwards.orEmpty()
+                module to o.forwards(module)
+            }
+                .distinctUntilChanged()
+                .collectLatest { (module, session) -> keep(module + session, session, host) }
+        }
+    }
+
+    /** Applies [fw], of which [session] are allowed offers, retrying while some can't listen. */
+    private suspend fun keep(fw: List<Forward>, session: List<Forward>, host: FeatureHost) {
+        val dialer = host.dialer
+        _errors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
+        listening.value = forwards.listening()
+        if (dialer == null) return
+        // A session forward that can't listen goes back to an offer rather than into the retries.
+        for (f in session.filter { forwards.failure(it) != null }) {
+            _offers.update { it.bindFailed(f.guestPort, f.hostPort, "Phone port ${f.hostPort} couldn't listen.") }
+        }
+        // A port another app holds may come free (that app stopped): keep trying, less and less often.
+        var wait = RETRY_MS
+        while (_errors.value.isNotEmpty()) {
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(RETRY_MAX_MS)
+            _errors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
+            listening.value = forwards.listening()
+        }
+    }
+
+    override fun detach(closeWindows: Boolean) {
+        // An agent restart keeps the forwards listening and the offers as they are.
+        if (!closeWindows) return
+        _errors.value = forwards.apply(emptyList(), null)
+        listening.value = forwards.listening()
+        _offers.value = ForwardOffers()
+        for (port in ForwardOffers().noticesSince(noticed).cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
+        noticed = ForwardOffers()
+    }
+
+    override fun dump(): List<String> = listOf(
+        "forwards listening=${listening.value.joinToString(",") { "${it.hostPort}:${it.guestPort}" }} failing=${_errors.value.size}"
+    )
+
+    /**
+     * Answers guest [port]'s offer: allowing picks its phone port
+     * ([pickPhonePort]) and makes it a session forward, which listens once
+     * the forwards are applied; dismissing hides it for the rest of the boot.
+     * Throws when the port isn't offered, or no phone port is free (which the
+     * offer then says).
+     */
+    suspend fun answerOffer(port: Int, allow: Boolean) {
+        val o = _offers.value
+        val offer = o.offers[port] ?: error("guest port $port isn't offered")
+        if (!allow) {
+            _offers.update { it.dismiss(port) }
+            return
+        }
+        if (offer.state == ForwardOffers.State.ALLOWED) return
+        if (port !in o.listening) error("nothing listens on guest port $port")
+        val module = module
+        // Another Allow may take the picked port while this one probes: pick again then.
+        repeat(ALLOW_ATTEMPTS) {
+            val taken = _offers.value.takenPhonePorts(module)
+            val phone = withContext(Dispatchers.IO) { pickPhonePort(port, o.lan, taken) }
+            if (phone == null) {
+                _offers.update { it.allowFailed(port, "No phone port from $port up is free.") }
+                error("no phone port from $port up is free")
+            }
+            var allowed = false
+            _offers.update { s -> s.allowUnlessTaken(port, phone, module)?.also { allowed = true } ?: s.also { allowed = false } }
+            if (allowed) return
+        }
+        error("guest port $port's phone port kept being taken")
+    }
+
+    /**
+     * Guest [port]'s forward once it listens, allowing its offer first as a
+     * tap on a localhost link does. Throws as [answerOffer] does, when
+     * the forward's phone port couldn't listen, or after [LINK_WAIT_MS].
+     */
+    suspend fun forwardForLink(port: Int): Forward {
+        answerOffer(port, allow = true)
+        return withTimeoutOrNull(LINK_WAIT_MS) {
+            combine(listening, _offers) { l, o -> l.firstOrNull { !it.udp && it.guestPort == port } to o.offers[port] }
+                .map { (f, o) ->
+                    if (f == null && o?.state != ForwardOffers.State.ALLOWED) error(o?.failure ?: "guest port $port is no longer allowed")
+                    f
+                }
+                .first { it != null }
+        } ?: error("guest port $port's forward isn't listening")
+    }
+
+    /** [answerOffer] from a notification: a failure is logged. */
+    fun answerOfferLater(port: Int, allow: Boolean) {
+        scope.launch { runCatching { answerOffer(port, allow) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
+    }
+
+    /** Only banners: the forwards' failures. */
+    private class Contributions(override val banners: StateFlow<List<Banner>>) : FeatureUi {
+        override val menuEntries: StateFlow<List<MenuEntry>> = MutableStateFlow(emptyList())
+        override val tabEntries: StateFlow<List<TabEntry>> = MutableStateFlow(emptyList())
+        override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
+        override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
+    }
+
+    private companion object {
+        const val TAG = "ForwardFeature"
+        const val RETRY_MS = 30_000L
+        const val RETRY_MAX_MS = 600_000L
+
+        // How long a link tap waits for its new session forward to listen.
+        const val LINK_WAIT_MS = 10_000L
+
+        /** How often an Allow picks a phone port again when another Allow took it meanwhile. */
+        const val ALLOW_ATTEMPTS = 3
+    }
+}

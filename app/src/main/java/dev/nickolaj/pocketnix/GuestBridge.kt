@@ -1,16 +1,11 @@
 package dev.nickolaj.pocketnix
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.PersistableBundle
 import android.provider.DocumentsContract
@@ -27,13 +22,15 @@ import org.json.JSONObject
 /**
  * Guest programs reaching Android: see docs/architecture.md, Integrations.
  * [foreground] is `AppForeground.visible`: a start the guest asks for while
- * it's false becomes a notification.
+ * it's false becomes one of [notifications]' notices.
  */
-class GuestBridge(private val context: Context, private val foreground: StateFlow<Boolean>, private val hostname: () -> String?) {
-    private val manager = context.getSystemService(NotificationManager::class.java)
+class GuestBridge(
+    private val context: Context,
+    private val foreground: StateFlow<Boolean>,
+    private val notifications: GuestNotifications,
+    private val hostname: () -> String?
+) {
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
-    private var nextId = NOTIFICATION_BASE
-    private val notifications = GuestNotifications(context, hostname)
 
     /** What the guest has of the clipboard, so a clip isn't sent twice or handed straight back. */
     @Volatile var clipSync = ClipboardSync()
@@ -43,11 +40,6 @@ class GuestBridge(private val context: Context, private val foreground: StateFlo
     /** Acts on an agent push. */
     fun onEvent(msg: JSONObject) {
         when (msg.optString("type")) {
-            "notify" -> GuestNotification.parse(msg)?.let { notifications.post(it) }
-                ?: notify(msg.optString("title"), msg.optString("body"), null)
-
-            "notify-close" -> notifications.cancel(msg.optLong("notification"))
-
             "open" -> open(msg)
 
             "share" -> share(msg)
@@ -171,31 +163,12 @@ class GuestBridge(private val context: Context, private val foreground: StateFlo
      */
     fun startOrNotify(intent: Intent, title: String, body: String) {
         if (foreground.value && runCatching { context.startActivity(intent) }.isSuccess) return
-        notify(title, body, PendingIntent.getActivity(context, nextId, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-    }
-
-    private fun notify(title: String, body: String, action: PendingIntent?) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val open = action ?: PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(context, GuestNotifications.CHANNEL)
-            .setSmallIcon(R.drawable.ic_pocketnix)
-            .setContentTitle(title.ifEmpty { hostname() ?: "pocketnix" })
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setSubText(hostname())
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        manager.notify(nextId++, n)
-        if (nextId >= NOTIFICATION_BASE + MAX_NOTIFICATIONS) nextId = NOTIFICATION_BASE
+        notifications.notice(title, body, intent)
     }
 
     companion object {
         private const val TAG = "GuestBridge"
 
-        // Clear of the VM service's and the tabs' notification ids.
-        private const val NOTIFICATION_BASE = 100_000
-        private const val MAX_NOTIFICATIONS = 50
         private const val MAX_CLIP_CHARS = 100_000
 
         // A <cache-path> of the clip provider (res/xml/clipboard_paths.xml), apart from the clipboard's, which a guest copy empties.

@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.notify.GuestNotification
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -20,7 +21,7 @@ class GuestNotificationTest {
         assertEquals(7L, n.id)
         assertEquals(listOf("ok" to "OK"), n.buttons)
         assertTrue(n.hasDefault)
-        assertEquals(GuestNotifications.CHANNEL_CRITICAL, n.channel)
+        assertEquals(GuestNotifications.CHANNEL_CRITICAL, GuestNotifications.channel(n.urgency))
     }
 
     @Test
@@ -32,7 +33,7 @@ class GuestNotificationTest {
     fun urgencyPicksTheChannel() {
         fun channel(urgency: String?) = GuestNotification.parse(
             JSONObject().put("notification", 1).put("body", "b").apply { if (urgency != null) put("urgency", urgency) }
-        )!!.channel
+        )!!.let { GuestNotifications.channel(it.urgency) }
         assertEquals(GuestNotifications.CHANNEL_LOW, channel("low"))
         assertEquals(GuestNotifications.CHANNEL, channel("normal"))
         assertEquals(GuestNotifications.CHANNEL, channel(null))

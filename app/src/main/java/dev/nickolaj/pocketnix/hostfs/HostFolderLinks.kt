@@ -31,8 +31,8 @@ import org.json.JSONObject
  * Shares folders with the agent: announces them with a host-folders request
  * on every control connection and whenever they change, then keeps [STREAMS]
  * hostfs streams open per folder, on which the agent asks for its files. An
- * agent that refuses the request (an older one) isn't asked again on that
- * connection.
+ * agent without the hostfs feature isn't asked, and one that refuses the
+ * request (an older one) isn't asked again on that connection.
  */
 class HostFolderLinks(
     private val control: ControlChannel,
@@ -60,6 +60,10 @@ class HostFolderLinks(
      * cancelled: call it again for a new link or a new list.
      */
     suspend fun share(link: ControlChannel.Link.Up, dialer: AgentDialer, folders: List<SharedFolder>) = coroutineScope {
+        if (!link.serves(Wire.FEATURE_HOST_FS)) {
+            _error.value = "The guest's agent doesn't mount folders."
+            return@coroutineScope
+        }
         val current = synchronized(servers) {
             for (gone in servers.keys - folders.toSet()) servers.remove(gone)?.close()
             folders.associateWith { f ->
@@ -94,12 +98,18 @@ class HostFolderLinks(
         awaitCancellation()
     }
 
+    /** Closes every folder's server, and so the files the guest had open: for a guest that stopped. */
+    fun closeServers() = synchronized(servers) {
+        for (s in servers.values) s.close()
+        servers.clear()
+    }
+
     /** Keeps one stream of [folder] open, dialing again after it ends. */
     private suspend fun keep(dialer: AgentDialer, folder: SharedFolder, server: HostFsServer) {
         var backoff = MIN_BACKOFF_MS
         while (currentCoroutineContext().isActive) {
             try {
-                val (s, _) = dialer.open(Protocol.hello("hostfs", appVersion) { put("name", folder.name) })
+                val (s, _) = dialer.open(Protocol.hello(Wire.STREAM_HOST_FS, appVersion) { put("name", folder.name) })
                 backoff = MIN_BACKOFF_MS
                 serve(s, server)
             } catch (e: AgentException) {

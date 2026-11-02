@@ -11,62 +11,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
-import org.json.JSONObject
-
-/**
- * A guest notification with an id (go/internal/protocol/notify.go): from
- * the guest's notification daemon, so it can be replaced, withdrawn and
- * answered.
- */
-data class GuestNotification(
-    /** The guest's id, a uint32. */
-    val id: Long,
-    val title: String,
-    val body: String,
-    val appName: String,
-    /** low, normal or critical. */
-    val urgency: String,
-    /** Key to label, in order; "default" is the notification's own tap, not a button. */
-    val actions: List<Pair<String, String>>
-) {
-    val buttons: List<Pair<String, String>> get() = actions.filter { it.first != DEFAULT_ACTION }
-    val hasDefault: Boolean get() = actions.any { it.first == DEFAULT_ACTION }
-
-    /** The Android notification id: stable per guest id, so a replacement replaces. */
-    val androidId: Int get() = id.toInt()
-
-    val channel: String get() = when (urgency) {
-        "low" -> GuestNotifications.CHANNEL_LOW
-        "critical" -> GuestNotifications.CHANNEL_CRITICAL
-        else -> GuestNotifications.CHANNEL
-    }
-
-    companion object {
-        const val DEFAULT_ACTION = "default"
-
-        /** The notify event's notification, or null for an older agent's, which has no id. */
-        fun parse(msg: JSONObject): GuestNotification? {
-            val id = msg.optLong("notification")
-            if (id == 0L) return null
-            val a = msg.optJSONArray("actions")
-            return GuestNotification(
-                id = id,
-                title = msg.optString("title"),
-                body = msg.optString("body"),
-                appName = msg.optString("appName"),
-                urgency = msg.optString("urgency").ifEmpty { "normal" },
-                actions = if (a == null) emptyList() else (0 until a.length()).map { a.getJSONObject(it) }.map { it.optString("key") to it.optString("label") }
-            )
-        }
-    }
-}
+import dev.nickolaj.pocketnix.notify.GuestNotices
+import dev.nickolaj.pocketnix.notify.GuestNotification
+import dev.nickolaj.pocketnix.notify.NotifyFeature
 
 /**
  * Posts and withdraws [GuestNotification]s. Its actions and a dismissal go
- * through [GuestNotificationReceiver] to the guest ([Vm.answerNotification]).
+ * through [GuestNotificationReceiver] to the guest ([NotifyFeature.answer]).
  */
-class GuestNotifications(private val context: Context, private val hostname: () -> String?) {
+class GuestNotifications(private val context: Context, private val hostname: () -> String?) : GuestNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private var nextNotice = NOTICE_BASE
 
     init {
         manager.createNotificationChannels(
@@ -78,7 +33,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         )
     }
 
-    fun post(n: GuestNotification) {
+    override fun post(n: GuestNotification) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val content = if (n.hasDefault) {
             answer(n.id, GuestNotification.DEFAULT_ACTION)
@@ -94,7 +49,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             .setAction(GuestNotificationReceiver.ACTION_DISMISSED)
             .setData(uri(n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
-        val b = Notification.Builder(context, n.channel)
+        val b = Notification.Builder(context, channel(n.urgency))
             .setSmallIcon(R.drawable.ic_pocketnix)
             .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { hostname() ?: "pocketnix" } })
             .setContentText(n.body)
@@ -111,7 +66,36 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         manager.notify(TAG, n.androidId, b.build())
     }
 
-    fun cancel(id: Long) = manager.cancel(TAG, id.toInt())
+    override fun cancel(id: Long) = manager.cancel(TAG, id.toInt())
+
+    override fun notice(title: String, body: String) = notice(title, body, null)
+
+    /**
+     * Shows a notice for the guest, titled [title] (the hostname when empty),
+     * that starts [start] when tapped, or opens the app.
+     */
+    fun notice(title: String, body: String, start: Intent?) {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        synchronized(this) {
+            val id = nextNotice++
+            if (nextNotice >= NOTICE_BASE + MAX_NOTICES) nextNotice = NOTICE_BASE
+            val open = if (start != null) {
+                PendingIntent.getActivity(context, id, start, FLAGS)
+            } else {
+                PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            }
+            val n = Notification.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_pocketnix)
+                .setContentTitle(title.ifEmpty { hostname() ?: "pocketnix" })
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setSubText(hostname())
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(id, n)
+        }
+    }
 
     private fun answer(id: Long, key: String): PendingIntent {
         val i = Intent(context, GuestNotificationReceiver::class.java)
@@ -131,7 +115,18 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         const val CHANNEL_LOW = "guest-low"
         const val CHANNEL_CRITICAL = "guest-critical"
         private const val MAX_BUTTONS = 3
+
+        // Untagged notices' ids, clear of the VM service's and the tabs' notification ids.
+        private const val NOTICE_BASE = 100_000
+        private const val MAX_NOTICES = 50
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+
+        /** The channel of a notification of [urgency]. */
+        fun channel(urgency: String): String = when (urgency) {
+            "low" -> CHANNEL_LOW
+            "critical" -> CHANNEL_CRITICAL
+            else -> CHANNEL
+        }
 
         // PendingIntents differ by data, not extras: one per notification and action.
         private fun uri(id: Long, key: String?): Uri = Uri.Builder().scheme("pocketnix-notification").authority(id.toString()).apply { if (key != null) appendPath(key) }.build()

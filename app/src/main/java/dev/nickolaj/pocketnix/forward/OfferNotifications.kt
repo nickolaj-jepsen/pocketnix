@@ -15,7 +15,7 @@ import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.vm
 
 /** Posts and withdraws [ForwardOffers]' offers; Allow, Dismiss and a swipe go through [ForwardOfferReceiver]. */
-class OfferNotifications(private val context: Context) {
+class OfferNotifications(private val context: Context) : OfferNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     init {
@@ -24,8 +24,7 @@ class OfferNotifications(private val context: Context) {
         guard("withdrawing stale offers") { manager.activeNotifications.filter { it.tag == TAG }.forEach { manager.cancel(TAG, it.id) } }
     }
 
-    /** Offers [offer], naming [phonePort] (null: none is free) as where Allow would forward it. */
-    fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) {
+    override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val port = offer.port
         val where = when {
@@ -47,7 +46,7 @@ class OfferNotifications(private val context: Context) {
         manager.notify(TAG, port, b.build())
     }
 
-    fun cancel(port: Int) = manager.cancel(TAG, port)
+    override fun cancel(port: Int) = manager.cancel(TAG, port)
 
     private fun answer(port: Int, action: String): PendingIntent {
         val i = Intent(context, ForwardOfferReceiver::class.java)
