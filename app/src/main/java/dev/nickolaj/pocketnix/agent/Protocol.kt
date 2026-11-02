@@ -15,6 +15,30 @@ object Protocol {
     const val MIN_VERSION = Wire.MIN_VERSION
     const val PORT = Wire.CONTROL_PORT
 
+    /** The app's features map, sent in its Hellos: the features it speaks, at their versions. */
+    val FEATURES: Map<String, Int> = mapOf(
+        Wire.FEATURE_TERMINAL to Wire.FEATURE_TERMINAL_VERSION,
+        Wire.FEATURE_FORWARD to Wire.FEATURE_FORWARD_VERSION,
+        Wire.FEATURE_GUI to Wire.FEATURE_GUI_VERSION,
+        Wire.FEATURE_AUDIO to Wire.FEATURE_AUDIO_VERSION,
+        Wire.FEATURE_FILES to Wire.FEATURE_FILES_VERSION,
+        Wire.FEATURE_HOST_FS to Wire.FEATURE_HOST_FS_VERSION
+    )
+
+    /**
+     * What an agent that sends no features map serves: protocol 1's behaviours,
+     * as the features that existed before the map, each at version 1. Fixed, as
+     * those agents are.
+     */
+    val LEGACY_FEATURES: Map<String, Int> = mapOf(
+        Wire.FEATURE_TERMINAL to 1,
+        Wire.FEATURE_FORWARD to 1,
+        Wire.FEATURE_GUI to 1,
+        Wire.FEATURE_AUDIO to 1,
+        Wire.FEATURE_FILES to 1,
+        Wire.FEATURE_HOST_FS to 1
+    )
+
     /** The Hello that opens every stream. */
     fun hello(stream: String, app: String, extra: JSONObject.() -> Unit = {}): JSONObject = JSONObject().apply {
         put("type", Wire.TYPE_HELLO)
@@ -22,6 +46,7 @@ object Protocol {
         put("minVersion", MIN_VERSION)
         put("app", app)
         put("stream", stream)
+        put("features", JSONObject(FEATURES))
         extra()
     }
 
@@ -58,7 +83,19 @@ object Protocol {
             else -> throw IOException("expected hello, got ${msg.optString("type")}")
         }
     }
+
+    /** A Hello's features map, name to version; null from a legacy peer, which sends none. Entries that aren't numbers are left out. */
+    fun features(hello: JSONObject): Map<String, Int>? {
+        val o = hello.optJSONObject("features") ?: return null
+        return o.keys().asSequence().mapNotNull { k -> (o.opt(k) as? Number)?.let { k to it.toInt() } }.toMap()
+    }
 }
+
+/**
+ * Whether an agent with this features map serves [feature] at [version] or
+ * later; a null map is a legacy agent's, which serves [Protocol.LEGACY_FEATURES].
+ */
+fun Map<String, Int>?.serves(feature: String, version: Int = 1): Boolean = ((this ?: Protocol.LEGACY_FEATURES)[feature] ?: 0) >= version
 
 /**
  * The agent refused a request. [code] is what it means (a `Wire.CODE_*`): the
@@ -126,15 +163,20 @@ data class GuestConfig(
     val audio: Boolean = false
 ) {
     companion object {
-        fun parse(json: String): GuestConfig = parse(JSONObject(json))
+        fun parse(json: String, features: Map<String, Int>? = null): GuestConfig = parse(JSONObject(json), features)
 
-        fun parse(o: JSONObject): GuestConfig {
+        /**
+         * The config [o], less what the agent's [features] map (null: a legacy
+         * agent's) leaves out: without `gui` it has no [gui], without `audio`
+         * no [audio], and without `forward` no [forwards].
+         */
+        fun parse(o: JSONObject, features: Map<String, Int>? = null): GuestConfig {
             val t = o.optJSONObject("terminal") ?: JSONObject()
             val theme = t.optJSONObject("theme") ?: JSONObject()
             val colors = theme.optJSONObject("colors") ?: JSONObject()
             return GuestConfig(
                 hostname = o.optString("hostname"),
-                forwards = o.optJSONArray("forwards").objects().map {
+                forwards = o.optJSONArray("forwards").objects().takeIf { features.serves(Wire.FEATURE_FORWARD) }.orEmpty().map {
                     val guest = it.getInt("guestPort")
                     Forward(
                         it.optString("name"),
@@ -157,10 +199,10 @@ data class GuestConfig(
                 snippets = t.optJSONArray("snippets").objects().map {
                     Snippet(it.getString("name"), it.getString("command"), it.optBoolean("submit"))
                 },
-                gui = o.optJSONObject("gui")?.let(GuiConfig::parse),
+                gui = o.optJSONObject("gui")?.takeIf { features.serves(Wire.FEATURE_GUI) }?.let(GuiConfig::parse),
                 managedFlake = o.optJSONObject("managed")?.optStringOrNull("flake"),
                 gpu = o.optBoolean("gpu"),
-                audio = o.optBoolean("audio")
+                audio = o.optBoolean("audio") && features.serves(Wire.FEATURE_AUDIO)
             )
         }
     }

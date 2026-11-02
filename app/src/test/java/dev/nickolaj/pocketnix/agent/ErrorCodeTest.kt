@@ -39,7 +39,7 @@ class ErrorCodeTest(private val codes: Boolean) {
         agents.forEach { it.close() }
     }
 
-    private fun agent(refuse: (JSONObject) -> Refusal? = { null }, serve: (FakeConn) -> Unit = {}) = FakeAgent(codes, refuse, serve).also { agents += it }
+    private fun agent(refuse: (JSONObject) -> Refusal? = { null }, serve: (FakeConn) -> Unit = {}) = FakeAgent(codes, refuse, serve = serve).also { agents += it }
 
     private fun control(a: FakeAgent) = ControlChannel(scope, "test").also {
         it.start(a.dialer)

@@ -1,0 +1,50 @@
+package dev.nickolaj.pocketnix.agent
+
+import java.io.Closeable
+import java.io.File
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+import org.junit.Assume.assumeTrue
+
+/**
+ * The real Go agent, POCKETNIX_AGENT (which `nix run .#gradle` sets), serving
+ * [config] (agent.json's JSON) over TCP on loopback. Without the binary the
+ * calling test is skipped, and under CI it fails instead.
+ */
+class RealAgent(config: String) : Closeable {
+    private val bin = System.getenv("POCKETNIX_AGENT").orEmpty().also { bin ->
+        if (System.getenv("CI") == "true") check(bin.isNotEmpty()) { "POCKETNIX_AGENT must be set under CI" }
+        assumeTrue("POCKETNIX_AGENT not set", bin.isNotEmpty())
+    }
+    private val dir = Files.createTempDirectory("pocketnix-agent").toFile()
+    private val process: Process
+    val port = ServerSocket(0).use { it.localPort }
+    val dialer = TcpDialer("127.0.0.1", port)
+
+    init {
+        File(dir, "agent.json").writeText(config)
+        process = ProcessBuilder(
+            bin,
+            "--config",
+            File(dir, "agent.json").path,
+            "--listen",
+            "tcp:127.0.0.1:$port",
+            "--no-power",
+            "--guest-socket",
+            File(dir, "guest.sock").path
+        ).redirectErrorStream(true).redirectOutput(File(dir, "agent.log")).start()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
+            check(System.currentTimeMillis() < deadline) { "agent didn't listen: " + File(dir, "agent.log").readText() }
+            Thread.sleep(50)
+        }
+    }
+
+    override fun close() {
+        process.destroy()
+        process.waitFor(5, TimeUnit.SECONDS)
+        dir.deleteRecursively()
+    }
+}

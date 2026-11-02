@@ -31,11 +31,13 @@ data class Refusal(val message: String, val code: String)
 /**
  * A TCP stand-in for the agent: answers every Hello that [refuse] lets
  * through, then hands the connection to [serve]. [codes] false makes its
- * errors an older agent's, without codes.
+ * errors an older agent's, without codes; [features] is the map its Hellos
+ * carry, null for a legacy agent's Hellos without one.
  */
 class FakeAgent(
     private val codes: Boolean = true,
     private val refuse: (hello: JSONObject) -> Refusal? = { null },
+    private val features: Map<String, Int>? = Protocol.FEATURES,
     private val serve: (FakeConn) -> Unit
 ) : Closeable {
     private val server = ServerSocket(0)
@@ -57,7 +59,9 @@ class FakeAgent(
                                 Protocol.writeJson(sock.getOutputStream(), errorJson(refusal.message, refusal.code, codes))
                                 return@runCatching
                             }
-                            Protocol.writeJson(sock.getOutputStream(), JSONObject().put("type", "hello").put("version", 1).put("agent", "fake"))
+                            val reply = JSONObject().put("type", "hello").put("version", 1).put("agent", "fake")
+                            features?.let { reply.put("features", JSONObject(it)) }
+                            Protocol.writeJson(sock.getOutputStream(), reply)
                             serve(FakeConn(hello, input, sock.getOutputStream(), codes))
                         }
                     }

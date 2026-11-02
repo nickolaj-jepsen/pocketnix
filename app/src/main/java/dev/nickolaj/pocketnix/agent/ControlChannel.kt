@@ -36,8 +36,15 @@ class ControlChannel(
     sealed interface Link {
         data object Down : Link
 
-        /** [storageBalloon]: the agent caps the guest's free space at the phone's (go/internal/protocol Hello). */
-        data class Up(val agentVersion: String, val storageBalloon: Boolean = false) : Link
+        /**
+         * [storageBalloon]: the agent caps the guest's free space at the phone's
+         * (go/internal/protocol Hello). [features] is the agent's features map,
+         * null from a legacy agent.
+         */
+        data class Up(val agentVersion: String, val storageBalloon: Boolean = false, val features: Map<String, Int>? = null) : Link {
+            /** Whether the agent serves [feature] at [version] or later; a legacy agent serves protocol 1's ([Protocol.LEGACY_FEATURES]). */
+            fun serves(feature: String, version: Int = 1): Boolean = features.serves(feature, version)
+        }
 
         /** The agent refused the Hello (e.g. a protocol mismatch); retrying won't help. */
         data class Refused(val reason: String) : Link
@@ -110,12 +117,13 @@ class ControlChannel(
                     if (!isActive) break
                     stream = s
                     unsupported.clear()
-                    _link.value = Link.Up(hello.optString("agent"), hello.optBoolean("storageBalloon"))
+                    val up = Link.Up(hello.optString("agent"), hello.optBoolean("storageBalloon"), Protocol.features(hello))
+                    _link.value = up
                     Log.i(TAG, "control stream up (agent ${hello.optString("agent")})")
                     backoff = MIN_BACKOFF_MS
                     val keepalive = launch { keepalive(s) }
                     try {
-                        readLoop(s)
+                        readLoop(s, up.features)
                     } finally {
                         keepalive.cancel()
                         downSince = System.currentTimeMillis()
@@ -170,24 +178,25 @@ class ControlChannel(
         }
     }
 
-    private fun readLoop(s: AgentStream) {
+    private fun readLoop(s: AgentStream, features: Map<String, Int>?) {
         while (true) {
             val line = Protocol.readLine(s.input)
             lastHeard = System.currentTimeMillis()
             // One message the app can't read mustn't drop the link (and reconnect in a loop).
             try {
-                handle(JSONObject(line))
+                handle(JSONObject(line), features)
             } catch (e: Exception) {
                 Log.w(TAG, "unreadable message from the agent: ${e.message}")
             }
         }
     }
 
-    private fun handle(msg: JSONObject) {
+    private fun handle(msg: JSONObject, features: Map<String, Int>?) {
         val type = msg.optString("type")
         val p = pending
         when {
-            type == Wire.TYPE_CONFIG -> _config.value = GuestConfig.parse(msg)
+            // Read through the agent's features, so what it lacks stays hidden.
+            type == Wire.TYPE_CONFIG -> _config.value = GuestConfig.parse(msg, features)
 
             // Pushed, and the answer to [refreshUpdates]; never a pending request's reply.
             type == Wire.TYPE_UPDATES -> _updates.value = Updates.parse(msg)
