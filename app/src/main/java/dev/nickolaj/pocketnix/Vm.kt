@@ -10,7 +10,6 @@ import dev.nickolaj.pocketnix.agent.FontCache
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.GuestFiles
-import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.PtyBackend
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.WakeHolder
@@ -48,9 +47,11 @@ import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
 import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
-import dev.nickolaj.pocketnix.managed.ManagedGuest
-import dev.nickolaj.pocketnix.managed.Release
+import dev.nickolaj.pocketnix.managed.AndroidManaged
+import dev.nickolaj.pocketnix.managed.ManagedFeature
+import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.notify.NotifyFeature
+import dev.nickolaj.pocketnix.service.SetupService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.terminal.Tab
@@ -177,7 +178,7 @@ class Vm(private val app: Context) {
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The guest the app sets up and configures, when its module says it's one. */
-    val managed = ManagedGuest(app, scope, control, Release(appInfo) { settings.releaseUrl })
+    val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app), appInfo, settings, KnobRegistry.releaseUrl, scope)
 
     /** Android folders mounted in the guest. */
     val sharedFolders = SharedFolders(app)
@@ -192,7 +193,7 @@ class Vm(private val app: Context) {
     /** The features, attached while the agent is connected. */
     val features = Features(
         scope,
-        listOf(hostFeature, forward, audio, notify, hostFs, filesFeature, clipboard),
+        listOf(hostFeature, forward, audio, notify, hostFs, filesFeature, clipboard, managed),
         control,
         { _engine.value.dialer },
         state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
@@ -355,21 +356,6 @@ class Vm(private val app: Context) {
         scope.launch { control.request("reboot") }
     }
 
-    /**
-     * Runs an update request ([generation] for switch-generation, [pin] for
-     * a managed guest's check or apply); progress
-     * arrives in [updates]. Returns why the agent refused, or null.
-     */
-    suspend fun updateRequest(type: String, generation: Int? = null, pin: String? = null): String? {
-        val req = JSONObject().put("type", type)
-        if (generation != null) req.put("generation", generation)
-        if (pin != null) req.put("pin", pin)
-        return runCatching { control.call(req) }.exceptionOrNull()?.message
-    }
-
-    /** The guest's root filesystem's use, or null while the agent can't say. */
-    suspend fun storage(): GuestStorage? = runCatching { GuestStorage.parse(control.call(JSONObject().put("type", "storage"))) }.getOrNull()
-
     /** See [FilesFeature.files]. */
     fun files(): GuestFiles? = filesFeature.files()
 
@@ -466,23 +452,17 @@ class Vm(private val app: Context) {
 
     /**
      * Debug builds, over adb, on the main thread: the VM's state and [phase], the
-     * terminal background and where it came from, the setup, what the last
-     * launch gave the VM and the guest sound's stream, the features' lines,
-     * the updates (with their log's last [lines]), the last [lines] of every
-     * tab's transcript (only tab [only]'s if given) and, for all tabs, the GUI
-     * windows.
+     * terminal background and where it came from, what the last launch gave
+     * the VM and the guest sound's stream, the features' lines, the updates'
+     * log's last [lines], the last [lines] of every tab's transcript (only tab
+     * [only]'s if given) and, for all tabs, the GUI windows.
      */
     fun debugDump(only: Int?, lines: Int): List<String> = buildList {
         add("state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}")
         add("theme background=#%06x source=$themeSource".format(TerminalTheme.background and 0xffffff))
-        add("setup=${managed.setup.value} managed=${control.config.value?.managedFlake}")
         add("${engineLine(_engine.value.launched)} audio=${audio.status.name.lowercase()}")
         addAll(features.dump())
-        updates.value?.let { u ->
-            add("updates state=${u.state} op=${u.op} available=${u.available} plan=${u.plan} blocked=${u.blocked} error=${u.error}")
-            add("updates packages=${u.packages} run=${u.run} generations=${u.generations.map { "${it.number}${if (it.current) "*" else ""}" }}")
-            for (line in u.log.takeLast(lines)) add("|log| $line")
-        }
+        for (line in managed.log(lines)) add("|log| $line")
         val shown = tabs.all().filter { only == null || it.id == only }
         if (shown.isEmpty()) error("no tab $only")
         for (tab in shown) {

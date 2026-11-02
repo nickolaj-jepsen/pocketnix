@@ -1,0 +1,208 @@
+package dev.nickolaj.pocketnix.managed
+
+import dev.nickolaj.pocketnix.KnobRegistry
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Plan
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.FeatureHarness
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** [ManagedFeature] rebuilds, updates and syncs a managed guest through the attached agent. */
+class ManagedFeatureTest {
+    private val harness = FeatureHarness()
+    private val agents = mutableListOf<FakeAgent>()
+
+    @After
+    fun tearDown() {
+        harness.close()
+        agents.forEach { it.close() }
+    }
+
+    private class Store(
+        override var selections: Selections? = null,
+        override var rebuildPending: Boolean = false,
+        override var packages: Set<String> = emptySet()
+    ) : ManagedStore
+
+    private object NoPhone : ManagedPhone {
+        override val disk = File("/nonexistent/disk.img")
+        override val packageDir = File("/nonexistent/packages")
+        override fun grow(part: File) = error("no setup here")
+        override fun keepAlive() {}
+    }
+
+    /**
+     * A managed guest's control stream: it answers selections as changed
+     * when they are, and runs each updater request as go/internal/agent's
+     * Updater does, pushing its busy state and then idle. It starts with
+     * [has] written; a check finds [plan]'s update; an apply waits for
+     * [applying] before it ends.
+     */
+    private class Guest(private val plan: Plan?, has: Selections? = null) {
+        val requests = LinkedBlockingQueue<JSONObject>()
+        val applying = CountDownLatch(1)
+        private var op = 0
+        private var available: String? = null
+        private var written: String? = has?.toJson()?.let(::key)
+        private var packages = emptyList<String>()
+
+        fun next(): JSONObject? = requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+
+        private fun updates(state: String, log: List<String> = emptyList()) = JSONObject()
+            .put("type", Wire.TYPE_UPDATES)
+            .put("sources", JSONArray(listOf("local")))
+            .put("state", state)
+            .put("op", op)
+            .put("current", "/nix/store/a-system")
+            .put("log", JSONArray(log))
+            .put("packages", JSONArray(packages))
+            .apply {
+                available?.let { put("available", it) }
+                if (available != null && plan != null) put("plan", JSONObject().put("download", plan.download).put("builds", JSONArray(plan.builds)))
+            }
+
+        // Selections as one string, whatever the order of their keys.
+        private fun key(sel: JSONObject): String {
+            val on = sel.getJSONObject("services")
+            return "${sel.getString("user")} ${on.keys().asSequence().filter(on::getBoolean).sorted().toList()} ${sel.optInt("keepGenerations")}"
+        }
+
+        private fun ack(req: JSONObject) = JSONObject().put("type", req.getString("type")).put("id", req.getInt("id"))
+
+        fun serve(c: FakeConn) {
+            c.send(JSONObject().put("type", Wire.TYPE_CONFIG).put("hostname", "phone").put("managed", JSONObject().put("flake", "/etc/pocketnix")))
+            c.send(updates("idle"))
+            while (true) {
+                val req = c.readJson() ?: break
+                if (req.optString("type") == Wire.TYPE_PING) continue
+                requests.put(req)
+                when (req.getString("type")) {
+                    Wire.TYPE_SELECTIONS -> {
+                        val sel = key(req.getJSONObject("selections"))
+                        val changed = written != sel
+                        written = sel
+                        c.send(ack(req).put("changed", changed))
+                    }
+
+                    Wire.TYPE_UPDATE_CHECK -> {
+                        op++
+                        c.send(updates("checking"))
+                        c.send(ack(req))
+                        available = plan?.let { "/nix/store/b-system" }
+                        c.send(updates("idle"))
+                    }
+
+                    Wire.TYPE_UPDATE_APPLY -> {
+                        op++
+                        c.send(updates("switching", listOf("building ${plan?.builds.orEmpty().joinToString()}")))
+                        c.send(ack(req))
+                        applying.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        available = null
+                        c.send(updates("idle"))
+                    }
+
+                    Wire.TYPE_PACKAGE_ADD -> {
+                        op++
+                        c.send(updates("installing"))
+                        c.send(ack(req))
+                        val add = req.getJSONArray("packages")
+                        packages = packages + (0 until add.length()).map(add::getString)
+                        c.send(updates("idle"))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun agent(guest: Guest) = FakeAgent { c -> if (c.hello.optString("stream") == Wire.STREAM_CONTROL) guest.serve(c) }.also { agents += it }
+
+    private fun feature(store: ManagedStore) = ManagedFeature(NoPhone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, KnobRegistry.releaseUrl, harness.scope)
+
+    @Test
+    fun aRebuildReportsItsPlanThenItsProgress() {
+        val stored = Selections("alice", setOf("ssh"))
+        val guest = Guest(Plan(1_000, listOf("portal-1.0")), has = stored)
+        val agent = agent(guest)
+        val store = Store(selections = stored)
+        val feature = feature(store)
+        harness.start(agent.dialer, listOf(feature))
+        // The connect's sync writes the stored selections, which the guest has.
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+
+        val plans = LinkedBlockingQueue<Plan>()
+        val rebuild = harness.scope.async {
+            feature.rebuild(Selections("alice", setOf("ssh", "gui"))) { plan ->
+                plans.put(plan)
+                true
+            }
+        }
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        assertEquals("0.4.0", guest.next()?.takeIf { it.getString("type") == Wire.TYPE_UPDATE_CHECK }?.optString("pin"))
+        assertEquals(listOf("portal-1.0"), plans.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)?.builds)
+        val apply = guest.next()
+        assertEquals(Wire.TYPE_UPDATE_APPLY, apply?.getString("type"))
+        assertEquals(true, apply?.optBoolean("allowBuilds"))
+
+        harness.awaitTrue("the switch's progress") { harness.control.updates.value?.let { it.state == "switching" && it.log == listOf("building portal-1.0") } == true }
+        assertFalse("the rebuild waits for the switch", rebuild.isCompleted)
+        guest.applying.countDown()
+        assertNull(runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { rebuild.await() } })
+        assertEquals(setOf("ssh", "gui"), store.selections?.services)
+        assertFalse(store.rebuildPending)
+    }
+
+    @Test
+    fun aConnectRebuildsAPendingGuestWithoutBuildingAndAddsTheMissingPackages() {
+        val guest = Guest(Plan(1_000, emptyList())).apply { applying.countDown() }
+        val agent = agent(guest)
+        val store = Store(selections = Selections("alice", setOf("ssh")), rebuildPending = true, packages = setOf("ripgrep"))
+        harness.start(agent.dialer, listOf(feature(store)))
+
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        assertEquals(Wire.TYPE_UPDATE_CHECK, guest.next()?.getString("type"))
+        val apply = guest.next()
+        assertEquals(Wire.TYPE_UPDATE_APPLY, apply?.getString("type"))
+        assertEquals(false, apply?.optBoolean("allowBuilds"))
+        val add = guest.next()
+        assertEquals(Wire.TYPE_PACKAGE_ADD, add?.getString("type"))
+        assertEquals("ripgrep", add?.getJSONArray("packages")?.getString(0))
+        harness.awaitTrue("the rebuild to finish") { !store.rebuildPending }
+    }
+
+    @Test
+    fun aDetachedFeatureAsksNothingAndOpensNoStream() {
+        val stored = Selections("alice", setOf("ssh"))
+        val guest = Guest(null, has = stored)
+        val agent = agent(guest)
+        val feature = feature(Store(selections = stored))
+        harness.start(agent.dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+
+        harness.running.value = false
+        // The host detaches on its thread, in the order the stop came.
+        harness.onHost {}
+        assertNotNull(runBlocking { feature.rebuild(Selections("bob", emptySet()), null) })
+        assertNotNull(runBlocking { feature.updateRequest(Wire.TYPE_UPDATE_CHECK) })
+        assertTrue("no request reached the agent", guest.requests.isEmpty())
+        // Its only stream is the control stream, which isn't its own.
+        assertEquals(1, agent.connections.get())
+    }
+}

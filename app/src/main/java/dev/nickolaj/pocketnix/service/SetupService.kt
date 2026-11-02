@@ -5,12 +5,14 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.R
-import dev.nickolaj.pocketnix.managed.ManagedGuest
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,7 +22,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Keeps the app process alive while [ManagedGuest.install] downloads and
+ * Keeps the app process alive while [ManagedFeature.install] downloads and
  * unpacks the base image: minutes of work that Android would otherwise end
  * with the app's process once it's in the background.
  */
@@ -43,7 +45,7 @@ class SetupService : Service() {
         if (watch == null) {
             watch = scope.launch {
                 vm.managed.setup.collect { s ->
-                    if (s is ManagedGuest.Setup.Working) {
+                    if (s is ManagedFeature.Setup.Working) {
                         val what = if (s.unpacking) "Unpacking NixOS" else "Downloading NixOS"
                         getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(s.done, s.total, what))
                     } else {
@@ -74,9 +76,17 @@ class SetupService : Service() {
             .build()
     }
 
-    private companion object {
+    companion object {
+        private const val TAG = "SetupService"
+
         // VmService's channel: both say what the VM is doing.
-        const val CHANNEL = VmService.CHANNEL
-        const val NOTIFICATION = 2
+        private const val CHANNEL = VmService.CHANNEL
+        private const val NOTIFICATION = 2
+
+        /** Starts the service, which ends itself once the setup stops working; Android may refuse it from the background. */
+        fun start(context: Context) {
+            runCatching { context.startForegroundService(Intent(context, SetupService::class.java)) }
+                .onFailure { Log.w(TAG, "setup service refused: ${it.message}") }
+        }
     }
 }

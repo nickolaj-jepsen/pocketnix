@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.engine.DiskImage
-import dev.nickolaj.pocketnix.managed.ManagedGuest
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.SERVICES
 import dev.nickolaj.pocketnix.managed.Selections
 
@@ -46,7 +46,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
     val freeGb = remember { DiskImage.freeGb(context) }
     val userError = if (user.isEmpty() || Selections.USER_NAME.matches(user)) null else "Lowercase letters, digits, - and _"
     val noRoom = freeGb < Settings.SETUP_ROOM_GB
-    val working = setup is ManagedGuest.Setup.Working
+    val working = setup is ManagedFeature.Setup.Working
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Set up NixOS", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -77,15 +77,15 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
             Text("Not enough free space: needs ${Settings.SETUP_ROOM_GB} GB, the phone has $freeGb GB", color = MaterialTheme.colorScheme.error)
         }
         when (val s = setup) {
-            is ManagedGuest.Setup.Working -> {
+            is ManagedFeature.Setup.Working -> {
                 val what = if (s.unpacking) "Unpacking" else "Downloading"
                 Text(if (s.total > 0) "$what: ${megabytes(s.done)} of ${megabytes(s.total)}" else "$what…")
                 if (s.total > 0) LinearProgressIndicator(progress = { s.done.toFloat() / s.total }, modifier = Modifier.fillMaxWidth())
             }
 
-            is ManagedGuest.Setup.Failed -> Text("Failed: ${s.message}", color = MaterialTheme.colorScheme.error)
+            is ManagedFeature.Setup.Failed -> Text("Failed: ${s.message}", color = MaterialTheme.colorScheme.error)
 
-            ManagedGuest.Setup.Idle -> {}
+            ManagedFeature.Setup.Idle -> {}
         }
         Button(
             enabled = !working && user.isNotEmpty() && userError == null && !noRoom,
@@ -93,7 +93,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
                 // Asked when the download ends: the permissions may have come meanwhile.
                 vm.managed.install(Selections(user, services)) { if (missingRequirements(context, vm).isEmpty()) vm.start() }
             }
-        ) { Text(if (setup is ManagedGuest.Setup.Failed) "Try again" else "Download and set up") }
+        ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
         Text(
             "Or bring your own NixOS flake from a computer: `pocketnix provision --image …` (see the docs).",
             color = LocalContentColor.current.copy(alpha = 0.6f),

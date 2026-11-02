@@ -61,17 +61,17 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
     val idleOp = updates?.takeIf { !it.busy }?.op
     LaunchedEffect(idleOp) {
         if (idleOp == null) return@LaunchedEffect
-        val guest = vm.storage()
+        val guest = vm.managed.storage()
         storage = StorageUse(withContext(Dispatchers.IO) { DiskImage.allocated(context) }, guest)
     }
 
     fun send(type: String, generation: Int? = null) {
-        scope.launch { refused = vm.updateRequest(type, generation) }
+        scope.launch { refused = vm.managed.updateRequest(type, generation) }
     }
 
     // A managed guest checks against this app's release, and asks before compiling on the phone.
     fun update() {
-        scope.launch { refused = if (managed) vm.managed.update(ask::ask) else vm.updateRequest("update-apply") }
+        scope.launch { refused = if (managed) vm.managed.update(ask::ask) else vm.managed.updateRequest("update-apply") }
     }
 
     AlertDialog(
@@ -91,7 +91,7 @@ fun UpdatesDialog(vm: Vm, onDismiss: () -> Unit) {
                 Row {
                     // A check or download can hang on a build host that went away; a switch must finish.
                     if (u.busy && u.state != "switching") TextButton(onClick = { send("update-cancel") }) { Text("Cancel") }
-                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = vm.updateRequest("update-check", pin = if (managed) vm.managed.release.pin else null) } }) {
+                    TextButton(enabled = !u.busy, onClick = { scope.launch { refused = vm.managed.updateRequest("update-check", pin = if (managed) vm.managed.release.pin else null) } }) {
                         Text("Check")
                     }
                     // A system's closure can be gigabytes: on a metered network the first tap only asks.
