@@ -12,7 +12,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.vm
+import dev.nickolaj.pocketnix.core.requireFeature
 
 /** Posts and withdraws [ForwardOffers]' offers; Allow, Dismiss and a swipe go through [ForwardOfferReceiver]. */
 class OfferNotifications(private val context: Context) : OfferNotices {
@@ -70,8 +70,8 @@ class ForwardOfferReceiver : BroadcastReceiver() {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
         if (port <= 0) return@guard
         when (intent.action) {
-            ACTION_ALLOW -> context.vm.answerOfferLater(port, allow = true)
-            ACTION_DISMISS -> context.vm.answerOfferLater(port, allow = false)
+            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true)
+            ACTION_DISMISS -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = false)
         }
     }
 

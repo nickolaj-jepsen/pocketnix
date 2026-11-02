@@ -48,14 +48,17 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.nickolaj.pocketnix.PocketnixApp
+import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.ui.missingRequirements
-import dev.nickolaj.pocketnix.vm
 import java.util.UUID
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -113,6 +116,10 @@ class GuiWindowActivity :
     private var splash: SplashView? = null
     private var stale: Runnable? = null
 
+    private val vm: Vm get() = (applicationContext as PocketnixApp).vm
+    private val feature: GuiFeature get() = requireFeature()
+    private val gui: GuiSession get() = feature.session
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
@@ -125,7 +132,7 @@ class GuiWindowActivity :
         }
         val window = intent.data?.let(::parse)
         // A card from an earlier session, or a window that closed while its notification waited.
-        if (window == null || !vm.gui.bind(this, window.first, window.second)) {
+        if (window == null || !gui.bind(this, window.first, window.second)) {
             finishAndRemoveTask()
             return
         }
@@ -139,11 +146,11 @@ class GuiWindowActivity :
         splash = null
         watch?.cancel()
         launch?.let {
-            vm.gui.disown(it.id, this)
-            vm.gui.launches.forget(it.id)
+            gui.disown(it.id, this)
+            gui.launches.forget(it.id)
         }
         launch = null
-        val s = WindowSurface(this, vm.gui, this, { bound }) { attached ->
+        val s = WindowSurface(this, gui, this, { bound }) { attached ->
             WindowSurface.Flags(
                 focused = focused && attached,
                 visible = attached && started,
@@ -161,7 +168,7 @@ class GuiWindowActivity :
         // The activity started before its window existed.
         if (started) s.pushState()
         if (focused) s.input.focused()
-        if (vm.gui.fullscreen(id)) fullscreen(true)
+        if (gui.fullscreen(id)) fullscreen(true)
     }
 
     /**
@@ -172,7 +179,7 @@ class GuiWindowActivity :
     @Composable
     private fun WindowContent(s: WindowSurface) {
         val density = LocalDensity.current
-        val config by vm.config.collectAsState()
+        val config by featureHost.control.config.collectAsState()
         val imeBottom = WindowInsets.ime.getBottom(density)
         val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
         val barsBottom = insets.getBottom(density)
@@ -221,7 +228,7 @@ class GuiWindowActivity :
 
     private fun menu(): List<MenuAction> {
         val id = windowId
-        val targets = vm.tabs.windowTargets()
+        val targets = feature.windowTargets()
         val extra = buildList {
             if (fullscreen) add(MenuAction("Leave full screen") { fullscreen(false) })
             // Only a running shell tab has an id the guest knows.
@@ -231,12 +238,12 @@ class GuiWindowActivity :
                     enabled = targets.isNotEmpty(),
                     children = targets.map { t ->
                         val tab = t.agentId
-                        MenuAction(t.title) { vm.gui.move(id, tab) }
+                        MenuAction(t.title) { gui.move(id, tab) }
                     }
                 )
             )
         }
-        return windowMenu(vm.gui, id, extra)
+        return windowMenu(gui, id, extra)
     }
 
     private fun menuOpened(open: Boolean) {
@@ -255,10 +262,10 @@ class GuiWindowActivity :
 
     private fun createLaunch(saved: Bundle?) {
         val savedWindow = saved?.getInt(KEY_WINDOW) ?: 0
-        val savedLaunch = saved?.getString(KEY_LAUNCH)?.let { vm.gui.launches[it] }
+        val savedLaunch = saved?.getString(KEY_LAUNCH)?.let { gui.launches[it] }
         showSplash()
         when {
-            savedWindow != 0 && vm.gui.bindLaunched(this, savedWindow) -> showWindow(savedWindow)
+            savedWindow != 0 && gui.bindLaunched(this, savedWindow) -> showWindow(savedWindow)
 
             savedLaunch != null -> follow(savedLaunch)
 
@@ -275,7 +282,7 @@ class GuiWindowActivity :
 
     private fun showSplash() {
         val t = target ?: return
-        val app = vm.gui.catalog.app(t.app)
+        val app = gui.catalog.app(t.app)
         val label = app?.label ?: t.app
         val icon = app?.let { iconBitmap(it) }
         val v = SplashView(this, onCancel = ::cancelLaunch, onRetry = ::startLaunch, onClose = ::finishAndRemoveTask)
@@ -291,9 +298,9 @@ class GuiWindowActivity :
     private fun startLaunch() {
         val t = target ?: return
         launch?.let {
-            vm.gui.launches.cancel(it.id)
-            vm.gui.disown(it.id, this)
-            vm.gui.launches.forget(it.id)
+            gui.launches.cancel(it.id)
+            gui.disown(it.id, this)
+            gui.launches.forget(it.id)
         }
         val s = vm.state.value
         if (s == VmState.Stopped || s is VmState.Failed) {
@@ -304,16 +311,16 @@ class GuiWindowActivity :
             }
             vm.start()
         }
-        follow(vm.gui.launch(t.app, t.action))
+        follow(gui.launch(t.app, t.action))
     }
 
     private fun follow(l: Launch) {
         launch = l
-        vm.gui.own(l.id, this)
-        val name = vm.gui.catalog.app(l.app)?.label ?: l.app
+        gui.own(l.id, this)
+        val name = gui.catalog.app(l.app)?.label ?: l.app
         watch?.cancel()
         watch = scope.launch {
-            val vmFlows = combine(vm.phase, vm.config, vm.gui.ready) { phase, cfg, ready ->
+            val vmFlows = combine(vm.phase, featureHost.control.config, gui.ready) { phase, cfg, ready ->
                 { ls: LaunchState -> splashStatus(name, phase, cfg?.gui?.enable, ready, ls, managed = cfg?.managedFlake != null) }
             }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
@@ -329,16 +336,16 @@ class GuiWindowActivity :
     /** The launch ended with [window]: show it here, or bring forward the task already showing it. */
     private fun bindTo(window: Int) {
         if (bound) return
-        if (vm.gui.bindLaunched(this, window)) {
+        if (gui.bindLaunched(this, window)) {
             showWindow(window)
         } else {
-            vm.gui.raise(window)
+            gui.raise(window)
             finishAndRemoveTask()
         }
     }
 
     private fun cancelLaunch() {
-        launch?.let { vm.gui.launches.cancel(it.id) }
+        launch?.let { gui.launches.cancel(it.id) }
         finishAndRemoveTask()
     }
 
@@ -364,7 +371,7 @@ class GuiWindowActivity :
         launch?.let { outState.putString(KEY_LAUNCH, it.id) }
     }
 
-    private fun iconBitmap(app: AppEntry): Bitmap? = vm.gui.catalog.icon(app.icon, vm.gui.iconSize(large = true))?.let { BitmapFactory.decodeFile(it.path) }
+    private fun iconBitmap(app: AppEntry): Bitmap? = gui.catalog.icon(app.icon, gui.iconSize(large = true))?.let { BitmapFactory.decodeFile(it.path) }
 
     override fun onStart() {
         super.onStart()
@@ -381,7 +388,7 @@ class GuiWindowActivity :
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Android lets an app read the clipboard only while it has focus.
-        if (hasFocus) getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.let(vm::syncClipboard)
+        if (hasFocus) getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.let(feature.clipboardSeen)
         // Kept on a splash too: the window it becomes has the focus it had.
         focused = hasFocus
         val s = surface ?: return
@@ -404,15 +411,15 @@ class GuiWindowActivity :
         launch?.let {
             // Closed while waiting: the user doesn't want it any more.
             if (isFinishing) {
-                vm.gui.launches.cancel(it.id)
-                vm.gui.launches.forget(it.id)
+                gui.launches.cancel(it.id)
+                gui.launches.forget(it.id)
             }
-            vm.gui.disown(it.id, this)
+            gui.disown(it.id, this)
         }
         if (bound) {
             surface?.release()
             // Finishing without the guest asking: the user closed it (caption X, a Recents swipe).
-            vm.gui.unbind(this, userClosed = isFinishing && !closedByGuest && !isChangingConfigurations)
+            gui.unbind(this, userClosed = isFinishing && !closedByGuest && !isChangingConfigurations)
         }
         super.onDestroy()
     }
@@ -431,7 +438,7 @@ class GuiWindowActivity :
     override fun fullscreen(on: Boolean) {
         if (!bound || fullscreen == on) return
         fullscreen = on
-        vm.gui.fullscreenChanged(windowId, on)
+        gui.fullscreenChanged(windowId, on)
         barRevealed = false
         window.insetsController?.let {
             val bars = android.view.WindowInsets.Type.systemBars()
@@ -448,10 +455,10 @@ class GuiWindowActivity :
 
     override fun toplevelChanged() {
         if (!bound) return
-        val t = vm.gui.title(windowId)
+        val t = gui.title(windowId)
         title = t
         barTitle = t
-        val icon = vm.gui.appOf(windowId)?.let(::iconBitmap)
+        val icon = gui.appOf(windowId)?.let(::iconBitmap)
         @Suppress("DEPRECATION") // The Builder takes an icon only as a resource.
         setTaskDescription(ActivityManager.TaskDescription(t, icon))
         surface?.refresh()

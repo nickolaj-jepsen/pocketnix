@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
-import dev.nickolaj.pocketnix.vm
+import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import kotlinx.coroutines.runBlocking
 
@@ -26,7 +26,7 @@ class ShareActivity :
             finish()
             return
         }
-        val files = vm.files()
+        val files = requireFeature<FilesFeature>().files()
         if (files == null) {
             Toast.makeText(this, "Start the VM in pocketnix first", Toast.LENGTH_LONG).show()
             finish()
@@ -41,7 +41,7 @@ class ShareActivity :
         Thread({
             val result = runCatching {
                 if (uris.isEmpty()) {
-                    runBlocking { vm.shareText(text!!) }
+                    runBlocking { requireFeature<FilesFeature>().shareText(text!!) }
                 } else {
                     uris.map { share(files, it) }.last()
                 }

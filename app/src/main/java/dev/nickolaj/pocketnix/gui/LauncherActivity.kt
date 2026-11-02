@@ -49,17 +49,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.MainActivity
+import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.R
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.agent.GuestConfig
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.Package
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.ui.PlanAsk
 import dev.nickolaj.pocketnix.ui.PlanAskDialog
-import dev.nickolaj.pocketnix.vm
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -80,7 +84,7 @@ class LauncherActivity : ComponentActivity() {
         setContent {
             PocketnixTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Launcher(vm, ::open, ::pin, ::runInTab)
+                    Launcher((applicationContext as PocketnixApp).vm.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature(), ::open, ::pin, ::runInTab)
                 }
             }
         }
@@ -88,7 +92,7 @@ class LauncherActivity : ComponentActivity() {
 
     /** A fetched program without a window: it runs in a new tab of the main screen. */
     private fun runInTab(command: String) = guard("launcher: run $command") {
-        vm.openTab(command = command) ?: return@guard
+        if (!requireFeature<GuiFeature>().runInTab(command)) return@guard
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
@@ -97,7 +101,7 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun pin(app: AppEntry) = guard("launcher: pin ${app.id}") {
-        when (vm.gui.shortcuts.pin(app)) {
+        when (requireFeature<GuiFeature>().session.shortcuts.pin(app)) {
             AppShortcuts.Pin.ALREADY -> Toast.makeText(this, "${app.label} is already on the home screen", Toast.LENGTH_SHORT).show()
             AppShortcuts.Pin.UNSUPPORTED -> Toast.makeText(this, "This launcher can't add shortcuts", Toast.LENGTH_SHORT).show()
             AppShortcuts.Pin.ASKED -> {}
@@ -106,17 +110,25 @@ class LauncherActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Launcher(vm: Vm, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit, runInTab: (String) -> Unit) {
-    val revision by vm.gui.catalog.revision.collectAsState()
-    val phase by vm.phase.collectAsState()
-    val config by vm.config.collectAsState()
+private fun Launcher(
+    phases: StateFlow<VmPhase>,
+    configs: StateFlow<GuestConfig?>,
+    gui: GuiSession,
+    guest: ManagedFeature,
+    open: (AppEntry, String, Boolean) -> Unit,
+    pin: (AppEntry) -> Unit,
+    runInTab: (String) -> Unit
+) {
+    val revision by gui.catalog.revision.collectAsState()
+    val phase by phases.collectAsState()
+    val config by configs.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val apps = remember(revision, query) {
-        vm.gui.catalog.apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
+        gui.catalog.apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
     }
-    val iconSize = remember { vm.gui.iconSize(large = false) }
+    val iconSize = remember { gui.iconSize(large = false) }
     // Before the agent sends a config, the app's own selections say so.
-    val managedGuest = config?.managedFlake != null || (config == null && vm.managed.store.selections != null)
+    val managedGuest = config?.managedFlake != null || (config == null && guest.store.selections != null)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
         Text(
             launcherStatus(phase, config?.gui?.enable, managedGuest),
@@ -130,7 +142,7 @@ private fun Launcher(vm: Vm, open: (AppEntry, String, Boolean) -> Unit, pin: (Ap
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        if (vm.gui.catalog.apps.isEmpty()) {
+        if (gui.catalog.apps.isEmpty()) {
             Text(
                 "No apps yet. With ${guiSwitch(managedGuest)} on, start the VM once: pocketnix keeps the guest's " +
                     "app list for when it's off.",
@@ -138,16 +150,16 @@ private fun Launcher(vm: Vm, open: (AppEntry, String, Boolean) -> Unit, pin: (Ap
             )
         }
         val managed = config?.managedFlake != null && phase is VmPhase.Running
-        val runner = remember { NixpkgsRunner(vm, open, runInTab) }
+        val runner = remember { NixpkgsRunner(gui, guest, open, runInTab) }
         PlanAskDialog(runner.ask)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(88.dp),
             modifier = Modifier.fillMaxSize().padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            items(apps, key = { it.id }) { app -> AppCell(vm, app, iconSize, revision, open, pin) }
+            items(apps, key = { it.id }) { app -> AppCell(gui, app, iconSize, revision, open, pin) }
             if (managed && query.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { NixpkgsResults(vm, runner, query) }
+                item(span = { GridItemSpan(maxLineSpan) }) { NixpkgsResults(guest, runner, query) }
             }
         }
     }
@@ -155,11 +167,11 @@ private fun Launcher(vm: Vm, open: (AppEntry, String, Boolean) -> Unit, pin: (Ap
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppCell(vm: Vm, app: AppEntry, iconSize: Int, revision: Int, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
+private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val icon by produceState<ImageBitmap?>(null, app.icon, revision) {
         value = withContext(Dispatchers.IO) {
-            vm.gui.catalog.icon(app.icon, iconSize)?.let { runCatching { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }.getOrNull() }
+            gui.catalog.icon(app.icon, iconSize)?.let { runCatching { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }.getOrNull() }
         }
     }
     Box {
@@ -205,7 +217,7 @@ private fun AppCell(vm: Vm, app: AppEntry, iconSize: Int, revision: Int, open: (
 }
 
 /** Runs nixpkgs packages ad hoc: fetched into the guest, then launched or opened in a tab. */
-private class NixpkgsRunner(val vm: Vm, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
+private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedFeature, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
     val ask = PlanAsk()
     var status by mutableStateOf<String?>(null)
     var running by mutableStateOf(false)
@@ -214,8 +226,8 @@ private class NixpkgsRunner(val vm: Vm, val open: (AppEntry, String, Boolean) ->
         running = true
         status = "Fetching ${pkg.attr}…"
         try {
-            var u = vm.managed.run(pkg.attr, false)
-            u.blocked?.let { plan -> if (ask.ask(plan)) u = vm.managed.run(pkg.attr, true) else return }
+            var u = guest.run(pkg.attr, false)
+            u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.run(pkg.attr, true) else return }
             val r = u.run?.takeIf { it.pkg == pkg.attr && u.error == null }
             if (r == null) {
                 status = u.error ?: "${pkg.attr} didn't fetch"
@@ -229,7 +241,7 @@ private class NixpkgsRunner(val vm: Vm, val open: (AppEntry, String, Boolean) ->
             }
             // The compositor rescans its app list when the ad-hoc profile changes.
             val entry = withTimeoutOrNull(APP_LIST_WAIT_MS) {
-                vm.gui.catalog.revision.map { vm.gui.catalog.apps.firstOrNull { it.id in r.apps } }.filterNotNull().first()
+                gui.catalog.revision.map { gui.catalog.apps.firstOrNull { it.id in r.apps } }.filterNotNull().first()
             }
             status = if (entry == null) "${pkg.attr} is here, but its app didn't show up" else null
             entry?.let { open(it, "", false) }
@@ -243,8 +255,8 @@ private class NixpkgsRunner(val vm: Vm, val open: (AppEntry, String, Boolean) ->
     suspend fun keep(pkg: Package) {
         running = true
         try {
-            var u = vm.managed.addPackage(pkg.attr, false)
-            u.blocked?.let { plan -> if (ask.ask(plan)) u = vm.managed.addPackage(pkg.attr, true) else return }
+            var u = guest.addPackage(pkg.attr, false)
+            u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.addPackage(pkg.attr, true) else return }
             status = u.error ?: "${pkg.attr} is kept"
         } finally {
             running = false
@@ -257,15 +269,15 @@ private class NixpkgsRunner(val vm: Vm, val open: (AppEntry, String, Boolean) ->
 }
 
 @Composable
-private fun NixpkgsResults(vm: Vm, runner: NixpkgsRunner, query: String) {
+private fun NixpkgsResults(guest: ManagedFeature, runner: NixpkgsRunner, query: String) {
     val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf<List<Package>?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
-        runCatching { vm.managed.index.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
+        runCatching { guest.index.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
     }
     val results = remember(all, query) { all?.let { PackageIndex.search(it, query, limit = 20) }.orEmpty() }
-    val kept = vm.managed.store.packages
+    val kept = guest.store.packages
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("From nixpkgs", style = MaterialTheme.typography.titleSmall)
         Text("Run fetches one for now; Keep installs it for good.", style = MaterialTheme.typography.bodySmall)

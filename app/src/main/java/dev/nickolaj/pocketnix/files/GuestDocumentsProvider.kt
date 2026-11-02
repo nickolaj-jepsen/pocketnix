@@ -22,8 +22,9 @@ import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.agent.GuestFile
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.RangedFile
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.mimeTypeOf
-import dev.nickolaj.pocketnix.vm
+import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -48,7 +49,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     private fun documentsDir() = File(ctx.cacheDir, "documents")
 
-    private fun files(): GuestFiles = ctx.vm.files() ?: throw FileNotFoundException("the VM isn't running; start it in pocketnix")
+    private fun files(): GuestFiles = ctx.requireFeature<FilesFeature>().files() ?: throw FileNotFoundException("the VM isn't running; start it in pocketnix")
 
     private fun path(docId: String): String {
         require(docId.startsWith("/")) { "bad document id $docId" }
@@ -57,8 +58,8 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
-        val host = ctx.vm.config.value?.hostname
-        val up = ctx.vm.files() != null
+        val host = ctx.featureHost.control.config.value?.hostname
+        val up = ctx.requireFeature<FilesFeature>().files() != null
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT)
             add(Root.COLUMN_DOCUMENT_ID, "/")
@@ -73,7 +74,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        val f = ctx.vm.files()
+        val f = ctx.requireFeature<FilesFeature>().files()
         when {
             f != null -> row(c, call { f.stat(path(documentId)) })
 
@@ -88,7 +89,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         c.setNotificationUri(ctx.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(ctx), parentDocumentId))
-        val f = ctx.vm.files()
+        val f = ctx.requireFeature<FilesFeature>().files()
         if (f == null) {
             c.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Start the VM in pocketnix to see its files.") }
             return c
@@ -256,7 +257,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId(f.path))
-            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { ctx.vm.config.value?.hostname ?: ctx.getString(R.string.app_name) })
+            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { ctx.featureHost.control.config.value?.hostname ?: ctx.getString(R.string.app_name) })
             add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else mimeTypeOf(f.name))
             add(Document.COLUMN_SIZE, if (f.dir) null else f.size)
             add(Document.COLUMN_LAST_MODIFIED, f.mtime.takeIf { it > 0 })

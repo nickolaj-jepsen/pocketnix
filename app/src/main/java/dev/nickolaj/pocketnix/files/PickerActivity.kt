@@ -8,7 +8,8 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
-import dev.nickolaj.pocketnix.vm
+import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.requireFeature
 import org.json.JSONObject
 
 /**
@@ -61,7 +62,7 @@ class PickerActivity :
             finish()
             return
         }
-        val transfers = vm.transfers
+        val transfers = transfers()
         val ref = ref
         val pick = pick
         Thread({
@@ -86,10 +87,12 @@ class PickerActivity :
 
     private fun cancel() {
         answered = true
-        val transfers = vm.transfers
+        val transfers = transfers()
         val ref = ref
         Thread({ runCatching { transfers.cancel(ref) }.onFailure { Log.w(TAG, "cancel $ref: ${it.message}") } }, "transfer").start()
     }
+
+    private fun transfers() = Transfers(applicationContext, featureHost.control, requireFeature<FilesFeature>()::files)
 
     companion object {
         private const val TAG = "PickerActivity"
