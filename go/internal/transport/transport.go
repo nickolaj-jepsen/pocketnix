@@ -15,11 +15,15 @@ import (
 	"strings"
 
 	"github.com/mdlayher/vsock"
+
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/unixsock"
 )
 
 // Listen opens a listener on addr. A vsock listener only accepts the host
 // (CID 2): any other peer is a process inside the guest, which must not get
-// the app's access to PTYs and forwards.
+// the app's access to PTYs and forwards. A unix listener only accepts root and
+// its own uid, whatever the socket's directory allows, and refuses with
+// [unixsock.ErrInUse] a path another process still serves.
 func Listen(addr string) (net.Listener, error) {
 	scheme, rest, ok := strings.Cut(addr, ":")
 	if !ok {
@@ -39,11 +43,18 @@ func Listen(addr string) (net.Listener, error) {
 	case "tcp":
 		return net.Listen("tcp", rest)
 	case "unix":
-		// A stale socket from a previous run would make bind fail.
-		if fi, err := os.Lstat(rest); err == nil && fi.Mode()&os.ModeSocket != 0 {
-			os.Remove(rest)
+		if err := unixsock.Claim(rest); err != nil {
+			return nil, err
 		}
-		return net.Listen("unix", rest)
+		l, err := net.Listen("unix", rest)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Chmod(rest, 0o600); err != nil {
+			l.Close()
+			return nil, err
+		}
+		return ownerOnly{l}, nil
 	default:
 		return nil, fmt.Errorf("unknown address scheme %q", scheme)
 	}
@@ -74,6 +85,29 @@ func Dial(addr string) (net.Conn, error) {
 		return net.Dial(scheme, rest)
 	default:
 		return nil, fmt.Errorf("unknown address scheme %q", scheme)
+	}
+}
+
+// ownerOnly admits root and this process's uid, as a backend's socket does
+// (docs/architecture.md "The agent link").
+type ownerOnly struct{ net.Listener }
+
+func (l ownerOnly) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		uid, err := unixsock.PeerUID(c.(*net.UnixConn))
+		switch {
+		case err != nil:
+			log.Printf("refusing unix connection: %v", err)
+		case uid == 0 || int(uid) == os.Getuid():
+			return c, nil
+		default:
+			log.Printf("refusing unix connection from uid %d", uid)
+		}
+		c.Close()
 	}
 }
 

@@ -8,10 +8,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/unixsock"
 )
 
 // ServeGuest serves guest programs' requests to the app on l, a unix socket
@@ -115,25 +115,17 @@ func (s *Server) guestAllowed(c net.Conn) error {
 	if !ok {
 		return nil // tests over other transports
 	}
-	raw, err := uc.SyscallConn()
+	uid, err := unixsock.PeerUID(uc)
 	if err != nil {
 		return err
 	}
-	var cred *syscall.Ucred
-	var credErr error
-	raw.Control(func(fd uintptr) {
-		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	})
-	if credErr != nil {
-		return credErr
-	}
-	if cred.Uid == 0 || int(cred.Uid) == os.Getuid() {
+	if uid == 0 || int(uid) == os.Getuid() {
 		return nil
 	}
-	if u, err := sessionUser(s.config().User); err == nil && int(cred.Uid) == u.uid {
+	if u, err := sessionUser(s.config().User); err == nil && int(uid) == u.uid {
 		return nil
 	}
-	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", cred.Uid)
+	return protocol.Errorf(protocol.CodeDenied, "uid %d may not use the pocketnix agent", uid)
 }
 
 // event pushes ev to every control stream, failing when the app isn't connected.
@@ -163,7 +155,9 @@ func ListenGuest(path string) (net.Listener, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	os.Remove(path)
+	if err := unixsock.Claim(path); err != nil {
+		return nil, err
+	}
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, err
