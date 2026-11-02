@@ -48,17 +48,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import dev.nickolaj.pocketnix.PocketnixApp
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
-import dev.nickolaj.pocketnix.ui.missingRequirements
 import java.util.UUID
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -116,7 +114,6 @@ class GuiWindowActivity :
     private var splash: SplashView? = null
     private var stale: Runnable? = null
 
-    private val vm: Vm get() = (applicationContext as PocketnixApp).vm
     private val feature: GuiFeature get() = requireFeature()
     private val gui: GuiSession get() = feature.session
 
@@ -302,14 +299,14 @@ class GuiWindowActivity :
             gui.disown(it.id, this)
             gui.launches.forget(it.id)
         }
-        val s = vm.state.value
+        val s = guestLifecycle.state.value
         if (s == VmState.Stopped || s is VmState.Failed) {
-            val missing = missingRequirements(this, vm)
+            val missing = guestLifecycle.unmetRequirements()
             if (missing.isNotEmpty()) {
                 splash?.show(SplashStatus("The VM can't start yet (${missing.joinToString { it.id }}): pocketnix shows what's missing.", failed = true))
                 return
             }
-            vm.start()
+            guestLifecycle.start()
         }
         follow(gui.launch(t.app, t.action))
     }
@@ -320,7 +317,7 @@ class GuiWindowActivity :
         val name = gui.catalog.app(l.app)?.label ?: l.app
         watch?.cancel()
         watch = scope.launch {
-            val vmFlows = combine(vm.phase, featureHost.control.config, gui.ready) { phase, cfg, ready ->
+            val vmFlows = combine(guestLifecycle.phase, featureHost.control.config, gui.ready) { phase, cfg, ready ->
                 { ls: LaunchState -> splashStatus(name, phase, cfg?.gui?.enable, ready, ls, managed = cfg?.managedFlake != null) }
             }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->

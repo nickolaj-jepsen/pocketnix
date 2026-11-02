@@ -94,7 +94,7 @@ fun SetupCard(vm: Vm, modifier: Modifier = Modifier) {
             enabled = !working && user.isNotEmpty() && userError == null && !noRoom,
             onClick = {
                 // Asked when the download ends: the permissions may have come meanwhile.
-                managed.install(Selections(user, services)) { if (missingRequirements(context, vm).isEmpty()) vm.start() }
+                managed.install(Selections(user, services)) { if (vm.unmetRequirements().isEmpty()) vm.start() }
             }
         ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
         Text(

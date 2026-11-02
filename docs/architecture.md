@@ -90,7 +90,7 @@ and until then their code lives in `:app`'s packages.)
 - `:app` lists its features and engines in code, with no ServiceLoader or
   reflection, since R8 shrinks release builds. Activities and providers in a
   feature module reach their feature through the application,
-  `(applicationContext as FeatureHost).feature<T>()`.
+  `(applicationContext as FeatureHost).feature<T>()`. A screen that shows or needs the running guest uses `core.GuestLifecycle`, which the application also implements.
 
 ## The agent link
 

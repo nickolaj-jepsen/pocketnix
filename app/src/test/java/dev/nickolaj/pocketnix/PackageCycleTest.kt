@@ -66,12 +66,11 @@ class PackageCycleTest {
 
         // Known edges that close cycles, with what makes them; each goes when that code moves.
         val TOLERATED = mapOf(
-            "gui" to "ui" to "missingRequirements",
             "gui" to "managed" to "the launcher's package search, SERVICES",
             "files" to "root" to "GuestNotifications, R",
             "forward" to "root" to "R",
             "terminal" to "root" to "MainActivity, R",
-            "gui" to "root" to "PocketnixApp, Vm, VmPhase, MainActivity, R",
+            "gui" to "root" to "MainActivity, R, and StopActivity's PocketnixApp and Vm: it stays in :app",
             "ui" to "root" to "Vm, Settings, KnobRegistry: screens that stay in :app",
             "provision" to "root" to "PocketnixApp: ProvisionProvider stays in :app",
             "service" to "root" to "PocketnixApp, Vm, MainActivity, R: VmService, VmTileService and BootReceiver stay in :app"

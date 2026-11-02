@@ -7,7 +7,7 @@ import android.service.quicksettings.TileService
 import dev.nickolaj.pocketnix.ControlActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
-import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiFeature

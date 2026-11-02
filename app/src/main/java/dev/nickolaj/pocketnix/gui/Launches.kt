@@ -1,6 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
-import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.SERVICES
 import java.util.UUID

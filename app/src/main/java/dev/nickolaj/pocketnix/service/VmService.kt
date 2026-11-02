@@ -15,8 +15,8 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
-import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.StopActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

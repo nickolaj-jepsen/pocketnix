@@ -2,7 +2,9 @@ package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.ControlChannel.Link
 import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.launcherStatus
 import dev.nickolaj.pocketnix.gui.splashStatus

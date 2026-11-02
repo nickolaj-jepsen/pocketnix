@@ -10,8 +10,12 @@ import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiSession
@@ -22,7 +26,8 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 /** The process's one [Vm], and through it the [FeatureHost] that activities, services and providers reach. */
 class PocketnixApp :
     Application(),
-    FeatureHost {
+    FeatureHost,
+    GuestLifecycle {
     // Lazy: the provision provider can be called before onCreate runs.
     val vm: Vm by lazy { Vm(this) }
 
@@ -36,6 +41,13 @@ class PocketnixApp :
     override val appForeground: StateFlow<Boolean> get() = vm.features.appForeground
 
     override fun <T : Feature> feature(type: KClass<T>): T? = vm.features.feature(type)
+
+    override val state: StateFlow<VmState> get() = vm.state
+    override val phase: StateFlow<VmPhase> get() = vm.phase
+
+    override fun start(bootMenu: Boolean) = vm.start(bootMenu)
+
+    override fun unmetRequirements(): List<Requirement> = vm.unmetRequirements()
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)

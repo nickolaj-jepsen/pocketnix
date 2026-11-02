@@ -42,12 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
-import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Draw
@@ -231,9 +231,6 @@ private fun TabChip(
         }
     }
 }
-
-/** What the active engine still needs from the phone before it can start. */
-fun missingRequirements(context: Context, vm: Vm): List<Requirement> = vm.engine.value.requirements(context).filter { !it.satisfied }
 
 @Composable
 private fun BannerLine(b: Banner) {

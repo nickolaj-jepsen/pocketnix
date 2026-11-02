@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
@@ -17,7 +18,6 @@ import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.ui.SettingsDialog
-import dev.nickolaj.pocketnix.ui.missingRequirements
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -69,7 +69,7 @@ class AppUi(
     setup: StateFlow<*>
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
-    private val _unmet = MutableStateFlow(missingRequirements(app, vm))
+    private val _unmet = MutableStateFlow(vm.unmetRequirements())
 
     /** What the active engine still needs from the phone: as of the last [checkRequirements]. */
     val unmet: StateFlow<List<Requirement>> = _unmet.asStateFlow()
@@ -108,7 +108,7 @@ class AppUi(
 
     /** Reads [unmet] again: `pocketnix provision` grants and pushes while the app is open, so a screen asks as it resumes. */
     fun checkRequirements() {
-        _unmet.value = missingRequirements(app, vm)
+        _unmet.value = vm.unmetRequirements()
     }
 
     /** Asks whether to stop the VM, then does. */

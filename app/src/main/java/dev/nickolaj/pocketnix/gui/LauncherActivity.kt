@@ -49,12 +49,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.MainActivity
-import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.R
-import dev.nickolaj.pocketnix.VmPhase
 import dev.nickolaj.pocketnix.agent.GuestConfig
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
@@ -84,7 +84,7 @@ class LauncherActivity : ComponentActivity() {
         setContent {
             PocketnixTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Launcher((applicationContext as PocketnixApp).vm.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature(), ::open, ::pin, ::runInTab)
+                    Launcher(guestLifecycle.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature(), ::open, ::pin, ::runInTab)
                 }
             }
         }

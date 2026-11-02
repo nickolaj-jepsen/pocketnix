@@ -1,6 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
-import dev.nickolaj.pocketnix.VmPhase
+import dev.nickolaj.pocketnix.core.VmPhase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -9,7 +9,11 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Features
+import dev.nickolaj.pocketnix.core.GuestLifecycle
+import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.BootMenu
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.DiskImage
@@ -45,7 +49,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * foreground service keeps the process (and so this) alive while the VM runs.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class Vm(private val app: Context) {
+class Vm(private val app: Context) : GuestLifecycle {
     // A failed coroutine logs instead of crashing the app, and with it the VM.
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
@@ -63,7 +67,7 @@ class Vm(private val app: Context) {
     private val engines = AppEngines(app, settings)
     private val _engine = MutableStateFlow(engines.picked())
     val engine: StateFlow<VmEngine> = _engine.asStateFlow()
-    val state: StateFlow<VmState> = _engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, VmState.Stopped)
+    override val state: StateFlow<VmState> = _engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, VmState.Stopped)
 
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
@@ -74,7 +78,7 @@ class Vm(private val app: Context) {
     val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
 
     /** What every status surface shows (see [vmPhase]). */
-    val phase: StateFlow<VmPhase> =
+    override val phase: StateFlow<VmPhase> =
         combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) }
             .stateIn(scope, SharingStarted.Eagerly, vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname))
 
@@ -140,7 +144,7 @@ class Vm(private val app: Context) {
      * console tab (see [BootMenu]), the way back from a generation that
      * won't boot.
      */
-    fun start(bootMenu: Boolean = false) {
+    override fun start(bootMenu: Boolean) {
         // The guest still runs while it powers off: start once it's down.
         if (_stopping.value) {
             scope.launch {
@@ -195,6 +199,8 @@ class Vm(private val app: Context) {
     }
 
     /** Asks the guest to reboot; the engine boots it again (into the default generation). */
+    override fun unmetRequirements(): List<Requirement> = _engine.value.requirements(app).filter { !it.satisfied }
+
     fun reboot() {
         scope.launch { control.request(Wire.TYPE_REBOOT) }
     }

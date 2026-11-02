@@ -1,0 +1,25 @@
+package dev.nickolaj.pocketnix.core
+
+import android.content.Context
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The active guest's run state and how to start it, for screens outside `:app`
+ * that show or need a running guest. The application implements it, with the
+ * same thread and timing guarantees as [FeatureHost]. Stopping stays with
+ * `:app`'s own surfaces.
+ */
+interface GuestLifecycle {
+    val state: StateFlow<VmState>
+
+    val phase: StateFlow<VmPhase>
+
+    /** Boots the active guest, into the boot menu if [bootMenu]; a stop in progress finishes first, and a running guest is left alone. */
+    fun start(bootMenu: Boolean = false)
+
+    /** What the active engine still needs from the phone, read now. */
+    fun unmetRequirements(): List<Requirement>
+}
+
+/** The application, as the [GuestLifecycle] of its active guest. */
+val Context.guestLifecycle: GuestLifecycle get() = applicationContext as GuestLifecycle
