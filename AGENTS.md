@@ -106,6 +106,6 @@ Copies of code in docs and tests have drifted here repeatedly; keep one source.
 
 - A hidden app doesn't redraw tabs (`Tabs.shown`): anything that inspects
   the view rather than the transcript sees stale output.
-- An agent push with a top-level `"id"` never reaches `GuestBridge`: the
+- An agent push with a top-level `"id"` never reaches its feature's handler: the
   app's `ControlChannel` and the Go client take it for a late answer to a
   request. Name event ids otherwise (notify uses `notification`).
