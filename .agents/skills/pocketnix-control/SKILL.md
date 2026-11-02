@@ -96,7 +96,7 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
 
 Setup and Configure's operations have no provider command: they are
 `ControlActivity` actions over `adb shell am start` (`docs/development.md`,
-"Scripted control"; the extras are `ControlActivity`'s `EXTRA_*` constants).
+"Scripted control"; knob extras are declared in `KnobRegistry`, the rest are `ControlActivity`'s `EXTRA_*` constants).
 Read their outcome from `dump`: `setup=` while a disk is set up, then the
 `updates …` lines and their `|log|` lines for the rebuild or package
 operation, which hold its error.

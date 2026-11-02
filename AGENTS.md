@@ -53,8 +53,9 @@ Copies of code in docs and tests have drifted here repeatedly; keep one source.
   constants more than one language shares in `nix/wire.nix` (`nix run .#wire`
   renders them; the `wire` check fails when they're stale), message fields in
   `go/internal/protocol`,
-  checks and packages in `flake.nix`, `ControlActivity`'s extras in its
-  `EXTRA_*` constants. No timeouts, limits or counts that a constant holds.
+  checks and packages in `flake.nix`, knobs and their `ControlActivity`
+  extras in `KnobRegistry`, `ControlActivity`'s other extras in its `EXTRA_*`
+  constants. No timeouts, limits or counts that a constant holds.
 - `docs/gui-protocol.md` is the exception: it is the wire spec, and code
   matches it. Code cites its headings (and `docs/architecture.md`'s) by name,
   so grep before renaming one.
