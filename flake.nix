@@ -291,15 +291,32 @@
             "Desktop apps' Android sound output" = system.services.pipewire.extraConfig.pipewire ? pocketnix-audio;
           };
           missing = builtins.attrNames (nixpkgs.lib.filterAttrs (_: ok: !ok) reached);
-          # What the module's option makes of a user name the agent and the app also judge.
-          userType = outputs.nixosConfigurations.pocketnix.options.pocketnix.guest.managed.selections.user.type;
+        in
+          assert nixpkgs.lib.assertMsg (missing == []) "a managed guest's selections don't reach the system: ${nixpkgs.lib.concatStringsSep ", " missing}";
+            pkgs.writeText "pocketnix-managed" (builtins.unsafeDiscardStringContext system.system.build.toplevel.drvPath);
+        # What the module makes of names nix/wire.nix's patterns also judge elsewhere: the
+        # same names are in the agent's TestManagedSelectionsUserNames and the app's
+        # SelectionsTest and TerminalThemeTest.
+        wire-patterns = let
+          inherit (nixpkgs) lib;
+          example = self.nixosConfigurations.example;
+          userType = example.options.pocketnix.guest.managed.selections.user.type;
           wrongNames =
             builtins.filter (n: !userType.check n) ["" "alice" "_svc" "a-b_1" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
             ++ builtins.filter userType.check ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "Alice" "1abc" "-x" "a b" "al.ice" "alice\n"];
+          # The words of what a guest with these theme keys fails on, which name the keys it refuses.
+          refusals = keys:
+            lib.concatMap (a: lib.optionals (!a.assertion) (lib.splitString " " a.message))
+            (example.extendModules {
+              modules = [{pocketnix.guest.terminal.theme.colors = lib.genAttrs keys (_: "#000000");}];
+            }).config.assertions;
+          badKeys = ["color256" "color300" "color1000" "color01" "color" "color-1" "cursor2" "Foreground" "COLOR1" "foregroundbackground" "foreground\n" "color٣"];
+          goodRefused = refusals ["foreground" "background" "cursor" "color0" "color9" "color10" "color99" "color100" "color199" "color200" "color249" "color250" "color255"];
+          badTaken = lib.subtractLists (refusals badKeys) badKeys;
         in
-          assert nixpkgs.lib.assertMsg (missing == []) "a managed guest's selections don't reach the system: ${nixpkgs.lib.concatStringsSep ", " missing}";
-          assert nixpkgs.lib.assertMsg (wrongNames == []) "pocketnix.guest.managed.selections.user misjudges: ${builtins.toJSON wrongNames}";
-            pkgs.writeText "pocketnix-managed" (builtins.unsafeDiscardStringContext system.system.build.toplevel.drvPath);
+          assert lib.assertMsg (wrongNames == []) "pocketnix.guest.managed.selections.user misjudges: ${builtins.toJSON wrongNames}";
+          assert lib.assertMsg (goodRefused == [] && badTaken == []) "pocketnix.guest.terminal.theme.colors misjudges: refused ${builtins.toJSON goodRefused}, took ${builtins.toJSON badTaken}";
+            pkgs.writeText "pocketnix-wire-patterns" "";
         # Evaluates the template against this checkout without building it: its systems' drv paths.
         template = let
           template = (import ./templates/default/flake.nix).outputs {

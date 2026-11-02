@@ -161,5 +161,7 @@ class AudioTrackOutput : AudioOutput {
     }
 }
 
-private const val RATE = 48_000
-private const val FRAME_BYTES = 4
+private const val RATE = Wire.AUDIO_RATE
+
+// A sample per channel, of Wire.AUDIO_FORMAT's 2 bytes.
+private const val FRAME_BYTES = Wire.AUDIO_CHANNELS * 2

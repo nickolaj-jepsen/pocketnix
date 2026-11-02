@@ -711,21 +711,21 @@ in rec {
         }
       ];
     };
-    # The theme colors' keys, as an ERE over the whole key; the app's theme drops any
-    # other. Rendered nowhere: the app's TerminalTheme holds a hand copy as `key`.
+    # Plain ERE, for Nix's builtins.match too. A top-level alternation: anchoring it takes a group.
     theme = {
-      targets = [];
+      targets = ["kotlin"];
       entries = [
         {
           name = "COLOR_KEY";
           value = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])";
+          doc = "The theme colors' keys, as a regular expression over the whole key; the app's theme drops any other.";
         }
       ];
     };
-    # The audio stream's PCM, which StreamAudio's doc gives in prose. Rendered nowhere:
-    # the app's GuestAudio holds hand copies as RATE, FRAME_BYTES and its AudioFormat.
+    # StreamAudio's doc gives it in prose, and the app's AudioTrackOutput in Android's constants.
     audio = {
-      targets = [];
+      doc = "The audio stream's PCM.";
+      targets = ["kotlin"];
       entries = [
         {
           name = "AUDIO_FORMAT";

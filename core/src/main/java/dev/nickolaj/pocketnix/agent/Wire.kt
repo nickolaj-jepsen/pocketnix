@@ -3,6 +3,11 @@ package dev.nickolaj.pocketnix.agent
 
 /** The agent wire's constants (go/internal/protocol's, by the same names). */
 object Wire {
+    // The audio stream's PCM.
+    const val AUDIO_FORMAT = "S16LE"
+    const val AUDIO_RATE = 48000
+    const val AUDIO_CHANNELS = 2
+
     // Error codes, in [Error].Code and [GuestReply].Code: stable tokens that receivers match instead of the message.
     const val CODE_UNKNOWN_REQUEST = "unknown-request"
     const val CODE_UNKNOWN_STREAM = "unknown-stream"
@@ -279,6 +284,9 @@ object Wire {
 
     /** Carries one shared Android folder's file operations, Hello.Name naming the folder. The roles flip after the Hellos: the agent sends HostFSRequest frames and the app answers each with a HostFSReply frame carrying its ID, in any order. The app keeps a few open per folder; while it has none, the mount's operations fail with EIO. */
     const val STREAM_HOST_FS = "hostfs"
+
+    /** The theme colors' keys, as a regular expression over the whole key; the app's theme drops any other. */
+    const val COLOR_KEY = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])"
 
     // Protocol versions. Version is bumped on any incompatible change. Additive changes (new optional fields, new message types, which receivers ignore when unknown) keep it. A side speaks every version from MinVersion to Version: the app's Hello sends its range, the agent answers with the highest version both speak (see [Negotiate]), so a newer app can still reach an older guest, say to update it.
     const val VERSION = 1

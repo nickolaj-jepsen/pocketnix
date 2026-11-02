@@ -23,6 +23,21 @@ class TerminalThemeTest {
         assertEquals(setOf("background", "color15", "color255"), p.stringPropertyNames())
     }
 
+    // The same keys as checks.wire-patterns, which judges them through the module.
+    @Test
+    fun judgesKeysWhole() {
+        val good = setOf(
+            "foreground", "background", "cursor", "color0", "color9", "color10", "color99",
+            "color100", "color199", "color200", "color249", "color250", "color255"
+        )
+        val bad = setOf(
+            "color256", "color300", "color1000", "color01", "color", "color-1", "cursor2",
+            "Foreground", "COLOR1", "foregroundbackground", "foreground\n", "color\u0663"
+        )
+        val p = TerminalTheme.properties((good + bad).associateWith { "#000000" })
+        assertEquals(good, p.stringPropertyNames())
+    }
+
     @Test
     fun appliesTheBackground() {
         TerminalTheme.apply(mapOf("background" to "#1e1e2e", "foreground" to "#cdd6f4"))
