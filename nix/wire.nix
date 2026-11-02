@@ -14,7 +14,51 @@
 # out of the Go output, whose every change rebuilds the guest image. Entries keep list
 # order; groups render sorted by name. `release.cache` is plain data for Nix consumers
 # and checks, not a group.
-{
+let
+  # The Hellos' features map: one feature per area of stream kinds, each with the version
+  # this tree serves. `features` renders the names, `featureVersions` the versions.
+  features = [
+    {
+      name = "FeatureTerminal";
+      value = "terminal";
+      version = 1;
+      doc = "Terminal tabs: the pty and font streams.";
+    }
+    {
+      name = "FeatureForward";
+      value = "forward";
+      version = 1;
+      doc = "Port forwards to the guest's loopback: the forward and udp streams.";
+    }
+    {
+      name = "FeatureGUI";
+      value = "gui";
+      version = 1;
+      doc = "Guest windows: the gui stream.";
+    }
+    {
+      name = "FeatureAudio";
+      value = "audio";
+      version = 1;
+      doc = "The guest's sound: the audio stream.";
+    }
+    {
+      name = "FeatureFiles";
+      value = "files";
+      version = 1;
+      doc = ''
+        The guest's files: the file provider's file stream, and the share and save
+        streams that carry shared, picked, copied and saved bytes.
+      '';
+    }
+    {
+      name = "FeatureHostFS";
+      value = "hostfs";
+      version = 1;
+      doc = "Android folders shared into the guest: the hostfs stream.";
+    }
+  ];
+in {
   # The agent wire (go/internal/protocol, the app's agent link). Struct fields stay
   # there, hand-written; protocol.go's package doc says what each stream carries.
   agent = {
@@ -481,10 +525,26 @@
         }
       ];
     };
-    # Feature names of the Hellos' features map, each with the version this tree serves.
     features = {
+      doc = ''
+        Feature names, the keys of a Hello's features map. A peer that sends the map
+        serves only the features in it.
+      '';
       targets = ["go" "kotlin"];
-      entries = [];
+      entries = map (f: removeAttrs f ["version"]) features;
+    };
+    featureVersions = {
+      doc = ''
+        The version of each feature this tree serves, the values of a Hello's features
+        map. A change to a feature that a peer must know of bumps its version.
+      '';
+      targets = ["go" "kotlin"];
+      entries =
+        map (f: {
+          name = "${f.name}Version";
+          value = f.version;
+        })
+        features;
     };
     # Error codes, stable tokens never reworded. An entry may also carry `legacy`, the
     # message prefixes with which an agent without codes means it: Kotlin gets them as

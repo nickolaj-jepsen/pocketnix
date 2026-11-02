@@ -72,6 +72,34 @@ object Wire {
     /** Ends a share or file-write stream ([Done]). */
     const val TYPE_DONE = "done"
 
+    // The version of each feature this tree serves, the values of a Hello's features map. A change to a feature that a peer must know of bumps its version.
+    const val FEATURE_TERMINAL_VERSION = 1
+    const val FEATURE_FORWARD_VERSION = 1
+    const val FEATURE_GUI_VERSION = 1
+    const val FEATURE_AUDIO_VERSION = 1
+    const val FEATURE_FILES_VERSION = 1
+    const val FEATURE_HOST_FS_VERSION = 1
+
+    // Feature names, the keys of a Hello's features map. A peer that sends the map serves only the features in it.
+
+    /** Terminal tabs: the pty and font streams. */
+    const val FEATURE_TERMINAL = "terminal"
+
+    /** Port forwards to the guest's loopback: the forward and udp streams. */
+    const val FEATURE_FORWARD = "forward"
+
+    /** Guest windows: the gui stream. */
+    const val FEATURE_GUI = "gui"
+
+    /** The guest's sound: the audio stream. */
+    const val FEATURE_AUDIO = "audio"
+
+    /** The guest's files: the file provider's file stream, and the share and save streams that carry shared, picked, copied and saved bytes. */
+    const val FEATURE_FILES = "files"
+
+    /** Android folders shared into the guest: the hostfs stream. */
+    const val FEATURE_HOST_FS = "hostfs"
+
     // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty streams, on file streams opened with FileOpen, and on hostfs streams.
 
     /** Terminal bytes: keyboard input from the app, output from the guest. */

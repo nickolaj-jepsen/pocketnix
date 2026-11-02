@@ -63,6 +63,36 @@ const (
 	TypeDone = "done"
 )
 
+// The version of each feature this tree serves, the values of a Hello's
+// features map. A change to a feature that a peer must know of bumps its
+// version.
+const (
+	FeatureTerminalVersion = 1
+	FeatureForwardVersion  = 1
+	FeatureGUIVersion      = 1
+	FeatureAudioVersion    = 1
+	FeatureFilesVersion    = 1
+	FeatureHostFSVersion   = 1
+)
+
+// Feature names, the keys of a Hello's features map. A peer that sends the
+// map serves only the features in it.
+const (
+	// Terminal tabs: the pty and font streams.
+	FeatureTerminal = "terminal"
+	// Port forwards to the guest's loopback: the forward and udp streams.
+	FeatureForward = "forward"
+	// Guest windows: the gui stream.
+	FeatureGUI = "gui"
+	// The guest's sound: the audio stream.
+	FeatureAudio = "audio"
+	// The guest's files: the file provider's file stream, and the share and
+	// save streams that carry shared, picked, copied and saved bytes.
+	FeatureFiles = "files"
+	// Android folders shared into the guest: the hostfs stream.
+	FeatureHostFS = "hostfs"
+)
+
 // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty
 // streams, on file streams opened with FileOpen, and on hostfs streams.
 const (
