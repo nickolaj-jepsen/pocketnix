@@ -58,6 +58,21 @@ type localCheck struct {
 	plan       protocol.Plan
 }
 
+// selections writes the request's selections, if any, and answers with the
+// ones in force.
+func (u *Updater) selections(req protocol.Request) (any, error) {
+	changed := false
+	if req.Selections != nil {
+		var err error
+		if changed, err = u.WriteSelections(*req.Selections); err != nil {
+			return nil, err
+		}
+	}
+	sel, err := u.ReadSelections()
+	sel.Changed = changed
+	return sel, err
+}
+
 // WriteSelections writes a managed guest's pocketnix.json, for its next
 // rebuild. It reports whether the file changed.
 func (u *Updater) WriteSelections(s protocol.Selections) (bool, error) {

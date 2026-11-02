@@ -214,7 +214,7 @@ func (s *Server) registerFeatures() {
 			protocol.TypeUpdateApply: acked(func(req protocol.Request) error {
 				return s.Updates.Apply(Options{Pin: req.Pin, AllowBuilds: req.AllowBuilds})
 			}),
-			protocol.TypeSelections: answer(s.selections),
+			protocol.TypeSelections: answer(func(req protocol.Request) (any, error) { return s.Updates.selections(req) }),
 			protocol.TypePackageAdd: acked(func(req protocol.Request) error {
 				return s.Updates.AddPackages(req.Packages, req.AllowBuilds)
 			}),
@@ -323,19 +323,4 @@ func acked(serve func(req protocol.Request) error) ControlHandler {
 	return func(_ *lockedWriter, req protocol.Request, _ []byte, _ int) (any, error) {
 		return protocol.Envelope{Type: req.Type}, serve(req)
 	}
-}
-
-// selections writes the request's selections, if any, and answers with the
-// ones in force.
-func (s *Server) selections(req protocol.Request) (any, error) {
-	changed := false
-	if req.Selections != nil {
-		var err error
-		if changed, err = s.Updates.WriteSelections(*req.Selections); err != nil {
-			return nil, err
-		}
-	}
-	sel, err := s.Updates.ReadSelections()
-	sel.Changed = changed
-	return sel, err
 }
