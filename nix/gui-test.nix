@@ -196,6 +196,26 @@
     p.stdin.close()
     p.terminate()
   '';
+  # Connects straight to the GUI socket at its argument and says the app's
+  # hello: prints "hello" if the compositor answers, "refused" if it closes.
+  peer = pkgs.writers.writePython3Bin "gui-peer" {flakeIgnore = ["E501"];} ''
+    import json
+    import socket
+    import struct
+    import sys
+
+    ${guiConstants}
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(30)
+    s.connect(sys.argv[1])
+    hello = json.dumps({"type": "hello", "version": VERSION, "minVersion": MIN_VERSION, "app": "gui-peer"}).encode()
+    try:
+        s.sendall(struct.pack(">BI", JSON, len(hello)) + hello)
+        got = s.recv(1)
+    except (BrokenPipeError, ConnectionResetError):
+        got = b""
+    print("hello" if got else "refused")
+  '';
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-gui";
@@ -216,6 +236,8 @@ in
         terminal.profiles.env.command = ''printf 'wayland:%s ozone:%s tab:%s\n' "$WAYLAND_DISPLAY" "$NIXOS_OZONE_WL" "$POCKETNIX_TAB"'';
       };
       environment.systemPackages = [pkgs.foot];
+      # Neither root nor the session user: the compositor must refuse it.
+      users.users.third.isNormalUser = true;
       virtualisation.memorySize = 2048;
       virtualisation.qemu.options = [
         # The phone's sound card, played nowhere.
@@ -385,6 +407,16 @@ in
           foot = next(t for t in first["toplevels"] if t["appId"] == "foot")
           full = [c for c in first["commits"] if c["window"] == foot["id"] and c["flags"] & 0b11 == 0b11]
           assert full and all(c["dataLength"] > 0 for c in full), first["commits"]
+
+      with subtest("the GUI socket admits root and its own uid, and refuses a third uid by its credentials"):
+          sock = "/run/user/1000/pocketnix-gui.sock"
+          peer = "${peer}/bin/gui-peer " + sock
+          # Past the file modes that normally stop it first, so what's tested is the peer check.
+          phone.succeed(f"chmod 711 /run/user/1000 && chmod 666 {sock}")
+          assert phone.succeed(f"runuser -u third -- {peer}").strip() == "refused"
+          assert phone.succeed(peer).strip() == "hello"
+          assert phone.succeed(user(peer)).strip() == "hello"
+          phone.succeed(f"chmod 700 /run/user/1000 && chmod 600 {sock}")
 
       with subtest("big frames cross as pages the agent pins, where the host reads them"):
           phone.succeed(f"${probe}/bin/gui-probe --guest-ram --want-app foot {A} gui >/tmp/pages.json 2>/tmp/pages.err &")
