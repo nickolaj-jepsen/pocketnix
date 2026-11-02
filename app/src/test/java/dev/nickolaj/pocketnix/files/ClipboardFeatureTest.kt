@@ -4,7 +4,9 @@ import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.FeatureHost
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -12,6 +14,7 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -75,6 +78,18 @@ class ClipboardFeatureTest {
         }
     }.also { agents += it }
 
+    private class AttachSeen : Feature {
+        override val id = "attach-seen"
+
+        @Volatile var seen = false
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {
+            seen = true
+        }
+
+        override fun detach(closeWindows: Boolean) {}
+    }
+
     private fun nextRequest(): JSONObject? = requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
 
     @Test
@@ -98,10 +113,10 @@ class ClipboardFeatureTest {
         val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
         val clipboard = Clipboard()
         val feature = ClipboardFeature(clipboard, "test")
-        harness.start(agent(emptyList()).dialer, listOf(feature))
-        harness.awaitUp()
-        // The attach is done once the host's thread is past it.
-        harness.onHost {}
+        // The host attaches in list order, so this one's attach means the clipboard's is done: a link up doesn't.
+        val attached = AttachSeen()
+        harness.start(agent(emptyList()).dialer, listOf(feature, attached))
+        harness.awaitTrue("the feature's attach") { attached.seen }
 
         feature.clipboardSeen(clip)
         clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
