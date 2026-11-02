@@ -63,6 +63,8 @@ type Server struct {
 	terminal *terminal
 	forward  *forward
 	wakes    *wakeTracker
+	gui      *gui
+	audio    *audio
 	files    *files
 	hostfs   *hostFolders
 
@@ -91,6 +93,8 @@ func New(path string) (*Server, error) {
 	s.terminal = &terminal{core: s}
 	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
 	s.wakes = &wakeTracker{core: s}
+	s.gui = &gui{core: s}
+	s.audio = &audio{core: s}
 	s.files = &files{core: s, stateDir: &s.StateDir}
 	s.hostfs = newHostFolders(s)
 	s.registerFeatures()

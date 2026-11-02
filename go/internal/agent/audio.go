@@ -12,17 +12,20 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// audioReader is the one audio stream reading the pipe: a new one replaces it.
-var audioReader struct {
-	sync.Mutex
+// audio is the audio feature: the one stream reading the pipe, which a new one
+// replaces.
+type audio struct {
+	core agentCore
+
+	mu   sync.Mutex
 	stop func()
 	gen  uint64
 }
 
-// serveAudio streams the guest's sound to the app: the raw PCM that
+// serve streams the guest's sound to the app: the raw PCM that
 // PipeWire's pipe sink writes to the configured FIFO ([protocol.StreamAudio]).
-func (s *Server) serveAudio(c net.Conn, _ protocol.Hello, v int) {
-	path := s.config().AudioPipe
+func (a *audio) serve(c net.Conn, _ protocol.Hello, v int) {
+	path := a.core.config().AudioPipe
 	if path == "" {
 		reject(c, protocol.CodeDisabled, "audio is not enabled")
 		return
@@ -44,27 +47,27 @@ func (s *Server) serveAudio(c net.Conn, _ protocol.Hello, v int) {
 	}
 	defer f.Close()
 
-	audioReader.Lock()
-	if audioReader.stop != nil {
-		audioReader.stop()
+	a.mu.Lock()
+	if a.stop != nil {
+		a.stop()
 	}
 	var once sync.Once
 	stop := func() { once.Do(func() { f.Close(); c.Close() }) }
-	audioReader.stop = stop
-	audioReader.gen++
-	gen := audioReader.gen
-	audioReader.Unlock()
+	a.stop = stop
+	a.gen++
+	gen := a.gen
+	a.mu.Unlock()
 	defer func() {
-		audioReader.Lock()
-		if audioReader.gen == gen {
-			audioReader.stop = nil
+		a.mu.Lock()
+		if a.gen == gen {
+			a.stop = nil
 		}
-		audioReader.Unlock()
+		a.mu.Unlock()
 		stop()
 	}()
 
 	drainPipe(f)
-	if protocol.WriteJSON(c, s.hello(v)) != nil {
+	if protocol.WriteJSON(c, a.core.hello(v)) != nil {
 		return
 	}
 	// The app sends nothing: its end closing ends the stream, even while the guest is silent.

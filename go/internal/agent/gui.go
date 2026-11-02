@@ -16,10 +16,13 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
-// serveGUI hands the stream to the compositor over its GUI socket, so the
+// gui is the GUI feature, which keeps no state of its own.
+type gui struct{ core agentCore }
+
+// serve hands the stream to the compositor over its GUI socket, so the
 // compositor and the app speak the GUI protocol to each other directly.
-func (s *Server) serveGUI(c net.Conn, _ protocol.Hello, v int) {
-	cfg := s.config()
+func (x *gui) serve(c net.Conn, _ protocol.Hello, v int) {
+	cfg := x.core.config()
 	if cfg.GUI == nil || !cfg.GUI.Enable {
 		reject(c, protocol.CodeDisabled, "GUI is not enabled")
 		return
@@ -30,7 +33,7 @@ func (s *Server) serveGUI(c net.Conn, _ protocol.Hello, v int) {
 		return
 	}
 	defer g.Close()
-	if protocol.WriteJSON(c, s.hello(v)) != nil {
+	if protocol.WriteJSON(c, x.core.hello(v)) != nil {
 		return
 	}
 	if err := handOver(c, g); err != nil {

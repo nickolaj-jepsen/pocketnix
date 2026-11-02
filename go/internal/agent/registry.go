@@ -252,12 +252,12 @@ func (s *Server) registerFeatures() {
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureGUI, Version: protocol.FeatureGUIVersion,
-		Streams:      map[string]StreamHandler{protocol.StreamGUI: s.serveGUI},
-		GuestStreams: map[string]GuestStreamHandler{protocol.GuestFrameBuffers: s.frameBuffers},
+		Streams:      map[string]StreamHandler{protocol.StreamGUI: s.gui.serve},
+		GuestStreams: map[string]GuestStreamHandler{protocol.GuestFrameBuffers: frameBuffers},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureAudio, Version: protocol.FeatureAudioVersion,
-		Streams: map[string]StreamHandler{protocol.StreamAudio: s.serveAudio},
+		Streams: map[string]StreamHandler{protocol.StreamAudio: s.audio.serve},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureFiles, Version: protocol.FeatureFilesVersion,

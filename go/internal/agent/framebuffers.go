@@ -24,7 +24,7 @@ const maxFrameBuffers = 256 << 20
 // with its memfd attached and its pages' guest-physical addresses, and held
 // until the connection closes. Pinning is root's to do, and pagemap shows
 // page frames only to CAP_SYS_ADMIN.
-func (s *Server) frameBuffers(c net.Conn, r *bufio.Reader, req protocol.GuestRequest) {
+func frameBuffers(c net.Conn, r *bufio.Reader, req protocol.GuestRequest) {
 	fb, err := pinFrames(req.Bytes)
 	if err != nil {
 		protocol.WriteJSON(c, failed(err))
