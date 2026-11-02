@@ -630,7 +630,6 @@ impl CompositorHandler for State {
             warn!("popup configure: {err}");
         }
 
-        let generation = self.gui.generation;
         let mut took = None;
         let (removed, has_callbacks, entered, refused) = compositor::with_states(surface, |data| {
             let mut guard = data.cached_state.get::<SurfaceAttributes>();
@@ -658,7 +657,7 @@ impl CompositorHandler for State {
                 match buffer {
                     Some(BufferAssignment::NewBuffer(buffer)) => {
                         let start = Instant::now();
-                        refused = take_buffer(s, &buffer, &damage, generation).err();
+                        refused = take_buffer(s, &buffer, &damage).err();
                         buffer.release();
                         took = Some(start.elapsed());
                     }
@@ -698,8 +697,7 @@ impl CompositorHandler for State {
 /// Takes a committed buffer into the surface's mirror. Err for one larger
 /// than the app takes, which would fail every replay: the client gets a
 /// protocol error instead.
-fn take_buffer(s: &mut Surf, buffer: &WlBuffer, damage: &[Damage], generation: u64) -> Result<(), String> {
-    let app_has = s.app_has_content(generation);
+fn take_buffer(s: &mut Surf, buffer: &WlBuffer, damage: &[Damage]) -> Result<(), String> {
     let result = shm::with_buffer_contents(buffer, |ptr, len, spec| {
         let Some(format) = wire_format(spec.format) else {
             warn!("unsupported shm format {:?}", spec.format);
@@ -748,7 +746,7 @@ fn take_buffer(s: &mut Surf, buffer: &WlBuffer, damage: &[Damage], generation: u
                 })
             })
             .collect();
-        s.apply_buffer(src, width as u32, height as u32, stride as usize, format, rects, app_has);
+        s.apply_buffer(src, width as u32, height as u32, stride as usize, format, rects);
         Ok(())
     });
     result.unwrap_or_else(|err| {

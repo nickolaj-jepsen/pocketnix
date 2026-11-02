@@ -35,8 +35,6 @@ use crate::protocol::Rect;
 use crate::state::State;
 use crate::state::toplevel_root;
 use crate::state::window_geometry;
-use crate::surface::Placement;
-use crate::surface::Sent;
 use crate::surface::Surf;
 use crate::surface::with_surf;
 use crate::windows::Member;
@@ -55,6 +53,35 @@ pub struct Layer {
     pub size: Size<i32, Logical>,
     pub mapped: bool,
     pub input: Option<RegionAttributes>,
+}
+
+/// What a connection's app was last sent for a surface.
+#[derive(Clone, PartialEq, Debug)]
+struct Sent {
+    /// Buffer size and format, None when hidden.
+    content: Option<(u32, u32, u8)>,
+    placement: Placement,
+}
+
+/// A COMMIT's placement fields: everything but content.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+struct Placement {
+    z: u16,
+    x: i32,
+    y: i32,
+    dst_width: u32,
+    dst_height: u32,
+    src: (u32, u32, u32, u32),
+    transform: u8,
+}
+
+/// What a connection holds of one surface. A connection starts without any,
+/// so everything it's first sent is whole: that is its replay.
+#[derive(Default)]
+pub struct SurfaceWire {
+    /// How far into the surface's [crate::scene::DamageLog] its copy goes.
+    seq: u64,
+    sent: Option<Sent>,
 }
 
 /// The most unpresented groups remembered per window.
@@ -167,7 +194,9 @@ impl State {
         for window in windows {
             if current.get(&window) != Some(&window) {
                 conn.toplevels.retain(|_, (w, _)| *w != window);
-                conn.surfaces.remove(&window);
+                for (id, _) in conn.surfaces.remove(&window).unwrap_or_default() {
+                    conn.wire.remove(&id);
+                }
                 conn.send(protocol::json_frame(&json!({"type": "toplevel-removed", "id": window})));
                 gone_windows.push(window);
             }
@@ -177,7 +206,12 @@ impl State {
             if current.get(&dialog) != Some(&window) {
                 conn.toplevels.remove(&dialog);
                 if let Some(surfaces) = conn.surfaces.get_mut(&window) {
-                    surfaces.retain(|(_, t)| *t != dialog);
+                    surfaces.retain(|(id, t)| {
+                        if *t == dialog {
+                            conn.wire.remove(id);
+                        }
+                        *t != dialog
+                    });
                 }
                 conn.send(protocol::json_frame(&json!({"type": "toplevel-removed", "id": dialog})));
             }
@@ -306,7 +340,6 @@ impl State {
         let start = std::time::Instant::now();
         let infos: Vec<(u32, Value)> = members.iter().map(|m| (m.id, self.toplevel_json(window, m))).collect();
         let scale = self.window_scale(window);
-        let generation = self.gui.generation;
         let log_hashes = self.gui.log_hashes;
         let Some(layers) = self.layouts.get(&window) else { return };
         let Some(conn) = self.gui.active.and_then(|id| self.gui.conns.get_mut(&id)) else { return };
@@ -328,10 +361,10 @@ impl State {
         let announced = conn.surfaces.remove(&window).unwrap_or_default();
         for (id, _) in announced.iter().filter(|(id, _)| !ids.iter().any(|(i, _)| i == id)) {
             conn.send(protocol::json_frame(&json!({"type": "surface-removed", "id": id})));
+            conn.wire.remove(id);
         }
-        let mut fresh = HashSet::new();
         for layer in layers.iter().filter(|l| !announced.iter().any(|(id, _)| *id == l.id)) {
-            fresh.insert(layer.id);
+            conn.wire.remove(&layer.id);
             conn.send(protocol::json_frame(&json!({
                 "type": "surface",
                 "id": layer.id,
@@ -346,20 +379,18 @@ impl State {
         let mut group: Vec<Built> = Vec::new();
         let mut callbacks: Vec<WlCallback> = Vec::new();
         let mut frames = conn.guest_ram.then_some(&mut conn.frames);
+        let wire = &mut conn.wire;
         for (z, layer) in layers.iter().enumerate() {
             let built = compositor::with_states(&layer.surface, |d| {
                 with_surf(d, |s| {
-                    if fresh.contains(&layer.id) {
-                        s.sent = None;
-                    }
                     let mut mine = std::mem::take(&mut s.callbacks);
                     let built = build_commit(
                         s,
+                        wire.entry(layer.id).or_default(),
                         layer,
                         window,
                         z as u16,
                         scale,
-                        generation,
                         want_hash || log_hashes,
                         !mine.is_empty(),
                         frames.as_deref_mut(),
@@ -527,12 +558,12 @@ struct Built {
 /// RAM's frame buffers, carries big data as PAGES.
 #[allow(clippy::too_many_arguments)]
 fn build_commit(
-    s: &mut Surf,
+    s: &Surf,
+    wire: &mut SurfaceWire,
     layer: &Layer,
     window: u32,
     z: u16,
     scale: f64,
-    generation: u64,
     hash: bool,
     force: bool,
     frames: Option<&mut crate::guestram::Frames>,
@@ -549,7 +580,7 @@ fn build_commit(
         src: s.src_rect(),
         transform: wl_output::Transform::from(s.transform) as u8,
     };
-    let sent = if s.sent_gen == generation { s.sent.clone() } else { None };
+    let sent = wire.sent.clone();
     let mut commit = Commit {
         surface: layer.id,
         window,
@@ -565,8 +596,7 @@ fn build_commit(
         }
         commit.flags = protocol::FLAG_HIDDEN;
         stats.add("commitsHidden", 1);
-        s.sent = Some(Sent { content: None, placement });
-        s.sent_gen = generation;
+        wire.sent = Some(Sent { content: None, placement });
         return Some(Built { commit, data: Vec::new(), hash: None, loan: None });
     };
     commit.format = m.format;
@@ -582,22 +612,23 @@ fn build_commit(
     // A whole buffer's data is the mirror as it is; anything less is packed.
     let mut data = std::borrow::Cow::Borrowed(&[][..]);
     let pack_start = std::time::Instant::now();
-    if !app_has || s.pending.full {
+    let delta = s.log.since(wire.seq, m.width as u64 * m.height as u64, protocol::MAX_RECTS);
+    wire.seq = s.log.seq();
+    if !app_has || delta.full {
         commit.flags = protocol::FLAG_BUFFER | protocol::FLAG_FULL;
         commit.rects = vec![Rect { x: 0, y: 0, w: m.width, h: m.height }];
         data = std::borrow::Cow::Borrowed(&m.pixels);
-    } else if s.pending.scroll.is_some() || !s.pending.rects.is_empty() {
+    } else if delta.scroll.is_some() || !delta.rects.is_empty() {
         commit.flags = protocol::FLAG_BUFFER;
-        if let Some(dy) = s.pending.scroll {
+        if let Some(dy) = delta.scroll {
             commit.flags |= protocol::FLAG_SCROLL;
             commit.scroll = dy;
         }
-        commit.rects = std::mem::take(&mut s.pending.rects);
+        commit.rects = delta.rects;
         data = std::borrow::Cow::Owned(m.pack(&commit.rects));
     } else if sent.as_ref().map(|p| p.placement) == Some(placement) && !force {
         return None;
     }
-    s.pending = Default::default();
     let kind = match commit.flags {
         f if f & protocol::FLAG_FULL != 0 => "commitsFull",
         f if f & protocol::FLAG_SCROLL != 0 => "commitsScroll",
@@ -642,8 +673,7 @@ fn build_commit(
         }
     }
     let data = data.into_owned();
-    s.sent = Some(Sent { content: Some(content), placement });
-    s.sent_gen = generation;
+    wire.sent = Some(Sent { content: Some(content), placement });
     Some(Built { commit, data, hash: content_hash, loan })
 }
 

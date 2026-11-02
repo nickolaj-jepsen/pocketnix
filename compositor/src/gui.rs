@@ -66,9 +66,6 @@ const BACKLOG: usize = 16 << 20;
 pub struct Gui {
     pub conns: HashMap<u64, Conn>,
     pub active: Option<u64>,
-    /// The active connection's generation; 0 while none is active.
-    pub generation: u64,
-    next_gen: u64,
     next_id: u64,
     pub instance: String,
     pub log_hashes: bool,
@@ -97,6 +94,8 @@ pub struct Conn {
     pub toplevels: HashMap<u32, (u32, Value)>,
     /// The surfaces announced per window id, with their toplevel's id.
     pub surfaces: HashMap<u32, Vec<(u32, u32)>>,
+    /// What this connection holds, per announced surface id.
+    pub wire: HashMap<u32, crate::flush::SurfaceWire>,
     /// The last `apps` message sent.
     pub apps: Option<Value>,
 }
@@ -122,8 +121,6 @@ impl Gui {
         Self {
             conns: HashMap::new(),
             active: None,
-            generation: 0,
-            next_gen: 1,
             next_id: 1,
             instance: random_id(),
             log_hashes,
@@ -421,6 +418,7 @@ impl State {
                 seq: 0,
                 toplevels: HashMap::new(),
                 surfaces: HashMap::new(),
+                wire: HashMap::new(),
                 apps: None,
             },
         );
@@ -508,7 +506,6 @@ impl State {
         conn.tx = None;
         if self.gui.active == Some(id) {
             self.gui.active = None;
-            self.gui.generation = 0;
             info!("app disconnected");
             self.release_input();
         }
@@ -642,8 +639,6 @@ impl State {
             info!("a new app connection replaces the old one");
             self.close_conn(old, true, true);
         }
-        let generation = self.gui.next_gen;
-        self.gui.next_gen += 1;
         let instance = self.gui.instance.clone();
         let Some(conn) = self.gui.conns.get_mut(&id) else { return Ok(()) };
         conn.ready = true;
@@ -656,7 +651,6 @@ impl State {
             "instance": instance,
         })));
         self.gui.active = Some(id);
-        self.gui.generation = generation;
         self.stats.connection_changed();
         self.stats.add("connections", 1);
         info!("app connected");

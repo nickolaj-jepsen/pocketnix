@@ -13,6 +13,7 @@ mod launch;
 mod launcher;
 mod popup;
 mod protocol;
+mod scene;
 mod state;
 mod stats;
 mod surface;

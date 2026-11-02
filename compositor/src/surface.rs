@@ -17,8 +17,8 @@
 // produces the GUI protocol's commits.
 
 //! Per-surface state: the mirror of the surface's content (the reference
-//! copy the app holds once it has applied every commit) and the damage the
-//! app hasn't been sent yet.
+//! copy a consumer holds once it has applied everything) and the log of how
+//! that content changed.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -32,6 +32,8 @@ use smithay::wayland::compositor::SurfaceData;
 
 use crate::damage::Viewport;
 use crate::protocol::{self, ContentHash, Rect};
+use crate::scene::Change;
+use crate::scene::DamageLog;
 
 /// Above this fraction of the buffer's area, damage is checked for a scroll
 /// and otherwise sent whole.
@@ -48,45 +50,14 @@ pub struct Mirror {
     row_hashes: Vec<u64>,
 }
 
-/// What the app hasn't been sent yet, relative to the content it holds.
-#[derive(Default)]
-pub struct Pending {
-    pub full: bool,
-    pub scroll: Option<i32>,
-    pub rects: Vec<Rect>,
-}
-
-/// What the active connection's app was last sent for a surface.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Sent {
-    /// Buffer size and format, None when hidden.
-    pub content: Option<(u32, u32, u8)>,
-    pub placement: Placement,
-}
-
-/// A COMMIT's placement fields: everything but content.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Placement {
-    pub z: u16,
-    pub x: i32,
-    pub y: i32,
-    pub dst_width: u32,
-    pub dst_height: u32,
-    pub src: (u32, u32, u32, u32),
-    pub transform: u8,
-}
-
 pub struct Surf {
     pub id: u32,
     pub mirror: Option<Mirror>,
-    pub pending: Pending,
+    pub log: DamageLog,
     pub callbacks: Vec<WlCallback>,
     pub buffer_scale: i32,
     pub transform: Transform,
     pub viewport: Viewport,
-    /// Valid only while `sent_gen` is the active connection's generation.
-    pub sent: Option<Sent>,
-    pub sent_gen: u64,
     pub entered_output: bool,
     /// The scale this surface was last told to prefer.
     pub applied_scale: Option<f64>,
@@ -103,13 +74,11 @@ impl Surf {
         Self {
             id,
             mirror: None,
-            pending: Pending::default(),
+            log: DamageLog::default(),
             callbacks: Vec::new(),
             buffer_scale: 1,
             transform: Transform::Normal,
             viewport: Viewport::default(),
-            sent: None,
-            sent_gen: 0,
             entered_output: false,
             applied_scale: None,
         }
@@ -155,98 +124,53 @@ impl Surf {
         }
     }
 
-    /// Whether the active connection's app holds this surface's current
-    /// content size and format.
-    pub fn app_has_content(&self, generation: u64) -> bool {
-        let Some(m) = &self.mirror else { return false };
-        generation != 0
-            && self.sent_gen == generation
-            && self
-                .sent
-                .as_ref()
-                .is_some_and(|s| s.content == Some((m.width, m.height, m.format)))
-    }
-
-    /// Takes a new committed buffer into the mirror and records what the app
-    /// will need: `damage` in buffer pixels, `src` the client's buffer.
-    pub fn apply_buffer(
-        &mut self,
-        src: &[u8],
-        width: u32,
-        height: u32,
-        stride: usize,
-        format: u8,
-        damage: Vec<Rect>,
-        app_has: bool,
-    ) {
+    /// Takes a new committed buffer into the mirror and logs the change:
+    /// `damage` in buffer pixels, `src` the client's buffer.
+    pub fn apply_buffer(&mut self, src: &[u8], width: u32, height: u32, stride: usize, format: u8, damage: Vec<Rect>) {
         let same = self
             .mirror
             .as_ref()
             .is_some_and(|m| m.width == width && m.height == height && m.format == format);
         if !same {
-            self.mirror = Some(Mirror {
+            let mut mirror = Mirror {
                 width,
                 height,
                 format,
                 pixels: vec![0; width as usize * height as usize * 4],
                 row_hashes: vec![0; height as usize],
-            });
-        }
-        let m = self.mirror.as_mut().unwrap();
-        if !same || !app_has {
-            m.take_whole(src, stride);
-            self.pending = Pending { full: true, ..Default::default() };
+            };
+            mirror.take_whole(src, stride);
+            self.mirror = Some(mirror);
+            self.log.push(Change::Full);
             return;
         }
+        let m = self.mirror.as_mut().unwrap();
         let rects: Vec<Rect> = damage.into_iter().filter_map(|r| clip(r, width, height)).collect();
         if rects.is_empty() {
             return;
         }
-        if self.pending.full {
-            m.copy_rects(src, stride, &rects);
-            return;
-        }
         let area: u64 = rects.iter().map(Rect::area).sum();
         let whole = width as u64 * height as u64;
-        let rects = if area as f64 >= whole as f64 * MAX_PATCH_FRACTION {
+        if area as f64 >= whole as f64 * MAX_PATCH_FRACTION {
             let old_hashes = m.row_hashes.clone();
             m.take_whole(src, stride);
-            // Damage that overstates the change: send the rows that differ.
+            // Damage that overstates the change: the rows that differ.
             let same: Vec<bool> = old_hashes.iter().zip(&m.row_hashes).map(|(a, b)| a == b).collect();
             let unchanged = same.iter().filter(|s| **s).count();
-            // A scroll is relative to the app's content, which pending changes have left behind.
-            if self.pending.scroll.is_none() && self.pending.rects.is_empty() {
-                let (dy, matched) = detect_scroll(&old_hashes, &m.row_hashes);
-                let n = matched.iter().filter(|m| **m).count();
-                if dy != 0 && n > unchanged && n * 2 > height as usize {
-                    self.pending.scroll = Some(dy as i32);
-                    self.pending.rects = unmatched_rows(&matched, width);
-                    return;
-                }
-            }
-            if unchanged * 2 <= height as usize {
-                self.pending.full = true;
-                return;
-            }
-            unmatched_rows(&same, width)
+            let (dy, matched) = detect_scroll(&old_hashes, &m.row_hashes);
+            let n = matched.iter().filter(|m| **m).count();
+            let scroll = (dy != 0 && n > unchanged && n * 2 > height as usize).then(|| (dy as i32, unmatched_rows(&matched, width)));
+            let rows = (unchanged * 2 > height as usize).then(|| unmatched_rows(&same, width));
+            self.log.push(Change::Compared { scroll, rows });
         } else {
             m.copy_rects(src, stride, &rects);
-            rects
-        };
-        self.pending.rects.extend(rects);
-        if self.pending.rects.len() > protocol::MAX_RECTS {
-            self.pending.rects = vec![bounding(&self.pending.rects)];
-        }
-        // Rects pile up over commits until a flush; past the buffer's area the
-        // whole buffer is cheaper, and a commit never carries more than it.
-        if self.pending.rects.iter().map(Rect::area).sum::<u64>() > whole {
-            self.pending = Pending { full: true, ..Default::default() };
+            self.log.push(Change::Rects(rects));
         }
     }
 
     pub fn remove_buffer(&mut self) {
         self.mirror = None;
-        self.pending = Pending { full: true, ..Default::default() };
+        self.log.push(Change::Full);
     }
 }
 
@@ -328,14 +252,6 @@ pub fn clip(r: Rect, width: u32, height: u32) -> Option<Rect> {
     (x1 > r.x && y1 > r.y).then(|| Rect { x: r.x, y: r.y, w: x1 - r.x, h: y1 - r.y })
 }
 
-fn bounding(rects: &[Rect]) -> Rect {
-    let x0 = rects.iter().map(|r| r.x).min().unwrap_or(0);
-    let y0 = rects.iter().map(|r| r.y).min().unwrap_or(0);
-    let x1 = rects.iter().map(|r| r.x + r.w).max().unwrap_or(0);
-    let y1 = rects.iter().map(|r| r.y + r.h).max().unwrap_or(0);
-    Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-}
-
 /// Scroll detection's row identity. Equal hashes count as equal rows: at 64
 /// bits a collision is far less likely than a bit flip in RAM.
 fn row_hash(row: &[u8]) -> u64 {
@@ -394,6 +310,7 @@ fn unmatched_rows(matched: &[bool], width: u32) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::Delta;
 
     fn image(width: u32, height: u32, seed: u32) -> Vec<u8> {
         (0..width * height * 4).map(|i| ((i / 4 / width + seed) * 31 + i % (width * 4)) as u8).collect()
@@ -404,33 +321,51 @@ mod tests {
         bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect()
     }
 
-    /// Applies what the app would be sent to its copy, the way the spec's
-    /// "Applying a commit" does, and returns the result.
-    fn apply_as_app(app: &[u8], s: &Surf) -> Vec<u8> {
-        let m = s.mirror.as_ref().unwrap();
-        let row = m.width as usize * 4;
-        let mut out = app.to_vec();
-        if s.pending.full {
-            return m.pixels.clone();
+    /// A consumer of one surface: its copy, and how far into the log that copy goes.
+    struct Copy {
+        pixels: Vec<u8>,
+        seq: u64,
+    }
+
+    impl Copy {
+        fn taken(s: &Surf) -> Self {
+            Self { pixels: s.mirror.as_ref().unwrap().pixels.clone(), seq: s.log.seq() }
         }
-        if let Some(dy) = s.pending.scroll {
-            let prev = out.clone();
-            for y in 0..m.height as i64 {
-                let sy = y + dy as i64;
-                if (0..m.height as i64).contains(&sy) {
-                    out[y as usize * row..(y as usize + 1) * row]
-                        .copy_from_slice(&prev[sy as usize * row..(sy as usize + 1) * row]);
+
+        fn delta(&self, s: &Surf) -> Delta {
+            let m = s.mirror.as_ref().unwrap();
+            s.log.since(self.seq, m.width as u64 * m.height as u64, protocol::MAX_RECTS)
+        }
+
+        /// Applies the delta the way the spec's "Applying a commit" does, and
+        /// returns the result.
+        fn applied(&self, s: &Surf) -> Vec<u8> {
+            let m = s.mirror.as_ref().unwrap();
+            let row = m.width as usize * 4;
+            let delta = self.delta(s);
+            let mut out = self.pixels.clone();
+            if delta.full {
+                return m.pixels.clone();
+            }
+            if let Some(dy) = delta.scroll {
+                let prev = out.clone();
+                for y in 0..m.height as i64 {
+                    let sy = y + dy as i64;
+                    if (0..m.height as i64).contains(&sy) {
+                        out[y as usize * row..(y as usize + 1) * row]
+                            .copy_from_slice(&prev[sy as usize * row..(sy as usize + 1) * row]);
+                    }
                 }
             }
-        }
-        for r in &s.pending.rects {
-            for y in r.y..r.y + r.h {
-                let a = y as usize * row + r.x as usize * 4;
-                let b = a + r.w as usize * 4;
-                out[a..b].copy_from_slice(&m.pixels[a..b]);
+            for r in &delta.rects {
+                for y in r.y..r.y + r.h {
+                    let a = y as usize * row + r.x as usize * 4;
+                    let b = a + r.w as usize * 4;
+                    out[a..b].copy_from_slice(&m.pixels[a..b]);
+                }
             }
+            out
         }
-        out
     }
 
     #[test]
@@ -438,19 +373,18 @@ mod tests {
         let (w, h) = (64, 48);
         let mut s = Surf::new(1);
         let first = image(w, h, 0);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![], false);
-        assert!(s.pending.full);
-        let app = s.mirror.as_ref().unwrap().pixels.clone();
-        s.pending = Pending::default();
+        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        let copy = Copy::taken(&s);
 
         let mut next = first.clone();
         for b in &mut next[(10 * w as usize + 5) * 4..(10 * w as usize + 9) * 4] {
             *b ^= 0xff;
         }
-        s.apply_buffer(&next, w, h, w as usize * 4, 1, vec![Rect { x: 5, y: 10, w: 4, h: 1 }], true);
-        assert!(!s.pending.full);
-        assert_eq!(s.pending.rects, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
-        assert_eq!(apply_as_app(&app, &s), wire(&next));
+        s.apply_buffer(&next, w, h, w as usize * 4, 1, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
+        let delta = copy.delta(&s);
+        assert!(!delta.full);
+        assert_eq!(delta.rects, vec![Rect { x: 5, y: 10, w: 4, h: 1 }]);
+        assert_eq!(copy.applied(&s), wire(&next));
     }
 
     #[test]
@@ -466,15 +400,15 @@ mod tests {
             out
         };
         let mut s = Surf::new(1);
-        s.apply_buffer(&padded(&base[..(w * h * 4) as usize]), w, h, stride, 1, vec![], false);
-        let app = s.mirror.as_ref().unwrap().pixels.clone();
-        s.pending = Pending::default();
+        s.apply_buffer(&padded(&base[..(w * h * 4) as usize]), w, h, stride, 1, vec![]);
+        let copy = Copy::taken(&s);
 
         let scrolled = &base[(7 * w * 4) as usize..((h + 7) * w * 4) as usize];
-        s.apply_buffer(&padded(scrolled), w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }], true);
-        assert_eq!(s.pending.scroll, Some(7));
-        assert_eq!(s.pending.rects, vec![Rect { x: 0, y: h - 7, w, h: 7 }]);
-        assert_eq!(apply_as_app(&app, &s), wire(scrolled));
+        s.apply_buffer(&padded(scrolled), w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        let delta = copy.delta(&s);
+        assert_eq!(delta.scroll, Some(7));
+        assert_eq!(delta.rects, vec![Rect { x: 0, y: h - 7, w, h: 7 }]);
+        assert_eq!(copy.applied(&s), wire(scrolled));
     }
 
     #[test]
@@ -483,8 +417,7 @@ mod tests {
         let stride = w as usize * 4;
         let base = image(w, h + 7, 5);
         let mut s = Surf::new(1);
-        s.apply_buffer(&base[..stride * h as usize], w, h, stride, 1, vec![], false);
-        s.pending = Pending::default();
+        s.apply_buffer(&base[..stride * h as usize], w, h, stride, 1, vec![]);
 
         // Every row changes in a small commit; the next scroll must match against these rows.
         let mut damaged = base.clone();
@@ -493,14 +426,35 @@ mod tests {
         }
         let rows: Vec<Rect> = (0..h).map(|y| Rect { x: 0, y, w, h: 1 }).collect();
         for r in rows.chunks(10) {
-            s.apply_buffer(&damaged[..stride * h as usize], w, h, stride, 1, r.to_vec(), true);
-            s.pending = Pending::default();
+            s.apply_buffer(&damaged[..stride * h as usize], w, h, stride, 1, r.to_vec());
         }
-        let app = s.mirror.as_ref().unwrap().pixels.clone();
+        let copy = Copy::taken(&s);
         let scrolled = &damaged[7 * stride..(h as usize + 7) * stride];
-        s.apply_buffer(scrolled, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }], true);
-        assert_eq!(s.pending.scroll, Some(7));
-        assert_eq!(apply_as_app(&app, &s), wire(scrolled));
+        s.apply_buffer(scrolled, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        assert_eq!(copy.delta(&s).scroll, Some(7));
+        assert_eq!(copy.applied(&s), wire(scrolled));
+    }
+
+    #[test]
+    fn a_consumer_with_changes_pending_gets_no_scroll_and_the_same_pixels() {
+        let (w, h) = (32, 100);
+        let stride = w as usize * 4;
+        let base = image(w, h + 7, 5);
+        let mut s = Surf::new(1);
+        s.apply_buffer(&base[..stride * h as usize], w, h, stride, 1, vec![]);
+        let behind = Copy::taken(&s);
+
+        let mut touched = base.clone();
+        touched[0] ^= 0xff;
+        s.apply_buffer(&touched[..stride * h as usize], w, h, stride, 1, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
+        let current = Copy::taken(&s);
+        let scrolled = &touched[7 * stride..(h as usize + 7) * stride];
+        s.apply_buffer(scrolled, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+
+        assert_eq!(current.delta(&s).scroll, Some(7));
+        assert_eq!(current.applied(&s), wire(scrolled));
+        assert_eq!(behind.delta(&s).scroll, None);
+        assert_eq!(behind.applied(&s), wire(scrolled));
     }
 
     #[test]
@@ -509,19 +463,19 @@ mod tests {
         let stride = w as usize * 4;
         let first = image(w, h, 0);
         let mut s = Surf::new(1);
-        s.apply_buffer(&first, w, h, stride, 1, vec![], false);
-        let app = s.mirror.as_ref().unwrap().pixels.clone();
-        s.pending = Pending::default();
+        s.apply_buffer(&first, w, h, stride, 1, vec![]);
+        let copy = Copy::taken(&s);
 
         let mut next = first.clone();
         for b in &mut next[12 * stride + 8..12 * stride + 12] {
             *b ^= 0xff;
         }
-        s.apply_buffer(&next, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }], true);
-        assert!(!s.pending.full);
-        assert_eq!(s.pending.scroll, None);
-        assert_eq!(s.pending.rects, vec![Rect { x: 0, y: 12, w, h: 1 }]);
-        assert_eq!(apply_as_app(&app, &s), wire(&next));
+        s.apply_buffer(&next, w, h, stride, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        let delta = copy.delta(&s);
+        assert!(!delta.full);
+        assert_eq!(delta.scroll, None);
+        assert_eq!(delta.rects, vec![Rect { x: 0, y: 12, w, h: 1 }]);
+        assert_eq!(copy.applied(&s), wire(&next));
     }
 
     #[test]
@@ -529,10 +483,10 @@ mod tests {
         let (w, h) = (16, 40);
         let first = image(w, h, 0);
         let mut s = Surf::new(1);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![], false);
-        s.pending = Pending::default();
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h }], true);
-        assert!(!s.pending.full && s.pending.scroll.is_none() && s.pending.rects.is_empty());
+        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        let copy = Copy::taken(&s);
+        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h }]);
+        assert_eq!(copy.delta(&s), Delta::default());
     }
 
     #[test]
@@ -540,38 +494,38 @@ mod tests {
         let (w, h) = (16, 16);
         let mut s = Surf::new(1);
         let first = image(w, h, 0);
-        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![], false);
-        let app = s.mirror.as_ref().unwrap().pixels.clone();
-        s.pending = Pending::default();
+        s.apply_buffer(&first, w, h, w as usize * 4, 1, vec![]);
+        let copy = Copy::taken(&s);
 
         // A third of the buffer each time: none alone is big enough to send whole.
         let mut last = first;
         for seed in 1..=4 {
             last = image(w, h, seed);
-            s.apply_buffer(&last, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h: h / 3 }], true);
+            s.apply_buffer(&last, w, h, w as usize * 4, 1, vec![Rect { x: 0, y: 0, w, h: h / 3 }]);
         }
-        let area: u64 = s.pending.rects.iter().map(Rect::area).sum();
-        assert!(s.pending.full || area <= (w * h) as u64, "pending rects cover {area} pixels");
-        let mut want = app.clone();
+        let delta = copy.delta(&s);
+        let area: u64 = delta.rects.iter().map(Rect::area).sum();
+        assert!(delta.full || area <= (w * h) as u64, "pending rects cover {area} pixels");
+        let mut want = copy.pixels.clone();
         let row = w as usize * 4;
         want[..row * (h / 3) as usize].copy_from_slice(&wire(&last)[..row * (h / 3) as usize]);
-        assert_eq!(apply_as_app(&app, &s), want);
+        assert_eq!(copy.applied(&s), want);
     }
 
     #[test]
     fn a_size_change_is_full() {
         let mut s = Surf::new(1);
-        s.apply_buffer(&image(8, 8, 0), 8, 8, 32, 1, vec![], false);
-        s.pending = Pending::default();
-        s.apply_buffer(&image(9, 8, 0), 9, 8, 36, 1, vec![Rect { x: 0, y: 0, w: 1, h: 1 }], true);
-        assert!(s.pending.full);
+        s.apply_buffer(&image(8, 8, 0), 8, 8, 32, 1, vec![]);
+        let copy = Copy::taken(&s);
+        s.apply_buffer(&image(9, 8, 0), 9, 8, 36, 1, vec![Rect { x: 0, y: 0, w: 1, h: 1 }]);
+        assert!(copy.delta(&s).full);
     }
 
     #[test]
     fn packing_converts_to_rgba() {
         let s = {
             let mut s = Surf::new(1);
-            s.apply_buffer(&[1, 2, 3, 4, 5, 6, 7, 8], 2, 1, 8, 1, vec![], false);
+            s.apply_buffer(&[1, 2, 3, 4, 5, 6, 7, 8], 2, 1, 8, 1, vec![]);
             s
         };
         let m = s.mirror.as_ref().unwrap();
