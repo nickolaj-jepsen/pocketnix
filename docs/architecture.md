@@ -42,9 +42,8 @@ flowchart TB
 ## App modules
 
 The app is split into Gradle modules by feature, each feature owning one or
-more of the agent's stream kinds on the app side. (`:feature-gui` and the
-engine modules are coming in F11d–e; until then their code lives in `:app`'s
-packages.)
+more of the agent's stream kinds on the app side. (The engine modules are
+coming in F11e; until then their code lives in `:app`'s packages.)
 
 | Module | Holds |
 |---|---|
@@ -71,8 +70,10 @@ packages.)
   (`:core-ui` → `dev.nickolaj.pocketnix.core.ui`), since a hyphen is no valid
   package name; it names only the module's R and BuildConfig. A library's
   manifest therefore names its components in full, as `.Foo` would resolve
-  against the namespace. Each package lives in one module, except `service`:
-  `SetupService` is `:feature-managed`'s under its component name.
+  against the namespace. Each package lives in one module, except two whose
+  component names hold them there: `service`'s `SetupService` is
+  `:feature-managed`'s, and `gui`'s `StopActivity` is `:app`'s, since it stops
+  the VM through `Vm`.
 - Each library applies one convention plugin from `build-logic`,
   `pocketnix.android.library` or, with composables, `pocketnix.android.compose`;
   it holds the shared `android {}` defaults, so a module's build file has only
