@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,13 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
 
     /** The latest clip seen while detached, for [attach]. It stays in memory: never written out, logged or dumped. */
     private var pending: ClipSnapshot? = null
+
+    /**
+     * Android's clipboard is a sensitive clip the agent was never offered, which
+     * [PhoneClipboard.withData] would still read: a guest's paste of a type the
+     * agent lists from an earlier clip reaches it.
+     */
+    private var withheld = false
     private val lock = Any()
 
     override val events: Map<String, (JSONObject) -> Unit> = mapOf(
@@ -101,11 +109,13 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
      *
      * While detached, [clip] is kept for the next attach instead, in place of
      * any clip kept before. A sensitive one isn't kept, and still ends the one
-     * before, which Android's clipboard no longer holds. A guest's stop forgets
-     * the kept clip; a link drop doesn't.
+     * before, which Android's clipboard no longer holds; until the next clip,
+     * a guest's paste is refused rather than answered from it. A guest's stop
+     * forgets the kept clip; a link drop doesn't.
      */
     fun offer(clip: ClipSnapshot) {
         val l = synchronized(lock) {
+            withheld = clip.sensitive && live == null
             live ?: run {
                 pending = clip.takeUnless { it.sensitive }
                 return
@@ -158,6 +168,7 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     private suspend fun paste(l: Live, ev: JSONObject) {
         val ref = ev.optString("ref")
         try {
+            if (synchronized(lock) { withheld }) throw IOException("the clipboard changed while the app was away from the guest")
             phone.withData(ev.optString("mime")) { size, input -> l.files.share("clipboard", size, input, ref) }
         } catch (e: Exception) {
             runCatching { l.control.call(JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref).put("error", e.message ?: e.toString())) }

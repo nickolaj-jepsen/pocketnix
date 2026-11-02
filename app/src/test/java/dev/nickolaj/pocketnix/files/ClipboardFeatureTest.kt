@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -483,6 +484,103 @@ class ClipboardFeatureTest {
         feature.offer(text("from guest"))
         feature.offer(text("after", at = 2))
         assertEquals("after", sentText())
+    }
+
+    /** A guest whose share streams, a typed paste's answers, land in [shared]. */
+    private fun pastingGuest(shared: LinkedBlockingQueue<String>) = Guest(streams = { c ->
+        if (c.hello.optString("stream") == Wire.STREAM_SHARE) {
+            val bytes = c.input.readNBytes(c.hello.getInt("size"))
+            c.send(JSONObject().put("type", Wire.TYPE_DONE))
+            shared.put(bytes.decodeToString())
+        }
+    })
+
+    /** Asks for the clipboard's data on the newest control stream, as the agent does for a guest's typed paste of a type it still lists. */
+    private fun guestPastes() = generateSequence { controls.poll() }.last().send(JSONObject().put("type", Wire.TYPE_CLIPBOARD_REQUEST).put("ref", "p1").put("mime", "text/*"))
+
+    private fun assertPasteRefused(shared: LinkedBlockingQueue<String>) {
+        val done = nextRequest()
+        assertNotNull("no refusal, and the guest got: ${shared.toList()}", done)
+        assertEquals(Wire.TYPE_GUEST_DONE, done!!.getString("type"))
+        assertEquals("p1", done.getString("ref"))
+        assertTrue("says why", done.getString("error").isNotEmpty())
+        assertTrue("nothing was shared", shared.isEmpty())
+    }
+
+    @Test
+    fun aSensitiveClipSeenWhileDetachedAnswersNoPaste() {
+        val shared = LinkedBlockingQueue<String>()
+        val guest = pastingGuest(shared)
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val marker = attach(feature, guest)
+
+        guest.drop(marker)
+        feature.offer(text("hunter2", sensitive = true))
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    @Test
+    fun aSensitiveClipSeenWhileDetachedAnswersNoPasteFromTheNextGuest() {
+        val shared = LinkedBlockingQueue<String>()
+        val guest = pastingGuest(shared)
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val marker = attach(feature, guest)
+        guest.drop(marker)
+        feature.offer(text("hunter2", sensitive = true))
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+
+        restart(marker)
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    @Test
+    fun aSensitiveClipOfferedWhileAttachedAnswersItsPaste() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        attach(feature, pastingGuest(shared))
+
+        feature.offer(text("hunter2", sensitive = true))
+        assertTrue(nextRequest()!!.getBoolean("sensitive"))
+        guestPastes()
+        assertEquals("hunter2", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aSensitiveClipAnswersItsPasteOnceAFocusOffersIt() {
+        val shared = LinkedBlockingQueue<String>()
+        val guest = pastingGuest(shared)
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val marker = attach(feature, guest)
+        guest.drop(marker)
+        feature.offer(text("hunter2", sensitive = true))
+        guest.up = true
+        harness.awaitTrue("the next attach") { marker.attached }
+
+        feature.offer(text("hunter2", sensitive = true))
+        assertTrue(nextRequest()!!.getBoolean("sensitive"))
+        guestPastes()
+        assertEquals("hunter2", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aNewerClipSeenWhileDetachedAnswersThePaste() {
+        val shared = LinkedBlockingQueue<String>()
+        val guest = pastingGuest(shared)
+        val feature = ClipboardFeature(Clipboard(pasted = "newer"), "test")
+        val marker = attach(feature, guest)
+        guest.drop(marker)
+        feature.offer(text("hunter2", sensitive = true))
+        feature.offer(text("newer", at = 2))
+        guest.up = true
+        assertEquals("newer", sentText())
+
+        guestPastes()
+        assertEquals("newer", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
     private companion object {
