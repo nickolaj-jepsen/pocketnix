@@ -150,7 +150,7 @@ fun <T : Any> Knob<T>.accept(raw: Any): T? {
 }
 
 /** Whether [v] is inside [Knob.range] and [Knob.values], where the knob has them. */
-fun <T : Any> Knob<T>.inBounds(v: T): Boolean = (range == null || v !is Int || v in range) && (type != KnobType.ENUM || (v as? String) in values)
+fun <T : Any> Knob<T>.inBounds(v: T): Boolean = (v !is Int || range.let { it == null || v in it }) && (type != KnobType.ENUM || (v as? String) in values)
 
 /** [raw] if it is of [Knob.type]'s value class (a stored value), else null. */
 @Suppress("UNCHECKED_CAST") // the type's value class is T's by declaration

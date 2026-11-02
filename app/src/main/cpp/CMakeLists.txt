@@ -9,8 +9,3 @@ set_source_files_properties(gui.c PROPERTIES COMPILE_OPTIONS "-Wall;-Werror")
 # Keep zstd's API out of the library's exports; only the JNI entry points are public.
 target_compile_definitions(pocketnix_gui PRIVATE ZSTDLIB_VISIBLE=)
 target_link_libraries(pocketnix_gui android nativewindow)
-
-# Apart from the GUI's library because :core (GuestRam) can't load a feature's.
-add_library(pocketnix_core SHARED guest_ram.c)
-target_compile_options(pocketnix_core PRIVATE -O2 -fvisibility=hidden -Wall -Werror)
-target_link_libraries(pocketnix_core android)

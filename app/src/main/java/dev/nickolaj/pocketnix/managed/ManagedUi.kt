@@ -118,7 +118,7 @@ fun updateStatus(u: Updates): String = when {
     u.state == "installing" -> "Installing packages…"
     u.state == "cleaning" -> "Freeing space…"
     u.sources.isEmpty() -> "No update source is configured (pocketnix.guest.updates)."
-    u.available != null -> "Update available from ${sourceName(u.source)}: ${storeName(u.available)}"
+    u.available != null -> "Update available from ${sourceName(u.source)}: ${storeName(u.available.orEmpty())}"
     u.checkedAt > 0 -> "Up to date (checked ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(u.checkedAt * 1000))})."
     else -> "Not checked yet."
 }

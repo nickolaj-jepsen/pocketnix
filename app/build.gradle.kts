@@ -74,6 +74,7 @@ dependencies {
     // The AVF API is @SystemApi and VirtualMachineCustomImageConfig is @hide; this lifts the
     // hidden-API check for this process only (a global adb exemption would cover every app).
     implementation(libs.hiddenapibypass)
+    implementation(project(":core"))
     implementation(project(":terminal-view"))
 
     testImplementation(libs.junit)
