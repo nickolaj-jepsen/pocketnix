@@ -98,8 +98,8 @@ F11a–e; until then their code lives in `:app`'s packages.)
   JSON: config, requests, events pushed by the guest), one `pty` stream per
   tab, one per forwarded connection or file operation, one per shared folder,
   one for the guest's sound, and the compositor's
-  ([GUI protocol](gui-protocol.md)). The kinds are the `Stream*` constants in
-  `go/internal/protocol`.
+  ([GUI protocol](gui-protocol.md)). The kinds are the `streams` in
+  `nix/wire.nix`, rendered as `go/internal/protocol`'s `Stream*` constants.
 - A vsock stream carries about 110 MB/s on a phone, far short of full-screen
   frames at display rate. So the app makes the memory the guest runs on, and
   big frames cross as the addresses of the guest pages holding them (the GUI
