@@ -35,6 +35,9 @@ import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.PlanAsk
+import dev.nickolaj.pocketnix.coreui.PlanAskDialog
+import dev.nickolaj.pocketnix.coreui.megabytes
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature

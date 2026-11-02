@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.Settings
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.megabytes
 import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.SERVICES

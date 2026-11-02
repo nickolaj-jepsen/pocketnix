@@ -66,7 +66,7 @@ class PackageCycleTest {
 
         // Known edges that close cycles, with what makes them; each goes when that code moves.
         val TOLERATED = mapOf(
-            "gui" to "ui" to "missingRequirements, PlanAsk",
+            "gui" to "ui" to "missingRequirements",
             "gui" to "managed" to "the launcher's package search, SERVICES",
             "files" to "root" to "GuestNotifications, R",
             "forward" to "root" to "R",
