@@ -6,15 +6,12 @@ import (
 	"testing"
 )
 
-// asRoot makes configured-path checks run as a root agent would, with this
-// test's own user as the untrusted one: everything it creates belongs to
-// "the session user".
-func asRoot(t *testing.T) {
-	t.Helper()
+// asRoot vets configured paths as a root agent would, with this test's own
+// user as the untrusted one: everything it creates belongs to "the session
+// user".
+func asRoot() pathVetting {
 	me := uint32(os.Getuid())
-	oldConfine, oldTrusted := confine, trustedOwner
-	confine, trustedOwner = true, func(uid uint32) bool { return uid != me }
-	t.Cleanup(func() { confine, trustedOwner = oldConfine, oldTrusted })
+	return pathVetting{confine: true, trustedOwner: func(uid uint32) bool { return uid != me }}
 }
 
 func TestConfiguredPathInTheHomeStaysThere(t *testing.T) {
@@ -45,41 +42,42 @@ func TestConfiguredPathInTheHomeStaysThere(t *testing.T) {
 }
 
 func TestConfiguredPathOutsideTheHomeNeedsRoot(t *testing.T) {
-	asRoot(t)
+	v := asRoot()
 	userDir := t.TempDir() // the "user's"
 	link := filepath.Join(userDir, "link")
 	if err := os.Symlink("/", link); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{userDir, link, filepath.Join(link, "etc")} {
-		if _, err := trustedPath(p, false); err == nil {
+		if _, err := v.trustedPath(p, false); err == nil {
 			t.Errorf("%s: accepted a path the user controls", p)
 		}
 	}
-	if _, err := trustedPath(filepath.Join(userDir, "new"), true); err == nil {
+	if _, err := v.trustedPath(filepath.Join(userDir, "new"), true); err == nil {
 		t.Error("made a directory inside one the user owns")
 	}
 	if _, err := os.Stat(filepath.Join(userDir, "new")); err == nil {
 		t.Error("made it anyway")
 	}
-	if f, err := configuredFile("/nonexistent-home", filepath.Join(link, "etc", "passwd")); err == nil {
+	if f, err := v.configuredFile("/nonexistent-home", filepath.Join(link, "etc", "passwd")); err == nil {
 		f.Close()
 		t.Error("opened /etc/passwd through the user's symlink")
 	}
 
 	// Nothing on the way to /tmp belongs to the user, and it's sticky.
-	if p, err := trustedPath("/tmp/../tmp/.", false); err != nil || p != "/tmp" {
+	if p, err := v.trustedPath("/tmp/../tmp/.", false); err != nil || p != "/tmp" {
 		t.Errorf("/tmp: %q, %v", p, err)
 	}
 }
 
 func TestTrustedPathWithoutConfinement(t *testing.T) {
 	dir := t.TempDir()
-	p, err := trustedPath(filepath.Join(dir, "a", "b"), true)
+	v := pathVetting{}
+	p, err := v.trustedPath(filepath.Join(dir, "a", "b"), true)
 	if err != nil || p != filepath.Join(dir, "a", "b") {
 		t.Fatalf("%q, %v", p, err)
 	}
-	if _, err := trustedPath("relative", false); err == nil {
+	if _, err := v.trustedPath("relative", false); err == nil {
 		t.Error("accepted a relative path")
 	}
 }

@@ -14,13 +14,19 @@ import (
 // user's home goes through the home's os.Root, since the user owns every step
 // of it; anywhere else, no component may belong to anyone but root.
 
-// confine is whether configured paths need vetting: an unprivileged agent
-// can't reach more than its own user already can.
-var confine = os.Getuid() == 0
+// pathVetting is how a configured path outside the home is vetted.
+type pathVetting struct {
+	// confine is whether the path needs vetting.
+	confine bool
+	// trustedOwner reports whether uid may own a component of the path.
+	trustedOwner func(uid uint32) bool
+}
 
-// trustedOwner reports whether uid may own a component of a configured path
-// outside the home.
-var trustedOwner = func(uid uint32) bool { return uid == 0 }
+// agentVetting vets as this process must: an unprivileged agent can't reach
+// more than its own user already can, and only root may be trusted by root.
+func agentVetting() pathVetting {
+	return pathVetting{confine: os.Getuid() == 0, trustedOwner: func(uid uint32) bool { return uid == 0 }}
+}
 
 // maxLinks bounds the symlinks followed while resolving one path, as the kernel does.
 const maxLinks = 40
@@ -61,7 +67,7 @@ func configuredDir(home, dir string, create bool, owner *fileOwner) (*os.Root, e
 		}
 		return h.OpenRoot(rel)
 	}
-	p, err := trustedPath(dir, create)
+	p, err := agentVetting().trustedPath(dir, create)
 	if err != nil {
 		return nil, err
 	}
@@ -71,10 +77,14 @@ func configuredDir(home, dir string, create bool, owner *fileOwner) (*os.Root, e
 // configuredFile opens a file the module names, read-only and without
 // blocking on a FIFO.
 func configuredFile(home, p string) (*os.File, error) {
+	return agentVetting().configuredFile(home, p)
+}
+
+func (v pathVetting) configuredFile(home, p string) (*os.File, error) {
 	if rel, ok := underHome(home, p); ok {
 		return openInHome(home, rel)
 	}
-	resolved, err := trustedPath(p, false)
+	resolved, err := v.trustedPath(p, false)
 	if err != nil {
 		return nil, err
 	}
@@ -86,11 +96,11 @@ func configuredFile(home, p string) (*os.File, error) {
 // included) they own, or a directory on the way they may write that isn't
 // sticky. With create, missing directories are made (as root) on the way, and
 // checked like the rest, so a racing user can't slip one in.
-func trustedPath(p string, create bool) (string, error) {
+func (v pathVetting) trustedPath(p string, create bool) (string, error) {
 	if !filepath.IsAbs(p) {
 		return "", fmt.Errorf("%q is not an absolute path", p)
 	}
-	if !confine {
+	if !v.confine {
 		if create {
 			if err := os.MkdirAll(p, 0o755); err != nil {
 				return "", err
@@ -131,7 +141,7 @@ func trustedPath(p string, create bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if err := checkOwner(next, fi); err != nil {
+		if err := v.checkOwner(next, fi); err != nil {
 			return "", err
 		}
 		if fi.Mode()&fs.ModeSymlink != 0 {
@@ -156,12 +166,12 @@ func trustedPath(p string, create bool) (string, error) {
 	return resolved, nil
 }
 
-func checkOwner(p string, fi fs.FileInfo) error {
+func (v pathVetting) checkOwner(p string, fi fs.FileInfo) error {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return fmt.Errorf("%s: no owner", p)
 	}
-	if !trustedOwner(st.Uid) {
+	if !v.trustedOwner(st.Uid) {
 		return fmt.Errorf("%s belongs to uid %d, not root: put the path in the user's home, or make root own it", p, st.Uid)
 	}
 	return nil
