@@ -75,6 +75,7 @@ dependencies {
     // hidden-API check for this process only (a global adb exemption would cover every app).
     implementation(libs.hiddenapibypass)
     implementation(project(":core"))
+    implementation(project(":core-ui"))
     implementation(project(":terminal-view"))
 
     testImplementation(project(":testing"))
