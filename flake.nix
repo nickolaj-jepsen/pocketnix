@@ -223,6 +223,11 @@
             else "echo 'missing: ${f}' >&2; stale=1\n")
           own.wire.files}
           [ -z "$stale" ] || { echo "generated files are stale: nix run .#wire" >&2; exit 1; }
+          # docs/gui-protocol.md is the wire spec: its frame types are nix/wire.nix's.
+          sed -n '/^### Frame types/,/^##* /{/^| `0x/p}' ${./docs/gui-protocol.md} | grep -v '(reserved)' > doc-rows
+          diff -u --label 'docs/gui-protocol.md "Frame types"' doc-rows \
+            --label nix/wire.nix ${pkgs.writeText "gui-frame-rows" own.wire.guiFrameRows} \
+            || { echo 'docs/gui-protocol.md "Frame types" and nix/wire.nix'"'"'s gui.frames differ' >&2; exit 1; }
           touch $out
         '';
         # Evaluates a managed guest's seed flake against this checkout, the way
