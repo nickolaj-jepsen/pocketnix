@@ -11,6 +11,8 @@ import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.engineLine
@@ -25,7 +27,14 @@ import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
+import dev.nickolaj.pocketnix.gui.GuiUi
+import dev.nickolaj.pocketnix.gui.MENU_APPS
+import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
+import dev.nickolaj.pocketnix.gui.TabStripItem
+import dev.nickolaj.pocketnix.gui.WindowTab
 import dev.nickolaj.pocketnix.gui.WindowTarget
+import dev.nickolaj.pocketnix.gui.tabStrip
+import dev.nickolaj.pocketnix.gui.windowTabEntry
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
@@ -33,17 +42,84 @@ import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.AndroidManaged
+import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
+import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
+import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
+import dev.nickolaj.pocketnix.managed.ManagedScreens
+import dev.nickolaj.pocketnix.managed.ManagedUi
+import dev.nickolaj.pocketnix.managed.STATUS_UPDATE
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.SetupService
+import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
+import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
+import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
+import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.TerminalUi
+import dev.nickolaj.pocketnix.terminal.terminalTabEntry
+import dev.nickolaj.pocketnix.ui.MainUiOrder
+import dev.nickolaj.pocketnix.ui.ManagedDialog
+import dev.nickolaj.pocketnix.ui.SetupCard
 import dev.nickolaj.pocketnix.ui.TerminalActions
+import dev.nickolaj.pocketnix.ui.TerminalTabs
+import dev.nickolaj.pocketnix.ui.UpdatesDialog
+import dev.nickolaj.pocketnix.ui.ranked
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import org.json.JSONObject
+
+/**
+ * The order on screen across contributors, which no contributor can state:
+ * the ⋮ menu's and the status bar's, the banners', and the tab strip's from
+ * [tabs].
+ */
+internal fun mainUiOrder(tabs: (List<TabEntry>) -> List<TabEntry> = { it }) = MainUiOrder(
+    // A forward's errors have an id each, unnamed here: they come first.
+    banners = { list -> list.sortedBy { BANNER_ORDER.indexOf(it.id) } },
+    menu = { ranked(it, MENU_ORDER) { e -> e.id } },
+    tabs = tabs
+)
+
+/**
+ * [entries] as the tab strip shows them: each window after the terminal it
+ * follows ([tabStrip]), [terminals] being each tab's id and agent id, and last
+ * what's neither.
+ */
+internal fun tabStripOrder(entries: List<TabEntry>, terminals: List<Pair<Int, String>>, windows: List<WindowTab>): List<TabEntry> {
+    val strip = tabStrip(terminals, { it.second }, windows).map { item ->
+        when (item) {
+            is TabStripItem.Terminal -> terminalTabEntry(item.tab.first)
+            is TabStripItem.Window -> windowTabEntry(item.window.id)
+        }
+    }
+    return ranked(entries, strip) { it.id }
+}
+
+private val MENU_ORDER = listOf(
+    STATUS_UPDATE,
+    STATUS_COMPOSER,
+    MENU_APPS,
+    MENU_MOVE_OUT,
+    MENU_REOPEN_ENDED,
+    MENU_COMMANDS,
+    MENU_CONFIGURE,
+    MENU_UPDATES,
+    MENU_SETTINGS,
+    MENU_KEEP_SCREEN_ON,
+    MENU_REBOOT,
+    MENU_RESTART_BOOT_MENU,
+    MENU_START_BOOT_MENU
+)
+
+private val BANNER_ORDER = listOf(BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
 
 /**
  * The app's features, listed in code as R8 would shrink what reflection finds
@@ -56,6 +132,8 @@ internal class AppFeatures(
     settings: Settings,
     console: ConsoleLog,
     control: ControlChannel,
+    /** The host of these features, reached by their UI once it's built. */
+    private val vm: () -> Vm,
     dialer: () -> AgentDialer?
 ) {
     private val appVersion = appInfo.helloName
@@ -69,7 +147,8 @@ internal class AppFeatures(
         appVersion,
         settings.terminalColors,
         { settings.terminalColors = it },
-        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn)
+        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn),
+        uiOf = { f -> TerminalUi(f, control, scope, settings, KnobRegistry.keepScreenOn, shownWindow) { ui -> TerminalTabs(f, ui, vm) } }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
@@ -79,7 +158,19 @@ internal class AppFeatures(
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
     private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion)
     private val host = HostFeature(HostMonitor(app))
-    private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app), appInfo, settings, KnobRegistry.releaseUrl, scope)
+    private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app), appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
+        ManagedUi(
+            f,
+            control,
+            scope,
+            vm().appUi.unmet,
+            ManagedScreens(
+                updates = { dismiss -> ComposeContent { UpdatesDialog(vm(), dismiss) } },
+                configure = { dismiss -> ComposeContent { ManagedDialog(vm(), dismiss) } },
+                setup = ComposeContent { SetupCard(vm()) }
+            )
+        )
+    }
 
     /** Android folders mounted in the guest. */
     val sharedFolders = SharedFolders(app)
@@ -87,15 +178,22 @@ internal class AppFeatures(
         sharedFolders.folders,
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
+    private val session = GuiSession(app, appVersion)
+
+    // A window that just left its tab may still be selected for a moment.
+    private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, session.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }
+        .stateIn(scope, SharingStarted.Eagerly, 0)
+
     private val gui = GuiFeature(
-        GuiSession(app, appVersion),
+        session,
         KnobRegistry.guiHashes,
         scope,
         terminal.tabs::selectWindow,
         terminal.tabs::windowsChanged,
         { terminal.tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
         { command -> terminal.openTab(command = command) != null },
-        clipboard::clipboardSeen
+        clipboard::clipboardSeen,
+        uiOf = { f -> GuiUi(f.session, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
     )
 
     /** In attach order; they detach in reverse. */
@@ -105,6 +203,15 @@ internal class AppFeatures(
     val terminalActions = TerminalActions(app, scope, opens, hostname, forward::listeningForwards, { forward.offers.value.listening }, forward::forwardForLink) { path ->
         control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
     }
+
+    /** A setup's progress, whose end made the disk. */
+    val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup
+
+    /** How the main screen orders what the features contribute: see [mainUiOrder]. */
+    val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, session.tabWindows.value) }
+
+    /** The guest windows' titles, for a question that ends them. */
+    fun windowTitles(): List<String> = session.windowTitles()
 
     /** Selects the console tab, which a boot menu shows in. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)

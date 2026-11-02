@@ -8,17 +8,11 @@ import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
-import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.Feature
-import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobValues
-import dev.nickolaj.pocketnix.core.MenuEntry
-import dev.nickolaj.pocketnix.core.RequirementPrompt
-import dev.nickolaj.pocketnix.core.TabEntry
-import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.engine.DiskImage
 import java.io.File
 import java.io.IOException
@@ -26,7 +20,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -36,7 +29,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,7 +79,9 @@ class ManagedFeature(
     /** Where debug builds take the release's files from instead of GitHub ([Release.url]). */
     releaseUrl: Knob<String>,
     /** Outlives the attaches: setups and retried syncs run here. */
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    /** Builds its part of the main screen; null for none. */
+    uiOf: ((ManagedFeature) -> FeatureUi)? = null
 ) : Feature {
     override val id = Wire.FEATURE_MANAGED
 
@@ -124,10 +118,7 @@ class ManagedFeature(
 
     @Volatile private var attached = false
 
-    override val ui: FeatureUi = Contributions(
-        _syncError.map { err -> listOfNotNull(err?.let { Banner("managed-sync", "Your settings aren't applied yet: $it", listOf(UiAction("Retry", ::retrySync))) }) }
-            .stateIn(scope, SharingStarted.Eagerly, emptyList())
-    )
+    override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val control = host.control
@@ -322,14 +313,6 @@ class ManagedFeature(
     /** Whether [control]'s link is up, with the latest update state; throws while the agent isn't connected. */
     private fun upState(control: ControlChannel) = combine(control.link, control.updates.filterNotNull()) { link, u -> (link is ControlChannel.Link.Up) to u }
         .onStart { if (control.link.value !is ControlChannel.Link.Up) throw IOException("the agent isn't connected") }
-
-    /** Only a banner: the sync's failure. */
-    private class Contributions(override val banners: StateFlow<List<Banner>>) : FeatureUi {
-        override val menuEntries: StateFlow<List<MenuEntry>> = MutableStateFlow(emptyList())
-        override val tabEntries: StateFlow<List<TabEntry>> = MutableStateFlow(emptyList())
-        override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
-        override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
-    }
 
     private companion object {
         const val TAG = "ManagedFeature"

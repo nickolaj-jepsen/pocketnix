@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.agent.Theme
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.Knob
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -43,9 +44,13 @@ class TerminalFeature(
     savedColors: Map<String, String>?,
     private val saveColors: (Map<String, String>) -> Unit,
     override val knobs: List<Knob<*>> = emptyList(),
-    private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile
+    private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile,
+    /** Builds its part of the main screen; null for none. */
+    uiOf: ((TerminalFeature) -> FeatureUi)? = null
 ) : Feature {
     override val id = Wire.FEATURE_TERMINAL
+
+    override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
     private val _typeface = MutableStateFlow<Typeface?>(null)
 
@@ -101,6 +106,11 @@ class TerminalFeature(
         val kind = tabs.all().firstOrNull { it.id == id && it.ended }?.kind as? Tab.Kind.Pty ?: return null
         val backend = backend(kind.profile, kind.command) ?: return null
         return tabs.reopen(id, backend) { backend.agentTab }
+    }
+
+    /** Starts every ended terminal tab again, each in its place. */
+    fun reopenEndedTabs() {
+        for (tab in tabs.all().filter { it.ended }) reopenTab(tab.id)
     }
 
     private fun backend(profile: String, command: String?): PtyBackend? {

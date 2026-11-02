@@ -16,6 +16,7 @@ import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
+import dev.nickolaj.pocketnix.ui.MainUi
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ class Vm(private val app: Context) {
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
     val control = ControlChannel(scope, appInfo.helloName)
 
-    private val parts = AppFeatures(app, scope, appInfo, settings, console, control) { _engine.value.dialer }
+    private val parts = AppFeatures(app, scope, appInfo, settings, console, control, { this }) { _engine.value.dialer }
 
     val sharedFolders = parts.sharedFolders
     val terminalActions = parts.terminalActions
@@ -221,6 +222,12 @@ class Vm(private val app: Context) {
             }
         }
     }
+
+    /** The VM's own part of the main screen. */
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup)
+
+    /** The main screen's state: the VM's and the features' contributions. */
+    val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
 
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope

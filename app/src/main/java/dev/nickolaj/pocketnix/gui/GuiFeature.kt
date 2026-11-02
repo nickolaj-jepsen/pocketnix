@@ -4,6 +4,7 @@ import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.Knob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,9 +35,13 @@ class GuiFeature(
     /** Runs a command in a new terminal tab; false while the agent can't be reached. */
     val runInTab: (String) -> Boolean,
     /** A window with focus read Android's clipboard. */
-    val clipboardSeen: (ClipData) -> Unit
+    val clipboardSeen: (ClipData) -> Unit,
+    /** Builds its part of the main screen; null for none. */
+    uiOf: ((GuiFeature) -> FeatureUi)? = null
 ) : Feature {
     override val id = Wire.FEATURE_GUI
+
+    override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
     override val knobs: List<Knob<*>> = listOf(hashes)
 
