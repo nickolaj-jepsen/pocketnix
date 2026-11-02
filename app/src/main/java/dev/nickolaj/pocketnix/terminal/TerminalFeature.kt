@@ -17,9 +17,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * The terminal tabs and the module's theme, on the main thread.
@@ -106,6 +108,25 @@ class TerminalFeature(
         return dialer()?.let { PtyBackend(it, profile, appVersion, command) }
     }
 
+    /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */
+    suspend fun history(): List<String> = runCatching {
+        val h = control.call(JSONObject().put("type", Wire.TYPE_HISTORY).put("limit", HISTORY_LIMIT))
+        val a = h.optJSONArray("entries") ?: return@runCatching emptyList()
+        (0 until a.length()).map { a.getString(it) }
+    }.onFailure { Log.w(TAG, "history: ${it.message}") }.getOrDefault(emptyList())
+
+    /**
+     * Debug builds, over adb, on the main thread: opens a tab once the agent
+     * is up and types [input] into it, as [debugType] does; returns its id.
+     * Throws when the tab can't open.
+     */
+    suspend fun debugOpenTab(profile: String?, input: String, enter: Boolean): Int {
+        control.link.first { it is ControlChannel.Link.Up }
+        val tab = openTab(profile?.takeIf { it.isNotEmpty() }) ?: error("the VM stopped")
+        debugType(tab.id, input, enter)
+        return tab.id
+    }
+
     /** Debug builds, over adb: types [input] into tab [id], then Enter if [enter]; throws without such a tab. */
     fun debugType(id: Int, input: String, enter: Boolean) {
         val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
@@ -153,5 +174,6 @@ class TerminalFeature(
 
     private companion object {
         const val TAG = "TerminalFeature"
+        const val HISTORY_LIMIT = 1000
     }
 }

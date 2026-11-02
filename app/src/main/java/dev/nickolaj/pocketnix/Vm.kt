@@ -344,13 +344,6 @@ class Vm(private val app: Context) {
     /** See [FilesFeature.shareText]. */
     suspend fun shareText(text: String): String = filesFeature.shareText(text)
 
-    /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */
-    suspend fun history(): List<String> = runCatching {
-        val h = control.call(JSONObject().put("type", "history").put("limit", HISTORY_LIMIT))
-        val a = h.optJSONArray("entries") ?: return@runCatching emptyList()
-        (0 until a.length()).map { a.getString(it) }
-    }.onFailure { Log.w(TAG, "history: ${it.message}") }.getOrDefault(emptyList())
-
     /** Graceful: the agent powers the guest off; a hard stop follows if it can't or doesn't in time. */
     fun stop() {
         if (_stopping.value) return
@@ -386,14 +379,6 @@ class Vm(private val app: Context) {
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope
 
-    /** Debug builds, over adb: opens a tab once the agent is up and types [input] into it; returns its id. */
-    suspend fun debugOpenTab(profile: String?, input: String, enter: Boolean): Int = withContext(Dispatchers.Main) {
-        control.link.first { it is ControlChannel.Link.Up }
-        val tab = openTab(profile?.takeIf { it.isNotEmpty() }) ?: error("the VM stopped")
-        debugType(tab.id, input, enter)
-        tab.id
-    }
-
     /** See [TerminalFeature.debugType]. */
     fun debugType(id: Int, input: String, enter: Boolean) = terminal.debugType(id, input, enter)
 
@@ -427,7 +412,6 @@ class Vm(private val app: Context) {
         const val TAG = "Vm"
         const val GRACEFUL_STOP_MS = 30_000L
         const val AGENT_LATE_MS = 120_000L
-        const val HISTORY_LIMIT = 1000
 
         // Settings' guest: knob values and the active guest are the local one's.
         val LOCAL_GUEST = GuestRecord.Local("This phone", AvfEngine.ID)

@@ -7,10 +7,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
 import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.MainItem
 import dev.nickolaj.pocketnix.ui.RENAME
 import dev.nickolaj.pocketnix.ui.chipMenu
@@ -84,7 +86,7 @@ class ControlProvider : ContentProvider() {
             when (method) {
                 "tab" -> {
                     val timeout = extras?.getLong("timeoutMs", TAB_TIMEOUT_MS) ?: TAB_TIMEOUT_MS
-                    val id = runBlocking { withTimeoutOrNull(timeout) { vm.debugOpenTab(arg, input, enter) } }
+                    val id = runBlocking { withTimeoutOrNull(timeout) { withContext(Dispatchers.Main) { vm.features.requireFeature<TerminalFeature>().debugOpenTab(arg, input, enter) } } }
                         ?: error("the agent wasn't up within $timeout ms")
                     out.putInt("tab", id)
                 }

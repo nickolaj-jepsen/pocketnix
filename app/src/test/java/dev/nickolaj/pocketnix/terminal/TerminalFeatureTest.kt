@@ -25,10 +25,15 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -246,6 +251,46 @@ class TerminalFeatureTest {
         harness.onHost { terminal.debugType(id, "ls", enter = true) }
         harness.awaitTrue("the typed line") { guest.typed() == "ls\r" }
         assertThrows(IllegalStateException::class.java) { harness.onHost { terminal.debugType(99, "ls", enter = false) } }
+    }
+
+    @Test
+    fun aDebugTabOpensOnceTheAgentIsUpAndGetsItsInput() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        val pending = harness.scope.async { terminal.debugOpenTab("", "ls", enter = true) }
+        assertFalse("waits for the agent", pending.isCompleted)
+
+        harness.start(guest.dialer, listOf(terminal))
+        val id = runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { pending.await() } }
+        assertTrue(harness.onHost { terminal.tabs.all().any { it.id == id && it.kind is Tab.Kind.Pty } })
+        harness.awaitTrue("the typed line") { guest.typed() == "ls\r" }
+    }
+
+    @Test
+    fun theShellHistoryComesFromTheAgent() {
+        val asked = LinkedBlockingQueue<JSONObject>()
+        val agent = FakeAgent { c ->
+            if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+                c.send(JSONObject().put("type", Wire.TYPE_CONFIG))
+                while (true) {
+                    val req = c.readJson() ?: break
+                    if (req.optString("type") != Wire.TYPE_HISTORY) continue
+                    asked.put(req)
+                    c.send(JSONObject().put("type", Wire.TYPE_HISTORY).put("id", req.getInt("id")).put("entries", JSONArray(listOf("newest", "oldest"))))
+                }
+            }
+        }.also { agents += it }
+        val terminal = TerminalFeature(Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"), FontCache(cache, "test"), harness.control, { agent.dialer }, "test", null, {})
+        harness.start(agent.dialer, listOf(terminal))
+        harness.awaitUp()
+
+        assertEquals(listOf("newest", "oldest"), harness.onHost { terminal.history() })
+        assertTrue(asked.single().getInt("limit") > 0)
+    }
+
+    @Test
+    fun noHistoryWithoutAnAgent() {
+        assertEquals(emptyList<String>(), harness.onHost { feature(null).history() })
     }
 
     @Test
