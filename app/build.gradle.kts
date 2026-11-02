@@ -77,9 +77,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":terminal-view"))
 
-    testImplementation(libs.junit)
-    // The platform's org.json is a stub on the JVM; tests need a real one.
-    testImplementation(libs.json)
+    testImplementation(project(":testing"))
     // A pure-Java zstd, to mirror a real compositor's commits on the JVM.
     testImplementation("io.airlift:aircompressor:0.27")
 }

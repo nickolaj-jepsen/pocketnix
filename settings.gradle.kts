@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "pocketnix"
-include(":app", ":core", ":terminal-emulator", ":terminal-view")
+include(":app", ":core", ":terminal-emulator", ":terminal-view", ":testing")
