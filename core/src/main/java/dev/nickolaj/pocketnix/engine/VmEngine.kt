@@ -41,7 +41,7 @@ fun engineLine(launched: Launched?): String = launched?.run {
     "engine gpu=$gpu gpuAsked=$gpuAsked gpuRefused=$gpuRefused guestRam=$guestRam virtioSnd=$virtioSnd"
 } ?: "engine launched=none"
 
-/** What runs the guest: AVF on the phone, or (debug builds) an agent on another machine. */
+/** What runs the guest: a VM on the phone, or what reaches an agent on another machine. */
 interface VmEngine : EngineInfo {
     val state: StateFlow<VmState>
 

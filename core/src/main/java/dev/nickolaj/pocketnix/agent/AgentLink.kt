@@ -9,7 +9,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import org.json.JSONObject
 
-/** One connection to the agent. [close] must wake a thread blocked reading [input]. */
+/**
+ * One connection to the agent. [close] must wake a thread blocked reading [input],
+ * and do no I/O of its own: the app calls it on the main thread, where Android forbids
+ * network I/O, and its other end may be stuck.
+ */
 interface AgentStream : Closeable {
     val input: InputStream
     val output: OutputStream
@@ -18,7 +22,7 @@ interface AgentStream : Closeable {
     fun shutdownOutput()
 }
 
-/** Opens connections to the agent: vsock on the phone, TCP to a desktop agent in debug builds. */
+/** Opens connections to the agent: vsock on the phone, an SSH channel to a remote, or TCP to a desktop agent in debug builds. */
 fun interface AgentDialer {
     fun dial(): AgentStream
 }

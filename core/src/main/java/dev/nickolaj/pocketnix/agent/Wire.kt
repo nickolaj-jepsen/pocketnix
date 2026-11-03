@@ -184,6 +184,9 @@ object Wire {
     /** The vsock port the agent listens on for every stream. */
     const val CONTROL_PORT = 9100L
 
+    /** A remote agent's socket, relative to its user's XDG_RUNTIME_DIR. */
+    const val REMOTE_AGENT_SOCKET = "pocketnix/agent.sock"
+
     // Messages the app sends: the Hello that opens every stream, and the control stream's requests ([Request]), each answered in order by a message of its own type or an [Error].
 
     /** Opens every stream, and is the agent's answer to it. */

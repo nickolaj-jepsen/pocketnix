@@ -195,6 +195,20 @@ class GuestStore(
         )
     }
 
+    /**
+     * Pins [fingerprint] as remote [id]'s host key, as long as its pin is still
+     * [expected]: a confirmation shown for a pin since changed confirms nothing.
+     *
+     * @return whether it did
+     */
+    @Synchronized
+    fun pinHostKey(id: String, expected: String?, fingerprint: String): Boolean {
+        val g = find(id) as? GuestRecord.Remote ?: return false
+        if (g.hostKey != expected) return false
+        put(g.copy(hostKey = fingerprint))
+        return true
+    }
+
     /** The debug TCP agent at [address] (`host:port`), found or newly added; null when [address] names none. */
     @Synchronized
     fun tcp(address: String): GuestRecord.Remote? {

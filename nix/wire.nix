@@ -111,6 +111,16 @@ in rec {
   # The agent wire (go/internal/protocol, the app's agent link). Struct fields stay
   # there, hand-written; protocol.go's package doc says what each stream carries.
   agent = {
+    remoteSockets = {
+      targets = ["kotlin"];
+      entries = [
+        {
+          name = "RemoteAgentSocket";
+          value = "pocketnix/agent.sock";
+          doc = "A remote agent's socket, relative to its user's XDG_RUNTIME_DIR.";
+        }
+      ];
+    };
     streams = {
       doc = "Stream kinds a Hello can open.";
       targets = ["go" "kotlin"];
@@ -1238,7 +1248,7 @@ in rec {
     # unit stops: windows outlive the agent. A machine's own desktop may hold `wayland-0`.
     remote = {
       dir = "pocketnix";
-      agentSocket = "pocketnix/agent.sock";
+      agentSocket = (values agent.remoteSockets).RemoteAgentSocket;
       guestSocket = "pocketnix/guest.sock";
       waylandDisplay = "pocketnix-wayland";
     };

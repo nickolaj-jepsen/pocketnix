@@ -32,7 +32,7 @@ sealed interface GuestRecord {
         val host: String,
         val port: Int,
         val user: String,
-        /** The agent's unix socket on the remote (ssh), or unused (tcp). */
+        /** The agent's unix socket on the remote (ssh), blank to ask the machine for its user's; unused (tcp). */
         val socketPath: String,
         /** The host key's fingerprint pinned on first use; null until then. */
         val hostKey: String?
