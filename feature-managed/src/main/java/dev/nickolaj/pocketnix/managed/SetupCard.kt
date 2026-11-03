@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,9 +35,10 @@ private const val SETUP_ROOM_GB = 8
  * First run without a disk: who the user is and what the guest runs, then
  * the release's base image becomes the disk and the VM boots, if by then
  * nothing else is missing. The guest's first rebuild applies the rest.
+ * [onConnect] is the other way in: a machine that already runs the agent.
  */
 @Composable
-fun SetupCard(modifier: Modifier = Modifier) {
+fun SetupCard(modifier: Modifier = Modifier, onConnect: () -> Unit = {}) {
     val context = LocalContext.current
     val guest = context.guestLifecycle
     val managed = context.requireFeature<ManagedFeature>()
@@ -99,5 +101,6 @@ fun SetupCard(modifier: Modifier = Modifier) {
             color = LocalContentColor.current.copy(alpha = 0.6f),
             fontSize = 12.sp
         )
+        TextButton(onClick = onConnect, enabled = !working) { Text("Or connect to a machine") }
     }
 }

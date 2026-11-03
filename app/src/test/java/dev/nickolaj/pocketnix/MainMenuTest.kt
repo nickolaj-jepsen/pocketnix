@@ -70,7 +70,7 @@ class MainMenuTest {
     @Test
     fun theMenuKeepsItsOrderOnScreen() {
         assertEquals(
-            listOf("Apps", "Move to its own window", "Reopen ended tabs", "Commands", "Configure", "System and updates", "Settings", "Keep screen on", "Reboot", "Restart with boot menu"),
+            listOf("Apps", "Move to its own window", "Reopen ended tabs", "Commands", "Configure", "System and updates", "Guests", "Settings", "Keep screen on", "Reboot", "Restart with boot menu"),
             menu(apps = true, windowShown = true, managed = true).labels()
         )
     }

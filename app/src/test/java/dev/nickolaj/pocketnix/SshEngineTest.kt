@@ -228,6 +228,43 @@ class SshEngineTest {
         assertNull(rig.active.refusedHostKey.value)
     }
 
+    private fun debugRig(debug: Boolean = true) = GuestRig(Files.createTempDirectory("ssh-debug-add").toFile(), { error("no local VM") }, debug = debug, sshKeys = fixture.keys)
+
+    /** DEBUG_ADD_REMOTE: adds the machine, activates it, and `trust` answers a first use's question. */
+    @Test
+    fun aScriptedAddWithTrustPinsTheFirstKeyAndConnects() = debugRig().use { rig ->
+        val added = rig.onHost { rig.active.debugAddRemote(fixture.record.host, fixture.record.port, fixture.record.user, trust = true) }!!
+        rig.await("the login") { rig.active.engine.value.state.value == VmState.Running }
+        assertEquals(added.id, rig.store.active.value.id)
+        assertEquals(fixture.sshd.fingerprint(), (rig.store.find(added.id) as GuestRecord.Remote).hostKey)
+        rig.onHost { rig.active.stop() }
+        rig.await("the disconnect") { rig.active.engine.value.state.value == VmState.Stopped }
+    }
+
+    @Test
+    fun aScriptedAddWithoutTrustWaitsForTheUser() = debugRig().use { rig ->
+        val added = rig.onHost { rig.active.debugAddRemote(fixture.record.host, fixture.record.port, fixture.record.user, trust = false) }!!
+        rig.await("the refusal") { rig.active.refusedHostKey.value != null }
+        assertNull((rig.store.find(added.id) as GuestRecord.Remote).hostKey)
+    }
+
+    /** B2: `trust` is about first use, and a known machine with another key stays refused. */
+    @Test
+    fun trustNeverAcceptsAChangedKey() = debugRig().use { rig ->
+        val known = rig.store.ssh(fixture.record.host, fixture.record.port, fixture.record.user)!!.copy(hostKey = "SHA256:pinned")
+        rig.store.put(known)
+        rig.onHost { rig.active.debugAddRemote(known.host, known.port, known.user, trust = true) }
+        rig.await("the refusal") { rig.active.refusedHostKey.value != null }
+        assertEquals("SHA256:pinned", (rig.store.find(known.id) as GuestRecord.Remote).hostKey)
+        assertTrue(rig.active.engine.value.state.value is VmState.Failed)
+    }
+
+    @Test
+    fun aReleaseBuildHasNoScriptedAdd() = debugRig(debug = false).use { rig ->
+        assertNull(rig.onHost { rig.active.debugAddRemote(fixture.record.host, fixture.record.port, fixture.record.user, trust = true) })
+        assertEquals(1, rig.store.guests.value.size)
+    }
+
     /** A running engine's next connection is checked too: a swap behind a drop ends it. */
     @Test
     fun aKeySwappedBehindADropEndsTheEngine() = runBlocking {
@@ -509,11 +546,20 @@ class SshEngineTest {
 
     /** A record with no socket path finds the agent in the user's runtime directory, as a real remote's does. */
     @Test
-    fun aBlankSocketPathAsksTheMachine() = runBlocking {
+    fun aBlankSocketPathAsksTheMachine() = blankSocketPathAsks(fixture.identity.publicLine)
+
+    /** The line the app has its user copy is all a machine needs: a login, the question and the socket forward. */
+    @Test
+    fun theCopiedLineIsEnoughOfALogin() {
+        assertTrue(fixture.identity.authorizedLine, fixture.identity.authorizedLine.endsWith(fixture.identity.publicLine))
+        blankSocketPathAsks(fixture.identity.authorizedLine)
+    }
+
+    private fun blankSocketPathAsks(authorized: String) = runBlocking {
         val runtime = Files.createTempDirectory("pn-run").toFile()
         val sshd = TestSshd()
         try {
-            sshd.authorize(fixture.identity.publicLine)
+            sshd.authorize(authorized)
             sshd.start(runtime)
             File(runtime, "pocketnix").mkdirs()
             val forwarded = ProcessBuilder(

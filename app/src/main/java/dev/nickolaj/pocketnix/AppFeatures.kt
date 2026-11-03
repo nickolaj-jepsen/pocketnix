@@ -90,6 +90,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/** [stats] with what [AppFeatures.debugStats] adds. */
+internal fun statsJson(stats: JSONObject, launched: Launched?): JSONObject = stats.put("guestRam", launched?.guestRam ?: false).put("gpu", launched?.gpu)
 
 /**
  * The order on screen across contributors, which no contributor can state:
@@ -135,7 +139,7 @@ private val MENU_ORDER = listOf(
     MENU_START_BOOT_MENU
 )
 
-private val BANNER_ORDER = listOf(BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
@@ -235,7 +239,7 @@ internal class AppFeatures(
         { settings.terminalColors = it },
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn),
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow) }
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
@@ -250,12 +254,13 @@ internal class AppFeatures(
             f,
             control,
             scope,
-            vm().appUi.unmet,
+            vm().appUi.diskNeeded,
             DiskImage.REQUIREMENT,
+            vm().active.capabilities,
             ManagedScreens(
                 updates = { dismiss -> ComposeContent { UpdatesDialog(host.source.state, { vm().reboot() }, dismiss) } },
                 configure = { dismiss -> ComposeContent { ManagedDialog(dismiss) } },
-                setup = ComposeContent { SetupCard() }
+                setup = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }) }
             )
         )
     }
@@ -347,6 +352,6 @@ internal class AppFeatures(
         MemoryLimit.read(app)?.warning(memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
-    /** The GUI link's [GuiSession.stats] as JSON, with the last launch's `guestRam` and `gpu` ([launched]) once there is one. */
-    fun debugStats(launched: Launched?): String = gui.session.stats().put("guestRam", launched?.guestRam).put("gpu", launched?.gpu).toString()
+    /** The GUI link's [GuiSession.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels) and, once there is a launch ([launched]), `gpu`. */
+    fun debugStats(launched: Launched?): String = statsJson(gui.session.stats(), launched).toString()
 }

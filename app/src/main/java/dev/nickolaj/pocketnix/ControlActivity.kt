@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiWindowActivity
 import dev.nickolaj.pocketnix.gui.validAppId
@@ -52,9 +53,28 @@ class ControlActivity : Activity() {
             // Debug builds: what Configure and the launcher do; results show in `pocketnix control dump`.
             ACTION_MANAGED -> if (BuildConfig.DEBUG) managed(intent)
 
+            // Debug builds: the add form and its fingerprint prompt, for `--es host … --es user … [--ei port …] [--ez trust true]`.
+            ACTION_ADD_REMOTE -> if (BuildConfig.DEBUG) addRemote(intent)
+
+            // Debug builds: choosing a guest in the Guests dialog, without its question.
+            ACTION_GUEST -> if (BuildConfig.DEBUG) {
+                val id = intent.getStringExtra(EXTRA_GUEST).orEmpty()
+                if (!vm.activate(id)) Log.w(TAG, "can't switch to guest '$id': ${vm.switchBlocked() ?: "no such guest"}")
+            }
+
             else -> Log.w(TAG, "unknown action ${intent?.action}")
         }
         finish()
+    }
+
+    private fun addRemote(intent: Intent) {
+        val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
+        val user = intent.getStringExtra(EXTRA_USER).orEmpty()
+
+        @Suppress("DEPRECATION") // Bundle.get: `--ei` and `--es` both name a port
+        val port = portExtra(intent.extras?.get(EXTRA_PORT))
+        val added = vm.active.debugAddRemote(host, port, user, intent.getBooleanExtra(EXTRA_TRUST, false))
+        if (added == null) Log.w(TAG, "no ssh machine in host='$host' port=$port user='$user'")
     }
 
     private fun services(intent: Intent): Set<String> = intent.getStringExtra(EXTRA_SERVICES).orEmpty().split(',').filter { it.isNotBlank() }.toSet()
@@ -112,12 +132,30 @@ class ControlActivity : Activity() {
         const val ACTION_LAUNCH = "dev.nickolaj.pocketnix.action.DEBUG_LAUNCH"
         const val ACTION_SETUP = "dev.nickolaj.pocketnix.action.DEBUG_SETUP"
         const val ACTION_MANAGED = "dev.nickolaj.pocketnix.action.DEBUG_MANAGED"
+        const val ACTION_ADD_REMOTE = "dev.nickolaj.pocketnix.action.DEBUG_ADD_REMOTE"
+        const val ACTION_GUEST = "dev.nickolaj.pocketnix.action.DEBUG_GUEST"
 
         /** START, debug builds: `host:port` activates that TCP agent's guest record, and `""` the local guest ([ActiveGuest.tcpExtra]). */
         const val EXTRA_TCP = "tcp"
 
         // Knob extras (START's, and SETUP's releaseUrl) are in KnobRegistry.all.
         const val EXTRA_USER = "user"
+
+        const val EXTRA_HOST = "host"
+        const val EXTRA_PORT = "port"
+
+        /** ADD_REMOTE: pin the host key a first connection shows, unasked. */
+        const val EXTRA_TRUST = "trust"
+
+        /** GUEST: the id of the guest to switch to. */
+        const val EXTRA_GUEST = "guest"
+
+        /** [raw], the port extra as sent, or the default without one; a port that's no number stays invalid. */
+        internal fun portExtra(raw: Any?): Int = when (raw) {
+            null -> GuestStore.SSH_PORT
+            is Int -> raw
+            else -> raw.toString().toIntOrNull() ?: 0
+        }
 
         /** Comma-separated service ids ([dev.nickolaj.pocketnix.managed.SERVICES]). */
         const val EXTRA_SERVICES = "services"

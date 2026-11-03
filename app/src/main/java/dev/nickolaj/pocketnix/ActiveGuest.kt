@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -198,6 +199,26 @@ class ActiveGuest(
     }
 
     /**
+     * `ControlActivity`'s DEBUG_ADD_REMOTE, debug builds only: activates the ssh
+     * machine `[user]@[host]:[port]`, its record made if need be. With [trust], a
+     * first host key is pinned unasked; a key that isn't its pin still waits for the user.
+     *
+     * @return its record, null when those name none or this isn't a debug build
+     */
+    fun debugAddRemote(host: String, port: Int, user: String, trust: Boolean): GuestRecord.Remote? {
+        if (!debug) return null
+        val record = store.ssh(host, port, user) ?: return null
+        if (trust) {
+            scope.launch {
+                val refusal = withTimeoutOrNull(TRUST_WAIT_MS) { refusedHostKey.filterNotNull().first { it.guest == record.id } }
+                if (refusal != null && refusal.pinned == null) pinHostKey(refusal)
+            }
+        }
+        activate(record.id)
+        return record
+    }
+
+    /**
      * Boots or connects the active guest; a stop in progress finishes first,
      * and one that's up is left alone.
      */
@@ -341,6 +362,9 @@ class ActiveGuest(
     private companion object {
         const val TAG = "ActiveGuest"
         const val GRACEFUL_STOP_MS = 30_000L
+
+        // A first connection, with sshj's connect timeout to spare.
+        const val TRUST_WAIT_MS = 60_000L
     }
 }
 

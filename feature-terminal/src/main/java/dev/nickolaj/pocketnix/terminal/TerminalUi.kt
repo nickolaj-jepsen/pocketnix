@@ -1,6 +1,8 @@
 package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.MenuPlacement
@@ -73,22 +75,25 @@ fun TerminalFeature.chipMenu(tab: Tab, canOpen: Boolean, shareTranscript: (Tab) 
     )
 }
 
-/** The terminal's ⋮ entries and status bar button. */
+/** The terminal's ⋮ entries and status bar button; with no [terminal] on the agent, only what isn't about one. */
 fun terminalMenuEntries(
     endedTabs: Boolean,
     agentUp: Boolean,
     keepScreenOn: Boolean,
     composerOpen: Boolean,
+    terminal: Boolean = true,
     reopenEnded: () -> Unit = {},
     commands: () -> Unit = {},
     toggleKeepScreenOn: () -> Unit = {},
     toggleComposer: () -> Unit = {}
-): List<MenuEntry> = listOf(
-    MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded),
-    MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands),
-    MenuEntry(MENU_KEEP_SCREEN_ON, if (keepScreenOn) "✓ Keep screen on" else "Keep screen on", run = toggleKeepScreenOn),
-    MenuEntry(STATUS_COMPOSER, if (composerOpen) "Keys" else "Compose", placement = MenuPlacement.STATUS_BAR, run = toggleComposer)
-)
+): List<MenuEntry> = buildList {
+    if (terminal) {
+        add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
+        add(MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands))
+    }
+    add(MenuEntry(MENU_KEEP_SCREEN_ON, if (keepScreenOn) "✓ Keep screen on" else "Keep screen on", run = toggleKeepScreenOn))
+    if (terminal) add(MenuEntry(STATUS_COMPOSER, if (composerOpen) "Keys" else "Compose", placement = MenuPlacement.STATUS_BAR, run = toggleComposer))
+}
 
 /**
  * The terminal's part of the main screen: its tabs and their dialogs. Tabs
@@ -101,7 +106,9 @@ class TerminalUi(
     settings: TerminalSettings,
     actions: TerminalActions,
     /** The window shown in place of the selected terminal, 0 for none. */
-    shownWindow: StateFlow<Int>
+    shownWindow: StateFlow<Int>,
+    /** The active engine's. */
+    capabilities: StateFlow<EngineCapabilities>
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
@@ -124,6 +131,7 @@ class TerminalUi(
             agentUp = link is ControlChannel.Link.Up,
             keepScreenOn = keepOn,
             composerOpen = composer,
+            terminal = (link as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_TERMINAL) != false,
             reopenEnded = feature::reopenEndedTabs,
             commands = { open.show("terminal.palette", screen::palette) },
             toggleKeepScreenOn = { settings.keepScreenOn = !settings.keepScreenOn },
@@ -131,8 +139,9 @@ class TerminalUi(
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val tabEntries: StateFlow<List<TabEntry>> = combine(tabs.tabs, tabs.selected, tabs.revision, shownWindow) { list, selected, _, window ->
-        list.map { entry(it, selected = window == 0 && it.id == selected) } + TabEntry(TAB_NEW, NEW_TAB, screen.newTab, select = {})
+    // A local VM behind another guest keeps its console, which isn't that guest's.
+    override val tabEntries: StateFlow<List<TabEntry>> = combine(tabs.tabs, tabs.selected, tabs.revision, shownWindow, capabilities) { list, selected, _, window, engine ->
+        list.filter { engine.console || it.kind != Tab.Kind.Console }.map { entry(it, selected = window == 0 && it.id == selected) } + TabEntry(TAB_NEW, NEW_TAB, screen.newTab, select = {})
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private fun entry(tab: Tab, selected: Boolean) = TabEntry(

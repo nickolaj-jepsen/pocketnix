@@ -1,6 +1,9 @@
 package dev.nickolaj.pocketnix.managed
 
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -13,6 +16,17 @@ class ManagedUiTest {
         val b = updatesBanner(managed = true, updates(busy = true).copy(log = listOf("one", "two")), syncError = null)
         assertEquals("Switching… two", b?.text)
         assertEquals(listOf("Details"), b?.actions?.map { it.label })
+    }
+
+    @Test
+    fun onlyAGuestOnThePhonesDiskHasASystemToLookAfter() {
+        val local = EngineCapabilities.REMOTE.copy(localDisk = true)
+        val serving = ControlChannel.Link.Up("1", features = mapOf(Wire.FEATURE_MANAGED to 1))
+        assertEquals(true, looksAfterSystem(local, ControlChannel.Link.Down))
+        assertEquals(true, looksAfterSystem(local, serving))
+        assertEquals(false, looksAfterSystem(local, ControlChannel.Link.Up("1", features = emptyMap())))
+        assertEquals("a remote advertises managed, to refuse it", false, looksAfterSystem(EngineCapabilities.REMOTE, serving))
+        assertEquals(emptyList<String>(), managedMenuEntries(managed = true, agentUp = true, updateAvailable = true, system = false).map { it.id })
     }
 
     @Test

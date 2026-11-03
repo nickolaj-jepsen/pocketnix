@@ -2,7 +2,9 @@ package dev.nickolaj.pocketnix.managed
 
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
@@ -40,18 +42,33 @@ class ManagedScreens(
     val setup: FeatureContent
 )
 
-/** The managed feature's ⋮ entries, and the status bar's button while an update is [updateAvailable]. */
+/**
+ * The managed feature's ⋮ entries, and the status bar's button while an update is
+ * [updateAvailable]: none unless the app looks after this guest's [system].
+ */
 fun managedMenuEntries(
     managed: Boolean,
     agentUp: Boolean,
     updateAvailable: Boolean,
+    system: Boolean = true,
     configure: () -> Unit = {},
     updates: () -> Unit = {}
-): List<MenuEntry> = buildList {
-    if (updateAvailable) add(MenuEntry(STATUS_UPDATE, "Update", placement = MenuPlacement.STATUS_BAR, run = updates))
-    if (managed) add(MenuEntry(MENU_CONFIGURE, CONFIGURE, enabled = agentUp, run = configure))
-    add(MenuEntry(MENU_UPDATES, "System and updates", enabled = agentUp, run = updates))
+): List<MenuEntry> = if (!system) {
+    emptyList()
+} else {
+    buildList {
+        if (updateAvailable) add(MenuEntry(STATUS_UPDATE, "Update", placement = MenuPlacement.STATUS_BAR, run = updates))
+        if (managed) add(MenuEntry(MENU_CONFIGURE, CONFIGURE, enabled = agentUp, run = configure))
+        add(MenuEntry(MENU_UPDATES, "System and updates", enabled = agentUp, run = updates))
+    }
 }
+
+/**
+ * Whether the app looks after the system of a guest whose agent is at [link]: only
+ * on a disk of the phone's, as [capabilities] say. A remote's agent also advertises
+ * `managed`, to answer `disabled`, and reports that machine's real generations.
+ */
+fun looksAfterSystem(capabilities: EngineCapabilities, link: ControlChannel.Link): Boolean = capabilities.localDisk && (link as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_MANAGED) != false
 
 /**
  * The banner for a guest the phone is working on (its first rebuild, say):
@@ -83,21 +100,24 @@ class ManagedUi(
     unmet: StateFlow<List<Requirement>>,
     /** The [Requirement.id] of a disk, which [ManagedScreens.setup] makes. */
     diskRequirement: String,
+    /** The active engine's. */
+    capabilities: StateFlow<EngineCapabilities>,
     private val screens: ManagedScreens
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
 
     private fun openUpdates() = open.show("managed.updates", screens.updates)
 
-    override val banners: StateFlow<List<Banner>> = combine(control.config, control.updates, feature.syncError) { cfg, u, err ->
-        listOfNotNull(updatesBanner(cfg?.managedFlake != null, u, err, feature::retrySync, ::openUpdates))
+    override val banners: StateFlow<List<Banner>> = combine(control.config, control.updates, feature.syncError, capabilities) { cfg, u, err, engine ->
+        listOfNotNull(updatesBanner(engine.localDisk && cfg?.managedFlake != null, u, err, feature::retrySync, ::openUpdates))
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, control.link, control.updates) { cfg, link, u ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, control.link, control.updates, capabilities) { cfg, link, u, engine ->
         managedMenuEntries(
             managed = cfg?.managedFlake != null,
             agentUp = link is ControlChannel.Link.Up,
             updateAvailable = u?.available != null,
+            system = looksAfterSystem(engine, link),
             configure = { open.show("managed.configure", screens.configure) },
             updates = ::openUpdates
         )

@@ -1,9 +1,14 @@
 package dev.nickolaj.pocketnix
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureDialog
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
@@ -17,8 +22,13 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
+import dev.nickolaj.pocketnix.ui.AddMachineDialog
+import dev.nickolaj.pocketnix.ui.ConnectCard
 import dev.nickolaj.pocketnix.ui.GuestsDialog
+import dev.nickolaj.pocketnix.ui.HostKeyDialog
+import dev.nickolaj.pocketnix.ui.HostKeyPrompt
 import dev.nickolaj.pocketnix.ui.SettingsDialog
+import dev.nickolaj.pocketnix.ui.hostKeyAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +46,8 @@ const val MENU_START_BOOT_MENU = "app.start-boot-menu"
 const val MENU_GUESTS = "app.guests"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
+const val BANNER_HOST_KEY = "app.host-key"
+const val BANNER_REMOTE_FAILED = "app.remote-failed"
 
 /** The ⋮ entries that are the VM's own, whatever features there are. */
 fun appMenuEntries(
@@ -44,14 +56,13 @@ fun appMenuEntries(
     bootMenu: Boolean,
     canStart: Boolean,
     power: Boolean = true,
-    showGuests: Boolean = false,
     guests: () -> Unit = {},
     settings: () -> Unit = {},
     reboot: () -> Unit = {},
     restartBootMenu: () -> Unit = {},
     startBootMenu: () -> Unit = {}
 ): List<MenuEntry> = buildList {
-    if (showGuests) add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
+    add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", run = settings))
     if (running) {
         if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp, run = reboot))
@@ -59,6 +70,59 @@ fun appMenuEntries(
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
     }
+}
+
+/** What the app says of the active guest above the tabs, beside a feature's. */
+internal fun appBanners(
+    serviceRefused: Boolean,
+    running: Boolean,
+    phase: VmPhase,
+    capabilities: EngineCapabilities,
+    /** The active guest's host key awaiting the user's word. */
+    hostKey: HostKeyRefusal?,
+    /** Its login is through the app's SSH key. */
+    usesSshKey: Boolean,
+    bootMenu: () -> Unit = {},
+    reviewHostKey: () -> Unit = {},
+    copySshKey: () -> Unit = {}
+): List<Banner> = buildList {
+    if (hostKey != null) {
+        add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey))))
+    } else if (phase is VmPhase.Failed && !capabilities.power) {
+        // The status bar cuts a line this long; on a phone's VM the console tab says more.
+        add(Banner(BANNER_REMOTE_FAILED, phase.message, if (usesSshKey) listOf(UiAction("Copy key", copySshKey)) else emptyList()))
+    }
+    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
+    if (phase == VmPhase.AgentLate) {
+        if (capabilities.console && capabilities.bootMenu) {
+            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOf(UiAction("Boot menu", bootMenu))))
+        } else {
+            add(Banner(BANNER_AGENT_LATE, "Connected, but the agent there hasn't answered. Is it running on that machine?"))
+        }
+    }
+}
+
+/** What the first screen offers for [unmet], what the active guest's engine still needs. */
+internal data class SetupOptions(
+    /** To list, each with its fix. */
+    val listed: List<Requirement> = emptyList(),
+    /** What can't be met on this phone: it keeps Start off, and nothing asks for it. */
+    val moot: List<Requirement> = emptyList(),
+    /** The disk, for the form that makes one. */
+    val disk: Requirement? = null,
+    /** Offer a machine instead. */
+    val remote: Boolean = false
+)
+
+/**
+ * [SetupOptions] for [unmet], on a [local] guest or a remote; a local guest's engine
+ * that isn't [runnable] on this phone asks for nothing, as no grant or disk would help (D7).
+ */
+internal fun setupOptions(unmet: List<Requirement>, local: Boolean, runnable: Boolean): SetupOptions = when {
+    unmet.isEmpty() -> SetupOptions()
+    !local -> SetupOptions(listed = unmet)
+    !runnable -> SetupOptions(moot = unmet, remote = true)
+    else -> SetupOptions(listed = unmet.filter { it.id != DiskImage.REQUIREMENT }, disk = unmet.firstOrNull { it.id == DiskImage.REQUIREMENT }, remote = true)
 }
 
 /**
@@ -69,10 +133,12 @@ fun appMenuEntries(
 class AppUi(
     private val vm: Vm,
     private val app: Context,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val windowTitles: () -> List<String>,
     /** A setup's progress, whose end made the disk. */
-    setup: StateFlow<*>
+    setup: StateFlow<*>,
+    /** Whether this phone can run the local guest's engine. */
+    private val localRunnable: () -> Boolean
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
     private val _unmet = MutableStateFlow(vm.unmetRequirements())
@@ -84,26 +150,40 @@ class AppUi(
         scope.launch { combine(vm.engine, vm.state, setup) { _, _, _ -> }.collect { checkRequirements() } }
     }
 
-    override val dialogs: StateFlow<List<FeatureDialog>> get() = open.list
+    /** The active guest's refused host key, and the question about it. */
+    val hostKey = HostKeyPrompt(scope, vm.active.refusedHostKey, vm.active::pinHostKey)
 
-    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.phase) { refused, state, phase ->
-        buildList {
-            if (refused && running(state)) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
-            if (phase == VmPhase.AgentLate) {
-                add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOf(UiAction("Boot menu", vm::restartWithBootMenu))))
-            }
-        }
+    override val dialogs: StateFlow<List<FeatureDialog>> = combine(open.list, hostKey.asking) { list, refusal ->
+        list + listOfNotNull(refusal?.let(::hostKeyDialog))
+    }.stateIn(scope, SharingStarted.Eagerly, open.list.value)
+
+    private fun hostKeyDialog(refusal: HostKeyRefusal) = FeatureDialog(
+        DIALOG_HOST_KEY,
+        ComposeContent { HostKeyDialog(refusal, hostKeyAddress(vm.guests.value.firstOrNull { it.id == refusal.guest }, refusal.guest), hostKey::confirm, hostKey::decline) },
+        hostKey::decline
+    )
+
+    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.phase, vm.engine, hostKey.pending) { refused, state, phase, engine, key ->
+        appBanners(
+            refused,
+            running(state),
+            phase,
+            engine.capabilities,
+            key,
+            usesSshKey = (vm.active.guest.value as? GuestRecord.Remote)?.transport == GuestRecord.Transport.SSH,
+            bootMenu = vm::restartWithBootMenu,
+            reviewHostKey = hostKey::review,
+            copySshKey = ::copySshKey
+        )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet, vm.guests) { link, state, engine, unmet, guests ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet) { link, state, engine, unmet ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = running(state),
             bootMenu = engine.capabilities.bootMenu,
             canStart = unmet.isEmpty(),
             power = engine.capabilities.power,
-            // Debug builds can add a TCP agent there; else a list of one offers nothing.
-            showGuests = guests.size > 1 || BuildConfig.DEBUG,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show("app.settings") { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
@@ -112,9 +192,34 @@ class AppUi(
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val requirements: StateFlow<List<RequirementPrompt>> = unmet
-        .map { unmet -> unmet.filter { it.id != DiskImage.REQUIREMENT }.map { RequirementPrompt(it, it.fix, null) } }
-        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+    private val options: StateFlow<SetupOptions> = combine(unmet, vm.active.guest) { unmet, guest -> setupOptions(unmet, guest is GuestRecord.Local, localRunnable()) }
+        .stateIn(scope, SharingStarted.Eagerly, SetupOptions())
+
+    /** The disk this phone can use, for the form that makes it; its form offers a machine itself. */
+    val diskNeeded: StateFlow<List<Requirement>> = options.map { listOfNotNull(it.disk) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    override val requirements: StateFlow<List<RequirementPrompt>> = options.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private fun prompts(o: SetupOptions): List<RequirementPrompt> {
+        val shown = o.listed.map { RequirementPrompt(it, it.fix, null) }
+        // No text of its own on a phone that can't: the card says it all.
+        val moot = o.moot.map { RequirementPrompt(it, "", null) }
+        val all = shown + moot
+        if (!o.remote || o.disk != null || all.isEmpty()) return all
+        val connect = ComposeContent { ConnectCard(noLocalVm = o.moot.isNotEmpty(), onConnect = ::addMachine) }
+        return all.dropLast(1) + all.last().copy(content = connect)
+    }
+
+    /** Opens the form that adds a machine and goes to it. */
+    fun addMachine() = open.show(DIALOG_ADD_MACHINE) { dismiss -> ComposeContent { AddMachineDialog(vm, dismiss) } }
+
+    /** Puts the line that lets this app log in to a machine on the clipboard, which is how it gets there from a phone. */
+    fun copySshKey() {
+        scope.launch {
+            val line = vm.sshAuthorizedLine() ?: return@launch
+            app.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix ssh key", line))
+        }
+    }
 
     /** Reads [unmet] again: `pocketnix provision` grants and pushes while the app is open, so a screen asks as it resumes. */
     fun checkRequirements() {
@@ -127,4 +232,9 @@ class AppUi(
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
 
     private fun running(state: VmState) = state == VmState.Running || state == VmState.Starting
+
+    private companion object {
+        const val DIALOG_ADD_MACHINE = "app.add-machine"
+        const val DIALOG_HOST_KEY = "app.host-key"
+    }
 }

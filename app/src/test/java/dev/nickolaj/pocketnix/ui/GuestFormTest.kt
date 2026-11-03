@@ -27,6 +27,15 @@ class GuestFormTest {
     }
 
     @Test
+    fun anSshMachineNeedsAUserAndNoSpaces() {
+        assertNull(remote(user = " "))
+        assertNull(remote(host = "desk lan"))
+        assertNull(remote(user = "me you"))
+        val tcp = desk.copy(transport = GuestRecord.Transport.TCP, user = "")
+        assertEquals("a TCP agent has no user", "desk.lan", (editedGuest(tcp, "Desk", "desk.lan", "9100", "", "") as GuestRecord.Remote).host)
+    }
+
+    @Test
     fun aRemoteWithoutANameIsCalledByItsAddress() {
         assertEquals("desk.lan:22", remote(name = " ")?.name)
     }

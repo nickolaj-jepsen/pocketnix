@@ -214,6 +214,9 @@ class Vm internal constructor(
 
     override fun unmetRequirements(): List<Requirement> = active.engine.value.requirements(app).filter { !it.satisfied }
 
+    /** The line that lets this app log in to a machine ([dev.nickolaj.pocketnix.engine.remote.SshIdentity.authorizedLine]); null when no key can be made. */
+    suspend fun sshAuthorizedLine(): String? = withContext(Dispatchers.IO) { runCatching { sshKeys.identity().authorizedLine }.getOrNull() }
+
     /** Asks the guest to reboot; the engine boots it again (into the default generation). */
     fun reboot() {
         scope.launch { control.request(Wire.TYPE_REBOOT) }
@@ -223,7 +226,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup)
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup) { active.local.id in engines.available }
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
