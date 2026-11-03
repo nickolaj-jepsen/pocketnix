@@ -44,9 +44,7 @@ class ProvisionProvider : ContentProvider() {
     override fun onCreate() = true
 
     private val disk: File get() = DiskImage.file(context!!)
-    private val part: File get() = File(disk.path + ".part")
-
-    private fun running(): Boolean = diskInUse((context!!.applicationContext as PocketnixApp).vm.active.local)
+    private val image: ProvisionedImage get() = ProvisionedImage(disk) { diskInUse((context!!.applicationContext as PocketnixApp).vm.active.local) }
 
     private fun caps(): Caps {
         val ctx = context!!
@@ -74,27 +72,12 @@ class ProvisionProvider : ContentProvider() {
             when (method) {
                 "status" -> {
                     out.putBoolean("disk", disk.exists())
-                    out.putBoolean("running", running())
+                    out.putBoolean("running", image.running())
                 }
 
-                "begin" -> {
-                    if (running()) error("the VM is running")
-                    val size = arg?.toLongOrNull() ?: error("begin needs the image size")
-                    part.delete()
-                    RandomAccessFile(part, "rw").use { it.setLength(size) }
-                }
+                "begin" -> image.begin(arg)
 
-                "commit" -> {
-                    if (running()) error("the VM is running")
-                    if (!part.exists()) error("nothing to commit; call begin first")
-                    if (disk.exists() && arg != "replace") error("a disk image exists; commit with replace to destroy it")
-                    // A write that failed on the phone (a full /data) may not have reached provision.
-                    extras?.getString("sha256")?.let { want ->
-                        val got = sha256(part)
-                        if (got != want) error("the image on the phone doesn't match what was sent (sha256 $got); provision again")
-                    }
-                    if (!part.renameTo(disk)) error("couldn't move the image into place")
-                }
+                "commit" -> image.commit(replace = arg == "replace", sha256 = extras?.getString("sha256"))
 
                 "caps" -> for ((k, v) in capsAnswer(caps())) out.putString(k, v)
 
@@ -110,8 +93,7 @@ class ProvisionProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         requireAdbCaller("provision")
         if (uri.path != "/disk") throw FileNotFoundException(uri.toString())
-        if (running()) throw IllegalStateException("the VM is running")
-        if (!part.exists()) throw FileNotFoundException("call begin first")
+        val part = image.partToWrite()
         val offset = uri.getQueryParameter("offset")?.toLongOrNull() ?: 0L
         // No truncation: chunks land at their offsets in the pre-sized part file.
         val pfd = ParcelFileDescriptor.open(part, ParcelFileDescriptor.MODE_WRITE_ONLY)
@@ -125,6 +107,49 @@ class ProvisionProvider : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+}
+
+/**
+ * The image [disk] and the part file it comes from. Nothing here touches
+ * either while [running], whose guest is on [disk]: writes under a running VM
+ * corrupt its disk.
+ *
+ * @throws IllegalStateException from a step refused, with why as its message
+ */
+internal class ProvisionedImage(private val disk: File, val running: () -> Boolean) {
+    private val part = File(disk.path + ".part")
+
+    private fun refuseWhileRunning() {
+        if (running()) error("the VM is running")
+    }
+
+    /** A fresh sparse part file of [size] bytes, given as text. */
+    fun begin(size: String?) {
+        refuseWhileRunning()
+        val bytes = size?.toLongOrNull() ?: error("begin needs the image size")
+        part.delete()
+        RandomAccessFile(part, "rw").use { it.setLength(bytes) }
+    }
+
+    /** The part file, to write chunks to. @throws FileNotFoundException without a [begin] */
+    fun partToWrite(): File {
+        refuseWhileRunning()
+        if (!part.exists()) throw FileNotFoundException("call begin first")
+        return part
+    }
+
+    /** The part file becomes the disk, an existing one only with [replace], and only if it hashes to [sha256] where that's given. */
+    fun commit(replace: Boolean, sha256: String?) {
+        refuseWhileRunning()
+        if (!part.exists()) error("nothing to commit; call begin first")
+        if (disk.exists() && !replace) error("a disk image exists; commit with replace to destroy it")
+        // A write that failed on the phone (a full /data) may not have reached provision.
+        sha256?.let { want ->
+            val got = sha256(part)
+            if (got != want) error("the image on the phone doesn't match what was sent (sha256 $got); provision again")
+        }
+        if (!part.renameTo(disk)) error("couldn't move the image into place")
+    }
 }
 
 /**
