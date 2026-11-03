@@ -36,7 +36,7 @@ data class GuestFile(
  */
 class GuestFiles(private val dialer: AgentDialer, private val appVersion: String) {
     private fun open(op: String, path: String, extra: JSONObject.() -> Unit = {}) = dialer.open(
-        Protocol.hello("file", appVersion) {
+        Protocol.hello(Wire.STREAM_FILE, appVersion) {
             put("op", op)
             put("path", path)
             extra()
@@ -120,7 +120,7 @@ class GuestFiles(private val dialer: AgentDialer, private val appVersion: String
      */
     fun share(name: String, size: Long, input: InputStream, ref: String? = null): String {
         val (s, _) = dialer.open(
-            Protocol.hello("share", appVersion) {
+            Protocol.hello(Wire.STREAM_SHARE, appVersion) {
                 put("name", name)
                 put("size", size)
                 if (ref != null) put("ref", ref)
@@ -142,7 +142,7 @@ class GuestFiles(private val dialer: AgentDialer, private val appVersion: String
      * [store] succeeded; its exception is rethrown.
      */
     fun fetch(ref: String, store: (name: String, size: Long, input: InputStream) -> Unit) {
-        val (s, hello) = dialer.open(Protocol.hello("save", appVersion) { put("ref", ref) })
+        val (s, hello) = dialer.open(Protocol.hello(Wire.STREAM_SAVE, appVersion) { put("ref", ref) })
         s.use {
             val size = hello.optLong("size")
             val input = LimitedInput(s.input, size)
