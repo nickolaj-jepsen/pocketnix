@@ -74,13 +74,18 @@ class Vm internal constructor(
 
     private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, { this }) { active.engine.value.dialer }
 
+    private val engineKnob = engineKnob(guestStore)
+
     /** Every knob this build has: [KnobRegistry.all] over its features. */
-    val knobs: List<Knob<*>> = KnobRegistry.all(parts.list)
+    val knobs: List<Knob<*>> = KnobRegistry.all(parts.list, listOf(engineKnob))
+
+    /** The settings dialog's rows, in order. */
+    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows + KnobRow(engineKnob, "Engine of the VM (debug): avf or qemu", localOnly = true)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(
         guestStore,
-        engines.local,
+        engines::local,
         engines::remote,
         settings,
         console,
@@ -110,8 +115,8 @@ class Vm internal constructor(
 
     /** What the foreground notification says, which [VmService] follows. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, phase, active.local.state, active.guests) { guest, phase, local, guests -> vmNotice(guest, phase, local, guests.first().name) }
-            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, phase.value, active.local.state.value, active.guests.value.first().name))
+        combine(active.guest, phase, active.localState, active.guests) { guest, phase, local, guests -> vmNotice(guest, phase, local, guests.first().name) }
+            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, phase.value, active.localState.value, active.guests.value.first().name))
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =

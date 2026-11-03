@@ -44,8 +44,8 @@ internal fun VmState.up(): Boolean = this == VmState.Running || this == VmState.
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActiveGuest(
     private val store: GuestStore,
-    /** The phone's VM: one per app, whichever guest is active. */
-    val local: VmEngine,
+    /** What runs the phone's VM, by the local record's engine id. */
+    private val localEngine: (String) -> VmEngine,
     private val remoteEngine: (GuestRecord.Remote) -> VmEngine,
     private val settings: Settings,
     private val console: ConsoleLog,
@@ -63,6 +63,20 @@ class ActiveGuest(
     private val beforeLocalBoot: (memoryMb: Int) -> Unit = {}
 ) {
     private val localSettings = settings.of(store.local)
+    private val _local = MutableStateFlow(localEngine(store.local.engineId))
+
+    /**
+     * The phone's VM: one per app, whichever guest is active. The record's
+     * engine, but for one still up, which a changed record doesn't stop.
+     */
+    val local: VmEngine
+        get() {
+            if (!_local.value.state.value.up()) _local.value = localEngine(store.local.engineId)
+            return _local.value
+        }
+
+    /** [local]'s state. */
+    val localState: StateFlow<VmState> = _local.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, _local.value.state.value)
 
     /** The local guest's settings, whichever guest is active. */
     val forLocal: Settings get() = localSettings

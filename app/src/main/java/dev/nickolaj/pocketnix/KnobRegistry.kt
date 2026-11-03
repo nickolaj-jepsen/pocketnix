@@ -68,13 +68,14 @@ object KnobRegistry {
     private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, startOnBoot, wakeLocks)
 
     /**
-     * Every knob of a build with [features]: what `ControlActivity` and the
-     * `knobs` control method go by.
+     * Every knob of a build with [features], and [more] of the app's that it
+     * makes at run time: what `ControlActivity` and the `knobs` control method
+     * go by.
      *
      * @throws IllegalStateException when two share an id, which is their preference key
      */
-    fun all(features: List<Feature>): List<Knob<*>> {
-        val all = own + features.flatMap { it.knobs }
+    fun all(features: List<Feature>, more: List<Knob<*>> = emptyList()): List<Knob<*>> {
+        val all = own + more + features.flatMap { it.knobs }
         check(all.map { it.id }.toSet().size == all.size) { "two knobs share a preference key" }
         return all
     }

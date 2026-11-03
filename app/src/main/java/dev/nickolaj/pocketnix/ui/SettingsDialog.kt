@@ -35,14 +35,14 @@ import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType
 
-/** The visible [KnobRegistry.rows]; before-boot changes apply at the next start. */
+/** The visible [Vm.settingsRows]; before-boot changes apply at the next start. */
 @Composable
 fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
     val capabilities by vm.active.capabilities.collectAsState()
     val local = capabilities.localDisk
     val inputs by s.visibilityChanges.collectAsState()
-    val rows = remember(local, inputs) { KnobRegistry.rows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
+    val rows = remember(local, inputs) { vm.settingsRows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
     val form = remember { KnobForm(s) }
     var sharedFolders by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()

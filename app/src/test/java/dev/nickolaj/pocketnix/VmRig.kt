@@ -13,10 +13,13 @@ import kotlinx.coroutines.withContext
 
 /** The app's real [Vm], features and all, with [localDialer]'s agent as the local VM's guest. */
 internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String> = setOf("avf")) : Closeable {
+    /** [local] and the phone's other local engine, whichever the local record names. */
+    val other = FakeLocalEngine(localDialer, "qemu")
+
     private val thread = Executors.newSingleThreadExecutor()
     private val main = thread.asCoroutineDispatcher()
     val local = FakeLocalEngine(localDialer)
-    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(local, engines, debug = true) { error("this rig has no SSH key") }) }
+    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(listOf(local, other), engines, debug = true) { error("this rig has no SSH key") }) }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
 

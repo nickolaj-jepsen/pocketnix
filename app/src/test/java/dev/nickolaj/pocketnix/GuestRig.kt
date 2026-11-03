@@ -93,9 +93,8 @@ class RigAgent(features: Map<String, Int>? = Protocol.FEATURES) : Closeable {
 }
 
 /** The phone's own VM, without a VM: [dialer]'s agent is its guest while it runs. */
-class FakeLocalEngine(private val agentDialer: AgentDialer) : VmEngine {
+class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: String = AvfEngine.ID) : VmEngine {
     override val state = MutableStateFlow<VmState>(VmState.Stopped)
-    override val id = AvfEngine.ID
     override val capabilities = AvfEngine.CAPABILITIES
     override val dialer: AgentDialer? get() = agentDialer.takeIf { state.value == VmState.Running }
 
@@ -190,7 +189,7 @@ class GuestRig(
         active = runBlocking(dispatcher) {
             ActiveGuest(
                 store,
-                local,
+                { local },
                 { remoteEngine(it, debug, sshKeys) },
                 settings,
                 ConsoleLog(),
