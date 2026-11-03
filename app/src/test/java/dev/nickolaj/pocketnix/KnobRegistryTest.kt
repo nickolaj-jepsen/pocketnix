@@ -1,9 +1,15 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.VisibilityContext
+import kotlinx.coroutines.CoroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,14 +47,38 @@ class KnobRegistryTest {
         { VisibilityContext(AppInfo("1.0", debug), emptySet(), null) }
     )
 
-    private fun Settings.start(vararg extras: Pair<String, Any>) = KnobRegistry.applyExtras(this, ::visible, null, mapOf(*extras)::get)
+    /** A feature that declares [knobs], as the app's do. */
+    private class Declares(override val knobs: List<Knob<*>>) : Feature {
+        override val id = "declares"
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) {}
+
+        override fun detach(closeWindows: Boolean) {}
+    }
+
+    private val knobs = KnobRegistry.all(listOf(Declares(listOf(KnobRegistry.audio, KnobRegistry.releaseUrl, KnobRegistry.guiHashes, KnobRegistry.keepScreenOn, KnobRegistry.textSize))))
+
+    private fun Settings.start(vararg extras: Pair<String, Any>) = KnobRegistry.applyExtras(knobs, this, ::visible, null, mapOf(*extras)::get)
+
+    private fun setKnob(s: Settings, id: String, text: String) = setKnob(s, knobs, id, text)
 
     @Test
-    fun everyKnobOfTodayIsDeclared() {
-        val ids = KnobRegistry.all.map { it.id }
-        for (id in listOf("memoryMb", "cpus", "network", "audio", "guestRam", "releaseUrl", "guiHashes", "startOnBoot", "keepScreenOn", "textSize", "wakeLocks")) {
-            assertTrue("$id is declared", id in ids)
-        }
+    fun aKnobAFeatureDeclaresIsInTheListAndWorksAsAnyOther() {
+        val engine = Knob("terminal.engine", KnobType.STRING, "termux", Visibility.Always, KnobScope.LIVE, perGuest = false, values = emptyList())
+        val all = KnobRegistry.all(listOf(Declares(listOf(engine))))
+        val s = settings()
+
+        assertEquals("termux", listed(s, all).getValue("terminal.engine").getString("value"))
+        assertEquals("ghostty", setKnob(s, all, "terminal.engine", "ghostty"))
+        KnobRegistry.applyExtras(all, s, s::visible, null, mapOf("terminal.engine" to "other")::get)
+        assertEquals("other", s[engine])
+    }
+
+    @Test
+    fun twoKnobsCantShareAnId() {
+        val one = Knob("x", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
+        val other = Knob("x", KnobType.INT, 0, Visibility.Always, KnobScope.LIVE, perGuest = false)
+        assertThrows(IllegalStateException::class.java) { KnobRegistry.all(listOf(Declares(listOf(one, other)))) }
     }
 
     @Test
@@ -134,7 +164,7 @@ class KnobRegistryTest {
         val s = settings()
         s.start("releaseUrl" to "http://192.168.1.5:8000/")
         assertEquals("", s.releaseUrl)
-        KnobRegistry.applyExtras(s, s::visible, ControlActivity.ACTION_SETUP, mapOf("releaseUrl" to "http://192.168.1.5:8000/")::get)
+        KnobRegistry.applyExtras(knobs, s, s::visible, ControlActivity.ACTION_SETUP, mapOf("releaseUrl" to "http://192.168.1.5:8000/")::get)
         assertEquals("http://192.168.1.5:8000/", s.releaseUrl)
     }
 
@@ -147,8 +177,8 @@ class KnobRegistryTest {
         assertFalse(wake.value)
     }
 
-    private fun listed(s: Settings): Map<String, JSONObject> {
-        val list = JSONArray(knobsJson(s))
+    private fun listed(s: Settings, from: List<Knob<*>> = knobs): Map<String, JSONObject> {
+        val list = JSONArray(knobsJson(s, from))
         return (0 until list.length()).map { list.getJSONObject(it) }.associateBy { it.getString("id") }
     }
 

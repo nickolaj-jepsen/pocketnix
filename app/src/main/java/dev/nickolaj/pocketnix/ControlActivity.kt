@@ -100,7 +100,7 @@ class ControlActivity : Activity() {
     private fun knobs(intent: Intent, action: String?) {
         val s = vm.settings
         val extras = intent.extras ?: return
-        KnobRegistry.applyExtras(s, s::visible, action) { extras.get(it) }
+        KnobRegistry.applyExtras(vm.knobs, s, s::visible, action) { extras.get(it) }
     }
 
     companion object {

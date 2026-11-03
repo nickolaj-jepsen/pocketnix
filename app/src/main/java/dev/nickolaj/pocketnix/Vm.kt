@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -70,6 +71,9 @@ class Vm internal constructor(
     val control = ControlChannel(scope, appInfo.helloName)
 
     private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, { this }) { active.engine.value.dialer }
+
+    /** Every knob this build has: [KnobRegistry.all] over its features. */
+    val knobs: List<Knob<*>> = KnobRegistry.all(parts.list)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(

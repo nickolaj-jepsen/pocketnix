@@ -35,12 +35,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The knobs [settings] shows, and so accepts, as a JSON array: id, type,
+ * The [knobs] [settings] shows, and so accepts, as a JSON array: id, type,
  * scope, visibility, perGuest, default, value (both as text), and min and max
  * or values where the knob has them. The CLI's `knobInfo` mirrors the field
  * names and the spellings of type, scope and visibility.
  */
-internal fun knobsJson(settings: Settings): String = JSONArray(KnobRegistry.all.filter(settings::visible).map { knobJson(settings, it) }).toString()
+internal fun knobsJson(settings: Settings, knobs: List<Knob<*>>): String = JSONArray(knobs.filter(settings::visible).map { knobJson(settings, it) }).toString()
 
 private fun <T : Any> knobJson(settings: Settings, knob: Knob<T>) = JSONObject().apply {
     put("id", knob.id)
@@ -71,14 +71,14 @@ private fun <T : Any> knobJson(settings: Settings, knob: Knob<T>) = JSONObject()
 }
 
 /**
- * Stores [text] as the value of knob [id] and returns the value as stored.
+ * Stores [text] as the value of knob [id] of [knobs] and returns the value as stored.
  * [text] is the knob's value, not its extra: [Knob.parse] doesn't apply.
  *
  * @throws IllegalStateException when [settings] doesn't show the knob, or the
  *   knob doesn't take the value; nothing is stored then
  */
-internal fun setKnob(settings: Settings, id: String, text: String): String {
-    val knob = KnobRegistry.all.firstOrNull { it.id == id && settings.visible(it) } ?: error("no knob $id in this build")
+internal fun setKnob(settings: Settings, knobs: List<Knob<*>>, id: String, text: String): String {
+    val knob = knobs.firstOrNull { it.id == id && settings.visible(it) } ?: error("no knob $id in this build")
     return storeText(settings, knob, text)
 }
 
@@ -243,10 +243,10 @@ class ControlProvider : ContentProvider() {
 
                 "guest-remove" -> if (!onMain { vm.active.remove(arg ?: error("guest-remove needs an id")) }) error("no remote $arg to remove")
 
-                "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings), "UTF-8"))
+                "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings, vm.knobs), "UTF-8"))
 
                 "knob" -> {
-                    val value = setKnob(vm.settings, arg ?: error("knob needs an id"), extras?.getString("value").orEmpty())
+                    val value = setKnob(vm.settings, vm.knobs, arg ?: error("knob needs an id"), extras?.getString("value").orEmpty())
                     out.putString("value", URLEncoder.encode(value, "UTF-8"))
                 }
 

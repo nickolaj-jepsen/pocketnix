@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
@@ -11,7 +12,8 @@ import dev.nickolaj.pocketnix.core.VisibilityContext
  * The app's knobs, each declared once: [Settings] stores them under their ids,
  * [rows] are the settings dialog's, and `ControlActivity` reads their extras
  * through [applyExtras]. Ids and extra names are wire names (the CLI's
- * `provision` sends some), so neither changes.
+ * `provision` sends some), so neither changes. A knob a feature uses is on its
+ * [Feature.knobs], which is how it gets into [all].
  */
 object KnobRegistry {
     val memoryMb = Knob("memoryMb", KnobType.INT, 2048, Visibility.Always, KnobScope.BEFORE_BOOT, perGuest = true, range = 512..65_536)
@@ -62,7 +64,20 @@ object KnobRegistry {
     /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
     val wakeLocks = Knob("wakeLocks", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = true, extra = null)
 
-    val all: List<Knob<*>> = listOf(memoryMb, cpus, network, audio, guestRam, releaseUrl, guiHashes, startOnBoot, keepScreenOn, textSize, wakeLocks)
+    // The knobs that are the app's own, not a feature's.
+    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, startOnBoot, wakeLocks)
+
+    /**
+     * Every knob of a build with [features]: what `ControlActivity` and the
+     * `knobs` control method go by.
+     *
+     * @throws IllegalStateException when two share an id, which is their preference key
+     */
+    fun all(features: List<Feature>): List<Knob<*>> {
+        val all = own + features.flatMap { it.knobs }
+        check(all.map { it.id }.toSet().size == all.size) { "two knobs share a preference key" }
+        return all
+    }
 
     /** The settings dialog's rows, in order. */
     val rows: List<KnobRow<*>> = listOf(
@@ -74,18 +89,14 @@ object KnobRegistry {
         KnobRow(releaseUrl, "Release files URL (debug)")
     )
 
-    init {
-        check(all.map { it.id }.toSet().size == all.size) { "two knobs share a preference key" }
-    }
-
     /**
-     * Stores the knobs' values from an intent's extras: those of the knobs
+     * Stores [knobs]' values from an intent's extras: those of the knobs
      * that come with [action] (null for START) and are [visible]. [extra]
      * returns an extra's raw value, null when it's absent; an absent or
      * unaccepted ([accept]) extra leaves its knob as it was.
      */
-    fun applyExtras(values: KnobValues, visible: (Knob<*>) -> Boolean, action: String?, extra: (String) -> Any?) {
-        for (knob in all) {
+    fun applyExtras(knobs: List<Knob<*>>, values: KnobValues, visible: (Knob<*>) -> Boolean, action: String?, extra: (String) -> Any?) {
+        for (knob in knobs) {
             if (knob.action == action && visible(knob)) apply(values, knob, extra)
         }
     }
