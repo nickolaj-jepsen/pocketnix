@@ -230,6 +230,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertTrue(rows[0].wraps)
         assertEquals("klmnopqrst", rows[1].text)
         assertFalse(rows[1].wraps)
+        assertEquals("a row's blank end is no text", "next", rows[2].text)
     }
 
     @Test
@@ -340,6 +341,16 @@ class TerminalModelContractTest(private val fixture: Fixture) {
             assertEquals("$mode", "tui", r.model.transcript(Screen.ACTIVE))
             assertEquals("$mode", "shell", r.model.transcript(Screen.MAIN))
         }
+    }
+
+    // A program can go back to the shell's screen and return between two reads.
+    @Test
+    fun aSecondReadOfTheMainScreenSeesWhatChangedSinceTheFirst() {
+        val r = rig()
+        r.output("shell\r\n$ESC[?1049htui")
+        assertEquals("shell", r.model.transcript(Screen.MAIN))
+        r.output("$ESC[?1049lmore$ESC[?1049h")
+        assertEquals("shell\nmore", r.model.transcript(Screen.MAIN))
     }
 
     @Test

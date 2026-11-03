@@ -101,14 +101,15 @@ class GhosttyModelTest {
         backend.awaitTyped("$ESC]11;rgb:1e1e/1e1e/2e2e$BEL")
     }
 
-    // Guest output mustn't reach the phone's own files through an image: a program asks, and only ever hears no.
+    // Nothing draws an image, so it would only hold memory the guest chooses; nor may one read the phone's own files.
     @Test
-    fun aKittyImageFromAFileIsRefused() {
+    fun aKittyImageIsRefusedHoweverItComes() {
         val file = File.createTempFile("image", ".rgb").apply {
             writeBytes(byteArrayOf(1, 2, 3))
             deleteOnExit()
         }
         val path = Base64.getEncoder().encodeToString(file.path.toByteArray())
+        output("${ESC}_Ga=t,f=24,s=1,v=1,i=6;AQID$ESC\\")
         output("${ESC}_Ga=t,t=f,f=24,s=1,v=1,i=7;$path$ESC\\")
         model.write("|end")
         backend.awaitEnd("|end")
