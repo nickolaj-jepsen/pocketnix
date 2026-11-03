@@ -7,12 +7,14 @@
 }: let
   inherit (pkgs) lib;
   cli = self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-cli;
+  wire = import ./wire.nix;
+  sockets = wire.values wire.paths.sockets;
   # nix/wire.nix's GUI constants, by their names, as Python.
   guiConstants = lib.concatMapStrings (e: "${e.name} = ${
     if e ? bit
     then "1 << ${toString e.bit}"
     else toString e.value
-  }\n") (lib.concatMap (g: g.entries) (lib.attrValues (import ./wire.nix).gui));
+  }\n") (lib.concatMap (g: g.entries) (lib.attrValues wire.gui));
   silence = pkgs.runCommand "silence.wav" {} "${pkgs.sox}/bin/sox -n -r 48000 -c 2 -t wav $out trim 0 30";
   # Speaks the app's side of docs/gui-protocol.md through the command it's
   # given (`pocketnix agent … gui`) up to `ready`, and prints what the replay
@@ -300,10 +302,10 @@ in
 
       with subtest("tabs and user services get the Wayland display"):
           out = phone.succeed(f"{A} exec --profile env")
-          assert "wayland:wayland-0 ozone:1 tab:" in out, out
+          assert "wayland:${sockets.WAYLAND_DISPLAY} ozone:1 tab:" in out, out
           assert "tab: " not in out, out
           env = phone.succeed(user("systemctl --user show-environment"))
-          assert "WAYLAND_DISPLAY=wayland-0" in env, env
+          assert "WAYLAND_DISPLAY=${sockets.WAYLAND_DISPLAY}" in env, env
           assert "NIXOS_OZONE_WL=1" in env, env
 
       with subtest("a switch brings GUI up in a user manager that's already running"):
@@ -316,7 +318,7 @@ in
           phone.wait_for_unit("pocketnix-gui.socket", "nixos")
           phone.wait_for_unit("pocketnix-wayland.socket", "nixos")
           env = phone.succeed(user("systemctl --user show-environment"))
-          assert "WAYLAND_DISPLAY=wayland-0" in env, env
+          assert "WAYLAND_DISPLAY=${sockets.WAYLAND_DISPLAY}" in env, env
           assert "NIXOS_OZONE_WL=1" in env, env
           # Unset when this generation has the GPU off.
           assert ("MESA_VK_WSI_DEBUG=sw" in env) == ${
@@ -334,7 +336,7 @@ in
 
       with subtest("Wayland apps share the clipboard with Android"):
           def wl(cmd):
-              return user(f"env WAYLAND_DISPLAY=wayland-0 {cmd}")
+              return user(f"env WAYLAND_DISPLAY=${sockets.WAYLAND_DISPLAY} {cmd}")
 
           def events(kind):
               return [e for e in map(json.loads, phone.succeed("cat /tmp/events").splitlines()) if e["type"] == kind]
@@ -409,7 +411,7 @@ in
           assert full and all(c["dataLength"] > 0 for c in full), first["commits"]
 
       with subtest("the GUI socket admits root and its own uid, and refuses a third uid by its credentials"):
-          sock = "/run/user/1000/pocketnix-gui.sock"
+          sock = "/run/user/1000/${sockets.GUISocket}"
           peer = "${peer}/bin/gui-peer " + sock
           # Past the file modes that normally stop it first, so what's tested is the peer check.
           phone.succeed(f"chmod 711 /run/user/1000 && chmod 666 {sock}")
