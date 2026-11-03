@@ -102,6 +102,21 @@ Read their outcome from `dump`: `setup=` while a disk is set up, then the
 `updates …` lines and their `|log|` lines for the rebuild or package
 operation, which hold its error.
 
+## A remote machine
+
+`ControlActivity`'s `DEBUG_ADD_REMOTE` adds an ssh machine and goes to it, and
+`DEBUG_GUEST` switches guests, with `local` as the phone's VM (`docs/development.md`,
+"Scripted control"):
+
+```bash
+adb shell am start -n dev.nickolaj.pocketnix.debug/dev.nickolaj.pocketnix.ControlActivity \
+  -a dev.nickolaj.pocketnix.action.DEBUG_ADD_REMOTE --es host <host> --es user <user> --ei port <port> --ez trust true
+```
+
+The machine first has to authorize the key in `run-as dev.nickolaj.pocketnix.debug cat files/ssh/id.pub`.
+Read the outcome from `dump`: its first line, then `guests active=…`. On a remote the
+console tab isn't on screen, though `dump` still lists tab 0.
+
 ## Without the CLI
 
 The provider can also be called directly. `adb shell` runs its arguments

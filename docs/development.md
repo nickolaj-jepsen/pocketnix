@@ -169,7 +169,10 @@ which the adb shell has). Send scripted actions there, never to
 The actions are `dev.nickolaj.pocketnix.action.START` and `STOP`, and in debug
 builds `DEBUG_LAUNCH` (launch a GUI app), `DEBUG_SETUP` (the setup form's
 button) and `DEBUG_MANAGED` (Configure's and the launcher's operations on a
-managed guest; `pocketnix control dump` shows their outcome). Knob extras (`START`'s, and
+managed guest; `pocketnix control dump` shows their outcome), `DEBUG_ADD_REMOTE`
+(adds an ssh machine and goes to it; `trust` answers a first use's fingerprint
+question, never a changed key's) and `DEBUG_GUEST` (switches to a guest, as
+`dump`'s `guests` line names them). Knob extras (`START`'s, and
 `releaseUrl` on `DEBUG_SETUP`) are those of `KnobRegistry.all`, the app's own
 knobs and each feature's; a debug-only knob ignores its extra in a release
 build. The other extras are the `EXTRA_*` constants in `ControlActivity`.

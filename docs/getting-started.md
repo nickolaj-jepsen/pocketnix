@@ -1,6 +1,6 @@
 # Getting started
 
-There are two ways in:
+There are three ways in. The first two run a VM on the phone:
 
 - **Without a NixOS flake**: install the app (from the GitHub releases, or
   through Obtainium), grant it the two AVF permissions once from a computer
@@ -10,6 +10,8 @@ There are two ways in:
 - **Your own flake**: describe the guest in Nix and provision it from your
   computer, as below. `pocketnix provision` without `--image` does the first
   way's setup over adb instead.
+- **Another machine**: a phone needs no AVF, and no adb, to reach a Linux machine
+  over ssh ([A remote machine](#a-remote-machine)).
 
 ## Permissions
 
@@ -54,9 +56,13 @@ disk.
 
 ## Requirements
 
+These are for a VM on the phone.
+
 - A phone whose AVF runs non-protected custom VMs (see [Tested
   devices](#tested-devices)). The app's first screen lists anything missing,
   and `pocketnix doctor` checks a phone over adb before anything is installed.
+  On a phone without AVF that screen offers a machine to connect to instead, and
+  asks for nothing else.
 - USB debugging on the phone, and `adb` on your machine (provisioning needs it
   once).
 - Nix with flakes, on a machine that can build `aarch64-linux`:
@@ -181,9 +187,6 @@ or use `pocketnix ssh-proxy` as an ssh `ProxyCommand` (see
 
 ## A remote machine
 
-The machine's side is below. The app can connect over ssh and makes a key to
-authorize, but adding a machine in the app is coming in R4.
-
 The agent and the compositor can run on another Linux machine instead of a
 phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
 its unix socket. They run as one ordinary user, never root, and the phone can't
@@ -268,6 +271,33 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
   ssh -N -L /tmp/agent.sock:/run/user/1000/pocketnix/agent.sock alice@machine &
   pocketnix agent --connect unix:/tmp/agent.sock exec
   ```
+
+### Adding it in the app
+
+Add a machine from the first screen's "Connect to a machine", or later from
+⋮ → Guests → Add a machine.
+
+1. Fill in the host and user; the port starts at 22. The form shows the line above with
+   the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
+   machine, however you reach that from your phone.
+2. Save. The first connection stops at the machine's host key, and the app shows its
+   fingerprint. Compare it with what the machine prints for
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, then trust it. It's pinned from then on.
+3. A terminal tab opens on the machine.
+
+If the machine refuses the key, a banner says so and has a button to copy it again;
+Connect tries again. If the agent isn't running there, the app connects and then
+says the agent hasn't answered.
+
+A key that later differs from the pinned one is refused, with the old and new
+fingerprints side by side. Confirming re-pins it, and until you do nothing is
+sent past the key exchange. Editing a guest's host keeps its pin, so pointing it
+at another machine asks the same question.
+
+Switching guests under ⋮ → Guests ends the tabs and windows of the one you leave. A
+VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
+the app's connection, and the phone's Reboot, boot menu, console tab and System and
+updates aren't offered, since they'd be about the phone's VM.
 
 ## Things to know
 
