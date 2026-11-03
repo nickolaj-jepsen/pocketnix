@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- allowBackup=false doesn't stop a device-to-device transfer on every maker's Android 12+.
+     The app's SSH key belongs to this phone; a new one makes its own. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="ssh/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="ssh/" />
+    </device-transfer>
+</data-extraction-rules>
