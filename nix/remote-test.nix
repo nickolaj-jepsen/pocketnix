@@ -114,6 +114,14 @@ in
           session = client.succeed(f"ssh -n -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null alice@{IP} 'echo \"guest:$POCKETNIX_GUEST_SOCKET wayland:$WAYLAND_DISPLAY\"'")
           assert session.strip() == "guest:${rt "alice"}/${remote.guestSocket} wayland:", session
 
+      with subtest("the app's question finds the agent's socket, through a real session and without one's variable"):
+          # SshDialer's SOCKET_QUESTION, the app's way to the socket on a record without a path: keep the two the same.
+          import shlex
+          question = r"""sh -c 'echo "''${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"'"""
+          for command in (question, "env -u XDG_RUNTIME_DIR " + question):
+              answer = client.succeed(f"ssh -n -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null alice@{IP} {shlex.quote(command)}").strip()
+              assert answer + "/${remote.agentSocket}" == "${rt "alice"}/${remote.agentSocket}", answer
+
       with subtest("reclaim, power and update requests are refused as disabled"):
           refuses_disabled("/tmp/a.sock")
 
