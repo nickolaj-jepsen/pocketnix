@@ -105,6 +105,8 @@ private class PhoneBoot(
 
     private fun launch() {
         dir.mkdirs()
+        // Its sockets take any connection, so the directory is what keeps other apps out.
+        Os.chmod(dir.path, OsConstants.S_IRWXU)
         for (name in listOf(VSOCK_SOCKET, VHOST_SOCKET)) File(dir, name).delete()
         val args = QemuArgs.load()
         val ram = GuestRam.create(QemuEngine.RAM, settings.memoryMb.toLong() shl 20, memfd = true)
