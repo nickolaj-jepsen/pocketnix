@@ -180,7 +180,7 @@ func (p *phone) settle(max time.Duration) {
 	deadline := time.Now().Add(max)
 	for {
 		status := num(p.conditions()["thermalStatus"])
-		if !(status > 0) || time.Now().After(deadline) {
+		if !(status > 0) || time.Now().After(deadline) || p.o.ctx.Err() != nil {
 			return
 		}
 		fmt.Fprintf(os.Stderr, "bench: cooling down: thermal status %g\n", status)

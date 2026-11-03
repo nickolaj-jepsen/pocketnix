@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,10 +10,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
@@ -56,6 +59,11 @@ run flags:
                        (default "--width 1008 --height 2244 --scale 2.625 --refresh 120000")
   --guest-ram          for --local: the sink stands in for an app that maps
                        guest RAM, so big frames cross as PAGES (gui-protocol.md)
+  --knob <id>=<value>  on a phone, repeatable: run with this knob (pocketnix
+                       control knob lists them). A before-boot knob that
+                       changes restarts the VM, and a stopped VM is started.
+                       The run's end, failure or interrupt restores the values
+                       and the VM's state, and says so if it can't
 `
 
 func runBench(args []string) error {
@@ -91,12 +99,15 @@ type benchOpts struct {
 	local, guestRAM            bool
 	compositor, guiBench, sink string
 	workloads                  []string
+	knobs                      knobArgs
+	// ctx ends a run early (an interrupt, with --knob).
+	ctx context.Context
 }
 
 func benchRun(args []string) error {
 	fs := flag.NewFlagSet("bench run", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, benchUsage) }
-	var o benchOpts
+	o := benchOpts{ctx: context.Background()}
 	fs.StringVar(&o.out, "out", "", "")
 	fs.IntVar(&o.reps, "reps", 3, "")
 	fs.DurationVar(&o.duration, "duration", 10*time.Second, "")
@@ -112,6 +123,7 @@ func benchRun(args []string) error {
 	fs.StringVar(&o.guiBench, "gui-bench", "pocketnix-gui-bench", "")
 	fs.StringVar(&o.sink, "sink", "--width 1008 --height 2244 --scale 2.625 --refresh 120000", "")
 	fs.BoolVar(&o.guestRAM, "guest-ram", false, "")
+	fs.Func("knob", "", o.knobs.add)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -123,13 +135,37 @@ func benchRun(args []string) error {
 		fs.Usage()
 		return errUsage
 	}
+	if o.local && len(o.knobs) > 0 {
+		return errors.New("--knob sets the app's knobs, and --local has no app")
+	}
 	if o.out == "" {
 		o.out = "bench-" + time.Now().Format("20060102-150405")
 	}
 	if err := os.MkdirAll(o.out, 0o755); err != nil {
 		return err
 	}
+	if len(o.knobs) == 0 {
+		return benchWorkloads(o, nil)
+	}
 
+	// Interrupted, a run still restores what it changed; a second interrupt kills it.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer context.AfterFunc(ctx, stop)()
+	o.ctx = ctx
+	k, err := startBenchKnobs(o)
+	if err == nil {
+		err = benchWorkloads(o, k.values)
+	}
+	if ctx.Err() != nil {
+		err = fmt.Errorf("interrupted: %w", err)
+	}
+	return errors.Join(err, k.restore())
+}
+
+// benchWorkloads runs o's workloads and writes the runs and the report to
+// o.out. A run's JSON records knobs, if any, as "knobs".
+func benchWorkloads(o benchOpts, knobs map[string]string) error {
 	var t benchTarget
 	var err error
 	if o.local {
@@ -145,6 +181,9 @@ func benchRun(args []string) error {
 	for rep := 1; rep <= o.reps; rep++ {
 		for i, w := range o.workloads {
 			t.settle(o.cooldown)
+			if err := o.ctx.Err(); err != nil {
+				return err
+			}
 			fmt.Fprintf(os.Stderr, "bench: %s, rep %d/%d\n", w, rep, o.reps)
 			res, err := t.run(clientArgs(w, o))
 			if err != nil {
@@ -152,6 +191,9 @@ func benchRun(args []string) error {
 			}
 			res["workload"] = w
 			res["rep"] = rep
+			if knobs != nil {
+				res["knobs"] = knobs
+			}
 			b, _ := json.MarshalIndent(res, "", "  ")
 			name := fmt.Sprintf("%02d-%s-%d.json", i+1, slug(w), rep)
 			if err := os.WriteFile(filepath.Join(o.out, name), b, 0o644); err != nil {
@@ -353,6 +395,8 @@ type phone struct {
 	stayOn   string
 }
 
+var errPhoneLocked = errors.New("the phone is locked or its screen is off: unlock it (windows only open on a shown display)")
+
 var execStartPath = regexp.MustCompile(`path=(\S+)`)
 
 func startPhone(o benchOpts) (benchTarget, error) {
@@ -371,7 +415,7 @@ func startPhone(o benchOpts) (benchTarget, error) {
 	if locked, err := p.locked(); err != nil {
 		return nil, err
 	} else if locked {
-		return nil, errors.New("the phone is locked or its screen is off: unlock it (windows only open on a shown display)")
+		return nil, errPhoneLocked
 	}
 	p.guestBin = o.guestBin
 	if p.guestBin == "" {
@@ -442,7 +486,7 @@ func (p *phone) run(args []string) (map[string]any, error) {
 	for i, a := range args {
 		quoted[i] = adb.ShellQuote(a)
 	}
-	cmd := exec.Command(p.ssh[0], append(p.ssh[1:], adb.ShellQuote(p.guestBin)+" "+strings.Join(quoted, " "))...)
+	cmd := exec.CommandContext(p.o.ctx, p.ssh[0], append(p.ssh[1:], adb.ShellQuote(p.guestBin)+" "+strings.Join(quoted, " "))...)
 	var mu sync.Mutex
 	var s0, s1 androidSample
 	var app0, app1 map[string]any
