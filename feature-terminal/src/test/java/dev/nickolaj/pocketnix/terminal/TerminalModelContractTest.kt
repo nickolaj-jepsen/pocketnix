@@ -316,6 +316,16 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertEquals(listOf("hello clipboard"), r.events.copies)
     }
 
+    // A guest asking to read the clipboard gets nothing, and mustn't wipe it either.
+    @Test
+    fun aClipboardQueryIsNeitherACopyNorAPaste() {
+        val r = rig()
+        r.output("$ESC]52;c;?$BEL")
+        assertEquals(emptyList<String>(), r.events.copies)
+        r.model.write("next")
+        r.backend.awaitTyped("next")
+    }
+
     @Test
     fun writesReachTheBackendInOrder() {
         val r = rig()

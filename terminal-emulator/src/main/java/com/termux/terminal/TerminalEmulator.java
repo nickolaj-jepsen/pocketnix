@@ -3015,6 +3015,8 @@ public final class TerminalEmulator {
             }
             case 52: // Manipulate Selection Data. Skip the optional first selection parameter(s).
                 int startIndex = textParameter.indexOf(";") + 1;
+                // A query, which is never answered: decoded, it would be a copy of nothing, wiping the clipboard.
+                if ("?".equals(textParameter.substring(startIndex))) break;
                 try {
                     String clipboardText = new String(Base64.getMimeDecoder().decode(textParameter.substring(startIndex)), StandardCharsets.UTF_8);
                     mSession.onCopyTextToClipboard(clipboardText);
