@@ -332,6 +332,19 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun aNewTabTakesTheThemeInForce() {
+        val guest = Guest(themed(mapOf("background" to "#102030")), output = "\u001b]11;?\u0007")
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        harness.awaitTrue("the theme") { terminal.themeRevision.value == 1 }
+        val tab = harness.onHost { terminal.openTab() }!!
+        harness.awaitTrue("the tab's answer") {
+            tab.drainOutput()
+            "rgb:1010/2020/3030" in guest.typed()
+        }
+    }
+
+    @Test
     fun theModulesThemeAppliesAndIsSaved() {
         val colors = mapOf("background" to "#1e1e2e")
         val guest = Guest(themed(colors))

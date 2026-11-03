@@ -69,7 +69,7 @@ interface TerminalModel {
     /** Makes [palette] the defaults, dropping colours the program set; a later [reset] returns to it. */
     fun setTheme(palette: TerminalPalette)
 
-    /** Resets modes and colours, as a program's reset does; the text stays. */
+    /** Resets modes and colours, as a program's reset does. */
     fun reset()
 
     /** Ends the session as a hang-up, through the backend, which still reports its end. */
