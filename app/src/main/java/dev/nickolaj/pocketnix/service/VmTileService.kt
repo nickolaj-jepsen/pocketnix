@@ -74,14 +74,14 @@ class VmTileService : TileService() {
 }
 
 /** The tile's subtitle: one short line under the label, for active [guest] in [phase]. */
-internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase)}"
+internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase, guest is GuestRecord.Local)}"
 
-/** [tileLine]'s part for [phase]. */
-internal fun tileSubtitle(phase: VmPhase): String = when (phase) {
+/** [tileLine]'s part for [phase], of a guest the phone [boots] or only connects to. */
+internal fun tileSubtitle(phase: VmPhase, boots: Boolean = true): String = when (phase) {
     VmPhase.Stopped -> "Stopped"
     is VmPhase.Failed -> "Failed"
-    VmPhase.Starting -> "Starting"
-    VmPhase.Booting -> "Booting"
+    VmPhase.Starting -> if (boots) "Starting" else "Connecting"
+    VmPhase.Booting -> if (boots) "Booting" else "Waiting for the agent"
     VmPhase.AgentLate -> "No agent yet"
     is VmPhase.Running -> phase.host ?: "Running"
     is VmPhase.Refused -> "Refused: ${phase.reason}"

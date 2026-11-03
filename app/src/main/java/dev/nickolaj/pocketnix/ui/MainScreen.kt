@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
@@ -90,8 +91,9 @@ fun MainScreen(vm: Vm) {
             .imePadding()
     ) {
         StatusBar(
-            status = statusText(phase).let { if (guests.size > 1) "${guest.name} · $it" else it },
+            status = statusText(phase, guest is GuestRecord.Local).let { if (guests.size > 1) "${guest.name} · $it" else it },
             running = running,
+            connects = guest !is GuestRecord.Local,
             canStart = missing.isEmpty(),
             onStart = { vm.start() },
             onStop = vm.appUi::askStop,
@@ -128,22 +130,24 @@ fun MainScreen(vm: Vm) {
 /** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
 internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
 
-/** The status bar's line for [phase]. */
-internal fun statusText(phase: VmPhase): String = when (phase) {
+/** The status bar's line for [phase], of a guest the phone [boots] or only connects to. */
+internal fun statusText(phase: VmPhase, boots: Boolean = true): String = when (phase) {
     VmPhase.Stopping -> "Stopping…"
     VmPhase.Stopped -> "Stopped"
     is VmPhase.Failed -> "Failed: ${phase.message}"
-    VmPhase.Starting -> "Starting…"
+    VmPhase.Starting -> if (boots) "Starting…" else "Connecting…"
     is VmPhase.Running -> "Running · ${phase.host ?: "guest"}"
     is VmPhase.Refused -> "Agent refused: ${phase.reason}"
-    VmPhase.AgentLate -> "Booting (no agent yet)"
-    VmPhase.Booting -> "Booting (waiting for the agent)"
+    VmPhase.AgentLate -> if (boots) "Booting (no agent yet)" else "No agent there yet"
+    VmPhase.Booting -> if (boots) "Booting (waiting for the agent)" else "Waiting for the agent"
 }
 
 @Composable
 private fun StatusBar(
     status: String,
     running: Boolean,
+    /** The guest is another machine: Start and Stop make and end a connection. */
+    connects: Boolean,
     canStart: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
@@ -167,9 +171,9 @@ private fun StatusBar(
             PagedMenu(menuOpen, onDismiss = { menuOpen = false }, items = menu)
         }
         if (running) {
-            OutlinedButton(onClick = onStop) { Text("Stop") }
+            OutlinedButton(onClick = onStop) { Text(if (connects) "Disconnect" else "Stop") }
         } else {
-            Button(onClick = onStart, enabled = canStart) { Text("Start") }
+            Button(onClick = onStart, enabled = canStart) { Text(if (connects) "Connect" else "Start") }
         }
     }
 }
