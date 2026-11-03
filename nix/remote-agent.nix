@@ -18,9 +18,14 @@ in
     name = "remote-agent";
     runtimeInputs = [own.pocketnix-remote own.pocketnix-compositor pkgs.coreutils pkgs.util-linux pkgs.wl-clipboard];
     text = ''
-      # What keeps the agent's socket from the machine's other users.
+      # What keeps the sockets from the machine's other users: Wayland's has no peer check
+      # of its own, and the agent hands the GUI stream to whatever holds the GUI's.
       if [[ ''${XDG_RUNTIME_DIR:-} != /* ]]; then
         echo "remote-agent: XDG_RUNTIME_DIR isn't set; a login session sets it" >&2
+        exit 1
+      fi
+      if [[ $(stat -c '%u %a' "$XDG_RUNTIME_DIR" 2>/dev/null) != "$(id -u) 700" ]]; then
+        echo "remote-agent: XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR) must be a directory this user owns, mode 0700, as a login session's is" >&2
         exit 1
       fi
       dir=$XDG_RUNTIME_DIR/${remote.dir}

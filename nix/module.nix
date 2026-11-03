@@ -643,7 +643,11 @@ in {
         type = types.nullOr types.str;
         default = null;
         example = "notify-send shared";
-        description = "Run (by /bin/sh, as `pocketnix.guest.user`) on each delivered file, its path the last argument.";
+        description = ''
+          Run (by /bin/sh, as `pocketnix.guest.user`) on each delivered file, its path the
+          last argument. Any Android app can deliver to it through the share sheet's activity,
+          with no prompt, so the command must treat the file's name and content as untrusted.
+        '';
       };
     };
 

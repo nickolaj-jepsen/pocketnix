@@ -51,7 +51,8 @@ in {
           message = "pocketnix.remote.user: the remote agent never runs as root";
         }
         {
-          assertion = config.users.users ? ${cfg.user};
+          # Not `? ${cfg.user}`: `linger` below defines the attribute for any name.
+          assertion = config.users.users.${cfg.user}.isNormalUser || config.users.users.${cfg.user}.isSystemUser;
           message = "pocketnix.remote.user `${cfg.user}` is not in users.users";
         }
         {

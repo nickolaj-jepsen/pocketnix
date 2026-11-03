@@ -135,11 +135,13 @@ in
           wake = control("/tmp/a.sock")["snapshots"][W["TypeWake"]]
           assert wake["held"] is False and not wake.get("holders"), wake
 
-      with subtest("the machine's listeners aren't offered"):
+      # This build has no port watcher, so an empty snapshot alone says little: kept_off's
+      # config assertion and remote-config's are what hold offers off.
+      with subtest("with a port open, the snapshot of a build without a port watcher offers nothing"):
           remote.succeed(user("alice", "systemd-run --user --unit=listener ${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 18080"))
           remote.wait_for_open_port(18080)
           ports = control("/tmp/a.sock")["snapshots"][W["TypePortListeners"]]
-          assert not ports.get("listeners"), ports
+          assert ports["ports"] == [], ports
 
       with subtest("the gui stream reaches the compositor, and shows a remote's foot in zstd"):
           shows_foot("alice", "/tmp/a.sock")
@@ -155,6 +157,20 @@ in
       with subtest("a copy for a user whose services run refuses, and leaves them serving"):
           remote.fail(user("alice", "timeout 30 ${foreground}"))
           control("/tmp/a.sock")
+
+      with subtest("the foreground agent refuses a runtime directory that isn't the user's alone"):
+          for mode, owner in (("755", "carol"), ("700", "root")):
+              remote.succeed(f"install -d -m {mode} -o {owner} /tmp/rt")
+              status, out = remote.execute(user("carol", "timeout 30 ${foreground} 2>&1", XDG_RUNTIME_DIR="/tmp/rt"))
+              assert status == 1 and "XDG_RUNTIME_DIR" in out, (status, out)
+              remote.fail("test -e /tmp/rt/${remote.dir}")
+              remote.succeed("rm -rf /tmp/rt")
+
+      with subtest("the foreground agent ends when asked to listen on TCP, rather than retrying"):
+          status, out = remote.execute(user("carol", "timeout 30 ${foreground} --listen tcp:127.0.0.1:19177 2>&1"))
+          # 124 is the timeout's: still running.
+          assert status not in (0, 124) and "tcp:127.0.0.1:19177" in out, (status, out)
+          no_tcp_listener()
 
       with subtest("the foreground agent: a pty, its display, and the same admission"):
           def start_foreground():

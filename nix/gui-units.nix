@@ -84,8 +84,9 @@
   # A remote's config: the phone mustn't rebuild, power off or re-time the
   # machine. Nor does it get the machine's sessions kept awake, or its listeners
   # offered. `settings` are `File`'s other fields (terminal, forwards, share, …),
-  # and can't turn those back on. Without a user, sessions are the agent's own
-  # user; without a hostname, the agent asks the system.
+  # and can't turn those back on, nor make the machine managed by the phone. Without
+  # a user, sessions are the agent's own user; without a hostname, the agent asks
+  # the system.
   remoteAgentConfig = {
     hostname ? null,
     gui ? true,
@@ -137,7 +138,7 @@
           };
         };
       }) (["user"] ++ lib.optional (hostname == null) "hostname"))
-      settings)
+      (removeAttrs settings ["managed"]))
     {
       forwardOffers.enable = false;
       updates.disabled = true;

@@ -1047,7 +1047,9 @@ list of string
 
 
 
-Run (by /bin/sh, as ` pocketnix.guest.user `) on each delivered file, its path the last argument\.
+Run (by /bin/sh, as ` pocketnix.guest.user `) on each delivered file, its path the
+last argument\. Any Android app can deliver to it through the share sheet’s activity,
+with no prompt, so the command must treat the file’s name and content as untrusted\.
 
 
 
@@ -1872,8 +1874,8 @@ pocketnix.packages.${system}.pocketnix-compositor
 
 More of the agent’s config file (` File ` in ` go/internal/agent/config.go `):
 terminal profiles, forwards, the share directory and so on\. They can’t
-turn back on what a remote keeps off: updates, reclaim, timezone sync,
-wake locks and forward offers\.
+turn back on what a remote keeps off: updates, managed rebuilds, reclaim,
+timezone sync, wake locks and forward offers\.
 
 
 

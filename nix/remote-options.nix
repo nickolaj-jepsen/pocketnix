@@ -66,8 +66,8 @@ in {
       description = ''
         More of the agent's config file (`File` in `go/internal/agent/config.go`):
         terminal profiles, forwards, the share directory and so on. They can't
-        turn back on what a remote keeps off: updates, reclaim, timezone sync,
-        wake locks and forward offers.
+        turn back on what a remote keeps off: updates, managed rebuilds, reclaim,
+        timezone sync, wake locks and forward offers.
       '';
     };
   };
