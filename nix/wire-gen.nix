@@ -165,10 +165,10 @@
     ${lib.concatMapStrings rsGroup (groupsFor "rust" sections)}'';
 
   files = {
-    "go/internal/protocol/wire_gen.go" = goFile "protocol" [wire.agent wire.paths];
+    "go/internal/protocol/wire_gen.go" = goFile "protocol" [wire.agent wire.paths wire.release];
     "go/internal/image/wire_gen.go" = goFile "image" [wire.image];
     "core/src/main/java/dev/nickolaj/pocketnix/agent/Wire.kt" =
-      ktFile "dev.nickolaj.pocketnix.agent" "Wire" "The agent wire's constants (go/internal/protocol's, by the same names)." [wire.agent];
+      ktFile "dev.nickolaj.pocketnix.agent" "Wire" "The agent wire's and the release's constants (go/internal/protocol's, by the same names)." [wire.agent wire.release];
     "feature-gui/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =
       ktFile "dev.nickolaj.pocketnix.gui" "GuiWire" "The GUI protocol's constants (docs/gui-protocol.md; the compositor's protocol module has the same names)." [wire.gui];
     "compositor/src/wire_gen.rs" = rsFile [wire.gui wire.paths];
@@ -178,7 +178,7 @@
   guiFrameRows = lib.concatMapStrings (e: "| `${hex e.value}` | ${e.name} | ${e.direction} |\n") wire.gui.frames.entries;
 
   # A `*/` would end a KDoc early.
-  docs = lib.concatMap (g: lib.optional (g ? doc) g.doc ++ lib.concatMap (e: lib.optional (e ? doc) e.doc) g.entries) (groupsFor "kotlin" [wire.agent wire.gui]);
+  docs = lib.concatMap (g: lib.optional (g ? doc) g.doc ++ lib.concatMap (e: lib.optional (e ? doc) e.doc) g.entries) (groupsFor "kotlin" [wire.agent wire.gui wire.release]);
   badDocs = lib.filter (lib.hasInfix "*/") docs;
 
   paths = lib.attrNames files;

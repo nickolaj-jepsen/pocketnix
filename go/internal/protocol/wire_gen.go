@@ -349,3 +349,19 @@ const (
 	// The compositor's GUI socket, in the session user's runtime directory.
 	GUISocket = "pocketnix-gui.sock"
 )
+
+// A release's asset names.
+const (
+	ReleaseAPKFormat       = "pocketnix-%s.apk"
+	ReleaseBaseImageFormat = "pocketnix-base-%s.img.gz"
+)
+
+// Where a release's files are.
+const (
+	// The base URL of a version's files, with its trailing slash.
+	ReleaseURLFormat = "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v%s/"
+	// A flake input pinned to a release: this, then the version.
+	ReleaseFlakePrefix = "github:nickolaj-jepsen/pocketnix/v"
+	// Added to an asset's name, the name of its sha256sum file.
+	ReleaseSumSuffix = ".sha256"
+)

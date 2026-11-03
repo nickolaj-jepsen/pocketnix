@@ -16,7 +16,7 @@
 # name: the renderer wraps it for Go and Rust and puts it on one KDoc line for Kotlin.
 # `targets` keeps a Kotlin- or GUI-only edit out of the Go output, whose every change
 # rebuilds the guest image; an entry's narrow its group's. Entries keep list order;
-# groups render sorted by name. `release.cache` and `paths.remote` are plain data for Nix
+# groups render sorted by name. `release.cache`, `release.flake` and `paths.remote` are plain data for Nix
 # consumers and checks, not groups; other Nix consumers read a group through `values`.
 let
   # The compositor's default; the agent's MaxFrameBuffers follows from it.
@@ -1289,18 +1289,67 @@ in rec {
     };
   };
 
-  # Release names and the binary cache. A flake's nixConfig must be a literal, so
-  # flake.nix and templates/default/flake.nix are checked against `cache`, not generated.
-  release = {
+  # Release names and the binary cache. A flake's nixConfig and inputs must be literals and a
+  # workflow can't import anything, so those copies stay and nix/wire-release-check.nix holds
+  # them to this section. A `%s` is the release's version, which Go's fmt and Kotlin's format
+  # both fill in.
+  release = let
+    repo = "nickolaj-jepsen/pocketnix";
+    tagPrefix = "v";
+  in {
     repo = {
       targets = ["go" "kotlin"];
-      entries = [];
+      doc = "Where a release's files are.";
+      entries = [
+        {
+          name = "ReleaseURLFormat";
+          value = "https://github.com/${repo}/releases/download/${tagPrefix}%s/";
+          doc = "The base URL of a version's files, with its trailing slash.";
+        }
+        {
+          name = "ReleaseFlakePrefix";
+          value = "github:${repo}/${tagPrefix}";
+          targets = ["go"];
+          doc = "A flake input pinned to a release: this, then the version.";
+        }
+        {
+          name = "ReleaseSumSuffix";
+          value = ".sha256";
+          doc = "Added to an asset's name, the name of its sha256sum file.";
+        }
+      ];
     };
+    # `sums`: the release also publishes the asset's ReleaseSumSuffix file.
     assets = {
       targets = ["go" "kotlin"];
-      entries = [];
+      doc = "A release's asset names.";
+      entries = [
+        {
+          name = "ReleaseAPKFormat";
+          value = "pocketnix-%s.apk";
+          targets = ["go"];
+          sums = true;
+        }
+        {
+          name = "ReleaseBaseImageFormat";
+          value = "pocketnix-base-%s.img.gz";
+          sums = true;
+        }
+        {
+          name = "ReleasePackageIndexFormat";
+          value = "pocketnix-packages-%s.tsv.gz";
+          targets = ["kotlin"];
+          sums = false;
+        }
+      ];
     };
+    flake = {
+      ref = "github:${repo}";
+      tag = "${tagPrefix}%s";
+    };
+    # `name` is the cachix-action's, in the workflows.
     cache = {
+      name = "pocketnix";
       url = "https://pocketnix.cachix.org";
       key = "pocketnix.cachix.org-1:KklXzNwjpGzopowh99lwsL3IeaidLtH+Fw7wniLw9Nw=";
     };
