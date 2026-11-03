@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -47,8 +48,9 @@ class ShareActivity :
                 }
             }
             runOnUiThread {
+                val to = featureHost.guest.value.name
                 val msg = result.fold(
-                    { p -> if (uris.size > 1) "Shared ${uris.size} files to ${File(p).parent}" else "Shared to $p" },
+                    { p -> if (uris.size > 1) "Shared ${uris.size} files to $to: ${File(p).parent}" else "Shared to $to: $p" },
                     { e -> "Share failed: ${e.message}" }
                 )
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
