@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.agent
 
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -88,6 +90,22 @@ class ControlChannelTest {
         Thread.sleep(1_000)
         assertTrue(ch.link.value is ControlChannel.Link.Up)
         assertEquals(1, a.connections.get())
+    }
+
+    /** A collector that misses the drop between them must still see a change. */
+    @Test
+    fun eachConnectionIsANewLink() {
+        val streams = LinkedBlockingQueue<FakeConn>()
+        val a = agent { c ->
+            streams.put(c)
+            while (c.readJson() != null) Unit
+        }
+        val ch = ControlChannel(scope, "test")
+        ch.start(a.dialer)
+        val first = ch.awaitUp()
+        streams.take().input.close()
+        runBlocking { withTimeout(5_000) { ch.link.first { it == ControlChannel.Link.Down } } }
+        assertNotEquals(first, ch.awaitUp())
     }
 
     @Test

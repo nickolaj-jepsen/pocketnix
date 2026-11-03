@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.host.HostStateSource
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,6 +211,29 @@ class FeatureHostTest {
         assertTrue("host failures: $failures", failures.isEmpty())
     }
 
+    /** Holds the host's thread, as a busy main thread does, across [drop]ping the stream and the agent's reconnect. */
+    private fun reconnectUnseen(agent: Agent, host: Features) {
+        runBlocking(scope.coroutineContext[ContinuationInterceptor]!!) {
+            agent.drop()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (agent.fake.connections.get() < 2 || host.control.link.value !is ControlChannel.Link.Up) {
+                check(System.currentTimeMillis() < deadline) { "timed out waiting for the reconnect" }
+                Thread.sleep(10)
+            }
+        }
+    }
+
+    @Test
+    fun aReconnectTheHostNeverSawStillDetachesAndAttaches() {
+        val agent = Agent()
+        val f = Recording("one")
+        val host = host(agent, listOf(f))
+        assertEquals("attach", f.next())
+        reconnectUnseen(agent, host)
+        assertEquals("detach closeWindows=false work=cancelled", f.next())
+        assertEquals("attach", f.next())
+    }
+
     /** The phone's state, which a test sets; [log] records start and stop. */
     private class FakeSource(private val now: HostState) : HostStateSource {
         private val _state = MutableStateFlow<HostState?>(null)
@@ -238,5 +262,15 @@ class FeatureHostTest {
         assertEquals("stop", source.log.poll(5, TimeUnit.SECONDS))
         assertEquals("start", source.log.poll(5, TimeUnit.SECONDS))
         assertNotNull("sent again on the next link", agent.hostStates.poll(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun hostStateIsSentAgainAfterAReconnectTheHostNeverSaw() {
+        val agent = Agent()
+        val source = FakeSource(HostState("Europe/Copenhagen", online = true, metered = false, charging = true, batteryLow = false, powerSave = false))
+        val host = host(agent, listOf(HostFeature(source, debounceMs = 50)))
+        assertNotNull("sent on the first link", agent.hostStates.poll(5, TimeUnit.SECONDS))
+        reconnectUnseen(agent, host)
+        assertNotNull("the new stream's agent has none", agent.hostStates.poll(5, TimeUnit.SECONDS))
     }
 }

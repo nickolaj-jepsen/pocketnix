@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.agent
 import android.util.Log
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +40,10 @@ class ControlChannel(
         /**
          * [storageBalloon]: the agent caps the guest's free space at the phone's
          * (go/internal/protocol Hello). [features] is the agent's features map,
-         * null from a legacy agent.
+         * null from a legacy agent. [connection] differs per stream, so a
+         * reconnect is a new value even to a collector that missed the drop.
          */
-        data class Up(val agentVersion: String, val storageBalloon: Boolean = false, val features: Map<String, Int>? = null) : Link {
+        data class Up(val agentVersion: String, val storageBalloon: Boolean = false, val features: Map<String, Int>? = null, val connection: Long = 0) : Link {
             /** Whether the agent serves [feature] at [version] or later; a legacy agent serves protocol 1's ([Protocol.LEGACY_FEATURES]). */
             fun serves(feature: String, version: Int = 1): Boolean = features.serves(feature, version)
         }
@@ -81,6 +83,7 @@ class ControlChannel(
     val events: SharedFlow<JSONObject> = _events.asSharedFlow()
 
     private var job: Job? = null
+    private val connections = AtomicLong()
 
     @Volatile private var stream: AgentStream? = null
     private val requests = Mutex()
@@ -117,7 +120,7 @@ class ControlChannel(
                     if (!isActive) break
                     stream = s
                     unsupported.clear()
-                    val up = Link.Up(hello.optString("agent"), hello.optBoolean("storageBalloon"), Protocol.features(hello))
+                    val up = Link.Up(hello.optString("agent"), hello.optBoolean("storageBalloon"), Protocol.features(hello), connections.incrementAndGet())
                     _link.value = up
                     Log.i(TAG, "control stream up (agent ${hello.optString("agent")})")
                     backoff = MIN_BACKOFF_MS
