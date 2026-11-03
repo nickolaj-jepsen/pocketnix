@@ -4,7 +4,8 @@
 set -euo pipefail
 api=${1:?usage: boot.sh <api>}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-STATE=${POCKETNIX_EMU_STATE:-/tmp/pocketnix-emulator}
+# shellcheck disable=SC1091
+. "$(dirname "$0")/state.sh"
 avd=$STATE/emu$api
 port=5694 adb_port=5098
 mkdir -p "$avd/logs"
@@ -45,7 +46,8 @@ image.sysdir.1=system-images/android-$api/google_apis/x86_64/
 tag.id=google_apis
 CFG
 fi
-adb start-server >/dev/null 2>&1
+# Only the emulator's: a server left to scan USB would contend for a plugged-in phone.
+adb --one-device "$ANDROID_SERIAL" start-server >/dev/null 2>&1
 (unset LD_LIBRARY_PATH; exec "$sdk/emulator/emulator" -avd "g$api" -port $port -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect) >"$avd/logs/emulator.log" 2>&1 &
 echo $! >"$STATE/emulator.pid"
 end=$(($(date +%s) + 240))

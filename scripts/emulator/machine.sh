@@ -4,7 +4,8 @@
 # its own. Nothing touches ~/.ssh. usage: machine.sh start|stop|rekey
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-STATE=${POCKETNIX_EMU_STATE:-/tmp/pocketnix-emulator}
+# shellcheck disable=SC1091
+. "$(dirname "$0")/state.sh"
 D=$STATE/machine
 gradle_bin=$(nix eval --raw "$repo#apps.x86_64-linux.gradle.program" 2>/dev/null)
 sshd=$(grep -o "POCKETNIX_SSHD=[^ ]*" "$gradle_bin" | head -1 | cut -d= -f2 | tr -d "'\"")

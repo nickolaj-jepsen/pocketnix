@@ -14,8 +14,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$debug" ] || { sed -n '2,4p' "$0" >&2; exit 2; }
-export POCKETNIX_EMU_STATE=${POCKETNIX_EMU_STATE:-/tmp/pocketnix-emulator}
-STATE=$POCKETNIX_EMU_STATE
+# shellcheck disable=SC1091
+. "$here/state.sh"
+export POCKETNIX_EMU_STATE=$STATE
 mkdir -p "$STATE/out"
 cleanup() {
   adb emu kill >/dev/null 2>&1
