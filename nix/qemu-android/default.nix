@@ -9,10 +9,12 @@
     outputs = ["out"];
     postInstall = "";
   };
+  firmware = pkgs.buildPackages.callPackage ./firmware.nix {inherit (qemu) src;};
   readelf = "${pkgs.stdenv.cc.bintools.bintools}/bin/llvm-readelf";
 in {
   inherit qemu vhost-device-vsock;
-  # Its file names are engine-qemu's QEMU_EXECUTABLES.
+  # Its file names are engine-qemu's QEMU_EXECUTABLES and QEMU_FIRMWARE. The firmware goes the same
+  # way: Android extracts by name, and QEMU reads it from nativeLibraryDir.
   jniLibs =
     pkgs.buildPackages.runCommand "pocketnix-qemu-jnilibs" {
       # CI publishes this path with its closure to a public cache, and the NDK's terms forbid
@@ -23,9 +25,10 @@ in {
       mkdir -p $dir
       install -m 755 ${qemu}/bin/qemu-system-aarch64 $dir/libqemu-system-aarch64.so
       install -m 755 ${vhost-device-vsock}/bin/vhost-device-vsock $dir/libvhost-device-vsock.so
+      install -m 644 ${firmware} $dir/libedk2-aarch64.so
       # What a phone would otherwise be the first to find wrong: a library that isn't bionic can't be
       # found from nativeLibraryDir, and a 16 KB-page kernel refuses a smaller LOAD alignment.
-      for f in $dir/*; do
+      for f in $dir/libqemu-system-aarch64.so $dir/libvhost-device-vsock.so; do
         if ${readelf} -dW $f | grep NEEDED | grep -vE '\[lib(c|m|dl)\.so\]'; then
           echo "$f: not linked statically" >&2
           exit 1

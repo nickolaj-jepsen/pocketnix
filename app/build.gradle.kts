@@ -57,6 +57,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // engine-qemu's QEMU_FIRMWARE is no ELF to strip; each module strips what it packages.
+            keepDebugSymbols += "**/libedk2-aarch64.so"
         }
     }
 }
