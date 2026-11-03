@@ -187,6 +187,36 @@ stateDiagram-v2
   on connect and on changes, debounced. It belongs to the stream that
   sent it: without an app the guest is offline and on battery.
 
+## Guests
+
+- The app keeps a list of guests, with one active: the local VM and any number
+  of remotes (`core.GuestRecord`, stored by `core.GuestStore` in
+  `filesDir/guests.json`). The active one is what tabs, windows, Stop, the
+  tile, the notification and the features act on.
+- The local guest's preference files and paths have the names they had before
+  there were records, and a remote's are named after its id. The local guest's
+  names come from its id alone, so a list that's missing or unreadable only
+  costs the remotes their entries: the store keeps it aside and starts over.
+  An older app ignores the list. A stored id goes into file names, so the store
+  refuses one that isn't safe as a file name.
+- A switch ends the old guest's tabs and windows. Only the app's streams close,
+  so the local VM keeps running behind another guest, and going back
+  reconnects at once, with new sessions. Only the local VM holds guest RAM,
+  takes Android's memory limit and boots with the phone. The foreground service
+  stays while it runs, as it dies with the process, and a stop of a remote only
+  disconnects.
+- What Android keeps for the app has to fit several guests:
+  - Shortcuts: a pin is its guest's for good. A remote's id and intent name it,
+    and the local guest's are as they were, so an old pin means the local guest.
+    Launching another guest's app asks to switch.
+  - Documents: there is one root, the active guest's. A remote's document ids
+    name it, so a grant another app kept fails while another guest is active,
+    rather than reaching the same path there.
+  - The apps launcher's icon follows the active guest's config: there is one
+    alias for the app.
+  - A SAF tree permission is released only when no guest's list names the URI.
+  - Notification channels and ids are shared.
+
 ## Integrations
 
 The agent can't dial the app, so anything the guest starts is an event on
