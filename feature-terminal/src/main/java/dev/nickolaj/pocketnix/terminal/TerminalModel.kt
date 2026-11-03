@@ -94,9 +94,10 @@ interface TerminalModel {
         fun notify(title: String?, body: String)
 
         /**
-         * The program put [text] on the clipboard (OSC 52), and only that: a query
-         * (`?`) is no copy, and the user's copy is [TerminalSurface.Client.copy]. A
-         * program can't read the clipboard, so nothing here asks for its text.
+         * The program put [text] on the clipboard, such as by OSC 52: the program's
+         * own copy, never the user's, which is [TerminalSurface.Client.copy]. A query
+         * (`?`) is no copy, and a program can't read the clipboard, so nothing here
+         * asks for its text.
          */
         fun copy(text: String)
 

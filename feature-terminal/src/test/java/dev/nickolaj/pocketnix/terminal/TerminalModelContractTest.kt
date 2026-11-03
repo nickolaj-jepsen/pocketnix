@@ -123,10 +123,10 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         }
     }
 
-    private inner class Rig(columns: Int = 40, rows: Int = 6, version: String = "test-version") {
+    private inner class Rig(columns: Int, rows: Int, version: String, scrollback: Int) {
         val backend = Backend()
         val events = Events()
-        val model = fixture.engine.model(backend, 100, version).also {
+        val model = fixture.engine.model(backend, scrollback, version).also {
             it.listener = events
             it.resize(columns, rows, 10, 20)
         }
@@ -147,7 +147,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
 
     private val rigs = mutableListOf<Rig>()
 
-    private fun rig(columns: Int = 40, rows: Int = 6, version: String = "test-version") = Rig(columns, rows, version).also { rigs += it }
+    private fun rig(columns: Int = 40, rows: Int = 6, version: String = "test-version", scrollback: Int = 100) = Rig(columns, rows, version, scrollback).also { rigs += it }
 
     @After
     fun endSessions() = rigs.forEach { if (it.model.running) it.exit(0) }
@@ -372,7 +372,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     fun aPastedEscapeCantEndTheBracket() {
         val r = rig()
         r.output("$ESC[?2004h")
-        r.model.paste("x$ESC[201~y", submit = false)
+        r.model.paste("x$ESC[201~y\u009b201~z", submit = false)
         r.model.write("|end")
         val deadline = System.currentTimeMillis() + 5_000
         while (!r.backend.typed().endsWith("|end")) {
@@ -383,6 +383,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertTrue(typed, typed.startsWith("$ESC[200~") && typed.endsWith("$ESC[201~"))
         val body = typed.removePrefix("$ESC[200~").removeSuffix("$ESC[201~")
         assertFalse("an escape between the brackets: $body", ESC in body)
+        assertFalse("a C1 CSI between the brackets: $body", '\u009b' in body)
         assertEquals(1, Regex.escape("$ESC[201~").toRegex().findAll(typed).count())
     }
 
@@ -569,10 +570,12 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     @Test
     fun allOutputPrecedesTheEndAcrossThreads() {
         repeat(20) { round ->
-            val r = rig(columns = 80, rows = 24)
+            val r = rig(columns = 80, rows = 24, scrollback = 6000)
             val writer = Thread {
-                val line = "0123456789012345678901234567890123456789\r\n".toByteArray()
-                repeat(5000) { r.backend.sink.onOutput(line, 0, line.size) }
+                repeat(5000) { i ->
+                    val line = "%05d-0123456789012345678901234567890123\r\n".format(i).toByteArray()
+                    r.backend.sink.onOutput(line, 0, line.size)
+                }
                 val last = "THE-LAST-LINE".toByteArray()
                 r.backend.sink.onOutput(last, 0, last.size)
                 r.backend.sink.onExit(0, "bye")
@@ -586,6 +589,8 @@ class TerminalModelContractTest(private val fixture: Fixture) {
             writer.join()
             val transcript = r.model.transcript(Screen.ACTIVE)
             assertTrue("round $round: ${transcript.takeLast(200)}", Regex("THE-LAST-LINE\\s*.*bye").containsMatchIn(transcript))
+            val chunks = transcript.lines().filter { Regex("""\d{5}-.*""").matches(it) }.map { it.take(5).toInt() }
+            assertEquals("round $round", (0 until 5000).toList(), chunks)
         }
     }
 
