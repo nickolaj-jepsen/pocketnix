@@ -84,6 +84,11 @@ class ActiveGuest(
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
 
+    private val _removeFailed = MutableStateFlow<GuestRecord.Remote?>(null)
+
+    /** The remote the last [remove] couldn't finish, which it may have left half done; null after one that did. */
+    val removeFailed: StateFlow<GuestRecord.Remote?> = _removeFailed.asStateFlow()
+
     init {
         scope.launch {
             _engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
@@ -260,12 +265,20 @@ class ActiveGuest(
     /**
      * Removes remote [id] with its preferences and files; the active one goes
      * after a switch to the local guest, which isn't booted for it. An
-     * interrupted remove leaves the record, to run again.
+     * interrupted remove leaves the record, to run again. One that fails says so
+     * in [removeFailed].
      *
-     * @return false for the local guest, an id it doesn't know, or a switch that must wait
+     * @return false for the local guest, an id it doesn't know, a switch that must wait or files that wouldn't go
      */
     fun remove(id: String): Boolean {
         val g = store.find(id) as? GuestRecord.Remote ?: return false
+        val done = removeRemote(g)
+        _removeFailed.value = g.takeUnless { done }
+        return done
+    }
+
+    private fun removeRemote(g: GuestRecord.Remote): Boolean {
+        val id = g.id
         if (guest.value.id == id && !activate(GuestRecord.LOCAL_ID)) return false
         if (guest.value.id == id) {
             // A stop in progress finishes first.

@@ -43,6 +43,7 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
     var editing by remember { mutableStateOf<GuestRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
     val blocked = vm.switchBlocked()
+    val removeFailed by vm.active.removeFailed.collectAsState()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -50,6 +51,7 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 blocked?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                removeFailed?.let { Text("${it.name} couldn't be removed. Try again.", color = MaterialTheme.colorScheme.error) }
                 for (g in guests) {
                     Column {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

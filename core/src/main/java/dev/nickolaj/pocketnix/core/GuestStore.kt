@@ -154,7 +154,7 @@ class GuestStore(
      * refuses the local guest, an id that isn't [isSafeId], and a path a link
      * leads elsewhere; links inside are deleted, not followed.
      *
-     * @return false when it refused
+     * @return false when it refused, or a file wouldn't go; what's left can be deleted by another call
      */
     fun deleteFiles(id: String): Boolean {
         if (!isSafeId(id)) {
@@ -163,13 +163,22 @@ class GuestStore(
         }
         val root = File(filesDir, GUESTS_DIR)
         val dir = File(root, id)
-        if (dir.canonicalFile != File(File(filesDir.canonicalFile, GUESTS_DIR), id)) {
-            Log.w(TAG, "refusing to delete ${dir.path}: it leads out of $GUESTS_DIR")
-            return false
+        return try {
+            if (dir.canonicalFile != File(File(filesDir.canonicalFile, GUESTS_DIR), id)) {
+                Log.w(TAG, "refusing to delete ${dir.path}: it leads out of $GUESTS_DIR")
+                return false
+            }
+            if (Files.exists(dir.toPath())) walkAndDelete(dir.toPath())
+            true
+        } catch (e: IOException) {
+            Log.w(TAG, "deleting ${dir.path}: ${e.message}")
+            false
         }
-        if (!Files.exists(dir.toPath())) return true
+    }
+
+    private fun walkAndDelete(dir: Path) {
         Files.walkFileTree(
-            dir.toPath(),
+            dir,
             object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     Files.delete(file)
@@ -183,7 +192,6 @@ class GuestStore(
                 }
             }
         )
-        return true
     }
 
     /** The debug TCP agent at [address] (`host:port`), found or newly added; null when [address] names none. */

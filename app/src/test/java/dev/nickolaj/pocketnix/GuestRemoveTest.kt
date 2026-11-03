@@ -16,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 /** A remove takes all a remote keeps here, and nothing else. */
@@ -72,6 +73,26 @@ class GuestRemoveTest {
         assertEquals("the guest's disk", disk.readText())
         assertEquals(1024, rig.settings.of(local).memoryMb)
         assertEquals(setOf("hello"), ManagedPrefs(rig.context) { other }.packages)
+    }
+
+    @Test
+    fun filesThatWontGoFailTheRemoveAndSaySoAndItCanRunAgain() {
+        val desk = remote("desk")
+        keep(desk)
+        val stuck = File(files, "guests/desk/gui")
+        stuck.setWritable(false)
+        try {
+            assumeFalse("root deletes regardless", Files.isWritable(stuck.toPath()))
+            assertFalse(rig.store.deleteFiles("desk"))
+            assertFalse(rig.onHost { rig.active.remove("desk") })
+            assertEquals("the record stays, to run again", desk, rig.store.find("desk"))
+            assertEquals(desk, rig.active.removeFailed.value)
+        } finally {
+            stuck.setWritable(true)
+        }
+        assertTrue(rig.onHost { rig.active.remove("desk") })
+        assertNull(rig.store.find("desk"))
+        assertNull(rig.active.removeFailed.value)
     }
 
     @Test
