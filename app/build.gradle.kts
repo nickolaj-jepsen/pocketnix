@@ -52,6 +52,13 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // The QEMU engine execs its binaries from nativeLibraryDir, which needs them extracted at install.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
@@ -80,6 +87,7 @@ dependencies {
     implementation(project(":engine-disk"))
     implementation(project(":engine-avf"))
     implementation(project(":engine-remote"))
+    implementation(project(":engine-qemu"))
 
     testImplementation(project(":testing"))
     // SkeletonTest and AgentIntegrationTest read a pty stream and a tab's emulator themselves.

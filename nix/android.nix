@@ -12,6 +12,7 @@
       ndkVersions = ["28.2.13676358"];
     }).androidsdk;
   sdkRoot = "${sdk}/libexec/android-sdk";
+  qemuAndroid = import ./qemu-android {nixpkgs = pkgs.path;};
 in {
   packages = [pkgs.jdk21 pkgs.android-tools];
   env = {
@@ -20,5 +21,7 @@ in {
     JAVA_HOME = pkgs.jdk21.home;
     # AGP fetches a dynamically linked aapt2 from Maven, which can't run on NixOS.
     GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
+    # Native code from Nix, one variable per module that packages it, which reads it from its build.gradle.kts.
+    POCKETNIX_QEMU_JNILIBS = "${qemuAndroid.jniLibs}";
   };
 }
