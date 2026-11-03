@@ -41,12 +41,13 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
     val capabilities by vm.active.capabilities.collectAsState()
     val local = capabilities.localDisk
-    val rows = remember(local) { KnobRegistry.rows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
-    val fields = remember { mutableStateMapOf<Knob<*>, Any>().apply { rows.forEach { put(it.knob, it.field(s)) } } }
+    val inputs by s.visibilityChanges.collectAsState()
+    val rows = remember(local, inputs) { KnobRegistry.rows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
+    val form = remember { KnobForm(s) }
     var sharedFolders by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val stopped = state == VmState.Stopped || state is VmState.Failed
-    val valid = rows.all { it.value(fields.getValue(it.knob)) != null }
+    val valid = form.valid(rows)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -58,10 +59,10 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                 // Android's limit is on this process, which holds only a local VM.
                 val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
                 for (row in rows) {
-                    if (row.onlyWith == null || fields[row.onlyWith] == true) {
-                        val field = fields.getValue(row.knob)
+                    if (row.onlyWith == null || form.isOn(row.onlyWith)) {
+                        val field = form.field(row)
                         val hint = if (row.knob === KnobRegistry.memoryMb) (field as String).toIntOrNull()?.let { limit?.warning(it) } else null
-                        Field(row, field, hint = hint) { fields[row.knob] = it }
+                        Field(row, field, hint = hint) { form.edit(row, it) }
                     }
                 }
                 TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
@@ -69,13 +70,37 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = valid, onClick = {
-                rows.forEach { it.save(s, fields.getValue(it.knob)) }
+                form.save(rows)
                 onDismiss()
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
+}
+
+/**
+ * The dialog's fields: each row's as edited, else as stored, so the rows may
+ * change under it (the capabilities or the agent's features did) without
+ * losing what was typed.
+ */
+internal class KnobForm(private val values: KnobValues) {
+    private val edits = mutableStateMapOf<Knob<*>, Any>()
+
+    /** [row]'s editable form: a Boolean for a switch, else the text. */
+    fun field(row: KnobRow<*>): Any = edits[row.knob] ?: row.field(values)
+
+    fun edit(row: KnobRow<*>, field: Any) {
+        edits[row.knob] = field
+    }
+
+    fun isOn(knob: Knob<Boolean>): Boolean = edits[knob] as Boolean? ?: values[knob]
+
+    /** Whether every one of [rows] holds a value its knob takes. */
+    fun valid(rows: List<KnobRow<*>>): Boolean = rows.all { it.value(field(it)) != null }
+
+    /** Stores [rows]' valid values that changed. */
+    fun save(rows: List<KnobRow<*>>) = rows.forEach { it.save(values, field(it)) }
 }
 
 /** The row's editable form: a Boolean for a switch, else the text. */
