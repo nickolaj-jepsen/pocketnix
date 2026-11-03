@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
  * from the VM's start until the kernel starts or [timeoutMs] runs out. Space
  * is no entry's hotkey, and does nothing once the menu is up.
  */
-class BootMenu(private val console: ConsoleLog, private val scope: CoroutineScope, private val timeoutMs: Long = 20_000) {
+class BootMenu(private val console: ConsoleLog, private val scope: CoroutineScope, private val timeoutMs: Long = 120_000) {
     fun tap() {
         val watch = KernelWatch()
         val sink = ConsoleLog.Sink { data, offset, count ->
