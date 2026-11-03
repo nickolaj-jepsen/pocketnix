@@ -33,6 +33,10 @@ After changing `go/go.mod`, update `vendorHash` in `nix/go.nix`. After
 changing an option or bumping `flake.lock` (nixpkgs renders the doc), run
 `nix run .#options-doc` to regenerate `docs/options.md`.
 
+`:engine-qemu` takes the QEMU binaries from `POCKETNIX_QEMU_JNILIBS`, which
+`nix/android.nix` sets for the devshell and `nix run .#gradle`. Outside them a
+debug build goes without, and a release build fails rather than ship none.
+
 ## Test
 
 ```bash
@@ -42,6 +46,18 @@ go -C go vet ./... && go -C go test ./...
 nix run .#gradle -- testDebugUnitTest lintDebug
 nix fmt                               # Nix, Go and Kotlin (nix/treefmt.nix)
 ```
+
+Each Gradle module ([App modules](architecture.md#app-modules)) has its own tasks,
+which are the fast loop:
+
+```bash
+nix run .#gradle -- :<module>:testDebugUnitTest --tests '*<Name>*'
+nix run .#gradle -- :<module>:lintDebug
+nix build -L .#checks.x86_64-linux.module-deps   # who may depend on whom
+```
+
+Without `:<module>:`, a filter fails the build on any module with no matching
+test.
 
 The checks are `checks` in `flake.nix`; each VM test's file under `nix/`
 opens with what it covers, and the NixOS VM tests run on x86_64 only.
