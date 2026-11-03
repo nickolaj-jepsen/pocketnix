@@ -425,7 +425,7 @@ stays on the Pixel: it means pushing a whole image over the remote link.
 ### What a Pixel 9 can and can't tell
 
 The Pixel 9 family runs android14-6.1, like the Pixel 8 Pro. So a rented one
-tests stock Android and another SoC, but can't settle `app/AGENTS.md`'s reading
+tests stock Android and another SoC, but can't settle `engine-avf/AGENTS.md`'s reading
 that android15-6.6 and later restrict only protected VMs. That needs a Pixel 10
 on 6.6, which device streaming's documentation doesn't list; `models` has what
 it offers today.

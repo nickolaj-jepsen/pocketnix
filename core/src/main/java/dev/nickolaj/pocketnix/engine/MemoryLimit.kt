@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * Android's per-app memory limit out of front, as this phone's vendor config
- * gives it (app/AGENTS.md, MemoryLimiter). Apps have no API for it.
+ * gives it (engine-avf/AGENTS.md, MemoryLimiter). Apps have no API for it.
  */
 data class MemoryLimit(val notVisibleMib: Int, val notVisibleSwapMib: Int) {
     /** What to tell someone giving the VM [vmMib], or null when that fits the limit. */

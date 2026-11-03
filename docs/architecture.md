@@ -33,7 +33,7 @@ flowchart TB
 
 | Directory | What |
 |---|---|
-| `app/` | The Android app (Kotlin, Compose). AVF through reflection, since the API is `@SystemApi`. |
+| `app/` | The Android app (Kotlin, Compose), with the other modules under "App modules" beside it. |
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, vendored and changed to run over a stream instead of a local subprocess. |
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
@@ -42,8 +42,7 @@ flowchart TB
 ## App modules
 
 The app is split into Gradle modules by feature, each feature owning one or
-more of the agent's stream kinds on the app side. (The engine modules are
-coming in F11e; until then their code lives in `:app`'s packages.)
+more of the agent's stream kinds on the app side, and each engine has one.
 
 | Module | Holds |
 |---|---|
@@ -52,9 +51,9 @@ coming in F11e; until then their code lives in `:app`'s packages.)
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
-| `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF; a remote agent over SSH (and plain TCP in debug builds); QEMU (coming in Q1). |
+| `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over plain TCP in debug builds (SSH coming in R3); QEMU (coming in Q1). |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each. |
-| `:app` | `PocketnixApp` with the explicit lists of features and engines and the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules
@@ -73,7 +72,11 @@ coming in F11e; until then their code lives in `:app`'s packages.)
   against the namespace. Each package lives in one module, except two whose
   component names hold them there: `service`'s `SetupService` is
   `:feature-managed`'s, and `gui`'s `StopActivity` is `:app`'s, since it stops
-  the VM through `Vm`.
+  the VM through `Vm`. `engine` is `:core`'s (`VmEngine`, `ConsoleLog`), and an
+  engine module's package is below it, as its namespace is (`engine.avf`).
+- An engine module reaches no feature module, so what it needs of one comes
+  from `AppEngines`: `AvfEngine` takes `host.StorageBalloon`'s reserve as its
+  `diskReserve`.
 - Each library applies one convention plugin from `build-logic`,
   `pocketnix.android.library` or, with composables, `pocketnix.android.compose`;
   it holds the shared `android {}` defaults, so a module's build file has only

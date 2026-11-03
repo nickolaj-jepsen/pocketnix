@@ -131,7 +131,7 @@ object AvfReflect {
     /**
      * The phone's GPU through gfxstream, as Vulkan only. virtmgr pastes
      * `backend` into crosvm's `--gpu=` unchecked, which is the only way to
-     * reach the two crosvm options Pixel pKVM needs (app/AGENTS.md).
+     * reach the two crosvm options Pixel pKVM needs (engine-avf/AGENTS.md).
      */
     val GPU_GFXSTREAM = Gpu(
         backend = "gfxstream,fixed-blob-mapping=true,system-blob=true",

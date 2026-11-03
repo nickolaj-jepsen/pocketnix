@@ -58,13 +58,15 @@
   };
 in
   pkgs.runCommand "pocketnix-module-deps-check" {} ''
-    # The check itself: a module depending on another feature must fail it.
-    mkdir -p fixture/feature-a
-    echo 'dependencies { implementation(project(":feature-b")) }' > fixture/feature-a/build.gradle.kts
-    if ${lib.getExe check} fixture 2>/dev/null; then
-      echo "module-deps let :feature-a depend on :feature-b" >&2
-      exit 1
-    fi
+    # The check itself: a feature or an engine depending on a feature must fail it.
+    for from in feature-a engine-a; do
+      mkdir -p "fixture-$from/$from"
+      echo 'dependencies { implementation(project(":feature-b")) }' > "fixture-$from/$from/build.gradle.kts"
+      if ${lib.getExe check} "fixture-$from" 2>/dev/null; then
+        echo "module-deps let :$from depend on :feature-b" >&2
+        exit 1
+      fi
+    done
     ${lib.getExe check} ${src}
     touch $out
   ''

@@ -1,7 +1,7 @@
 # Traps in `:core`
 
 The repository's root `AGENTS.md` has the working rules and the traps
-that cross directories; `app/AGENTS.md` the ones around the VM.
+that cross directories; `engine-avf/AGENTS.md` the ones around the VM.
 
 ## Traps (verified on a Pixel 8 Pro, GrapheneOS, Android 17)
 
