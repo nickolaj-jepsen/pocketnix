@@ -117,3 +117,16 @@ func TestReadHelloError(t *testing.T) {
 		t.Fatalf("got %v, code %q", err, CodeOf(err))
 	}
 }
+
+func TestFeaturesNamesEveryFeatureAtItsVersion(t *testing.T) {
+	got := Features()
+	for _, name := range []string{"terminal", "video", "hostfs", "clipboard"} {
+		if got[name] < 1 {
+			t.Errorf("features = %v, want %s", got, name)
+		}
+	}
+	got["terminal"] = 0
+	if Features()["terminal"] == 0 {
+		t.Error("a call shared its map with an earlier one")
+	}
+}

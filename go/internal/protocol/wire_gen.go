@@ -81,6 +81,25 @@ const (
 	FeatureClipboardVersion = 1
 )
 
+// Features is the features map of a peer that serves every feature this tree
+// defines, each at the version it defines. Every call returns a new map.
+func Features() map[string]int {
+	return map[string]int{
+		FeatureTerminal:  FeatureTerminalVersion,
+		FeatureForward:   FeatureForwardVersion,
+		FeatureGUI:       FeatureGUIVersion,
+		FeatureVideo:     FeatureVideoVersion,
+		FeatureAudio:     FeatureAudioVersion,
+		FeatureFiles:     FeatureFilesVersion,
+		FeatureHostFS:    FeatureHostFSVersion,
+		FeatureControl:   FeatureControlVersion,
+		FeatureManaged:   FeatureManagedVersion,
+		FeatureHost:      FeatureHostVersion,
+		FeatureNotify:    FeatureNotifyVersion,
+		FeatureClipboard: FeatureClipboardVersion,
+	}
+}
+
 // Feature names, the keys of a Hello's features map. A peer that sends the
 // map serves only the features in it.
 const (

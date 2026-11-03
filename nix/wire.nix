@@ -593,6 +593,13 @@ in rec {
         map. A change to a feature that a peer must know of bumps its version.
       '';
       targets = ["go" "kotlin"];
+      goMapFunc = {
+        name = "Features";
+        doc = ''
+          Features is the features map of a peer that serves every feature this tree
+          defines, each at the version it defines. Every call returns a new map.
+        '';
+      };
       entries =
         map (f: {
           name = "${f.name}Version";

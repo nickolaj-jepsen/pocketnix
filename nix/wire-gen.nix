@@ -101,14 +101,22 @@
 
         ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}var ${g.list.go} = []string{${lib.concatMapStringsSep ", " (e: quote "go" e.value) g.entries}}
       ''
-      else ''
+      else
+        ''
 
-        ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}const (
-        ${lib.concatMapStrings (e:
-          lib.optionalString (e ? doc) (goComment "\t" 72 e.doc)
-          + "\t${ident "go" e}${lib.optionalString (g ? goType) " ${g.goType}"} = ${literal "go" g e}\n")
-        g.entries})
-      ''
+          ${lib.optionalString (g ? doc) (goComment "" 74 g.doc)}const (
+          ${lib.concatMapStrings (e:
+            lib.optionalString (e ? doc) (goComment "\t" 72 e.doc)
+            + "\t${ident "go" e}${lib.optionalString (g ? goType) " ${g.goType}"} = ${literal "go" g e}\n")
+          g.entries})
+        ''
+        + lib.optionalString (g ? goMapFunc) ''
+
+          ${goComment "" 74 g.goMapFunc.doc}func ${g.goMapFunc.name}() map[string]int {
+          ${"\t"}return map[string]int{
+          ${lib.concatMapStrings (e: "\t\t${lib.removeSuffix "Version" e.name}: ${e.name},\n") g.entries}${"\t"}}
+          }
+        ''
     );
   goFile = package: sections: ''
     // ${header}

@@ -2,8 +2,9 @@
 //
 // The app always dials (a guest can't dial an app over AVF vsock), every
 // connection to the same agent port. Each connection opens with one JSON line
-// from the app, a [Hello] naming the stream it wants, and the agent answers
-// with its own [Hello] or an [Error] before the stream's own traffic starts:
+// from the app, a [Hello] naming the stream it wants, and whatever serves that
+// stream answers with its own [Hello] or an [Error] before the stream's own
+// traffic starts: the agent, or the process it hands the stream to ([StreamGUI]):
 //
 //   - control: newline-delimited JSON messages both ways for the app's
 //     lifetime; the agent pushes [Config], [Updates], [Wake] and
@@ -30,25 +31,6 @@ func Negotiate(min, max int) (int, bool) {
 		v = max
 	}
 	return v, v >= min && v >= MinVersion
-}
-
-// Features is the features map of a peer that serves every feature this tree
-// defines, each at the version it defines. Every call returns a new map.
-func Features() map[string]int {
-	return map[string]int{
-		FeatureTerminal:  FeatureTerminalVersion,
-		FeatureForward:   FeatureForwardVersion,
-		FeatureGUI:       FeatureGUIVersion,
-		FeatureVideo:     FeatureVideoVersion,
-		FeatureAudio:     FeatureAudioVersion,
-		FeatureFiles:     FeatureFilesVersion,
-		FeatureHostFS:    FeatureHostFSVersion,
-		FeatureControl:   FeatureControlVersion,
-		FeatureManaged:   FeatureManagedVersion,
-		FeatureHost:      FeatureHostVersion,
-		FeatureNotify:    FeatureNotifyVersion,
-		FeatureClipboard: FeatureClipboardVersion,
-	}
 }
 
 // Storage answers a storage request: the root filesystem's size, what's in
