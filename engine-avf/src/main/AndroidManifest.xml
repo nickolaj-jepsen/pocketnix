@@ -10,7 +10,8 @@
         android:name="android.permission.USE_CUSTOM_VIRTUAL_MACHINE"
         tools:ignore="ProtectedPermissions" />
 
+    <!-- Not required: a phone without it still reaches remote machines; AvfEngine's requirements say what's missing. -->
     <uses-feature
         android:name="android.software.virtualization_framework"
-        android:required="true" />
+        android:required="false" />
 </manifest>
