@@ -15,14 +15,23 @@ object Protocol {
     const val MIN_VERSION = Wire.MIN_VERSION
     const val PORT = Wire.CONTROL_PORT
 
-    /** The app's features map, sent in its Hellos: the features it speaks, at their versions. */
+    /**
+     * The app's features map, sent in its Hellos: the features it speaks, at
+     * their versions. Not every feature in [Wire]: one goes here when the app
+     * has its side of it, which it hasn't of [Wire.FEATURE_VIDEO].
+     */
     val FEATURES: Map<String, Int> = mapOf(
         Wire.FEATURE_TERMINAL to Wire.FEATURE_TERMINAL_VERSION,
         Wire.FEATURE_FORWARD to Wire.FEATURE_FORWARD_VERSION,
         Wire.FEATURE_GUI to Wire.FEATURE_GUI_VERSION,
         Wire.FEATURE_AUDIO to Wire.FEATURE_AUDIO_VERSION,
         Wire.FEATURE_FILES to Wire.FEATURE_FILES_VERSION,
-        Wire.FEATURE_HOST_FS to Wire.FEATURE_HOST_FS_VERSION
+        Wire.FEATURE_HOST_FS to Wire.FEATURE_HOST_FS_VERSION,
+        Wire.FEATURE_CONTROL to Wire.FEATURE_CONTROL_VERSION,
+        Wire.FEATURE_MANAGED to Wire.FEATURE_MANAGED_VERSION,
+        Wire.FEATURE_HOST to Wire.FEATURE_HOST_VERSION,
+        Wire.FEATURE_NOTIFY to Wire.FEATURE_NOTIFY_VERSION,
+        Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION
     )
 
     /**

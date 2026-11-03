@@ -87,6 +87,16 @@ class FeatureNegotiationTest {
     }
 
     @Test
+    fun theAppsHelloNamesWhatItSpeaks() {
+        val (a, hellos) = fake(Protocol.FEATURES)
+        control(a.dialer)
+        val features = Protocol.features(hellos.poll(5, TimeUnit.SECONDS)!!)!!
+        for (name in listOf("control", "managed", "host", "notify", "clipboard")) {
+            assertTrue("no $name in $features", name in features)
+        }
+    }
+
+    @Test
     fun aLegacyAgentServesProtocolOnesFeatures() {
         val (a, _) = fake(null)
         val (up, cfg) = control(a.dialer)
