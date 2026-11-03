@@ -21,6 +21,7 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.BootMenu
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.vmNotice
@@ -62,6 +63,7 @@ class Vm internal constructor(
     private val scope = CoroutineScope(
         SupervisorJob() + main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
     )
+    private val sshKeys = engines.sshKeys
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
 
     // Before anything that reads a guest's name of a preference or a file.
@@ -221,7 +223,7 @@ class Vm internal constructor(
     val debugScope: CoroutineScope get() = scope
 
     /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
-    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, phase.value, active, features.dump(), only, lines)
+    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, phase.value, active, sshKeyLine(sshKeys), features.dump(), only, lines)
 
     /** Debug builds, over adb: see [AppFeatures.debugStats]. */
     fun debugStats(): String = parts.debugStats(active.engine.value.launched)

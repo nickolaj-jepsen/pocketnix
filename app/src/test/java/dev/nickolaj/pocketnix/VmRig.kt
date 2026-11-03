@@ -16,7 +16,7 @@ internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String>
     private val thread = Executors.newSingleThreadExecutor()
     private val main = thread.asCoroutineDispatcher()
     val local = FakeLocalEngine(localDialer)
-    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(local, engines, debug = true)) }
+    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(local, engines, debug = true) { error("this rig has no SSH key") }) }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
 

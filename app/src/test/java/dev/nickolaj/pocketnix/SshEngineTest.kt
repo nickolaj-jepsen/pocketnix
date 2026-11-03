@@ -1,0 +1,558 @@
+package dev.nickolaj.pocketnix
+
+import com.termux.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.GuestFiles
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.RealAgent
+import dev.nickolaj.pocketnix.agent.TestSshd
+import dev.nickolaj.pocketnix.agent.open
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.remote.SshEngine
+import dev.nickolaj.pocketnix.engine.remote.SshIdentity
+import dev.nickolaj.pocketnix.engine.remote.SshKeys
+import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.forward.PortForwards
+import dev.nickolaj.pocketnix.terminal.PtyBackend
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.io.PrintStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
+import java.security.KeyPairGenerator
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The SSH engine through OpenSSH to the real agent's unix socket: what a remote record does end to end. */
+class SshEngineTest {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val fixture by lazy { SshFixture() }
+    private val engines = mutableListOf<SshEngine>()
+    private val settings = { VmSettings(memoryMb = 512, cpus = 1, network = false) }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        engines.forEach { it.forceStop() }
+        fixture.close()
+    }
+
+    private fun engine(
+        record: GuestRecord.Remote = fixture.record,
+        keys: SshKeys = fixture.keys,
+        factory: SocketFactory = SocketFactory.getDefault(),
+        timeoutMs: Int = TIMEOUT_MS.toInt()
+    ) = SshEngine(record, keys, factory, timeoutMs).also { engines += it }
+
+    private fun await(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting for $what" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    private fun SshEngine.started(): SshEngine = apply {
+        start(settings, ConsoleLog())
+        await("the engine's state to settle, last $state") { state.value == VmState.Running || state.value is VmState.Failed }
+    }
+
+    private fun running(record: GuestRecord.Remote = fixture.record, timeoutMs: Int = TIMEOUT_MS.toInt()): AgentDialer = engine(record, timeoutMs = timeoutMs).started().let {
+        assertEquals(VmState.Running, it.state.value)
+        it.dialer!!
+    }
+
+    private suspend fun ControlChannel.awaitUp() = withTimeout(TIMEOUT_MS) { link.filterIsInstance<ControlChannel.Link.Up>().first() }
+
+    @Test
+    fun controlAndFeatures() = runBlocking {
+        val ctl = ControlChannel(scope, "test")
+        ctl.start(running())
+        val up = ctl.awaitUp()
+        assertEquals(1, up.features?.get("terminal"))
+        assertEquals("shell", withTimeout(TIMEOUT_MS) { ctl.config.filterNotNull().first() }.defaultProfile)
+        assertTrue(ctl.request("ping"))
+        ctl.stop()
+    }
+
+    private class Recorder : TerminalBackend.Sink {
+        private val out = ByteArrayOutputStream()
+        val done = CountDownLatch(1)
+
+        override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
+            synchronized(out) { out.write(data, offset, count) }
+            return true
+        }
+
+        override fun onExit(status: Int?, reason: String?) = done.countDown()
+
+        fun text() = synchronized(out) { out.toString(Charsets.UTF_8.name()) }
+    }
+
+    @Test
+    fun aPtyEchoes() {
+        val sink = Recorder()
+        val pty = PtyBackend(running(), "shell", "test")
+        pty.start(80, 24, 10, 20, sink)
+        val line = "echo pty-\$((6*7))\r".toByteArray()
+        pty.write(line, 0, line.size)
+        await("the echo") { sink.text().lines().any { it.trimEnd('\r') == "pty-42" } }
+        pty.close()
+        assertTrue(sink.done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+    }
+
+    /** A half-close: the file's commit comes back after the app's end of input, and a forward carries EOF both ways. */
+    @Test
+    fun halfCloseKeepsTheReplyReadable() = runBlocking {
+        val files = File(fixture.sshd.dir, "files").apply { mkdirs() }
+        val echo = ServerSocket(0)
+        val hostPort = ServerSocket(0).use { it.localPort }
+        thread(isDaemon = true) {
+            while (true) {
+                val c = runCatching { echo.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) { c.use { s -> s.getOutputStream().write("echo:".toByteArray() + s.getInputStream().readBytes()) } }
+            }
+        }
+        RealAgent(
+            """
+            {"shell":"/bin/sh", "filesRoot":"${files.path}",
+             "forwards":[{"name":"echo","guestPort":${echo.localPort},"hostPort":$hostPort}],
+             "terminal":{"profiles":[{"name":"shell"}]}}
+            """.trimIndent(),
+            unix = true
+        ).use { agent ->
+            val dialer = running(fixture.record.copy(socketPath = agent.socket.path))
+            GuestFiles(dialer, "test").write("notes.txt", 5).use { it.write("hello".toByteArray()) }
+            assertEquals("hello", File(files, "notes.txt").readText())
+
+            val ctl = ControlChannel(scope, "test")
+            ctl.start(dialer)
+            val cfg = withTimeout(TIMEOUT_MS) { ctl.config.filterNotNull().first() }
+            val forwards = PortForwards("test")
+            forwards.apply(cfg.forwards, dialer)
+            try {
+                Socket("127.0.0.1", cfg.forwards.single { it.name == "echo" }.hostPort).use { s ->
+                    s.getOutputStream().write("ping".toByteArray())
+                    s.shutdownOutput()
+                    assertEquals("echo:ping", String(s.getInputStream().readBytes()))
+                }
+            } finally {
+                forwards.apply(emptyList(), null)
+                ctl.stop()
+                echo.close()
+            }
+        }
+    }
+
+    /** B2, D19: a swapped host key connects to nothing until its exact fingerprint is pinned. */
+    @Test
+    fun aSwappedHostKeyIsRefusedUntilRePinned() {
+        val pin = fixture.record.hostKey!!
+        assertTrue(engine().started().state.value == VmState.Running)
+        fixture.sshd.stop()
+        fixture.sshd.newHostKey()
+        fixture.sshd.start()
+        val swapped = fixture.sshd.fingerprint()
+        assertNotEquals(pin, swapped)
+
+        val refused = engine().started()
+        assertTrue(refused.state.value is VmState.Failed)
+        assertNull(refused.dialer)
+        assertEquals(HostKeyRefusal(fixture.record.id, pin, swapped), refused.refusedHostKey.value)
+        assertFalse("nothing reached the login", fixture.sshd.log.readText().substringAfterLast("Server listening").contains("Accepted publickey"))
+
+        val again = engine(fixture.record.copy(hostKey = swapped)).started()
+        assertEquals(VmState.Running, again.state.value)
+        assertNull(again.refusedHostKey.value)
+    }
+
+    /** D19's first use goes the same way: no pin connects nothing, and offers what `ssh-keygen -l` prints. */
+    @Test
+    fun aFirstConnectionOffersTheFingerprint() {
+        val first = engine(fixture.record.copy(hostKey = null)).started()
+        assertTrue(first.state.value is VmState.Failed)
+        assertEquals(HostKeyRefusal(fixture.record.id, null, fixture.sshd.fingerprint()), first.refusedHostKey.value)
+    }
+
+    /** The app's way through it: the active guest offers the refusal, and pinning exactly that connects; a stale one pins nothing. */
+    @Test
+    fun aRefusalIsPinnedThroughTheActiveGuest() = GuestRig(
+        Files.createTempDirectory("ssh-guests").toFile(),
+        { error("no local VM") },
+        sshKeys = fixture.keys
+    ).use { rig ->
+        val stale = fixture.record.copy(hostKey = "SHA256:stale")
+        rig.store.put(stale)
+        rig.onHost { rig.active.activate(stale.id) }
+        rig.await("the refusal") { rig.active.refusedHostKey.value != null }
+        val refusal = rig.active.refusedHostKey.value!!
+        assertEquals(HostKeyRefusal(stale.id, "SHA256:stale", fixture.record.hostKey!!), refusal)
+
+        assertFalse("a pin that changed since confirms nothing", rig.onHost { rig.active.pinHostKey(refusal.copy(pinned = "SHA256:other")) })
+        assertEquals("SHA256:stale", (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
+
+        assertTrue(rig.onHost { rig.active.pinHostKey(refusal) })
+        assertEquals(refusal.offered, (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
+        rig.await("the link up") { rig.control.link.value is ControlChannel.Link.Up }
+        assertNull(rig.active.refusedHostKey.value)
+    }
+
+    /** A running engine's next connection is checked too: a swap behind a drop ends it. */
+    @Test
+    fun aKeySwappedBehindADropEndsTheEngine() = runBlocking {
+        val e = engine().started()
+        val ctl = ControlChannel(scope, "test")
+        ctl.start(e.dialer!!)
+        ctl.awaitUp()
+        fixture.sshd.stop()
+        fixture.sshd.newHostKey()
+        fixture.sshd.start()
+        await("the refusal") { e.state.value is VmState.Failed }
+        assertEquals(fixture.sshd.fingerprint(), e.refusedHostKey.value?.offered)
+        ctl.stop()
+    }
+
+    @Test
+    fun aDroppedConnectionTakesTheLinkDownAndComesBack() = runBlocking {
+        val e = engine().started()
+        val ctl = ControlChannel(scope, "test")
+        ctl.start(e.dialer!!)
+        val first = ctl.awaitUp()
+        val (open, _) = e.dialer!!.open(Protocol.hello("control", "test"))
+
+        val seen = mutableListOf<ControlChannel.Link>()
+        val watching = CountDownLatch(1)
+        thread(isDaemon = true) {
+            runBlocking {
+                ctl.link.first {
+                    watching.countDown()
+                    seen += it
+                    it == ControlChannel.Link.Down
+                }
+            }
+        }
+        watching.await()
+        fixture.sshd.dropConnections()
+
+        val second = withTimeout(TIMEOUT_MS) { ctl.link.filterIsInstance<ControlChannel.Link.Up>().first { it.connection != first.connection } }
+        assertNotEquals(first.connection, second.connection)
+        await("the drop to show") { ControlChannel.Link.Down in seen }
+        assertEquals("a drop isn't a stop", VmState.Running, e.state.value)
+        // Its end, past what the agent had sent before the drop.
+        runCatching { while (open.input.read() >= 0) Unit }
+        assertTrue(ctl.request("ping"))
+        ctl.stop()
+    }
+
+    @Test
+    fun theEngineReportsNoLocalCapabilities() {
+        assertEquals(EngineCapabilities.REMOTE, engine().capabilities)
+        with(engine().capabilities) {
+            assertFalse(power)
+            assertFalse(bootMenu)
+            assertFalse(localDisk)
+            assertNull(guestRam)
+            assertFalse(reclaim)
+            assertFalse(gpu)
+        }
+    }
+
+    /** What Android does to a network write on the main thread. */
+    private class MainThreadForbids(val forbidden: () -> Thread?) : SocketFactory() {
+        @Volatile var violations = 0
+
+        override fun createSocket(): Socket = object : Socket() {
+            override fun getOutputStream(): OutputStream {
+                val out = super.getOutputStream()
+                return object : OutputStream() {
+                    private fun check() {
+                        if (Thread.currentThread() === forbidden()) {
+                            violations++
+                            throw IOException("network on the main thread")
+                        }
+                    }
+
+                    override fun write(b: Int) {
+                        check()
+                        out.write(b)
+                    }
+
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        check()
+                        out.write(b, off, len)
+                    }
+
+                    override fun flush() = out.flush()
+                }
+            }
+        }
+
+        override fun createSocket(host: String, port: Int) = error("unused")
+        override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int) = error("unused")
+        override fun createSocket(host: InetAddress, port: Int) = error("unused")
+        override fun createSocket(address: InetAddress, port: Int, local: InetAddress, localPort: Int) = error("unused")
+    }
+
+    /** What the features' teardowns do on the main thread: no network from it, a reader woken, and the agent told after. */
+    @Test
+    fun closingAStreamAndStoppingSendNothingOnTheCallersThread() {
+        lateinit var main: Thread
+        val latch = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        val factory = MainThreadForbids { if (latch.count == 0L) main else null }
+        val e = engine(factory = factory).started()
+        val (s, _) = e.dialer!!.open(Protocol.hello("control", "test"))
+        val ended = CountDownLatch(1)
+        thread(isDaemon = true) {
+            runCatching { while (s.input.read() >= 0) Unit }
+            ended.countDown()
+        }
+        main = thread {
+            latch.countDown()
+            s.close()
+            e.forceStop()
+            done.countDown()
+        }
+        assertTrue(done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertTrue("the reader woke", ended.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(0, factory.violations)
+    }
+
+    /** Stop on an engine mid-connect: Stopped at once, and the connect's late end changes nothing. */
+    @Test
+    fun aStopDuringAConnectStaysStopped() {
+        fixture.sshd.freezeListener(true)
+        try {
+            val e = engine(timeoutMs = SHORT_TIMEOUT_MS)
+            e.start(settings, ConsoleLog())
+            assertEquals(VmState.Starting, e.state.value)
+            e.forceStop()
+            assertEquals(VmState.Stopped, e.state.value)
+            fixture.sshd.freezeListener(false)
+            Thread.sleep(2L * SHORT_TIMEOUT_MS)
+            assertEquals(VmState.Stopped, e.state.value)
+            assertNull(e.dialer)
+        } finally {
+            fixture.sshd.freezeListener(false)
+        }
+    }
+
+    /** A hung machine: close returns and wakes its reader though the machine will never answer, and Stop still stops. */
+    @Test
+    fun closeDoesNotWaitOnAHungMachine() {
+        val e = engine().started()
+        val (s, _) = e.dialer!!.open(Protocol.hello("control", "test"))
+        val ended = CountDownLatch(1)
+        thread(isDaemon = true) {
+            runCatching { while (s.input.read() >= 0) Unit }
+            ended.countDown()
+        }
+        fixture.sshd.freezeConnections(true)
+        try {
+            val closer = CountDownLatch(1)
+            thread(isDaemon = true) {
+                s.close()
+                e.forceStop()
+                closer.countDown()
+            }
+            assertTrue("close returned", closer.await(FROZEN_MS, TimeUnit.MILLISECONDS))
+            assertTrue("the reader woke", ended.await(FROZEN_MS, TimeUnit.MILLISECONDS))
+            assertEquals(VmState.Stopped, e.state.value)
+        } finally {
+            fixture.sshd.freezeConnections(false)
+        }
+    }
+
+    /**
+     * Data still crossing a closed stream must not kill the connection, which sshj does
+     * for data on a stream at EOF: the other streams, and new ones, carry on.
+     */
+    @Test
+    fun closingAStreamMidTransferLeavesTheOthersAlone() = runBlocking {
+        val files = File(fixture.sshd.dir, "big").apply { mkdirs() }
+        File(files, "big.bin").writeBytes(ByteArray(BIG_FILE) { (it % 251).toByte() })
+        RealAgent("""{"shell":"/bin/sh", "filesRoot":"${files.path}", "terminal":{"profiles":[{"name":"shell"}]}}""", unix = true).use { agent ->
+            val dialer = running(fixture.record.copy(socketPath = agent.socket.path))
+            val ctl = ControlChannel(scope, "test")
+            ctl.start(dialer)
+            val up = ctl.awaitUp()
+            repeat(TRANSFERS) {
+                val read = GuestFiles(dialer, "test").read("big.bin")
+                read.read(ByteArray(1024))
+                read.close()
+            }
+            assertTrue(ctl.request("ping"))
+            assertEquals("the same connection", up.connection, (ctl.link.value as ControlChannel.Link.Up).connection)
+            assertEquals(BIG_FILE, GuestFiles(dialer, "test").read("big.bin").use { it.readBytes().size })
+            ctl.stop()
+        }
+    }
+
+    /** A program that stops reading: its stream's writer just waits, past sshj's timeout, and nothing else does. */
+    @Test
+    fun aStalledWriterStallsNothingElseAndCloseFreesIt() = runBlocking {
+        val sink = ServerSocket(0)
+        val hostPort = ServerSocket(0).use { it.localPort }
+        RealAgent(
+            """
+            {"shell":"/bin/sh", "forwards":[{"name":"sink","guestPort":${sink.localPort},"hostPort":$hostPort}],
+             "terminal":{"profiles":[{"name":"shell"}]}}
+            """.trimIndent(),
+            unix = true
+        ).use { agent ->
+            val dialer = running(fixture.record.copy(socketPath = agent.socket.path), SHORT_TIMEOUT_MS)
+            val ctl = ControlChannel(scope, "test")
+            ctl.start(dialer)
+            ctl.awaitUp()
+            val hello = Protocol.hello("forward", "test").put("port", sink.localPort)
+            val (s, _) = dialer.open(hello)
+            val failed = CountDownLatch(1)
+            val written = java.util.concurrent.atomic.AtomicLong()
+            thread(isDaemon = true) {
+                val chunk = ByteArray(1 shl 16)
+                try {
+                    while (true) {
+                        s.output.write(chunk)
+                        written.addAndGet(chunk.size.toLong())
+                    }
+                } catch (_: IOException) {
+                    failed.countDown()
+                }
+            }
+            // Nothing reads the sink, so the write stops once the buffers on the way are full.
+            var last = -1L
+            await("the writer to stall") {
+                val now = written.get()
+                val stalled = now == last && now > 0
+                last = now
+                Thread.sleep(STALL_MS)
+                stalled
+            }
+            repeat(3) { assertTrue(ctl.request("ping")) }
+            // Only a wait shows sshj's window timeout didn't fire.
+            assertFalse("still waiting, not failed", failed.await(3L * SHORT_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            s.close()
+            assertTrue("close freed the writer", failed.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            assertTrue(ctl.request("ping"))
+            ctl.stop()
+            sink.close()
+        }
+    }
+
+    /** A record with no socket path finds the agent in the user's runtime directory, as a real remote's does. */
+    @Test
+    fun aBlankSocketPathAsksTheMachine() = runBlocking {
+        val runtime = Files.createTempDirectory("pn-run").toFile()
+        val sshd = TestSshd()
+        try {
+            sshd.authorize(fixture.identity.publicLine)
+            sshd.start(runtime)
+            File(runtime, "pocketnix").mkdirs()
+            val forwarded = ProcessBuilder(
+                System.getenv("POCKETNIX_AGENT"),
+                "--config",
+                File(fixture.agent.dir, "agent.json").path,
+                "--listen",
+                "unix:${File(runtime, "pocketnix/agent.sock")}",
+                "--no-power",
+                "--guest-socket",
+                File(runtime, "guest.sock").path
+            ).redirectErrorStream(true).redirectOutput(File(runtime, "agent.log")).start()
+            try {
+                await("the agent's socket") { File(runtime, "pocketnix/agent.sock").exists() }
+                val dialer = running(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint(), socketPath = ""))
+                val (s, hello) = dialer.open(Protocol.hello("control", "test"))
+                s.close()
+                assertEquals("hello", hello.getString("type"))
+            } finally {
+                forwarded.destroy()
+                forwarded.waitFor(5, TimeUnit.SECONDS)
+            }
+        } finally {
+            sshd.close()
+            runtime.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun anUnauthorizedKeyFailsAndSaysWhy() {
+        val other = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val e = engine(keys = SshKeys { SshIdentity(other, "test") }).started()
+        assertTrue(e.state.value is VmState.Failed)
+        assertTrue((e.state.value as VmState.Failed).message, (e.state.value as VmState.Failed).message.contains("authorized_keys"))
+        assertNull(e.refusedHostKey.value)
+    }
+
+    /** B3: after a whole session, the private key is in no log and not in the dump. */
+    @Test
+    fun thePrivateKeyReachesNoLogAndNotTheDump() = runBlocking {
+        val captured = ByteArrayOutputStream()
+        val out = System.out
+        val err = System.err
+        val tee = PrintStream(captured, true)
+        System.setOut(tee)
+        System.setErr(tee)
+        val dump: String
+        try {
+            val e = engine().started()
+            val ctl = ControlChannel(scope, "test")
+            ctl.start(e.dialer!!)
+            ctl.awaitUp()
+            ctl.stop()
+            dump = sshKeyLine(fixture.keys) + "\n" + e.state.value + "\n" + e.refusedHostKey.value
+            e.forceStop()
+        } finally {
+            System.setOut(out)
+            System.setErr(err)
+        }
+        val logs = captured.toString() + dump + fixture.sshd.log.readText() + File(fixture.agent.dir, "agent.log").readText()
+        val pkcs8 = fixture.keyPair.private.encoded
+        val secrets = listOf(
+            "PRIVATE KEY",
+            Base64.getEncoder().encodeToString(pkcs8),
+            // The seed alone: PKCS#8's last 32 bytes.
+            Base64.getEncoder().encodeToString(pkcs8.copyOfRange(pkcs8.size - 32, pkcs8.size))
+        )
+        for (s in secrets) assertFalse("found '${s.take(12)}…'", logs.contains(s))
+        assertTrue("the dump names the mechanism", dump.contains("key=test"))
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 20_000L
+        const val POLL_MS = 20L
+        const val FROZEN_MS = 5_000L
+        const val STALL_MS = 500L
+        const val SHORT_TIMEOUT_MS = 1_000
+        const val BIG_FILE = 8 shl 20
+        const val TRANSFERS = 5
+    }
+}

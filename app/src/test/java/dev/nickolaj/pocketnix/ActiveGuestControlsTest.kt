@@ -3,7 +3,6 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.engine.remote.SSH_REQUIREMENT
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.provision.diskInUse
 import dev.nickolaj.pocketnix.service.tileLine
@@ -141,18 +140,17 @@ class ActiveGuestControlsTest {
         assertTrue(diskInUse(rig.active.local))
     }
 
-    /** R3's record with this build's engine: it can be active, and says what it lacks. */
+    /** A machine that doesn't answer: the record stays active and says why, with no power over anything. */
     @Test
-    fun anSshRecordReportsItsRequirementAndFailsClearly() {
-        val ssh = deskRecord.copy(id = "ssh-desk", transport = GuestRecord.Transport.SSH, user = "me")
+    fun anSshRecordNothingAnswersFailsClearly() {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val ssh = deskRecord.copy(id = "ssh-desk", transport = GuestRecord.Transport.SSH, host = "127.0.0.1", port = port, user = "me")
         rig.store.put(ssh)
         assertTrue(rig.onHost { rig.active.activate(ssh.id) })
 
         assertEquals(ssh, rig.store.active.value)
-        val engine = rig.active.engine.value
-        assertEquals(listOf(SSH_REQUIREMENT), engine.requirements(rig.context).map { it.id })
-        assertFalse(engine.requirements(rig.context).single().satisfied)
-        assertTrue(engine.state.value is VmState.Failed)
+        rig.await("the connection refused") { rig.active.engine.value.state.value is VmState.Failed }
+        assertEquals(emptyList<String>(), rig.active.engine.value.requirements(rig.context).map { it.id })
         assertFalse(rig.active.capabilities.value.power)
     }
 

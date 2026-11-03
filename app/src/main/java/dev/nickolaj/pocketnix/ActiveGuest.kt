@@ -8,6 +8,8 @@ import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.HostKeyChecking
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -81,6 +84,11 @@ class ActiveGuest(
 
     /** The active engine's state. */
     val state: StateFlow<VmState> = _engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, _engine.value.state.value)
+
+    /** The active guest's host key awaiting the user's word: [pinHostKey], or leave it refused. */
+    val refusedHostKey: StateFlow<HostKeyRefusal?> = _engine
+        .flatMapLatest { (it as? HostKeyChecking)?.refusedHostKey ?: flowOf(null) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
@@ -265,6 +273,18 @@ class ActiveGuest(
         if (record.id != guest.value.id) return
         settings.switchTo(record)
         if (!_engine.value.state.value.up()) setEngine(record)
+    }
+
+    /**
+     * The user confirmed [refusal]'s key: pins exactly that fingerprint, so a key
+     * swapped again since is refused again, and connects if it's the active guest.
+     *
+     * @return false when the guest is gone, or its pin isn't what [refusal] was shown against
+     */
+    fun pinHostKey(refusal: HostKeyRefusal): Boolean {
+        if (!store.pinHostKey(refusal.guest, refusal.pinned, refusal.offered)) return false
+        if (refusal.guest == guest.value.id) start()
+        return true
     }
 
     /** Adds [record] and returns it, under an id no guest has. */

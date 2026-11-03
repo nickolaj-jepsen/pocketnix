@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.remote.SshEngine
 import dev.nickolaj.pocketnix.engine.remote.TcpEngine
 import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
@@ -38,15 +39,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
  * The walking skeleton: the app's main path against the real Go agent over
  * TCP, POCKETNIX_AGENT (which `nix run .#gradle` sets). Under CI it fails
- * rather than skips without the agent. A step whose work item hasn't landed
- * is skipped as `pending: <item>`.
+ * rather than skips without the agent.
  */
 class SkeletonTest {
     private lateinit var agent: RealAgent
@@ -157,10 +156,33 @@ class SkeletonTest {
         assertTrue(up.serves("terminal"))
     }
 
+    /** [mainPath] again with the active engine SSH's: Hellos, control and a pty tab through OpenSSH to the agent's unix socket. */
     @Test
-    fun mainPathOverSsh() = pending("R3")
+    fun mainPathOverSsh() = SshFixture().use { ssh ->
+        runBlocking {
+            val engine = SshEngine(ssh.record, ssh.keys)
+            engine.start({ VmSettings(memoryMb = 512, cpus = 1, network = false) }, ConsoleLog())
+            withTimeout(10_000) { engine.state.first { it != VmState.Starting } }
+            assertEquals(VmState.Running, engine.state.value)
+            val dialer = engine.dialer!!
+            val ctl = ControlChannel(scope, "pocketnix skeleton")
+            ctl.start(dialer)
+            withTimeout(10_000) { ctl.link.filterIsInstance<ControlChannel.Link.Up>().first() }
+            assertEquals("shell", withTimeout(10_000) { ctl.config.filterNotNull().first() }.defaultProfile)
 
-    private fun pending(item: String) = assumeTrue("pending: $item", false)
+            val sink = Recorder()
+            val pty = PtyBackend(dialer, null, "pocketnix skeleton")
+            pty.start(80, 24, 10, 20, sink)
+            val line = "echo skeleton-ok\r".toByteArray()
+            pty.write(line, 0, line.size)
+            sink.awaitLine("skeleton-ok")
+            pty.close()
+            assertTrue(sink.done.await(10, TimeUnit.SECONDS))
+            ctl.stop()
+            engine.forceStop()
+            assertNull(engine.dialer)
+        }
+    }
 
     private class Recorder : TerminalBackend.Sink {
         private val out = ByteArrayOutputStream()

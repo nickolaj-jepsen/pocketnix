@@ -20,6 +20,8 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.remote.SshIdentity
+import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.remoteEngine
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.hostfs.UriGrants
@@ -30,6 +32,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.backend
 import java.io.Closeable
 import java.io.File
+import java.security.KeyPairGenerator
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -150,7 +153,8 @@ class GuestRig(
     localDialer: AgentDialer,
     debug: Boolean = true,
     blocker: () -> String? = { null },
-    seed: () -> GuestStore.Seed = { GuestStore.Seed() }
+    seed: () -> GuestStore.Seed = { GuestStore.Seed() },
+    sshKeys: SshKeys = SshKeys { SshIdentity(KeyPairGenerator.getInstance("Ed25519").generateKeyPair(), "test") }
 ) : Closeable {
     private val thread = Executors.newSingleThreadExecutor()
     private val dispatcher = thread.asCoroutineDispatcher()
@@ -187,7 +191,7 @@ class GuestRig(
             ActiveGuest(
                 store,
                 local,
-                { remoteEngine(it, debug) },
+                { remoteEngine(it, debug, sshKeys) },
                 settings,
                 ConsoleLog(),
                 control,

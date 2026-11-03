@@ -307,17 +307,18 @@ internal class AppFeatures(
 
     /**
      * The control dump: the VM's own line, the guests and the local VM's state
-     * behind them, then the terminal background and where it came from, what
+     * behind them, [sshKey]'s line, then the terminal background and where it came from, what
      * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
         add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value}")
+        add(sshKey)
         add(terminal.themeLine())
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
         // The CLI's dumpReboots reads this line.

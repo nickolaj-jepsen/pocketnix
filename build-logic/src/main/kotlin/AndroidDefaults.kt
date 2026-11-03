@@ -26,7 +26,7 @@ internal fun Project.configureAndroidDefaults() {
     }
     tasks.withType<Test>().configureEach {
         // The integration tests' opt-ins (nix run .#gradle sets them): inputs, so setting one reruns the tests.
-        for (name in listOf("POCKETNIX_AGENT", "POCKETNIX_COMPOSITOR", "POCKETNIX_GUI_CLIENT")) {
+        for (name in listOf("POCKETNIX_AGENT", "POCKETNIX_COMPOSITOR", "POCKETNIX_GUI_CLIENT", "POCKETNIX_SSHD")) {
             inputs.property(name, providers.environmentVariable(name).orElse(""))
         }
     }
