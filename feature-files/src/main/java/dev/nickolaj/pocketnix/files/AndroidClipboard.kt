@@ -34,6 +34,10 @@ class AndroidClipboard(private val context: Context) : PhoneClipboard {
         return ClipSnapshot(text, types, desc.timestamp, sensitive)
     }
 
+    override fun forget() {
+        clip = null
+    }
+
     override fun putText(label: String, text: String, sensitive: Boolean) = set(ClipData.newPlainText(label, text), sensitive)
 
     override fun putData(label: String, mime: String, sensitive: Boolean, fill: (OutputStream) -> Unit) {

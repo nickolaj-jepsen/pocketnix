@@ -308,8 +308,11 @@ The active guest is where the phone's data goes, so with a machine active it lea
 
 - Android's share sheet sends to the active guest (`~/Inbox`, by default) at once, without
   asking which, and the toast names it. Other apps can use the share sheet too.
-- The clipboard syncs to the connected guest whenever the app gains focus, a clip an
-  app marks sensitive included. It's only held back while no guest is connected.
+- The clipboard syncs to the connected guest whenever the app gains focus. A clip marked
+  sensitive stays on the phone, as text, types and bytes; pasting it into a tab yourself
+  still works, and a Wayland app on the machine means retyping it. The mark
+  (`EXTRA_IS_SENSITIVE`) is the copying app's choice, so a password manager that doesn't set
+  it is an ordinary clip, and syncs.
 - The phone's network, battery and power-saving state go there as to a VM.
 
 What the machine can do to the phone is less: its config can't open a phone port. Its

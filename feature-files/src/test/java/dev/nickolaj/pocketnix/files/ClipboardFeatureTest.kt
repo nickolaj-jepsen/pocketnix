@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -46,7 +47,13 @@ class ClipboardFeatureTest {
         /** What the next clip seen on focus offers the guest. */
         @Volatile var snapshot: ClipSnapshot? = null
 
-        override fun seen(clip: ClipData): ClipSnapshot? = snapshot
+        override fun seen(clip: ClipData): ClipSnapshot? = snapshot.also { forgotten = false }
+
+        @Volatile private var forgotten = false
+
+        override fun forget() {
+            forgotten = true
+        }
 
         override fun putText(label: String, text: String, sensitive: Boolean) = log.put("text $text sensitive=$sensitive")
 
@@ -57,6 +64,7 @@ class ClipboardFeatureTest {
         }
 
         override fun <T> withData(mime: String, send: (size: Long, input: InputStream) -> T): T {
+            if (forgotten) throw IOException("it was forgotten")
             val bytes = pasted?.toByteArray() ?: throw IOException("nothing to paste")
             return send(bytes.size.toLong(), bytes.inputStream())
         }
@@ -132,7 +140,7 @@ class ClipboardFeatureTest {
     fun aGuestCopyReachesTheClipboardAndIsNotHandedBack() {
         val clipboard = Clipboard()
         val feature = ClipboardFeature(clipboard, "test")
-        harness.start(agent(listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "hello").put("sensitive", true))).dialer, listOf(feature))
+        harness.start(agent(listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "hello").put("sensitive", true))).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("text hello sensitive=true", clipboard.next())
         // The push's handler has finished once the host's thread is past it.
         harness.onHost {}
@@ -150,7 +158,7 @@ class ClipboardFeatureTest {
         val clipboard = Clipboard()
         val feature = ClipboardFeature(clipboard, "test")
         val marker = Marker()
-        harness.start(agent(emptyList()).dialer, listOf(feature, marker))
+        harness.start(agent(emptyList()).dialer, listOf(feature, marker), capabilities = ON_PHONE)
         harness.awaitTrue("the feature's attach") { marker.attached }
 
         feature.clipboardSeen(clip)
@@ -170,7 +178,7 @@ class ClipboardFeatureTest {
         feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("from android")))
         feature.guestChanged(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null))
 
-        harness.start(agent(emptyList()).dialer, listOf(feature, marker))
+        harness.start(agent(emptyList()).dialer, listOf(feature, marker), capabilities = ON_PHONE)
         harness.awaitTrue("the feature's attach") { marker.attached }
         assertNull(requests.poll(1, TimeUnit.SECONDS))
     }
@@ -184,7 +192,7 @@ class ClipboardFeatureTest {
             c.output.flush()
             c.readJson()
         }
-        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test")))
+        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test")), capabilities = ON_PHONE)
         assertEquals("data image/png png!", clipboard.next())
     }
 
@@ -198,7 +206,7 @@ class ClipboardFeatureTest {
             c.send(JSONObject().put("type", Wire.TYPE_DONE))
             shared.put("${c.hello.optString("ref")} ${bytes.decodeToString()}")
         }
-        harness.start(agent.dialer, listOf(ClipboardFeature(Clipboard(pasted = "from android"), "test")))
+        harness.start(agent.dialer, listOf(ClipboardFeature(Clipboard(pasted = "from android"), "test")), capabilities = ON_PHONE)
         assertEquals("p1 from android", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
@@ -217,7 +225,7 @@ class ClipboardFeatureTest {
             ended.countDown()
         }
         val marker = Marker()
-        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test"), marker))
+        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test"), marker), capabilities = ON_PHONE)
         assertTrue("the copy's stream opened", started.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
 
         // The link goes first, as when the agent exits first in a graceful stop.
@@ -233,8 +241,8 @@ class ClipboardFeatureTest {
     private fun sentText(): String? = nextRequest()?.takeIf { it.getString("type") == Wire.TYPE_SET_CLIPBOARD }?.getString("text")
 
     /** Attaches [feature] to [guest] and waits until it has. */
-    private fun attach(feature: ClipboardFeature, guest: Guest, marker: Marker = Marker()): Marker {
-        harness.start(guest.dialer, listOf(feature, marker))
+    private fun attach(feature: ClipboardFeature, guest: Guest, marker: Marker = Marker(), capabilities: EngineCapabilities = ON_PHONE): Marker {
+        harness.start(guest.dialer, listOf(feature, marker), capabilities = capabilities)
         harness.awaitTrue("the feature's attach") { marker.attached }
         return marker
     }
@@ -292,7 +300,7 @@ class ClipboardFeatureTest {
         }.also { agents += it }
         val feature = ClipboardFeature(Clipboard(), "test")
         feature.offer(text("seen early"))
-        harness.start(a.dialer, listOf(feature))
+        harness.start(a.dialer, listOf(feature), capabilities = ON_PHONE)
         // Unanswered until [answer]: the clip is on its way.
         assertEquals("seen early", sentText())
 
@@ -603,7 +611,67 @@ class ClipboardFeatureTest {
         assertEquals("newer", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
+    /** Off the phone it doesn't cross by itself: no text, no types. The next plain clip is the next thing the agent hears. */
+    @Test
+    fun aSensitiveClipStaysOffAGuestOffThePhone() {
+        val feature = ClipboardFeature(Clipboard(), "test")
+        attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("hunter2", sensitive = true))
+        feature.offer(ClipSnapshot("", listOf("application/x-key"), 2, sensitive = true))
+        feature.offer(text("plain", at = 3))
+        assertEquals("plain", sentText())
+    }
+
+    @Test
+    fun aPasteOffThePhoneIsRefusedForASensitiveClip() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("hunter2", sensitive = true))
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    @Test
+    fun aPlainClipStillCrossesOffThePhoneAndAnswersItsPaste() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = ClipboardFeature(Clipboard(pasted = "plain"), "test")
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("plain"))
+        assertEquals("plain", sentText())
+        guestPastes()
+        assertEquals("plain", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+    }
+
+    /** What was seen for one guest answers no other, sensitive or not, with no focus in between. */
+    @Test
+    fun aSwitchForgetsWhatWasSeen() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = ClipboardFeature(Clipboard(pasted = "plain"), "test")
+        attach(feature, pastingGuest(shared))
+        feature.offer(text("plain"))
+        assertEquals("plain", sentText())
+        feature.guestChanged(GuestRecord.Local("Phone", "avf"))
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    /** A password manager's clear must clear this copy too, on a phone's guest as on a remote. */
+    @Test
+    fun aClipboardFoundEmptyIsForgotten() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        attach(feature, pastingGuest(shared))
+        feature.offer(text("hunter2", sensitive = true))
+        assertTrue(nextRequest()!!.getBoolean("sensitive"))
+        feature.clipboardSeen(null)
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
     private companion object {
+        // A guest on this phone: the same device, so a sensitive clip keeps its mark and crosses.
+        val ON_PHONE = EngineCapabilities.REMOTE.copy(power = true, localDisk = true)
         val SERVING = Protocol.FEATURES + (Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION)
     }
 }

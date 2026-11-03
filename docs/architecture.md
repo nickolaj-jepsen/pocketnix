@@ -289,7 +289,10 @@ ref. With no app connected, a request fails instead of queueing.
   takes Android's from a `subscribe-clipboard` connection. A password
   manager's copy stays marked sensitive on either side (Android's
   `EXTRA_IS_SENSITIVE`, Wayland's `x-kde-passwordManagerHint`), and the
-  bridge never offers a guest's back to Wayland.
+  bridge never offers a guest's back to Wayland. A clip marked sensitive
+  doesn't cross to a guest off the phone by itself, as text, types or bytes;
+  the mark is the copying app's choice, so an unmarked secret does. What the app
+  saw of the clipboard ends with a switch of guests, or when it finds it empty.
 - File provider: a `DocumentsProvider` over `files.root`. Reads are ranged
   over one stream per open descriptor. Writes go to a temporary file beside
   the target, which the writer's close fsyncs and renames over it, so readers
