@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
+import dev.nickolaj.pocketnix.ui.GuestsDialog
 import dev.nickolaj.pocketnix.ui.SettingsDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,7 +102,9 @@ class AppUi(
             bootMenu = engine.capabilities.bootMenu,
             canStart = unmet.isEmpty(),
             power = engine.capabilities.power,
-            showGuests = false,
+            // Debug builds can add a TCP agent there; else a list of one offers nothing.
+            showGuests = guests.size > 1 || BuildConfig.DEBUG,
+            guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show("app.settings") { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
