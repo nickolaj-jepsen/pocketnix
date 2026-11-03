@@ -63,16 +63,22 @@ class ShareActivity :
         else -> emptyList()
     }.filter(::shareable)
 
-    /**
-     * Only other apps' content: a file: URI, or one of this app's own
-     * providers, would be read with this app's rights, so any app could have
-     * it copy its private files (the disk image) into the guest.
-     */
     private fun shareable(uri: Uri): Boolean {
-        val ok = uri.scheme == "content" && uri.authority?.startsWith("$packageName.") != true && uri.authority != packageName
+        val ok = shareableContent(uri.scheme, uri.authority, packageName) { packageManager.resolveContentProvider(it, 0)?.packageName }
         if (!ok) Log.w("ShareActivity", "refusing to share $uri")
         return ok
     }
 
     private fun share(files: dev.nickolaj.pocketnix.agent.GuestFiles, uri: Uri): String = withSize(this, uri) { name, size, input -> files.share(name, size, input) }
 }
+
+/**
+ * Whether a shared URI is other apps' content: a file: URI, or one of package
+ * [self]'s own providers, would be read with this app's rights, so any app
+ * could have it copy its private files into the guest.
+ *
+ * [ownerOf] names the package holding a provider's authority; null is fine, as
+ * package visibility hides other apps' providers. It gets what ContentResolver
+ * resolves: the authority without the `user@` prefix it strips.
+ */
+internal fun shareableContent(scheme: String?, authority: String?, self: String, ownerOf: (String) -> String?): Boolean = scheme == "content" && authority != null && ownerOf(authority.substringAfterLast('@')) != self
