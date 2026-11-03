@@ -60,7 +60,7 @@ class FeatureHostTest {
     private class Recording(
         override val id: String,
         override val events: Map<String, (JSONObject) -> Unit> = emptyMap(),
-        private val failAttach: Boolean = false
+        private val failAttach: Throwable? = null
     ) : Feature {
         val log = LinkedBlockingQueue<String>()
         private var work: Job? = null
@@ -68,7 +68,7 @@ class FeatureHostTest {
         override fun attach(host: FeatureHost, scope: CoroutineScope) {
             log.put("attach")
             work = scope.launch { awaitCancellation() }
-            if (failAttach) error("attach fails")
+            failAttach?.let { throw it }
         }
 
         override fun detach(closeWindows: Boolean) {
@@ -196,7 +196,7 @@ class FeatureHostTest {
     @Test
     fun aFeatureThatThrowsInAttachIsContained() {
         val agent = Agent()
-        val bad = Recording("bad", failAttach = true)
+        val bad = Recording("bad", failAttach = IllegalStateException("attach fails"))
         val good = Recording("good")
         host(agent, listOf(bad, good))
         assertEquals("attach", good.next())
@@ -208,6 +208,19 @@ class FeatureHostTest {
         assertEquals("attach", good.next())
         assertTrue(generateSequence { bad.next() }.any { it == "attach" })
         assertTrue(scope.isActive)
+        assertTrue("host failures: $failures", failures.isEmpty())
+    }
+
+    /** A class R8 removed, or a native library that's missing, is an Error in a feature's code. */
+    @Test
+    fun anErrorInAFeatureIsContainedToo() {
+        val got = LinkedBlockingQueue<Int>()
+        val agent = Agent(listOf(JSONObject().put("type", "boom"), JSONObject().put("type", "test-push").put("n", 7)))
+        val bad = Recording("bad", mapOf("boom" to { _ -> throw NoClassDefFoundError("handler") }), failAttach = UnsatisfiedLinkError("attach"))
+        val good = Recording("good", mapOf("test-push" to { ev -> got.put(ev.getInt("n")) }))
+        host(agent, listOf(bad, good))
+        assertEquals("attach", good.next())
+        assertEquals(7, got.poll(5, TimeUnit.SECONDS))
         assertTrue("host failures: $failures", failures.isEmpty())
     }
 

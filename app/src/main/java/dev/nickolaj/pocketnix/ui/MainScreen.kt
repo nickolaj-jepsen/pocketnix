@@ -192,9 +192,9 @@ private fun TabRow(entries: List<TabEntry>) {
                     mark = e.mark,
                     title = e.title,
                     selected = e.selected,
-                    onSelect = e.select,
+                    onSelect = { guard("selecting tab ${e.id}", e.select) },
                     onLongPress = { menuOpen = true },
-                    onClose = e.close
+                    onClose = e.close?.let { close -> { guard("closing tab ${e.id}", close) } }
                 )
                 PagedMenu(menuOpen, onDismiss = { menuOpen = false }) { guard("building the tab menu", emptyList()) { e.menu().map { it.toAction() } } }
             }

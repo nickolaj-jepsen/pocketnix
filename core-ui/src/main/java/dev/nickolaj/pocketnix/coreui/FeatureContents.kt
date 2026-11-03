@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import dev.nickolaj.pocketnix.core.FeatureContent
+import dev.nickolaj.pocketnix.core.guard
 
 /** [FeatureContent] drawn by a composable. */
 class ComposeContent(val draw: @Composable () -> Unit) : FeatureContent
@@ -31,7 +32,7 @@ class TabSurface(
     val footer: @Composable () -> Unit
 ) : FeatureContent
 
-/** Asks [question] before a destructive tap; [onYes] runs after [onDismiss]. */
+/** Asks [question] before a destructive tap; [onYes] runs after [onDismiss], and what it throws is contained ([guard]). */
 @Composable
 fun ConfirmDialog(question: String, onDismiss: () -> Unit, onYes: () -> Unit) {
     AlertDialog(
@@ -40,7 +41,7 @@ fun ConfirmDialog(question: String, onDismiss: () -> Unit, onYes: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 onDismiss()
-                onYes()
+                guard("the answer to '$question'") { onYes() }
             }) { Text("Yes") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
