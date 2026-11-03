@@ -15,8 +15,9 @@ import java.security.KeyPairGenerator
  * POCKETNIX_AGENT or POCKETNIX_SSHD, and fails under CI.
  */
 internal class SshFixture(config: String = """{"shell":"/bin/sh", "terminal":{"profiles":[{"name":"shell"}]}}""") : Closeable {
-    val agent = RealAgent(config, unix = true)
+    // First: it's what skips without its binary, and the agent would be left running.
     val sshd = TestSshd()
+    val agent = RealAgent(config, unix = true)
     val keyPair: KeyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
     val identity = SshIdentity(keyPair, "test")
     val keys = SshKeys { identity }

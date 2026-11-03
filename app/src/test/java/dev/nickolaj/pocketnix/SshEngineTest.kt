@@ -56,7 +56,8 @@ import org.junit.Test
 /** The SSH engine through OpenSSH to the real agent's unix socket: what a remote record does end to end. */
 class SshEngineTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val fixture by lazy { SshFixture() }
+    private val made = lazy { SshFixture() }
+    private val fixture by made
     private val engines = mutableListOf<SshEngine>()
     private val settings = { VmSettings(memoryMb = 512, cpus = 1, network = false) }
 
@@ -64,7 +65,7 @@ class SshEngineTest {
     fun tearDown() {
         scope.cancel()
         engines.forEach { it.forceStop() }
-        fixture.close()
+        if (made.isInitialized()) fixture.close()
     }
 
     private fun engine(
