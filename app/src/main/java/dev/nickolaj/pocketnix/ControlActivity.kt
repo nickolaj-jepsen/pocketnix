@@ -116,7 +116,7 @@ class ControlActivity : Activity() {
         /** START, debug builds: `host:port` activates that TCP agent's guest record, and `""` the local guest ([ActiveGuest.tcpExtra]). */
         const val EXTRA_TCP = "tcp"
 
-        // Knob extras (START's, and SETUP's releaseUrl) are declared in KnobRegistry.
+        // Knob extras (START's, and SETUP's releaseUrl) are in KnobRegistry.all.
         const val EXTRA_USER = "user"
 
         /** Comma-separated service ids ([dev.nickolaj.pocketnix.managed.SERVICES]). */

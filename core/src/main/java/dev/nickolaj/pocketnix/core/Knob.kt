@@ -3,9 +3,9 @@ package dev.nickolaj.pocketnix.core
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * A user- or debug-selectable setting, declared once: the settings dialog's
- * row, `ControlActivity`'s extra and the `knobs` control method all come from
- * the declaration.
+ * A user- or debug-selectable setting, declared once: `ControlActivity`'s extra
+ * and the `knobs` control method come from the declaration. Its settings row, if
+ * it has one, is by hand in `KnobRegistry.rows`.
  *
  * [id] is also the preference key, unless [storage] keeps the value
  * elsewhere, so a renamed knob loses stored values. An intent without

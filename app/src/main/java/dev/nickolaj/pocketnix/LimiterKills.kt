@@ -14,7 +14,7 @@ import dev.nickolaj.pocketnix.core.R as CoreR
 
 /**
  * Tells the user once when Android's memory limiter killed the app, and so the
- * VM (app/AGENTS.md, MemoryLimiter): to them it looks like an unexplained
+ * VM (engine-avf/AGENTS.md, MemoryLimiter): to them it looks like an unexplained
  * power-off. The kill is REASON_OTHER, so only its description tells it apart,
  * and the docs don't promise that description's format.
  */
