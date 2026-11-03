@@ -8,7 +8,6 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
-import dev.nickolaj.pocketnix.core.VisibilityContext
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +43,7 @@ class KnobRegistryTest {
     private fun settings(debug: Boolean = true) = Settings(
         { name -> files.getOrPut(name) { MemoryPrefs() } },
         GuestRecord.Local("phone", "avf"),
-        { VisibilityContext(AppInfo("1.0", debug), emptySet(), null) }
+        KnobInputs(AppInfo("1.0", debug), emptySet())
     )
 
     /** A feature that declares [knobs], as the app's do. */
@@ -175,6 +174,16 @@ class KnobRegistryTest {
         assertTrue(wake.value)
         s.wakeLocks = false
         assertFalse(wake.value)
+    }
+
+    @Test
+    fun aLegacyAgentLeavesNoFeaturesMapBehind() {
+        val whenLegacy = Knob("legacy", KnobType.BOOL, false, Visibility.When { it.features == null }, KnobScope.LIVE, perGuest = true)
+        val s = settings()
+        s.agentSeen(mapOf("gui" to 1))
+        assertFalse(s.visible(whenLegacy))
+        s.agentSeen(null)
+        assertTrue(s.visible(whenLegacy))
     }
 
     private fun listed(s: Settings, from: List<Knob<*>> = knobs): Map<String, JSONObject> {

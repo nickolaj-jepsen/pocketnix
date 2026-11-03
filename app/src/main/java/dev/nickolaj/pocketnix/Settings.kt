@@ -15,6 +15,7 @@ import kotlin.reflect.KProperty
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 /** One preference file. */
@@ -32,21 +33,40 @@ interface KnobPrefs {
 }
 
 /**
+ * What [Visibility.When] predicates decide on, for every guest; the contract
+ * is [VisibilityContext]'s. Safe from any thread.
+ */
+class KnobInputs(private val app: AppInfo, private val engines: Set<String>) {
+    private val seen = MutableStateFlow<Map<String, Map<String, Int>>>(emptyMap())
+
+    /** Changes with what [context] returns. */
+    val changes: StateFlow<Any> get() = seen
+
+    fun context(guest: GuestRecord) = VisibilityContext(app, engines, seen.value[guest.id])
+
+    /** [guest]'s agent came up with [features], null from a legacy agent. */
+    fun agentSeen(guest: GuestRecord, features: Map<String, Int>?) = seen.update { if (features == null) it - guest.id else it + (guest.id to features) }
+
+    /** [guest] is gone: another record may come to have its id. */
+    fun forget(guest: GuestRecord) = seen.update { it - guest.id }
+}
+
+/**
  * The knobs' values ([KnobRegistry]) for a guest, and the app's state stored
  * beside them. A stored value reads back as stored, unparsed; a knob that
- * isn't visible in [visibility] reads its default, whatever is stored. Per-guest knobs live in the guest's file of [PREFS], the
+ * isn't visible in [inputs] reads its default, whatever is stored. Per-guest knobs live in the guest's file of [PREFS], the
  * rest in [PREFS] itself; for the local guest the two are one file.
  */
 class Settings(
     private val prefs: (String) -> KnobPrefs,
     guest: GuestRecord,
-    private val visibility: () -> VisibilityContext
+    private val inputs: KnobInputs
 ) : KnobValues {
-    /** [guest]'s. No engines or agent features reach here, so a `Visibility.When` knob sees none. */
-    constructor(context: Context, guest: GuestRecord) : this(
+    /** [guest]'s, in the app's preferences. */
+    constructor(context: Context, guest: GuestRecord, inputs: KnobInputs) : this(
         { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
         guest,
-        AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG).let { app -> { VisibilityContext(app, emptySet(), null) } }
+        inputs
     )
 
     @Volatile private var guest = guest
@@ -59,16 +79,33 @@ class Settings(
     fun switchTo(to: GuestRecord) {
         guest = to
         own = prefs(to.prefsName(PREFS))
+        reread()
+    }
+
+    /** Each [flow] takes its value again: what [visible] decides on may have changed. */
+    fun reread() {
         for ((knob, flow) in flows) flow.value = get(knob)
     }
 
+    /** This guest's agent came up with [features] (see [KnobInputs.agentSeen]); [reread]s. */
+    fun agentSeen(features: Map<String, Int>?) {
+        inputs.agentSeen(guest, features)
+        reread()
+    }
+
+    /** Remote [gone] was removed; its id starts over in [inputs]. */
+    fun forget(gone: GuestRecord) = inputs.forget(gone)
+
+    /** Changes when [visible]'s answers may have, beside a switch. */
+    val visibilityChanges: StateFlow<Any> get() = inputs.changes
+
     /** [to]'s values, whichever guest this follows. */
-    fun of(to: GuestRecord) = Settings(prefs, to, visibility)
+    fun of(to: GuestRecord) = Settings(prefs, to, inputs)
 
     private fun storeOf(knob: Knob<*>) = if (knob.perGuest) own else shared
 
     /** Whether [knob] is shown and takes its extra. */
-    fun visible(knob: Knob<*>): Boolean = knob.visibility.allows(visibility())
+    fun visible(knob: Knob<*>): Boolean = knob.visibility.allows(inputs.context(guest))
 
     override fun <T : Any> get(knob: Knob<T>): T {
         knob.storage?.let { return it.read(guest) ?: knob.default }

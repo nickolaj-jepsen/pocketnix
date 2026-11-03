@@ -66,7 +66,7 @@ class Vm internal constructor(
 
     // Before anything that reads a guest's name of a preference or a file.
     private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(SharedKnobPrefs(app.getSharedPreferences(Settings.PREFS, Context.MODE_PRIVATE)), appInfo.debug) }
-    val settings = Settings(app, guestStore.active.value)
+    val settings = Settings(app, guestStore.active.value, KnobInputs(appInfo, engines.available))
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 

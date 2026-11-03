@@ -161,7 +161,7 @@ class GuestRig(
     val settings = Settings(
         { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
         store.active.value,
-        { dev.nickolaj.pocketnix.core.VisibilityContext(AppInfo("1.0", debug), emptySet(), null) }
+        KnobInputs(AppInfo("1.0", debug), emptySet())
     )
     val local = FakeLocalEngine(localDialer)
     val control = ControlChannel(io, "test")

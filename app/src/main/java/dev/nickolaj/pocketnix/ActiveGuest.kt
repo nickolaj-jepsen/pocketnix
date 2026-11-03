@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -94,6 +95,13 @@ class ActiveGuest(
             _engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
                 // A switch may overtake its old engine's last state on its way here.
                 if (e === _engine.value) control.follow(s, e.dialer)
+            }
+        }
+        scope.launch {
+            // On the thread that switches guests, which drops the link first: an Up seen here is the active guest's.
+            control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
+                settings.agentSeen(up.features)
+                localSettings.reread()
             }
         }
     }
@@ -291,6 +299,7 @@ class ActiveGuest(
         data.delete(g)
         if (!store.deleteFiles(id)) return false
         store.remove(id)
+        settings.forget(g)
         features().guestRemoved(g)
         return true
     }

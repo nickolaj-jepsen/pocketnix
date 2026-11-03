@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import android.content.Context
+import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
@@ -23,6 +24,7 @@ import org.junit.Test
 
 /** The guest list across installs: an upgrade moves nothing, and no state of the list can cost the local guest. */
 class GuestStoreTest {
+    private val testInputs = KnobInputs(AppInfo("1.0", true), emptySet())
     private val files = Files.createTempDirectory("guest-store").toFile()
 
     @After
@@ -79,7 +81,7 @@ class GuestStoreTest {
         assertFalse("nothing moved into a guest's directory", File(files, "guests").exists())
 
         // Each store reads what was there through the record.
-        assertEquals(4096, Settings(context, local).memoryMb)
+        assertEquals(4096, Settings(context, local, testInputs).memoryMb)
         assertEquals("me", ManagedPrefs(context) { local }.selections?.user)
         assertEquals(setOf("firefox"), PrefsOverrideStore(context) { local }.load().keys)
         assertEquals(listOf("Books"), SharedFolders(context, { local }, { listOf(local) }, RecordedGrants()).folders.value.map { it.name })
@@ -195,7 +197,7 @@ class GuestStoreTest {
         val store = store { legacyTcpSeed(SharedKnobPrefs(prefs), debug = true) }
         val remote = store.active.value
         assertNotEquals("the seed's record is active", GuestRecord.LOCAL_ID, remote.id)
-        val settings = Settings(context, remote)
+        val settings = Settings(context, remote, testInputs)
         settings.memoryMb = 1024
         File(remote.dirIn(files), "gui").mkdirs()
 

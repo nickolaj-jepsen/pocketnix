@@ -66,14 +66,21 @@ sealed interface Visibility {
 
     data object DebugOnly : Visibility
 
+    /** Asked at every read, so a predicate over [VisibilityContext.features] follows the agent; see there for a stopped guest. */
     data class When(val shown: (VisibilityContext) -> Boolean) : Visibility
 }
 
+/** What a [Visibility.When] decides on, for the guest whose values are read. */
 data class VisibilityContext(
     val app: AppInfo,
     /** Ids of the engines this phone can run. */
     val engines: Set<String>,
-    /** The active guest's agent's features map, null before a link or from a legacy agent. */
+    /**
+     * The last features map seen from this guest's agent, kept while the guest
+     * is down so its knobs can be set before it starts. Null when this process
+     * hasn't seen one, or the agent last came up without one (a legacy agent):
+     * what null means is the predicate's to decide.
+     */
     val features: Map<String, Int>?
 )
 
