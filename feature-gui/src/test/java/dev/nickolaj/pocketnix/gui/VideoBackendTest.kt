@@ -1,0 +1,370 @@
+package dev.nickolaj.pocketnix.gui
+
+import android.content.ContextWrapper
+import android.content.res.Resources
+import android.util.DisplayMetrics
+import android.view.SurfaceControl
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Refusal
+import dev.nickolaj.pocketnix.agent.Wire
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The desktop's lifetime and handshake (docs/video-protocol.md), against a stand-in for the bridge. */
+class VideoBackendTest {
+    private class Stream(val hello: JSONObject, val conn: FakeConn) {
+        val received = LinkedBlockingQueue<Frames.Frame>()
+
+        fun json(o: String) {
+            synchronized(conn.output) { Frames.write(conn.output, GuiWire.JSON, o.toByteArray()) }
+        }
+
+        /** The next frame of [type], skipping others. */
+        fun next(type: Int): Frames.Frame {
+            while (true) {
+                val f = received.poll(5, TimeUnit.SECONDS) ?: error("no frame of type $type")
+                if (f.type == type) return f
+            }
+        }
+
+        fun nextJson(type: String): JSONObject {
+            while (true) {
+                val o = JSONObject(String(next(GuiWire.JSON).payload))
+                if (o.optString("type") == type) return o
+            }
+        }
+    }
+
+    private val streams = LinkedBlockingQueue<Stream>()
+    private val refusals = LinkedBlockingQueue<Refusal>()
+    private val agents = ArrayList<FakeAgent>()
+    private val outputs = CopyOnWriteArrayList<String>()
+
+    private val answer: (JSONObject) -> Map<String, Any> = { h ->
+        mapOf("width" to h.getInt("width"), "height" to h.getInt("height"), "scale" to h.getDouble("scale"), "codec" to "h264", "instance" to "i-1")
+    }
+
+    private fun agent(): FakeAgent = FakeAgent(refuse = { refusals.poll() }, answer = answer) { conn ->
+        val s = Stream(conn.hello, conn)
+        streams.add(s)
+        try {
+            while (true) s.received.add(Frames.read(conn.input) ?: break)
+        } catch (_: IOException) {
+        }
+    }.also { agents += it }
+
+    private val output = object : VideoOutput {
+        override fun streamStarted(width: Int, height: Int) {
+            outputs += "started ${width}x$height"
+        }
+
+        override fun unit(unit: VideoMessage.AccessUnit) {
+            outputs += "unit ${unit.seq}"
+        }
+
+        override fun sizeChanged(width: Int, height: Int) {
+            outputs += "size ${width}x$height"
+        }
+
+        override fun streamEnded() {
+            outputs += "ended"
+        }
+
+        override fun attach(parent: SurfaceControl, width: Int, height: Int) {}
+        override fun detach() {}
+        override fun describe() = "fake"
+    }
+
+    private class PhoneContext : ContextWrapper(null) {
+        @Suppress("DEPRECATION")
+        override fun getResources(): Resources = object : Resources(null, null, null) {
+            override fun getDisplayMetrics() = DisplayMetrics().apply {
+                widthPixels = 1000
+                heightPixels = 2000
+                density = 2f
+            }
+        }
+    }
+
+    private object NoOverrides : OverrideStore {
+        override fun load() = emptyMap<String, AppOverride>()
+        override fun save(app: String, o: AppOverride?) {}
+    }
+
+    private val backend = VideoBackend(PhoneContext(), "test", NoOverrides) { _, _ -> output }
+
+    private val host = object : WindowHost {
+        override val windowId = Video.WINDOW
+        override val surface: WindowSurface? = null
+        override fun dismiss() {}
+        override fun toplevelChanged() {}
+        override fun settingsChanged() {}
+        override fun cursor(name: String) {}
+        override fun minimize() {}
+        override fun fullscreen(on: Boolean) {}
+    }
+
+    @After
+    fun tearDown() {
+        backend.stop(closeWindows = true)
+        agents.forEach { it.close() }
+    }
+
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!done()) {
+            assertTrue("timed out waiting for $what", System.currentTimeMillis() < deadline)
+            Thread.sleep(10)
+        }
+    }
+
+    private fun viewIs(width: Int, height: Int, scale: Float = 2f) {
+        backend.bindForTest(host)
+        backend.windowState(host, WindowState(Video.WINDOW, width, height, scale, focused = true, visible = true, maximized = true))
+    }
+
+    private fun stream(): Stream = streams.poll(10, TimeUnit.SECONDS) ?: error("no stream was opened")
+
+    private fun assertNoStream(a: FakeAgent, connections: Int) {
+        Thread.sleep(600)
+        assertEquals("a redial", connections, a.connections.get())
+    }
+
+    private fun up(): Pair<FakeAgent, Stream> {
+        val a = agent()
+        backend.start(a.dialer, false)
+        backend.open()
+        viewIs(1000, 2000)
+        val s = stream()
+        waitFor("the answer") { backend.ready.value }
+        return a to s
+    }
+
+    @Test
+    fun theDesktopStartsWhenOpenedNotWithTheGuest() {
+        val a = agent()
+        backend.start(a.dialer, false)
+        viewIs(1000, 2000)
+        Thread.sleep(300)
+        assertEquals(0, a.connections.get())
+        assertEquals(emptyList<WindowTab>(), backend.tabWindows.value)
+
+        backend.open()
+        assertEquals(listOf(Video.WINDOW), backend.tabWindows.value.map { it.id })
+        val s = stream()
+        assertEquals(Wire.STREAM_VIDEO, s.hello.getString("stream"))
+        assertEquals(500, s.hello.getInt("width"))
+        assertEquals(1000, s.hello.getInt("height"))
+        assertEquals(1.0, s.hello.getDouble("scale"), 0.001)
+        assertEquals("h264", s.hello.getJSONArray("codecs").getString(0))
+    }
+
+    @Test
+    fun openingWaitsForAViewsSize() {
+        val a = agent()
+        backend.start(a.dialer, false)
+        backend.open()
+        Thread.sleep(300)
+        assertEquals(0, a.connections.get())
+        viewIs(1000, 2000)
+        assertNotNull(stream())
+    }
+
+    @Test
+    fun theKeyboardLayoutGoesRightAfterTheAnswer() {
+        val (_, s) = up()
+        assertNotNull(s.nextJson("keyboard-layout"))
+    }
+
+    @Test
+    fun unitsReachTheOutputInOrderAfterItsStart() {
+        val (_, s) = up()
+        val p = ByteBuffer.allocate(22).putLong(1).putLong(5).put(1).putInt(1).put(0x65).array()
+        synchronized(s.conn.output) { Frames.write(s.conn.output, VideoWire.UNIT, p) }
+        waitFor("the unit") { "unit 1" in outputs }
+        assertEquals("started 500x1000", outputs.first())
+    }
+
+    @Test
+    fun aDroppedLinkRedialsAndLeavesTheTab() {
+        val (_, s) = up()
+        s.conn.output.close()
+        val again = stream()
+        assertEquals(Wire.STREAM_VIDEO, again.hello.getString("stream"))
+        assertEquals(1, backend.tabWindows.value.size)
+    }
+
+    @Test
+    fun endedIsNotRedialed() {
+        val (a, s) = up()
+        val before = a.connections.get()
+        s.json("""{"type":"ended"}""")
+        waitFor("the tab to go") { backend.tabWindows.value.isEmpty() }
+        s.conn.output.close()
+        assertNoStream(a, before)
+        assertTrue(backend.windowTitles().isEmpty())
+    }
+
+    @Test
+    fun aRefusalIsNotRedialedAndItsMessageStays() {
+        val a = agent()
+        refusals.add(Refusal("the desktop didn't start: no sway", Wire.CODE_UNAVAILABLE))
+        backend.start(a.dialer, false)
+        backend.open()
+        viewIs(1000, 2000)
+        waitFor("the refusal") { backend.dump().any { "no sway" in it } }
+        assertNoStream(a, 1)
+        assertEquals("the tab stays to show why", 1, backend.tabWindows.value.size)
+
+        // Opening again dials again.
+        backend.open()
+        assertNotNull(stream())
+    }
+
+    @Test
+    fun closingAfterARefusalNeedsNoStream() {
+        val a = agent()
+        refusals.add(Refusal("no shared codec", Wire.CODE_INVALID))
+        backend.start(a.dialer, false)
+        backend.open()
+        viewIs(1000, 2000)
+        waitFor("the refusal") { backend.dump().any { "no shared codec" in it } }
+        backend.requestClose(Video.WINDOW)
+        assertTrue(backend.tabWindows.value.isEmpty())
+        assertNoStream(a, 1)
+    }
+
+    @Test
+    fun closingADesktopNoStreamStartedNeedsNoStream() {
+        val a = agent()
+        backend.start(a.dialer, false)
+        backend.open()
+        backend.requestClose(Video.WINDOW)
+        assertTrue(backend.tabWindows.value.isEmpty())
+        viewIs(1000, 2000)
+        assertNoStream(a, 0)
+    }
+
+    @Test
+    fun closeGoesOnTheStreamAndIsNotRedialed() {
+        val (a, s) = up()
+        val before = a.connections.get()
+        backend.requestClose(Video.WINDOW)
+        assertTrue(backend.tabWindows.value.isEmpty())
+        assertNotNull(s.nextJson("close"))
+        s.conn.output.close()
+        assertNoStream(a, before)
+    }
+
+    @Test
+    fun closeWithNoStreamUpOpensOneToSendIt() {
+        val a = agent()
+        // A stopped link, on a desktop that was left open: nothing has been dialed.
+        backend.start(a.dialer, false)
+        backend.open()
+        viewIs(1000, 2000)
+        val first = stream()
+        waitFor("the answer") { backend.ready.value }
+        backend.stop(closeWindows = false)
+        waitFor("the stream to end") { !backend.ready.value }
+        backend.start(a.dialer, false)
+        // The redial is on its way or up; either way close reaches a stream.
+        backend.requestClose(Video.WINDOW)
+        val s = stream()
+        assertFalse(s === first)
+        assertNotNull(s.nextJson("close"))
+    }
+
+    @Test
+    fun aCloseWithTheGuestsLinkDownWaitsForIt() {
+        val (a, _) = up()
+        backend.stop(closeWindows = false)
+        backend.requestClose(Video.WINDOW)
+        val before = a.connections.get()
+        Thread.sleep(300)
+        assertEquals(before, a.connections.get())
+
+        backend.start(a.dialer, false)
+        assertNotNull(stream().nextJson("close"))
+    }
+
+    @Test
+    fun leavingAndStoppingWithoutClosingWindowsKeepsItOpen() {
+        val (a, _) = up()
+        backend.stop(closeWindows = false)
+        assertEquals(1, backend.tabWindows.value.size)
+        backend.start(a.dialer, false)
+        assertNotNull(stream())
+    }
+
+    @Test
+    fun aStoppedGuestEndsTheTab() {
+        up()
+        backend.stop(closeWindows = true)
+        assertTrue(backend.tabWindows.value.isEmpty())
+    }
+
+    @Test
+    fun aViewThatChangesSendsOutputAndDropsPositionsUntilItsAnswer() {
+        val (_, s) = up()
+        viewIs(2000, 1000)
+        val o = s.nextJson("output")
+        assertEquals(1000, o.getInt("width"))
+        assertEquals(500, o.getInt("height"))
+
+        backend.send(Gui.pointerMotion(Video.WINDOW, 10f, 10f))
+        backend.send(Gui.pointerButton(Video.WINDOW, 10f, 10f, GuiWire.BTN_LEFT, false))
+        val release = s.next(GuiWire.POINTER_BUTTON)
+        assertEquals("a release goes", 0.toByte(), release.payload[16])
+
+        s.json("""{"type":"output","width":1000,"height":500,"scale":1.0}""")
+        waitFor("the new size") { "size 1000x500" in outputs }
+        backend.send(Gui.pointerMotion(Video.WINDOW, 200f, 100f))
+        val at = ByteBuffer.wrap(s.next(GuiWire.POINTER_MOTION).payload)
+        assertEquals(100f, at.getFloat(4))
+        assertEquals(50f, at.getFloat(8))
+    }
+
+    @Test
+    fun theSameViewSendsNoOutput() {
+        val (_, s) = up()
+        viewIs(1000, 2000)
+        backend.send(Gui.key(Video.WINDOW, 30, true))
+        s.next(GuiWire.KEY)
+        assertNull(generateSequence { s.received.poll() }.firstOrNull { it.type == GuiWire.JSON && JSONObject(String(it.payload)).optString("type") == "output" })
+    }
+
+    @Test
+    fun aSliverOfAViewKeepsTheDesktopsLayout() {
+        val (_, s) = up()
+        viewIs(2000, 84)
+        backend.send(Gui.key(Video.WINDOW, 30, true))
+        s.next(GuiWire.KEY)
+        assertNull(generateSequence { s.received.poll() }.firstOrNull { it.type == GuiWire.JSON && JSONObject(String(it.payload)).optString("type") == "output" })
+        assertTrue(backend.dump().any { "wanted=StreamAsk(width=500, height=1000" in it })
+    }
+
+    @Test
+    fun itsOneWindowHasNoLauncherNoMoveAndNoTouchUnlessAnswered() {
+        assertNull(backend.launcher)
+        assertFalse(backend.canMoveOut)
+        assertTrue(backend.closeEndsDesktop)
+        assertFalse(backend.drawsCursor)
+        assertEquals(InputMode.POINTER, backend.inputMode(Video.WINDOW))
+        assertEquals(Protocol.FEATURES[Wire.FEATURE_VIDEO], Wire.FEATURE_VIDEO_VERSION)
+    }
+}
