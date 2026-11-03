@@ -294,7 +294,8 @@ class ActiveGuest(
                         Log.w(TAG, "guest still running ${GRACEFUL_STOP_MS / 1000}s after poweroff; stopping it hard")
                         e.forceStop()
                     }
-                } else {
+                } else if (e.state.value.up()) {
+                    // A guest gone before its answer arrived fails the request, and needs nothing more.
                     e.forceStop()
                 }
             } finally {
