@@ -17,8 +17,8 @@ in {
   # way: Android extracts by name, and QEMU reads it from nativeLibraryDir.
   jniLibs =
     pkgs.buildPackages.runCommand "pocketnix-qemu-jnilibs" {
-      # CI publishes this path with its closure to a public cache, and the NDK's terms forbid
-      # redistributing it: anything more in the closure fails the build, not the publish.
+      # The NDK's terms forbid redistributing it, and a path published anywhere takes its closure
+      # with it: anything more in the closure fails the build, not the publish.
       allowedRequisites = ["out" qemu pkgs.glib];
     } ''
       dir=$out/arm64-v8a
