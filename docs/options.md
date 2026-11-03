@@ -656,6 +656,42 @@ one of “phone”, “compact”, “desktop”
 
 
 
+## pocketnix\.guest\.gui\.video\.package
+
+
+
+The package providing the video bridge, ` pocketnix-video `\.
+
+
+
+*Type:*
+package
+
+
+
+*Default:*
+this flake’s ` pocketnix-video ` for the system where it has one, else ` nix/video.nix ` built with this nixpkgs
+
+
+
+## pocketnix\.guest\.gui\.video\.swayConfig
+
+
+
+The sway config of the ` video ` backend’s desktop\. The output’s mode and scale are the app’s, so it sets neither\.
+
+
+
+*Type:*
+absolute path
+
+
+
+*Default:*
+a terminal, and a bar a finger can use to open the guest’s apps (` nix/video-desktop.nix `)
+
+
+
 ## pocketnix\.guest\.host\.timeZone
 
 

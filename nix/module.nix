@@ -72,6 +72,8 @@
 
   gui = cfg.gui;
   waylandDisplay = sockets.WAYLAND_DISPLAY;
+  waylandBackend = gui.enable && lib.elem "wayland" gui.backends;
+  videoBackend = gui.enable && lib.elem "video" gui.backends;
 
   # The session variables the module sets, by what turns each on. pam_env
   # puts them in the user manager's environment too, and so in user services
@@ -79,10 +81,12 @@
   sessionEnvs = [
     {
       on = cfg.gui.enable;
-      vars = {
-        WAYLAND_DISPLAY = waylandDisplay;
-        NIXOS_OZONE_WL = "1";
-      };
+      vars.NIXOS_OZONE_WL = "1";
+    }
+    # The video desktop's clients get theirs from sway, which picks it when it starts.
+    {
+      on = waylandBackend;
+      vars.WAYLAND_DISPLAY = waylandDisplay;
     }
     # Mesa's WSI copies each frame into a wl_shm buffer, the only kind the compositor takes.
     {
@@ -156,6 +160,16 @@
   guiUnits = shared.guiUnits {
     compositor = gui.package;
     inherit guestExe guestSocket waylandDisplay;
+  };
+
+  videoUnits = shared.videoUnits {
+    bridge = gui.video.package;
+    inherit (gui.video) swayConfig;
+    inherit (pkgs) sway;
+    inherit guestExe;
+    systemd = config.systemd.package;
+    # Input and capture are the session user's alone, and so is its manager's copy of these.
+    unitConfig.ConditionUser = cfg.user;
   };
 
   portalBusName = "org.freedesktop.impl.portal.desktop.pocketnix";
@@ -752,6 +766,24 @@ in {
         defaultText = lib.literalMD "this flake's `pocketnix-compositor` for the system where it has one, else `nix/compositor.nix` built with this nixpkgs";
         description = "The package providing `pocketnix-compositor`.";
       };
+      video = {
+        package = mkOption {
+          type = types.package;
+          # As `gui.package`.
+          default =
+            if pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform && self.packages.${pkgs.stdenv.hostPlatform.system} or {} ? pocketnix-video
+            then self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-video
+            else pkgs.callPackage ./video.nix {};
+          defaultText = lib.literalMD "this flake's `pocketnix-video` for the system where it has one, else `nix/video.nix` built with this nixpkgs";
+          description = "The package providing the video bridge, `pocketnix-video`.";
+        };
+        swayConfig = mkOption {
+          type = types.path;
+          default = "${pkgs.callPackage ./video-desktop.nix {}}/etc/sway/config";
+          defaultText = lib.literalMD "a terminal, and a bar a finger can use to open the guest's apps (`nix/video-desktop.nix`)";
+          description = "The sway config of the `video` backend's desktop. The output's mode and scale are the app's, so it sets neither.";
+        };
+      };
       defaults = appSettings false;
       appDefaults = mkOption {
         default = {};
@@ -1210,7 +1242,7 @@ in {
       '';
     })
 
-    (mkIf gui.enable {
+    (mkIf waylandBackend {
       systemd.user.sockets = guiUnits.sockets;
       systemd.user.services = {inherit (guiUnits.services) pocketnix-compositor pocketnix-clipboard;};
       # Every boot and switch runs this in each user's manager.
@@ -1218,7 +1250,18 @@ in {
         deps = ["pocketnix-env"];
         text = guiUnits.activation "${config.systemd.package}/bin/systemctl";
       };
+    })
 
+    (mkIf videoBackend {
+      systemd.user.sockets = videoUnits.sockets;
+      systemd.user.services = videoUnits.services;
+      system.userActivationScripts.pocketnix-video = {
+        deps = ["pocketnix-env"];
+        text = videoUnits.activation "${config.systemd.package}/bin/systemctl";
+      };
+    })
+
+    (mkIf gui.enable {
       services.pipewire = {
         enable = mkDefault true;
         pulse.enable = mkDefault true;

@@ -231,6 +231,114 @@
     '';
   };
 
+  # The video backend's units (docs/video-protocol.md): the bridge, socket-activated by the agent's
+  # first stream, and the desktop it starts, which holds sway and its clients. `unitConfig` goes on
+  # each unit. The desktop's runtime directory is the bridge's way to learn the desktop's Wayland
+  # socket, since sway takes the first free one.
+  videoUnits = {
+    bridge,
+    swayConfig,
+    sway,
+    guestExe,
+    systemd,
+    unitConfig ? {},
+  }: let
+    desktopUnit = "pocketnix-desktop";
+    runtimeDir = desktopUnit;
+    envFile = "%t/${runtimeDir}/env";
+    # sway's `exec` runs it once the socket exists; INVOCATION_ID is the unit's, new with each start.
+    ready = pkgs.writeShellScript "pocketnix-desktop-ready" ''
+      dir=$XDG_RUNTIME_DIR/${runtimeDir}
+      printf 'WAYLAND_DISPLAY=%s\nPOCKETNIX_DESKTOP_INSTANCE=%s\n' "$WAYLAND_DISPLAY" "$INVOCATION_ID" > "$dir/env.new"
+      ${pkgs.coreutils}/bin/mv "$dir/env.new" "$dir/env"
+      exec ${systemd}/bin/systemd-notify --ready
+    '';
+    config = pkgs.writeText "pocketnix-desktop-sway.conf" ''
+      exec ${ready}
+      include ${swayConfig}
+    '';
+  in {
+    sockets.pocketnix-video = {
+      description = "pocketnix video bridge socket";
+      wantedBy = ["sockets.target"];
+      inherit unitConfig;
+      socketConfig = {
+        ListenStream = "%t/${(wire.values wire.paths.sockets).VideoSocket}";
+        SocketMode = "0600";
+      };
+    };
+    services = {
+      pocketnix-video = {
+        description = "pocketnix video bridge";
+        requires = ["pocketnix-video.socket"];
+        after = ["pocketnix-video.socket"];
+        # Its stream would only redial, but there's nothing a running one needs from a switch.
+        restartIfChanged = false;
+        inherit unitConfig;
+        serviceConfig.ExecStart = lib.escapeShellArgs [
+          (lib.getExe bridge)
+          "--systemctl"
+          "${systemd}/bin/systemctl"
+          "--desktop-unit"
+          "${desktopUnit}.service"
+          "--desktop-env"
+          envFile
+          "--input-ready"
+          "%t/${runtimeDir}/input-ready"
+        ];
+      };
+      ${desktopUnit} = {
+        description = "pocketnix's headless desktop";
+        # Its clients die with it: a switch mustn't close every app.
+        restartIfChanged = false;
+        # Apps resolve through the user manager's PATH, as the compositor's do.
+        enableDefaultPath = false;
+        environment = {
+          WLR_BACKENDS = "headless";
+          WLR_RENDERER = "pixman";
+          WLR_LIBINPUT_NO_DEVICES = "1";
+          SWAYSOCK = "%t/${runtimeDir}/sway.sock";
+          XDG_CURRENT_DESKTOP = "sway";
+          XDG_SESSION_TYPE = "wayland";
+        };
+        inherit unitConfig;
+        serviceConfig = {
+          Type = "notify";
+          # sway's `exec` child says when, not sway.
+          NotifyAccess = "all";
+          # The app waits on the answer to its Hello.
+          TimeoutStartSec = 20;
+          ExecStart = lib.escapeShellArgs [(lib.getExe' sway "sway") "-c" config];
+          RuntimeDirectory = runtimeDir;
+          RuntimeDirectoryMode = "0700";
+          # The user manager's, which a wlroots compositor would take for a parent display.
+          UnsetEnvironment = ["WAYLAND_DISPLAY" "DISPLAY"];
+        };
+      };
+      # The compositor's bridge's twin, on this display: with both up, a copy on either reaches the other
+      # through the agent's clipboard, which each follows.
+      pocketnix-desktop-clipboard = {
+        description = "pocketnix clipboard between the headless desktop and Android";
+        wantedBy = ["${desktopUnit}.service"];
+        bindsTo = ["${desktopUnit}.service"];
+        partOf = ["${desktopUnit}.service"];
+        after = ["${desktopUnit}.service"];
+        path = [pkgs.wl-clipboard];
+        inherit unitConfig;
+        serviceConfig = {
+          ExecStart = "${guestExe} clipboard";
+          EnvironmentFile = envFile;
+          Restart = "on-failure";
+          RestartSec = 1;
+        };
+      };
+    };
+    # As `guiUnits`' activation.
+    activation = systemctl: ''
+      ${systemctl} --user start --no-block pocketnix-video.socket
+    '';
+  };
+
   # A remote's agent and compositor as one user's units. `configPath` is the
   # agent's config at a path a switch doesn't move, so reloading the agent is
   # enough to apply it. `unitConfig` goes on each unit.
@@ -296,5 +404,5 @@
 
   remote = wire.paths.remote;
 in {
-  inherit agentConfig remoteAgentConfig guiUnits remoteUnits remote;
+  inherit agentConfig remoteAgentConfig guiUnits videoUnits remoteUnits remote;
 }
