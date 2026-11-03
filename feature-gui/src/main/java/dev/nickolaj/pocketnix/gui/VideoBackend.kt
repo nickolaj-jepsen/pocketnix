@@ -231,8 +231,8 @@ class VideoBackend internal constructor(
 
             is VideoMessage.Output -> {
                 stream = msg
-                output.sizeChanged(msg.width, msg.height)
                 settling.updateAndGet { (it - 1).coerceAtLeast(0) }
+                output.sizeChanged(msg.width, msg.height)
             }
 
             is VideoMessage.TextInput -> textInput(msg.state)
@@ -382,7 +382,8 @@ class VideoBackend internal constructor(
         dial()
     }
 
-    /** Tells the bridge what the view wants, if that isn't what it last heard. */
+    /** Tells the bridge what the view wants, if that isn't what it last heard; from the main and link threads, once each change. */
+    @Synchronized
     private fun askOutput() {
         val want = wanted ?: return
         if (!link.connected || want == asked) return
