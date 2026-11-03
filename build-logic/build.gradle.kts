@@ -18,6 +18,10 @@ gradlePlugin {
             id = "pocketnix.android.library"
             implementationClass = "AndroidLibraryConventionPlugin"
         }
+        register("thirdPartyNotices") {
+            id = "pocketnix.third-party-notices"
+            implementationClass = "ThirdPartyNoticesPlugin"
+        }
         register("androidCompose") {
             id = "pocketnix.android.compose"
             implementationClass = "AndroidComposeConventionPlugin"

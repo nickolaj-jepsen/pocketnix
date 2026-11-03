@@ -1,0 +1,16 @@
+# The release's Maven dependencies: a group:name:version glob, the name to show, its licence, upstream,
+# the native libraries it brings, and its licence texts. Every licence here was read from the module's
+# POM, jar and repository. A module no glob matches fails `assembleRelease`, as does a glob matching nothing.
+# Only AndroidX has a wildcard version: everything else is pinned, so a bump means reading its licence again.
+androidx.*:*:*	AndroidX	Apache-2.0	https://github.com/androidx/androidx	libandroidx.graphics.path.so	third-party/texts/Apache-2.0.txt
+com.google.guava:listenablefuture:1.0	Guava's listenablefuture	Apache-2.0	https://github.com/google/guava		third-party/texts/Apache-2.0.txt
+com.hierynomus:asn-one:0.6.0	asn-one	Apache-2.0	https://github.com/hierynomus/asn-one		third-party/texts/Apache-2.0.txt
+com.hierynomus:sshj:0.41.2	sshj	Apache-2.0	https://github.com/hierynomus/sshj		third-party/texts/Apache-2.0.txt,third-party/texts/sshj-NOTICE.txt
+org.bouncycastle:bcprov-jdk18on:1.84	Bouncy Castle	MIT	https://www.bouncycastle.org		third-party/texts/bouncycastle-LICENSE.txt
+org.jetbrains.kotlin:kotlin-stdlib:2.2.21	Kotlin standard library	Apache-2.0, with parts under BSD-3-Clause and BSL-1.0	https://github.com/JetBrains/kotlin		third-party/texts/Apache-2.0.txt,third-party/texts/kotlin-NOTICE.txt,third-party/texts/kotlin-threetenbp-LICENSE.txt,third-party/texts/kotlin-boost-LICENSE.txt
+org.jetbrains.kotlinx:kotlinx-coroutines-*:1.9.0	kotlinx.coroutines	Apache-2.0	https://github.com/Kotlin/kotlinx.coroutines		third-party/texts/Apache-2.0.txt,third-party/texts/kotlinx-coroutines-NOTICE.txt
+org.jetbrains.kotlinx:kotlinx-serialization-*:1.7.3	kotlinx.serialization	Apache-2.0	https://github.com/Kotlin/kotlinx.serialization		third-party/texts/Apache-2.0.txt,third-party/texts/kotlinx-serialization-NOTICE.txt
+org.jetbrains:annotations:23.0.0	JetBrains annotations	Apache-2.0	https://github.com/JetBrains/java-annotations		third-party/texts/Apache-2.0.txt
+org.jspecify:jspecify:1.0.0	JSpecify	Apache-2.0	https://github.com/jspecify/jspecify		third-party/texts/Apache-2.0.txt
+org.lsposed.hiddenapibypass:hiddenapibypass:6.1	AndroidHiddenApiBypass	Apache-2.0	https://github.com/LSPosed/AndroidHiddenApiBypass		third-party/texts/Apache-2.0.txt
+org.slf4j:slf4j-api:2.0.17	SLF4J	MIT	https://www.slf4j.org		third-party/texts/slf4j-LICENSE.txt

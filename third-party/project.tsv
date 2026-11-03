@@ -1,0 +1,7 @@
+# What's in this repository and carried by the APK: name, version, licence, upstream, how it's carried,
+# the native libraries it names, and its licence texts by repository path.
+pocketnix		GPL-3.0-or-later	https://github.com/nickolaj-jepsen/pocketnix	the app and its native libraries	libpocketnix_core.so,libpocketnix_gui.so	LICENSE
+Podroid		GPL-2.0-or-later	https://github.com/ExTV/Podroid	parts of the AVF engine are ported from it		third-party/texts/GPL-2.0.txt
+Termux's terminal libraries		Apache-2.0	https://github.com/termux/termux-app	terminal-emulator and terminal-view, modified to run over a stream		third-party/texts/Apache-2.0.txt,third-party/texts/termux-LICENSE.md
+wcwidth's tables		MIT	https://github.com/jquast/wcwidth	WcWidth, in the terminal library		third-party/texts/wcwidth-LICENSE.txt
+Zstandard	1.5.7	BSD-3-Clause	https://github.com/facebook/zstd	its decoder, static in libpocketnix_gui.so		feature-gui/src/main/cpp/zstd/LICENSE

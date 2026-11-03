@@ -1,5 +1,6 @@
 plugins {
     id("pocketnix.android.application")
+    id("pocketnix.third-party-notices")
     alias(libs.plugins.kotlin.compose)
 }
 

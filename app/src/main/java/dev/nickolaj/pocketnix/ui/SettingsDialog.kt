@@ -45,6 +45,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val rows = remember(local, inputs) { vm.settingsRows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
     val form = remember { KnobForm(s) }
     var sharedFolders by remember { mutableStateOf(false) }
+    var licences by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val stopped = state == VmState.Stopped || state is VmState.Failed
     val valid = form.valid(rows)
@@ -66,6 +67,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                     }
                 }
                 TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
+                TextButton(onClick = { licences = true }) { Text("Licences…") }
             }
         },
         confirmButton = {
@@ -77,6 +79,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
+    if (licences) LicencesDialog { licences = false }
 }
 
 /**
