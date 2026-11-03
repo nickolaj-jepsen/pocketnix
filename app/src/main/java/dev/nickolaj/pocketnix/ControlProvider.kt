@@ -8,6 +8,10 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.toAction
@@ -27,6 +31,67 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * The knobs [settings] shows, and so accepts, as a JSON array: id, type,
+ * scope, visibility, perGuest, default, value (both as text), and min and max
+ * or values where the knob has them. The CLI's `knobInfo` mirrors the field
+ * names and the spellings of type, scope and visibility.
+ */
+internal fun knobsJson(settings: Settings): String = JSONArray(KnobRegistry.all.filter(settings::visible).map { knobJson(settings, it) }).toString()
+
+private fun <T : Any> knobJson(settings: Settings, knob: Knob<T>) = JSONObject().apply {
+    put("id", knob.id)
+    put("type", knob.type.name.lowercase())
+    put(
+        "scope",
+        when (knob.scope) {
+            KnobScope.BEFORE_BOOT -> "beforeBoot"
+            KnobScope.LIVE -> "live"
+        }
+    )
+    put(
+        "visibility",
+        when (knob.visibility) {
+            Visibility.Always -> "always"
+            Visibility.DebugOnly -> "debugOnly"
+            is Visibility.When -> "when"
+        }
+    )
+    put("perGuest", knob.perGuest)
+    put("default", knob.default.toString())
+    put("value", settings[knob].toString())
+    knob.range?.let {
+        put("min", it.first)
+        put("max", it.last)
+    }
+    if (knob.values.isNotEmpty()) put("values", JSONArray(knob.values))
+}
+
+/**
+ * Stores [text] as the value of knob [id] and returns the value as stored.
+ * [text] is the knob's value, not its extra: [Knob.parse] doesn't apply.
+ *
+ * @throws IllegalStateException when [settings] doesn't show the knob, or the
+ *   knob doesn't take the value; nothing is stored then
+ */
+internal fun setKnob(settings: Settings, id: String, text: String): String {
+    val knob = KnobRegistry.all.firstOrNull { it.id == id && settings.visible(it) } ?: error("no knob $id in this build")
+    return storeText(settings, knob, text)
+}
+
+private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String): String {
+    val raw: Any? = when (knob.type) {
+        KnobType.BOOL -> text.toBooleanStrictOrNull()
+        KnobType.INT -> text.toIntOrNull()
+        KnobType.STRING, KnobType.ENUM -> text
+    }
+    val value = raw?.let(knob::ofType)?.takeIf(knob::inBounds) ?: error("${knob.id} doesn't take '$text'")
+    settings[knob] = value
+    return settings[knob].toString()
+}
 
 /**
  * Debug builds' scripted checks over adb, answered to the caller rather
@@ -63,6 +128,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - `--method offer --arg <guest port> --extra answer:s:<allow|dismiss>`:
  *   answers an offer as its notification does; an allow returns once the
  *   phone port listens ([OFFER_TIMEOUT_MS])
+ * - `--method knobs`: the knobs this build shows, as `knobs` ([knobsJson])
+ * - `--method knob --arg <id> [--extra value:s:<value>]`: stores a knob's value
+ *   ([setKnob]; no extra is an empty value) and answers it as `value`. It only
+ *   stores: restarting the VM for a before-boot knob is the caller's
  * - `content read --uri content://<package>.control/stats`: the GUI link's
  *   counters and histograms as one line of JSON (`GuiSession.stats`)
  *
@@ -164,6 +233,13 @@ class ControlProvider : ContentProvider() {
                     }
                     runBlocking { vm.features.requireFeature<ForwardFeature>().answerOffer(port, allow) }
                     if (allow) awaitForward(vm, port)
+                }
+
+                "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings), "UTF-8"))
+
+                "knob" -> {
+                    val value = setKnob(vm.settings, arg ?: error("knob needs an id"), extras?.getString("value").orEmpty())
+                    out.putString("value", URLEncoder.encode(value, "UTF-8"))
                 }
 
                 else -> error("unknown method $method")

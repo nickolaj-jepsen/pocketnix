@@ -24,7 +24,8 @@ object KnobRegistry {
         Visibility.Always,
         KnobScope.BEFORE_BOOT,
         perGuest = true,
-        parse = { raw -> (raw as? Int)?.let { if (it == 1) 1 else 0 } }
+        parse = { raw -> (raw as? Int)?.let { if (it == 1) 1 else 0 } },
+        range = 0..1
     )
 
     /** Only one networked VM can run on a device at a time. */
