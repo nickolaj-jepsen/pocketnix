@@ -187,9 +187,9 @@ abstract class GenerateThirdPartyNotices : DefaultTask() {
         val rows = NoticeRow.parse(projectRows.get().asFile).map { it.copy(texts = it.texts.map(::committedText)) } +
             mavenRows { path -> committedText(path) } +
             nativeRows(dir)
-        dir.resolve("index.tsv").writeText(
-            rows.sortedBy { it.name.lowercase() }.joinToString("") { it.render() + "\n" }
-        )
+        // What the APK runs or loads comes first, so that QEMU isn't lost among the crates.
+        val shown = rows.sortedWith(compareBy({ it.files.isEmpty() }, { it.name.lowercase() }))
+        dir.resolve("index.tsv").writeText(shown.joinToString("") { it.render() + "\n" })
     }
 
     private fun mavenRows(text: (String) -> String) = Rule.parse(maven.get().asFile).mapNotNull { rule ->
