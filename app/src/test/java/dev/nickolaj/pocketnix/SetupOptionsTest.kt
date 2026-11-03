@@ -1,11 +1,14 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.FakeContext
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.terminal.TAB_NEW
 import dev.nickolaj.pocketnix.ui.showsRequirements
+import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -19,9 +22,11 @@ import org.junit.Test
 class SetupOptionsTest {
     private val files = Files.createTempDirectory("setup-options").toFile()
     private val phone = RigAgent()
+    private val started = mutableListOf<Vm>()
 
     @After
     fun tearDown() {
+        started.forEach { it.debugScope.cancel() }
         phone.close()
         files.deleteRecursively()
     }
@@ -88,13 +93,65 @@ class SetupOptionsTest {
         assertEquals(listOf(rig.vm.appUi.orConnectCard), prompts.mapNotNull { it.content })
     }
 
-    /** On the main thread a flow runs as it's made, so the first screen's prompts come before the app has finished starting. */
+    /**
+     * A Vm whose flows run as they're made, as they do on the main thread, so the first screen
+     * comes before the app has finished starting: an ordering mistake there kills that flow
+     * silently, which [VmRig]'s dispatcher can't show.
+     */
+    private fun startingVm(engines: Set<String>, vararg unmet: String, before: (File) -> Unit = {}): Pair<Vm, FakeLocalEngine> {
+        val dir = Files.createTempDirectory(files.toPath(), "starting").toFile()
+        before(dir)
+        val local = FakeLocalEngine(phone.dialer).apply { this.unmet = unmet.toList() }
+        val vm = Vm(FakeContext(dir), Dispatchers.Unconfined, AppEngines(listOf(local), engines, debug = true) { error("this test has no SSH key") })
+        started += vm
+        return vm to local
+    }
+
+    private fun Vm.contents() = ui.requirements.value.mapNotNull { it.content }
+
+    private fun assertAllThere(vm: Vm) {
+        val menu = vm.ui.menuEntries.value.map { it.id }
+        assertTrue(menu.toString(), MENU_SETTINGS in menu && MENU_GUESTS in menu)
+        assertTrue("the new-tab control", vm.ui.tabEntries.value.any { it.id == TAB_NEW })
+    }
+
     @Test
-    fun theCardIsThereFromTheFirstPrompts() {
-        val local = FakeLocalEngine(phone.dialer).apply { unmet = listOf("avf.feature") }
-        val vm = Vm(FakeContext(files), Dispatchers.Unconfined, AppEngines(listOf(local), emptySet(), debug = true) { error("this test has no SSH key") })
-        assertEquals(listOf(vm.appUi.noVmCard), vm.ui.requirements.value.mapNotNull { it.content })
-        vm.debugScope.cancel()
+    fun everyFirstScreenIsThereFromItsFirstPrompts() {
+        startingVm(emptySet(), "avf.feature", "avf.grant.manage", DiskImage.REQUIREMENT).first.let {
+            assertEquals(listOf(it.appUi.noVmCard), it.contents())
+            assertAllThere(it)
+        }
+        startingVm(setOf("avf"), "avf.grant.manage", DiskImage.REQUIREMENT).first.let {
+            assertEquals(listOf(it.setupForm), it.contents())
+            assertAllThere(it)
+        }
+        startingVm(setOf("avf"), DiskImage.REQUIREMENT).first.let { assertEquals(listOf(it.setupForm), it.contents()) }
+        startingVm(setOf("avf"), "avf.grant.manage").first.let { assertEquals(listOf(it.appUi.orConnectCard), it.contents()) }
+        startingVm(setOf("avf")).first.let {
+            assertEquals(emptyList<Any>(), it.contents())
+            assertAllThere(it)
+        }
+    }
+
+    @Test
+    fun aRemoteActiveAtLaunchSaysItIsNotConnected() {
+        val (vm, _) = startingVm(setOf("avf"), "avf.grant.manage") { dir ->
+            val store = GuestStore(dir, "avf")
+            store.put(GuestStore.sshRecord("desk.lan", 22, "me"))
+            store.activate(GuestStore.idFrom("desk.lan"))
+        }
+        assertEquals(emptyList<Any>(), vm.contents())
+        assertEquals(listOf(BANNER_NOT_CONNECTED), vm.ui.banners.value.map { it.id })
+        assertAllThere(vm)
+    }
+
+    @Test
+    fun thePromptsFollowWhatsMetAfterStarting() {
+        val (vm, local) = startingVm(setOf("avf"), "avf.grant.manage")
+        assertEquals(1, vm.ui.requirements.value.size)
+        local.unmet = emptyList()
+        vm.appUi.checkRequirements()
+        assertEquals(emptyList<Any>(), vm.ui.requirements.value)
     }
 
     /** What both cards' button does, and the form's. */
