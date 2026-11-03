@@ -29,6 +29,11 @@ class HiddenApiRegistryTest {
     }
 
     @Test
+    fun theAppsListHasWhatEachModuleReflectsOn() {
+        for (prefix in all) assertTrue(prefix, prefix in hiddenApis.prefixes)
+    }
+
+    @Test
     fun aFailingApplierIsReportedNotThrown() {
         assertFalse(HiddenApiExemptions(listOf(engine)) { error("refused") }.apply())
         assertFalse(HiddenApiExemptions(listOf(engine)) { false }.apply())

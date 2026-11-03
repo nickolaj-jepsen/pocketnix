@@ -18,6 +18,7 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.StateFlow
@@ -93,11 +94,10 @@ class HiddenApiExemptions(modules: List<List<String>>, private val applier: (Lis
 }
 
 // HiddenApiBypass 6.1 adds each call's prefixes to a process-wide set and re-applies the union.
-private val hiddenApis = HiddenApiExemptions(
+internal val hiddenApis = HiddenApiExemptions(
     listOf(
         AvfEngine.HIDDEN_APIS,
-        // A keyboard's selected layout is InputManager's hidden API (gui's KeyboardLayouts).
-        listOf("Landroid/hardware/input/", "Landroid/view/InputDevice;"),
+        GuiFeature.HIDDEN_APIS,
         // SelfLimiter's, which release builds don't reach.
         if (BuildConfig.DEBUG) listOf("Landroid/os/ServiceManager;", "Landroid/os/IBinder;", "Landroid/os/ShellCallback;") else emptyList()
     )

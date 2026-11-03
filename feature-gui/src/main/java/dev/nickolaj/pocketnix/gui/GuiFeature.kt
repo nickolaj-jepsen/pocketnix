@@ -85,6 +85,11 @@ class GuiFeature(
 
     override val knobs: List<Knob<*>> = listOf(hashes)
 
+    companion object {
+        /** The hidden APIs [KeyboardLayouts] reaches: a keyboard's selected layout is InputManager's. */
+        val HIDDEN_APIS = listOf("Landroid/hardware/input/", "Landroid/view/InputDevice;")
+    }
+
     init {
         session.selectTab = selectWindow
         scope.launch { session.tabWindows.collect { ws -> windowsChanged(ws.map { it.id }) } }
