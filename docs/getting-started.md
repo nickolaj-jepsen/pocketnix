@@ -122,6 +122,10 @@ nix develop --command ./gradlew assembleDebug
 # then add to provision: --debug --apk app/build/outputs/apk/debug/app-debug.apk
 ```
 
+`nix develop` needs the QEMU binaries the APK carries. It downloads them from the
+pocketnix cache when Nix uses that cache and CI has built this commit. Otherwise
+it cross-builds them with the Android NDK, which takes minutes and a few GB.
+
 The debug app (`dev.nickolaj.pocketnix.debug`) installs next to the release
 app with its own VM and disk.
 
@@ -178,6 +182,9 @@ or use `pocketnix ssh-proxy` as an ssh `ProxyCommand` (see
 
 ## A remote machine
 
+The machine's side is below. The app's is coming: it can't connect over ssh, and
+has no key to authorize, until R3 and R4 land.
+
 The agent and the compositor can run on another Linux machine instead of a
 phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
 its unix socket. They run as one ordinary user, never root, and the phone can't
@@ -188,7 +195,8 @@ remote has no guest RAM. Shared Android folders don't: they need a root agent,
 and the agent's features map says so.
 
 The socket is `$XDG_RUNTIME_DIR/pocketnix/agent.sock`, in a directory only that
-user can enter. The agent also refuses any peer but root and its own user.
+user can enter. The agent also refuses any peer but root and its own user, and
+this build doesn't listen on TCP at all.
 
 On NixOS, with `nixosModules.remote` (its options are `pocketnix.remote.*` in
 [Options](options.md)):
@@ -238,9 +246,9 @@ On any Linux with Nix, in the foreground until interrupted:
 nix run github:nickolaj-jepsen/pocketnix#remote-agent
 ```
 
-It needs `$XDG_RUNTIME_DIR`, as a login session sets it, and refuses to start
-beside another copy or the services above. Its config is a file in the store,
-with no secrets in it.
+It needs `$XDG_RUNTIME_DIR` to be a directory only this user can enter, as a login
+session's is, and refuses to start beside another copy or the services above. Its
+config is a file in the store, with no secrets in it.
 
 The app's key needs ssh forwarding and nothing else:
 

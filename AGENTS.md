@@ -47,8 +47,8 @@ in `docs/development.md`.
 Copies of code in docs and tests have drifted here repeatedly; keep one source.
 
 - Docs explain why and how to use; they name the source of truth instead of
-  copying it. Module options and their defaults live in `nix/module.nix`'s
-  descriptions (`docs/options.md` is generated from them by
+  copying it. Module options and their defaults live in the descriptions in the
+  modules `nix/options-doc.nix` renders (`docs/options.md` is generated from them by
   `nix run .#options-doc`; the `options-doc` check fails when it's stale),
   constants more than one language shares in `nix/wire.nix` (`nix run .#wire`
   renders them; the `wire` check fails when they're stale), message fields in
