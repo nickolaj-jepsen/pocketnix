@@ -43,19 +43,20 @@ class OfferNotifications(private val context: Context) : OfferNotices {
             .setSubText(hostname)
             .setDeleteIntent(answer(port, ForwardOfferReceiver.ACTION_DISMISS))
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Allow", answer(port, ForwardOfferReceiver.ACTION_ALLOW)).build())
+            .addAction(Notification.Action.Builder(null, "Allow", answer(port, ForwardOfferReceiver.ACTION_ALLOW, lan)).build())
             .addAction(Notification.Action.Builder(null, "Dismiss", answer(port, ForwardOfferReceiver.ACTION_DISMISS)).build())
         manager.notify(TAG, port, b.build())
     }
 
     override fun cancel(port: Int) = manager.cancel(TAG, port)
 
-    private fun answer(port: Int, action: String): PendingIntent {
+    private fun answer(port: Int, action: String, shownLan: Boolean = false): PendingIntent {
         val i = Intent(context, ForwardOfferReceiver::class.java)
             .setAction(action)
             // PendingIntents differ by data, not extras: one per port and answer.
             .setData(Uri.Builder().scheme("pocketnix-offer").authority(port.toString()).appendPath(action).build())
             .putExtra(ForwardOfferReceiver.EXTRA_PORT, port)
+            .putExtra(ForwardOfferReceiver.EXTRA_LAN, shownLan)
         return PendingIntent.getBroadcast(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -72,7 +73,7 @@ class ForwardOfferReceiver : BroadcastReceiver() {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
         if (port <= 0) return@guard
         when (intent.action) {
-            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true)
+            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false))
             ACTION_DISMISS -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = false)
         }
     }
@@ -81,5 +82,6 @@ class ForwardOfferReceiver : BroadcastReceiver() {
         const val ACTION_ALLOW = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_ALLOW"
         const val ACTION_DISMISS = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_DISMISS"
         const val EXTRA_PORT = "dev.nickolaj.pocketnix.extra.PORT"
+        const val EXTRA_LAN = "dev.nickolaj.pocketnix.extra.LAN"
     }
 }

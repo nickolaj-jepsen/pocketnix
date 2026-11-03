@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -27,6 +28,9 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+// A guest on this phone, whose module may open its ports.
+private val ON_PHONE = EngineCapabilities.REMOTE.copy(power = true, localDisk = true)
 
 /** [ForwardFeature]'s forwards and offers against a stand-in agent. */
 class ForwardFeatureTest {
@@ -97,6 +101,129 @@ class ForwardFeatureTest {
 
     private fun feature(notices: OfferNotices = Notices(), forwards: PortForwards = PortForwards("test")) = ForwardFeature(forwards, notices, harness.scope)
 
+    private fun canConnect(address: String, port: Int) = runCatching { Socket(address, port).close() }.isSuccess
+
+    // Any other loopback address reaches a socket on every address, and not one on 127.0.0.1.
+    private fun onEveryAddress(port: Int) = canConnect("127.0.0.2", port)
+
+    private val snapshots = LinkedBlockingQueue<JSONObject>()
+
+    /** An agent with config [forwards] that pushes what's put in [snapshots]. */
+    private fun pushing(forwards: JSONArray = JSONArray()) = FakeAgent { c ->
+        if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+            c.send(JSONObject().put("type", Wire.TYPE_CONFIG).put("forwards", forwards))
+            while (true) c.send(snapshots.take())
+        }
+    }.also { agents += it }
+
+    private fun listeners(lan: Boolean, vararg ports: Int) = JSONObject().put("type", Wire.TYPE_PORT_LISTENERS).put("lan", lan).put("ports", JSONArray(ports.toList()))
+
+    private fun freePort() = ServerSocket(0).use { it.localPort }
+
+    /** A remote's config opens nothing: its forward waits for an Allow, and then stays on the loopback though it asked for every address. */
+    @Test
+    fun aRemotesModuleForwardIsOfferedAndNeverLeavesTheLoopback() {
+        val wanted = freePort()
+        val forwards = JSONArray().put(JSONObject().put("name", "web").put("guestPort", 8123).put("hostPort", wanted).put("lan", true))
+        val notices = LanNotices()
+        val feature = feature(notices)
+        harness.start(pushing(forwards).dialer, listOf(feature), capabilities = EngineCapabilities.REMOTE)
+
+        assertEquals(Triple(8123, wanted, false), notices.next())
+        assertEquals("nothing listens unasked", false, canConnect("127.0.0.1", wanted))
+
+        harness.onHost { feature.answerOffer(8123, allow = true) }
+        harness.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == wanted } }
+        assertEquals(true, canConnect("127.0.0.1", wanted))
+        assertEquals(false, onEveryAddress(wanted))
+    }
+
+    @Test
+    fun aRemotesOfferedListenerStaysOnTheLoopbackThoughItAsksForEveryAddress() {
+        val port = freePort()
+        val notices = LanNotices()
+        val feature = feature(notices)
+        harness.start(pushing().dialer, listOf(feature), capabilities = EngineCapabilities.REMOTE)
+        snapshots.put(listeners(true, port))
+
+        assertEquals("the offer says the loopback", Triple(port, port, false), notices.next())
+        harness.onHost { feature.answerOffer(port, allow = true) }
+        harness.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == port } }
+        assertEquals(false, onEveryAddress(port))
+    }
+
+    /** The phone's own guest keeps its option: only the module can ask for it. */
+    @Test
+    fun aLocalGuestsModuleForwardStillBindsAsItAsks() {
+        val port = freePort()
+        val forwards = JSONArray().put(JSONObject().put("name", "web").put("guestPort", 80).put("hostPort", port).put("lan", true))
+        val feature = feature()
+        harness.start(pushing(forwards).dialer, listOf(feature), capabilities = ON_PHONE)
+        harness.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == port } }
+        assertEquals(true, onEveryAddress(port))
+    }
+
+    /** An Allow is for what the notification said: the agent changing its mind afterwards rebinds nothing. */
+    @Test
+    fun anAllowedForwardKeepsTheAddressItWasAllowedOn() {
+        for (capabilities in listOf(ON_PHONE, EngineCapabilities.REMOTE)) {
+            val h = FeatureHarness()
+            try {
+                val port = freePort()
+                val notices = LanNotices()
+                val queue = LinkedBlockingQueue<JSONObject>()
+                val agent = FakeAgent { c ->
+                    if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+                        c.send(JSONObject().put("type", Wire.TYPE_CONFIG))
+                        while (true) c.send(queue.take())
+                    }
+                }.also { agents += it }
+                val feature = ForwardFeature(PortForwards("test"), notices, h.scope)
+                h.start(agent.dialer, listOf(feature), capabilities = capabilities)
+                queue.put(listeners(false, port))
+                notices.next()
+                h.onHost { feature.answerOffer(port, allow = true) }
+                h.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == port } }
+
+                queue.put(listeners(true, port))
+                h.awaitTrue("the snapshot to arrive") { feature.offers.value.lan == (capabilities == ON_PHONE) }
+                assertEquals(false, onEveryAddress(port))
+                assertEquals(true, canConnect("127.0.0.1", port))
+            } finally {
+                h.close()
+            }
+        }
+    }
+
+    /** An offer that changed asks again, and a tap on the old notification allows nothing. */
+    @Test
+    fun anOfferThatChangesAddressAsksAnew() {
+        val port = freePort()
+        val notices = LanNotices()
+        val feature = feature(notices)
+        harness.start(pushing().dialer, listOf(feature), capabilities = ON_PHONE)
+        snapshots.put(listeners(false, port))
+        assertEquals(Triple(port, port, false), notices.next())
+
+        snapshots.put(listeners(true, port))
+        assertEquals(Triple(port, port, true), notices.next())
+
+        val stale = runCatching { harness.onHost { feature.answerOffer(port, allow = true, shownLan = false) } }
+        assertTrue(stale.isFailure)
+        assertEquals(ForwardOffers.State.OFFERED, feature.offers.value.offers[port]?.state)
+        harness.onHost { feature.answerOffer(port, allow = true, shownLan = true) }
+        harness.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == port } }
+        assertEquals(true, onEveryAddress(port))
+    }
+
+    /** Records each offer's guest port, phone port and address as the notification would say them. */
+    private class LanNotices : OfferNotices {
+        val log = LinkedBlockingQueue<Triple<Int, Int?, Boolean>>()
+        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) = log.put(Triple(offer.port, phonePort, lan))
+        override fun cancel(port: Int) {}
+        fun next(): Triple<Int, Int?, Boolean>? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
     /** A control stream that pushes [pushes], then answers nothing. */
     private fun control(c: FakeConn, vararg pushes: JSONObject) {
         pushes.forEach(c::send)
@@ -121,7 +248,7 @@ class ForwardFeatureTest {
             }
         }.also { agents += it }
         val feature = feature()
-        harness.start(agent.dialer, listOf(feature))
+        harness.start(agent.dialer, listOf(feature), capabilities = ON_PHONE)
         harness.awaitTrue("the forward to listen") { feature.listeningForwards().any { it.hostPort == phonePort } }
 
         Socket("127.0.0.1", phonePort).use { client ->
@@ -138,7 +265,7 @@ class ForwardFeatureTest {
     fun aStopClosesTheForwardsOffTheHostsThread() {
         val forwards = GatedForwards()
         val feature = feature(forwards = forwards)
-        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature))
+        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("open", forwards.next())
 
         val host = harness.onHost { Thread.currentThread() }
@@ -153,7 +280,7 @@ class ForwardFeatureTest {
         val forwards = GatedForwards()
         forwards.holdOpens = CountDownLatch(1)
         val feature = feature(forwards = forwards)
-        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature))
+        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature), capabilities = ON_PHONE)
         assertTrue(forwards.opening.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
 
         // The apply is past its cancellation: it will run whatever the stop does.
@@ -169,7 +296,7 @@ class ForwardFeatureTest {
         val forwards = GatedForwards()
         val feature = feature(forwards = forwards)
         val port = ServerSocket(0).use { it.localPort }
-        harness.start(forwarding(port).dialer, listOf(feature))
+        harness.start(forwarding(port).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("open", forwards.next())
 
         forwards.holdCloses = CountDownLatch(1)
@@ -194,7 +321,7 @@ class ForwardFeatureTest {
         }.also { agents += it }
         val notices = Notices()
         val feature = feature(notices)
-        harness.start(agent.dialer, listOf(feature))
+        harness.start(agent.dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("post 8080", notices.next())
         assertEquals(ForwardOffers.State.OFFERED, feature.offers.value.offers[8080]?.state)
 
@@ -213,7 +340,7 @@ class ForwardFeatureTest {
         val notices = Notices()
         val feature = feature(notices)
         val listeners = ListenersSeen()
-        harness.start(agent.dialer, listOf(feature, listeners))
+        harness.start(agent.dialer, listOf(feature, listeners), capabilities = ON_PHONE)
         harness.awaitTrue("the attached feature's listeners") { listeners.seen }
         harness.onHost {}
         assertTrue(feature.offers.value.offers.isEmpty())

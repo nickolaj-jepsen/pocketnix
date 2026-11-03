@@ -43,6 +43,10 @@ interface OfferNotices {
  * allows from offers of the guest's listeners ([ForwardOffers], shown by
  * [notices]). They listen through an agent restart and end with the guest,
  * as the offers do. An agent without the forward feature gets neither.
+ *
+ * A guest not on this phone doesn't get to open the phone's ports: its module
+ * forwards are offers too, TCP ones only as an offer can't say UDP, and none of
+ * its forwards leaves the loopback, whatever it asks.
  */
 class ForwardFeature(
     private val forwards: PortForwards,
@@ -80,7 +84,7 @@ class ForwardFeature(
     private var attachJob: Job? = null
     private var closing: Job? = null
 
-    private val module: List<Forward> get() = host?.control?.config?.value?.forwards.orEmpty()
+    private val module: List<Forward> get() = host?.let { h -> h.control.config.value?.forwards.orEmpty().takeIf { h.engine.value.localDisk } }.orEmpty()
 
     override val ui: FeatureUi = Contributions(
         _errors.map { errs -> errs.map { Banner("forward-error:$it", it) } }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -91,11 +95,17 @@ class ForwardFeature(
         attachJob = scope.coroutineContext[Job]
         val control = host.control
         val closed = closing
+        val onPhone = host.engine.value.localDisk
         if ((host.link.value as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_FORWARD) == true) {
             scope.launch {
                 // A dropped stream keeps the last snapshot; the next one replaces it.
                 combine(control.portListeners, control.config) { l, cfg -> l to cfg?.forwards.orEmpty() }.collect { (l, module) ->
-                    if (l != null) _offers.update { it.observe(l.ports, l.lan, module, now()) }
+                    if (onPhone) {
+                        if (l != null) _offers.update { it.observe(l.ports, l.lan, module, now()) }
+                    } else {
+                        val asked = module.filter { !it.udp }.associate { it.guestPort to it.hostPort }
+                        if (l != null || asked.isNotEmpty()) _offers.update { it.observe(l?.ports.orEmpty() + asked.keys, lan = false, emptyList(), now(), asked) }
+                    }
                 }
             }
         }
@@ -113,8 +123,8 @@ class ForwardFeature(
                 for (port in n.cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
                 for (o in n.post) {
                     val taken = after.takenPhonePorts(module)
-                    val phone = withContext(Dispatchers.IO) { pickPhonePort(o.port, after.lan, taken) }
-                    guard("offering ${o.port}") { notices.post(o, phone, after.lan, control.config.value?.hostname) }
+                    val phone = withContext(Dispatchers.IO) { pickPhonePort(o.phoneFrom, o.lan, taken) }
+                    guard("offering ${o.port}") { notices.post(o, phone, o.lan, control.config.value?.hostname) }
                 }
             }
         }
@@ -122,7 +132,7 @@ class ForwardFeature(
             // Closing the last guest's forwards later would close this guest's too.
             closed?.join()
             combine(control.config, _offers) { cfg, o ->
-                val module = cfg?.forwards.orEmpty()
+                val module = cfg?.forwards.orEmpty().takeIf { onPhone }.orEmpty()
                 module to o.forwards(module)
             }
                 .distinctUntilChanged()
@@ -178,10 +188,11 @@ class ForwardFeature(
      * Answers guest [port]'s offer: allowing picks its phone port
      * ([pickPhonePort]) and makes it a session forward, which listens once
      * the forwards are applied; dismissing hides it for the rest of the boot.
-     * Throws when the port isn't offered, or no phone port is free (which the
-     * offer then says).
+     * Throws when the port isn't offered, no phone port is free (which the
+     * offer then says), or an Allow was for [shownLan] and the offer now says
+     * otherwise: its notification has been replaced, to be answered anew.
      */
-    suspend fun answerOffer(port: Int, allow: Boolean) {
+    suspend fun answerOffer(port: Int, allow: Boolean, shownLan: Boolean? = null) {
         val o = _offers.value
         val offer = o.offers[port] ?: error("guest port $port isn't offered")
         if (!allow) {
@@ -189,15 +200,16 @@ class ForwardFeature(
             return
         }
         if (offer.state == ForwardOffers.State.ALLOWED) return
+        if (shownLan != null && shownLan != offer.lan) error("guest port $port's offer changed")
         if (port !in o.listening) error("nothing listens on guest port $port")
         val module = module
         // Another Allow may take the picked port while this one probes: pick again then.
         repeat(ALLOW_ATTEMPTS) {
             val taken = _offers.value.takenPhonePorts(module)
-            val phone = withContext(Dispatchers.IO) { pickPhonePort(port, o.lan, taken) }
+            val phone = withContext(Dispatchers.IO) { pickPhonePort(offer.phoneFrom, offer.lan, taken) }
             if (phone == null) {
-                _offers.update { it.allowFailed(port, "No phone port from $port up is free.") }
-                error("no phone port from $port up is free")
+                _offers.update { it.allowFailed(port, "No phone port from ${offer.phoneFrom} up is free.") }
+                error("no phone port from ${offer.phoneFrom} up is free")
             }
             var allowed = false
             _offers.update { s -> s.allowUnlessTaken(port, phone, module)?.also { allowed = true } ?: s.also { allowed = false } }
@@ -224,8 +236,8 @@ class ForwardFeature(
     }
 
     /** [answerOffer] from a notification: a failure is logged. */
-    fun answerOfferLater(port: Int, allow: Boolean) {
-        scope.launch { runCatching { answerOffer(port, allow) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
+    fun answerOfferLater(port: Int, allow: Boolean, shownLan: Boolean? = null) {
+        scope.launch { runCatching { answerOffer(port, allow, shownLan) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
     }
 
     /** Only banners: the forwards' failures. */

@@ -14,7 +14,7 @@ data class ForwardOffers(
     val offers: Map<Int, Offer> = emptyMap(),
     /** The last snapshot's ports, less module forwards'. */
     val listening: Set<Int> = emptySet(),
-    /** The snapshot's `lan`: session forwards bind every address, not 127.0.0.1; only the module's option sets it. */
+    /** The snapshot's `lan`: new offers bind every address, not 127.0.0.1; only the module's option sets it. */
     val lan: Boolean = false
 ) {
     enum class State { OFFERED, DISMISSED, ALLOWED }
@@ -27,8 +27,18 @@ data class ForwardOffers(
         /** When an allowed port's listener left; null while it listens. */
         val goneSince: Long? = null,
         /** Why the last Allow didn't get a phone port listening, for the re-offer. */
-        val failure: String? = null
-    )
+        val failure: String? = null,
+        /**
+         * It binds every address, as the user is told: an allowed forward keeps what
+         * the Allow was for, whatever the agent says later.
+         */
+        val lan: Boolean = false,
+        /** The phone port asked for, null for the guest's. */
+        val wanted: Int? = null
+    ) {
+        /** Where a free phone port is looked for from. */
+        val phoneFrom: Int get() = wanted ?: port
+    }
 
     /** The posts and cancels that take the offer notifications from one value to the next. */
     data class Notices(val post: List<Offer>, val cancel: List<Int>)
@@ -39,21 +49,21 @@ data class ForwardOffers(
      * that left keeps its forward for [GRACE_MS], and one that came back in
      * time keeps it without asking again. A port that is now a module
      * forward's is dropped whatever its state, so two phone listeners never
-     * reach one guest port.
+     * reach one guest port. [wanted] names the phone port asked for, by guest port.
      */
-    fun observe(ports: Collection<Int>, lan: Boolean, module: List<Forward>, now: Long): ForwardOffers {
+    fun observe(ports: Collection<Int>, lan: Boolean, module: List<Forward>, now: Long, wanted: Map<Int, Int> = emptyMap()): ForwardOffers {
         val moduleGuest = moduleGuestPorts(module)
         val up = ports.toSet() - moduleGuest
         val next = mutableMapOf<Int, Offer>()
         for ((port, o) in expire(now).offers) {
             if (port in moduleGuest) continue
             when (o.state) {
-                State.OFFERED -> if (port in up) next[port] = o
+                State.OFFERED -> if (port in up) next[port] = o.copy(lan = lan, wanted = wanted[port])
                 State.DISMISSED -> next[port] = o
                 State.ALLOWED -> next[port] = o.copy(goneSince = if (port in up) null else o.goneSince ?: now)
             }
         }
-        for (port in up) if (port !in next) next[port] = Offer(port, State.OFFERED)
+        for (port in up) if (port !in next) next[port] = Offer(port, State.OFFERED, lan = lan, wanted = wanted[port])
         return ForwardOffers(next, up, lan)
     }
 
@@ -61,7 +71,7 @@ data class ForwardOffers(
     fun allow(port: Int, phonePort: Int): ForwardOffers {
         val o = offers[port] ?: return this
         if (o.state == State.ALLOWED || port !in listening) return this
-        return with(Offer(port, State.ALLOWED, phonePort = phonePort))
+        return with(Offer(port, State.ALLOWED, phonePort = phonePort, lan = o.lan, wanted = o.wanted))
     }
 
     /**
@@ -94,7 +104,7 @@ data class ForwardOffers(
     fun bindFailed(port: Int, phonePort: Int, message: String): ForwardOffers {
         val o = offers[port]?.takeIf { it.state == State.ALLOWED && it.phonePort == phonePort } ?: return this
         if (port !in listening) return copy(offers = offers - port)
-        return with(Offer(port, State.OFFERED, failure = message))
+        return with(Offer(port, State.OFFERED, failure = message, lan = o.lan, wanted = o.wanted))
     }
 
     /** Drops the allowed ports gone for [GRACE_MS] by [now]; a port that comes back later is offered anew. */
@@ -114,7 +124,7 @@ data class ForwardOffers(
     fun forwards(module: List<Forward>): List<Forward> {
         val moduleGuest = moduleGuestPorts(module)
         return offers.values.filter { it.state == State.ALLOWED && it.port !in moduleGuest }.sortedBy { it.port }
-            .map { Forward("offered ${it.port}", it.port, it.phonePort!!, lan) }
+            .map { Forward("offered ${it.port}", it.port, it.phonePort!!, it.lan) }
     }
 
     /** The phone ports a new session forward must not pick: [module] TCP forwards' and allowed ones'. */
@@ -124,7 +134,7 @@ data class ForwardOffers(
     fun noticesSince(before: ForwardOffers): Notices {
         val post = offers.values.filter { o ->
             val b = before.offers[o.port]
-            o.state == State.OFFERED && (b?.state != State.OFFERED || b.failure != o.failure)
+            o.state == State.OFFERED && (b?.state != State.OFFERED || b.failure != o.failure || b.lan != o.lan)
         }
         val cancel = before.offers.values.filter { it.state == State.OFFERED && offers[it.port]?.state != State.OFFERED }.map { it.port }
         return Notices(post.sortedBy { it.port }, cancel.sorted())
