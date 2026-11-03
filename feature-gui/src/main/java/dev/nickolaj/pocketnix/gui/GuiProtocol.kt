@@ -358,32 +358,13 @@ class GuiReader(private val input: InputStream) {
 
                 "activate" -> GuiMessage.Activate(o.id("window"), o.optString("launch"))
 
-                "text-input" -> GuiMessage.TextInput(textInput(o))
+                "text-input" -> GuiMessage.TextInput(textInputOf(o))
 
                 else -> null
             }
         } catch (e: JSONException) {
             throw GuiProtocolException("${o.optString("type")}: ${e.message}")
         }
-    }
-
-    private fun textInput(o: JSONObject): TextInputState {
-        val text = if (o.isNull("text")) null else o.optString("text")
-        val rect = o.optJSONObject("cursorRect")?.let {
-            PixelRect(it.optInt("x"), it.optInt("y"), it.optInt("width").coerceAtLeast(0), it.optInt("height").coerceAtLeast(0))
-        }
-        val hints = o.optJSONArray("hints")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
-        return TextInputState(
-            window = o.optId("window"),
-            session = o.optLong("session").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
-            applied = o.optLong("applied").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
-            text = text,
-            cursor = text?.let { Utf8.index(it, o.optInt("cursor")) } ?: 0,
-            anchor = text?.let { Utf8.index(it, o.optInt("anchor")) } ?: 0,
-            purpose = o.optString("purpose", "normal"),
-            hints = hints,
-            cursorRect = rect
-        )
     }
 
     /** `[size u16][keyLength u8][key][png]`. */
@@ -498,6 +479,26 @@ class GuiReader(private val input: InputStream) {
             srcX, srcY, srcWidth, srcHeight, scroll, rects, data, hash
         )
     }
+}
+
+/** A `text-input` message, the same from the compositor and the video bridge. */
+internal fun textInputOf(o: JSONObject): TextInputState {
+    val text = if (o.isNull("text")) null else o.optString("text")
+    val rect = o.optJSONObject("cursorRect")?.let {
+        PixelRect(it.optInt("x"), it.optInt("y"), it.optInt("width").coerceAtLeast(0), it.optInt("height").coerceAtLeast(0))
+    }
+    val hints = o.optJSONArray("hints")?.let { a -> (0 until a.length()).map { a.optString(it) }.toSet() }.orEmpty()
+    return TextInputState(
+        window = o.optId("window"),
+        session = o.optLong("session").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+        applied = o.optLong("applied").coerceIn(0, Int.MAX_VALUE.toLong()).toInt(),
+        text = text,
+        cursor = text?.let { Utf8.index(it, o.optInt("cursor")) } ?: 0,
+        anchor = text?.let { Utf8.index(it, o.optInt("anchor")) } ?: 0,
+        purpose = o.optString("purpose", "normal"),
+        hints = hints,
+        cursorRect = rect
+    )
 }
 
 private fun ByteBuffer.u32(index: Int): Int {

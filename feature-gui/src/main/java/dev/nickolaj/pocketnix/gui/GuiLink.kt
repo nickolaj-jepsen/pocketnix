@@ -44,7 +44,7 @@ class GuiLink(
 
     @Volatile private var stream: AgentStream? = null
 
-    @Volatile private var writer: Writer? = null
+    @Volatile private var writer: FrameWriter? = null
 
     val connected: Boolean get() = writer != null
 
@@ -90,14 +90,14 @@ class GuiLink(
         }
         while (thread === me) {
             var s: AgentStream? = null
-            var w: Writer? = null
+            var w: FrameWriter? = null
             var announced = false
             var error: Throwable? = null
             try {
                 s = dialing.open(Protocol.hello(Wire.STREAM_GUI, appVersion)).first
                 stream = s
                 if (thread !== me) break
-                w = Writer(s)
+                w = FrameWriter(s, "gui-writer")
                 w.send(Gui.hello(appVersion, hashes, guestRam))
                 val reader = GuiReader(s.input)
                 val hello = when (val first = reader.next() ?: throw EOFException("the compositor closed before its hello")) {
@@ -176,50 +176,50 @@ class GuiLink(
         }
     }
 
-    /** Writes queued frames on its own thread: input comes from the main thread, which mustn't touch a socket. */
-    private class Writer(private val s: AgentStream) {
-        private val queue = LinkedBlockingQueue<ByteArray>()
-        private val thread = Thread({ loop() }, "gui-writer").apply { isDaemon = true }
-
-        init {
-            thread.start()
-        }
-
-        fun send(frame: ByteArray) {
-            queue.add(frame)
-        }
-
-        fun close() {
-            queue.add(CLOSE)
-        }
-
-        private fun loop() {
-            try {
-                while (true) {
-                    var f = queue.take()
-                    if (f === CLOSE) return
-                    // Batch what's queued into one flush.
-                    while (f !== CLOSE) {
-                        s.output.write(f)
-                        f = queue.poll() ?: break
-                    }
-                    s.output.flush()
-                    if (f === CLOSE) return
-                }
-            } catch (e: IOException) {
-                // The reader sees the same connection end.
-                runCatching { s.close() }
-            }
-        }
-
-        private companion object {
-            val CLOSE = ByteArray(0)
-        }
-    }
-
     private companion object {
         const val TAG = "GuiLink"
         const val MIN_BACKOFF_MS = 250L
         const val MAX_BACKOFF_MS = 5_000L
+    }
+}
+
+/** Writes queued frames on its own thread: input comes from the main thread, which mustn't touch a socket. */
+internal class FrameWriter(private val s: AgentStream, name: String) {
+    private val queue = LinkedBlockingQueue<ByteArray>()
+    private val thread = Thread({ loop() }, name).apply { isDaemon = true }
+
+    init {
+        thread.start()
+    }
+
+    fun send(frame: ByteArray) {
+        queue.add(frame)
+    }
+
+    fun close() {
+        queue.add(CLOSE)
+    }
+
+    private fun loop() {
+        try {
+            while (true) {
+                var f = queue.take()
+                if (f === CLOSE) return
+                // Batch what's queued into one flush.
+                while (f !== CLOSE) {
+                    s.output.write(f)
+                    f = queue.poll() ?: break
+                }
+                s.output.flush()
+                if (f === CLOSE) return
+            }
+        } catch (e: IOException) {
+            // The reader sees the same connection end.
+            runCatching { s.close() }
+        }
+    }
+
+    private companion object {
+        val CLOSE = ByteArray(0)
     }
 }
