@@ -69,6 +69,47 @@ class GuiLinkTest {
         }
     }
 
+    /** A guest whose compositor sends one PAGES commit straight after its hello. */
+    private fun sendingPages(): FakeAgent = FakeAgent { conn ->
+        Frames.read(conn.input)
+        val commit = CompositorFrames().hello().commit(
+            4, 4, 1, 1, listOf(intArrayOf(0, 0, 1, 1)), ByteArray(4), GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL,
+            encoded = pageList(0x8000_0000L), encoding = GuiWire.ENCODING_PAGES
+        )
+        conn.output.write(commit.bytes())
+        conn.output.flush()
+        // Until the app hangs up.
+        while (Frames.read(conn.input) != null) Unit
+    }
+
+    @Test
+    fun aPagesCommitOnALinkNotOfferedGuestRamEndsTheConnectionUnread() {
+        sendingPages().use { agent ->
+            val link = GuiLink("pocketnix test", listener)
+            link.start(agent.dialer, guestRam = false)
+            try {
+                assertTrue(next() is GuiMessage.Hello)
+                assertEquals("disconnected", next())
+            } finally {
+                link.stop()
+            }
+        }
+    }
+
+    @Test
+    fun aPagesCommitOnALinkOfferedGuestRamReachesTheListener() {
+        sendingPages().use { agent ->
+            val link = GuiLink("pocketnix test", listener)
+            link.start(agent.dialer, guestRam = true)
+            try {
+                assertTrue(next() is GuiMessage.Hello)
+                assertEquals(GuiWire.ENCODING_PAGES, (next() as GuiMessage.Group).commits.single().encoding)
+            } finally {
+                link.stop()
+            }
+        }
+    }
+
     @Test
     fun aRefusalIsRetried() {
         var refused = 0

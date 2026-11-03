@@ -261,7 +261,7 @@ Fields:
   converting. The compositor converts from the client's `wl_shm` format while
   packing.
 - `encoding`: `0` raw, `1` zstd, `2` PAGES (see Guest RAM; only to an app
-  whose hello said `guestRam`).
+  whose hello said `guestRam`, and any other app ends the connection).
 - `transform`: a `wl_output.transform` value, with `wl_surface.set_buffer_transform`'s
   meaning. 0 for nearly every client.
 - `rects`: damage, in buffer pixels of the untransformed buffer, clipped to

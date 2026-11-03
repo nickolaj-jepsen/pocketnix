@@ -117,6 +117,7 @@ class GuiLink(
                     val msg = reader.next() ?: break
                     // Stopped: what's still arriving is no one's.
                     if (thread !== me) break
+                    if (!guestRam) refusePages(msg)
                     listener.message(msg)
                 }
             } catch (e: AgentException) {
@@ -161,6 +162,16 @@ class GuiLink(
                 break
             }
             backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+        }
+    }
+
+    /**
+     * Throws for a PAGES commit on a connection not offered guest RAM: page
+     * addresses are absolute, so they'd read a local VM running behind a remote.
+     */
+    private fun refusePages(msg: GuiMessage) {
+        if (msg is GuiMessage.Group && msg.commits.any { it.encoding == GuiWire.ENCODING_PAGES }) {
+            throw GuiProtocolException("a PAGES commit on a link not offered guest RAM")
         }
     }
 
