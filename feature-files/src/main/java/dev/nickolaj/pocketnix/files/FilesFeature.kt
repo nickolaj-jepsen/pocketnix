@@ -36,9 +36,12 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
     GuestScoped {
     override val id = Wire.FEATURE_FILES
 
-    private class Live(val control: ControlChannel, val files: GuestFiles?, val streams: TrackedDialer)
+    private class Live(val control: ControlChannel, val files: GuestFiles?)
 
     @Volatile private var live: Live? = null
+
+    // Outlive a link drop and the attach after it: only the guest's stop ends them.
+    private val streams = OpenStreams()
 
     override val events: Map<String, (JSONObject) -> Unit> = mapOf(
         Wire.TYPE_OPEN to opens::open,
@@ -50,9 +53,8 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val up = host.link.value as? ControlChannel.Link.Up ?: return
         val dialer = host.dialer ?: return
-        val streams = TrackedDialer(dialer)
-        val files = GuestFiles(streams, appVersion).takeIf { up.serves(Wire.FEATURE_FILES) }
-        live = Live(host.control, files, streams)
+        val files = GuestFiles(streams.over(dialer), appVersion).takeIf { up.serves(Wire.FEATURE_FILES) }
+        live = Live(host.control, files)
         // The Files app lists the root either way, but says when it can't be opened.
         phone.rootsChanged()
         // Saves that missed the guest go in now.
@@ -61,9 +63,10 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
     }
 
     override fun detach(closeWindows: Boolean) {
-        val l = live ?: return
+        // Even if already detached: a guest's stop after a link drop.
+        if (closeWindows) streams.closeAll()
+        live ?: return
         live = null
-        if (closeWindows) l.streams.closeAll()
         phone.rootsChanged()
     }
 

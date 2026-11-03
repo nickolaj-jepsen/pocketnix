@@ -74,21 +74,30 @@ class FilesFeatureTest {
         }
     }.also { agents += it }
 
-    @Test
-    fun aRangedReadThroughTheProviderPathGetsItsRangeAndAStopClosesTheFile() {
-        val content = "hello ranged world".toByteArray()
-        val ended = CountDownLatch(1)
-        // Answers ranged reads as go/internal/agent's FileOpen stream does, until the app closes it.
-        val agent = agent(size = content.size) { c ->
-            while (true) {
-                val f = Frames.read(c.input) ?: break
-                if (f.type != Frames.FILE_READ) continue
-                val req = ByteBuffer.wrap(f.payload)
-                val from = req.getLong().toInt()
-                Frames.write(c.output, Frames.FILE_OK, content.copyOfRange(from, minOf(content.size, from + req.getInt())))
-            }
-            ended.countDown()
+    private val content = "hello ranged world".toByteArray()
+    private val ended = CountDownLatch(1)
+
+    // Answers ranged reads as go/internal/agent's FileOpen stream does, until the app closes it.
+    private fun rangedAgent() = agent(size = content.size) { c ->
+        while (true) {
+            val f = Frames.read(c.input) ?: break
+            if (f.type != Frames.FILE_READ) continue
+            val req = ByteBuffer.wrap(f.payload)
+            val from = req.getLong().toInt()
+            Frames.write(c.output, Frames.FILE_OK, content.copyOfRange(from, minOf(content.size, from + req.getInt())))
         }
+        ended.countDown()
+    }
+
+    /** The link goes and the guest still runs, as when the agent exits first in a graceful stop. */
+    private fun dropLink(feature: FilesFeature) {
+        harness.control.stop()
+        harness.awaitTrue("the drop's detach") { feature.files() == null }
+    }
+
+    @Test
+    fun aRangedReadThroughTheProviderPathGetsItsRangeAndAStopAfterALinkDropClosesTheFile() {
+        val agent = rangedAgent()
         val feature = feature()
         harness.start(agent.dialer, listOf(feature))
         harness.awaitTrue("the files") { feature.files() != null }
@@ -98,9 +107,28 @@ class FilesFeatureTest {
         assertEquals(6, file.read(6, got, 0, got.size))
         assertEquals("ranged", got.decodeToString())
 
+        dropLink(feature)
+        assertEquals("a link drop leaves it open", 6, file.read(0, got, 0, got.size))
+        assertEquals("hello ", got.decodeToString())
+
         harness.running.value = false
         assertTrue("the open file's stream ended", ended.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
-        harness.awaitTrue("the files to go") { feature.files() == null }
+    }
+
+    @Test
+    fun aStopClosesAFileOpenedBeforeALinkDropAndAReconnect() {
+        val agent = rangedAgent()
+        val feature = feature()
+        harness.start(agent.dialer, listOf(feature))
+        harness.awaitTrue("the files") { feature.files() != null }
+        feature.files()!!.openRanged("notes.txt", "r")!!
+
+        dropLink(feature)
+        harness.control.start(agent.dialer)
+        harness.awaitTrue("the reconnect's attach") { feature.files() != null }
+
+        harness.running.value = false
+        assertTrue("the open file's stream ended", ended.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
     @Test

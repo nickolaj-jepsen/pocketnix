@@ -216,9 +216,13 @@ class ClipboardFeatureTest {
             while (c.input.read() >= 0) Unit
             ended.countDown()
         }
-        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test")))
+        val marker = Marker()
+        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test"), marker))
         assertTrue("the copy's stream opened", started.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
 
+        // The link goes first, as when the agent exits first in a graceful stop.
+        harness.control.stop()
+        harness.awaitTrue("the drop's detach") { !marker.attached }
         harness.running.value = false
         assertTrue("the copy's stream ended", ended.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
         assertTrue("nothing reached the clipboard", clipboard.log.isEmpty())

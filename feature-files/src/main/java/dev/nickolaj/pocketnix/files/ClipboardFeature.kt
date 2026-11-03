@@ -57,9 +57,12 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     GuestScoped {
     override val id = Wire.FEATURE_CLIPBOARD
 
-    private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val streams: TrackedDialer, val hostname: () -> String?, val served: Boolean)
+    private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val hostname: () -> String?, val served: Boolean)
 
     @Volatile private var live: Live? = null
+
+    // Outlive a link drop and the attach after it: only the guest's stop ends them.
+    private val streams = OpenStreams()
 
     /** What the guest has of the clipboard, so a clip isn't sent twice or handed straight back. */
     @Volatile private var sync = ClipboardSync()
@@ -86,9 +89,8 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val dialer = host.dialer ?: return
-        val streams = TrackedDialer(dialer)
         val served = (host.link.value as? ControlChannel.Link.Up)?.serves(id) != false
-        val l = Live(host.control, scope, GuestFiles(streams, appVersion), streams, { host.control.config.value?.hostname }, served)
+        val l = Live(host.control, scope, GuestFiles(streams.over(dialer), appVersion), { host.control.config.value?.hostname }, served)
         val clip = synchronized(lock) {
             live = l
             sync = sync.newConnection()
@@ -98,13 +100,13 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     }
 
     override fun detach(closeWindows: Boolean) {
-        val l = synchronized(lock) {
+        synchronized(lock) {
             // Even if already detached (a guest's stop after a link drop): a kept clip isn't the next guest's.
             if (closeWindows) pending = null
             sending = ClipboardSync()
-            live.also { live = null }
-        } ?: return
-        if (closeWindows) l.streams.closeAll()
+            live = null
+        }
+        if (closeWindows) streams.closeAll()
     }
 
     // A clip seen with no guest running isn't the next guest's, and what one guest has says nothing of another.
