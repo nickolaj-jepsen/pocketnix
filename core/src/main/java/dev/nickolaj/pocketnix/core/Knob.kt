@@ -49,7 +49,7 @@ enum class KnobType { BOOL, INT, STRING, ENUM }
 
 /** When applying a changed value takes effect. */
 enum class KnobScope {
-    /** At the guest's next start; changing it while running asks for a restart. */
+    /** At the guest's next start; a value changed while it runs waits for that. */
     BEFORE_BOOT,
 
     /** At once. */
