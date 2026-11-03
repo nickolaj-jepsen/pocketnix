@@ -44,6 +44,7 @@ class FakeAgent(
 ) : Closeable {
     private val server = ServerSocket(0)
     val connections = AtomicInteger()
+    val port: Int get() = server.localPort
     val dialer = TcpDialer("127.0.0.1", server.localPort)
 
     init {

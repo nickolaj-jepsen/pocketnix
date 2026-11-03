@@ -93,6 +93,25 @@ class Features(
         }
     }
 
+    /**
+     * Moves the features to another guest, on [scope]'s dispatcher: every one
+     * detaches as for a stop, [change] makes the other guest active and returns
+     * it, each [GuestScoped] hears of it, and the link that comes next attaches.
+     */
+    fun switchGuest(change: () -> GuestRecord) {
+        up = null
+        outlived = false
+        detachAll(closeWindows = true)
+        val to = change()
+        for (f in list) if (f is GuestScoped) guard("${f.id} following the switch") { f.guestChanged(to) }
+        sync()
+    }
+
+    /** Tells each [GuestScoped] that remote [guest] was removed. */
+    fun guestRemoved(guest: GuestRecord) {
+        for (f in list) if (f is GuestScoped) guard("${f.id} after a remove") { f.guestRemoved(guest) }
+    }
+
     private fun attach(f: Feature) {
         val job = SupervisorJob(scope.coroutineContext[Job])
         val fs = CoroutineScope(scope.coroutineContext + job + CoroutineExceptionHandler { _, e -> Log.e(TAG, "${f.id} failed", e) })
