@@ -18,8 +18,9 @@ import java.util.concurrent.LinkedBlockingQueue
  * [stop]. The agent restarting or the compositor closing over an error only
  * costs a reconnect, whose replay restores everything. The compositor answers
  * the stream's Hello itself, so a compositor that is down
- * ([Wire.CODE_UNAVAILABLE]) or never answers leaves the link unconnected,
- * [Listener.connected] uncalled, and retrying.
+ * ([Wire.CODE_UNAVAILABLE]) leaves the link unconnected, [Listener.connected]
+ * uncalled, and retrying. One that never answers holds the dial, with no
+ * timeout, until it recovers or dies: unconnected either way.
  */
 class GuiLink(
     private val appVersion: String,
