@@ -1,0 +1,71 @@
+diff -ru a/meson.build b/meson.build
+--- a/meson.build	2026-06-26 17:22:17.000000000 +0200
++++ b/meson.build	2026-11-02 03:28:23.136619510 +0100
+@@ -455,7 +455,8 @@
+ 
+ qemu_common_flags = qemu_isa_flags + qemu_common_flags
+ 
+-if get_option('prefer_static')
++# On Android, prefer_static links the libraries statically but keeps bionic dynamic (the NDK's supported form).
++if get_option('prefer_static') and not cc.has_header_symbol('sys/cdefs.h', '__BIONIC__')
+   qemu_ldflags += get_option('b_pie') ? '-static-pie' : '-static'
+ endif
+ 
+@@ -1372,7 +1373,7 @@
+ rt = not_found
+ if host_os != 'windows'
+   have_shm_open = cc.has_function('shm_open')
+-  if not have_shm_open
++  if not have_shm_open and not cc.has_header_symbol('sys/cdefs.h', '__BIONIC__')
+     rt = cc.find_library('rt', required: true)
+   endif
+ endif
+@@ -2081,7 +2082,8 @@
+   fdt_opt = 'system'
+ endif
+ if fdt_opt in ['enabled', 'system'] or (fdt_opt == 'auto' and have_system)
+-  fdt = cc.find_library('fdt', required: fdt_opt == 'system')
++  # A static libfdt is found through its .pc; find_library misses dirs outside the compiler's.
++  fdt = dependency('libfdt', required: fdt_opt == 'system')
+   if fdt.found() and cc.links('''
+      #include <libfdt.h>
+      #include <libfdt_env.h>
+@@ -3495,7 +3497,9 @@
+ endif
+ 
+ vhost_user = not_found
+-if host_os == 'linux' and have_vhost_user
++# libvhost-user is the backend side (vhost-user servers), not QEMU's frontend; its bundled
++# virtio headers clash with bionic's uapi ones, whose include guards differ.
++if host_os == 'linux' and have_vhost_user and not cc.has_header_symbol('sys/cdefs.h', '__BIONIC__')
+   libvhost_user = subproject('libvhost-user')
+   vhost_user = libvhost_user.get_variable('vhost_user_dep')
+ endif
+diff -ru a/util/oslib-posix.c b/util/oslib-posix.c
+--- a/util/oslib-posix.c	2026-06-26 17:22:17.000000000 +0200
++++ b/util/oslib-posix.c	2026-11-02 03:28:23.121994057 +0100
+@@ -1010,7 +1010,14 @@
+     g_string_printf(shm_name, "/qemu-" FMT_pid "-shm-%d", getpid(),
+                     cur_sequence);
+ 
++#ifdef __ANDROID__
++    /* bionic has no shm_open; an anonymous memfd is the same object without a name. */
++    (void)oflag;
++    (void)mode;
++    fd = memfd_create(shm_name->str + 1, MFD_CLOEXEC);
++#else
+     fd = shm_open(shm_name->str, oflag, mode);
++#endif
+     if (fd < 0) {
+         error_setg_errno(errp, errno,
+                          "failed to create POSIX shared memory");
+@@ -1022,7 +1029,9 @@
+      * POSIX shared memory object. However it will remain allocated as long as
+      * there are file descriptors pointing to it.
+      */
++#ifndef __ANDROID__
+     shm_unlink(shm_name->str);
++#endif
+ 
+     if (ftruncate(fd, size) == -1) {
+         error_setg_errno(errp, errno,

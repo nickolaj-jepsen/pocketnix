@@ -30,6 +30,7 @@
         android_sdk.accept_license = true;
       };
     };
+    qemuAndroid = import ./nix/qemu-android {inherit nixpkgs;};
   in {
     packages = forAll (pkgs: let
       own = self.packages.${pkgs.stdenv.hostPlatform.system};
@@ -62,6 +63,10 @@
         # `pocketnix deploy compositor`'s default. It links cross libraries the guest lacks:
         # deploy rewrites it to the guest's own (nix/deploy-rewrite.nix).
         pocketnix-compositor-cross-aarch64 = pkgs.pkgsCross.aarch64-multiplatform.callPackage ./nix/compositor.nix {};
+        # The QEMU engine's executables, for arm64 Android; the APK carries `qemu-android-jnilibs`.
+        qemu-android = qemuAndroid.qemu;
+        vhost-device-vsock-android = qemuAndroid.vhost-device-vsock;
+        qemu-android-jnilibs = qemuAndroid.jniLibs;
       }
       // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
         avf-kernel = pkgs.callPackage ./nix/avf-kernel/package.nix {};

@@ -1,0 +1,20 @@
+--- a/system/physmem.c
++++ b/system/physmem.c
+@@ -1651,6 +1651,17 @@ static int file_ram_open(const char *path,
+     int fd = -1;
+ 
+     *created = false;
++#ifdef __ANDROID__
++    /*
++     * SELinux refuses an app open() on its own memfd (appdomain_tmpfs), so an inherited fd named
++     * /proc/self/fd/N can't be reopened: dup it. A memfd has one file position nobody uses here.
++     */
++    int inherited;
++    if (sscanf(path, "/proc/self/fd/%d", &inherited) == 1) {
++        fd = fcntl(inherited, F_DUPFD_CLOEXEC, 0);
++        return fd < 0 ? -errno : fd;
++    }
++#endif
+     for (;;) {
+         fd = open(path, readonly ? O_RDONLY : O_RDWR);
+         if (fd >= 0) {
