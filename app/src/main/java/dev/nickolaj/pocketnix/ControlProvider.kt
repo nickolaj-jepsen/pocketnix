@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.toAction
@@ -294,7 +295,7 @@ class ControlProvider : ContentProvider() {
     private fun menu(out: Bundle, extras: Bundle?, build: () -> List<MenuAction>) {
         val labels = generateSequence(0) { it + 1 }.map { extras?.getString("label$it") }.takeWhile { it != null }.filterNotNull().toList()
         val entries = onMain { walk(build(), labels) }
-        if (entries != null) out.putString("entries", encode(entries.map { "${it.label}\t${if (it.enabled) "enabled" else "disabled"}" }))
+        if (entries != null) out.putString("entries", encode(entries.map { "${peerText(it.label, Int.MAX_VALUE)}\t${if (it.enabled) "enabled" else "disabled"}" }))
     }
 
     /** Waits until allowed guest [port]'s phone port listens; throws when it went back to an offer, or in [OFFER_TIMEOUT_MS]. */

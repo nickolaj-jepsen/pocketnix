@@ -8,6 +8,7 @@ import android.util.Log
 import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -39,6 +40,8 @@ class ShareActivity :
             finish()
             return
         }
+        // Now: a switch while this runs doesn't change where it went.
+        val to = featureHost.guest.value.name
         Thread({
             val result = runCatching {
                 if (uris.isEmpty()) {
@@ -48,10 +51,9 @@ class ShareActivity :
                 }
             }
             runOnUiThread {
-                val to = featureHost.guest.value.name
                 val msg = result.fold(
-                    { p -> if (uris.size > 1) "Shared ${uris.size} files to $to: ${File(p).parent}" else "Shared to $to: $p" },
-                    { e -> "Share failed: ${e.message}" }
+                    { reply -> peerText(reply).let { p -> if (uris.size > 1) "Shared ${uris.size} files to $to: ${File(p).parent}" else "Shared to $to: $p" } },
+                    { e -> "Share failed: ${peerText(e.message.orEmpty())}" }
                 )
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 finish()

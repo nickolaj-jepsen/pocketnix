@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.peerText
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -144,7 +145,7 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
     }
 
     /** Returns the launch [m] ended, if any. */
-    @Synchronized fun failed(m: GuiMessage.LaunchFailed): Launch? = launches[m.id]?.takeIf { it.set(LaunchState.Failed(m.reason, m.message)) }
+    @Synchronized fun failed(m: GuiMessage.LaunchFailed): Launch? = launches[m.id]?.takeIf { it.set(LaunchState.Failed(m.reason, peerText(m.message))) }
 
     private fun sendLaunch(l: Launch) {
         l.sentTo = instance

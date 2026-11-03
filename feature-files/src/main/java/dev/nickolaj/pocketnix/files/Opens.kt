@@ -12,6 +12,7 @@ import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.mimeTypeOf
+import dev.nickolaj.pocketnix.core.peerText
 import java.io.File
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -53,13 +54,13 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
         if (paths.isEmpty()) {
             shareText(msg.optString("text"))
         } else {
-            shareFiles({ c -> paths.map { documentUri(c, it) } }, paths.map(::mimeTypeOf), paths.joinToString(", "))
+            shareFiles({ c -> paths.map { documentUri(c, it) } }, paths.map(::mimeTypeOf), peerText(paths.joinToString(", ")))
         }
     }
 
     /** Acts on a pick or save push: Android's document picker, through [PickerActivity]. */
     fun pickOrSave(msg: JSONObject) {
-        val (title, body) = if (msg.optString("type") == Wire.TYPE_PICK) "Pick files for $host" to "Tap to choose" else "Save ${msg.optString("name")} from $host" to "Tap to choose where"
+        val (title, body) = if (msg.optString("type") == Wire.TYPE_PICK) "Pick files for $host" to "Tap to choose" else "Save ${peerText(msg.optString("name"))} from $host" to "Tap to choose where"
         startOrNotify(title, body) { PickerActivity.intent(it, msg) }
     }
 
@@ -79,7 +80,8 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
         Intent(Intent.ACTION_VIEW).setDataAndType(documentUri(c, path), mimeTypeOf(path)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    private fun open(what: String, chosen: Boolean, intent: IntentOf) {
+    private fun open(rawWhat: String, chosen: Boolean, intent: IntentOf) {
+        val what = peerText(rawWhat)
         if (chosen) {
             starter.startChosen({ c -> intent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }, what)
         } else {
