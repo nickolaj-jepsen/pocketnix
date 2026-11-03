@@ -32,6 +32,11 @@ class EngineCapabilitiesTest {
     }
 
     @Test
+    fun aSlowBootUnderTcgIsntCalledLate() {
+        assertEquals(600_000L, QemuEngine(ContextWrapper(null), diskReserve = 0).agentLateMs)
+    }
+
+    @Test
     fun qemuIsStartingWhenStartReturns() {
         // Holds the launch until the state has been read: it reads the files dir first.
         val launch = CountDownLatch(1)

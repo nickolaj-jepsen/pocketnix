@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FakeContext
+import dev.nickolaj.pocketnix.engine.VmEngine
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.Executors
@@ -12,13 +13,13 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /** The app's real [Vm], features and all, with [localDialer]'s agent as the local VM's guest. */
-internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String> = setOf("avf")) : Closeable {
+internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String> = setOf("avf"), localLateMs: Long = VmEngine.AGENT_LATE_MS, otherLateMs: Long = VmEngine.AGENT_LATE_MS) : Closeable {
     /** [local] and the phone's other local engine, whichever the local record names. */
-    val other = FakeLocalEngine(localDialer, "qemu")
+    val other = FakeLocalEngine(localDialer, "qemu", otherLateMs)
 
     private val thread = Executors.newSingleThreadExecutor()
     private val main = thread.asCoroutineDispatcher()
-    val local = FakeLocalEngine(localDialer)
+    val local = FakeLocalEngine(localDialer, agentLateMs = localLateMs)
     val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(listOf(local, other), engines, debug = true) { error("this rig has no SSH key") }) }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }

@@ -105,7 +105,7 @@ class Vm internal constructor(
 
     private val _agentLate = MutableStateFlow(false)
 
-    /** The guest runs but its agent hasn't answered in [AGENT_LATE_MS]: maybe a generation that won't boot. */
+    /** The guest runs but its agent hasn't answered in its engine's [VmEngine.agentLateMs]: maybe a generation that won't boot. */
     val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
 
     /** What every status surface shows (see [vmPhase]). */
@@ -156,12 +156,12 @@ class Vm internal constructor(
         }
         scope.launch {
             // Down, not Refused: an agent that answers (a version mismatch) booted fine.
-            combine(state, control.link) { s, link -> s == VmState.Running && link is ControlChannel.Link.Down }
+            combine(state, control.link, active.engine) { s, link, e -> e.agentLateMs.takeIf { s == VmState.Running && link is ControlChannel.Link.Down } }
                 .distinctUntilChanged()
-                .collectLatest { waiting ->
+                .collectLatest { lateMs ->
                     _agentLate.value = false
-                    if (waiting) {
-                        delay(AGENT_LATE_MS)
+                    if (lateMs != null) {
+                        delay(lateMs)
                         _agentLate.value = true
                     }
                 }
@@ -239,6 +239,5 @@ class Vm internal constructor(
 
     private companion object {
         const val TAG = "Vm"
-        const val AGENT_LATE_MS = 120_000L
     }
 }

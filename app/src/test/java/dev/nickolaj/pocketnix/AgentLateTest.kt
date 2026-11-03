@@ -1,0 +1,78 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** When the real [Vm] calls a silent agent late: by the engine that runs the guest. */
+class AgentLateTest {
+    private val root = Files.createTempDirectory("agent-late").toFile()
+
+    @After
+    fun tearDown() {
+        root.deleteRecursively()
+    }
+
+    private fun rig(localLateMs: Long, otherLateMs: Long = HOUR_MS) = VmRig(File(root, "vm").apply { mkdirs() }, NO_AGENT, setOf("avf", "qemu"), localLateMs, otherLateMs)
+
+    private fun VmRig.awaitLate() = await("the agent to be late") { vm.agentLate.value }
+
+    private fun VmRig.staysOnTime() = assertNull(runBlocking { withTimeoutOrNull(WAIT_MS) { vm.agentLate.first { it } } })
+
+    private fun VmRig.bootSilently() {
+        onMain { vm.start() }
+        await("the guest") { vm.state.value == VmState.Running }
+    }
+
+    @Test
+    fun itsLateAfterTheEnginesTime() {
+        rig(localLateMs = SHORT_MS).use { rig ->
+            rig.bootSilently()
+            rig.awaitLate()
+            rig.await("the phase") { rig.vm.phase.value == VmPhase.AgentLate }
+        }
+    }
+
+    @Test
+    fun anEngineThatTakesLongerIsntLateMeanwhile() {
+        rig(localLateMs = HOUR_MS).use { rig ->
+            rig.bootSilently()
+            rig.staysOnTime()
+            assertEquals(VmPhase.Booting, rig.onMain { rig.vm.phase.value })
+        }
+    }
+
+    @Test
+    fun itGoesByTheEngineThatRunsTheGuestNow() {
+        rig(localLateMs = HOUR_MS, otherLateMs = SHORT_MS).use { rig ->
+            rig.onMain { setKnob(rig.vm.settings, rig.vm.knobs, "engine", "qemu") }
+            rig.bootSilently()
+            rig.awaitLate()
+
+            rig.onMain { rig.other.forceStop() }
+            rig.await("the stop") { !rig.vm.agentLate.value }
+            rig.onMain { setKnob(rig.vm.settings, rig.vm.knobs, "engine", "avf") }
+            rig.bootSilently()
+            rig.staysOnTime()
+            assertFalse(rig.vm.agentLate.value)
+        }
+    }
+
+    private companion object {
+        val NO_AGENT = AgentDialer { throw IOException("no agent") }
+        const val SHORT_MS = 20L
+        const val WAIT_MS = 300L
+        const val HOUR_MS = 3_600_000L
+    }
+}

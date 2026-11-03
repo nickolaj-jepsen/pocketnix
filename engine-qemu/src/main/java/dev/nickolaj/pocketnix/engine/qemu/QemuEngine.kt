@@ -36,6 +36,9 @@ class QemuEngine internal constructor(
     override val id = ID
     override val capabilities = CAPABILITIES
 
+    // Under TCG the agent answers minutes after the launch: about 2 with the app in front, 5 behind it, on a fast phone.
+    override val agentLateMs = 600_000L
+
     override fun requirements(context: Context): List<Requirement> = qemuRequirements(context)
 
     // Lifecycle work runs here, one at a time.

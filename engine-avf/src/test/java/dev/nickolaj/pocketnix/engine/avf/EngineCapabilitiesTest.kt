@@ -27,6 +27,11 @@ class EngineCapabilitiesTest {
     }
 
     @Test
+    fun avfsAgentIsLateAfterTwoMinutes() {
+        assertEquals(120_000L, AvfEngine(ContextWrapper(null), diskReserve = 0).agentLateMs)
+    }
+
+    @Test
     fun avfIsStartingWhenStartReturns() {
         // Holds the launch until the state has been read: it reads the files dir first.
         val launch = CountDownLatch(1)
