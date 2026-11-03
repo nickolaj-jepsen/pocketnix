@@ -252,7 +252,8 @@ It needs `$XDG_RUNTIME_DIR` to be a directory only this user can enter, as a log
 session's is, and refuses to start beside another copy or the services above. Its
 config is a file in the store, with no secrets in it.
 
-The app's key needs ssh forwarding and nothing else:
+The app's key needs socket forwards, and one command if the record has no socket path
+(it asks the machine for its runtime directory):
 
 ```text
 restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
@@ -264,7 +265,8 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
   also refuses socket forwards, whatever `AllowStreamLocalForwarding` says. The
   NixOS module checks its own machine's `services.openssh.settings`.
 - This key can reach the agent, and so has that user's shell. It can also
-  forward to any other socket or local port that user can reach.
+  forward to any other socket or local port that user can reach, run commands, and
+  open listeners on the machine: `restrict` leaves exec and `-R` alone.
 - To try it from a computer, forward the socket and talk to the agent as the app does:
 
   ```bash
@@ -281,13 +283,14 @@ Add a machine from the first screen's "Connect to a machine", or later from
    the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
    machine, however you reach that from your phone.
 2. Save. The first connection stops at the machine's host key, and the app shows its
-   fingerprint. Compare it with what the machine prints for
-   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, then trust it. It's pinned from then on.
+   fingerprint. Compare it with what `ssh-keygen -lf` prints there for a file such as
+   `/etc/ssh/ssh_host_ed25519_key.pub`, then trust it. It's pinned from then on.
 3. A terminal tab opens on the machine.
 
 If the machine refuses the key, a banner says so and has a button to copy it again;
-Connect tries again. If the agent isn't running there, the app connects and then
-says the agent hasn't answered.
+Connect tries again. If the agent isn't running there, or the connection drops, a banner
+says what the last try found after a few seconds, and the app keeps trying: at once when it
+comes back to the front or the network changes.
 
 A key that later differs from the pinned one is refused, with the old and new
 fingerprints side by side. Confirming re-pins it, and until you do nothing is
@@ -298,6 +301,21 @@ Switching guests under ⋮ → Guests ends the tabs and windows of the one you l
 VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
 the app's connection, and the phone's Reboot, boot menu, console tab and System and
 updates aren't offered, since they'd be about the phone's VM.
+
+### What crosses to the machine
+
+The active guest is where the phone's data goes, so with a machine active it leaves the phone:
+
+- Android's share sheet sends to the active guest (`~/Inbox`, by default) at once, without
+  asking which, and the toast names it. Other apps can use the share sheet too.
+- The clipboard syncs to the connected guest whenever the app gains focus, a clip an
+  app marks sensitive included. It's only held back while no guest is connected.
+- The phone's network, battery and power-saving state go there as to a VM.
+
+What the machine can do to the phone is less: its config can't open a phone port. Its
+`forwards` arrive as offers, like its listeners, and any it gets stay on the phone's
+`127.0.0.1` whatever `lan` says. An offer can't say UDP, so its UDP forwards do nothing.
+An allowed forward keeps the address the notification named, on any guest.
 
 ## Things to know
 
