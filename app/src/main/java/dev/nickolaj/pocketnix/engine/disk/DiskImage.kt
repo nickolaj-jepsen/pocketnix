@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.disk
 
 import android.content.Context
 import android.os.StatFs

@@ -13,9 +13,9 @@ import android.system.OsConstants
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.engine.AvfReflect
-import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.avf.AvfReflect
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import java.io.File
 import java.io.FileNotFoundException

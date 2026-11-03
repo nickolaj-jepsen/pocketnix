@@ -13,8 +13,8 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.Launched
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
 import dev.nickolaj.pocketnix.files.AndroidFiles

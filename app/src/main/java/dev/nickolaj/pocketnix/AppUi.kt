@@ -14,7 +14,7 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
-import dev.nickolaj.pocketnix.engine.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.ui.SettingsDialog

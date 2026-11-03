@@ -14,10 +14,10 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.vmPhase
-import dev.nickolaj.pocketnix.engine.BootMenu
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.engine.DiskImage
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.disk.BootMenu
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.ui.MainUi

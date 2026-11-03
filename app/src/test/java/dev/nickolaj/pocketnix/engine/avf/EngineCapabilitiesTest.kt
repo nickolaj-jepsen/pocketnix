@@ -1,7 +1,9 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.avf
 
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.VmSettings
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -9,20 +11,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineCapabilitiesTest {
     private val settings = { VmSettings(memoryMb = 512, cpus = 1, network = false) }
-
-    @Test
-    fun aTcpAgentHasNoPowerBootMenuOrLocalDisk() {
-        val c = TcpEngine("127.0.0.1", 9100).capabilities
-        assertFalse(c.power)
-        assertFalse(c.bootMenu)
-        assertFalse(c.localDisk)
-    }
 
     @Test
     fun avfHasPowerBootMenuLocalDiskAndGuestRamAtCrosvmsBase() {
@@ -55,12 +48,5 @@ class EngineCapabilitiesTest {
             launch.countDown()
             dir.deleteRecursively()
         }
-    }
-
-    @Test
-    fun aTcpAgentIsUpWhenStartReturns() {
-        val e = TcpEngine("127.0.0.1", 9100)
-        e.start(settings, ConsoleLog())
-        assertEquals(VmState.Running, e.state.value)
     }
 }

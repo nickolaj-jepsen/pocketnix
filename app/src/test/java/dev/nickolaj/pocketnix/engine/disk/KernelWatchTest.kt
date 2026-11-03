@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.disk
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

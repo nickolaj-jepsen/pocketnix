@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.remote
 
 import android.content.Context
 import dev.nickolaj.pocketnix.agent.AgentDialer
@@ -6,6 +6,9 @@ import dev.nickolaj.pocketnix.agent.TcpDialer
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.VmSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

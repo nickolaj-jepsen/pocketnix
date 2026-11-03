@@ -2,9 +2,9 @@ package dev.nickolaj.pocketnix
 
 import android.content.Context
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.engine.AvfEngine
-import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.remote.TcpEngine
 import dev.nickolaj.pocketnix.host.StorageBalloon
 
 /** The app's explicit list of engines, and which of them [settings] choose. */

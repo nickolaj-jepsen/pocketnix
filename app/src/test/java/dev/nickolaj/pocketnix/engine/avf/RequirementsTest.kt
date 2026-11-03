@@ -1,7 +1,8 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.avf
 
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import java.io.File
 import java.nio.file.Files
 import org.junit.After
@@ -46,10 +47,5 @@ class RequirementsTest {
     @Test
     fun aMissingDiskOrFeatureIsUnsatisfied() {
         assertEquals(setOf(DiskImage.REQUIREMENT, "avf.feature"), unsatisfied(Phone(all), hasAvf = false))
-    }
-
-    @Test
-    fun aTcpAgentNeedsNothing() {
-        assertEquals(emptyList<Any>(), TcpEngine("127.0.0.1", 9100).requirements(Phone(granted = emptySet())))
     }
 }

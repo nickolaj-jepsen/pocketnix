@@ -1,6 +1,7 @@
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.disk
 
 import android.util.Log
+import dev.nickolaj.pocketnix.engine.ConsoleLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay

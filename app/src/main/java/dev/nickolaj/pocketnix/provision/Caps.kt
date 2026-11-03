@@ -10,7 +10,7 @@ data class Caps(
     val capabilities: Int,
     /** The phone has a VirtualMachineManager. */
     val manager: Boolean,
-    /** [dev.nickolaj.pocketnix.engine.AvfReflect.Probe.gpuFlagTypes]. */
+    /** [dev.nickolaj.pocketnix.engine.avf.AvfReflect.Probe.gpuFlagTypes]. */
     val gpuFlagTypes: List<Class<*>?>?,
     val rawConfigBinder: Boolean,
     val autoMemoryBalloon: Boolean,

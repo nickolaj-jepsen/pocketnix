@@ -16,8 +16,8 @@ import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.engine.AvfEngine
-import dev.nickolaj.pocketnix.engine.DiskImage
+import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiSession
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.StateFlow

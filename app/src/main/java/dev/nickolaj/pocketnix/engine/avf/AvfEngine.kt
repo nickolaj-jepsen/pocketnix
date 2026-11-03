@@ -2,7 +2,7 @@
  * Lifecycle and config building ported from Podroid's AvfEngine (GPL-2.0-or-later),
  * Copyright (C) 2024-2026 Podroid contributors.
  */
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.avf
 
 import android.content.Context
 import android.content.pm.PackageManager
@@ -18,6 +18,11 @@ import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.GuestRamSpec
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.Launched
+import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream

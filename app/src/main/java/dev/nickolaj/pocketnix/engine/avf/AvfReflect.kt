@@ -1,7 +1,7 @@
 /*
  * Ported from Podroid (GPL-2.0-or-later), Copyright (C) 2024-2026 Podroid contributors.
  */
-package dev.nickolaj.pocketnix.engine
+package dev.nickolaj.pocketnix.engine.avf
 
 import android.annotation.SuppressLint
 import android.content.Context
