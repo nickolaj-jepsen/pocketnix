@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.terminal.termux.termuxDefaultPalette
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -68,10 +69,10 @@ class TerminalFeature(
     val themeRevision: StateFlow<Int> = _themeRevision.asStateFlow()
 
     /** The terminal's background colour; [themeRevision] says when it changed. */
-    val background: Int get() = TerminalTheme.background
+    val background: Int get() = tabs.palette.background
 
     /** The terminal's text colour; [themeRevision] says when it changed. */
-    val foreground: Int get() = TerminalTheme.foreground
+    val foreground: Int get() = tabs.palette.foreground
 
     /** Where the terminal colours came from: default, saved or module. */
     private var themeSource = "default"
@@ -165,7 +166,7 @@ class TerminalFeature(
     }
 
     /** The control dump's line for the terminal's colours. */
-    fun themeLine(): String = "theme background=#%06x source=$themeSource".format(TerminalTheme.background and 0xffffff)
+    fun themeLine(): String = "theme background=#%06x source=$themeSource".format(background and 0xffffff)
 
     /**
      * The control dump's tab lines, which `pocketnix control wait` parses: for
@@ -185,8 +186,7 @@ class TerminalFeature(
 
     private fun applyColors(colors: Map<String, String>, source: String) {
         themeSource = source
-        TerminalTheme.apply(colors)
-        for (tab in tabs.all()) tab.session.emulator?.mColors?.reset()
+        tabs.palette = termuxDefaultPalette.with(colors)
         _themeRevision.value++
     }
 

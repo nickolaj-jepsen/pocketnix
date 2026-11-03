@@ -8,6 +8,7 @@ import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.terminal.termux.forTermux
+import dev.nickolaj.pocketnix.terminal.termux.termuxDefaultPalette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,13 +94,23 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
             }
         }
 
+    /** The default colours of every tab, open and to come; a change resets the colours their programs set. */
+    var palette: TerminalPalette = termuxDefaultPalette
+        set(p) {
+            field = p
+            for (tab in _tabs.value) tab.session.emulator?.mColors?.setDefaults(p.forTermux())
+        }
+
     private var nextId = 0
     private val client = Client()
     val console = Tab(nextId++, Tab.Kind.Console, session(consoleBackend))
 
     // Started at a default size rather than at the view's first layout, which a
     // hidden activity never gets; attaching to the view resizes it.
-    private fun session(backend: TerminalBackend) = TerminalSession(backend.forTermux(), TRANSCRIPT_ROWS, client).apply { updateSize(80, 24, 1, 1) }
+    private fun session(backend: TerminalBackend) = TerminalSession(backend.forTermux(), TRANSCRIPT_ROWS, client).apply {
+        updateSize(80, 24, 1, 1)
+        emulator.mColors.setDefaults(palette.forTermux())
+    }
 
     private val _tabs = MutableStateFlow(listOf(console))
     val tabs: StateFlow<List<Tab>> = _tabs.asStateFlow()

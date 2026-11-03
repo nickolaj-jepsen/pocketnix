@@ -54,7 +54,6 @@ class TerminalFeatureTest {
         harness.close()
         agents.forEach { it.close() }
         cache.deleteRecursively()
-        TerminalTheme.apply(emptyMap())
     }
 
     /**

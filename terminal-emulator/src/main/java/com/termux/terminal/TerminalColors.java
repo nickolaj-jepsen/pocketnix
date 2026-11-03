@@ -1,12 +1,12 @@
 package com.termux.terminal;
 
-import android.graphics.Color;
-
 /** Current terminal colors (if different from default). */
 public final class TerminalColors {
 
-    /** Static data - a bit ugly but ok for now. */
+    /** The defaults of an emulator nobody gave others. */
     public static final TerminalColorScheme COLOR_SCHEME = new TerminalColorScheme();
+
+    private int[] mDefaultColors = COLOR_SCHEME.mDefaultColors;
 
     /**
      * The current terminal colors, which are normally set from the color theme, but may be set dynamically with the OSC
@@ -19,16 +19,22 @@ public final class TerminalColors {
         reset();
     }
 
+    /** Makes {@code defaults} (one color per index) this emulator's color theme, and resets to it. */
+    public void setDefaults(int[] defaults) {
+        mDefaultColors = defaults;
+        reset();
+    }
+
     /** Reset a particular indexed color with the default color from the color theme. */
     public void reset(int index) {
         // The index comes from guest output (OSC 104); ignore what isn't a color.
         if (index < 0 || index >= TextStyle.NUM_INDEXED_COLORS) return;
-        mCurrentColors[index] = COLOR_SCHEME.mDefaultColors[index];
+        mCurrentColors[index] = mDefaultColors[index];
     }
 
     /** Reset all indexed colors with the default color from the color theme. */
     public void reset() {
-        System.arraycopy(COLOR_SCHEME.mDefaultColors, 0, mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
+        System.arraycopy(mDefaultColors, 0, mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
     }
 
     /**
@@ -75,24 +81,6 @@ public final class TerminalColors {
     public void tryParseColor(int intoIndex, String textParameter) {
         int c = parse(textParameter);
         if (c != 0) mCurrentColors[intoIndex] = c;
-    }
-
-    /**
-     * Get the perceived brightness of the color based on its RGB components.
-     *
-     * https://www.nbdtech.com/Blog/archive/2008/04/27/Calculating-the-Perceived-Brightness-of-a-Color.aspx
-     * http://alienryderflex.com/hsp.html
-     *
-     * @param color The color code int.
-     * @return Returns value between 0-255.
-     */
-    public static int getPerceivedBrightnessOfColor(int color) {
-        return (int)
-            Math.floor(Math.sqrt(
-                Math.pow(Color.red(color), 2) * 0.241 +
-                    Math.pow(Color.green(color), 2) * 0.691 +
-                    Math.pow(Color.blue(color), 2) * 0.068
-            ));
     }
 
 }
