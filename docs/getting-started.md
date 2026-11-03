@@ -122,9 +122,8 @@ nix develop --command ./gradlew assembleDebug
 # then add to provision: --debug --apk app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`nix develop` needs the QEMU binaries the APK carries. It downloads them from the
-pocketnix cache when Nix uses that cache and CI has built this commit. Otherwise
-it cross-builds them with the Android NDK, which takes minutes and a few GB.
+`nix develop` needs the QEMU binaries the APK carries, and cross-builds them with
+the Android NDK the first time, which takes minutes and a few GB.
 
 The debug app (`dev.nickolaj.pocketnix.debug`) installs next to the release
 app with its own VM and disk.

@@ -95,6 +95,12 @@
             | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android|nix develop")))
             | select(any(.value.steps[]; ((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true))
             | .key' <<<"$parsed")
+          # A job building those holds them, and its APKs carry QEMU: it publishes through neither door.
+          publishing=$(jq -r '.jobs // {} | to_entries[]
+            | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android")))
+            | select(any(.value.steps[]; ((.run // "") | test("cachix push")) or ((.uses // "") | startswith("actions/upload-artifact"))))
+            | .key' <<<"$parsed")
+          [ -z "$publishing" ] || { echo "$file: these jobs build the Android SDK or QEMU and publish: $publishing" >&2; exit 1; }
           [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
           ;;
         *)
@@ -160,6 +166,14 @@
     "a push to another cache" = fixture {extraRun = "cachix push ${oneCharOff cache.name} /nix/store/x";};
     "gradle under an action that pushes" = fixture {extraRun = "nix run .#gradle -- assembleDebug";};
     "nix develop under an action that pushes" = fixture {extraRun = "nix develop --command ./gradlew assembleRelease";};
+    "a job building gradle that pushes by hand" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix run .#gradle -- assembleDebug; cachix push ${cache.name} /nix/store/x";
+    };
+    "a job building QEMU that pushes by hand" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix build .#qemu-android-jnilibs; cachix push ${cache.name} /nix/store/x";
+    };
     "the QEMU cross build under an action that pushes" = fixture {extraRun = "nix build .#qemu-android-jnilibs";};
     "gradle with an action filtering what it pushes" = fixture {
       cacheStep = {

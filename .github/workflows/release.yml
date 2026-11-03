@@ -47,6 +47,12 @@ jobs:
           # The certificate provision pins (releaseCertSHA256), or provision would refuse this release.
           POCKETNIX_RELEASE_APK=$PWD/dist/pocketnix-$ver.apk nix develop --command go -C go test -run TestReleaseSignerRealAPK -v ./cmd/pocketnix/ | grep -- '--- PASS'
           (cd dist && sha256sum "pocketnix-$ver.apk" > "pocketnix-$ver.apk.sha256")
+          # QEMU's GPL needs its licence text, notice of our patches, and its source or an offer of it
+          # with a binary we publish, and a release has none of them yet.
+          if unzip -l "dist/pocketnix-$ver.apk" | grep -q libqemu; then
+            echo "this APK carries QEMU, and its licence obligations aren't met: see docs/development.md, Releasing" >&2
+            exit 1
+          fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

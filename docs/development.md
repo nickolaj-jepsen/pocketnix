@@ -7,15 +7,14 @@ nix develop   # the toolchains for everything below (x86_64-linux only)
 ```
 
 The shell also puts this checkout's `pocketnix` on PATH, rebuilt from source
-on each run. It holds the QEMU binaries the APK carries, so when the cache below
-misses them, for a commit CI hasn't built or a Nix that doesn't use the cache, a
-cold `nix develop` cross-builds them with the Android NDK: minutes and a few GB,
-even for the Go or compositor loop.
+on each run. It holds the QEMU binaries the APK carries, which no cache offers
+([Releasing](#releasing) says why), so a cold `nix develop` cross-builds them with
+the Android NDK: minutes and a few GB, even for the Go or compositor loop.
 
 The guest is `aarch64-linux`. On x86_64, building the example image needs
 `boot.binfmt.emulatedSystems = ["aarch64-linux"]` or an aarch64 builder.
-CI pushes what it builds to the `pocketnix` Cachix cache (of its Android job, only
-the QEMU binaries: the SDK and NDK may not be redistributed), which the flake's
+CI pushes what it builds to the `pocketnix` Cachix cache (its Android job pushes
+nothing: the SDK and NDK may not be redistributed), which the flake's
 `nixConfig` offers ([Getting started](getting-started.md#requirements)), so a commit CI has built downloads its aarch64 agent, kernel and
 compositor instead of emulating them; a guest whose nixpkgs differs from this
 flake's builds its own.
@@ -542,6 +541,9 @@ flowchart LR
 - Secrets: `POCKETNIX_RELEASE_KEYSTORE` (base64 keystore),
   `POCKETNIX_RELEASE_STORE_PASSWORD`, `POCKETNIX_RELEASE_KEY_ALIAS`,
   `POCKETNIX_RELEASE_KEY_PASSWORD`.
+- `release.yml` refuses an APK carrying QEMU, and CI uploads no APK and pushes no
+  QEMU binaries. A QEMU binary we publish needs its licence text, notice of our
+  patches, and its source or a written offer of it, and none of those exist yet.
 - Keep one signing key forever. A new key forces an uninstall, which deletes
   every user's VM disk.
 
