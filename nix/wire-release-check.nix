@@ -1,0 +1,165 @@
+# Part of checks.<system>.wire: the copies of nix/wire.nix's release section that can't
+# import it, compared exactly. Flake literals are read by importing the flake as a plain
+# expression; the workflows are parsed as YAML, and what their steps name is compared as a
+# whole set, so a name or pattern that stops matching fails as a difference.
+#
+# moduleSettings: the `nix.settings` of a managed guest, which nix/module.nix sets.
+{
+  pkgs,
+  moduleSettings,
+}: let
+  inherit (pkgs) lib;
+  wire = import ./wire.nix;
+  inherit (wire.release) assets cache flake;
+  inherit (wire.values wire.release.repo) ReleaseSumSuffix;
+
+  render = version: lib.replaceStrings ["%s"] [version];
+  nixConfig = {
+    extra-substituters = [cache.url];
+    extra-trusted-public-keys = [cache.key];
+  };
+  # Whole values, so that an added substituter or key differs too.
+  copies = {
+    "flake.nix's nixConfig" = {
+      actual = (import ../flake.nix).nixConfig;
+      expected = nixConfig;
+    };
+    "templates/default/flake.nix's nixConfig" = {
+      actual = (import ../templates/default/flake.nix).nixConfig;
+      expected = nixConfig;
+    };
+    "nix/module.nix's nix.settings" = {
+      actual = {inherit (moduleSettings) extra-substituters extra-trusted-public-keys;};
+      expected = nixConfig;
+    };
+    "templates/default/flake.nix's pocketnix input" = {
+      actual = (import ../templates/default/flake.nix).inputs.pocketnix.url;
+      expected = flake.ref;
+    };
+    "nix/managed/flake.nix's pocketnix input" = {
+      actual = (import ./managed/flake.nix).inputs.pocketnix.url;
+      expected = "${flake.ref}/${render "@version@" flake.tag}";
+    };
+  };
+  json = name: value: pkgs.writeText name (builtins.toJSON value);
+
+  # What release.yml writes into dist/, by the variable it keeps the version in.
+  assetNames = lib.concatMap (e: let
+    name = render "$ver" e.value;
+  in
+    [name] ++ lib.optional e.sums (name + ReleaseSumSuffix))
+  assets.entries;
+  namesFile = names: pkgs.writeText "release-names" (lib.concatLines names);
+  tag = render "$(cat VERSION)" flake.tag;
+
+  workflow = pkgs.writeShellApplication {
+    name = "wire-release-workflow";
+    runtimeInputs = [pkgs.yq-go pkgs.jq pkgs.gnugrep pkgs.diffutils pkgs.coreutils];
+    # The `$(cat VERSION)` here is text to find, not to run.
+    excludeShellChecks = ["SC2016"];
+    text = ''
+      # assets <workflow> <file of names> <tag>: the steps' commands name exactly these assets.
+      # cache <workflow> <name>: every cachix-action pushes to this cache, and there is one.
+      mode=$1 file=$2
+      parsed=$(yq -o=json . "$file")
+      case "$mode" in
+        assets)
+          runs=$(jq -r '[.jobs // {} | .[] | .steps // [] | .[] | .run // empty] | join("\n")' <<<"$parsed")
+          diff -u --label "nix/wire.nix's release.assets" <(sort -u "$3") \
+            --label "$file" <(grep -oE "pocketnix-[^\"'[:space:])]*" <<<"$runs" | sort -u)
+          grep -Fq -- "= \"$4\"" <<<"$runs" || { echo "$file: no step tests the tag is $4" >&2; exit 1; }
+          # A job's $ver has to be the release's version.
+          unset_ver=$(jq -r --arg line 'ver=$(cat VERSION)' '
+            .jobs // {} | to_entries[]
+            | ([.value.steps // [] | .[] | .run // "" | split("\n")[]]) as $lines
+            | select(any($lines[]; test("pocketnix-")) and (any($lines[]; . == $line) | not))
+            | .key' <<<"$parsed")
+          [ -z "$unset_ver" ] || { echo "$file: these jobs name assets without ver=\$(cat VERSION): $unset_ver" >&2; exit 1; }
+          ;;
+        cache)
+          names=$(jq -r '.jobs // {} | .[] | .steps // [] | .[]
+            | select((.uses // "") | startswith("cachix/cachix-action")) | .with.name // "(no name)"' <<<"$parsed")
+          [ -n "$names" ] || { echo "$file: no cachix-action found" >&2; exit 1; }
+          if grep -vFx -- "$3" <<<"$names"; then
+            echo "$file: a cachix-action isn't for the cache $3" >&2
+            exit 1
+          fi
+          ;;
+        *)
+          echo "unknown mode $mode" >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
+  check = lib.getExe workflow;
+
+  # JSON is YAML. Each `refused` differs from `accepted` in the one way its name says.
+  fixture = {
+    names ? assetNames,
+    ver ? "ver=$(cat VERSION)",
+    tagTest ? ''test "$GITHUB_REF_NAME" = "${tag}"'',
+    cacheStep ? {
+      uses = "cachix/cachix-action@v16";
+      "with".name = cache.name;
+    },
+  }:
+    json "workflow.yml" {
+      jobs.publish.steps = [
+        {run = tagTest;}
+        cacheStep
+        {run = lib.concatLines ([ver] ++ map (n: ''touch "dist/${n}"'') names);}
+      ];
+    };
+  oneCharOff = s: lib.substring 0 (lib.stringLength s - 1) s + "?";
+  accepted = fixture {};
+  refusedAssets = {
+    "a name one character off" = fixture {names = [(oneCharOff (lib.head assetNames))] ++ lib.tail assetNames;};
+    "a name missing" = fixture {names = lib.tail assetNames;};
+    "no names" = fixture {names = [];};
+    "an extra name" = fixture {names = assetNames ++ ["pocketnix-extra-$ver.bin"];};
+    "another version" = fixture {ver = "ver=$(cat VERSION)-rc";};
+    "another tag" = fixture {tagTest = ''test "$GITHUB_REF_NAME" = "${tag}x"'';};
+  };
+  refusedCache = {
+    "a cache one character off" = fixture {
+      cacheStep = {
+        uses = "cachix/cachix-action@v16";
+        "with".name = oneCharOff cache.name;
+      };
+    };
+    "no cache step" = fixture {cacheStep = {run = "true";};};
+  };
+in
+  pkgs.runCommand "pocketnix-wire-release-check" {} ''
+    same() { diff -u --label "nix/wire.nix's release" "$2" --label "$1" "$3"; }
+    refused() { # <what> <command...>
+      what=$1; shift
+      if "$@" >/dev/null 2>&1; then
+        echo "the check itself is broken: it let through $what" >&2
+        exit 1
+      fi
+    }
+
+    # The check itself: what it must take, and what it must not.
+    ${check} assets ${accepted} ${namesFile assetNames} ${lib.escapeShellArg tag}
+    ${check} cache ${accepted} ${lib.escapeShellArg cache.name}
+    ${lib.concatStrings (lib.mapAttrsToList (what: file: ''
+        refused ${lib.escapeShellArg what} ${check} assets ${file} ${namesFile assetNames} ${lib.escapeShellArg tag}
+      '')
+      refusedAssets)}
+    ${lib.concatStrings (lib.mapAttrsToList (what: file: ''
+        refused ${lib.escapeShellArg what} ${check} cache ${file} ${lib.escapeShellArg cache.name}
+      '')
+      refusedCache)}
+    refused 'a key one character off' same fixture ${json "key" cache.key} ${json "key-off" (oneCharOff cache.key)}
+
+    ${lib.concatStrings (lib.mapAttrsToList (label: c: ''
+        same ${lib.escapeShellArg label} ${json "expected" c.expected} ${json "actual" c.actual}
+      '')
+      copies)}
+    ${check} assets ${../.github/workflows/release.yml} ${namesFile assetNames} ${lib.escapeShellArg tag}
+    ${check} cache ${../.github/workflows/release.yml} ${lib.escapeShellArg cache.name}
+    ${check} cache ${../.github/workflows/ci.yml} ${lib.escapeShellArg cache.name}
+    touch $out
+  ''

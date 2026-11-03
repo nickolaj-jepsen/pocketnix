@@ -1,9 +1,9 @@
 name: release
 
 # A `v<VERSION>` tag publishes the signed APK that `pocketnix provision`
-# downloads (its asset name must match downloadRelease's URL) and Obtainium tracks,
-# then the base image and package index the app and provision download
-# (Release.baseImage, Release.packageIndex and downloadBaseImage name them).
+# downloads and Obtainium tracks, then the base image and package index the app
+# and provision download. nix/wire.nix's release section names them, and
+# checks.wire fails unless this file's names are those.
 on:
   push:
     tags: ["v*"]

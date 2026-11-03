@@ -2,7 +2,7 @@
   description = "pocketnix: NixOS as a real host on Android, under AVF (pKVM)";
 
   # CI's builds: the aarch64 agent, compositor and kernel. templates/default/flake.nix has a copy,
-  # since Nix ignores an input's nixConfig.
+  # since Nix ignores an input's nixConfig. checks.wire holds both to nix/wire.nix's release.cache.
   nixConfig = {
     extra-substituters = ["https://pocketnix.cachix.org"];
     extra-trusted-public-keys = ["pocketnix.cachix.org-1:KklXzNwjpGzopowh99lwsL3IeaidLtH+Fw7wniLw9Nw="];
@@ -254,6 +254,11 @@
           diff -u --label 'docs/gui-protocol.md "Frame types"' doc-rows \
             --label nix/wire.nix ${pkgs.writeText "gui-frame-rows" own.wire.guiFrameRows} \
             || { echo 'docs/gui-protocol.md "Frame types" and nix/wire.nix'"'"'s gui.frames differ' >&2; exit 1; }
+          # Built first: the copies of nix/wire.nix's release section that can't import it.
+          : ${import ./nix/wire-release-check.nix {
+            inherit pkgs;
+            moduleSettings = self.nixosConfigurations.base.config.nix.settings;
+          }}
           touch $out
         '';
         # Evaluates a managed guest's seed flake against this checkout, the way
