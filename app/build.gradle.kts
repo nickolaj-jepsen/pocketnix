@@ -77,6 +77,9 @@ dependencies {
     implementation(project(":feature-managed"))
     implementation(project(":feature-terminal"))
     implementation(project(":feature-gui"))
+    implementation(project(":engine-disk"))
+    implementation(project(":engine-avf"))
+    implementation(project(":engine-remote"))
 
     testImplementation(project(":testing"))
     // SkeletonTest and AgentIntegrationTest read a pty stream and a tab's emulator themselves.

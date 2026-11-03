@@ -2,13 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Granted once over adb (`pocketnix provision` does it); lost on uninstall. -->
-    <uses-permission
-        android:name="android.permission.MANAGE_VIRTUAL_MACHINE"
-        tools:ignore="ProtectedPermissions" />
-    <uses-permission
-        android:name="android.permission.USE_CUSTOM_VIRTUAL_MACHINE"
-        tools:ignore="ProtectedPermissions" />
     <!-- The VM's network is tethered through the app; GrapheneOS's Network toggle cuts it. Forwards listen with it too. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -18,10 +11,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Opt-in (Settings): start the VM when the phone boots. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <uses-feature
-        android:name="android.software.virtualization_framework"
-        android:required="true" />
 
     <application
         android:name=".PocketnixApp"

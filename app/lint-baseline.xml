@@ -2,171 +2,6 @@
 <issues format="6" by="lint 9.1.0" type="baseline" client="gradle" dependencies="false" name="AGP (9.1.0)" variant="all" version="9.1.0">
 
     <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val MGR by lazy { Class.forName(&quot;$PKG.VirtualMachineManager&quot;) }"
-        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="24"
-            column="31"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val CFG by lazy { Class.forName(&quot;$PKG.VirtualMachineConfig&quot;) }"
-        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="25"
-            column="31"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val CFG_B by lazy { Class.forName(&quot;$PKG.VirtualMachineConfig\$Builder&quot;) }"
-        errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="26"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val CUSTOM by lazy { Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig&quot;) }"
-        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="27"
-            column="34"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val CUSTOM_B by lazy { Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$Builder&quot;) }"
-        errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="28"
-            column="36"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val DISK by lazy { Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$Disk&quot;) }"
-        errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="29"
-            column="32"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val GPU by lazy { runCatching { Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$GpuConfig&quot;) }.getOrNull() }"
-        errorLine2="                                            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="30"
-            column="45"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="    private val GPU_B by lazy { runCatching { Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$GpuConfig\$Builder&quot;) }.getOrNull() }"
-        errorLine2="                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="31"
-            column="47"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val cfgCls = Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$AudioConfig&quot;)"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="171"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val audioB = Class.forName(&quot;$PKG.VirtualMachineCustomImageConfig\$AudioConfig\$Builder&quot;)"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="172"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val cls = Class.forName(&quot;$PKG.VirtualMachineCallback&quot;)"
-        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="187"
-            column="19"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val cbCls = Class.forName(&quot;$PKG.VirtualMachineCallback&quot;)"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="202"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="            val vs = Class.forName(&quot;$PKG.VirtualizationService&quot;)"
-        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="226"
-            column="22"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="            val iface = Class.forName(&quot;android.system.virtualizationservice.IVirtualizationService&quot;)"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="233"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="PrivateApi"
-        message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
-        errorLine1="        val cls = Class.forName(&quot;android.system.virtualizationservice.CustomMemoryBackingFile&quot;)"
-        errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/AvfReflect.kt"
-            line="263"
-            column="19"/>
-    </issue>
-
-    <issue
         id="AndroidGradlePluginVersion"
         message="A newer version of Gradle than 9.3.1 is available: 9.8.2"
         errorLine1="distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip"
@@ -316,19 +151,8 @@
         errorLine2="                             ~~~~~">
         <location
             file="src/main/AndroidManifest.xml"
-            line="31"
+            line="17"
             column="30"/>
-    </issue>
-
-    <issue
-        id="UsableSpace"
-        message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
-        errorLine1="    fun freeGb(context: Context): Int = (context.filesDir.usableSpace shr 30).toInt()"
-        errorLine2="                                                          ~~~~~~~~~~~">
-        <location
-            file="src/main/java/dev/nickolaj/pocketnix/engine/DiskImage.kt"
-            line="33"
-            column="59"/>
     </issue>
 
     <issue
@@ -338,7 +162,7 @@
         errorLine2="     ~~~~~~~~~~~">
         <location
             file="src/main/AndroidManifest.xml"
-            line="29"
+            line="15"
             column="6"/>
     </issue>
 
