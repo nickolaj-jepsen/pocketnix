@@ -77,6 +77,22 @@ flowchart LR
 
 sway, labwc or Plasma can run nested as an ordinary client, in one window.
 
+A guest whose `pocketnix.guest.gui.backends` has `video` can also show a whole
+desktop as video in a tab ([the video protocol](video-protocol.md)). The
+`gui.backend` setting picks it on a guest that offers both, and a guest with
+`video` alone uses it without asking.
+
+⋮ → Desktop opens it, and that's when it starts, not with the guest. Its apps
+start from its own bar, and a pinned app of such a guest opens the desktop.
+Switching tabs or losing the link leaves it running, costing no encoding while
+it's out of view, and the app comes back to it. The tab's × asks, then ends the
+desktop and every app in it.
+
+Pointer and Trackpad work as they do for a window, and pinch zooms the picture.
+The stream is half the view's size each side, scaled up, since decoding at the
+view's own size costs a phone far more. Size presets set how large the desktop
+draws. A keyboard resizes the desktop, unless it would leave too little of it.
+
 ## Limits
 
 - Rendering is software in the guest unless `pocketnix.guest.gpu.enable`
