@@ -73,7 +73,7 @@ class ManagedFeature(
     knobValues: KnobValues,
     /** Where debug builds take the release's files from instead of GitHub ([Release.url]). */
     releaseUrl: Knob<String>,
-    /** Outlives the attaches: setups and retried syncs run here. */
+    /** Outlives the attaches: setups run here. */
     private val scope: CoroutineScope,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((ManagedFeature) -> FeatureUi)? = null
@@ -114,11 +114,15 @@ class ManagedFeature(
 
     @Volatile private var attached = false
 
+    // The attach's scope: what's for this guest only ends with it.
+    @Volatile private var attachScope: CoroutineScope? = null
+
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val control = host.control
         this.control = control
+        attachScope = scope
         attached = true
         scope.launch {
             control.config.map { it?.managedFlake != null }.distinctUntilChanged().collectLatest { managed -> if (managed) trySync(control) }
@@ -151,7 +155,7 @@ class ManagedFeature(
     /** Runs the sync a connect runs again, after [syncError]. */
     fun retrySync() {
         val control = control?.takeIf { attached } ?: return
-        scope.launch { trySync(control) }
+        attachScope?.launch { trySync(control) }
     }
 
     private suspend fun trySync(control: ControlChannel) {

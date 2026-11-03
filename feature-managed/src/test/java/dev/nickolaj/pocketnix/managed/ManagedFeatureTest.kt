@@ -60,15 +60,19 @@ class ManagedFeatureTest {
      * when they are, and runs each updater request as go/internal/agent's
      * Updater does, pushing its busy state and then idle. It starts with
      * [has] written; a check finds [plan]'s update; an apply waits for
-     * [applying] before it ends.
+     * [applying] before it ends; [busy] holds it busy until [becomeIdle].
      */
-    private class Guest(private val plan: Plan?, has: Selections? = null) {
+    private class Guest(private val plan: Plan?, has: Selections? = null, private val busy: Boolean = false) {
         val requests = LinkedBlockingQueue<JSONObject>()
         val applying = CountDownLatch(1)
         private var op = 0
         private var available: String? = null
         private var written: String? = has?.toJson()?.let(::key)
         private var packages = emptyList<String>()
+
+        @Volatile private var conn: FakeConn? = null
+
+        fun becomeIdle() = conn!!.send(updates("idle"))
 
         fun next(): JSONObject? = requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
 
@@ -95,7 +99,8 @@ class ManagedFeatureTest {
 
         fun serve(c: FakeConn) {
             c.send(JSONObject().put("type", Wire.TYPE_CONFIG).put("hostname", "phone").put("managed", JSONObject().put("flake", "/etc/pocketnix")))
-            c.send(updates("idle"))
+            conn = c
+            c.send(updates(if (busy) "switching" else "idle"))
             while (true) {
                 val req = c.readJson() ?: break
                 if (req.optString("type") == Wire.TYPE_PING) continue
@@ -194,6 +199,35 @@ class ManagedFeatureTest {
         harness.awaitTrue("the rebuild to finish") { !store.rebuildPending }
     }
 
+    /** The next guest's idle ending the wait would write this guest's selections into that guest's store. */
+    @Test
+    fun aRetriedSyncEndsWithTheAttachItRanIn() {
+        val stored = Selections("alice", setOf("ssh"))
+        val writes = LinkedBlockingQueue<Selections>()
+        val store = object : ManagedStore {
+            override var selections: Selections? = stored
+                set(value) {
+                    field = value
+                    value?.let(writes::put)
+                }
+            override var rebuildPending = true
+            override var packages = emptySet<String>()
+        }
+        val guest = Guest(null, has = stored, busy = true)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.awaitTrue("the busy guest") { harness.control.updates.value?.busy == true }
+
+        harness.onHost { feature.retrySync() }
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.stopGuest()
+
+        guest.becomeIdle()
+        harness.awaitTrue("the idle guest") { harness.control.updates.value?.busy == false }
+        assertNull(writes.poll(NO_WRITE_MS, TimeUnit.MILLISECONDS))
+    }
+
     @Test
     fun aDetachedFeatureAsksNothingAndOpensNoStream() {
         val stored = Selections("alice", setOf("ssh"))
@@ -209,5 +243,10 @@ class ManagedFeatureTest {
         assertTrue("no request reached the agent", guest.requests.isEmpty())
         // Its only stream is the control stream, which isn't its own.
         assertEquals(1, agent.connections.get())
+    }
+
+    private companion object {
+        // The wait's end stays on this machine: a sync wrongly alive shows well within this.
+        const val NO_WRITE_MS = 500L
     }
 }
