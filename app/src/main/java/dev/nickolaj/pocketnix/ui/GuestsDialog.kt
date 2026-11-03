@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
@@ -89,7 +90,7 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
         GuestForm("Edit ${g.name}", g, onDismiss = { editing = null }) { vm.active.edit(it) }
     }
     if (adding) {
-        GuestForm("Add TCP agent", GuestStore.tcpRecord("10.0.2.2", 9100).copy(name = ""), onDismiss = { adding = false }) { edited ->
+        GuestForm("Add TCP agent", GuestStore.tcpRecord("10.0.2.2", Wire.CONTROL_PORT.toInt()).copy(name = ""), onDismiss = { adding = false }) { edited ->
             val r = edited as GuestRecord.Remote
             vm.active.add(r.copy(id = GuestStore.tcpRecord(r.host, r.port).id))
         }

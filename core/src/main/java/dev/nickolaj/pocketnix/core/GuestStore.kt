@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.core
 
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.Wire
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -235,7 +236,6 @@ class GuestStore(
 
         /** The local record's name until the user changes it. */
         const val DEFAULT_LOCAL_NAME = "This phone"
-        private const val DEFAULT_TCP_PORT = 9100
         private const val MAX_PORT = 65_535
         private val SAFE_ID = Regex("[a-z0-9][a-z0-9_-]{0,63}")
 
@@ -247,11 +247,11 @@ class GuestStore(
 
         private const val SAFE_ID_LENGTH = 60
 
-        /** The host and port of `host:port`, the port [DEFAULT_TCP_PORT] without a readable one; null without a host. */
+        /** The host and port of `host:port`, the port [Wire.CONTROL_PORT] without a readable one; null without a host. */
         fun tcpEndpoint(address: String): Pair<String, Int>? {
             val host = address.substringBeforeLast(':', address).trim()
             if (host.isEmpty()) return null
-            val port = address.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..MAX_PORT } ?: DEFAULT_TCP_PORT
+            val port = address.substringAfterLast(':', "").toIntOrNull()?.takeIf { it in 1..MAX_PORT } ?: Wire.CONTROL_PORT.toInt()
             return host to port
         }
 
