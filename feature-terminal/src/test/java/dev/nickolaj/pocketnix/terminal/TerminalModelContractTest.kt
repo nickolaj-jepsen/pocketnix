@@ -6,6 +6,8 @@ import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.io.ByteArrayOutputStream
 import java.util.Random
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,7 +34,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     private class Backend : TerminalBackend {
-        lateinit var sink: TerminalBackend.Sink
+        @Volatile lateinit var sink: TerminalBackend.Sink
         var started: List<Int>? = null
         val resizes = mutableListOf<List<Int>>()
         var closes = 0
@@ -70,9 +72,19 @@ class TerminalModelContractTest(private val fixture: Fixture) {
                 Thread.sleep(5)
             }
         }
+
+        /** Holds for as long as a stray write would take to arrive, checking nothing beyond [want] does. */
+        fun assertTypedStays(want: String) {
+            val until = System.currentTimeMillis() + 200
+            while (System.currentTimeMillis() < until) {
+                assertEquals(want, typed())
+                Thread.sleep(5)
+            }
+        }
     }
 
     private class Events : TerminalModel.Listener {
+        var atFinished: () -> Unit = {}
         var screenChanges = 0
         var titles = 0
         var finished = 0
@@ -91,6 +103,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
 
         override fun finished() {
             finished++
+            atFinished()
         }
 
         override fun bell() {
@@ -218,6 +231,16 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun aHalfWrittenEscapeSequenceDoesntStopReadingTheMainScreenUnderTheAlternate() {
+        val r = rig()
+        r.output("before\r\n$ESC[?1049h$ESC[3")
+        assertEquals("before", r.model.transcript(Screen.MAIN))
+        assertEquals("before", r.model.rows(Screen.MAIN).first().text.trimEnd())
+        r.output("1mafter")
+        assertEquals("after", r.model.transcript(Screen.ACTIVE))
+    }
+
+    @Test
     fun scrollbackIsReadableFromItsOldestRow() {
         val r = rig(rows = 6)
         r.output((1..20).joinToString("\r\n") { "line$it" })
@@ -238,10 +261,15 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertFalse(r.model.alternateScreen)
         assertEquals(r.model.transcript(Screen.MAIN), r.model.transcript(Screen.ACTIVE))
 
-        r.output("$ESC[?1049htui-text")
+        r.output("$ESC[?1049h$ESC[Htui-text")
         assertTrue(r.model.alternateScreen)
         assertEquals("tui-text", r.model.transcript(Screen.ACTIVE))
         assertEquals(0, r.model.scrollbackRows(Screen.ACTIVE))
+        assertEquals("tui-text", r.model.rows(Screen.ACTIVE).first().text.trimEnd())
+        assertEquals(6, r.model.rows(Screen.ACTIVE).size)
+        assertEquals(15, r.model.scrollbackRows(Screen.MAIN))
+        assertEquals(21, r.model.rows(Screen.MAIN).size)
+        assertEquals("shell1", r.model.rows(Screen.MAIN).first().text.trimEnd())
         val main = r.model.transcript(Screen.MAIN)
         assertTrue(main, main.startsWith("shell1\n"))
         assertTrue(main, main.endsWith("shell20"))
@@ -345,12 +373,23 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         val r = rig()
         r.output("$ESC[?2004h")
         r.model.paste("x$ESC[201~y", submit = false)
-        r.backend.awaitTyped("$ESC[200~x[201~y$ESC[201~")
+        r.model.write("|end")
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!r.backend.typed().endsWith("|end")) {
+            check(System.currentTimeMillis() < deadline) { "typed ${r.backend.typed()}" }
+            Thread.sleep(5)
+        }
+        val typed = r.backend.typed().removeSuffix("|end")
+        assertTrue(typed, typed.startsWith("$ESC[200~") && typed.endsWith("$ESC[201~"))
+        val body = typed.removePrefix("$ESC[200~").removeSuffix("$ESC[201~")
+        assertFalse("an escape between the brackets: $body", ESC in body)
+        assertEquals(1, Regex.escape("$ESC[201~").toRegex().findAll(typed).count())
     }
 
     @Test
     fun anEmptyPasteIsTakenAndSendsNothing() {
         val r = rig()
+        r.output("$ESC[?2004h")
         assertTrue(r.model.paste("", submit = false))
         r.model.write("next")
         r.backend.awaitTyped("next")
@@ -359,10 +398,20 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     @Test
     fun anEndedSessionTakesNothing() {
         val r = rig()
+        r.model.write("before")
+        r.backend.awaitTyped("before")
         r.exit(0)
         assertFalse(r.model.paste("x", submit = false))
         r.model.write("y")
-        assertEquals("", r.backend.typed())
+        r.backend.assertTypedStays("before")
+    }
+
+    @Test
+    fun aResizeAfterTheEndStaysHome() {
+        val r = rig()
+        r.exit(0)
+        r.model.resize(50, 10, 10, 20)
+        assertEquals(emptyList<List<Int>>(), r.backend.resizes)
     }
 
     @Test
@@ -441,6 +490,8 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         val b = rig()
         a.themed(mapOf("background" to "#1e1e2e"))
         b.themed(mapOf("background" to "#eff1f5"))
+        // A reset goes back to the defaults, which a shared theme would have replaced.
+        a.model.reset()
         a.output("$ESC]11;?$BEL")
         b.output("$ESC]11;?$BEL")
         a.backend.awaitTyped("$ESC]11;rgb:1e1e/1e1e/2e2e$BEL")
@@ -488,6 +539,73 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         val r = rig()
         r.exit(null, "the reason given")
         assertTrue("the reason given" in r.model.transcript(Screen.ACTIVE))
+    }
+
+    @Test
+    fun anEndsStatusIsInTheTranscript() {
+        val coded = rig()
+        coded.exit(3)
+        assertTrue("code 3" in coded.model.transcript(Screen.ACTIVE))
+        val signalled = rig()
+        signalled.exit(-9)
+        assertTrue("signal 9" in signalled.model.transcript(Screen.ACTIVE))
+    }
+
+    @Test
+    fun finishedSeesTheEnd() {
+        val r = rig()
+        var running: Boolean? = null
+        var transcript = ""
+        r.events.atFinished = {
+            running = r.model.running
+            transcript = r.model.transcript(Screen.ACTIVE)
+        }
+        r.exit(null, "the reason given")
+        assertEquals(false, running)
+        assertTrue(transcript, "the reason given" in transcript)
+    }
+
+    // Far over any queue, from another thread as a backend's, and then its end: none of it lost or after the end.
+    @Test
+    fun allOutputPrecedesTheEndAcrossThreads() {
+        repeat(20) { round ->
+            val r = rig(columns = 80, rows = 24)
+            val writer = Thread {
+                val line = "0123456789012345678901234567890123456789\r\n".toByteArray()
+                repeat(5000) { r.backend.sink.onOutput(line, 0, line.size) }
+                val last = "THE-LAST-LINE".toByteArray()
+                r.backend.sink.onOutput(last, 0, last.size)
+                r.backend.sink.onExit(0, "bye")
+            }
+            writer.start()
+            val deadline = System.currentTimeMillis() + 30_000
+            while (r.model.running) {
+                check(System.currentTimeMillis() < deadline) { "round $round never ended" }
+                fixture.pump(r.model)
+            }
+            writer.join()
+            val transcript = r.model.transcript(Screen.ACTIVE)
+            assertTrue("round $round: ${transcript.takeLast(200)}", Regex("THE-LAST-LINE\\s*.*bye").containsMatchIn(transcript))
+        }
+    }
+
+    @Test
+    fun aBackendBlocksWhileTheTerminalIsBehindAndWakesAtTheEnd() {
+        val r = rig()
+        val returned = CountDownLatch(1)
+        val big = ByteArray(1 shl 20) { 'x'.code.toByte() }
+        val writer = Thread {
+            r.backend.sink.onOutput(big, 0, big.size)
+            returned.countDown()
+        }
+        writer.start()
+        val blocked = setOf(Thread.State.WAITING, Thread.State.TIMED_WAITING, Thread.State.BLOCKED)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (writer.state !in blocked && writer.state != Thread.State.TERMINATED && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        assertTrue("took it all without the main thread: ${writer.state}", writer.state in blocked)
+
+        r.exit(null, "gone")
+        assertTrue("still blocked after the end", returned.await(5, TimeUnit.SECONDS))
     }
 
     @Test
