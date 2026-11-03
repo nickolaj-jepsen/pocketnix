@@ -64,7 +64,9 @@
       # dist/s: with QEMU and the source, and with neither, it passes; otherwise it fails.
       # cache <workflow> <name>: every cachix-action and `cachix push` is for this cache, there is
       # an action, and no job that builds the Android SDK (`.#gradle`, `.#qemu-android*`, `nix develop`) lets its
-      # action push: the SDK is unfree, and a filter doesn't stop it going in a closure.
+      # action push: the SDK is unfree, and a filter doesn't stop it going in a closure. And no job on
+      # an x86_64 runner that builds the checks (`nix flake check` without `--no-build`) pushes: they hold
+      # test closures, the x264-linked video bridge among them. Only aarch64's checks are the guest's.
       mode=$1 file=$2
       parsed=$(yq -o=json . "$file")
       case "$mode" in
@@ -137,6 +139,12 @@
             | select(any(.value.steps[]; ((.run // "") | test("cachix push")) or ((.uses // "") | startswith("actions/upload-artifact"))))
             | .key' <<<"$parsed")
           [ -z "$publishing" ] || { echo "$file: these jobs build the Android SDK or QEMU and publish: $publishing" >&2; exit 1; }
+          checksPushed=$(jq -r '.jobs // {} | to_entries[]
+            | select((.value."runs-on" // "") | test("arm") | not)
+            | select(any(.value.steps // [] | .[]; (.run // "") | split("\n") | any(test("nix flake check") and (test("--no-build") | not))))
+            | select(any(.value.steps[]; (((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true) or ((.run // "") | test("cachix push"))))
+            | .key' <<<"$parsed")
+          [ -z "$checksPushed" ] || { echo "$file: these jobs build x86_64 checks and push: $checksPushed" >&2; exit 1; }
           [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
           ;;
         *)
@@ -158,8 +166,10 @@
       "with".name = cache.name;
     },
     extraRun ? "true",
+    runsOn ? "ubuntu-latest",
   }:
     json "workflow.yml" {
+      jobs.publish.runs-on = runsOn;
       jobs.publish.steps = [
         {run = tagTest;}
         cacheStep
@@ -182,6 +192,15 @@
       extraRun = "nix run .#gradle -- assembleDebug";
     };
     "a push to the cache" = fixture {extraRun = "cachix push ${cache.name} /nix/store/x";};
+    "aarch64 pushing its checks" = fixture {
+      extraRun = "nix flake check -L";
+      runsOn = "ubuntu-24.04-arm";
+    };
+    "x86_64 evaluating the checks and pushing" = fixture {extraRun = "nix flake check --no-build --all-systems";};
+    "x86_64 building the checks, reading only" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix flake check -L";
+    };
   };
   refusedAssets = {
     "a name one character off" = fixture {names = [(oneCharOff (lib.head assetNames))] ++ lib.tail assetNames;};
@@ -239,6 +258,11 @@
     };
     "no cache step" = fixture {cacheStep = {run = "true";};};
     "a push to another cache" = fixture {extraRun = "cachix push ${oneCharOff cache.name} /nix/store/x";};
+    "x86_64 building the checks under an action that pushes" = fixture {extraRun = "nix flake check -L";};
+    "x86_64 building the checks and pushing by hand" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix flake check -L\ncachix push ${cache.name} /nix/store/x";
+    };
     "gradle under an action that pushes" = fixture {extraRun = "nix run .#gradle -- assembleDebug";};
     "nix develop under an action that pushes" = fixture {extraRun = "nix develop --command ./gradlew assembleRelease";};
     "a job building gradle that pushes by hand" = fixture {
