@@ -155,10 +155,18 @@ debug-only knob ignores its extra in a release build. The other extras are the
 In debug builds, `pocketnix control` opens tabs, types into them and reads
 them back (`pocketnix control -h`; `.agents/skills/pocketnix-control/SKILL.md`).
 
+`pocketnix control knob <id> [<value>]` reads and sets a knob in a debug build.
+It goes through `ControlProvider`, not a `START` extra, so setting a value
+doesn't boot a stopped VM and a refused value is an error. Its ids, types and
+ranges come from the app (`pocketnix control knob` lists them; they're declared
+in `KnobRegistry`), never from the CLI. A before-boot knob that changes on a
+running VM stops it, sets the value and starts it, and the same value restarts
+nothing.
+
 ## Android's memory limit
 
 Android 17 limits the memory of each app's process, and crosvm counts as the
-app's ([the trap](../app/AGENTS.md)). `pocketnix doctor` shows a phone's limits
+app's ([the trap](../engine-avf/AGENTS.md)). `pocketnix doctor` shows a phone's limits
 and where the app stands against them. To test without the limit, or until a
 VM's size fits it:
 
@@ -470,6 +478,13 @@ flowchart LR
   `--guest-ram` the sink also stands in for guest RAM and the agent's frame
   buffers, so big frames cross as PAGES; without it they go on the stream,
   as on a guest without app-made RAM. Run both to keep both paths measured.
+- `--knob <id>=<value>` runs on a phone under a knob's value, so one build
+  compares backends, and each run's JSON records it under `knobs`. It uses the
+  app's list as `pocketnix control knob` does, and a stopped VM is started. The
+  end of the run, a failure or an interrupt puts back the values and the VM's
+  state, which reboots the VM again for a before-boot knob: a benchmark
+  that left a knob changed would quietly alter the phone. If that fails, or the
+  CLI is killed outright, the commands that undo it are in what it printed.
 - `pocketnix bench report <dir> <baseline>` compares two runs' directories.
 
 ```bash
