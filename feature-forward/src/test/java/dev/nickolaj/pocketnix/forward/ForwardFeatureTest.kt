@@ -1,7 +1,9 @@
 package dev.nickolaj.pocketnix.forward
 
+import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
@@ -21,6 +23,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -59,7 +63,39 @@ class ForwardFeatureTest {
         override fun detach(closeWindows: Boolean) {}
     }
 
-    private fun feature(notices: OfferNotices = Notices()) = ForwardFeature(PortForwards("test"), notices, harness.scope)
+    /** Records each apply that opens forwards or closes them all, and holds them on [holdOpens] and [holdCloses] first. */
+    private class GatedForwards : PortForwards("test") {
+        @Volatile var holdOpens = CountDownLatch(0)
+
+        @Volatile var holdCloses = CountDownLatch(0)
+        val opening = CountDownLatch(1)
+        val log = LinkedBlockingQueue<String>()
+
+        @Volatile var closedOn: Thread? = null
+
+        override fun apply(forwards: List<Forward>, dialer: AgentDialer?): List<String> {
+            if (dialer == null) {
+                holdCloses.await()
+                closedOn = Thread.currentThread()
+                return super.apply(forwards, null).also { log.put("close") }
+            }
+            if (forwards.isEmpty()) return super.apply(forwards, dialer)
+            opening.countDown()
+            holdOpens.await()
+            return super.apply(forwards, dialer).also { log.put("open") }
+        }
+
+        fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    }
+
+    /** An agent whose config names one forward from [phonePort]. */
+    private fun forwarding(phonePort: Int) = FakeAgent { c ->
+        if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+            control(c, JSONObject().put("type", Wire.TYPE_CONFIG).put("forwards", JSONArray().put(JSONObject().put("name", "web").put("guestPort", 80).put("hostPort", phonePort))))
+        }
+    }.also { agents += it }
+
+    private fun feature(notices: OfferNotices = Notices(), forwards: PortForwards = PortForwards("test")) = ForwardFeature(forwards, notices, harness.scope)
 
     /** A control stream that pushes [pushes], then answers nothing. */
     private fun control(c: FakeConn, vararg pushes: JSONObject) {
@@ -99,6 +135,53 @@ class ForwardFeatureTest {
     }
 
     @Test
+    fun aStopClosesTheForwardsOffTheHostsThread() {
+        val forwards = GatedForwards()
+        val feature = feature(forwards = forwards)
+        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature))
+        assertEquals("open", forwards.next())
+
+        val host = harness.onHost { Thread.currentThread() }
+        harness.stopGuest()
+        assertEquals("close", forwards.next())
+        assertNotSame(host, forwards.closedOn)
+        harness.awaitTrue("the listener to close") { feature.listeningForwards().isEmpty() }
+    }
+
+    @Test
+    fun aStopWaitsForAnApplyStillUnderWay() {
+        val forwards = GatedForwards()
+        forwards.holdOpens = CountDownLatch(1)
+        val feature = feature(forwards = forwards)
+        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature))
+        assertTrue(forwards.opening.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+
+        // The apply is past its cancellation: it will run whatever the stop does.
+        harness.stopGuest()
+        assertNull("nothing closes before it ends", forwards.log.poll(NO_APPLY_MS, TimeUnit.MILLISECONDS))
+        forwards.holdOpens.countDown()
+        assertEquals(listOf("open", "close"), listOf(forwards.next(), forwards.next()))
+        harness.awaitTrue("the listener to close") { feature.listeningForwards().isEmpty() }
+    }
+
+    @Test
+    fun theNextAttachOpensOnlyOnceTheStopHasClosed() {
+        val forwards = GatedForwards()
+        val feature = feature(forwards = forwards)
+        val port = ServerSocket(0).use { it.localPort }
+        harness.start(forwarding(port).dialer, listOf(feature))
+        assertEquals("open", forwards.next())
+
+        forwards.holdCloses = CountDownLatch(1)
+        harness.stopGuest()
+        harness.running.value = true
+        assertNull("nothing opens before the close", forwards.log.poll(NO_APPLY_MS, TimeUnit.MILLISECONDS))
+        forwards.holdCloses.countDown()
+        assertEquals(listOf("close", "open"), listOf(forwards.next(), forwards.next()))
+        harness.awaitTrue("the next guest's listener") { feature.listeningForwards().any { it.hostPort == port } }
+    }
+
+    @Test
     fun aGuestListenerIsOfferedAndItsOfferWithdrawnWhenTheGuestStops() {
         val agent = FakeAgent { c ->
             when (c.hello.optString("stream")) {
@@ -135,5 +218,10 @@ class ForwardFeatureTest {
         harness.onHost {}
         assertTrue(feature.offers.value.offers.isEmpty())
         assertTrue(notices.log.isEmpty())
+    }
+
+    private companion object {
+        // An apply stays on this machine: one wrongly started shows well within this.
+        const val NO_APPLY_MS = 500L
     }
 }

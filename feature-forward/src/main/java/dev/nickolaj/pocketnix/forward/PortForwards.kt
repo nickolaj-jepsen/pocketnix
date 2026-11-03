@@ -28,7 +28,7 @@ import java.util.concurrent.Semaphore
  * reply (`nc -N`) hangs, its guest server never seeing the end; HTTP and ssh
  * don't rely on it.
  */
-class PortForwards(private val appVersion: String) {
+open class PortForwards(private val appVersion: String) {
     private val active = mutableMapOf<Forward, Closeable>()
     private val failed = mutableMapOf<Forward, String>()
 
@@ -38,7 +38,7 @@ class PortForwards(private val appVersion: String) {
      * e.g. a port another app holds: the phone's ports are shared.
      */
     @Synchronized
-    fun apply(forwards: List<Forward>, dialer: AgentDialer?): List<String> {
+    open fun apply(forwards: List<Forward>, dialer: AgentDialer?): List<String> {
         val want = if (dialer == null) emptySet() else forwards.toSet()
         for (f in active.keys - want) active.remove(f)?.close()
         failed.keys.retainAll(want)

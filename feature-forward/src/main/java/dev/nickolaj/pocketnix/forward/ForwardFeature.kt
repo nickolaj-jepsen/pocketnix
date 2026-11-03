@@ -16,6 +16,7 @@ import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.guard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -78,6 +79,10 @@ class ForwardFeature(
     // The last attach's host, for answers while the agent restarts.
     @Volatile private var host: FeatureHost? = null
 
+    // The last attach's job and the last stop's closing of its forwards; touched only on the host's thread.
+    private var attachJob: Job? = null
+    private var closing: Job? = null
+
     private val module: List<Forward> get() = host?.control?.config?.value?.forwards.orEmpty()
 
     override val ui: FeatureUi = Contributions(
@@ -86,7 +91,9 @@ class ForwardFeature(
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         this.host = host
+        attachJob = scope.coroutineContext[Job]
         val control = host.control
+        val closed = closing
         if ((host.link.value as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_FORWARD) == true) {
             scope.launch {
                 // A dropped stream keeps the last snapshot; the next one replaces it.
@@ -115,6 +122,8 @@ class ForwardFeature(
             }
         }
         scope.launch {
+            // Closing the last guest's forwards later would close this guest's too.
+            closed?.join()
             combine(control.config, _offers) { cfg, o ->
                 val module = cfg?.forwards.orEmpty()
                 module to o.forwards(module)
@@ -147,8 +156,18 @@ class ForwardFeature(
     override fun detach(closeWindows: Boolean) {
         // An agent restart keeps the forwards listening and the offers as they are.
         if (!closeWindows) return
-        _errors.value = forwards.apply(emptyList(), null)
-        listening.value = forwards.listening()
+        val attach = attachJob
+        val before = closing
+        // Off the host's thread, as closing a stream may do I/O and apply may wait on another apply's binds.
+        closing = scope.launch(Dispatchers.IO) {
+            // A cancelled apply may be past its check and still to run: after this one, it would listen for a stopped guest.
+            attach?.join()
+            before?.join()
+            guard("closing the forwards") {
+                _errors.value = forwards.apply(emptyList(), null)
+                listening.value = forwards.listening()
+            }
+        }
         _offers.value = ForwardOffers()
         for (port in ForwardOffers().noticesSince(noticed).cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
         noticed = ForwardOffers()
