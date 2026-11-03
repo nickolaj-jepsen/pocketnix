@@ -11,9 +11,13 @@ import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
+import dev.nickolaj.pocketnix.engine.MemoryLimit
+import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
@@ -78,10 +82,12 @@ import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ranked
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * The order on screen across contributors, which no contributor can state:
@@ -167,16 +173,19 @@ internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGues
  * ([list]), and the wiring between them, as one can't reach another itself.
  */
 internal class AppFeatures(
-    app: Context,
+    private val app: Context,
     scope: CoroutineScope,
     appInfo: AppInfo,
-    settings: Settings,
-    console: ConsoleLog,
-    control: ControlChannel,
+    private val settings: Settings,
+    private val console: ConsoleLog,
+    private val control: ControlChannel,
     /** The host of these features, reached by their UI once it's built. */
     private val vm: () -> Vm,
     dialer: () -> AgentDialer?
 ) {
+    /** The limiter kill this process told the user of, for the debug dump. */
+    @Volatile private var limiterKill: LimiterKills.Exit? = null
+
     private val appVersion = appInfo.helloName
     private val hostname = { control.config.value?.hostname }
 
@@ -281,14 +290,34 @@ internal class AppFeatures(
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(first: String, launched: Launched?, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
-        add(first)
+    fun debugDump(state: VmState, phase: VmPhase, engine: VmEngine, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+        add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
         add(terminal.themeLine())
-        add("${engineLine(launched)} audio=${audio.status.name.lowercase()}")
+        add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
+        // The CLI's dumpReboots reads this line.
+        add("guest reboots=${engine.guestReboots}")
+        limiterKill?.let { add("limiter kill at=${it.timestamp} description=${it.description}") }
         addAll(featureLines)
         for (line in managed.log(lines)) add("|log| $line")
         addAll(terminal.tabLines(only, lines))
         if (only == null) for (line in gui.session.dump()) add("gui $line")
+    }
+
+    /** Puts a kill by Android's memory limiter that the user hasn't heard of on the console and in a notification. */
+    fun tellLimiterKill(scope: CoroutineScope) {
+        scope.launch(Dispatchers.IO) {
+            LimiterKills.newest(LimiterKills.read(app), settings.limiterKillSeen)?.let { kill ->
+                settings.limiterKillSeen = kill.timestamp
+                limiterKill = kill
+                console.append("\r\n[pocketnix: ${LimiterKills.MESSAGE}]\r\n")
+                LimiterKills.notify(app)
+            }
+        }
+    }
+
+    /** Warns on the console of a VM bigger than Android's memory limit lets run out of front. */
+    fun warnMemoryLimit() {
+        MemoryLimit.read(app)?.warning(settings.memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
     /** The GUI link's [GuiSession.stats] as JSON, with the last launch's `guestRam` and `gpu` ([launched]) once there is one. */

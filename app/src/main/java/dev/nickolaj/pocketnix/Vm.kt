@@ -79,11 +79,9 @@ class Vm(private val app: Context) : GuestLifecycle {
         combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) }
             .stateIn(scope, SharingStarted.Eagerly, vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname))
 
-    private val wakeLocksAllowed = settings.flow(KnobRegistry.wakeLocks)
-
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
-        combine(control.wake, control.link, state, wakeLocksAllowed) { wake, link, s, allowed ->
+        combine(control.wake, control.link, state, settings.flow(KnobRegistry.wakeLocks)) { wake, link, s, allowed ->
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -102,6 +100,7 @@ class Vm(private val app: Context) : GuestLifecycle {
     ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
+        parts.tellLimiterKill(scope)
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                 if (_engine.value.capabilities.localDisk) {
@@ -158,9 +157,7 @@ class Vm(private val app: Context) : GuestLifecycle {
             parts.showConsole()
             BootMenu(console, scope).tap()
         }
-        if (e.ownsGuest) {
-            MemoryLimit.read(app)?.warning(settings.memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
-        }
+        if (e.capabilities.localDisk) parts.warnMemoryLimit()
         // The engine claims Starting first, so the service never starts into a Stopped state and quits.
         e.start(settings::vm, console)
         startService()
@@ -236,13 +233,7 @@ class Vm(private val app: Context) : GuestLifecycle {
     val debugScope: CoroutineScope get() = scope
 
     /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
-    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(
-        "state=${state.value} phase=${phase.value} link=${control.link.value} host=${control.config.value?.hostname}",
-        _engine.value.launched,
-        features.dump(),
-        only,
-        lines
-    )
+    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, phase.value, _engine.value, features.dump(), only, lines)
 
     /** Debug builds, over adb: see [AppFeatures.debugStats]. */
     fun debugStats(): String = parts.debugStats(_engine.value.launched)

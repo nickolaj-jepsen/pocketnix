@@ -49,6 +49,7 @@ class ProvisionProvider : ContentProvider() {
 
     private fun caps(): Caps {
         val ctx = context!!
+        val vm = (ctx.applicationContext as PocketnixApp).vm
         // This call can beat PocketnixApp.onCreate's exemption.
         exemptHiddenApis()
         val mgr = runCatching { AvfReflect.manager(ctx) }.getOrNull()

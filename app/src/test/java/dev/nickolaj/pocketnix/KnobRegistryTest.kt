@@ -14,6 +14,8 @@ import org.junit.Test
 
 class KnobRegistryTest {
     private class MemoryPrefs(val saved: MutableMap<String, Any> = HashMap()) : KnobPrefs {
+        override fun readLong(key: String): Long? = saved[key] as? Long
+
         override fun read(key: String, type: KnobType): Any? = saved[key]?.takeIf {
             when (type) {
                 KnobType.BOOL -> it is Boolean

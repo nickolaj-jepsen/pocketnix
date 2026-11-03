@@ -598,7 +598,7 @@ const (
 	wakeLockCommand = "dumpsys power | grep -F " + wakeLockTag
 	// guestNotificationTag mirrors GuestNotifications.TAG.
 	guestNotificationTag = "guest"
-	// gpuFailure is crosvm's line when a GPU context after the first can't map its blob (app/AGENTS.md).
+	// gpuFailure is crosvm's line when a GPU context after the first can't map its blob (engine-avf/AGENTS.md).
 	gpuFailure = "ResourceUnmapBlob: ErrUnspec"
 )
 
@@ -1313,7 +1313,7 @@ func (s *smoker) gpu() []smokeStep {
 	var gpu smokeStep
 	switch {
 	case vm.gpu == "gfxstream" && strings.Contains(log.String(), gpuFailure):
-		gpu = stepFail("gpu", "crosvm logged %s: a GPU context after the first failed (app/AGENTS.md, gfxstream)", gpuFailure)
+		gpu = stepFail("gpu", "crosvm logged %s: a GPU context after the first failed (engine-avf/AGENTS.md, gfxstream)", gpuFailure)
 		if problem != "" {
 			gpu.Detail += "; " + problem
 		}

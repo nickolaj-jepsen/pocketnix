@@ -62,7 +62,7 @@ type doctorApp struct {
 }
 
 // doctorMemory is Android's per-app memory limit and the app's standing against
-// it (app/AGENTS.md, MemoryLimiter).
+// it (engine-avf/AGENTS.md, MemoryLimiter).
 type doctorMemory struct {
 	// Limiter is nil when the phone's Android has none to ask.
 	Limiter *doctorLimiter `json:"limiter"`

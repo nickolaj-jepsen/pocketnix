@@ -30,3 +30,5 @@ that cross directories.
   vets and tests under the tag; the build itself fails if one of them links.
   The Nix build strips symbols, so `go tool nm` needs a build of your own:
   `go version -m` shows the modules on a stripped binary.
+
+- `go test -race ./cmd/pocketnix` needs `GORACE=atexit_sleep_ms=0`. A race-built binary sleeps about a second at exit, and each fake adb call is one, so without it the package doesn't finish in 45 minutes.

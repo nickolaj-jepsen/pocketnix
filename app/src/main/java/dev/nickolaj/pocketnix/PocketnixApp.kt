@@ -91,7 +91,9 @@ private val hiddenApis = HiddenApiExemptions(
     listOf(
         AvfEngine.HIDDEN_APIS,
         // A keyboard's selected layout is InputManager's hidden API (gui's KeyboardLayouts).
-        listOf("Landroid/hardware/input/", "Landroid/view/InputDevice;")
+        listOf("Landroid/hardware/input/", "Landroid/view/InputDevice;"),
+        // SelfLimiter's, which release builds don't reach.
+        if (BuildConfig.DEBUG) listOf("Landroid/os/ServiceManager;", "Landroid/os/IBinder;", "Landroid/os/ShellCallback;") else emptyList()
     )
 ) { HiddenApiBypass.addHiddenApiExemptions(*it.toTypedArray()) }
 
