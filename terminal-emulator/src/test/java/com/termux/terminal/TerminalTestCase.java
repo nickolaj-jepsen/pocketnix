@@ -44,10 +44,6 @@ public abstract class TerminalTestCase extends TestCase {
 			clipboardPuts.add(text);
 		}
 
-        @Override
-        public void onPasteTextFromClipboard() {
-        }
-
 		@Override
 		public void onBell() {
 			bellsRung++;

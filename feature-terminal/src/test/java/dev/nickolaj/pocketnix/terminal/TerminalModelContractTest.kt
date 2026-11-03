@@ -105,13 +105,9 @@ class TerminalModelContractTest(private val fixture: Fixture) {
             copies += text
         }
 
-        override fun pasteRequested() {}
-
         override fun colorsChanged() {
             colorChanges++
         }
-
-        override fun cursorBlink(enabled: Boolean) {}
     }
 
     private inner class Rig(columns: Int = 40, rows: Int = 6, version: String = "test-version") {

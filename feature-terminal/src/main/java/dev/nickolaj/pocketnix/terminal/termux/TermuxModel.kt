@@ -13,11 +13,15 @@ import dev.nickolaj.pocketnix.terminal.Paste
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalPalette
+import java.lang.ref.WeakReference
 
 /** A [TerminalModel] on a vendored [TerminalSession]. */
 class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows: Int, private val version: String) : TerminalModel {
     internal val session = TerminalSession(backend.forTermux(), scrollbackRows, Client())
     private var palette: TerminalPalette? = null
+
+    /** The view showing this model, told when the emulator's cursor state changes, as its blinker must follow. */
+    internal var cursorBlink: WeakReference<(Boolean) -> Unit>? = null
 
     override var listener: TerminalModel.Listener? = null
     override val running: Boolean get() = session.isRunning
@@ -108,10 +112,6 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
             listener?.copy(text ?: return)
         }
 
-        override fun onPasteTextFromClipboard(session: TerminalSession?) {
-            listener?.pasteRequested()
-        }
-
         override fun onBell(session: TerminalSession) {
             listener?.bell()
         }
@@ -125,7 +125,7 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
         }
 
         override fun onTerminalCursorStateChange(state: Boolean) {
-            listener?.cursorBlink(state)
+            cursorBlink?.get()?.invoke(state)
         }
 
         override fun getTerminalCursorStyle(): Int? = null

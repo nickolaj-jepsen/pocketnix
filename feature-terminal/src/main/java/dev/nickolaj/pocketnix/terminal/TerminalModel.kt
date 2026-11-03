@@ -54,7 +54,7 @@ interface TerminalModel {
      */
     fun key(keyCode: Int, metaState: Int = 0): Boolean
 
-    /** The [screen]'s scrollback and rows as text, wrapped lines joined and the ends trimmed. */
+    /** The [screen]'s scrollback and rows as text, wrapped lines joined. Whitespace is trimmed from both ends, so the first line's indent goes. */
     fun transcript(screen: Screen): String
 
     /** How many rows of scrollback the [screen] has. */
@@ -93,16 +93,14 @@ interface TerminalModel {
         /** An OSC 9 ([title] null) or OSC 777 notification. */
         fun notify(title: String?, body: String)
 
-        /** The program put [text] on the clipboard (OSC 52). */
+        /**
+         * The program put [text] on the clipboard (OSC 52), and only that: a query
+         * (`?`) is no copy, and the user's copy is [TerminalSurface.Client.copy]. A
+         * program can't read the clipboard, so nothing here asks for its text.
+         */
         fun copy(text: String)
-
-        /** The clipboard's text is wanted, through [paste]. */
-        fun pasteRequested()
 
         /** The program changed the colours in use. */
         fun colorsChanged()
-
-        /** The program turned the cursor's blinking on or off. */
-        fun cursorBlink(enabled: Boolean)
     }
 }

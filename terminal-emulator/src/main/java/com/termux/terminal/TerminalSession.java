@@ -271,11 +271,6 @@ public class TerminalSession extends TerminalOutput {
     }
 
     @Override
-    public void onPasteTextFromClipboard() {
-        mClient.onPasteTextFromClipboard(this);
-    }
-
-    @Override
     public void onBell() {
         mClient.onBell(this);
     }

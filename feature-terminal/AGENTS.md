@@ -9,6 +9,8 @@ that cross directories.
 
 ## Traps (verified on the desktop)
 
-- Only `terminal/termux/` may name a Termux type; everything else goes through
-  `TerminalModel` and `TerminalSurface`. The vendored modules aren't on `:app`'s
-  compile classpath, and a test drains a Termux tab through `TermuxModel.drainOutput`.
+- Only `terminal/termux/` may use the vendored `com.termux` types; everything
+  else goes through `TerminalModel` and `TerminalSurface`, and may name an engine
+  only to choose it, as `Tabs`' default does. The vendored modules aren't on
+  `:app`'s compile classpath, and a test drains a Termux tab through
+  `TermuxModel.drainOutput`.

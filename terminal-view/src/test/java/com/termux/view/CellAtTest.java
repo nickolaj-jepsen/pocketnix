@@ -49,7 +49,6 @@ public class CellAtTest {
         @Override public void write(byte[] data, int offset, int count) {}
         @Override public void titleChanged(String oldTitle, String newTitle) {}
         @Override public void onCopyTextToClipboard(String text) {}
-        @Override public void onPasteTextFromClipboard() {}
         @Override public void onBell() {}
         @Override public void onColorsChanged() {}
     }

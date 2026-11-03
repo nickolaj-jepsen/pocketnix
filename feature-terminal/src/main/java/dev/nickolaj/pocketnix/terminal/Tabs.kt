@@ -237,16 +237,7 @@ class Tabs(
             _revision.update { it + 1 }
         }
 
-        override fun copy(text: String) {
-            val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-            cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
-        }
-
-        override fun pasteRequested() {
-            val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
-            model.paste(text, submit = false)
-        }
+        override fun copy(text: String) = context.copyToClipboard(text)
 
         override fun bell() = attention(model, null, null)
 
@@ -255,15 +246,17 @@ class Tabs(
         override fun colorsChanged() {
             surface?.view?.invalidate()
         }
-
-        override fun cursorBlink(enabled: Boolean) {
-            surface?.setCursorBlink(enabled)
-        }
     }
 
     private companion object {
         const val TRANSCRIPT_ROWS = 5000
     }
+}
+
+/** Puts [text] on the phone's clipboard. */
+internal fun Context.copyToClipboard(text: String) {
+    val cm = getSystemService(ClipboardManager::class.java) ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
 }
 
 /** The app's tabs, starting with [console]'s; their alerts name [hostname] ([TabAlerts]). */

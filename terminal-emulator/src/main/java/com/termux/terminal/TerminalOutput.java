@@ -18,11 +18,8 @@ public abstract class TerminalOutput {
     /** Notify the terminal client that the terminal title has changed. */
     public abstract void titleChanged(String oldTitle, String newTitle);
 
-    /** Notify the terminal client that text should be copied to clipboard. */
+    /** A program put text on the clipboard (OSC 52). */
     public abstract void onCopyTextToClipboard(String text);
-
-    /** Notify the terminal client that text should be pasted from clipboard. */
-    public abstract void onPasteTextFromClipboard();
 
     /** Notify the terminal client that a bell character (ASCII 7, bell, BEL, \a, ^G)) has been received. */
     public abstract void onBell();

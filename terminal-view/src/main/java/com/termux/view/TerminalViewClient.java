@@ -54,6 +54,12 @@ public interface TerminalViewClient {
      */
     void onContextMenu(float x, float y);
 
+    /** The user chose Copy on a selection of {@code text}. */
+    void onCopySelection(String text);
+
+    /** The user chose Paste on a selection. */
+    void onPasteRequested();
+
 
 
     boolean readControlKey();

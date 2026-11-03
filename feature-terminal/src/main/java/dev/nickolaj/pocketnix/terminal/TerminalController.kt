@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.view.KeyEvent
@@ -181,6 +182,14 @@ internal class TerminalController(
         }
 
         override fun onContextMenu(x: Float, y: Float) = this@TerminalController.onContextMenu(x, y)
+
+        override fun copy(text: String) = context.copyToClipboard(text)
+
+        override fun pasteRequested() {
+            val cm = context.getSystemService(ClipboardManager::class.java) ?: return
+            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
+            surface?.model?.paste(text, submit = false)
+        }
 
         // The view uses up one-shot modifiers; the key bar must show that.
         override fun readModifier(modifier: Modifier): Boolean {

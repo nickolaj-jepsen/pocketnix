@@ -18,8 +18,6 @@ public interface TerminalSessionClient {
 
     void onCopyTextToClipboard(@NonNull TerminalSession session, String text);
 
-    void onPasteTextFromClipboard(@Nullable TerminalSession session);
-
     void onBell(@NonNull TerminalSession session);
 
     /** OSC 9 or OSC 777;notify; see {@link TerminalOutput#onNotify}. */

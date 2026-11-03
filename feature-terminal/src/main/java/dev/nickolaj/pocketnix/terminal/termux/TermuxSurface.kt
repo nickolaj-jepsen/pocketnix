@@ -12,10 +12,14 @@ import com.termux.view.TerminalViewClient
 import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
+import java.lang.ref.WeakReference
 
 /** A [TerminalSurface] on the vendored [TerminalView]; it draws only [TermuxModel]s. */
 internal class TermuxSurface(context: Context, private val client: TerminalSurface.Client) : TerminalSurface {
     private val terminal = TerminalView(context, null).apply { setTerminalViewClient(ViewClient()) }
+
+    // Held here, as the model holds it weakly: models outlive the screen.
+    private val cursorBlink: (Boolean) -> Unit = ::setCursorBlink
 
     override val view: View get() = terminal
 
@@ -23,8 +27,11 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         private set
 
     override fun attach(model: TerminalModel) {
+        (this.model as? TermuxModel)?.cursorBlink = null
         this.model = model
-        terminal.attachSession((model as TermuxModel).session)
+        model as TermuxModel
+        model.cursorBlink = WeakReference(cursorBlink)
+        terminal.attachSession(model.session)
     }
 
     override fun screenChanged() = terminal.onScreenUpdated()
@@ -33,7 +40,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun setTypeface(typeface: Typeface) = terminal.setTypeface(typeface)
 
-    override fun setCursorBlink(enabled: Boolean) = terminal.setTerminalCursorBlinkerState(enabled, true).let {}
+    private fun setCursorBlink(enabled: Boolean) = terminal.setTerminalCursorBlinkerState(enabled, true)
 
     override fun typeKey(keyCode: Int) = terminal.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
 
@@ -65,6 +72,10 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun onLongPress(event: MotionEvent?) = false
 
         override fun onContextMenu(x: Float, y: Float) = client.onContextMenu(x, y)
+
+        override fun onCopySelection(text: String) = client.copy(text)
+
+        override fun onPasteRequested() = client.pasteRequested()
 
         override fun readControlKey() = client.readModifier(Modifier.CTRL)
         override fun readAltKey() = client.readModifier(Modifier.ALT)

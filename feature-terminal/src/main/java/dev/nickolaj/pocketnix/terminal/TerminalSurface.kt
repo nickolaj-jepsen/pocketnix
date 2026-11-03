@@ -28,9 +28,6 @@ interface TerminalSurface {
     /** Sets the typeface, which can resize the model. */
     fun setTypeface(typeface: Typeface)
 
-    /** Whether the cursor blinks. */
-    fun setCursorBlink(enabled: Boolean)
-
     /** Types Android key [keyCode] as if pressed, modifiers and [Client] included. */
     fun typeKey(keyCode: Int)
 
@@ -50,7 +47,7 @@ interface TerminalSurface {
         /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */
         fun onScale(scale: Float): Float
 
-        /** A tap at view-relative pixels that the terminal didn't take as its program's click. */
+        /** A tap at view-relative pixels: every one outside a selection, whether or not the program also got it as a click ([TerminalModel.mouseTracking]). */
         fun onTap(x: Float, y: Float)
 
         /** A key before the terminal sees it; true if it's been used. */
@@ -61,6 +58,12 @@ interface TerminalSurface {
 
         /** The context menu is wanted at view-relative pixels: More… on a selection, or a right-click. */
         fun onContextMenu(x: Float, y: Float)
+
+        /** The user copied [text] from the surface. */
+        fun copy(text: String)
+
+        /** The user asked to paste, in the surface; never from guest output. */
+        fun pasteRequested()
 
         /** Whether [modifier] applies to the key being typed, using it up if it's one-shot. */
         fun readModifier(modifier: Modifier): Boolean
