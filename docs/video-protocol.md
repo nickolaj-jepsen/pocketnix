@@ -87,8 +87,9 @@ of this protocol as it needs:
   `size`, or another frame type before the end is a violation.
 - There are no B-frames, so presentation order is decode order.
 - The stream is 4:2:0, 8-bit, limited range, BT.601 (`smpte170m`), and says so in
-  the SPS's VUI.
-  The app sets the same on what it shows, whatever the decoder assumes.
+  the SPS's VUI. The app shows it with this matrix and range, whatever the decoder
+  assumes, and sRGB's transfer: the bridge converts a desktop's sRGB pixels with a
+  matrix alone.
 - The picture includes the cursor, and the app draws none, in any touch mode.
 - Before a unit reaches a decoder, the app checks it, as for [the GUI protocol's video
   commits](gui-protocol.md#video-commits), with the bridge's Hello's or last `output`'s size,
