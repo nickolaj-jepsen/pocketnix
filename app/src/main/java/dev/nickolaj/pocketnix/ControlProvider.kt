@@ -18,6 +18,7 @@ import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.toAction
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
+import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
 import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
@@ -147,8 +148,8 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  *   here, as its dialog does ([ActiveGuest.remove])
  * - `--method gc`: collects the heap, and with it what cleaners free
  * - `content read --uri content://<package>.control/stats`: the GUI link's
- *   counters and histograms and the tabs' counters as one line of JSON
- *   (`AppFeatures.debugStats`)
+ *   counters and histograms (`GuiBackend.stats`) and the tabs' counters as
+ *   one line of JSON (`AppFeatures.debugStats`)
  *
  * `content` takes a backslash in a value as escaping the next character, and
  * splits at unescaped colons: send `\\` for each backslash in `input` and
@@ -378,6 +379,6 @@ class ControlProvider : ContentProvider() {
         const val OFFER_POLL_MS = 50L
 
         // The ⋮ entries that act without the screen: the others open a dialog or ask first.
-        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_MOVE_OUT)
+        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_MOVE_OUT, MENU_DESKTOP)
     }
 }

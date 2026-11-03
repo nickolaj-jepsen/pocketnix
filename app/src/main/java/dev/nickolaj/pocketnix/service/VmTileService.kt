@@ -58,7 +58,7 @@ class VmTileService : TileService() {
         val s = vm.state.value
         if (s == VmState.Running || s == VmState.Starting) {
             // Open GUI windows close with it: that asks first.
-            if (requireFeature<GuiFeature>().session.windowTitles().isEmpty()) {
+            if (requireFeature<GuiFeature>().backend.windowTitles().isEmpty()) {
                 vm.stop()
             } else {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))

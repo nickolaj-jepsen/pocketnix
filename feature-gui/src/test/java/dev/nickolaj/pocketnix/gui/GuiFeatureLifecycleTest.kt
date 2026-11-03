@@ -1,12 +1,15 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Resources
 import android.util.DisplayMetrics
+import android.view.View
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
@@ -25,6 +28,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -160,9 +165,32 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(session, hashes, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {}, NoManagedGuest)
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {}, NoManagedGuest)
+
+    private val video = FakeVideo()
+    private val backendKnob = Knob("gui.backend", KnobType.ENUM, GuiBackends.WAYLAND, Visibility.Always, KnobScope.LIVE, perGuest = true, values = GuiBackends.IDS)
 
     private fun knob(default: Boolean) = Knob("hashes", KnobType.BOOL, default, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
+    @Test
+    fun aGuestWithVideoAloneStartsTheVideoBackendAndNoGuiStream() {
+        val guest = Guest(features = mapOf(Wire.FEATURE_VIDEO to 1))
+        val f = feature()
+        harness.start(guest.agent.dialer, listOf(f))
+        harness.awaitTrue("the video backend's start") { video.starts.get() == 1 }
+        assertTrue(f.backend === f.backends.video)
+        assertEquals(0, guest.guiOpen.get())
+    }
+
+    @Test
+    fun aGuestWithBothStartsWaylandByDefault() {
+        val guest = Guest(features = mapOf(Wire.FEATURE_GUI to 2, Wire.FEATURE_VIDEO to 1))
+        val f = feature()
+        harness.start(guest.agent.dialer, listOf(f))
+        guest.nextGuiHello()
+        assertEquals(0, video.starts.get())
+        assertTrue(f.backend === f.backends.wayland)
+    }
 
     /** Hosts the feature on [guest] until its windows have arrived. */
     private fun showWindows(guest: Guest): Attaches {
@@ -338,6 +366,38 @@ class GuiFeatureLifecycleTest {
         // A dial stays on this machine: one the feature wrongly started shows well within this.
         const val NO_DIAL_MS = 500L
     }
+}
+
+/** A `video` backend that only counts its starts and stops. */
+private class FakeVideo : GuiBackend {
+    val starts = AtomicInteger()
+    val closes = AtomicInteger()
+    override val tabWindows: StateFlow<List<WindowTab>> = MutableStateFlow(emptyList())
+    override val ready: StateFlow<Boolean> = MutableStateFlow(false)
+    override val launcher: GuiLauncher? = null
+    override val canMoveOut = false
+    override val closeEndsDesktop = true
+    override val appSettings get() = error("not picked")
+    override var selectTab: (Int) -> Unit = {}
+    override fun config(c: GuiConfig?) {}
+    override fun start(dialer: AgentDialer, hashes: Boolean) {
+        starts.incrementAndGet()
+    }
+    override fun guestChanged() {}
+    override fun stop(closeWindows: Boolean) {
+        if (closeWindows) closes.incrementAndGet()
+    }
+
+    override fun tabView(context: Context, id: Int) = error("not picked")
+    override fun release(view: View) {}
+    override fun surfaceOf(id: Int): WindowSurface? = null
+    override fun move(id: Int, tab: String) {}
+    override fun requestClose(id: Int) {}
+    override fun windowTitles() = emptyList<String>()
+    override fun appKey(id: Int) = ""
+    override fun hasTouch(id: Int) = false
+    override fun stats() = JSONObject()
+    override fun dump() = emptyList<String>()
 }
 
 private object NoManagedGuest : ManagedGuest {

@@ -19,12 +19,13 @@ object Protocol {
     /**
      * The app's features map, sent in its Hellos: the features it speaks, at
      * their versions. Not every feature in [Wire]: one goes here when the app
-     * has its side of it, which it hasn't of [Wire.FEATURE_VIDEO].
+     * has its side of it.
      */
     val FEATURES: Map<String, Int> = mapOf(
         Wire.FEATURE_TERMINAL to Wire.FEATURE_TERMINAL_VERSION,
         Wire.FEATURE_FORWARD to Wire.FEATURE_FORWARD_VERSION,
         Wire.FEATURE_GUI to Wire.FEATURE_GUI_VERSION,
+        Wire.FEATURE_VIDEO to Wire.FEATURE_VIDEO_VERSION,
         Wire.FEATURE_AUDIO to Wire.FEATURE_AUDIO_VERSION,
         Wire.FEATURE_FILES to Wire.FEATURE_FILES_VERSION,
         Wire.FEATURE_HOST_FS to Wire.FEATURE_HOST_FS_VERSION,
@@ -185,8 +186,8 @@ data class GuestConfig(
 
         /**
          * The config [o], less what the agent's [features] map (null: a legacy
-         * agent's) leaves out: without `gui` it has no [gui], without `audio`
-         * no [audio], and without `forward` no [forwards].
+         * agent's) leaves out: without `gui` or `video` it has no [gui], without
+         * `audio` no [audio], and without `forward` no [forwards].
          */
         fun parse(o: JSONObject, features: Map<String, Int>? = null): GuestConfig {
             val t = o.optJSONObject("terminal") ?: JSONObject()
@@ -217,7 +218,7 @@ data class GuestConfig(
                 snippets = t.optJSONArray("snippets").objects().map {
                     Snippet(it.getString("name"), it.getString("command"), it.optBoolean("submit"))
                 },
-                gui = o.optJSONObject("gui")?.takeIf { features.serves(Wire.FEATURE_GUI) }?.let(GuiConfig::parse),
+                gui = o.optJSONObject("gui")?.takeIf { features.serves(Wire.FEATURE_GUI) || features.serves(Wire.FEATURE_VIDEO) }?.let(GuiConfig::parse),
                 managedFlake = o.optJSONObject("managed")?.optStringOrNull("flake"),
                 gpu = o.optBoolean("gpu"),
                 audio = o.optBoolean("audio") && features.serves(Wire.FEATURE_AUDIO)

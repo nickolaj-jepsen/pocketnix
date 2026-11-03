@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.VisibilityContext
+import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.terminal.TERMINAL_ENGINES
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 
@@ -54,6 +55,17 @@ object KnobRegistry {
 
     /** The compositor sends content hashes, and the app checks every commit against them; read at each GUI start. */
     val guiHashes = Knob("guiHashes", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
+    /** Which GUI backend shows a guest that advertises both; [GuiBackends.choose] goes by it. Shown with no features seen, so it can be set on a stopped VM. */
+    val guiBackend = Knob(
+        "gui.backend",
+        KnobType.ENUM,
+        GuiBackends.WAYLAND,
+        Visibility.When { GuiBackends.offersChoice(it.features) },
+        KnobScope.LIVE,
+        perGuest = true,
+        values = GuiBackends.IDS
+    )
 
     val startOnBoot = Knob("startOnBoot", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
@@ -103,6 +115,7 @@ object KnobRegistry {
         KnobRow(network, "Network", localOnly = true),
         KnobRow(startOnBoot, "Start when the phone boots"),
         KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
+        KnobRow(guiBackend, "GUI backend: wayland or video"),
         KnobRow(releaseUrl, "Release files URL (debug)"),
         KnobRow(forceNoAvf, "Act as a phone without AVF (debug)")
     )

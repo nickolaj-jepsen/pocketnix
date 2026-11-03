@@ -30,10 +30,10 @@ const val MOVE_OUT = "Move to its own window"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
- * zoom, then [extra] and Close. Read when the menu opens; settings apply to
- * every open window of the app at once.
+ * zoom, then [extra] and Close, which does [close]. Read when the menu opens;
+ * settings apply to every open window of the app at once.
  */
-fun windowMenu(gui: GuiSession, id: Int, extra: List<MenuAction>): List<MenuAction> {
+fun windowMenu(gui: GuiBackend, id: Int, extra: List<MenuAction>, close: () -> Unit = { gui.requestClose(id) }): List<MenuAction> {
     val app = gui.appKey(id)
     val choice = gui.appSettings.of(app)
     val surface = gui.surfaceOf(id)
@@ -70,7 +70,7 @@ fun windowMenu(gui: GuiSession, id: Int, extra: List<MenuAction>): List<MenuActi
         }
         if (choice.overridden) add(MenuAction("Reset to config") { gui.appSettings.reset(app) })
         addAll(extra)
-        add(MenuAction("Close") { gui.requestClose(id) })
+        add(MenuAction("Close", run = close))
     }
 }
 

@@ -49,6 +49,9 @@ interface GuiBackend {
     /** The user asked to see the GUI. */
     fun open() {}
 
+    /** Another guest is active: what the backend keeps per guest takes over. */
+    fun guestChanged()
+
     /** Ends the stream; [closeWindows] when the guest's windows end with it, as in [dev.nickolaj.pocketnix.core.Feature.detach]. */
     fun stop(closeWindows: Boolean)
 

@@ -53,6 +53,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.guestLifecycle
+import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
@@ -67,6 +68,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What a launch asks of the active guest. */
@@ -369,6 +371,7 @@ class GuiWindowActivity :
             val vmFlows = combine(guestLifecycle.phase, featureHost.control.config, gui.ready) { phase, cfg, ready ->
                 { ls: LaunchState -> splashStatus(name, phase, cfg?.gui?.enable, ready, ls, guiSwitch = feature.managedGuest.switchFor(cfg?.managedFlake != null)) }
             }
+            launch { desktopInstead(feature.backends.active.first { it.launcher == null }) }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
                 when (ls) {
                     is LaunchState.Opened -> bindTo(ls.window)
@@ -377,6 +380,13 @@ class GuiWindowActivity :
                 }
             }
         }
+    }
+
+    /** A pinned app of a guest whose apps start inside its desktop: there's nothing to launch, so the desktop opens. */
+    private fun desktopInstead(desktop: GuiBackend) {
+        desktop.open()
+        startActivity(mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        cancelLaunch()
     }
 
     /** The launch ended with [window]: show it here, or bring forward the task already showing it. */

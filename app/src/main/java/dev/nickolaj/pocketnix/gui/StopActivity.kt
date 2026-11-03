@@ -19,7 +19,7 @@ class StopActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val windows = requireFeature<GuiFeature>().session.windowTitles()
+        val windows = requireFeature<GuiFeature>().backend.windowTitles()
         if (windows.isEmpty()) {
             vm.stop()
             finish()

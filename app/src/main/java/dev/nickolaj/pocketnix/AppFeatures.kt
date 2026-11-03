@@ -32,15 +32,18 @@ import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.gui.GuestPackage
+import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.gui.GuiUi
 import dev.nickolaj.pocketnix.gui.MENU_APPS
+import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
 import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
 import dev.nickolaj.pocketnix.gui.PrefsOverrideStore
 import dev.nickolaj.pocketnix.gui.TabStripItem
+import dev.nickolaj.pocketnix.gui.VideoBackend
 import dev.nickolaj.pocketnix.gui.WindowTab
 import dev.nickolaj.pocketnix.gui.WindowTarget
 import dev.nickolaj.pocketnix.gui.tabStrip
@@ -127,6 +130,7 @@ internal fun tabStripOrder(entries: List<TabEntry>, terminals: List<Pair<Int, St
 private val MENU_ORDER = listOf(
     STATUS_UPDATE,
     STATUS_COMPOSER,
+    MENU_DESKTOP,
     MENU_APPS,
     MENU_MOVE_OUT,
     MENU_REOPEN_ENDED,
@@ -276,14 +280,16 @@ internal class AppFeatures(
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
     private val session = GuiSession(app, appVersion, { guests.active.value })
+    private val backends = GuiBackends(session, VideoBackend(app, appVersion, PrefsOverrideStore(app) { guests.active.value }), scope)
 
     // A window that just left its tab may still be selected for a moment.
-    private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, session.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }
+    private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, backends.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }
         .stateIn(scope, SharingStarted.Eagerly, 0)
 
     private val gui = GuiFeature(
-        session,
+        backends,
         KnobRegistry.guiHashes,
+        KnobRegistry.guiBackend,
         scope,
         terminal.tabs::selectWindow,
         terminal.tabs::windowsChanged,
@@ -291,7 +297,7 @@ internal class AppFeatures(
         { command -> terminal.openTab(command = command) != null },
         clipboard::clipboardSeen,
         ManagedGuestOf(managed),
-        uiOf = { f -> GuiUi(f.session, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
+        uiOf = { f -> GuiUi(f.backends, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
     )
 
     /** In attach order; they detach in reverse. */
@@ -301,10 +307,10 @@ internal class AppFeatures(
     val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup
 
     /** How the main screen orders what the features contribute: see [mainUiOrder]. */
-    val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, session.tabWindows.value) }
+    val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, backends.tabWindows.value) }
 
     /** The guest windows' titles, for a question that ends them. */
-    fun windowTitles(): List<String> = session.windowTitles()
+    fun windowTitles(): List<String> = gui.backend.windowTitles()
 
     /** What a guest keeps outside its files. */
     fun guestData(): GuestData = AndroidGuestData(app, folders)
@@ -340,7 +346,7 @@ internal class AppFeatures(
         addAll(featureLines)
         for (line in managed.log(lines)) add("|log| $line")
         addAll(terminal.tabLines(only, lines))
-        if (only == null) for (line in gui.session.dump()) add("gui $line")
+        if (only == null) for (line in gui.backend.dump()) add("gui $line")
     }
 
     /** Puts a kill by Android's memory limiter that the user hasn't heard of on the console and in a notification. */
@@ -360,6 +366,6 @@ internal class AppFeatures(
         MemoryLimit.read(app)?.warning(memoryMb, besideRamMib)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
-    /** The GUI link's [GuiSession.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */
-    fun debugStats(launched: Launched?): String = statsJson(gui.session.stats(), launched).put("terminal", terminal.debugStats()).toString()
+    /** The active GUI backend's [GuiBackend.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */
+    fun debugStats(launched: Launched?): String = statsJson(gui.backend.stats(), launched).put("terminal", terminal.debugStats()).toString()
 }

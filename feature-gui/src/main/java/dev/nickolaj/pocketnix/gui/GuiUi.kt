@@ -20,9 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
+import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.coreui.ComposeContent
+import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.TabSurface
@@ -36,6 +40,8 @@ import kotlinx.coroutines.flow.stateIn
 
 const val MENU_APPS = "gui.apps"
 const val MENU_MOVE_OUT = "gui.move-out"
+const val MENU_DESKTOP = "gui.desktop"
+private const val DIALOG_CLOSE_DESKTOP = "gui.close-desktop"
 
 /** Window [id]'s entry in the tab strip. */
 fun windowTabEntry(id: Int) = "gui.window:$id"
@@ -48,17 +54,19 @@ fun windowTabEntry(id: Int) = "gui.window:$id"
 fun showsApps(guiEnabled: Boolean?, listed: Boolean, managed: Boolean): Boolean = guiEnabled == true || listed || managed
 
 /** The GUI's ⋮ entries. */
-fun guiMenuEntries(apps: Boolean, windowShown: Boolean, openApps: () -> Unit = {}, moveOut: () -> Unit = {}): List<MenuEntry> = buildList {
+fun guiMenuEntries(apps: Boolean, windowShown: Boolean, desktop: Boolean = false, openApps: () -> Unit = {}, moveOut: () -> Unit = {}, openDesktop: () -> Unit = {}): List<MenuEntry> = buildList {
+    if (desktop) add(MenuEntry(MENU_DESKTOP, "Desktop", run = openDesktop))
     if (apps) add(MenuEntry(MENU_APPS, "Apps", run = openApps))
     if (windowShown) add(MenuEntry(MENU_MOVE_OUT, MOVE_OUT, run = moveOut))
 }
 
 /**
  * The GUI's part of the main screen: the windows shown as tabs, which end as
- * their windows do, and the launcher's entry.
+ * their windows do, the launcher's entry, and with a backend that has no
+ * launcher of its own, the entry that opens the desktop.
  */
 class GuiUi(
-    private val gui: GuiSession,
+    private val backends: GuiBackends,
     private val app: Context,
     private val control: ControlChannel,
     scope: CoroutineScope,
@@ -66,19 +74,29 @@ class GuiUi(
     shownWindow: StateFlow<Int>,
     private val selectWindow: (Int) -> Unit
 ) : NoFeatureUi() {
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, gui.catalog.revision, shownWindow) { cfg, _, window ->
+    private val gui: GuiBackend get() = backends.active.value
+    private val catalog = backends.wayland.catalog
+    private val open = OpenDialogs()
+
+    override val dialogs: StateFlow<List<FeatureDialog>> get() = open.list
+
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, catalog.revision, shownWindow, backends.active) { cfg, _, window, active ->
+        val listed = active.launcher != null && catalog.apps.isNotEmpty()
+        val guiOn = cfg?.gui?.enable.takeIf { active.launcher != null }
         guiMenuEntries(
-            apps = showsApps(cfg?.gui?.enable, gui.catalog.apps.isNotEmpty(), cfg?.managedFlake != null),
-            windowShown = window != 0,
+            apps = showsApps(guiOn, listed, cfg?.managedFlake != null),
+            windowShown = window != 0 && active.canMoveOut,
+            desktop = active.launcher == null && cfg?.gui?.enable == true,
             openApps = { app.startActivity(Intent(app, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-            moveOut = { gui.move(window, "") }
+            moveOut = { active.move(window, "") },
+            openDesktop = active::open
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // One per window while it's in a tab, so its view isn't rebuilt with each new entry.
     private val surfaces = HashMap<Int, TabSurface>()
 
-    override val tabEntries: StateFlow<List<TabEntry>> = combine(gui.tabWindows, shownWindow) { windows, shown ->
+    override val tabEntries: StateFlow<List<TabEntry>> = combine(backends.tabWindows, shownWindow) { windows, shown ->
         surfaces.keys.retainAll(windows.map { it.id }.toSet())
         windows.map { entry(it, it.id == shown) }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -88,29 +106,42 @@ class GuiUi(
         title = w.title,
         content = surfaces.getOrPut(w.id) { surface(w.id) },
         menu = {
+            val g = gui
             windowMenu(
-                gui,
+                g,
                 w.id,
-                listOf(
-                    MenuAction("Keyboard") { gui.surfaceOf(w.id)?.ime?.toggleKeyboard() },
-                    MenuAction(MOVE_OUT) { gui.move(w.id, "") }
-                )
+                buildList {
+                    add(MenuAction("Keyboard") { g.surfaceOf(w.id)?.ime?.toggleKeyboard() })
+                    if (g.canMoveOut) add(MenuAction(MOVE_OUT) { g.move(w.id, "") })
+                },
+                close = { close(w.id) }
             ).map { it.toEntry() }
         },
         mark = "▣ ",
         selected = selected,
-        // The client decides: it may ask about unsaved work first.
-        close = { gui.requestClose(w.id) },
+        close = { close(w.id) },
         select = { selectWindow(w.id) }
     )
+
+    /** Closes window [id]. Its client decides, and may ask about unsaved work first; a desktop's clients won't hear of it, so this asks. */
+    private fun close(id: Int) {
+        val g = gui
+        if (!g.closeEndsDesktop) return g.requestClose(id)
+        open.show(DIALOG_CLOSE_DESKTOP) { dismiss ->
+            ComposeContent {
+                ConfirmDialog("End the desktop and every app in it?", onDismiss = dismiss) { g.requestClose(id) }
+            }
+        }
+    }
 
     private fun surface(id: Int) = TabSurface(
         key = windowTabEntry(id),
         lasting = false,
         body = { _ ->
+            val g = remember { gui }
             AndroidView(
-                factory = { ctx -> gui.tabView(ctx, id) },
-                onRelease = gui::release,
+                factory = { ctx -> g.tabView(ctx, id) },
+                onRelease = g::release,
                 modifier = Modifier.fillMaxSize()
             )
         },

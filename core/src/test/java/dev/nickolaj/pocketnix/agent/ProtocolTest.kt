@@ -88,6 +88,18 @@ class ProtocolTest {
         assertEquals(false, GuestConfig.parse("""{"type":"config","gui":{}}""").gui!!.enable)
     }
 
+    /** Without the `gui` feature there are no windows, but the desktop's input and size settings still come from here. */
+    @Test
+    fun aVideoOnlyGuestKeepsItsGuiConfig() {
+        val c = GuestConfig.parse(
+            """{"type":"config","gui":{"enable":true,"defaults":{"size":"compact"},"appDefaults":{"desktop":{"input":"trackpad"}}}}""",
+            mapOf(Wire.FEATURE_VIDEO to 1)
+        )
+        assertEquals(true, c.gui!!.enable)
+        assertEquals("compact", c.gui!!.defaults.size)
+        assertEquals("trackpad", c.gui!!.appDefaults["desktop"]?.input)
+    }
+
     @Test
     fun parsesGpu() {
         assertEquals(true, GuestConfig.parse("""{"type":"config","gpu":true}""").gpu)
