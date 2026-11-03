@@ -81,7 +81,7 @@ class HostFolderLinks(
         } catch (e: AgentException) {
             if (e.code == Wire.CODE_UNKNOWN_REQUEST) {
                 refusedBy = link
-                _error.value = "The guest's agent can't mount folders; update the guest."
+                _error.value = "This agent is older than the app and can't mount folders."
                 return@coroutineScope
             }
             // Some folders failed; the others are mounted.
