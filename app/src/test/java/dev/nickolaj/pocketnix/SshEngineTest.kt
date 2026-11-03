@@ -30,6 +30,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
 import java.security.KeyPairGenerator
+import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -417,6 +418,23 @@ class SshEngineTest {
         }
     }
 
+    /** D34's reason for sshj: a stream the app doesn't read waits on its own window, and the others carry on. */
+    @Test
+    fun anUnreadStreamStallsNothingElse() = runBlocking {
+        val files = File(fixture.sshd.dir, "unread").apply { mkdirs() }
+        File(files, "big.bin").writeBytes(ByteArray(BIG_FILE) { (it % 251).toByte() })
+        RealAgent("""{"shell":"/bin/sh", "filesRoot":"${files.path}", "terminal":{"profiles":[{"name":"shell"}]}}""", unix = true).use { agent ->
+            val dialer = running(fixture.record.copy(socketPath = agent.socket.path))
+            val unread = GuestFiles(dialer, "test").read("big.bin")
+            val ctl = ControlChannel(scope, "test")
+            ctl.start(dialer)
+            ctl.awaitUp()
+            repeat(3) { assertTrue(ctl.request("ping")) }
+            assertEquals(BIG_FILE, unread.use { it.readBytes().size })
+            ctl.stop()
+        }
+    }
+
     /** A program that stops reading: its stream's writer just waits, past sshj's timeout, and nothing else does. */
     @Test
     fun aStalledWriterStallsNothingElseAndCloseFreesIt() = runBlocking {
@@ -510,6 +528,16 @@ class SshEngineTest {
         assertTrue(e.state.value is VmState.Failed)
         assertTrue((e.state.value as VmState.Failed).message, (e.state.value as VmState.Failed).message.contains("authorized_keys"))
         assertNull(e.refusedHostKey.value)
+    }
+
+    /** The Keystore's fallback key type logs in the same way. */
+    @Test
+    fun anEcdsaKeyLogsIn() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val identity = SshIdentity(pair, "test-ecdsa")
+        assertTrue(identity.publicLine, identity.publicLine.startsWith("ecdsa-sha2-nistp256 "))
+        fixture.sshd.authorize(identity.publicLine)
+        assertEquals(VmState.Running, engine(keys = SshKeys { identity }).started().state.value)
     }
 
     /** B3: after a whole session, the private key is in no log and not in the dump. */

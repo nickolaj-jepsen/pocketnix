@@ -40,8 +40,8 @@ class SshEngine(
     override val id = ID
     override val capabilities = EngineCapabilities.REMOTE
 
-    private val _refused = MutableStateFlow<HostKeyRefusal?>(null)
-    override val refusedHostKey: StateFlow<HostKeyRefusal?> = _refused.asStateFlow()
+    private val _refusedHostKey = MutableStateFlow<HostKeyRefusal?>(null)
+    override val refusedHostKey: StateFlow<HostKeyRefusal?> = _refusedHostKey.asStateFlow()
 
     private var current: SshDialer? = null
 
@@ -57,7 +57,7 @@ class SshEngine(
         lateinit var d: SshDialer
         d = SshDialer(record, keys, socketFactory, timeoutMs) { failed(d, it) }
         current = d
-        _refused.value = null
+        _refusedHostKey.value = null
         _state.value = VmState.Starting
         thread(name = "ssh-connect", isDaemon = true) {
             try {
@@ -81,7 +81,7 @@ class SshEngine(
         if (current !== d) return
         d.close()
         current = null
-        if (e is HostKeyRefused) _refused.value = e.refusal
+        if (e is HostKeyRefused) _refusedHostKey.value = e.refusal
         _state.value = VmState.Failed(message(e))
     }
 

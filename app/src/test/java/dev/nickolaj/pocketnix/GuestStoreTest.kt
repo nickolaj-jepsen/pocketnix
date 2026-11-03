@@ -58,6 +58,17 @@ class GuestStoreTest {
     }
 
     @Test
+    fun aPinnedHostKeyLastsAndNeedsTheExpectedOldOne() {
+        store().put(desk)
+        assertFalse("a pin shown against another key confirms nothing", store().pinHostKey(desk.id, "SHA256:other", "SHA256:new"))
+        assertFalse("nor on a guest that's gone", store().pinHostKey("gone", "SHA256:abc", "SHA256:new"))
+        assertEquals("SHA256:abc", (store().find(desk.id) as GuestRecord.Remote).hostKey)
+
+        assertTrue(store().pinHostKey(desk.id, "SHA256:abc", "SHA256:new"))
+        assertEquals("SHA256:new", (store().find(desk.id) as GuestRecord.Remote).hostKey)
+    }
+
+    @Test
     fun anInstallFromBeforeGuestRecordsBecomesTheLocalRecordWithNothingMoved() {
         val contents = todaysFiles()
         val context = FakeContext(files)

@@ -134,6 +134,10 @@ class Vm internal constructor(
     ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
+        // Before any remote exists: its public key is what a machine's owner authorizes first.
+        scope.launch(Dispatchers.IO) {
+            runCatching { sshKeys.identity() }.onFailure { Log.w(TAG, "no SSH key: $it") }
+        }
         // Told only on the local guest, to whom it happened: it waits for a process that starts there.
         if (active.guest.value is GuestRecord.Local) parts.tellLimiterKill(scope)
         scope.launch {
