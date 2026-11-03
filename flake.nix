@@ -47,6 +47,7 @@
         default = own.pocketnix-cli;
         # On aarch64 it's the guest's gui.package; from x86_64 it builds under binfmt (slow).
         pocketnix-compositor = pkgs.callPackage ./nix/compositor.nix {};
+        pocketnix-video = pkgs.callPackage ./nix/video.nix {};
         # The example guest's disk image, assembled by this system's tools.
         example-image = self.nixosConfigurations.example.config.system.build.pocketnixImage.${pkgs.stdenv.hostPlatform.system};
         # What the app downloads on first run: a managed guest the app hasn't configured yet.
@@ -388,6 +389,10 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         x86_64-linux.gui = import ./nix/gui-test.nix {
+          inherit self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+        x86_64-linux.video = import ./nix/video-test.nix {
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
