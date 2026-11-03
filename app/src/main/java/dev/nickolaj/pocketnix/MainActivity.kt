@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         terminal.tabs.shown = true
         // A VM started from the background (adb, a locked phone) may run without its service.
         if (vm.serviceRefused.value) vm.startService()
+        // Back to a remote that dropped: no reason to wait out the backoff.
+        vm.control.retryNow()
     }
 
     override fun onStop() {

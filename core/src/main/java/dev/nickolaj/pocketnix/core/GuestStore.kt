@@ -196,17 +196,25 @@ class GuestStore(
     }
 
     /**
-     * Pins [fingerprint] as remote [id]'s host key, as long as its pin is still
-     * [expected]: a confirmation shown for a pin since changed confirms nothing.
+     * Pins [refusal]'s offered key on its guest, as long as the record still has
+     * the address and the pin it was refused against: a confirmation shown for
+     * something since changed confirms nothing.
      *
      * @return whether it did
      */
     @Synchronized
-    fun pinHostKey(id: String, expected: String?, fingerprint: String): Boolean {
-        val g = find(id) as? GuestRecord.Remote ?: return false
-        if (g.hostKey != expected) return false
-        put(g.copy(hostKey = fingerprint))
+    fun pinHostKey(refusal: HostKeyRefusal): Boolean {
+        val g = find(refusal.guest) as? GuestRecord.Remote ?: return false
+        if (g.host != refusal.host || g.port != refusal.port || g.hostKey != refusal.pinned) return false
+        put(g.copy(hostKey = refusal.offered))
         return true
+    }
+
+    /** Stores an edit of [record], a form's, which may have opened before the pin it holds changed: the pin stays the store's. */
+    @Synchronized
+    fun edit(record: GuestRecord) {
+        val known = find(record.id)
+        put(if (record is GuestRecord.Remote && known is GuestRecord.Remote) record.copy(hostKey = known.hostKey) else record)
     }
 
     /** The debug TCP agent at [address] (`host:port`), found or newly added; null when [address] names none. */
@@ -225,8 +233,14 @@ class GuestStore(
     @Synchronized
     fun ssh(host: String, port: Int, user: String): GuestRecord.Remote? {
         if (!isSshAddress(host, port, user)) return null
-        val known = _guests.value.filterIsInstance<GuestRecord.Remote>().firstOrNull { it.transport == GuestRecord.Transport.SSH && it.host == host && it.port == port && it.user == user }
-        return known ?: sshRecord(host, port, user).let { r -> r.copy(id = unusedId(r.id)) }.also(::put)
+        return addSsh(sshRecord(host, port, user))
+    }
+
+    /** The guest with [record]'s ssh address if there is one, or else [record], added under an id no guest has. */
+    @Synchronized
+    fun addSsh(record: GuestRecord.Remote): GuestRecord.Remote {
+        val known = _guests.value.filterIsInstance<GuestRecord.Remote>().firstOrNull { it.transport == GuestRecord.Transport.SSH && it.host == record.host && it.port == record.port && it.user == record.user }
+        return known ?: record.copy(id = unusedId(record.id)).also(::put)
     }
 
     /** [wanted], with a number after it if a guest has it. */

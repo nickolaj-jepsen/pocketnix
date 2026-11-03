@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,8 +28,8 @@ class HostKeyPromptTest {
     private var pinWorks = true
     private val prompt = HostKeyPrompt(scope, refused) { r -> pinWorks.also { if (it) pinned += r } }
 
-    private val firstUse = HostKeyRefusal("desk", null, "SHA256:new")
-    private val changed = HostKeyRefusal("desk", "SHA256:old", "SHA256:new")
+    private val firstUse = HostKeyRefusal("desk", "desk.lan", 22, null, "SHA256:new")
+    private val changed = HostKeyRefusal("desk", "desk.lan", 22, "SHA256:old", "SHA256:new")
 
     @After
     fun tearDown() = scope.cancel()
@@ -39,7 +40,7 @@ class HostKeyPromptTest {
         refused.value = firstUse
         assertEquals(firstUse, prompt.asking.value)
         assertEquals("a question pins nothing", emptyList<HostKeyRefusal>(), pinned)
-        prompt.confirm()
+        prompt.confirm(firstUse)
         assertEquals(listOf(firstUse), pinned)
     }
 
@@ -48,14 +49,14 @@ class HostKeyPromptTest {
         refused.value = changed
         assertEquals("SHA256:old", prompt.asking.value?.pinned)
         assertEquals("SHA256:new", prompt.asking.value?.offered)
-        prompt.confirm()
+        prompt.confirm(changed)
         assertEquals(listOf(changed), pinned)
     }
 
     @Test
     fun aNoLeavesItRefusedUntilReviewed() {
         refused.value = changed
-        prompt.decline()
+        prompt.decline(changed)
         assertNull("no question", prompt.asking.value)
         assertEquals("still said to be waiting", changed, prompt.pending.value)
         assertEquals(emptyList<HostKeyRefusal>(), pinned)
@@ -66,7 +67,7 @@ class HostKeyPromptTest {
     @Test
     fun theNextConnectionsRefusalAsksAgainThoughItsKeyIsTheSame() {
         refused.value = firstUse
-        prompt.decline()
+        prompt.decline(firstUse)
         refused.value = null
         refused.value = firstUse.copy()
         assertEquals(firstUse, prompt.asking.value)
@@ -76,15 +77,56 @@ class HostKeyPromptTest {
     fun aYesToAKeyThatCantBePinnedAnyMoreClosesTheQuestion() {
         pinWorks = false
         refused.value = changed
-        prompt.confirm()
+        prompt.confirm(changed)
         assertNull(prompt.asking.value)
         assertEquals(emptyList<HostKeyRefusal>(), pinned)
     }
 
     @Test
     fun confirmWithNothingRefusedPinsNothing() {
-        prompt.confirm()
+        prompt.confirm(firstUse)
         assertEquals(emptyList<HostKeyRefusal>(), pinned)
+    }
+
+    /** A new refusal can land before the screen shows it: a yes is for the fingerprint on screen. */
+    @Test
+    fun aYesToWhatIsNoLongerRefusedPinsNeitherKey() {
+        refused.value = firstUse
+        val onScreen = prompt.asking.value!!
+        refused.value = firstUse.copy(offered = "SHA256:attacker")
+        prompt.confirm(onScreen)
+        assertEquals(emptyList<HostKeyRefusal>(), pinned)
+        assertEquals("and the new one is asked about", "SHA256:attacker", prompt.asking.value?.offered)
+    }
+
+    @Test
+    fun aNoIsForTheRefusalOnScreen() {
+        refused.value = firstUse
+        val onScreen = prompt.asking.value!!
+        refused.value = changed
+        prompt.decline(onScreen)
+        assertEquals(changed, prompt.asking.value)
+    }
+
+    @Test
+    fun theAddressAskedAboutIsTheRefusalsNotTheRecords() {
+        val record = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "new.lan", 2222, "me", "", null)
+        assertEquals("me@desk.lan:22", hostKeyAddress(record, firstUse))
+    }
+
+    /** An edit under way when a refusal arrives: its key isn't the new address's to pin. */
+    @Test
+    fun aRefusalFromBeforeAnEditPinsNothing() = SshFixture().use { fixture ->
+        GuestRig(Files.createTempDirectory("host-key-edit").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
+            val record = fixture.record.copy(hostKey = null)
+            rig.store.put(record)
+            rig.onHost { rig.active.activate(record.id) }
+            rig.await("the refusal") { rig.active.refusedHostKey.value != null }
+            val refusal = rig.active.refusedHostKey.value!!
+            rig.onHost { rig.store.edit(record.copy(host = "localhost")) }
+            assertFalse(rig.onHost { rig.active.pinHostKey(refusal) })
+            assertNull((rig.store.find(record.id) as GuestRecord.Remote).hostKey)
+        }
     }
 
     /** First use over a real sshd, and a machine edited to another address, whose pin survives the edit: re-pinning is the prompt's. */
@@ -98,10 +140,10 @@ class HostKeyPromptTest {
 
             rig.onHost { rig.active.activate(record.id) }
             rig.await("the first use's question") { realPrompt.asking.value != null }
-            assertEquals(HostKeyRefusal(record.id, null, fixture.sshd.fingerprint()), realPrompt.asking.value)
+            assertEquals(HostKeyRefusal(record.id, record.host, record.port, null, fixture.sshd.fingerprint()), realPrompt.asking.value)
             assertNull("nothing pinned without a yes", pin())
 
-            rig.onHost { realPrompt.confirm() }
+            rig.onHost { realPrompt.confirm(realPrompt.asking.value!!) }
             rig.await("the link up") { rig.control.link.value is ControlChannel.Link.Up }
             assertEquals(fixture.sshd.fingerprint(), pin())
             assertNull(realPrompt.asking.value)
@@ -118,10 +160,10 @@ class HostKeyPromptTest {
 
                 rig.onHost { rig.active.start() }
                 rig.await("the changed key's question") { realPrompt.asking.value != null }
-                assertEquals(HostKeyRefusal(record.id, fixture.sshd.fingerprint(), other.fingerprint()), realPrompt.asking.value)
+                assertEquals(HostKeyRefusal(record.id, record.host, other.port, fixture.sshd.fingerprint(), other.fingerprint()), realPrompt.asking.value)
                 assertTrue("it refused", rig.active.engine.value.state.value is VmState.Failed)
 
-                rig.onHost { realPrompt.confirm() }
+                rig.onHost { realPrompt.confirm(realPrompt.asking.value!!) }
                 rig.await("the new machine's link") { rig.control.link.value is ControlChannel.Link.Up }
                 assertEquals(other.fingerprint(), pin())
                 rig.onHost { rig.active.stop() }

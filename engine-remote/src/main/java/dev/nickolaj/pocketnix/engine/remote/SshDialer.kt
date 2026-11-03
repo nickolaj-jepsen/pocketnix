@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -25,6 +26,7 @@ import net.schmizz.sshj.common.SSHPacket
 import net.schmizz.sshj.connection.Connection
 import net.schmizz.sshj.connection.ConnectionException
 import net.schmizz.sshj.connection.channel.ChannelInputStream
+import net.schmizz.sshj.connection.channel.OpenFailException
 import net.schmizz.sshj.connection.channel.direct.AbstractDirectChannel
 import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
@@ -37,8 +39,17 @@ internal class HostKeyRefused(val refusal: HostKeyRefusal) : IOException("the ho
 /** The machine refused the app's key: retrying can't help until someone authorizes it. */
 internal class KeyNotAuthorized(cause: Throwable) : IOException("the machine refused the app's key", cause)
 
+/** The machine gave no usable answer to where its agent's socket is. */
+class NoSocketAnswer(message: String) : IOException(message)
+
 private const val KEEPALIVE_S = 15
 private const val KEEPALIVE_MISSES = 3
+
+// A path and what a login shell's startup files may say first, and no more.
+private const val MAX_SOCKET_ANSWER = 4096
+
+// Through sh: the user's login shell needn't speak POSIX. nix/remote-test.nix runs this same string against a real session.
+internal const val SOCKET_QUESTION = "sh -c 'echo \"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"'"
 
 // A channel's close waits on the machine's answer, and a stuck machine mustn't hold up the next one's.
 private val closing = Executors.newCachedThreadPool { r -> Thread(r, "ssh-close").apply { isDaemon = true } }
@@ -173,7 +184,9 @@ internal class SshDialer(
     private val socketFactory: SocketFactory,
     private val timeoutMs: Int,
     /** A connection failed in a way retrying can't fix: a [HostKeyRefused] or [KeyNotAuthorized]. */
-    private val onFatal: (IOException) -> Unit
+    private val onFatal: (IOException) -> Unit,
+    /** How the last dial went: why it failed, in the app's own words, or null. */
+    private val onDial: (String?) -> Unit = {}
 ) : AgentDialer,
     Closeable {
     private val lock = Any()
@@ -203,11 +216,27 @@ internal class SshDialer(
         } finally {
             stuck.cancel(false)
         }
-        ChannelStream(ch)
+        ChannelStream(ch).also { onDial(null) }
+    } catch (e: IOException) {
+        onDial(dialFailure(e))
+        throw e
     } catch (e: RuntimeException) {
         // sshj's for a state it didn't expect; dialers fail with IOException.
+        onDial(unreachable())
         throw IOException("dialing: $e", e)
     }
+
+    // Our words alone: a channel failure's message is the machine's.
+    private fun dialFailure(e: IOException): String = when {
+        // sshd sends the same reason for a socket no one serves and for forwarding it won't do.
+        e is OpenFailException -> "The ssh server on ${record.host} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?"
+
+        e is NoSocketAnswer -> "${record.host} didn't say where its agent is: ${e.message}."
+
+        else -> unreachable()
+    }
+
+    private fun unreachable() = "Lost the connection to ${record.host}; still trying."
 
     /** Ends the connection and every stream on it, sending nothing on the caller's thread; it can't be used again. */
     override fun close() {
@@ -264,7 +293,7 @@ internal class SshDialer(
             disconnect(ssh)
             val offered = verifier.seen
             if (e.disconnectReason == DisconnectReason.HOST_KEY_NOT_VERIFIABLE && offered != null) {
-                throw HostKeyRefused(HostKeyRefusal(record.id, record.hostKey, offered))
+                throw HostKeyRefused(HostKeyRefusal(record.id, record.host, record.port, record.hostKey, offered))
             }
             throw e
         } catch (e: UserAuthException) {
@@ -285,13 +314,47 @@ internal class SshDialer(
 
     private fun socketOn(ssh: SSHClient): String = socketPath ?: askSocket(ssh).also { socketPath = it }
 
-    private fun askSocket(ssh: SSHClient): String = ssh.startSession().use { session ->
-        // Through sh: the user's login shell needn't speak POSIX.
-        val command = session.exec("sh -c 'echo \"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"'")
-        val out = command.inputStream.readBytes().decodeToString()
-        command.join(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        // The last line: a login shell's startup files may have spoken first.
-        val dir = out.lineSequence().map(String::trim).lastOrNull(String::isNotEmpty) ?: throw IOException("the machine named no runtime directory")
-        "$dir/${Wire.REMOTE_AGENT_SOCKET}"
+    /** Holds [lock], so the machine gets a bounded time and a bounded answer: a shell's startup files can hang or flood this. */
+    private fun askSocket(ssh: SSHClient): String {
+        val session = ssh.startSession()
+        val late = AtomicBoolean()
+        val ask = watchdog.schedule({
+            late.set(true)
+            // Closing waits on the machine's answer, so off the watchdog: it has the socket to close too.
+            closing.execute { runCatching { session.close() } }
+        }, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        val stuck = watchdog.schedule({ runCatching { ssh.socket?.close() } }, 2L * timeoutMs, TimeUnit.MILLISECONDS)
+        try {
+            val out = readAnswer(session.exec(SOCKET_QUESTION).inputStream)
+            if (late.get()) throw NoSocketAnswer("it didn't answer in time")
+            return "${runtimeDir(out)}/${Wire.REMOTE_AGENT_SOCKET}"
+        } catch (e: NoSocketAnswer) {
+            throw e
+        } catch (e: IOException) {
+            if (late.get()) throw NoSocketAnswer("it didn't answer in time")
+            throw e
+        } finally {
+            ask.cancel(false)
+            stuck.cancel(false)
+            closing.execute { runCatching { session.close() } }
+        }
+    }
+
+    private fun readAnswer(input: InputStream): String {
+        val answer = ByteArrayOutputStream()
+        val buf = ByteArray(MAX_SOCKET_ANSWER)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return answer.toString(Charsets.UTF_8.name())
+            answer.write(buf, 0, n)
+            if (answer.size() > MAX_SOCKET_ANSWER) throw NoSocketAnswer("its answer is too long")
+        }
+    }
+
+    // The last line: a login shell's startup files may have spoken first.
+    private fun runtimeDir(answer: String): String {
+        val dir = answer.lineSequence().map(String::trim).lastOrNull(String::isNotEmpty) ?: throw NoSocketAnswer("it named no runtime directory")
+        if (!dir.startsWith("/") || dir.any(Char::isISOControl)) throw NoSocketAnswer("its answer isn't a path")
+        return dir
     }
 }

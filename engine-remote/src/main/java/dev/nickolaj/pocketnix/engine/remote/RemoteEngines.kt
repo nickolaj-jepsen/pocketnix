@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** [VmEngine.agentLateMs] on another machine: it has nothing to boot, so an agent this late isn't running there. */
+const val REMOTE_AGENT_LATE_MS = 15_000L
+
 /** What reaches [record]'s agent. Plain TCP is for [debug] builds only. */
 fun remoteEngine(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys): VmEngine = when (record.transport) {
     GuestRecord.Transport.TCP -> if (debug) {
@@ -29,6 +32,7 @@ class UnreachableEngine(override val id: String, private val requirement: Requir
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
     override val capabilities = EngineCapabilities.REMOTE
+    override val agentLateMs = REMOTE_AGENT_LATE_MS
     override val dialer: AgentDialer? = null
 
     override fun requirements(context: Context): List<Requirement> = listOf(requirement)

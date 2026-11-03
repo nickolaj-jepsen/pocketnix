@@ -8,7 +8,6 @@ import dev.nickolaj.pocketnix.ui.showsRequirements
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,8 +68,7 @@ class SetupOptionsTest {
     fun aPhoneWithoutAvfShowsOnlyTheCard() = VmRig(files, phone.dialer, engines = emptySet()).use { rig ->
         val prompts = rig.prompts("avf.feature", "avf.grant.manage", DiskImage.REQUIREMENT)
         assertEquals("no prompt lists a fix", emptyList<String>(), prompts.map { it.text }.filter { it.isNotEmpty() })
-        assertEquals("the card alone, and no setup form", 1, prompts.count { it.content != null })
-        assertEquals(DiskImage.REQUIREMENT, prompts.last().requirement.id)
+        assertEquals("the card alone, and no setup form", listOf(rig.vm.appUi.noVmCard), prompts.mapNotNull { it.content })
         assertTrue(showsRequirements(VmPhase.Stopped, prompts.map { it.requirement }))
     }
 
@@ -78,14 +76,19 @@ class SetupOptionsTest {
     fun aPhoneWithAvfListsTheGrantsAndKeepsTheForm() = VmRig(files, phone.dialer).use { rig ->
         val prompts = rig.prompts("avf.grant.manage", DiskImage.REQUIREMENT)
         assertEquals(listOf("fix avf.grant.manage"), prompts.map { it.text }.filter { it.isNotEmpty() })
-        val form = prompts.single { it.requirement.id == DiskImage.REQUIREMENT }
-        assertTrue("the managed setup form", form.content != null)
-        assertFalse("which offers the machine itself", prompts.single { it.requirement.id != DiskImage.REQUIREMENT }.content != null)
+        assertEquals("the setup form alone: it offers the machine itself", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
     }
 
     @Test
     fun grantsMissingWithADiskStillOfferAMachine() = VmRig(files, phone.dialer).use { rig ->
         val prompts = rig.prompts("avf.grant.manage")
-        assertEquals(1, prompts.count { it.content != null })
+        assertEquals(listOf(rig.vm.appUi.orConnectCard), prompts.mapNotNull { it.content })
+    }
+
+    /** What both cards' button does, and the form's. */
+    @Test
+    fun connectingOpensTheFormThatAddsAMachine() = VmRig(files, phone.dialer).use { rig ->
+        rig.onMain { rig.vm.appUi.addMachine() }
+        rig.await("the form") { rig.vm.ui.dialogs.value.any { it.id == "app.add-machine" } }
     }
 }

@@ -24,6 +24,7 @@ class TcpEngine(private val host: String, private val port: Int) : VmEngine {
     override val state: StateFlow<VmState> = _state.asStateFlow()
     override val id = ID
     override val capabilities = EngineCapabilities.REMOTE
+    override val agentLateMs = REMOTE_AGENT_LATE_MS
 
     override fun requirements(context: Context): List<Requirement> = emptyList()
 

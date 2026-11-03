@@ -48,6 +48,7 @@ const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
 const val BANNER_REMOTE_FAILED = "app.remote-failed"
+const val BANNER_NOT_CONNECTED = "app.not-connected"
 
 /** The ⋮ entries that are the VM's own, whatever features there are. */
 fun appMenuEntries(
@@ -78,29 +79,41 @@ internal fun appBanners(
     running: Boolean,
     phase: VmPhase,
     capabilities: EngineCapabilities,
-    /** The active guest's host key awaiting the user's word. */
-    hostKey: HostKeyRefusal?,
-    /** Its login is through the app's SSH key. */
-    usesSshKey: Boolean,
+    /** What a remote's engine says of its link. */
+    link: RemoteSignals = RemoteSignals(),
     bootMenu: () -> Unit = {},
     reviewHostKey: () -> Unit = {},
     copySshKey: () -> Unit = {}
 ): List<Banner> = buildList {
+    val hostKey = link.hostKey
     if (hostKey != null) {
         add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey))))
     } else if (phase is VmPhase.Failed && !capabilities.power) {
         // The status bar cuts a line this long; on a phone's VM the console tab says more.
-        add(Banner(BANNER_REMOTE_FAILED, phase.message, if (usesSshKey) listOf(UiAction("Copy key", copySshKey)) else emptyList()))
+        add(Banner(BANNER_REMOTE_FAILED, phase.message, if (link.keyRefused) listOf(UiAction("Copy key", copySshKey)) else emptyList()))
+    } else if (phase == VmPhase.Stopped && !capabilities.power) {
+        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its tabs."))
     }
     if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
             add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOf(UiAction("Boot menu", bootMenu))))
         } else {
-            add(Banner(BANNER_AGENT_LATE, "Connected, but the agent there hasn't answered. Is it running on that machine?"))
+            // The link may have dropped or the agent may not run; the engine knows when it has tried.
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?"))
         }
     }
 }
+
+/** What a remote's engine says of its link, for the banners. */
+internal data class RemoteSignals(
+    /** Its host key awaiting the user's word. */
+    val hostKey: HostKeyRefusal? = null,
+    /** The machine refused the app's own key. */
+    val keyRefused: Boolean = false,
+    /** Why the last dial failed. */
+    val dialFailure: String? = null
+)
 
 /** What the first screen offers for [unmet], what the active guest's engine still needs. */
 internal data class SetupOptions(
@@ -159,18 +172,19 @@ class AppUi(
 
     private fun hostKeyDialog(refusal: HostKeyRefusal) = FeatureDialog(
         DIALOG_HOST_KEY,
-        ComposeContent { HostKeyDialog(refusal, hostKeyAddress(vm.guests.value.firstOrNull { it.id == refusal.guest }, refusal.guest), hostKey::confirm, hostKey::decline) },
-        hostKey::decline
+        ComposeContent { HostKeyDialog(refusal, hostKeyAddress(vm.guests.value.firstOrNull { it.id == refusal.guest }, refusal), { hostKey.confirm(refusal) }, { hostKey.decline(refusal) }) },
+        { hostKey.decline(refusal) }
     )
 
-    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.phase, vm.engine, hostKey.pending) { refused, state, phase, engine, key ->
+    private val remoteSignals = combine(hostKey.pending, vm.active.keyRefused, vm.active.dialFailure, ::RemoteSignals)
+
+    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.phase, vm.engine, remoteSignals) { refused, state, phase, engine, signals ->
         appBanners(
             refused,
             running(state),
             phase,
             engine.capabilities,
-            key,
-            usesSshKey = (vm.active.guest.value as? GuestRecord.Remote)?.transport == GuestRecord.Transport.SSH,
+            signals,
             bootMenu = vm::restartWithBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey
@@ -200,14 +214,19 @@ class AppUi(
 
     override val requirements: StateFlow<List<RequirementPrompt>> = options.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** A first screen's card on a phone that can't run the local guest. */
+    internal val noVmCard = ComposeContent { ConnectCard(noLocalVm = true, onConnect = ::addMachine) }
+
+    /** The same beside what's still missing for the local guest. */
+    internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
+
     private fun prompts(o: SetupOptions): List<RequirementPrompt> {
         val shown = o.listed.map { RequirementPrompt(it, it.fix, null) }
         // No text of its own on a phone that can't: the card says it all.
         val moot = o.moot.map { RequirementPrompt(it, "", null) }
         val all = shown + moot
         if (!o.remote || o.disk != null || all.isEmpty()) return all
-        val connect = ComposeContent { ConnectCard(noLocalVm = o.moot.isNotEmpty(), onConnect = ::addMachine) }
-        return all.dropLast(1) + all.last().copy(content = connect)
+        return all.dropLast(1) + all.last().copy(content = if (o.moot.isNotEmpty()) noVmCard else orConnectCard)
     }
 
     /** Opens the form that adds a machine and goes to it. */

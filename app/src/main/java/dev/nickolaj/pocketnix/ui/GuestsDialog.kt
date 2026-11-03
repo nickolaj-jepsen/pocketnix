@@ -60,7 +60,7 @@ internal fun ConnectCard(noLocalVm: Boolean, onConnect: () -> Unit) {
 @Composable
 internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit) {
     GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = onDismiss) { edited ->
-        vm.activate(vm.active.add(asNewMachine(edited)).id)
+        vm.activate(vm.active.addMachine(asNewMachine(edited)).id)
     }
 }
 
@@ -126,7 +126,9 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
     }
     if (adding) {
         GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = { adding = false }) { edited ->
-            switching = vm.active.add(asNewMachine(edited))
+            // A setup holds up a switch, as the dialog says: the machine waits in the list.
+            val added = vm.active.addMachine(asNewMachine(edited))
+            if (blocked == null && added.id != active.id) switching = added
         }
     }
     if (addingTcp) {

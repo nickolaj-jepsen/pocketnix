@@ -5,8 +5,9 @@ that cross directories.
 
 ## Traps (read from the sources: sshj 0.41.2, AOSP's Conscrypt)
 
-- Android's Conscrypt has no Ed25519 in any release through `main`, and the
-  Keystore's `Signature` takes only its own keys, so without BouncyCastle a host's
+- As of November 2026, Android's Conscrypt has no Ed25519 in any release through AOSP's
+  `main`, though upstream's `master` does and Conscrypt is a Mainline module, so this
+  will age; the Keystore's `Signature` takes only its own keys, so without BouncyCastle a host's
   `ssh-ed25519` key can't even be read. A desktop JVM has it, so JVM tests can't catch
   this. `KeyFactory.X25519` is an alias from Android 15 only.
 - sshj's own BouncyCastle registration finds the platform's cut-down `BC` under
@@ -26,6 +27,10 @@ that cross directories.
   stream's `close` only ends the reader locally.
 
 ## Traps (verified on the desktop)
+
+- A blank socket path's question is an exec on the machine, whose login shell may hang
+  or flood it, as may a forced `command=`. `SshDialer.askSocket` bounds its size and time;
+  stderr, which nothing reads, shares the channel's window, so a flood there ends in the deadline.
 
 - `AllowTcpForwarding no` or `DisableForwarding yes` refuse streamlocal even with
   `AllowStreamLocalForwarding yes`, and any TCP-only `permitopen` refuses every socket.

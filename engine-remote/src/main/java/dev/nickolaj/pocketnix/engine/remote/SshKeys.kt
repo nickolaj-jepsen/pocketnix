@@ -15,7 +15,10 @@ class SshIdentity(val keyPair: KeyPair, val mechanism: String) {
     /** The `authorized_keys` line for the public half. */
     val publicLine: String get() = sshPublicLine(keyPair.public, KEY_COMMENT)
 
-    /** What a machine's owner adds to `authorized_keys`: what the app needs of ssh and nothing else (docs/getting-started.md, "A remote machine"). */
+    /**
+     * What a machine's owner adds to `authorized_keys`: socket forwards, and the one
+     * command a blank socket path asks with (docs/getting-started.md, "A remote machine").
+     */
     val authorizedLine: String get() = "$AUTHORIZED_OPTIONS $publicLine"
 
     /** OpenSSH's fingerprint of the public half. */

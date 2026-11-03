@@ -116,7 +116,7 @@ class VmService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(line))
             .setContentIntent(open)
             .setOngoing(true)
-            .apply { if (notice.stoppable) addAction(Notification.Action.Builder(null, "Stop", stop).build()) }
+            .apply { if (notice.stoppable) addAction(Notification.Action.Builder(null, notice.stopLabel, stop).build()) }
             .build()
     }
 
@@ -133,13 +133,13 @@ class VmService : Service() {
  * when the service has nothing to keep alive, which a local VM behind another
  * guest prevents, as it dies with the process.
  */
-data class VmNotice(val text: String, val stoppable: Boolean, val off: Boolean)
+data class VmNotice(val text: String, val stoppable: Boolean, val off: Boolean, val stopLabel: String = "Stop")
 
 /** [VmNotice] for active [guest] in [phase], with the local VM, named [localName], in [local]. */
 internal fun vmNotice(guest: GuestRecord, phase: VmPhase, local: VmState, localName: String): VmNotice {
     val behind = guest !is GuestRecord.Local && (local == VmState.Running || local == VmState.Starting)
     val text = "${guest.name} · ${notificationText(phase, guest is GuestRecord.Local)}" + if (behind) " · $localName keeps running" else ""
-    return VmNotice(text, stoppable = !phase.off, off = phase.off && !behind)
+    return VmNotice(text, stoppable = !phase.off, off = phase.off && !behind, stopLabel = if (guest is GuestRecord.Local) "Stop" else "Disconnect")
 }
 
 /** The foreground notification's line for [phase], of a guest the phone [boots] or only connects to. */
@@ -148,7 +148,7 @@ internal fun notificationText(phase: VmPhase, boots: Boolean = true): String = w
     is VmPhase.Failed -> "Failed: ${phase.message}"
     VmPhase.Starting -> if (boots) "Starting" else "Connecting"
     VmPhase.Booting -> if (boots) "Booting" else "Waiting for the agent"
-    VmPhase.AgentLate -> if (boots) "Booting, no agent yet: the console tab shows the boot" else "The agent there isn't answering"
+    VmPhase.AgentLate -> if (boots) "Booting, no agent yet: the console tab shows the boot" else "Can't reach the agent there"
     is VmPhase.Running -> phase.host?.let { "Running · $it" } ?: "Running"
     is VmPhase.Refused -> "The agent refused pocketnix: ${phase.reason}"
     VmPhase.Stopping -> "Stopping"

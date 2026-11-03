@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.AppCatalog
@@ -82,12 +83,34 @@ class GuestStoreTest {
     @Test
     fun aPinnedHostKeyLastsAndNeedsTheExpectedOldOne() {
         store().put(desk)
-        assertFalse("a pin shown against another key confirms nothing", store().pinHostKey(desk.id, "SHA256:other", "SHA256:new"))
-        assertFalse("nor on a guest that's gone", store().pinHostKey("gone", "SHA256:abc", "SHA256:new"))
+        val refusal = HostKeyRefusal(desk.id, desk.host, desk.port, "SHA256:abc", "SHA256:new")
+        assertFalse("a pin shown against another key confirms nothing", store().pinHostKey(refusal.copy(pinned = "SHA256:other")))
+        assertFalse("nor on a guest that's gone", store().pinHostKey(refusal.copy(guest = "gone")))
+        assertFalse("nor at another address than the record has", store().pinHostKey(refusal.copy(host = "old.lan")))
+        assertFalse(store().pinHostKey(refusal.copy(port = 2222)))
         assertEquals("SHA256:abc", (store().find(desk.id) as GuestRecord.Remote).hostKey)
 
-        assertTrue(store().pinHostKey(desk.id, "SHA256:abc", "SHA256:new"))
+        assertTrue(store().pinHostKey(refusal))
         assertEquals("SHA256:new", (store().find(desk.id) as GuestRecord.Remote).hostKey)
+    }
+
+    /** A form opened before a pin landed carries the old one: an edit never writes a pin. */
+    @Test
+    fun anEditKeepsTheStoresPin() {
+        val s = store()
+        s.put(desk.copy(hostKey = "SHA256:now"))
+        s.edit(desk.copy(name = "Renamed", hostKey = null))
+        val stored = s.find(desk.id) as GuestRecord.Remote
+        assertEquals("Renamed", stored.name)
+        assertEquals("SHA256:now", stored.hostKey)
+    }
+
+    @Test
+    fun anAddedMachineWithAKnownAddressIsTheKnownOne() {
+        val s = store()
+        val first = s.addSsh(GuestStore.sshRecord("desk.lan", 22, "me").copy(name = "Desk"))
+        assertEquals(first, s.addSsh(GuestStore.sshRecord("desk.lan", 22, "me").copy(name = "Again")))
+        assertEquals(2, s.guests.value.size)
     }
 
     @Test

@@ -13,14 +13,17 @@ import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.remote.NoSocketAnswer
 import dev.nickolaj.pocketnix.engine.remote.SshEngine
 import dev.nickolaj.pocketnix.engine.remote.SshIdentity
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
+import dev.nickolaj.pocketnix.engine.remote.remoteEngine
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -50,6 +53,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -189,7 +193,7 @@ class SshEngineTest {
         val refused = engine().started()
         assertTrue(refused.state.value is VmState.Failed)
         assertNull(refused.dialer)
-        assertEquals(HostKeyRefusal(fixture.record.id, pin, swapped), refused.refusedHostKey.value)
+        assertEquals(HostKeyRefusal(fixture.record.id, fixture.record.host, fixture.record.port, pin, swapped), refused.refusedHostKey.value)
         assertFalse("nothing reached the login", fixture.sshd.log.readText().substringAfterLast("Server listening").contains("Accepted publickey"))
 
         val again = engine(fixture.record.copy(hostKey = swapped)).started()
@@ -202,7 +206,7 @@ class SshEngineTest {
     fun aFirstConnectionOffersTheFingerprint() {
         val first = engine(fixture.record.copy(hostKey = null)).started()
         assertTrue(first.state.value is VmState.Failed)
-        assertEquals(HostKeyRefusal(fixture.record.id, null, fixture.sshd.fingerprint()), first.refusedHostKey.value)
+        assertEquals(HostKeyRefusal(fixture.record.id, fixture.record.host, fixture.record.port, null, fixture.sshd.fingerprint()), first.refusedHostKey.value)
     }
 
     /** The app's way through it: the active guest offers the refusal, and pinning exactly that connects; a stale one pins nothing. */
@@ -217,7 +221,7 @@ class SshEngineTest {
         rig.onHost { rig.active.activate(stale.id) }
         rig.await("the refusal") { rig.active.refusedHostKey.value != null }
         val refusal = rig.active.refusedHostKey.value!!
-        assertEquals(HostKeyRefusal(stale.id, "SHA256:stale", fixture.record.hostKey!!), refusal)
+        assertEquals(HostKeyRefusal(stale.id, stale.host, stale.port, "SHA256:stale", fixture.record.hostKey!!), refusal)
 
         assertFalse("a pin that changed since confirms nothing", rig.onHost { rig.active.pinHostKey(refusal.copy(pinned = "SHA256:other")) })
         assertEquals("SHA256:stale", (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
@@ -226,6 +230,135 @@ class SshEngineTest {
         assertEquals(refusal.offered, (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
         rig.await("the link up") { rig.control.link.value is ControlChannel.Link.Up }
         assertNull(rig.active.refusedHostKey.value)
+    }
+
+    /** What a dial of a record with no socket path does on a machine whose exec is [forced] instead: hostile, or a login shell gone wrong. */
+    private fun dialUnderForcedCommand(forced: String, timeoutMs: Int): Pair<IOException, String?> {
+        TestSshd().use { sshd ->
+            sshd.authorize("command=\"$forced\" ${fixture.identity.publicLine}")
+            sshd.start()
+            val e = engine(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint(), socketPath = ""), timeoutMs = timeoutMs).started()
+            assertEquals(VmState.Running, e.state.value)
+            val failure = assertThrows(IOException::class.java) { e.dialer!!.dial() }
+            return failure to e.dialFailure.value
+        }
+    }
+
+    @Test
+    fun aFloodedSocketAnswerFailsAndNeverFillsTheHeap() {
+        val (e, said) = dialUnderForcedCommand("yes /run/user/1000", TIMEOUT_MS.toInt())
+        assertEquals(NoSocketAnswer::class.java, e.javaClass)
+        assertTrue(said, said!!.contains("127.0.0.1"))
+    }
+
+    @Test
+    fun aSilentSocketAnswerEndsAtTheDeadline() {
+        val began = System.currentTimeMillis()
+        val (e, _) = dialUnderForcedCommand("sleep 30", SHORT_TIMEOUT_MS)
+        assertEquals(NoSocketAnswer::class.java, e.javaClass)
+        assertTrue("it waited its deadline, not the command", System.currentTimeMillis() - began < FROZEN_MS * 2)
+    }
+
+    @Test
+    fun aSocketAnswerThatIsNoPathIsRefused() {
+        for (answer in listOf("bye now", "relative/dir")) {
+            assertEquals(answer, NoSocketAnswer::class.java, dialUnderForcedCommand("echo $answer", TIMEOUT_MS.toInt()).first.javaClass)
+        }
+    }
+
+    /** Nothing reads stderr, and it shares stdout's window, so a flood there ends as silence does. */
+    @Test
+    fun aStderrFloodEndsAtTheDeadline() {
+        val began = System.currentTimeMillis()
+        val (e, _) = dialUnderForcedCommand("yes >&2", SHORT_TIMEOUT_MS)
+        assertEquals(NoSocketAnswer::class.java, e.javaClass)
+        assertTrue(System.currentTimeMillis() - began < FROZEN_MS * 2)
+    }
+
+    @Test
+    fun aDialSaysWhyItFailedUntilOneSucceeds() {
+        // No agent on this path.
+        val e = engine(fixture.record.copy(socketPath = fixture.record.socketPath + ".absent")).started()
+        assertThrows(IOException::class.java) { e.dialer!!.dial() }
+        assertTrue(e.dialFailure.value, e.dialFailure.value!!.contains("agent"))
+
+        val fine = engine().started()
+        fine.dialer!!.dial().close()
+        assertNull(fine.dialFailure.value)
+    }
+
+    @Test
+    fun aKeyWithoutForwardingGetsNamedAmongTheCauses() {
+        TestSshd().use { sshd ->
+            sshd.authorize("restrict ${fixture.identity.publicLine}")
+            sshd.start()
+            val e = engine(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint())).started()
+            assertThrows(IOException::class.java) { e.dialer!!.dial() }
+            assertTrue(e.dialFailure.value, e.dialFailure.value!!.contains("forwarding"))
+        }
+    }
+
+    @Test
+    fun aRefusedKeyIsToldApartFromAnUnreachableMachine() {
+        TestSshd().use { sshd ->
+            sshd.start()
+            val e = engine(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint())).started()
+            assertTrue(e.state.value is VmState.Failed)
+            assertTrue(e.keyRefused.value)
+        }
+        val port = ServerSocket(0).use { it.localPort }
+        val gone = engine(fixture.record.copy(port = port)).started()
+        assertTrue(gone.state.value is VmState.Failed)
+        assertFalse(gone.keyRefused.value)
+    }
+
+    /** Before any host key check a peer can say anything in a plaintext DISCONNECT; none of it reaches a screen. */
+    @Test
+    fun aPeersTextStaysOutOfTheFailure() {
+        val evil = "\u001B]0;pwn\u0007Host key rotated.\nstate=Running forged line \u202Egnp.exe"
+        ServerSocket(0).use { server ->
+            thread(isDaemon = true) {
+                runCatching {
+                    server.accept().use { c ->
+                        c.getOutputStream().write("SSH-2.0-fake\r\n".toByteArray())
+                        c.getOutputStream().write(plaintextDisconnect(evil))
+                        c.getOutputStream().flush()
+                        c.getInputStream().read()
+                    }
+                }
+            }
+            val e = engine(fixture.record.copy(port = server.localPort)).started()
+            val failed = e.state.value as VmState.Failed
+            for (bad in listOf("\u001B", "\u0007", "\n", "\u202E", "forged", "rotated")) assertFalse("'$bad' in ${failed.message}", failed.message.contains(bad))
+        }
+    }
+
+    /** An SSH packet before keys are agreed: SSH_MSG_DISCONNECT with [text]. */
+    private fun plaintextDisconnect(text: String): ByteArray {
+        val payload = ByteArrayOutputStream()
+        DataOutputStream(payload).run {
+            writeByte(1)
+            writeInt(2)
+            val b = text.toByteArray()
+            writeInt(b.size)
+            write(b)
+            writeInt(0)
+        }
+        val padding = 8 - (5 + payload.size()) % 8 + 8
+        val out = ByteArrayOutputStream()
+        DataOutputStream(out).run {
+            writeInt(1 + payload.size() + padding)
+            writeByte(padding)
+            write(payload.toByteArray())
+            write(ByteArray(padding))
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun remotesAgentsAreLateSoonerThanABootsAre() {
+        assertEquals(15_000L, remoteEngine(fixture.record, true, fixture.keys).agentLateMs)
+        assertEquals(15_000L, remoteEngine(fixture.record.copy(transport = GuestRecord.Transport.TCP), true, fixture.keys).agentLateMs)
     }
 
     private fun debugRig(debug: Boolean = true) = GuestRig(Files.createTempDirectory("ssh-debug-add").toFile(), { error("no local VM") }, debug = debug, sshKeys = fixture.keys)

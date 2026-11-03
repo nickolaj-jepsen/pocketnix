@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
@@ -260,10 +261,13 @@ internal class AppFeatures(
             ManagedScreens(
                 updates = { dismiss -> ComposeContent { UpdatesDialog(host.source.state, { vm().reboot() }, dismiss) } },
                 configure = { dismiss -> ComposeContent { ManagedDialog(dismiss) } },
-                setup = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }) }
+                setup = setupForm
             )
         )
     }
+
+    /** The form that makes the local guest's disk. */
+    val setupForm = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }) }
 
     private val folders = SharedFolders(app, { guests.active.value }, { guests.guests.value })
     private val hostFs = HostFsFeature(
@@ -318,7 +322,10 @@ internal class AppFeatures(
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
+
+    // Peers' text goes in here, and it all reaches the terminal that asked.
+    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")

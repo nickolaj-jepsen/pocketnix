@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -7,11 +8,14 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileLine
+import dev.nickolaj.pocketnix.service.tileOpensApp
+import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
@@ -78,7 +82,7 @@ class RemoteUiTest {
     private val remote = EngineCapabilities.REMOTE
     private val local = AvfEngine.CAPABILITIES
 
-    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, hostKey: HostKeyRefusal? = null, usesSshKey: Boolean = true) = appBanners(false, true, phase, capabilities, hostKey, usesSshKey)
+    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, link: RemoteSignals = RemoteSignals()) = appBanners(false, true, phase, capabilities, link)
 
     @Test
     fun aLateAgentOnARemoteGetsNoBootAdvice() {
@@ -86,6 +90,46 @@ class RemoteUiTest {
         assertTrue(b.actions.isEmpty())
         assertFalse(b.text, b.text.contains("console"))
         assertEquals(listOf("Boot menu"), banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }.actions.map { it.label })
+    }
+
+    /** A drop looks the same as an agent that never ran, and neither is "connected". */
+    @Test
+    fun aLateAgentNamesWhatTheDialFound() {
+        val plain = banners(VmPhase.AgentLate, remote).single { it.id == BANNER_AGENT_LATE }.text
+        assertFalse(plain, plain.contains("Connected"))
+        assertEquals("the engine's reason", banners(VmPhase.AgentLate, remote, RemoteSignals(dialFailure = "the reason")).single { it.id == BANNER_AGENT_LATE }.text, "the reason")
+    }
+
+    @Test
+    fun aRemoteNotConnectedSaysSoOverItsEmptyScreen() {
+        assertEquals(listOf(BANNER_NOT_CONNECTED), banners(VmPhase.Stopped, remote).map { it.id })
+        assertTrue("the phone's VM has its Start", banners(VmPhase.Stopped, local).isEmpty())
+    }
+
+    @Test
+    fun aPhoneThatCantRunItsVmOpensTheAppFromTheTile() {
+        val phone = GuestRecord.Local("Phone", "avf")
+        assertTrue(tileOpensApp(phone, localRunnable = false))
+        assertFalse(tileOpensApp(phone, localRunnable = true))
+        assertFalse("a remote doesn't care", tileOpensApp(GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null), localRunnable = false))
+    }
+
+    @Test
+    fun theNotificationsActionSaysDisconnectOnARemote() {
+        val desk = GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null)
+        assertEquals("Disconnect", vmNotice(desk, VmPhase.Running("box"), VmState.Stopped, "Phone").stopLabel)
+        assertEquals("Stop", vmNotice(GuestRecord.Local("Phone", "avf"), VmPhase.Running("box"), VmState.Running, "Phone").stopLabel)
+    }
+
+    @Test
+    fun stayingAwakeIsThePhonesGuestsOnly() {
+        assertTrue(KnobRegistry.rows.single { it.knob === KnobRegistry.wakeLocks }.localOnly)
+    }
+
+    @Test
+    fun aPeersHostnameIsCleanedOnArrival() {
+        val cfg = GuestConfig.parse(JSONObject().put("hostname", "box\u001B]0;pwn\u0007\u202E\nstate=Running"))
+        assertEquals("box]0;pwnstate=Running", cfg.hostname)
     }
 
     @Test
@@ -101,19 +145,18 @@ class RemoteUiTest {
 
     @Test
     fun aRefusedHostKeyOutlastsItsDialogInABanner() {
-        val refusal = HostKeyRefusal("desk", null, "SHA256:x")
-        val b = banners(VmPhase.Failed("needs confirming"), remote, refusal)
+        val refusal = HostKeyRefusal("desk", "h", 22, null, "SHA256:x")
+        val b = banners(VmPhase.Failed("needs confirming"), remote, RemoteSignals(hostKey = refusal))
         assertEquals(listOf(BANNER_HOST_KEY), b.map { it.id })
         assertEquals(listOf("Review"), b.single().actions.map { it.label })
     }
 
     @Test
-    fun aRemotesFailureIsReadableAndOffersTheKey() {
-        val b = banners(VmPhase.Failed("refused the app's SSH key"), remote).single()
-        assertEquals(BANNER_REMOTE_FAILED, b.id)
-        assertTrue(b.text.contains("refused"))
-        assertEquals(listOf("Copy key"), b.actions.map { it.label })
-        assertTrue("a TCP agent has no key", banners(VmPhase.Failed("x"), remote, usesSshKey = false).single().actions.isEmpty())
+    fun aRemotesFailureGetsABannerAndOffersTheKeyOnlyWhenItWasRefused() {
+        val refused = banners(VmPhase.Failed("x"), remote, RemoteSignals(keyRefused = true)).single()
+        assertEquals(BANNER_REMOTE_FAILED, refused.id)
+        assertEquals(listOf("Copy key"), refused.actions.map { it.label })
+        assertTrue("an unreachable machine has no use for it", banners(VmPhase.Failed("x"), remote).single().actions.isEmpty())
         assertTrue("the phone's VM keeps to its status line", banners(VmPhase.Failed("x"), local).isEmpty())
     }
 

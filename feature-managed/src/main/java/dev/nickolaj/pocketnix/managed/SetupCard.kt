@@ -38,7 +38,7 @@ private const val SETUP_ROOM_GB = 8
  * [onConnect] is the other way in: a machine that already runs the agent.
  */
 @Composable
-fun SetupCard(modifier: Modifier = Modifier, onConnect: () -> Unit = {}) {
+fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val guest = context.guestLifecycle
     val managed = context.requireFeature<ManagedFeature>()

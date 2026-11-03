@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -105,6 +106,16 @@ class ActiveGuest(
         .flatMapLatest { (it as? HostKeyChecking)?.refusedHostKey ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    /** Why the active guest's last dial failed, where its engine can say. */
+    val dialFailure: StateFlow<String?> = _engine
+        .flatMapLatest { (it as? RemoteLinkStatus)?.dialFailure ?: flowOf(null) }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The active guest's machine refused the app's own key. */
+    val keyRefused: StateFlow<Boolean> = _engine
+        .flatMapLatest { (it as? RemoteLinkStatus)?.keyRefused ?: flowOf(false) }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
 
@@ -117,7 +128,7 @@ class ActiveGuest(
         scope.launch {
             _engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
                 // A switch may overtake its old engine's last state on its way here.
-                if (e === _engine.value) control.follow(s, e.dialer)
+                if (e === _engine.value) control.follow(s, e.dialer, patient = e.capabilities.power)
             }
         }
         scope.launch {
@@ -302,25 +313,29 @@ class ActiveGuest(
         }
     }
 
-    /** Stores an edit of [record]; a connected remote takes it at its next start. */
+    /** Stores an edit of [record], whose pin stays the store's; a connected remote takes it at its next start. */
     fun edit(record: GuestRecord) {
-        store.put(record)
+        store.edit(record)
         if (record.id != guest.value.id) return
-        settings.switchTo(record)
-        if (!_engine.value.state.value.up()) setEngine(record)
+        val stored = guest.value
+        settings.switchTo(stored)
+        if (!_engine.value.state.value.up()) setEngine(stored)
     }
 
     /**
      * The user confirmed [refusal]'s key: pins exactly that fingerprint, so a key
      * swapped again since is refused again, and connects if it's the active guest.
      *
-     * @return false when the guest is gone, or its pin isn't what [refusal] was shown against
+     * @return false when the guest is gone, or its pin or address isn't what [refusal] was shown against
      */
     fun pinHostKey(refusal: HostKeyRefusal): Boolean {
-        if (!store.pinHostKey(refusal.guest, refusal.pinned, refusal.offered)) return false
+        if (!store.pinHostKey(refusal)) return false
         if (refusal.guest == guest.value.id) start()
         return true
     }
+
+    /** The ssh guest with [record]'s address, or else [record], added under an id no guest has. */
+    fun addMachine(record: GuestRecord.Remote): GuestRecord.Remote = store.addSsh(record)
 
     /** Adds [record] and returns it, under an id no guest has. */
     fun add(record: GuestRecord.Remote): GuestRecord.Remote = record.copy(id = store.unusedId(record.id)).also(store::put)

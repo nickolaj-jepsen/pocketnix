@@ -2,6 +2,8 @@ package dev.nickolaj.pocketnix
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.WakeHolder
@@ -64,6 +66,7 @@ class Vm internal constructor(
         SupervisorJob() + main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
     )
     private val sshKeys = engines.sshKeys
+    private val available = engines.available
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
 
     // Before anything that reads a guest's name of a preference or a file.
@@ -139,6 +142,7 @@ class Vm internal constructor(
     ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
 
     init {
+        retryOnNewNetwork()
         // Before any remote exists: its public key is what a machine's owner authorizes first.
         scope.launch(Dispatchers.IO) {
             runCatching { sshKeys.identity() }.onFailure { Log.w(TAG, "no SSH key: $it") }
@@ -184,6 +188,17 @@ class Vm internal constructor(
         }
     }
 
+    // Nothing else tells a remote's dialing that the network came back: a VM on this phone needs none.
+    private fun retryOnNewNetwork() {
+        runCatching {
+            app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = control.retryNow()
+                }
+            )
+        }.onFailure { Log.w(TAG, "no network callback: $it") }
+    }
+
     override fun activate(id: String): Boolean = active.activate(id)
 
     override fun switchBlocked(): String? = active.switchBlocked()
@@ -214,6 +229,12 @@ class Vm internal constructor(
 
     override fun unmetRequirements(): List<Requirement> = active.engine.value.requirements(app).filter { !it.satisfied }
 
+    /** Whether this phone can run the local guest's engine. */
+    fun localRunnable(): Boolean = active.local.id in available
+
+    /** The first screen's setup form, a disk's prompt. */
+    internal val setupForm get() = parts.setupForm
+
     /** The line that lets this app log in to a machine ([dev.nickolaj.pocketnix.engine.remote.SshIdentity.authorizedLine]); null when no key can be made. */
     suspend fun sshAuthorizedLine(): String? = withContext(Dispatchers.IO) { runCatching { sshKeys.identity().authorizedLine }.getOrNull() }
 
@@ -226,7 +247,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup) { active.local.id in engines.available }
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup, ::localRunnable)
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)

@@ -138,7 +138,7 @@ internal fun statusText(phase: VmPhase, boots: Boolean = true): String = when (p
     VmPhase.Starting -> if (boots) "Starting…" else "Connecting…"
     is VmPhase.Running -> "Running · ${phase.host ?: "guest"}"
     is VmPhase.Refused -> "Agent refused: ${phase.reason}"
-    VmPhase.AgentLate -> if (boots) "Booting (no agent yet)" else "No agent there yet"
+    VmPhase.AgentLate -> if (boots) "Booting (no agent yet)" else "Can't reach the agent"
     VmPhase.Booting -> if (boots) "Booting (waiting for the agent)" else "Waiting for the agent"
 }
 

@@ -6,8 +6,10 @@ import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
@@ -17,6 +19,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import net.schmizz.sshj.common.SSHException
 
 /**
  * "The VM" is an agent on another machine, over SSH: each stream one channel on
@@ -34,11 +37,19 @@ class SshEngine(
     /** How long a connect, or a wait on the machine's answer, may take. */
     private val timeoutMs: Int = DEFAULT_TIMEOUT_MS
 ) : VmEngine,
-    HostKeyChecking {
+    HostKeyChecking,
+    RemoteLinkStatus {
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
     override val id = ID
     override val capabilities = EngineCapabilities.REMOTE
+    override val agentLateMs = REMOTE_AGENT_LATE_MS
+
+    private val _dialFailure = MutableStateFlow<String?>(null)
+    override val dialFailure: StateFlow<String?> = _dialFailure.asStateFlow()
+
+    private val _keyRefused = MutableStateFlow(false)
+    override val keyRefused: StateFlow<Boolean> = _keyRefused.asStateFlow()
 
     private val _refusedHostKey = MutableStateFlow<HostKeyRefusal?>(null)
     override val refusedHostKey: StateFlow<HostKeyRefusal?> = _refusedHostKey.asStateFlow()
@@ -54,9 +65,11 @@ class SshEngine(
     override fun start(settings: () -> VmSettings, console: ConsoleLog) {
         current?.close()
         lateinit var d: SshDialer
-        d = SshDialer(record, keys, socketFactory, timeoutMs) { failed(d, it) }
+        d = SshDialer(record, keys, socketFactory, timeoutMs, { failed(d, it) }) { failure -> dialed(d, failure) }
         current = d
         _refusedHostKey.value = null
+        _dialFailure.value = null
+        _keyRefused.value = false
         _state.value = VmState.Starting
         thread(name = "ssh-connect", isDaemon = true) {
             try {
@@ -76,11 +89,17 @@ class SshEngine(
     }
 
     @Synchronized
+    private fun dialed(d: SshDialer, failure: String?) {
+        if (current === d) _dialFailure.value = failure
+    }
+
+    @Synchronized
     private fun failed(d: SshDialer, e: IOException) {
         if (current !== d) return
         d.close()
         current = null
         if (e is HostKeyRefused) _refusedHostKey.value = e.refusal
+        _keyRefused.value = e is KeyNotAuthorized
         _state.value = VmState.Failed(message(e))
     }
 
@@ -93,7 +112,14 @@ class SshEngine(
 
         is KeyNotAuthorized -> "${record.user}@${record.host} refused the app's SSH key: add its public key to that user's authorized_keys."
 
-        else -> "Can't reach ${record.host}:${record.port}: ${e.message ?: e.javaClass.simpleName}"
+        else -> "Can't reach ${record.host}:${record.port}: ${reason(e)}"
+    }
+
+    // Nothing of an ssh failure's text: it can be the peer's, sent before any host key check.
+    private fun reason(e: IOException): String = if (e is SSHException) {
+        "the ssh connection failed (${e.disconnectReason.name.lowercase().replace('_', ' ')})"
+    } else {
+        peerText(e.message ?: e.javaClass.simpleName)
     }
 
     @Synchronized

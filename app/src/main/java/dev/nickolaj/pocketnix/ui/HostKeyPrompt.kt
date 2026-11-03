@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * one, which editing a machine's address can also lead to, as a pin outlives an
  * edit: the other machine then shows as a changed key, and confirming re-pins.
  *
- * Only [confirm] ever pins, and only the fingerprint shown. Calls run on [scope]'s dispatcher.
+ * Only [confirm] ever pins, and only the refusal on screen. Calls run on [scope]'s dispatcher.
  */
 class HostKeyPrompt(
     scope: CoroutineScope,
@@ -49,15 +49,19 @@ class HostKeyPrompt(
         scope.launch { refused.collect { if (it == null) declined.value = null } }
     }
 
-    /** The user trusts the fingerprint shown: pins it and connects. If it can't be pinned any more, the question closes. */
-    fun confirm() {
-        val r = refused.value ?: return
-        if (!pin(r)) declined.value = r
+    /**
+     * The user trusts [shown], what the question on screen says: pins it and
+     * connects. One that isn't refused now pins nothing, and one that can't be
+     * pinned any more closes the question.
+     */
+    fun confirm(shown: HostKeyRefusal) {
+        if (refused.value != shown) return
+        if (!pin(shown)) declined.value = shown
     }
 
-    /** Not now: the key stays refused, and [pending] keeps saying so. */
-    fun decline() {
-        declined.value = refused.value
+    /** Not now, of [shown]: the key stays refused, and [pending] keeps saying so. */
+    fun decline(shown: HostKeyRefusal) {
+        declined.value = shown
     }
 
     /** Asks about [pending] again. */
@@ -66,8 +70,8 @@ class HostKeyPrompt(
     }
 }
 
-/** The address [guest] is asked about by; its id for a record that's gone. */
-internal fun hostKeyAddress(guest: GuestRecord?, id: String): String = (guest as? GuestRecord.Remote)?.let { "${it.user}@${it.host}:${it.port}" } ?: id
+/** The address [refusal] was made at, with [guest]'s user. */
+internal fun hostKeyAddress(guest: GuestRecord?, refusal: HostKeyRefusal): String = "${(guest as? GuestRecord.Remote)?.user?.let { "$it@" }.orEmpty()}${refusal.host}:${refusal.port}"
 
 /** The question for [refusal], about the machine at [address]. */
 @Composable
@@ -79,7 +83,7 @@ internal fun HostKeyDialog(refusal: HostKeyRefusal, address: String, onConfirm: 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pinned == null) {
-                    Text("This is the first connection to $address. Compare its host key with the machine's own, which `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints there:")
+                    Text("This is the first connection to $address. Compare this fingerprint with the machine's own host key, which ssh-keygen -lf prints for a file such as /etc/ssh/ssh_host_ed25519_key.pub:")
                     Fingerprint(refusal.offered)
                 } else {
                     Text("$address shows another host key than the one you confirmed. A reinstalled machine, or a guest edited to point at another machine, does that. So does someone intercepting the connection.")

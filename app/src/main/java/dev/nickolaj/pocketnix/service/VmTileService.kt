@@ -5,6 +5,7 @@ import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import dev.nickolaj.pocketnix.ControlActivity
+import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -49,6 +50,11 @@ class VmTileService : TileService() {
     }
 
     private fun toggle() {
+        if (tileOpensApp(vm.active.guest.value, vm.localRunnable())) {
+            val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivityAndCollapse(PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE))
+            return
+        }
         val s = vm.state.value
         if (s == VmState.Running || s == VmState.Starting) {
             // Open GUI windows close with it: that asks first.
@@ -72,6 +78,9 @@ class VmTileService : TileService() {
         super.onDestroy()
     }
 }
+
+/** Whether a tap can only open the app, which offers a machine: the local [guest]'s engine isn't one this phone can run. */
+internal fun tileOpensApp(guest: GuestRecord, localRunnable: Boolean): Boolean = guest is GuestRecord.Local && !localRunnable
 
 /** The tile's subtitle: one short line under the label, for active [guest] in [phase]. */
 internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase, guest is GuestRecord.Local)}"

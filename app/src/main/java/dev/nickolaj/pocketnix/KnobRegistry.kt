@@ -86,7 +86,7 @@ object KnobRegistry {
         KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1, localOnly = true),
         KnobRow(network, "Network", localOnly = true),
         KnobRow(startOnBoot, "Start when the phone boots"),
-        KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep"),
+        KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
         KnobRow(releaseUrl, "Release files URL (debug)")
     )
 
