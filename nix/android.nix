@@ -13,6 +13,10 @@
     }).androidsdk;
   sdkRoot = "${sdk}/libexec/android-sdk";
   qemuAndroid = import ./qemu-android {nixpkgs = pkgs.path;};
+  thirdParty = import ./third-party {
+    nixpkgs = pkgs.path;
+    inherit qemuAndroid;
+  };
 in {
   packages = [pkgs.jdk21 pkgs.android-tools];
   env = {
@@ -23,5 +27,7 @@ in {
     GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
     # Native code from Nix, one variable per module that packages it, which reads it from its build.gradle.kts.
     POCKETNIX_QEMU_JNILIBS = "${qemuAndroid.jniLibs}";
+    # Their licences and ours: the app's notices (the third-party-notices plugin reads it).
+    POCKETNIX_QEMU_NOTICES = "${thirdParty.notices}";
   };
 }

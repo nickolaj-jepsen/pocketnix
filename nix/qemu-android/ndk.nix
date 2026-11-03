@@ -31,6 +31,7 @@
 in
   ndk
   // {
+    inherit ndkVersion;
     clang = ndk.clang.overrideAttrs (old: {
       postFixup =
         old.postFixup

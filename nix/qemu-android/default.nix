@@ -12,7 +12,7 @@
   firmware = pkgs.buildPackages.callPackage ./firmware.nix {inherit (qemu) src;};
   readelf = "${pkgs.stdenv.cc.bintools.bintools}/bin/llvm-readelf";
 in {
-  inherit qemu vhost-device-vsock;
+  inherit pkgs qemu vhost-device-vsock;
   # Its file names are engine-qemu's QEMU_EXECUTABLES and QEMU_FIRMWARE. The firmware goes the same
   # way: Android extracts by name, and QEMU reads it from nativeLibraryDir.
   jniLibs =

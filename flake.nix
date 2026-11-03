@@ -31,6 +31,7 @@
       };
     };
     qemuAndroid = import ./nix/qemu-android {inherit nixpkgs;};
+    thirdParty = import ./nix/third-party {inherit nixpkgs qemuAndroid;};
   in {
     packages = forAll (pkgs: let
       own = self.packages.${pkgs.stdenv.hostPlatform.system};
@@ -68,6 +69,9 @@
         qemu-android = qemuAndroid.qemu;
         vhost-device-vsock-android = qemuAndroid.vhost-device-vsock;
         qemu-android-jnilibs = qemuAndroid.jniLibs;
+        # What publishing those owes (nix/third-party): the app's notices, and the release's source archive.
+        qemu-android-notices = thirdParty.notices;
+        qemu-android-source = thirdParty.tarball;
       }
       // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
         avf-kernel = pkgs.callPackage ./nix/avf-kernel/package.nix {};
@@ -375,6 +379,7 @@
           # Its autologin is root.
           prompt = ''@[^ ]+:~\][$#]'';
         };
+        x86_64-linux.third-party = thirdParty.check;
         # x86_64 only: CI's aarch64 job pushes what it builds, and this builds edk2 from QEMU's tree,
         # which a push would publish without its licences' notices.
         x86_64-linux.qemu-engine = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {

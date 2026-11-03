@@ -9,7 +9,12 @@
   };
   # Only what QEMU and libslirp link: nixpkgs' glib drags in bash, sysprof, selinux,
   # libmount, elfutils and gettext, which don't cross-build for bionic.
-  minimalLibs = final: prev: {
+  minimalLibs = final: prev: let
+    proxyLibintl = final.buildPackages.fetchurl {
+      url = "https://github.com/frida/proxy-libintl/archive/refs/tags/0.5.tar.gz";
+      hash = "sha256-96HL11ebqvV1xm+dmftilemwaEoosJWWfP2heFdZUwM=";
+    };
+  in {
     glib = prev.glib.overrideAttrs (old: {
       outputs = ["out" "dev"];
       buildInputs = [old.setupHook];
@@ -37,11 +42,9 @@
       # bionic has no libintl: glib's bundled stub, from meson's package cache (no download).
       postUnpack = ''
         mkdir -p $sourceRoot/subprojects/packagecache
-        cp ${final.buildPackages.fetchurl {
-          url = "https://github.com/frida/proxy-libintl/archive/refs/tags/0.5.tar.gz";
-          hash = "sha256-96HL11ebqvV1xm+dmftilemwaEoosJWWfP2heFdZUwM=";
-        }} $sourceRoot/subprojects/packagecache/proxy-libintl-0.5.tar.gz
+        cp ${proxyLibintl} $sourceRoot/subprojects/packagecache/proxy-libintl-0.5.tar.gz
       '';
+      passthru = (old.passthru or {}) // {inherit proxyLibintl;};
       postInstall = "";
       preFixup = "";
       postFixup = "";
