@@ -36,6 +36,28 @@ class GuestStoreTest {
 
     private fun store(seed: () -> GuestStore.Seed = { GuestStore.Seed() }) = GuestStore(files, "avf", seed)
 
+    @Test
+    fun anSshMachineIsFoundByItsAddressOrAdded() {
+        val s = store()
+        val added = s.ssh("desk.lan", 22, "me")!!
+        assertEquals(added, s.find(added.id))
+        assertEquals(GuestRecord.Transport.SSH, added.transport)
+        assertNull("pinned on first use", added.hostKey)
+        assertEquals("asked of the machine", "", added.socketPath)
+        assertEquals(added, s.ssh("desk.lan", 22, "me"))
+        assertNotEquals("another user is another login", added.id, s.ssh("desk.lan", 22, "you")!!.id)
+        assertNotEquals(added.id, s.ssh("desk.lan", 2222, "me")!!.id)
+    }
+
+    @Test
+    fun anSshMachineNeedsAnAddress() {
+        val s = store()
+        for ((host, port, user) in listOf(Triple("", 22, "me"), Triple("desk", 22, ""), Triple("desk", 0, "me"), Triple("desk", 70000, "me"), Triple("de sk", 22, "me"))) {
+            assertNull("$host:$port $user", s.ssh(host, port, user))
+        }
+        assertEquals(1, s.guests.value.size)
+    }
+
     /** The files an install from before guest records has, by C7's names. */
     private fun todaysFiles(): Map<String, String> {
         val contents = mapOf(

@@ -15,11 +15,17 @@ class SshIdentity(val keyPair: KeyPair, val mechanism: String) {
     /** The `authorized_keys` line for the public half. */
     val publicLine: String get() = sshPublicLine(keyPair.public, KEY_COMMENT)
 
+    /** What a machine's owner adds to `authorized_keys`: what the app needs of ssh and nothing else (docs/getting-started.md, "A remote machine"). */
+    val authorizedLine: String get() = "$AUTHORIZED_OPTIONS $publicLine"
+
     /** OpenSSH's fingerprint of the public half. */
     val fingerprint: String get() = sshFingerprint(keyPair.public)
 
     private companion object {
         const val KEY_COMMENT = "pocketnix"
+
+        // No permitopen: it can't name a socket, and any at all refuses every socket forward.
+        const val AUTHORIZED_OPTIONS = "restrict,port-forwarding"
     }
 }
 

@@ -217,6 +217,18 @@ class GuestStore(
         return known ?: tcpRecord(host, port).let { r -> r.copy(id = unusedId(r.id)) }.also(::put)
     }
 
+    /**
+     * The ssh machine `[user]@[host]:[port]`, found or newly added.
+     *
+     * @return null when those can't name one: see [isSshAddress]
+     */
+    @Synchronized
+    fun ssh(host: String, port: Int, user: String): GuestRecord.Remote? {
+        if (!isSshAddress(host, port, user)) return null
+        val known = _guests.value.filterIsInstance<GuestRecord.Remote>().firstOrNull { it.transport == GuestRecord.Transport.SSH && it.host == host && it.port == port && it.user == user }
+        return known ?: sshRecord(host, port, user).let { r -> r.copy(id = unusedId(r.id)) }.also(::put)
+    }
+
     /** [wanted], with a number after it if a guest has it. */
     fun unusedId(wanted: String): String = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted-$it" }.first { find(it) == null }
 
@@ -277,6 +289,26 @@ class GuestStore(
             host = host,
             port = port,
             user = "",
+            socketPath = "",
+            hostKey = null
+        )
+
+        /** The port a new ssh machine starts with. */
+        const val SSH_PORT = 22
+
+        /** Whether an ssh connection can be asked for with these: a [host] and a [user] without spaces, and a real port. */
+        fun isSshAddress(host: String, port: Int, user: String): Boolean = isSshName(host) && isSshName(user) && port in 1..MAX_PORT
+
+        private fun isSshName(s: String) = s.isNotEmpty() && s.none(Char::isWhitespace)
+
+        /** A new ssh machine's record; its socket is asked of the machine, and its host key pinned on first use. */
+        fun sshRecord(host: String, port: Int, user: String) = GuestRecord.Remote(
+            id = idFrom(host),
+            name = "$host:$port",
+            transport = GuestRecord.Transport.SSH,
+            host = host,
+            port = port,
+            user = user,
             socketPath = "",
             hostKey = null
         )
