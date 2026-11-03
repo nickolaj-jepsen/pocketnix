@@ -544,6 +544,8 @@ flowchart LR
 - `release.yml` refuses an APK carrying QEMU, and CI uploads no APK and pushes no
   QEMU binaries. A QEMU binary we publish needs its licence text, notice of our
   patches, and its source or a written offer of it, and none of those exist yet.
+  The edk2 firmware beside it needs the notices in QEMU's `pc-bios/edk2-licenses.txt`,
+  OpenSSL's advertising clause among them.
 - Keep one signing key forever. A new key forces an uninstall, which deletes
   every user's VM disk.
 
