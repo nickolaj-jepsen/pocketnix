@@ -5,10 +5,11 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.engine.AvfEngine
 import dev.nickolaj.pocketnix.engine.TcpEngine
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.host.StorageBalloon
 
 /** The app's explicit list of engines, and which of them [settings] choose. */
 internal class AppEngines(app: Context, private val settings: Settings) {
-    private val avf by lazy { AvfEngine(app) }
+    private val avf by lazy { AvfEngine(app, StorageBalloon.RESERVE) }
 
     /** The engine the settings choose now. */
     fun picked(): VmEngine = if (settings.tcpBackend) {

@@ -5,7 +5,6 @@ import android.os.StatFs
 import android.system.Os
 import android.util.Log
 import dev.nickolaj.pocketnix.core.Requirement
-import dev.nickolaj.pocketnix.host.StorageBalloon
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -51,22 +50,23 @@ object DiskImage {
     /**
      * Grows [file] for its next boot, when the guest grows its root partition into it; never shrinks.
      * [balloon]: the guest's agent caps its free space at the phone's (see [growTo]).
+     * [reserve]: bytes a disk without one must leave the phone.
      */
-    fun grow(context: Context, file: File, balloon: Boolean) {
+    fun grow(context: Context, file: File, balloon: Boolean, reserve: Long) {
         val allocated = runCatching { Os.stat(file.path).st_blocks * 512 }.getOrDefault(0L)
         val free = runCatching { StatFs(context.filesDir.path).availableBytes }.getOrDefault(0L)
-        val want = growTo(size(context), allocated, free, balloon)
+        val want = growTo(size(context), allocated, free, balloon, reserve)
         if (file.length() < want) RandomAccessFile(file, "rw").use { it.setLength(want) }
     }
 
     /**
      * The size to grow a disk of [allocated] bytes to: [size] under a [balloon], else only what leaves
-     * the guest the phone's [free] space less [StorageBalloon.RESERVE], as nothing else caps it.
+     * the guest the phone's [free] space less [reserve], as nothing else caps it.
      */
-    fun growTo(size: Long, allocated: Long, free: Long, balloon: Boolean): Long = if (balloon) {
+    fun growTo(size: Long, allocated: Long, free: Long, balloon: Boolean, reserve: Long): Long = if (balloon) {
         size
     } else {
-        minOf(size, (allocated + free - StorageBalloon.RESERVE).coerceAtLeast(0) and MIB_MASK)
+        minOf(size, (allocated + free - reserve).coerceAtLeast(0) and MIB_MASK)
     }
 
     /** Records whether the agent on the disk caps the guest's free space, for the next launch's [grow]. */

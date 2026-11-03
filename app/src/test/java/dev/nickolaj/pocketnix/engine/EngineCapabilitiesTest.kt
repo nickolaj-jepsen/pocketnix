@@ -26,7 +26,7 @@ class EngineCapabilitiesTest {
 
     @Test
     fun avfHasPowerBootMenuLocalDiskAndGuestRamAtCrosvmsBase() {
-        val c = AvfEngine(ContextWrapper(null)).capabilities
+        val c = AvfEngine(ContextWrapper(null), diskReserve = 0).capabilities
         assertTrue(c.power)
         assertTrue(c.bootMenu)
         assertTrue(c.localDisk)
@@ -45,7 +45,7 @@ class EngineCapabilitiesTest {
             }
         }
         try {
-            val e = AvfEngine(context)
+            val e = AvfEngine(context, diskReserve = 0)
             e.start(settings, ConsoleLog())
             assertEquals(VmState.Starting, e.state.value)
             launch.countDown()

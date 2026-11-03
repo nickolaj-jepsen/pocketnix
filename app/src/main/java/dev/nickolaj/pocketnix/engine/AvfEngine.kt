@@ -31,8 +31,9 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Boots the app's disk image under AVF: AVF's u-boot finds the image's ESP
  * and runs its systemd-boot, so the kernel and command line are the image's.
+ * [diskReserve]: [DiskImage.grow]'s reserve.
  */
-class AvfEngine(private val context: Context) : VmEngine {
+class AvfEngine(private val context: Context, private val diskReserve: Long) : VmEngine {
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
     override val id = ID
@@ -118,7 +119,7 @@ class AvfEngine(private val context: Context) : VmEngine {
         try {
             val disk = DiskImage.file(context)
             if (!disk.exists()) throw IllegalStateException("No disk image yet: set it up in the app, or run `pocketnix provision --image …`")
-            DiskImage.grow(context, disk, DiskImage.hasBalloon(context))
+            DiskImage.grow(context, disk, DiskImage.hasBalloon(context), diskReserve)
 
             val mgr = AvfReflect.manager(context)
             val caps = AvfReflect.capabilities(mgr)

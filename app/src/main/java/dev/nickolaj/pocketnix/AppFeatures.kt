@@ -40,6 +40,7 @@ import dev.nickolaj.pocketnix.gui.tabStrip
 import dev.nickolaj.pocketnix.gui.windowTabEntry
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
+import dev.nickolaj.pocketnix.host.StorageBalloon
 import dev.nickolaj.pocketnix.hostfs.HostFolderLinks
 import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
@@ -133,7 +134,7 @@ private class AndroidManaged(private val context: Context, private val startKeep
     override val packageDir: File get() = File(context.filesDir, "packages")
 
     // The base image is this app's release, whose agent has the storage balloon.
-    override fun grow(part: File) = DiskImage.grow(context, part, balloon = true)
+    override fun grow(part: File) = DiskImage.grow(context, part, balloon = true, reserve = StorageBalloon.RESERVE)
 
     override fun keepAlive() = startKeeper()
 
