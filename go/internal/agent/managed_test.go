@@ -151,9 +151,15 @@ func (g *managedGuest) read(t *testing.T, name string) string {
 // startManaged serves a managed guest; the harness's server is returned too.
 func startManaged(t *testing.T, g *managedGuest) (*client.Control, *harness) {
 	t.Helper()
+	return startManagedUpdates(t, g, map[string]any{"keepGenerations": 0})
+}
+
+// startManagedUpdates is [startManaged] with updates as the config's "updates" object.
+func startManagedUpdates(t *testing.T, g *managedGuest, updates map[string]any) (*client.Control, *harness) {
+	t.Helper()
 	cfg := baseConfig()
 	cfg["hostname"] = "phone"
-	cfg["updates"] = map[string]any{"keepGenerations": 0}
+	cfg["updates"] = updates
 	cfg["managed"] = map[string]any{"flake": g.flake, "attr": "phone", "adhocProfile": adhocProfile}
 	h := start(t, cfg, unixAddr)
 	u := h.srv.Updates
