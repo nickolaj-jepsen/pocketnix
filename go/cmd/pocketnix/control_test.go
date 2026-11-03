@@ -32,6 +32,8 @@ func fakeControl(state, line string) (string, int) {
 	w := shellWords(line)
 	model := isDir(filepath.Join(state, "control"))
 	switch {
+	case model && len(w) >= 6 && w[0] == "content" && w[1] == "call" && (w[5] == "knobs" || w[5] == "knob"):
+		return fakeKnobs(state, w[5], w)
 	case len(w) == 4 && w[0] == "content" && w[1] == "read":
 		u, _ := url.Parse(w[3])
 		if model && u.Path == "/stats" {
@@ -175,6 +177,13 @@ setup=null managed=null
 engine gpu=gfxstream gpuAsked=true gpuRefused=false guestRam=true virtioSnd=false audio=off`
 
 func fakeHead(state string) string {
+	// With vm-follows, the state line follows the fake VM (knobDevice).
+	if exists(filepath.Join(state, "control", "vm-follows")) && !fakeStatusRunning(state) {
+		if b, err := os.ReadFile(filepath.Join(state, "control", "vm-failed")); err == nil {
+			return string(b)
+		}
+		return "state=Stopped phase=Stopped link=Down host=null"
+	}
 	if b, err := os.ReadFile(filepath.Join(state, "control", "head")); err == nil {
 		return string(b)
 	}

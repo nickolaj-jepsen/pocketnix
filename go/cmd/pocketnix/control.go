@@ -70,6 +70,11 @@ commands:
   stats
         the GUI link's counters and latency histograms, as JSON (see
         pocketnix bench -h)
+  knob [<id> [<value>]]
+        no id: list the knobs this build shows, as the app reports them. <id>:
+        print the value. <value>: set it; a before-boot knob that changes on
+        a running VM restarts it (stop, set, start), and a stopped VM stays
+        stopped
 
 global flags:
   --serial <serial>   adb device to use (default: adb's only device)
@@ -283,6 +288,15 @@ func runControl(args []string) error {
 			return restoreLimit(c.dev, os.Stdout)
 		}
 		return liftLimit(context.Background(), c.dev, *pkg, os.Stdout)
+	case "knob":
+		if err := parseArgs(sub, rest, -1); err != nil {
+			return err
+		}
+		if sub.NArg() > 2 {
+			sub.Usage()
+			return errUsage
+		}
+		return c.runControlKnob(sub.Args())
 	default:
 		fs.Usage()
 		return errUsage

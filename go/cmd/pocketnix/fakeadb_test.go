@@ -409,6 +409,9 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 		return fakeNotifications(state, w)
 	case strings.Contains(line, ".control"):
 		return fakeControl(state, line)
+	// sampleScript: no canned answer, as its text is too long for a canned file's name.
+	case strings.Contains(line, "cat /proc/uptime"):
+		return "U 100.0 200.0\nP cpu 1 0 1 8 0 0 0\n", 0
 	case len(w) == 2 && w[0] == "getprop":
 		// Like getprop, an unset prop reads empty.
 		b, _ := os.ReadFile(filepath.Join(state, "props", w[1]))
@@ -535,6 +538,10 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 				os.WriteFile(filepath.Join(state, "stopping"), []byte(strconv.Itoa(fakeStopLag)), 0o644)
 			}
 		case strings.Contains(line, "-a "+actionStart):
+			if b, err := os.ReadFile(filepath.Join(state, "control", "vm-fails")); err == nil {
+				putFile(filepath.Join(state, "control", "vm-failed"), string(b))
+				break
+			}
 			setFakeRunning(state, true)
 		case strings.Contains(line, "-a "+actionLaunch):
 			fakeLaunch(state, w)
