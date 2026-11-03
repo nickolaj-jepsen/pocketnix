@@ -52,7 +52,6 @@ class SshEngine(
 
     @Synchronized
     override fun start(settings: () -> VmSettings, console: ConsoleLog) {
-        console.append("\r\n[pocketnix: SSH to ${record.user}@${record.host}:${record.port}; there is no console]\r\n")
         current?.close()
         lateinit var d: SshDialer
         d = SshDialer(record, keys, socketFactory, timeoutMs) { failed(d, it) }
