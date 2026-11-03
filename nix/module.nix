@@ -1070,9 +1070,8 @@ in {
 
       nix.settings = {
         experimental-features = ["nix-command" "flakes"];
-        # pocketnix's flake.nix has the same key.
-        extra-substituters = ["https://pocketnix.cachix.org"];
-        extra-trusted-public-keys = ["pocketnix.cachix.org-1:KklXzNwjpGzopowh99lwsL3IeaidLtH+Fw7wniLw9Nw="];
+        extra-substituters = [wire.release.cache.url];
+        extra-trusted-public-keys = [wire.release.cache.key];
         # A full-width build in the VM freezes the whole phone.
         max-jobs = mkDefault 1;
         cores = mkDefault 2;
