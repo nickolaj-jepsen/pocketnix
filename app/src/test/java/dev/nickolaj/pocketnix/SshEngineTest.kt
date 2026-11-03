@@ -323,12 +323,14 @@ class SshEngineTest {
                         c.getOutputStream().write("SSH-2.0-fake\r\n".toByteArray())
                         c.getOutputStream().write(plaintextDisconnect(evil))
                         c.getOutputStream().flush()
-                        c.getInputStream().read()
+                        // Open until the client goes, so that the packet is what ends it.
+                        while (c.getInputStream().read() >= 0) Unit
                     }
                 }
             }
             val e = engine(fixture.record.copy(port = server.localPort)).started()
             val failed = e.state.value as VmState.Failed
+            assertTrue("the packet was read: ${failed.message}", failed.message.contains("protocol error"))
             for (bad in listOf("\u001B", "\u0007", "\n", "\u202E", "forged", "rotated")) assertFalse("'$bad' in ${failed.message}", failed.message.contains(bad))
         }
     }
