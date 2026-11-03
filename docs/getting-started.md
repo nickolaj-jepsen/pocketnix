@@ -189,7 +189,7 @@ The agent and the compositor can run on another Linux machine instead of a
 phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
 its unix socket. They run as one ordinary user, never root, and the phone can't
 rebuild, reclaim, power off or re-time the machine, or get its listeners offered
-(`remoteAgentConfig` in `nix/gui-units.nix` lists what's off). Terminal tabs and
+(`remoteAgentConfig` in `nix/gui-units.nix` and the agent's `--no-power` flag). Terminal tabs and
 Wayland apps work, drawn by the compositor and sent compressed on the stream, since a
 remote has no guest RAM. Shared Android folders don't: they need a root agent,
 and the agent's features map says so.

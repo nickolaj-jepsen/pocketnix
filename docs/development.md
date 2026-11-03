@@ -47,7 +47,7 @@ nix run .#gradle -- testDebugUnitTest lintDebug
 nix fmt                               # Nix, Go and Kotlin (nix/treefmt.nix)
 ```
 
-Each Gradle module ([App modules](architecture.md#app-modules)) has its own tasks,
+Each Gradle module has its own tasks,
 which are the fast loop:
 
 ```bash
@@ -180,7 +180,7 @@ them back (`pocketnix control -h`; `.agents/skills/pocketnix-control/SKILL.md`).
 `pocketnix control knob <id> [<value>]` reads and sets a knob in a debug build.
 It goes through `ControlProvider`, not a `START` extra, so setting a value
 doesn't boot a stopped VM and a refused value is an error. Its ids, types and
-ranges come from the app (`pocketnix control knob` lists `KnobRegistry.all`),
+ranges come from the app (`pocketnix control knob` lists the knobs this build shows),
 never from the CLI. A before-boot knob that changes on a
 running VM stops it, sets the value and starts it, and the same value restarts
 nothing.

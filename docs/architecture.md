@@ -47,7 +47,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | Module | Holds |
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults. |
-| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, knob declarations, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, and the main activity's name. |
+| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, and the main activity's name. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
@@ -69,8 +69,8 @@ more of the agent's stream kinds on the app side, and each engine has one.
   (`:core-ui` → `dev.nickolaj.pocketnix.core.ui`), since a hyphen is no valid
   package name; it names only the module's R and BuildConfig. A library's
   manifest therefore names its components in full, as `.Foo` would resolve
-  against the namespace. Each package lives in one module, except two whose
-  component names hold them there: `service`'s `SetupService` is
+  against the namespace. Each package lives in one module, except where
+  component names hold it there: `service`'s `SetupService` is
   `:feature-managed`'s, and `gui`'s `StopActivity` is `:app`'s, since it stops
   the VM through `Vm`. `:testing`'s fixtures sit in the packages they stand in
   for. `engine` is `:core`'s (`VmEngine`, `ConsoleLog`), and an
@@ -78,10 +78,10 @@ more of the agent's stream kinds on the app side, and each engine has one.
 - An engine module reaches no feature module, so what it needs of one comes
   from `AppEngines`: `AvfEngine` takes `host.StorageBalloon`'s reserve as its
   `diskReserve`.
-- Each library applies one convention plugin from `build-logic`,
-  `pocketnix.android.library` or, with composables, `pocketnix.android.compose`;
-  it holds the shared `android {}` defaults, so a module's build file has only
-  its plugin, dependencies and own `buildFeatures`. AGP's built-in Kotlin
+- Each library but the vendored terminal ones applies one convention plugin from
+  `build-logic`, `pocketnix.android.library` or, with composables,
+  `pocketnix.android.compose`; it holds the shared `android {}` defaults, so a
+  module's build file has only its plugin, dependencies and what is its own. AGP's built-in Kotlin
   compiles a library with no Kotlin plugin. `build-logic` takes AGP and the
   compose plugin `compileOnly`, so their versions stay the catalog's. `:app`
   takes the same defaults from `pocketnix.android.application`.
@@ -106,9 +106,9 @@ agent and the app each list theirs.
 
 - In the agent, a `Feature` in `go/internal/agent`, whose doc says what it can
   hold, goes in `Server.registerFeatures`. A key registered twice panics at
-  startup. The agent's features map comes from what's registered, so a feature
-  a build can't serve stays out of it by not being registered
-  (`go/AGENTS.md`'s `remote` tag).
+  startup. The agent's features map is what's registered, less the GUI backends
+  the guest didn't install (`backendFeatures`), so a feature a build can't serve
+  stays out of it by not being registered (`go/AGENTS.md`'s `remote` tag).
 - In the app, a class implementing `core.Feature`, whose doc states when it's
   attached and detached, goes in `AppFeatures.list`, in attach order. Features
   can't reach each other, so what one needs of another is wired in
@@ -120,7 +120,7 @@ agent and the app each list theirs.
   attached.
 - Knobs: a knob on `Feature.knobs` joins the app's own in `KnobRegistry.all`,
   which `ControlActivity`'s extras and `pocketnix control knob` go by, so
-  declaring it gives it both. The settings dialog works differently:
+  declaring it gives it both, unless it declares no extra. The settings dialog works differently:
   `KnobRegistry.rows` is written by hand, and a knob shows there only with a
   row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
   is the last one seen from that guest, which lets a stopped guest's knobs be
