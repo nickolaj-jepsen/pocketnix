@@ -1,8 +1,8 @@
 name: release
 
 # A `v<VERSION>` tag publishes the signed APK that `pocketnix provision`
-# downloads and Obtainium tracks, then the base image and package index the app
-# and provision download. nix/wire.nix's release section names them, and
+# downloads and Obtainium tracks with QEMU's source beside it, then the base image
+# and package index the app and provision download. nix/wire.nix's release section names them, and
 # checks.wire fails unless this file's names are those.
 on:
   push:
@@ -47,11 +47,18 @@ jobs:
           # The certificate provision pins (releaseCertSHA256), or provision would refuse this release.
           POCKETNIX_RELEASE_APK=$PWD/dist/pocketnix-$ver.apk nix develop --command go -C go test -run TestReleaseSignerRealAPK -v ./cmd/pocketnix/ | grep -- '--- PASS'
           (cd dist && sha256sum "pocketnix-$ver.apk" > "pocketnix-$ver.apk.sha256")
-          # QEMU's GPL needs its licence text, notice of our patches, and its source or an offer of it
-          # with a binary we publish, and a release has none of them yet.
-          if unzip -l "dist/pocketnix-$ver.apk" | grep -q libqemu; then
-            echo "this APK carries QEMU, and its licence obligations aren't met: see docs/development.md, Releasing" >&2
-            exit 1
+      # What GPLv2 section 3 asks of a QEMU binary: nix/third-party holds nothing built, and no SDK.
+      - name: QEMU's source beside the APK
+        run: |
+          ver=$(cat VERSION)
+          nix build -L .#qemu-android-source --out-link qemu-source
+          cp "qemu-source/pocketnix-qemu-source-$ver.tar.gz" dist/
+          (cd dist && sha256sum "pocketnix-qemu-source-$ver.tar.gz" > "pocketnix-qemu-source-$ver.tar.gz.sha256")
+      - name: Refuse QEMU without its source
+        run: |
+          ver=$(cat VERSION)
+          if unzip -l "dist/pocketnix-$ver.apk" | grep 'lib/[^/]*/libqemu' >/dev/null; then
+            test -s "dist/pocketnix-qemu-source-$ver.tar.gz" || { echo "this APK carries QEMU, and its source isn't beside it: see docs/development.md, Releasing" >&2; exit 1; }
           fi
       - name: Publish
         env:

@@ -305,6 +305,7 @@ object Wire {
     // A release's asset names.
     const val RELEASE_BASE_IMAGE_FORMAT = "pocketnix-base-%s.img.gz"
     const val RELEASE_PACKAGE_INDEX_FORMAT = "pocketnix-packages-%s.tsv.gz"
+    const val RELEASE_QEMU_SOURCE_FORMAT = "pocketnix-qemu-source-%s.tar.gz"
 
     // Where a release's files are.
 

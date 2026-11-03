@@ -61,7 +61,7 @@ jobs:
       - uses: cachix/install-nix-action@v31
       # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
       # closure with it, whatever a pushFilter says: gradle's closure holds them. So this job only
-      # reads, and publishes nothing: its APKs carry QEMU, whose licence obligations aren't met yet.
+      # reads, and publishes nothing: its APKs carry QEMU, whose source sits beside a release's APK only.
       - uses: cachix/cachix-action@v16
         with:
           name: pocketnix

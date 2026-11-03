@@ -1423,6 +1423,12 @@ in rec {
           targets = ["kotlin"];
           sums = false;
         }
+        {
+          name = "ReleaseQemuSourceFormat";
+          value = "pocketnix-qemu-source-%s.tar.gz";
+          targets = ["kotlin"];
+          sums = true;
+        }
       ];
     };
     flake = {

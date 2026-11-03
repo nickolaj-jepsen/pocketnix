@@ -54,11 +54,14 @@
 
   workflow = pkgs.writeShellApplication {
     name = "wire-release-workflow";
-    runtimeInputs = [pkgs.yq-go pkgs.jq pkgs.gnugrep pkgs.diffutils pkgs.coreutils];
+    runtimeInputs = [pkgs.yq-go pkgs.jq pkgs.gnugrep pkgs.gnused pkgs.diffutils pkgs.coreutils pkgs.zip pkgs.unzip];
     # The `$(cat VERSION)` here is text to find, not to run.
     excludeShellChecks = ["SC2016"];
     text = ''
       # assets <workflow> <file of names> <tag>: the steps' commands name exactly these assets.
+      # guard <workflow> <file of names>: a job that publishes has a step refusing an APK with QEMU and
+      # no source beside it, and it runs before the publishing step. That step itself is run against
+      # dist/s: with QEMU and the source, and with neither, it passes; otherwise it fails.
       # cache <workflow> <name>: every cachix-action and `cachix push` is for this cache, there is
       # an action, and no job that builds the Android SDK (`.#gradle`, `.#qemu-android*`, `nix develop`) lets its
       # action push: the SDK is unfree, and a filter doesn't stop it going in a closure.
@@ -77,6 +80,39 @@
             | select(any($lines[]; test("pocketnix-")) and (any($lines[]; . == $line) | not))
             | .key' <<<"$parsed")
           [ -z "$unset_ver" ] || { echo "$file: these jobs name assets without ver=\$(cat VERSION): $unset_ver" >&2; exit 1; }
+          ;;
+        guard)
+          steps=$(jq -c '[.jobs // {} | to_entries[] | .value.steps // [] | to_entries[]
+            | select(((.value.run // "") | test("libqemu")))]' <<<"$parsed")
+          [ "$(jq length <<<"$steps")" = 1 ] || { echo "$file: no one step refuses QEMU without its source" >&2; exit 1; }
+          index=$(jq '.[0].key' <<<"$steps")
+          jq -e --argjson index "$index" '[.jobs // {} | .[] | select(any(.steps // [] | .[]; (.run // "") | test("libqemu")))
+            | .steps | to_entries[] | select((.value.run // "") | test("gh release (create|upload)")) | .key]
+            | length > 0 and all(. > $index)' <<<"$parsed" >/dev/null \
+            || { echo "$file: the step refusing QEMU doesn't run before its job publishes" >&2; exit 1; }
+          jq -r '.[0].value.run' <<<"$steps" > "$TMPDIR/guard.sh"
+          version=1.2.3
+          # scenario <expect ok|refused> <what the APK holds> <dist file to add, or empty> <size>
+          scenario() {
+            dir=$(mktemp -d)
+            mkdir -p "$dir/dist" "$dir/lib/arm64-v8a"
+            echo "$version" > "$dir/VERSION"
+            touch "$dir/$2"
+            (cd "$dir" && zip -q "dist/pocketnix-$version.apk" "$2")
+            [ -z "$3" ] || head -c "$4" /dev/zero > "$dir/dist/$3"
+            if (cd "$dir" && bash -e "$TMPDIR/guard.sh") >/dev/null 2>&1; then got=ok; else got=refused; fi
+            [ "$got" = "$1" ] || { echo "$file: its guard says $got for an APK holding $2 with [$3] beside it" >&2; exit 1; }
+          }
+          # The asset's name as the workflow spells it, and for one version and another.
+          named=$(grep -F qemu-source "$3" | grep -Fv ${ReleaseSumSuffix})
+          src=''${named//\$ver/$version}
+          other=''${named//\$ver/9.9.9}
+          qemu=lib/arm64-v8a/libqemu-system-aarch64.so
+          scenario ok "$qemu" "$src" 1
+          scenario ok lib/arm64-v8a/libother.so "" 0
+          scenario refused "$qemu" "" 0
+          scenario refused "$qemu" "$src" 0
+          scenario refused "$qemu" "$other" 1
           ;;
         cache)
           names=$(jq -r '.jobs // {} | .[] | .steps // [] | .[]
@@ -155,6 +191,45 @@
     "another version" = fixture {ver = "ver=$(cat VERSION)-rc";};
     "another tag" = fixture {tagTest = ''test "$GITHUB_REF_NAME" = "${tag}x"'';};
   };
+  # A guard that does what it should, to show the check takes one, and ways to get it wrong.
+  guardRun = name: ''
+    ver=$(cat VERSION)
+    if unzip -l "dist/pocketnix-$ver.apk" | grep libqemu >/dev/null; then
+      test -s "${name}"
+    fi
+  '';
+  sourceName = lib.findFirst (lib.hasInfix "qemu-source") "" assetNames;
+  guardFixture = steps: json "workflow.yml" {jobs.publish.steps = steps;};
+  publish = {run = "gh release create v1 dist/*";};
+  acceptedGuard = guardFixture [
+    {run = guardRun "dist/${sourceName}";}
+    publish
+  ];
+  refusedGuard = {
+    "no guard" = guardFixture [publish];
+    "a guard after the publish" = guardFixture [
+      publish
+      {run = guardRun "dist/${sourceName}";}
+    ];
+    "a guard that's never refused" = guardFixture [
+      {run = guardRun "VERSION";}
+      publish
+    ];
+    "a guard that only warns" = guardFixture [
+      {run = lib.replaceStrings [''tar.gz"''] [''tar.gz" || echo missing''] (guardRun "dist/${sourceName}");}
+      publish
+    ];
+    "a guard in a job that doesn't publish" = json "workflow.yml" {
+      jobs = {
+        guarded.steps = [{run = guardRun "dist/${sourceName}";}];
+        publishes.steps = [publish];
+      };
+    };
+    "a guard for another name" = guardFixture [
+      {run = guardRun "dist/${oneCharOff sourceName}";}
+      publish
+    ];
+  };
   refusedCache = {
     "a cache one character off" = fixture {
       cacheStep = {
@@ -212,6 +287,11 @@ in
         refused ${lib.escapeShellArg what} ${check} cache ${file} ${lib.escapeShellArg cache.name}
       '')
       refusedCache)}
+    ${check} guard ${acceptedGuard} ${namesFile assetNames}
+    ${lib.concatStrings (lib.mapAttrsToList (what: file: ''
+        refused ${lib.escapeShellArg what} ${check} guard ${file} ${namesFile assetNames}
+      '')
+      refusedGuard)}
     refused 'a key one character off' same fixture ${json "key" cache.key} ${json "key-off" (oneCharOff cache.key)}
 
     ${lib.concatStrings (lib.mapAttrsToList (label: c: ''
@@ -219,6 +299,7 @@ in
       '')
       copies)}
     ${check} assets ${../.github/workflows/release.yml} ${namesFile assetNames} ${lib.escapeShellArg tag}
+    ${check} guard ${../.github/workflows/release.yml} ${namesFile assetNames}
     ${check} cache ${../.github/workflows/release.yml} ${lib.escapeShellArg cache.name}
     ${check} cache ${../.github/workflows/ci.yml} ${lib.escapeShellArg cache.name}
     touch $out
