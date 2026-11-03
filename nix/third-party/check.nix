@@ -82,6 +82,12 @@ in
       "nix/third-party/components.nix's source" ${lines "listed" listed}
     same "nothing unfree" /dev/null "QEMU's inputs with an unfree licence" ${lines "unfree" nonFree}
 
+    # The firmware image whose contents components.nix states.
+    top=$({ tar tf ${components.other.edk2.src} || true; } | head -1 | cut -d/ -f1)
+    tar xf ${components.other.edk2.src} -O "$top/${components.other.edk2.image}" | sha256sum | cut -d' ' -f1 > image-pin
+    same "QEMU's firmware image (read what it holds, then update edk2 in nix/third-party/components.nix)" image-pin \
+      "the pin" ${lines "pin" [components.other.edk2.imagePin]}
+
     # The statement of changes.
     same "the patches qemu.nix adds" ${lines "own" ownPatches} \
       "nix/third-party/qemu-changes.nix" ${lines "stated" (map (c: c.patch) changes.qemu)}

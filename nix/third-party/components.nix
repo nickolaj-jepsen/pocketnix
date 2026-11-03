@@ -116,14 +116,24 @@ in {
     };
     edk2 = {
       name = "edk2";
-      # pc-bios/README, which names the tag the image was built at and what's bundled in it.
-      version = "edk2-stable202302, in QEMU ${qemu.version}";
+      # The image itself, unpacked and read: it says edk2-stable202408 and holds OpenSSL 3.0.9 (in TlsDxe,
+      # "3.0.9" and "OpenSSL Default Provider"), the LZMA SDK and libfdt. pc-bios/README's tag and
+      # edk2-licenses.txt's OpenSSL 1.1.1 licence, with its advertising clause, are stale: QEMU's roms/edk2
+      # holds OpenSSL 3.0.9 too. A new image changes `imagePin`, and all this needs reading again.
+      version = "edk2-stable202408, in QEMU ${qemu.version}";
       src = qemu.src;
-      licence = "BSD-2-Clause-Patent, with OpenSSL's and others'";
+      image = "pc-bios/edk2-aarch64-code.fd.bz2";
+      imagePin = "c023444108b7a132fdebf70c4765cd2dd9af2a9ff7d001a743aaabe87c20a458";
+      licence = "BSD-2-Clause-Patent, with OpenSSL 3.0.9 (Apache-2.0), the LZMA SDK (public domain) and libfdt (BSD-2-Clause)";
       upstream = "https://github.com/tianocore/edk2";
-      carried = "libedk2-aarch64.so: QEMU's edk2-aarch64-code.fd without its padding; QEMU's source has edk2's under roms/edk2";
+      carried = "libedk2-aarch64.so: QEMU's edk2-aarch64-code.fd without its padding; its source is QEMU's roms/edk2";
       files = ["libedk2-aarch64.so"];
-      texts = ["pc-bios/README" "pc-bios/edk2-licenses.txt"];
+      texts = [
+        "roms/edk2/License.txt"
+        "roms/edk2/CryptoPkg/Library/OpensslLib/openssl/LICENSE.txt"
+        "roms/edk2/MdeModulePkg/Library/LzmaCustomDecompressLib/LZMA-SDK-README.txt"
+        "pc-bios/edk2-licenses.txt"
+      ];
     };
     rust-std = {
       name = "Rust standard library";
