@@ -182,8 +182,8 @@ or use `pocketnix ssh-proxy` as an ssh `ProxyCommand` (see
 
 ## A remote machine
 
-The machine's side is below. The app's is coming: it can't connect over ssh, and
-has no key to authorize, until R3 and R4 land.
+The machine's side is below. The app's is coming: it can connect over ssh, and
+makes a key to authorize, but has no screen to add a machine until R4 lands.
 
 The agent and the compositor can run on another Linux machine instead of a
 phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
