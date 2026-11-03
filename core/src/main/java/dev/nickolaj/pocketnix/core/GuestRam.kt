@@ -20,12 +20,14 @@ object GuestRam {
     /**
      * Makes and maps [bytes] of guest RAM at [spec]'s base, replacing any
      * made before; returns the descriptor for the engine to back the VM
-     * with, valid until [release], or throws.
+     * with, valid until [release], or throws. [memfd] asks for a real memfd,
+     * which a child process can map, where Android's own shared memory may be
+     * ashmem.
      */
     @Synchronized
-    fun create(spec: GuestRamSpec, bytes: Long): ParcelFileDescriptor {
+    fun create(spec: GuestRamSpec, bytes: Long, memfd: Boolean = false): ParcelFileDescriptor {
         release()
-        val n = GuestRamNative.create(spec.base, bytes)
+        val n = GuestRamNative.create(spec.base, bytes, memfd)
         check(n >= 0) { "shared memory for guest RAM: errno ${-n}" }
         return ParcelFileDescriptor.adoptFd(n).also { fd = it }
     }
@@ -67,7 +69,7 @@ private object GuestRamNative {
      * [base, base + size) and maps it for the gather, replacing any mapped
      * before. Returns its fd, or minus errno.
      */
-    @JvmStatic external fun create(base: Long, size: Long): Int
+    @JvmStatic external fun create(base: Long, size: Long, memfd: Boolean): Int
 
     /** Unmaps guest RAM once no [gather] reads it. */
     @JvmStatic external fun release()

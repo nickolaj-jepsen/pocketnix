@@ -1,5 +1,6 @@
 // GuestRam's native half: guest RAM, mapped read-only from the shared memory that
 // backs it. The lock keeps it mapped while a copy reads from it.
+#define _GNU_SOURCE
 #include <android/sharedmem.h>
 #include <errno.h>
 #include <jni.h>
@@ -18,10 +19,16 @@ static uint64_t guest_ram_base;
 
 // Makes and maps shared memory of `size` bytes standing for guest-physical
 // [base, base + size), replacing any mapped before; base is the engine's
-// (EngineCapabilities.guestRam). Returns its fd, or -errno.
-JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_create(JNIEnv *env, jclass cls, jlong base, jlong size) {
-	int fd = ASharedMemory_create("pocketnix-guest-ram", (size_t)size);
+// (EngineCapabilities.guestRam). A memfd where asked, else what ASharedMemory
+// makes (ashmem, unless sys.use_memfd). Returns its fd, or -errno.
+JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_create(JNIEnv *env, jclass cls, jlong base, jlong size, jboolean memfd) {
+	int fd = memfd ? memfd_create("pocketnix-guest-ram", MFD_CLOEXEC) : ASharedMemory_create("pocketnix-guest-ram", (size_t)size);
 	if (fd < 0) return -errno;
+	if (memfd && ftruncate(fd, (off_t)size) < 0) {
+		int e = errno;
+		close(fd);
+		return -e;
+	}
 	void *m = mmap(NULL, (size_t)size, PROT_READ, MAP_SHARED, fd, 0);
 	if (m == MAP_FAILED) {
 		int e = errno;
