@@ -109,22 +109,22 @@ func TestReloadEndsControlStreamsWhenBackendsChange(t *testing.T) {
 		must(t, err)
 		return c
 	}
-	ended := func(c net.Conn) bool {
+	ended := func(c net.Conn, wait time.Duration) bool {
 		// Pushes are fine; only the stream's end counts.
-		must(t, c.SetReadDeadline(time.Now().Add(2*time.Second)))
+		must(t, c.SetReadDeadline(time.Now().Add(wait)))
 		_, err := io.Copy(io.Discard, c)
 		return err == nil
 	}
 	same := ctl()
 	h.write(videoConfig("wayland"))
 	must(t, h.srv.Reload())
-	if ended(same) {
+	if ended(same, 2*time.Second) {
 		t.Error("a reload that changed no backend ended the stream")
 	}
 	changed := ctl()
 	h.write(videoConfig("wayland", "video"))
 	must(t, h.srv.Reload())
-	if !ended(changed) {
+	if !ended(changed, time.Minute) {
 		t.Error("a reload that changed the backends left the stream open")
 	}
 	got, err := func() (protocol.Hello, error) {

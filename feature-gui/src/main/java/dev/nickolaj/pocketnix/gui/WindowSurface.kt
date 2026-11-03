@@ -264,7 +264,7 @@ class WindowSurface internal constructor(
     private fun settingsChanged() {
         val trackpadMode = session.inputMode(id) == InputMode.TRACKPAD
         if (trackpadMode && width > 0) trackpad.place()
-        cursorView.visibility = if (trackpadMode) View.VISIBLE else View.GONE
+        cursorView.visibility = if (trackpadMode && session.drawsCursor) View.VISIBLE else View.GONE
         placeCursor()
     }
 

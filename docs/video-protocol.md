@@ -60,8 +60,9 @@ The bridge answers with a Hello carrying:
 
 The bridge refuses with `{"type":"error","code":…,"message":…}` and closes when it
 shares no codec with the app (`invalid`), or when the desktop can't start
-(`unavailable`). A stream the agent can't hand over gets the agent's own error,
-as [The agent link](architecture.md#the-agent-link) has it.
+(`unavailable`). The app doesn't redial after a refusal: it shows the message until
+the user opens the desktop again. A stream the agent can't hand over gets the
+agent's own error, as [The agent link](architecture.md#the-agent-link) has it.
 
 The first UNIT after the answer is a keyframe, whether or not the desktop has
 changed.
@@ -85,7 +86,8 @@ of this protocol as it needs:
   them on the stream, until `size` bytes have arrived. More than `size`, a larger
   `size`, or another frame type before the end is a violation.
 - There are no B-frames, so presentation order is decode order.
-- The stream is 4:2:0, 8-bit, limited range, BT.601, and says so in the SPS's VUI.
+- The stream is 4:2:0, 8-bit, limited range, BT.601 (`smpte170m`), and says so in
+  the SPS's VUI.
   The app sets the same on what it shows, whatever the decoder assumes.
 - The picture includes the cursor, and the app draws none, in any touch mode.
 - Units come when the desktop changes, and an idle desktop sends none: the app keeps
@@ -95,15 +97,17 @@ of this protocol as it needs:
 ### Flow
 
 The app sends PRESENTED `[seq u64]` once a unit has reached the display, or once it
-has dropped it. A decoder that holds units before its first output gets them
-answered as they go in, or the limit below would stall it. A `seq` answers every
+has dropped it. A decoder that holds units gets them answered as they go in, for as
+long as it holds them, or the limit below would stall it. A `seq` answers every
 unit up to it. The bridge keeps at most 3 units unanswered, and while it's at that
 limit it doesn't queue: it skips captures. When an answer lifts the limit and the
 desktop changed since the last unit, a unit comes at once, showing the desktop as it
 is by then. So a slow decoder or link costs frames, never latency.
 
 While its view is hidden, the app stops answering, which stops the encoder. On
-return it sends PRESENTED for the last `seq` it received, and KEYFRAME.
+return it sends KEYFRAME, then PRESENTED for the last `seq` it received, so the unit
+the answer lifts the limit for is the keyframe: a hidden app may have dropped its
+references.
 
 ### Keyframes
 
@@ -118,10 +122,11 @@ frame.
 The app sends `{"type":"output","width":…,"height":…,"scale":…}` when its view
 changes. The bridge changes the desktop's output and answers
 `{"type":"output","width":…,"height":…,"scale":…}` with what is now in force, which
-applies from the next unit, a keyframe, which comes even if nothing changed. Until
-that arrives, the app scales the picture it has and drops positions it would send,
-since they'd land by the wrong size. `width` and `height` are even, and at most what
-the Hello allowed; the bridge rounds down.
+applies from the next unit, a keyframe, which comes as the flow limit allows, even
+if nothing changed. Until that arrives, the app scales the picture it has and drops
+positions it would send, since they'd land by the wrong size; a release still goes,
+so nothing stays held. `width` and `height` are even, and the bridge rounds down. The
+Hello's size doesn't bound them, as a view rotates.
 
 ## Input
 
@@ -141,7 +146,8 @@ rules hold, with these differences:
 
 `text` and `ime` JSON go as in the GUI protocol, and the bridge sends
 [`text-input`](gui-protocol.md#text-input) as the compositor does, so the app knows
-when a field wants a keyboard: `window` is 1, and `cursorRect` may be null. Without
+when a field wants a keyboard: `window` is 1, or 0 for none, and `cursorRect` may be
+null. Without
 an input method a guest's client offers none, and `text` still types.
 
 When the stream ends, the bridge releases every key, button and touch point the app
@@ -161,8 +167,9 @@ replaces the old one, which ends.
   a link that drops comes back to them, with the same `instance` and a keyframe. The
   app redials while the desktop is open, and until it's told otherwise.
 - `{"type":"close"}` from the app ends the desktop and its clients, and then the
-  stream. The app asks the user first, as ending it ends their apps. It doesn't
-  redial until the user opens the desktop again.
+  stream. The app asks the user first, as ending it ends their apps, and with no
+  stream up it opens one to send this. It doesn't redial until the user opens the
+  desktop again.
 - `{"type":"ended"}` from the bridge says the desktop ended by itself, such as a user
   leaving sway; the stream then ends, and the app doesn't redial.
 

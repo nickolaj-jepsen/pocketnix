@@ -27,6 +27,12 @@ interface GuiBackend {
     /** Whether a window can leave its tab for an Android window of its own. */
     val canMoveOut: Boolean
 
+    /** Whether closing a window ends the guest's desktop and every app in it, so the user is asked first. */
+    val closeEndsDesktop: Boolean
+
+    /** Per-app window settings; a backend with one window keeps them under its one key. */
+    val appSettings: AppSettings
+
     /** Selects a window's tab in the terminal screen. */
     var selectTab: (Int) -> Unit
 
@@ -36,7 +42,7 @@ interface GuiBackend {
     /**
      * Makes the backend ready to connect through [dialer]. `wayland` connects at
      * once and stays connected until [stop]. `video` waits for [open], as its
-     * stream starts a desktop.
+     * stream starts a desktop, or redials a desktop it had open.
      */
     fun start(dialer: AgentDialer, hashes: Boolean)
 
@@ -60,7 +66,7 @@ interface GuiBackend {
 
     /**
      * Asks window [id] to close. `wayland` asks its app, which decides. `video`
-     * ends the desktop and its apps, so the caller asks the user first.
+     * ends the desktop and its apps; see [closeEndsDesktop].
      */
     fun requestClose(id: Int)
 
@@ -91,9 +97,6 @@ interface GuiLauncher {
     /** Launches in flight. */
     val launches: Launches
 
-    /** Per-app window settings. */
-    val appSettings: AppSettings
-
     /** An app icon's size in pixels. */
     fun iconSize(large: Boolean): Int
 }
@@ -102,7 +105,14 @@ interface GuiLauncher {
 interface WindowSession {
     val currentTextInput: TextInputState
 
-    /** Sends one frame to the guest; dropped while not connected. */
+    /** Whether Trackpad mode's cursor is the app's to draw; `video`'s picture includes it. */
+    val drawsCursor: Boolean
+
+    /**
+     * Sends one frame to the guest; dropped while not connected. Its positions are
+     * in window pixels as [WindowSurface] has them: a backend whose guest counts
+     * differently (`video` at a stream smaller than its view) rescales them here.
+     */
     fun send(frame: ByteArray)
 
     fun inputMode(id: Int): InputMode

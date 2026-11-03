@@ -55,6 +55,8 @@ class GuiSession(
     WindowSession {
     override val launcher: GuiLauncher get() = this
     override val canMoveOut: Boolean get() = true
+    override val closeEndsDesktop: Boolean get() = false
+    override val drawsCursor: Boolean get() = true
 
     // Guards the state and the renderers; the link's thread, the render thread and the main thread take it.
     private val lock = Any()
