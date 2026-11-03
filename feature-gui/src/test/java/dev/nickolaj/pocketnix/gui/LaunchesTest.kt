@@ -56,6 +56,23 @@ class LaunchesTest {
     }
 
     @Test
+    fun aGuestChangeEndsWhatStillWaitsAndTheNextReplaySendsNoneOfIt() {
+        connect()
+        launches.ready()
+        val sentOne = launches.start("foot")
+        launches.disconnected()
+        val queued = launches.start("firefox")
+        launches.guestChanged()
+        assertEquals(LaunchState.Failed(LaunchState.SWITCHED, ""), sentOne.state.value)
+        assertEquals(LaunchState.Failed(LaunchState.SWITCHED, ""), queued.state.value)
+
+        sent.clear()
+        connect("i1")
+        launches.ready()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test
     fun aReplayedWindowNamingTheLaunchEndsIt() {
         connect()
         launches.ready()
@@ -180,6 +197,10 @@ class LaunchesTest {
         assertTrue(exec.failed && exec.canRetry)
         assertTrue(exec.text.contains("exited with status 127"))
         assertTrue(status(launch = LaunchState.Failed(LaunchState.TIMEOUT, "")).canRetry)
+
+        val switched = status(launch = LaunchState.Failed(LaunchState.SWITCHED, ""))
+        assertTrue(switched.failed)
+        assertTrue("a retry asks to switch back", switched.canRetry)
         assertTrue(status(vm = VmPhase.Stopped).failed)
         val vmFailed = status(vm = VmPhase.Failed("no disk"))
         assertTrue(vmFailed.failed && vmFailed.canRetry)

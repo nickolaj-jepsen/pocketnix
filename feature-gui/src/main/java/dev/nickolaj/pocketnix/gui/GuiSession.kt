@@ -184,8 +184,9 @@ class GuiSession(
 
     private fun catalogDir() = File(guest().dirIn(app.filesDir), "gui")
 
-    /** Another guest is active: its app list, icons, app settings and shortcuts take over. */
+    /** Another guest is active: its app list, icons, app settings and shortcuts take over, and the old guest's launches end. */
     fun guestChanged() {
+        launches.guestChanged()
         catalog.moveTo(catalogDir())
         appSettings.reload()
         shortcuts.update()

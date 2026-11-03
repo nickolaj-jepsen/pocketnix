@@ -31,6 +31,9 @@ sealed interface LaunchState {
         const val EXEC = "exec"
         const val TIMEOUT = "timeout"
         const val CLOSED = "closed"
+
+        /** The app's own, no compositor's: another guest became active ([Launches.guestChanged]). */
+        const val SWITCHED = "switched"
     }
 }
 
@@ -98,6 +101,18 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
         ready = false
     }
 
+    /**
+     * Another guest is active: every launch not yet ended fails with
+     * [LaunchState.SWITCHED], as the next guest's replay must not start it.
+     * What the old compositor started is left to it, with no link to tell it.
+     */
+    @Synchronized fun guestChanged() {
+        ready = false
+        instance = null
+        cancelLater.clear()
+        for (l in launches.values) l.set(LaunchState.Failed(LaunchState.SWITCHED, ""))
+    }
+
     /** The replay ended: tells of cancels it missed and sends every launch still waiting. */
     @Synchronized fun ready() {
         ready = true
@@ -162,6 +177,7 @@ fun splashStatus(
     launch is LaunchState.Failed -> when (launch.reason) {
         LaunchState.UNKNOWN -> SplashStatus(appGone(name), failed = true)
         LaunchState.CLOSED -> SplashStatus("$name opened and closed its window while pocketnix was away.", failed = true, canRetry = true)
+        LaunchState.SWITCHED -> SplashStatus("Another guest became active before $name started.", failed = true, canRetry = true)
         LaunchState.TIMEOUT -> SplashStatus("$name opened no window. ${launch.message}".trim(), failed = true, canRetry = true)
         else -> SplashStatus("$name couldn't start. ${launch.message}".trim(), failed = true, canRetry = true)
     }

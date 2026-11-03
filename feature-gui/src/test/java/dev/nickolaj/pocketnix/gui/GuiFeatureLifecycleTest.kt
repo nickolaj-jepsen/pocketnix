@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.gui
 import android.content.ContextWrapper
 import android.content.res.Resources
 import android.util.DisplayMetrics
+import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Frames
@@ -86,6 +87,9 @@ class GuiFeatureLifecycleTest {
     private inner class Guest(private val config: JSONObject = gui(enable = true), features: Map<String, Int>? = Protocol.FEATURES) {
         /** The app's hello on each gui stream. */
         val guiHellos = LinkedBlockingQueue<JSONObject>()
+
+        /** The id of each launch sent on a gui stream. */
+        val launches = LinkedBlockingQueue<String>()
         val guiOpen = AtomicInteger()
 
         @Volatile private var drop = CountDownLatch(1)
@@ -122,8 +126,12 @@ class GuiFeatureLifecycleTest {
                 guiHellos.put(JSONObject(String(checkNotNull(Frames.read(c.input)).payload)))
                 c.output.write(CompositorFrames().hello("i-1").toplevel(FOOT, "foot").toplevel(TERM, "term", tab = "aaaa").ready().bytes())
                 c.output.flush()
-                while (Frames.read(c.input) != null) {
-                    // Until the app hangs up.
+                // Until the app hangs up.
+                while (true) {
+                    val f = Frames.read(c.input) ?: break
+                    if (f.type != GuiWire.JSON) continue
+                    val msg = JSONObject(String(f.payload))
+                    if (msg.optString("type") == "launch") launches.put(msg.getString("id"))
                 }
             } finally {
                 guiOpen.decrementAndGet()
@@ -233,6 +241,34 @@ class GuiFeatureLifecycleTest {
         harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
         harness.awaitTrue("the tab's end") { tabs.last().isEmpty() }
         assertFalse(session.ready.value)
+    }
+
+    @Test
+    fun aLaunchWaitingOnOneGuestEndsWithItsSwitchAndNeverReachesTheNext() {
+        val old = Guest()
+        val next = Guest()
+        var current = old
+        val attaches = Attaches()
+        val dialer = AgentDialer { current.agent.dialer.dial() }
+        val host = harness.start(dialer, listOf(attaches, feature()))
+        awaitWindows()
+        restartAgent(old, attaches)
+        val waiting = session.launches.start("firefox")
+
+        harness.onHost {
+            host.switchGuest {
+                harness.control.stop()
+                current = next
+                GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
+            }
+        }
+
+        harness.control.start(dialer)
+        harness.awaitTrue("the next guest's replay") { session.ready.value }
+        // Frames keep their order: a resend of the old launch would come before this one's.
+        val own = session.launches.start("foot")
+        assertEquals(own.id, next.launches.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(LaunchState.Failed(LaunchState.SWITCHED, ""), waiting.state.value)
     }
 
     @Test
