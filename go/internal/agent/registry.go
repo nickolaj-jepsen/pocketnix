@@ -256,6 +256,10 @@ func (s *Server) registerFeatures() {
 		GuestStreams: map[string]GuestStreamHandler{protocol.GuestFrameBuffers: frameBuffers},
 	})
 	s.Register(Feature{
+		Name: protocol.FeatureVideo, Version: protocol.FeatureVideoVersion,
+		OutOfProcess: map[string]Handover{protocol.StreamVideo: {Dial: dialVideo}},
+	})
+	s.Register(Feature{
 		Name: protocol.FeatureAudio, Version: protocol.FeatureAudioVersion,
 		Streams: map[string]StreamHandler{protocol.StreamAudio: s.audio.serve},
 	})

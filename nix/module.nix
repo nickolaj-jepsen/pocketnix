@@ -725,6 +725,18 @@ in {
         Android's while the compositor runs;
         CJK fonts need `fonts.enableDefaultPackages` or your own
       '';
+      backends = mkOption {
+        type = types.listOf (types.enum ["wayland" "video"]);
+        default = ["wayland"];
+        description = ''
+          The GUI backends to install. `wayland` shows each guest app as an
+          Android window through the pocketnix compositor. `video` shows the
+          whole desktop as one H.264 stream, from a headless compositor on a
+          Wayland socket of its own, which starts when the app first opens the
+          stream. The agent advertises what's installed, and the app's
+          `gui.backend` setting picks among those.
+        '';
+      };
       package = mkOption {
         type = types.package;
         # As `package`, where this flake has a build for the system; else it's

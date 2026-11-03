@@ -81,6 +81,7 @@ object Wire {
     const val FEATURE_TERMINAL_VERSION = 1
     const val FEATURE_FORWARD_VERSION = 1
     const val FEATURE_GUI_VERSION = 1
+    const val FEATURE_VIDEO_VERSION = 1
     const val FEATURE_AUDIO_VERSION = 1
     const val FEATURE_FILES_VERSION = 1
     const val FEATURE_HOST_FS_VERSION = 1
@@ -100,6 +101,9 @@ object Wire {
 
     /** Guest windows: the gui stream. */
     const val FEATURE_GUI = "gui"
+
+    /** The whole guest desktop as video: the video stream. Served when `gui.backends` has it. */
+    const val FEATURE_VIDEO = "video"
 
     /** The guest's sound: the audio stream. */
     const val FEATURE_AUDIO = "audio"
@@ -272,6 +276,9 @@ object Wire {
 
     /** Handed to the guest compositor over its GUI socket; the compositor answers the Hello. The agent refuses it while [GUI.Enable] is off. */
     const val STREAM_GUI = "gui"
+
+    /** The whole guest desktop as H.264, handed to the video bridge (docs/video-protocol.md). */
+    const val STREAM_VIDEO = "video"
 
     /** Carries one shared file: Hello.Name and Hello.Size, then Size bytes; the agent answers [Done] with where it went. With Hello.Ref it carries bytes the other way, answering a pick or a clipboard request instead of being a share. */
     const val STREAM_SHARE = "share"

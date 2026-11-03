@@ -58,6 +58,7 @@ building it, the requirements, ssh access and the first boot.
 - [Architecture](docs/architecture.md): how the pieces fit, and why
 - [Development](docs/development.md): building, testing, releasing
 - [GUI protocol](docs/gui-protocol.md): the compositor-to-app wire format
+- [Video protocol](docs/video-protocol.md): the whole-desktop backend's wire format
 
 ## License
 

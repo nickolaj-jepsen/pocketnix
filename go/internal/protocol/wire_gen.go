@@ -70,6 +70,7 @@ const (
 	FeatureTerminalVersion  = 1
 	FeatureForwardVersion   = 1
 	FeatureGUIVersion       = 1
+	FeatureVideoVersion     = 1
 	FeatureAudioVersion     = 1
 	FeatureFilesVersion     = 1
 	FeatureHostFSVersion    = 1
@@ -89,6 +90,9 @@ const (
 	FeatureForward = "forward"
 	// Guest windows: the gui stream.
 	FeatureGUI = "gui"
+	// The whole guest desktop as video: the video stream. Served when
+	// `gui.backends` has it.
+	FeatureVideo = "video"
 	// The guest's sound: the audio stream.
 	FeatureAudio = "audio"
 	// The guest's files: the file provider's file stream, and the share and
@@ -301,6 +305,9 @@ const (
 	// Handed to the guest compositor over its GUI socket; the compositor
 	// answers the Hello. The agent refuses it while [GUI.Enable] is off.
 	StreamGUI = "gui"
+	// The whole guest desktop as H.264, handed to the video bridge
+	// (docs/video-protocol.md).
+	StreamVideo = "video"
 	// Carries one shared file: Hello.Name and Hello.Size, then Size bytes; the
 	// agent answers [Done] with where it went. With Hello.Ref it carries bytes
 	// the other way, answering a pick or a clipboard request instead of being

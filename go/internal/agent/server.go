@@ -208,7 +208,7 @@ func (s *Server) handle(c net.Conn) {
 
 // hello is the agent's Hello for a stream at the negotiated version v.
 func (s *Server) hello(v int) protocol.Hello {
-	return protocol.Hello{Type: protocol.TypeHello, Version: v, Agent: s.Version, StorageBalloon: s.Balloon != "", Features: s.features.featureVersions()}
+	return protocol.Hello{Type: protocol.TypeHello, Version: v, Agent: s.Version, StorageBalloon: s.Balloon != "", Features: backendFeatures(s.features.featureVersions(), s.config().GUI)}
 }
 
 // reject answers a Hello, or a control line that isn't a request, with an

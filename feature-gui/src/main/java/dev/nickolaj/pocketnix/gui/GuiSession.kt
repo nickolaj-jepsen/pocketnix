@@ -45,19 +45,20 @@ class GuiSession(
     private val app: Context,
     appVersion: String,
     overrides: OverrideStore = PrefsOverrideStore(app)
-) : GuiLink.Listener {
+) : GuiLink.Listener,
+    GuiBackend {
     // Guards the state and the renderers; the link's thread, the render thread and the main thread take it.
     private val lock = Any()
     private val state = GuiState()
     private val link = GuiLink(appVersion, this)
 
     /** The guest's app list and icons, kept for when the VM is off. */
-    val catalog = AppCatalog(File(app.filesDir, "gui"))
-    val launches = Launches(link::send)
-    val shortcuts = AppShortcuts(app, catalog) { iconSize(large = true) }
+    override val catalog = AppCatalog(File(app.filesDir, "gui"))
+    override val launches = Launches(link::send)
+    override val shortcuts = AppShortcuts(app, catalog) { iconSize(large = true) }
 
     /** Each app's size preset and input mode: the module's, under the user's changes. */
-    val appSettings = AppSettings(overrides)
+    override val appSettings = AppSettings(overrides)
 
     // The factors the compositor last got on this connection.
     @Volatile private var sentFactors: Pair<Float, Map<String, Float>>? = null
@@ -78,7 +79,7 @@ class GuiSession(
     private val _tabWindows = MutableStateFlow<List<WindowTab>>(emptyList())
 
     /** The windows shown as terminal tabs, in the order they mapped. */
-    val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
+    override val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
 
     /** Selects a window's tab in the terminal screen; called on the main thread. */
     @Volatile var selectTab: (Int) -> Unit = {}
@@ -89,7 +90,7 @@ class GuiSession(
     private val _ready = MutableStateFlow(false)
 
     /** The GUI stream is connected and its replay done. */
-    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+    override val ready: StateFlow<Boolean> = _ready.asStateFlow()
     private val main = Handler(Looper.getMainLooper())
 
     // Draws outside the link's thread: a window's first frame, and frames that waited for a buffer.
@@ -160,7 +161,7 @@ class GuiSession(
     }
 
     /** The module's GUI config; null (no config yet, or the VM is off) keeps the last one. */
-    fun config(c: GuiConfig?) = appSettings.config(c)
+    override fun config(c: GuiConfig?) = appSettings.config(c)
 
     /** Sends `settings` when the factors differ from what this connection has, or [force]d at its start. */
     private fun sendSettings(force: Boolean) {
@@ -171,13 +172,13 @@ class GuiSession(
     }
 
     /** Keeps the GUI stream connected through [dialer]; [hashes] has the compositor send content hashes to check. */
-    fun start(dialer: AgentDialer, hashes: Boolean) {
+    override fun start(dialer: AgentDialer, hashes: Boolean) {
         started = true
         link.start(dialer, hashes)
     }
 
     /** Drops the stream; with [closeWindows] (the guest stopped, or turned GUI off) every window goes too. */
-    fun stop(closeWindows: Boolean) {
+    override fun stop(closeWindows: Boolean) {
         if (!started && !closeWindows) return
         started = false
         link.stop()
@@ -714,26 +715,26 @@ class GuiSession(
     }
 
     /** What shows window [id], for its menu's zoom items; null while nothing does. */
-    fun surfaceOf(id: Int): WindowSurface? = views[id]?.host?.surface
+    override fun surfaceOf(id: Int): WindowSurface? = views[id]?.host?.surface
 
     /** Asks window [id]'s client to close, as its close button would; the client may ask first, or refuse. */
-    fun requestClose(id: Int) = link.send(Gui.close(id))
+    override fun requestClose(id: Int) = link.send(Gui.close(id))
 
     /**
      * Moves window [id] into the terminal tab with agent id [tab], or ""
      * to a task of its own. The window moves when the compositor's
      * `toplevel` says so, as after a replay.
      */
-    fun move(id: Int, tab: String) {
+    override fun move(id: Int, tab: String) {
         moving += id
         link.send(Gui.move(id, tab))
     }
 
     /** A view showing tab window [id], for the terminal screen while that tab is selected; [release] it after. */
-    fun tabView(context: Context, id: Int): android.view.View = TabWindowView(context, this, id).let { t -> t.view.also { it.tag = t } }
+    override fun tabView(context: Context, id: Int): android.view.View = TabWindowView(context, this, id).let { t -> t.view.also { it.tag = t } }
 
     /** Ends what [tabView] made. */
-    fun release(view: android.view.View) {
+    override fun release(view: android.view.View) {
         (view.tag as? TabWindowView)?.release()
     }
 

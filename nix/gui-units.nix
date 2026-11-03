@@ -73,7 +73,7 @@
     // lib.optionalAttrs gui.enable {
       gui = {
         enable = true;
-        inherit (gui) defaults;
+        inherit (gui) defaults backends;
         appDefaults = lib.mapAttrs (_: a: lib.filterAttrs (_: v: v != null) {inherit (a) size input;}) gui.appDefaults;
       };
       guiSocket = guiSocketName;
@@ -131,6 +131,7 @@
           host.timeZone = false;
           gui = {
             enable = gui;
+            backends = ["wayland"];
             defaults = {};
             appDefaults = {};
           };

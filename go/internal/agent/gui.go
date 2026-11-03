@@ -38,7 +38,7 @@ func guiSocket(cfg *File) (runtime, path string, err error) {
 // descriptor: nothing the user puts there can lead root's connection to
 // another socket.
 func dialGUI(cfg *File) (*net.UnixConn, error) {
-	if cfg.GUI == nil || !cfg.GUI.Enable {
+	if !cfg.GUI.HasBackend(protocol.BackendWayland) {
 		return nil, protocol.Errorf(protocol.CodeDisabled, "GUI is not enabled")
 	}
 	runtime, p, err := guiSocket(cfg)
@@ -75,4 +75,24 @@ func dialGUI(cfg *File) (*net.UnixConn, error) {
 		return nil, fail(err)
 	}
 	return conn.(*net.UnixConn), nil
+}
+
+// dialVideo reaches the video bridge's socket (docs/video-protocol.md).
+func dialVideo(cfg *File) (*net.UnixConn, error) {
+	if !cfg.GUI.HasBackend(protocol.BackendVideo) {
+		return nil, protocol.Errorf(protocol.CodeDisabled, "the video backend is not installed")
+	}
+	return nil, protocol.Errorf(protocol.CodeUnavailable, "no video bridge in this build")
+}
+
+// backendFeatures drops from versions the GUI backends gui didn't install:
+// video unless it did, and the gui stream only when it lists others alone.
+func backendFeatures(versions map[string]int, gui *protocol.GUI) map[string]int {
+	if !gui.HasBackend(protocol.BackendVideo) {
+		delete(versions, protocol.FeatureVideo)
+	}
+	if gui != nil && gui.Enable && len(gui.Backends) > 0 && !gui.HasBackend(protocol.BackendWayland) {
+		delete(versions, protocol.FeatureGUI)
+	}
+	return versions
 }
