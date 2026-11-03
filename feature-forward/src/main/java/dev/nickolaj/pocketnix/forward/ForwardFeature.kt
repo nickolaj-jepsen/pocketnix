@@ -4,11 +4,13 @@ import android.os.SystemClock
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.agent.PortListeners
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.guard
 import kotlinx.coroutines.CoroutineScope
@@ -32,8 +34,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Where offers are shown: [OfferNotifications] on the phone. */
 interface OfferNotices {
-    /** Offers [offer], naming [phonePort] (null: none is free) as where Allow would forward it. */
-    fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?)
+    /** Offers [offer] of [guest], naming [phonePort] (null: none is free) as where Allow would forward it. */
+    fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord)
 
     fun cancel(port: Int)
 }
@@ -103,8 +105,9 @@ class ForwardFeature(
                     if (onPhone) {
                         if (l != null) _offers.update { it.observe(l.ports, l.lan, module, now()) }
                     } else {
-                        val asked = module.filter { !it.udp }.associate { it.guestPort to it.hostPort }
-                        if (l != null || asked.isNotEmpty()) _offers.update { it.observe(l?.ports.orEmpty() + asked.keys, lan = false, emptyList(), now(), asked) }
+                        val asked = askedOf(module)
+                        val ports = (asked.keys + l?.ports.orEmpty()).take(PortListeners.MAX_PORTS)
+                        _offers.update { it.observe(ports, lan = false, emptyList(), now(), asked) }
                     }
                 }
             }
@@ -124,7 +127,7 @@ class ForwardFeature(
                 for (o in n.post) {
                     val taken = after.takenPhonePorts(module)
                     val phone = withContext(Dispatchers.IO) { pickPhonePort(o.phoneFrom, o.lan, taken) }
-                    guard("offering ${o.port}") { notices.post(o, phone, o.lan, control.config.value?.hostname) }
+                    guard("offering ${o.port}") { notices.post(o, phone, o.lan, host.guest.value) }
                 }
             }
         }
@@ -190,9 +193,11 @@ class ForwardFeature(
      * the forwards are applied; dismissing hides it for the rest of the boot.
      * Throws when the port isn't offered, no phone port is free (which the
      * offer then says), or an Allow was for [shownLan] and the offer now says
-     * otherwise: its notification has been replaced, to be answered anew.
+     * otherwise: its notification has been replaced, to be answered anew. So
+     * it does for an answer meant for [guest], when that isn't the active one.
      */
-    suspend fun answerOffer(port: Int, allow: Boolean, shownLan: Boolean? = null) {
+    suspend fun answerOffer(port: Int, allow: Boolean, shownLan: Boolean? = null, guest: String? = null) {
+        if (guest != null && guest != host?.guest?.value?.id) error("that offer of port $port was another guest's")
         val o = _offers.value
         val offer = o.offers[port] ?: error("guest port $port isn't offered")
         if (!allow) {
@@ -212,7 +217,7 @@ class ForwardFeature(
                 error("no phone port from ${offer.phoneFrom} up is free")
             }
             var allowed = false
-            _offers.update { s -> s.allowUnlessTaken(port, phone, module)?.also { allowed = true } ?: s.also { allowed = false } }
+            _offers.update { s -> s.allowUnlessTaken(port, phone, module, offer.lan)?.also { allowed = true } ?: s.also { allowed = false } }
             if (allowed) return
         }
         error("guest port $port's phone port kept being taken")
@@ -236,8 +241,8 @@ class ForwardFeature(
     }
 
     /** [answerOffer] from a notification: a failure is logged. */
-    fun answerOfferLater(port: Int, allow: Boolean, shownLan: Boolean? = null) {
-        scope.launch { runCatching { answerOffer(port, allow, shownLan) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
+    fun answerOfferLater(port: Int, allow: Boolean, shownLan: Boolean? = null, guest: String? = null) {
+        scope.launch { runCatching { answerOffer(port, allow, shownLan, guest) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
     }
 
     /** Only banners: the forwards' failures. */
@@ -245,6 +250,12 @@ class ForwardFeature(
 
     private companion object {
         const val TAG = "ForwardFeature"
+        const val MAX_PORT = 65535
+
+        /** The ports [module] asks for, as offers take them: only TCP, and in range. */
+        fun askedOf(module: List<Forward>): Map<Int, Int> = module.filter { !it.udp && it.guestPort in 1..MAX_PORT && it.hostPort in 1..MAX_PORT }
+            .associate { it.guestPort to it.hostPort }
+
         const val RETRY_MS = 30_000L
         const val RETRY_MAX_MS = 600_000L
 

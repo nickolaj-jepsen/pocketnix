@@ -4,12 +4,14 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.agent.PortListeners
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -46,7 +48,7 @@ class ForwardFeatureTest {
     /** Records the offers it is asked to show and withdraw. */
     private class Notices : OfferNotices {
         val log = LinkedBlockingQueue<String>()
-        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) = log.put("post ${offer.port}")
+        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) = log.put("post ${offer.port}")
         override fun cancel(port: Int) = log.put("cancel $port")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
@@ -216,10 +218,54 @@ class ForwardFeatureTest {
         assertEquals(true, onEveryAddress(port))
     }
 
+    /** However long a machine's config, it gets as many offers as a snapshot may name, and only for ports that exist. */
+    @Test
+    fun aRemotesModuleForwardsAreCappedAndRangeChecked() {
+        val forwards = JSONArray()
+        for (bad in listOf(0, -5, 70000)) forwards.put(JSONObject().put("name", "bad").put("guestPort", bad).put("hostPort", 8000))
+        for (port in 20000 until 23000) forwards.put(JSONObject().put("name", "x").put("guestPort", port).put("hostPort", port))
+        val feature = feature(LanNotices())
+        harness.start(pushing(forwards).dialer, listOf(feature), capabilities = EngineCapabilities.REMOTE)
+        harness.awaitTrue("the offers") { feature.offers.value.offers.isNotEmpty() }
+        assertEquals(PortListeners.MAX_PORTS, feature.offers.value.offers.size)
+        assertTrue(feature.offers.value.offers.keys.all { it in 20000 until 23000 })
+    }
+
+    @Test
+    fun aForwardGoneFromARemotesConfigIsNoLongerOffered() {
+        val config = LinkedBlockingQueue<JSONObject>()
+        val agent = FakeAgent { c ->
+            if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+                while (true) c.send(config.take())
+            }
+        }.also { agents += it }
+        val port = freePort()
+        val feature = feature(LanNotices())
+        harness.start(agent.dialer, listOf(feature), capabilities = EngineCapabilities.REMOTE)
+        config.put(JSONObject().put("type", Wire.TYPE_CONFIG).put("forwards", JSONArray().put(JSONObject().put("name", "web").put("guestPort", port).put("hostPort", port))))
+        harness.awaitTrue("the offer") { port in feature.offers.value.offers }
+        config.put(JSONObject().put("type", Wire.TYPE_CONFIG).put("forwards", JSONArray()))
+        harness.awaitTrue("it withdrawn") { port !in feature.offers.value.offers }
+    }
+
+    /** A tap can land after a switch; another guest's offer of that port isn't what it answered. */
+    @Test
+    fun anAnswerForAnotherGuestAllowsNothing() {
+        val port = freePort()
+        val feature = feature(LanNotices())
+        harness.start(pushing().dialer, listOf(feature), capabilities = ON_PHONE)
+        snapshots.put(listeners(false, port))
+        harness.awaitTrue("the offer") { port in feature.offers.value.offers }
+        assertTrue(runCatching { harness.onHost { feature.answerOffer(port, allow = true, guest = "desk") } }.isFailure)
+        assertEquals(ForwardOffers.State.OFFERED, feature.offers.value.offers[port]?.state)
+        harness.onHost { feature.answerOffer(port, allow = true, guest = GuestRecord.LOCAL_ID) }
+        assertEquals(ForwardOffers.State.ALLOWED, feature.offers.value.offers[port]?.state)
+    }
+
     /** Records each offer's guest port, phone port and address as the notification would say them. */
     private class LanNotices : OfferNotices {
         val log = LinkedBlockingQueue<Triple<Int, Int?, Boolean>>()
-        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) = log.put(Triple(offer.port, phonePort, lan))
+        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) = log.put(Triple(offer.port, phonePort, lan))
         override fun cancel(port: Int) {}
         fun next(): Triple<Int, Int?, Boolean>? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }

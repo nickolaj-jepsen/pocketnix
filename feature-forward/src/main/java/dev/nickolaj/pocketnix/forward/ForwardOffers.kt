@@ -67,11 +67,15 @@ data class ForwardOffers(
         return ForwardOffers(next, up, lan)
     }
 
-    /** Allows [port] on [phonePort]: a known port that listens and isn't allowed yet; anything else is unchanged. */
-    fun allow(port: Int, phonePort: Int): ForwardOffers {
+    /**
+     * Allows [port] on [phonePort]: a known port that listens and isn't allowed yet;
+     * anything else is unchanged. [answered] is the address the Allow was for, which a
+     * snapshot may have changed since.
+     */
+    fun allow(port: Int, phonePort: Int, answered: Boolean? = null): ForwardOffers {
         val o = offers[port] ?: return this
         if (o.state == State.ALLOWED || port !in listening) return this
-        return with(Offer(port, State.ALLOWED, phonePort = phonePort, lan = o.lan, wanted = o.wanted))
+        return with(Offer(port, State.ALLOWED, phonePort = phonePort, lan = answered ?: o.lan, wanted = o.wanted))
     }
 
     /**
@@ -88,7 +92,7 @@ data class ForwardOffers(
      * [allow], unless [phonePort] became another forward's since it was
      * picked (two Allows at once): null then, and the caller picks again.
      */
-    fun allowUnlessTaken(port: Int, phonePort: Int, module: List<Forward>): ForwardOffers? = if (phonePort in takenPhonePorts(module)) null else allow(port, phonePort)
+    fun allowUnlessTaken(port: Int, phonePort: Int, module: List<Forward>, answered: Boolean? = null): ForwardOffers? = if (phonePort in takenPhonePorts(module)) null else allow(port, phonePort, answered)
 
     /** An Allow found no phone port: [port] stays offered, saying why. */
     fun allowFailed(port: Int, message: String): ForwardOffers {
@@ -134,7 +138,7 @@ data class ForwardOffers(
     fun noticesSince(before: ForwardOffers): Notices {
         val post = offers.values.filter { o ->
             val b = before.offers[o.port]
-            o.state == State.OFFERED && (b?.state != State.OFFERED || b.failure != o.failure || b.lan != o.lan)
+            o.state == State.OFFERED && (b?.state != State.OFFERED || b.failure != o.failure || b.lan != o.lan || b.wanted != o.wanted)
         }
         val cancel = before.offers.values.filter { it.state == State.OFFERED && offers[it.port]?.state != State.OFFERED }.map { it.port }
         return Notices(post.sortedBy { it.port }, cancel.sorted())

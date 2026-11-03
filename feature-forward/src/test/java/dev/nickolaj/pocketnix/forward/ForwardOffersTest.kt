@@ -123,4 +123,19 @@ class ForwardOffersTest {
         assertNull(first.allowUnlessTaken(8001, 8001, module = emptyList()))
         assertEquals(State.ALLOWED, first.allowUnlessTaken(8001, 8002, module = emptyList())!!.offers[8001]!!.state)
     }
+
+    /** The address probed and shown is the one bound, though a snapshot changes it during the probe. */
+    @Test
+    fun anAllowBindsTheAddressItAnswered() {
+        val shown = ForwardOffers().see(8765, lan = false)
+        val flipped = shown.see(8765, lan = true)
+        assertEquals(listOf(Forward("offered 8765", 8765, 8766, lan = false)), flipped.allowUnlessTaken(8765, 8766, none, answered = false)!!.forwards(none))
+    }
+
+    @Test
+    fun anOfferWhosePhonePortChangedIsPostedAgain() {
+        val before = ForwardOffers().observe(listOf(8765), false, none, 0, mapOf(8765 to 9000))
+        val after = before.observe(listOf(8765), false, none, 0, mapOf(8765 to 9001))
+        assertEquals(listOf(8765), after.noticesSince(before).post.map { it.port })
+    }
 }

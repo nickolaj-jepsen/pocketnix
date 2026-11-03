@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -26,7 +27,7 @@ class OfferNotifications(private val context: Context) : OfferNotices {
         guard("withdrawing stale offers") { manager.activeNotifications.filter { it.tag == TAG }.forEach { manager.cancel(TAG, it.id) } }
     }
 
-    override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, hostname: String?) {
+    override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val port = offer.port
         val where = when {
@@ -40,23 +41,25 @@ class OfferNotifications(private val context: Context) : OfferNotices {
             .setContentTitle("Guest port $port is listening")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setSubText(hostname)
-            .setDeleteIntent(answer(port, ForwardOfferReceiver.ACTION_DISMISS))
+            // The record's name: a machine calls itself what it likes.
+            .setSubText(guest.name)
+            .setDeleteIntent(answer(port, guest.id, ForwardOfferReceiver.ACTION_DISMISS))
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Allow", answer(port, ForwardOfferReceiver.ACTION_ALLOW, lan)).build())
-            .addAction(Notification.Action.Builder(null, "Dismiss", answer(port, ForwardOfferReceiver.ACTION_DISMISS)).build())
+            .addAction(Notification.Action.Builder(null, "Allow", answer(port, guest.id, ForwardOfferReceiver.ACTION_ALLOW, lan)).build())
+            .addAction(Notification.Action.Builder(null, "Dismiss", answer(port, guest.id, ForwardOfferReceiver.ACTION_DISMISS)).build())
         manager.notify(TAG, port, b.build())
     }
 
     override fun cancel(port: Int) = manager.cancel(TAG, port)
 
-    private fun answer(port: Int, action: String, shownLan: Boolean = false): PendingIntent {
+    private fun answer(port: Int, guest: String, action: String, shownLan: Boolean = false): PendingIntent {
         val i = Intent(context, ForwardOfferReceiver::class.java)
             .setAction(action)
             // PendingIntents differ by data, not extras: one per port and answer.
             .setData(Uri.Builder().scheme("pocketnix-offer").authority(port.toString()).appendPath(action).build())
             .putExtra(ForwardOfferReceiver.EXTRA_PORT, port)
             .putExtra(ForwardOfferReceiver.EXTRA_LAN, shownLan)
+            .putExtra(ForwardOfferReceiver.EXTRA_GUEST, guest)
         return PendingIntent.getBroadcast(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
@@ -71,10 +74,11 @@ class OfferNotifications(private val context: Context) : OfferNotices {
 class ForwardOfferReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = guard("forward offer ${intent.action}") {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
+        val guest = intent.getStringExtra(EXTRA_GUEST)
         if (port <= 0) return@guard
         when (intent.action) {
-            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false))
-            ACTION_DISMISS -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = false)
+            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false), guest = guest)
+            ACTION_DISMISS -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = false, guest = guest)
         }
     }
 
@@ -83,5 +87,6 @@ class ForwardOfferReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_DISMISS"
         const val EXTRA_PORT = "dev.nickolaj.pocketnix.extra.PORT"
         const val EXTRA_LAN = "dev.nickolaj.pocketnix.extra.LAN"
+        const val EXTRA_GUEST = "dev.nickolaj.pocketnix.extra.GUEST"
     }
 }
