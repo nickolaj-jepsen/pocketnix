@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -110,19 +110,20 @@ class ControlChannel(
     /** An agent that sends codes echoes every request's id, so its error without one (a line it couldn't read) answers none. */
     private fun stray(msg: JSONObject): Boolean = !msg.has("id") && msg.optString("code").isNotEmpty()
 
-    private val retry = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    // Conflated, so a nudge during a dial still ends the wait after it.
+    private val retry = Channel<Unit>(Channel.CONFLATED)
 
     /** Ends a wait between dials, as something that was in the way may have gone: the app came back, or the network did. */
     fun retryNow() {
-        retry.tryEmit(Unit)
+        retry.trySend(Unit)
     }
 
     /**
-     * Talks to [dialer]'s agent until [stop]. [patient] dials rarely once an
-     * agent has been absent for a while, which suits a VM on this phone and not
-     * a machine that may be back at any moment.
+     * Talks to [dialer]'s agent until [stop]. It dials rarely once an agent has
+     * been absent for a while, unless [quick], asked between dials, says someone
+     * is waiting on it.
      */
-    fun start(dialer: AgentDialer, patient: Boolean = true) {
+    fun start(dialer: AgentDialer, quick: () -> Boolean = { false }) {
         stop()
         job = scope.launch(Dispatchers.IO) {
             var backoff = minBackoffMs
@@ -164,8 +165,8 @@ class ControlChannel(
                         if (_link.value is Link.Up) _link.value = Link.Down
                     }
                 }
-                val nudged = withTimeoutOrNull(backoff) { retry.first() } != null
-                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, System.currentTimeMillis() - downSince, patient)
+                val nudged = withTimeoutOrNull(backoff) { retry.receive() } != null
+                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, System.currentTimeMillis() - downSince, quick())
             }
         }
     }
@@ -223,7 +224,7 @@ class ControlChannel(
             type == Wire.TYPE_PORT_LISTENERS -> PortListeners.parse(msg)?.let { _portListeners.value = it } ?: Log.w(TAG, "malformed $type push")
 
             type == Wire.TYPE_ERROR -> p?.takeIf { it.answers(msg) && !stray(msg) }?.answer?.complete(Result.failure(AgentException.of(msg)))
-                ?: Log.w(TAG, "agent error: ${msg.optString("message")}")
+                ?: Log.w(TAG, "agent error: ${peerText(msg.optString("message"))}")
 
             p != null && type == p.type && p.answers(msg) -> p.answer.complete(Result.success(msg))
 
@@ -288,11 +289,11 @@ class ControlChannel(
     /**
      * Talks to [dialer]'s agent while the VM is [VmState.Running]. In any other
      * state, a reboot's Starting included, it stops and forgets what the last
-     * boot's agent said: none of it is the next boot's. See [start] for [patient].
+     * boot's agent said: none of it is the next boot's. See [start] for [quick].
      */
-    fun follow(state: VmState, dialer: AgentDialer?, patient: Boolean = true) {
+    fun follow(state: VmState, dialer: AgentDialer?, quick: () -> Boolean = { false }) {
         if (state == VmState.Running) {
-            dialer?.let { start(it, patient) }
+            dialer?.let { start(it, quick) }
         } else {
             stop()
             clear()
@@ -317,11 +318,11 @@ class ControlChannel(
 
         /**
          * The wait after [backoff] with the agent absent for [downForMs]. An agent
-         * that hasn't come in [SLOW_AFTER_MS] isn't booting: [patient] stops asking
-         * virtmgr so often.
+         * that hasn't come in [SLOW_AFTER_MS] isn't about to, so unless [quick] this
+         * stops asking so often: virtmgr's time, or a radio's on a remote.
          */
-        internal fun nextBackoff(backoff: Long, downForMs: Long, patient: Boolean): Long {
-            val cap = if (patient && downForMs > SLOW_AFTER_MS) MAX_SLOW_BACKOFF_MS else MAX_BACKOFF_MS
+        internal fun nextBackoff(backoff: Long, downForMs: Long, quick: Boolean): Long {
+            val cap = if (!quick && downForMs > SLOW_AFTER_MS) MAX_SLOW_BACKOFF_MS else MAX_BACKOFF_MS
             return (backoff * 2).coerceAtMost(cap)
         }
     }

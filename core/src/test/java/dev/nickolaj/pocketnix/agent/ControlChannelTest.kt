@@ -2,7 +2,9 @@ package dev.nickolaj.pocketnix.agent
 
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,11 +25,40 @@ import org.junit.Test
 
 class ControlChannelTest {
     @Test
-    fun onlyAPatientChannelSlowsDownForAnAbsentAgent() {
+    fun anAbsentAgentIsAskedAfterLessOftenUnlessSomeoneIsWaiting() {
         val long = ControlChannel.SLOW_AFTER_MS + 1
-        assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, 0, patient = true))
-        assertEquals(ControlChannel.MAX_SLOW_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_SLOW_BACKOFF_MS, long, patient = true))
-        assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, long, patient = false))
+        assertEquals("a boot may be under way", ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, 0, quick = false))
+        assertEquals(ControlChannel.MAX_SLOW_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_SLOW_BACKOFF_MS, long, quick = false))
+        assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, long, quick = true))
+    }
+
+    /** A nudge has nowhere to wait during a dial unless it's kept: with a long backoff it would be lost. */
+    @Test
+    fun aNudgeDuringADialEndsTheWaitAfterIt() {
+        val dials = AtomicInteger()
+        val dialing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val dialer = AgentDialer {
+            if (dials.incrementAndGet() == 1) {
+                dialing.countDown()
+                release.await()
+            }
+            throw IOException("down")
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val channel = ControlChannel(scope, "test", minBackoffMs = 3_600_000L)
+            channel.start(dialer)
+            assertTrue(dialing.await(5, TimeUnit.SECONDS))
+            channel.retryNow()
+            release.countDown()
+            val deadline = System.currentTimeMillis() + 5_000
+            while (dials.get() < 2 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+            assertEquals(2, dials.get())
+            channel.stop()
+        } finally {
+            scope.cancel()
+        }
     }
 
     /** The app coming back, or the network, needn't wait out a long backoff. */

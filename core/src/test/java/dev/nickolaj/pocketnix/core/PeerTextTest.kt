@@ -15,6 +15,24 @@ class PeerTextTest {
     }
 
     @Test
+    fun lineSeparatorsAndTagCharactersGo() {
+        assertEquals("ab", peerText("a\u2028b\u2029"))
+        // A language tag, invisible, outside the 16-bit range.
+        assertEquals("ab", peerText("a\uDB40\uDC41b"))
+    }
+
+    @Test
+    fun aCharacterBeyondSixteenBitsStaysWholeAndTheCutWontSplitIt() {
+        assertEquals("a\uD83D\uDE00", peerText("a\uD83D\uDE00"))
+        assertEquals("a…", peerText("a\uD83D\uDE00b", max = 2))
+    }
+
+    @Test
+    fun aLoneSurrogateGoes() {
+        assertEquals("ab", peerText("a\uD83Db"))
+    }
+
+    @Test
     fun aLongTextIsCutOff() {
         assertEquals("abc…", peerText("abcdef", max = 3))
     }
