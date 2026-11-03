@@ -27,6 +27,14 @@ public interface TerminalBackend {
     /** Ends the session, idempotently; a running backend still reports {@link Sink#onExit}. */
     void close();
 
+    /**
+     * The guest's streams are ending under the session: as {@link #close}, for a
+     * backend that can't tell a hang-up from a lost link.
+     */
+    default void disconnect() {
+        close();
+    }
+
     interface Sink {
         /** Output to show. Blocks while the terminal is behind; false once the session is gone. */
         boolean onOutput(byte[] data, int offset, int count);

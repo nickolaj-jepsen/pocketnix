@@ -24,6 +24,7 @@ class PtyBackend(
     private val connected = CountDownLatch(1)
     private val closed = AtomicBoolean(false)
     private val exited = AtomicBoolean(false)
+    private val dropped = AtomicBoolean(false)
 
     // Resizes come from the main thread, which mustn't block on the socket.
     private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "pty-resize").apply { isDaemon = true } }
@@ -58,6 +59,11 @@ class PtyBackend(
                 runCatching { s.close() }
                 return
             }
+            if (dropped.get()) {
+                runCatching { s.close() }
+                reason = CONNECTION_LOST
+                return
+            }
             while (true) {
                 val f = Frames.read(s.input) ?: break
                 when (f.type) {
@@ -69,13 +75,13 @@ class PtyBackend(
                     }
                 }
             }
-            if (status == null && !closed.get()) reason = "Connection to the guest lost"
+            if (status == null && !closed.get()) reason = CONNECTION_LOST
         } catch (e: AgentException) {
             reason = "The agent refused the session: ${e.message}"
         } catch (e: IOException) {
             if (!closed.get()) {
                 Log.w(TAG, "pty stream failed", e)
-                reason = if (stream == null) "Couldn't reach the agent: ${e.message}" else "Connection to the guest lost"
+                reason = if (stream == null) "Couldn't reach the agent: ${e.message}" else CONNECTION_LOST
             }
         } catch (e: Exception) {
             // A garbled Hello (JSONException), an engine error: end the tab, not the app.
@@ -117,7 +123,15 @@ class PtyBackend(
         stream?.let { runCatching { it.close() } }
     }
 
+    /** The guest's streams end, which the session tells as a lost link, not a program's exit. */
+    override fun disconnect() {
+        // Before reading the stream: a dial under way sees this once it has one.
+        dropped.set(true)
+        stream?.let { runCatching { it.close() } }
+    }
+
     private companion object {
         const val TAG = "PtyBackend"
+        const val CONNECTION_LOST = "Connection to the guest lost"
     }
 }

@@ -222,6 +222,11 @@ public class TerminalSession extends TerminalOutput {
         if (isRunning()) mBackend.close();
     }
 
+    /** End this session as a lost connection through its backend, which still reports its exit. */
+    public void disconnect() {
+        if (isRunning()) mBackend.disconnect();
+    }
+
     /** Cleanup resources when the backend ends. */
     void cleanupResources(Integer exitStatus) {
         synchronized (this) {

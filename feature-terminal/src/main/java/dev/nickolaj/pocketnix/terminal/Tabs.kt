@@ -178,6 +178,16 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
         if (_selected.value == id) select(remaining.last().id)
     }
 
+    /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
+    fun disconnectAll() {
+        for (tab in _tabs.value) if (tab.kind != Tab.Kind.Console) tab.session.disconnect()
+    }
+
+    /** Closes every terminal tab, as another guest's sessions can't reopen here. */
+    fun closeAll() {
+        for (tab in _tabs.value) close(tab.id)
+    }
+
     private fun seen(tab: Tab) {
         if (tab.attention) {
             tab.attention = false
