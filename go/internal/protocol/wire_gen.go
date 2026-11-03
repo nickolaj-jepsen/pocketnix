@@ -375,6 +375,9 @@ const (
 	GuestSocket = "/run/pocketnix/guest.sock"
 	// The compositor's GUI socket, in the session user's runtime directory.
 	GUISocket = "pocketnix-gui.sock"
+	// The video bridge's handover socket, in the session user's runtime
+	// directory.
+	VideoSocket = "pocketnix-video.sock"
 )
 
 // A release's asset names.

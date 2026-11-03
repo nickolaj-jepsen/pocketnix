@@ -626,7 +626,7 @@ in rec {
         Error codes, in [Error].Code and [GuestReply].Code: stable tokens that
         receivers match instead of the message.
       '';
-      targets = ["go" "kotlin"];
+      targets = ["go" "kotlin" "rust"];
       legacyMap = "LEGACY_CODES";
       entries = [
         {
@@ -1219,6 +1219,54 @@ in rec {
     };
   };
 
+  # docs/video-protocol.md's own: its input frames and JSON type are `gui`'s.
+  video = {
+    frames = {
+      doc = "Video stream frame types (docs/video-protocol.md).";
+      targets = ["rust"];
+      rustType = "u8";
+      hex = true;
+      entries = [
+        {
+          name = "UNIT";
+          value = 80;
+        }
+        {
+          name = "UNIT_DATA";
+          value = 81;
+        }
+        {
+          name = "KEYFRAME";
+          value = 82;
+        }
+        {
+          # `gui`'s PRESENTED is another frame, and they render into one file.
+          name = "PRESENTED";
+          rust = "PRESENTED_UNIT";
+          value = 83;
+        }
+      ];
+    };
+    limits = {
+      doc = "What a video stream keeps to.";
+      targets = ["rust"];
+      rustType = "usize";
+      entries = [
+        {
+          name = "MAX_UNIT";
+          value = 16777216;
+          doc = "An access unit's largest size in bytes.";
+        }
+        {
+          name = "MAX_UNANSWERED";
+          value = 3;
+          rustType = "u64";
+          doc = "The units the bridge keeps unanswered, at most.";
+        }
+      ];
+    };
+  };
+
   # Sockets, systemd fd names and the frame-buffers request, shared with nix/module.nix.
   paths = {
     sockets = {
@@ -1233,6 +1281,12 @@ in rec {
           name = "GUISocket";
           value = "pocketnix-gui.sock";
           doc = "The compositor's GUI socket, in the session user's runtime directory.";
+        }
+        {
+          name = "VideoSocket";
+          value = "pocketnix-video.sock";
+          targets = ["go"];
+          doc = "The video bridge's handover socket, in the session user's runtime directory.";
         }
         {
           name = "WAYLAND_DISPLAY";

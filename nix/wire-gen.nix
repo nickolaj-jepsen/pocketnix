@@ -156,7 +156,7 @@
     object ${object} {${lib.concatMapStrings ktGroup (groupsFor "kotlin" sections)}}
   '';
 
-  # include!d into compositor/src/protocol.rs, so no inner attributes or `//!` docs.
+  # include!d into each crate's protocol module, so no inner attributes or `//!` docs.
   rsType = g: e:
     if builtins.isString (e.value or null)
     then "&str"
@@ -180,6 +180,7 @@
     "feature-gui/src/main/java/dev/nickolaj/pocketnix/gui/GuiWire.kt" =
       ktFile "dev.nickolaj.pocketnix.gui" "GuiWire" "The GUI protocol's constants (docs/gui-protocol.md; the compositor's protocol module has the same names)." [wire.gui];
     "compositor/src/wire_gen.rs" = rsFile [wire.gui wire.paths];
+    "video/src/wire_gen.rs" = rsFile [wire.gui wire.video wire.agent];
   };
 
   # docs/gui-protocol.md "Frame types"'s rows, but for the reserved ones, as checks.wire wants them.
