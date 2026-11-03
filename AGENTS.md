@@ -12,7 +12,8 @@ in `docs/development.md`.
 - `terminal-emulator/`, `terminal-view/` are vendored (Termux, by way of
   Podroid): edit them freely; there is no upstream sync.
 - The source directories' own `AGENTS.md` files hold the traps that bite
-  there: read the one for the directory you change.
+  there: read the one for the directory you change. A directory with no traps
+  has no file.
 
 ## Working rules
 
@@ -54,8 +55,9 @@ Copies of code in docs and tests have drifted here repeatedly; keep one source.
   renders them; the `wire` check fails when they're stale), message fields in
   `go/internal/protocol`,
   checks and packages in `flake.nix`, knobs and their `ControlActivity`
-  extras in `KnobRegistry`, `ControlActivity`'s other extras in its `EXTRA_*`
-  constants. No timeouts, limits or counts that a constant holds.
+  extras in `KnobRegistry.all` (the app's own and each `Feature.knobs`), the
+  settings dialog's rows in `KnobRegistry.rows`, `ControlActivity`'s other
+  extras in its `EXTRA_*` constants. No timeouts, limits or counts that a constant holds.
 - `docs/gui-protocol.md` is the exception: it is the wire spec, and code
   matches it. Code cites its headings (and `docs/architecture.md`'s) by name,
   so grep before renaming one.

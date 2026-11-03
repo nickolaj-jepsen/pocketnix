@@ -42,7 +42,7 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 | `offers` | Prints the port forward offers of this guest boot, one `port=<guest> state=<offered\|dismissed\|allowed> phone=<port\|->` line per guest port the agent reported (`forwardOffers` must be on). An allowed port stays listed through the grace period after its listener goes, then drops out. |
 | `offer <port> allow\|dismiss` | Answers an offer as its notification's buttons do. `allow` returns once the phone port listens, and fails with the reason when it couldn't. |
 | `stats` | Prints the GUI link's counters and latency histograms, with the last launch's `guestRam` and `gpu`, as one line of JSON (what `pocketnix bench` samples). |
-| `knob [<id> [<value>]]` | Without arguments, lists the knobs this build shows as `<id>=<value><TAB><type> <scope> <visibility>`, which the app reports itself (`KnobRegistry`). With an id, prints its value. With a value, sets it: a before-boot knob that changes on a running VM stops it, sets the value and starts it; a stopped VM stays stopped, and the same value does nothing. An unknown id or a value the knob doesn't take fails before anything changes. |
+| `knob [<id> [<value>]]` | Without arguments, lists the knobs this build shows as `<id>=<value><TAB><type> <scope> <visibility>`, which the app reports itself (`KnobRegistry.all`). With an id, prints its value. With a value, sets it: a before-boot knob that changes on a running VM stops it, sets the value and starts it; a stopped VM stays stopped, and the same value does nothing. An unknown id or a value the knob doesn't take fails before anything changes. |
 | `logcat [--follow]` | Prints the log (main, system, crash and events buffers) of every process running as the app's uid, so it keeps lines from before a crash or restart, with the other uids' lines that name the app. `--follow` streams it. Works on release builds too (`--package`). |
 | `lift-limit [--restore]` | Takes the app out of Android's memory limit until the phone reboots (`docs/development.md`, "Android's memory limit"). Works on release builds too. |
 
@@ -97,7 +97,7 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
 
 Setup and Configure's operations have no provider command: they are
 `ControlActivity` actions over `adb shell am start` (`docs/development.md`,
-"Scripted control"; knob extras are declared in `KnobRegistry`, the rest are `ControlActivity`'s `EXTRA_*` constants).
+"Scripted control"; knob extras are `KnobRegistry.all`'s, the rest are `ControlActivity`'s `EXTRA_*` constants).
 Read their outcome from `dump`: `setup=` while a disk is set up, then the
 `updates …` lines and their `|log|` lines for the rebuild or package
 operation, which hold its error.

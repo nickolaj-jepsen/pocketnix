@@ -154,9 +154,9 @@ The actions are `dev.nickolaj.pocketnix.action.START` and `STOP`, and in debug
 builds `DEBUG_LAUNCH` (launch a GUI app), `DEBUG_SETUP` (the setup form's
 button) and `DEBUG_MANAGED` (Configure's and the launcher's operations on a
 managed guest; `pocketnix control dump` shows their outcome). Knob extras (`START`'s, and
-`releaseUrl` on `DEBUG_SETUP`) are the knobs declared in `KnobRegistry`; a
-debug-only knob ignores its extra in a release build. The other extras are the
-`EXTRA_*` constants in `ControlActivity`.
+`releaseUrl` on `DEBUG_SETUP`) are those of `KnobRegistry.all`, the app's own
+knobs and each feature's; a debug-only knob ignores its extra in a release
+build. The other extras are the `EXTRA_*` constants in `ControlActivity`.
 
 In debug builds, `pocketnix control` opens tabs, types into them and reads
 them back (`pocketnix control -h`; `.agents/skills/pocketnix-control/SKILL.md`).
@@ -164,8 +164,8 @@ them back (`pocketnix control -h`; `.agents/skills/pocketnix-control/SKILL.md`).
 `pocketnix control knob <id> [<value>]` reads and sets a knob in a debug build.
 It goes through `ControlProvider`, not a `START` extra, so setting a value
 doesn't boot a stopped VM and a refused value is an error. Its ids, types and
-ranges come from the app (`pocketnix control knob` lists them; they're declared
-in `KnobRegistry`), never from the CLI. A before-boot knob that changes on a
+ranges come from the app (`pocketnix control knob` lists `KnobRegistry.all`),
+never from the CLI. A before-boot knob that changes on a
 running VM stops it, sets the value and starts it, and the same value restarts
 nothing.
 
