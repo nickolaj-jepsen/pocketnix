@@ -19,6 +19,19 @@ interface GuestLifecycle {
 
     /** What the active engine still needs from the phone, read now. */
     fun unmetRequirements(): List<Requirement>
+
+    /** Every guest; [FeatureHost.guest] is the active one. */
+    val guests: StateFlow<List<GuestRecord>>
+
+    /**
+     * Makes guest [id] active, on the main thread: the old guest's tabs and
+     * windows end, a local VM keeps running, and a remote connects. False when
+     * there is no such guest, or a switch must wait ([switchBlocked]).
+     */
+    fun activate(id: String): Boolean
+
+    /** Why a switch can't happen now, or null. */
+    fun switchBlocked(): String?
 }
 
 /** The application, as the [GuestLifecycle] of its active guest. */

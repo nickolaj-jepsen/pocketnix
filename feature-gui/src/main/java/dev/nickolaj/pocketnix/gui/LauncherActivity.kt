@@ -94,7 +94,7 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun open(app: AppEntry, action: String, newWindow: Boolean) = guard("launcher: open ${app.id}") {
-        startActivity(GuiWindowActivity.appIntent(this, app.id, action, newWindow))
+        startActivity(GuiWindowActivity.appIntent(this, app.id, action, newWindow, featureHost.guest.value.id))
     }
 
     private fun pin(app: AppEntry) = guard("launcher: pin ${app.id}") {

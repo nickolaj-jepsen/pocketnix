@@ -6,6 +6,8 @@ import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,8 +19,8 @@ interface FilesPhone {
     /** The guest's documents root came or went: pickers list it again. */
     fun rootsChanged()
 
-    /** Uploads the saves [PendingUploads] kept while the guest was away. Blocks. */
-    fun retryUploads(files: GuestFiles)
+    /** Uploads the saves [PendingUploads] kept while [guest] was away. Blocks. */
+    fun retryUploads(guest: GuestRecord, files: GuestFiles)
 }
 
 /**
@@ -29,7 +31,9 @@ interface FilesPhone {
  * Its streams last while attached; a stopped guest's that are still open
  * (a document an app holds) are closed, a link drop leaves them be.
  */
-class FilesFeature(val opens: Opens, private val appVersion: String, private val phone: FilesPhone) : Feature {
+class FilesFeature(val opens: Opens, private val appVersion: String, private val phone: FilesPhone) :
+    Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_FILES
 
     private class Live(val control: ControlChannel, val files: GuestFiles?, val streams: TrackedDialer)
@@ -52,7 +56,8 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
         // The Files app lists the root either way, but says when it can't be opened.
         phone.rootsChanged()
         // Saves that missed the guest go in now.
-        if (files != null) scope.launch(Dispatchers.IO) { phone.retryUploads(files) }
+        val guest = host.guest.value
+        if (files != null) scope.launch(Dispatchers.IO) { phone.retryUploads(guest, files) }
     }
 
     override fun detach(closeWindows: Boolean) {
@@ -61,6 +66,8 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
         if (closeWindows) l.streams.closeAll()
         phone.rootsChanged()
     }
+
+    override fun guestChanged(guest: GuestRecord) = phone.rootsChanged()
 
     override fun dump(): List<String> = listOf("files ${if (live?.files != null) "up" else "down"}")
 
@@ -78,7 +85,7 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
 class AndroidFiles(private val context: Context) : FilesPhone {
     override fun rootsChanged() = GuestDocumentsProvider.rootsChanged(context)
 
-    override fun retryUploads(files: GuestFiles) {
-        PendingUploads.retry(context, files)
+    override fun retryUploads(guest: GuestRecord, files: GuestFiles) {
+        PendingUploads.retry(context, guest, files)
     }
 }

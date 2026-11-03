@@ -10,6 +10,8 @@ import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -17,7 +19,6 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.MemoryLimit
-import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
@@ -37,6 +38,7 @@ import dev.nickolaj.pocketnix.gui.MENU_APPS
 import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
+import dev.nickolaj.pocketnix.gui.PrefsOverrideStore
 import dev.nickolaj.pocketnix.gui.TabStripItem
 import dev.nickolaj.pocketnix.gui.WindowTab
 import dev.nickolaj.pocketnix.gui.WindowTarget
@@ -125,6 +127,7 @@ private val MENU_ORDER = listOf(
     MENU_COMMANDS,
     MENU_CONFIGURE,
     MENU_UPDATES,
+    MENU_GUESTS,
     MENU_SETTINGS,
     MENU_KEEP_SCREEN_ON,
     MENU_REBOOT,
@@ -133,6 +136,18 @@ private val MENU_ORDER = listOf(
 )
 
 private val BANNER_ORDER = listOf(BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
+
+/** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
+internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
+
+/** [GuestData] in the app's preferences and SAF permissions. */
+internal class AndroidGuestData(private val context: Context, private val folders: SharedFolders) : GuestData {
+    override fun delete(guest: GuestRecord.Remote) {
+        // While its list is there to read.
+        folders.forget(guest)
+        for (base in PER_GUEST_PREFS) context.deleteSharedPreferences(guest.prefsName(base))
+    }
+}
 
 /** [ManagedPhone] on the app's [context]; [startKeeper] starts what keeps the process alive. */
 private class AndroidManaged(private val context: Context, private val startKeeper: () -> Unit) : ManagedPhone {
@@ -177,6 +192,7 @@ internal class AppFeatures(
     scope: CoroutineScope,
     appInfo: AppInfo,
     private val settings: Settings,
+    private val guests: GuestStore,
     private val console: ConsoleLog,
     private val control: ControlChannel,
     /** The host of these features, reached by their UI once it's built. */
@@ -215,7 +231,7 @@ internal class AppFeatures(
         control,
         dialer,
         appVersion,
-        settings.terminalColors,
+        { settings.terminalColors },
         { settings.terminalColors = it },
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn),
         actions = terminalActions,
@@ -229,7 +245,7 @@ internal class AppFeatures(
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
     private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion)
     private val host = HostFeature(HostMonitor(app))
-    private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app), appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
+    private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
             f,
             control,
@@ -244,11 +260,12 @@ internal class AppFeatures(
         )
     }
 
+    private val folders = SharedFolders(app, { guests.active.value }, { guests.guests.value })
     private val hostFs = HostFsFeature(
-        SharedFolders(app),
+        folders,
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
-    private val session = GuiSession(app, appVersion)
+    private val session = GuiSession(app, appVersion, { guests.active.value })
 
     // A window that just left its tab may still be selected for a moment.
     private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, session.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }
@@ -279,19 +296,27 @@ internal class AppFeatures(
     /** The guest windows' titles, for a question that ends them. */
     fun windowTitles(): List<String> = session.windowTitles()
 
+    /** What a guest keeps outside its files. */
+    fun guestData(): GuestData = AndroidGuestData(app, folders)
+
+    /** Why a switch must wait now: a setup makes the local guest's disk and then starts it. */
+    fun switchBlocker(): String? = "A setup is under way; switch guests when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
+
     /** Selects the console tab, which a boot menu shows in. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)
 
     /**
-     * The control dump: [first], the VM's own line, then the terminal
-     * background and where it came from, what the last launch ([launched])
-     * gave the VM and the guest sound's stream, the features' lines
+     * The control dump: the VM's own line, the guests and the local VM's state
+     * behind them, then the terminal background and where it came from, what
+     * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(state: VmState, phase: VmPhase, engine: VmEngine, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+        val engine = active.engine.value
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
+        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value}")
         add(terminal.themeLine())
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
         // The CLI's dumpReboots reads this line.
@@ -315,9 +340,9 @@ internal class AppFeatures(
         }
     }
 
-    /** Warns on the console of a VM bigger than Android's memory limit lets run out of front. */
-    fun warnMemoryLimit() {
-        MemoryLimit.read(app)?.warning(settings.memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
+    /** Warns on the console of a local VM of [memoryMb] bigger than Android's memory limit lets run out of front. */
+    fun warnMemoryLimit(memoryMb: Int) {
+        MemoryLimit.read(app)?.warning(memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
     /** The GUI link's [GuiSession.stats] as JSON, with the last launch's `guestRam` and `gpu` ([launched]) once there is one. */

@@ -26,7 +26,8 @@ import java.io.RandomAccessFile
  * user only (`content call` / `content write`), so it works for release
  * builds, where `run-as` doesn't. The image is written to a part file:
  *
- * - call `status`: disk=<bool>, running=<bool> (the VM runs on the disk: [diskInUse])
+ * - call `status`: disk=<bool>, running=<bool> (the local VM runs on the disk,
+ *   maybe behind another active guest: [diskInUse])
  * - call `begin`, arg <bytes>: a fresh sparse part file of that size
  * - write `content://<authority>/disk?offset=<n>`: bytes at that offset
  * - call `commit`, arg `replace` to overwrite: the part file becomes the disk
@@ -45,7 +46,7 @@ class ProvisionProvider : ContentProvider() {
     private val disk: File get() = DiskImage.file(context!!)
     private val part: File get() = File(disk.path + ".part")
 
-    private fun running(): Boolean = diskInUse((context!!.applicationContext as PocketnixApp).vm.engine.value)
+    private fun running(): Boolean = diskInUse((context!!.applicationContext as PocketnixApp).vm.active.local)
 
     private fun caps(): Caps {
         val ctx = context!!
@@ -60,9 +61,9 @@ class ProvisionProvider : ContentProvider() {
             gpuFlagTypes = probe.gpuFlagTypes,
             rawConfigBinder = probe.rawConfigBinder,
             autoMemoryBalloon = probe.autoMemoryBalloon,
-            launched = vm.engine.value.launched,
+            launched = vm.active.local.launched,
             appVersion = BuildConfig.VERSION_NAME,
-            memoryMb = vm.settings.memoryMb
+            memoryMb = vm.active.forLocal.memoryMb
         )
     }
 

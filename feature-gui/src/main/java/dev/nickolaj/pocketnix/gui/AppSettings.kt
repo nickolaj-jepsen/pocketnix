@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.GuiAppSettings
 import dev.nickolaj.pocketnix.agent.GuiConfig
+import dev.nickolaj.pocketnix.core.GuestRecord
 import kotlin.math.ceil
 import kotlin.math.min
 import org.json.JSONObject
@@ -56,8 +57,17 @@ interface OverrideStore {
 class AppSettings(private val store: OverrideStore) {
     @Volatile private var config: GuiConfig? = null
 
-    @Volatile private var overrides: Map<String, AppOverride> = runCatching { store.load() }
+    @Volatile private var overrides: Map<String, AppOverride> = stored()
+
+    private fun stored() = runCatching { store.load() }
         .onFailure { Log.w(TAG, "the stored app settings don't load", it) }.getOrDefault(emptyMap())
+
+    /** Another guest is active: its changes are the store's now, and it has no config yet. */
+    fun reload() {
+        config = null
+        overrides = stored()
+        onChange()
+    }
 
     /** Called after every change, the config's included, on the thread that made it. */
     @Volatile var onChange: () -> Unit = {}
@@ -114,9 +124,9 @@ class AppSettings(private val store: OverrideStore) {
     }
 }
 
-/** The user's changes in shared preferences: one JSON object per app id. */
-class PrefsOverrideStore(context: Context) : OverrideStore {
-    private val prefs = context.getSharedPreferences("gui-apps", Context.MODE_PRIVATE)
+/** The user's changes in the active guest's shared preferences: one JSON object per app id. */
+class PrefsOverrideStore(private val context: Context, private val guest: () -> GuestRecord) : OverrideStore {
+    private val prefs get() = context.getSharedPreferences(guest().prefsName(PREFS), Context.MODE_PRIVATE)
 
     override fun load(): Map<String, AppOverride> = prefs.all.mapNotNull { (app, v) ->
         val o = runCatching { JSONObject(v as String) }.getOrNull() ?: return@mapNotNull null
@@ -134,6 +144,11 @@ class PrefsOverrideStore(context: Context) : OverrideStore {
             e.putString(app, j.toString())
         }
         e.apply()
+    }
+
+    companion object {
+        /** The preference file of the local guest's changes, the base of the others' ([GuestRecord.prefsName]). */
+        const val PREFS = "gui-apps"
     }
 }
 

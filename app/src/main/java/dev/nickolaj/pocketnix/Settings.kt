@@ -32,26 +32,38 @@ interface KnobPrefs {
 }
 
 /**
- * The knobs' values ([KnobRegistry]) for [guest], and the app's state stored
+ * The knobs' values ([KnobRegistry]) for a guest, and the app's state stored
  * beside them. A stored value reads back as stored, unparsed; a knob that
- * isn't visible in [visibility] reads its default, whatever is stored. Per-guest knobs live in [guest]'s file of [PREFS], the
+ * isn't visible in [visibility] reads its default, whatever is stored. Per-guest knobs live in the guest's file of [PREFS], the
  * rest in [PREFS] itself; for the local guest the two are one file.
  */
 class Settings(
     private val prefs: (String) -> KnobPrefs,
-    private val guest: GuestRecord,
+    guest: GuestRecord,
     private val visibility: () -> VisibilityContext
 ) : KnobValues {
-    /** The local guest's. No engines or agent features reach here, so a `Visibility.When` knob sees none. */
-    constructor(context: Context) : this(
+    /** [guest]'s. No engines or agent features reach here, so a `Visibility.When` knob sees none. */
+    constructor(context: Context, guest: GuestRecord) : this(
         { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
-        GuestRecord.Local("This phone", "avf"),
+        guest,
         AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG).let { app -> { VisibilityContext(app, emptySet(), null) } }
     )
 
+    @Volatile private var guest = guest
     private val shared = prefs(PREFS)
-    private val own = prefs(guest.prefsName(PREFS))
-    private val flows = ConcurrentHashMap<String, MutableStateFlow<Any>>()
+
+    @Volatile private var own = prefs(guest.prefsName(PREFS))
+    private val flows = ConcurrentHashMap<Knob<*>, MutableStateFlow<Any>>()
+
+    /** Reads and writes [to]'s values from here on; each [flow] takes its value. */
+    fun switchTo(to: GuestRecord) {
+        guest = to
+        own = prefs(to.prefsName(PREFS))
+        for ((knob, flow) in flows) flow.value = get(knob)
+    }
+
+    /** [to]'s values, whichever guest this follows. */
+    fun of(to: GuestRecord) = Settings(prefs, to, visibility)
 
     private fun storeOf(knob: Knob<*>) = if (knob.perGuest) own else shared
 
@@ -67,20 +79,18 @@ class Settings(
     override fun <T : Any> set(knob: Knob<T>, value: T) {
         val s = knob.storage
         if (s != null) s.write(guest, value) else storeOf(knob).write(knob.id, value)
-        flows[knob.id]?.value = get(knob)
+        flows[knob]?.value = get(knob)
     }
 
     // A knob's flow only ever holds what get returns for it.
     @Suppress("UNCHECKED_CAST")
-    override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = flows.computeIfAbsent(knob.id) { MutableStateFlow(get(knob)) }.asStateFlow() as StateFlow<T>
+    override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = flows.computeIfAbsent(knob) { MutableStateFlow(get(knob)) }.asStateFlow() as StateFlow<T>
 
     var memoryMb by KnobRegistry.memoryMb
     var cpus by KnobRegistry.cpus
     var network by KnobRegistry.network
     var audio by KnobRegistry.audio
     var guestRam by KnobRegistry.guestRam
-    var tcpBackend by KnobRegistry.tcpBackend
-    var tcpAddress by KnobRegistry.tcpAddress
     var releaseUrl by KnobRegistry.releaseUrl
     var guiHashes by KnobRegistry.guiHashes
     var startOnBoot by KnobRegistry.startOnBoot
@@ -119,7 +129,7 @@ operator fun <T : Any> Knob<T>.setValue(values: KnobValues, property: KProperty<
     values[this] = value
 }
 
-private class SharedKnobPrefs(private val prefs: SharedPreferences) : KnobPrefs {
+internal class SharedKnobPrefs(private val prefs: SharedPreferences) : KnobPrefs {
     override fun read(key: String, type: KnobType): Any? {
         if (!prefs.contains(key)) return null
         // A value stored as another type throws.

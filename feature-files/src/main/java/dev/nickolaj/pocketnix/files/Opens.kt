@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.mimeTypeOf
 import java.io.File
 import kotlinx.coroutines.flow.StateFlow
@@ -132,7 +133,7 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
 
         fun chooser(intent: Intent): Intent = Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        fun documentUri(c: Context, path: String): Uri = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(c), GuestDocumentsProvider.docId(path))
+        fun documentUri(c: Context, path: String): Uri = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(c), GuestDocumentsProvider.docId(c.featureHost.guest.value.id, path))
 
         fun IntentOf.once(): IntentOf {
             var made: Intent? = null

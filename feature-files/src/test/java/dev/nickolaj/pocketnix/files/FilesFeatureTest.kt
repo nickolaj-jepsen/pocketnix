@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.GuestRecord
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -53,7 +54,7 @@ class FilesFeatureTest {
         override fun rootsChanged() {
             changes.incrementAndGet()
         }
-        override fun retryUploads(files: GuestFiles) {}
+        override fun retryUploads(guest: GuestRecord, files: GuestFiles) {}
     }
 
     private fun feature(foreground: StateFlow<Boolean> = MutableStateFlow(true), starts: Starter = Starts(), roots: FilesPhone = Roots()) = FilesFeature(Opens(foreground, starts) { null }, "test", roots)

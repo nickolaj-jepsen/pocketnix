@@ -7,6 +7,8 @@ import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -50,7 +52,9 @@ interface PhoneClipboard {
  * A stopped guest's transfers still under way are closed; a link drop
  * leaves them be.
  */
-class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion: String) : Feature {
+class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion: String) :
+    Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_CLIPBOARD
 
     private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val streams: TrackedDialer, val hostname: () -> String?, val served: Boolean)
@@ -101,6 +105,14 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
             live.also { live = null }
         } ?: return
         if (closeWindows) l.streams.closeAll()
+    }
+
+    // A clip seen with no guest running isn't the next guest's, and what one guest has says nothing of another.
+    override fun guestChanged(guest: GuestRecord) {
+        synchronized(lock) {
+            pending = null
+            sync = ClipboardSync()
+        }
     }
 
     /**

@@ -4,6 +4,8 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -12,7 +14,9 @@ import kotlinx.coroutines.launch
  * Android folders mounted in the guest: [links] shares [store]'s folders with
  * the agent while it is connected, again whenever they change.
  */
-class HostFsFeature(val store: FolderStore, val links: HostFolderLinks) : Feature {
+class HostFsFeature(val store: FolderStore, val links: HostFolderLinks) :
+    Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_HOST_FS
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
@@ -25,6 +29,8 @@ class HostFsFeature(val store: FolderStore, val links: HostFolderLinks) : Featur
     override fun detach(closeWindows: Boolean) {
         if (closeWindows) links.closeServers()
     }
+
+    override fun guestChanged(guest: GuestRecord) = store.reload()
 
     override fun dump(): List<String> = listOf("hostfs folders=${store.folders.value.size} error=${links.error.value}")
 }

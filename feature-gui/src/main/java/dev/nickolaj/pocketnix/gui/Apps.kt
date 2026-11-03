@@ -87,9 +87,9 @@ fun validAppId(id: String): Boolean = id.length in 1..255 && id.none { it == '/'
  * The guest's app list, its rendered icons and the recent launches, kept
  * in [dir] so the launcher and pins work with the VM off. Thread-safe.
  */
-class AppCatalog(private val dir: File) {
-    private val listFile = File(dir, "apps.json")
-    private val iconDir = File(dir, "icons")
+class AppCatalog(private var dir: File) {
+    private val listFile get() = File(dir, "apps.json")
+    private val iconDir get() = File(dir, "icons")
     private var entries: Map<String, AppEntry> = emptyMap()
     private var recentIds: List<String> = emptyList()
 
@@ -103,6 +103,15 @@ class AppCatalog(private val dir: File) {
 
     init {
         load()
+    }
+
+    /** Takes the list and icons kept in [other], another guest's, in place of these, which stay there. */
+    @Synchronized fun moveTo(other: File) {
+        dir = other
+        entries = emptyMap()
+        recentIds = emptyList()
+        load()
+        _revision.value++
     }
 
     /** Every entry, sorted by id. */

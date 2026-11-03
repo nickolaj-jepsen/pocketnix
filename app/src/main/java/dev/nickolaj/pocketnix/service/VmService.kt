@@ -15,9 +15,11 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.WakeHolder
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.VM_CHANNEL
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.StopActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-/** Keeps the app process, and so the VM's engine and tabs, alive while the VM runs. */
+/** Keeps the app process, and so a local VM and the active guest's tabs, alive while any guest is up. */
 class VmService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watch: Job? = null
@@ -36,7 +38,7 @@ class VmService : Service() {
 
     /** Why the phone is kept awake, for the notification; null while it may sleep. */
     private var wakeLine: String? = null
-    private var lastText = notificationText(VmPhase.Starting)
+    private var last = VmNotice(notificationText(VmPhase.Starting), stoppable = true, off = false)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -51,17 +53,17 @@ class VmService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Every start must reach startForeground, or the system kills the app.
-        startForeground(NOTIFICATION, notification(lastText), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startForeground(NOTIFICATION, notification(last), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         lastStartId = startId
         vm.serviceStarted()
         if (watch == null) {
             watch = scope.launch {
-                vm.phase.collect { phase ->
-                    if (phase.off) {
+                vm.notice.collect { notice ->
+                    if (notice.off) {
                         // Only for the latest start: a restart's start may be on its way.
                         if (stopSelfResult(lastStartId)) stopForeground(STOP_FOREGROUND_REMOVE)
                     } else {
-                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(notificationText(phase)))
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(notice))
                     }
                 }
             }
@@ -90,8 +92,8 @@ class VmService : Service() {
         val line = holders?.let(::wakeText)
         if (line == wakeLine) return
         wakeLine = line
-        if (!vm.phase.value.off) {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(lastText))
+        if (!vm.notice.value.off) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(last))
         }
     }
 
@@ -101,9 +103,9 @@ class VmService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(text: String): Notification {
-        lastText = text
-        val line = wakeLine?.let { "$text · $it" } ?: text
+    private fun notification(notice: VmNotice): Notification {
+        last = notice
+        val line = wakeLine?.let { "${notice.text} · $it" } ?: notice.text
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         // An activity, so it can ask first while GUI windows are open.
         val stop = PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE)
@@ -114,7 +116,7 @@ class VmService : Service() {
             .setStyle(Notification.BigTextStyle().bigText(line))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .apply { if (notice.stoppable) addAction(Notification.Action.Builder(null, "Stop", stop).build()) }
             .build()
     }
 
@@ -123,6 +125,21 @@ class VmService : Service() {
         private const val NOTIFICATION = 1
         private const val TAG = "VmService"
     }
+}
+
+/**
+ * What the foreground notification tells of the guests. The active one's [text]
+ * names it, and [stoppable] is whether Stop has anything of it to end; [off] is
+ * when the service has nothing to keep alive, which a local VM behind another
+ * guest prevents, as it dies with the process.
+ */
+data class VmNotice(val text: String, val stoppable: Boolean, val off: Boolean)
+
+/** [VmNotice] for active [guest] in [phase], with the local VM, named [localName], in [local]. */
+internal fun vmNotice(guest: GuestRecord, phase: VmPhase, local: VmState, localName: String): VmNotice {
+    val behind = guest !is GuestRecord.Local && (local == VmState.Running || local == VmState.Starting)
+    val text = "${guest.name} · ${notificationText(phase)}" + if (behind) " · $localName keeps running" else ""
+    return VmNotice(text, stoppable = !phase.off, off = phase.off && !behind)
 }
 
 /** The foreground notification's line for [phase]. */

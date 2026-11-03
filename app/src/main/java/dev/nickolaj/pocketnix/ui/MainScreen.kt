@@ -62,6 +62,8 @@ fun MainScreen(vm: Vm) {
     val ui = vm.ui
     val state by vm.state.collectAsState()
     val phase by vm.phase.collectAsState()
+    val guest by vm.active.guest.collectAsState()
+    val guests by vm.guests.collectAsState()
     val banners by ui.banners.collectAsState()
     val statusEntries by ui.statusEntries.collectAsState()
     val tabs by ui.tabEntries.collectAsState()
@@ -88,7 +90,7 @@ fun MainScreen(vm: Vm) {
             .imePadding()
     ) {
         StatusBar(
-            status = statusText(phase),
+            status = statusText(phase).let { if (guests.size > 1) "${guest.name} · $it" else it },
             running = running,
             canStart = missing.isEmpty(),
             onStart = { vm.start() },

@@ -152,7 +152,7 @@ class TerminalFeatureTest {
         harness.control,
         { guest?.dialer },
         "test",
-        savedColors,
+        { savedColors },
         { saved.put(it) },
         loadTypeface = loadTypeface
     )
@@ -289,7 +289,7 @@ class TerminalFeatureTest {
                 }
             }
         }.also { agents += it }
-        val terminal = TerminalFeature(Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"), FontCache(cache, "test"), harness.control, { agent.dialer }, "test", null, {})
+        val terminal = TerminalFeature(Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"), FontCache(cache, "test"), harness.control, { agent.dialer }, "test", { null }, {})
         harness.start(agent.dialer, listOf(terminal))
         harness.awaitUp()
 

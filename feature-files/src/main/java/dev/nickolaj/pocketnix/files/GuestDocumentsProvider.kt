@@ -21,6 +21,7 @@ import android.webkit.MimeTypeMap
 import dev.nickolaj.pocketnix.agent.GuestFile
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.RangedFile
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.mimeTypeOf
@@ -33,7 +34,10 @@ import java.io.FileNotFoundException
  * app and every file picker, read-write through the agent's file streams.
  * While the VM is stopped the root is still listed, and says to start it.
  *
- * Document ids are "/" + the path under the root.
+ * The root is the active guest's. Document ids are "/" + the path under the
+ * root, after `@<guest>` for a remote ([docId]): a grant an app kept names its
+ * guest's file, and fails while another guest is active rather than reaching
+ * the same path there.
  */
 class GuestDocumentsProvider : DocumentsProvider() {
     // The copy fallback's close callbacks (the upload of a written file) run here.
@@ -51,9 +55,13 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     private fun files(): GuestFiles = ctx.requireFeature<FilesFeature>().files() ?: throw FileNotFoundException("the VM isn't running; start it in pocketnix")
 
+    private val guestId: String get() = ctx.featureHost.guest.value.id
+
+    /** [docId]'s path under the root; throws FileNotFoundException for another guest's. */
     private fun path(docId: String): String {
-        require(docId.startsWith("/")) { "bad document id $docId" }
-        return docId.removePrefix("/")
+        val (guest, path) = splitDocId(docId) ?: throw IllegalArgumentException("bad document id $docId")
+        if (guest != guestId) throw FileNotFoundException("$docId is another guest's; switch to it in pocketnix")
+        return path
     }
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
@@ -62,7 +70,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         val up = ctx.requireFeature<FilesFeature>().files() != null
         c.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT)
-            add(Root.COLUMN_DOCUMENT_ID, "/")
+            add(Root.COLUMN_DOCUMENT_ID, docId(guestId, ""))
             add(Root.COLUMN_TITLE, ctx.getString(R.string.app_name))
             add(Root.COLUMN_SUMMARY, if (up) host else "Start the VM to see its files")
             add(Root.COLUMN_FLAGS, if (up) Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD else 0)
@@ -79,7 +87,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
             f != null -> row(c, call { f.stat(path(documentId)) })
 
             // The root exists while stopped, so pickers can show why it's empty.
-            documentId == "/" -> row(c, GuestFile("", ctx.getString(R.string.app_name), dir = true, size = 0, mtime = 0, writable = false))
+            documentId == docId(guestId, "") -> row(c, GuestFile("", ctx.getString(R.string.app_name), dir = true, size = 0, mtime = 0, writable = false))
 
             else -> throw FileNotFoundException(documentId)
         }
@@ -101,7 +109,9 @@ class GuestDocumentsProvider : DocumentsProvider() {
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val f = files()
         val p = path(documentId)
-        val ranged = call { f.openRanged(p, mode) } ?: return openCopy(f, documentId, p, mode)
+        // A failed upload's copy stays this guest's, whoever is active when it closes.
+        val guest = ctx.featureHost.guest.value
+        val ranged = call { f.openRanged(p, mode) } ?: return openCopy(f, guest, documentId, p, mode)
         // Its own thread: a slow guest read mustn't stall every other open file.
         val thread = HandlerThread("guest-document").apply { start() }
         // A proxy fd takes only these three; truncating and appending are RangedFile's.
@@ -177,7 +187,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
      * For agents without ranged access: a local copy, uploaded when a writer
      * closes it (apps want seekable descriptors, which a stream isn't).
      */
-    private fun openCopy(f: GuestFiles, documentId: String, p: String, mode: String): ParcelFileDescriptor {
+    private fun openCopy(f: GuestFiles, guest: GuestRecord, documentId: String, p: String, mode: String): ParcelFileDescriptor {
         val pfdMode = ParcelFileDescriptor.parseMode(mode)
         val tmp = File.createTempFile("doc", null, documentsDir().apply { mkdirs() })
         // "w" and "wt" start empty; reading and appending need what's there.
@@ -211,7 +221,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
                 notifyChanged(parentOf(documentId))
             } catch (t: Exception) {
                 Log.e(TAG, "upload $documentId", t)
-                PendingUploads.keep(ctx, p, tmp)
+                PendingUploads.keep(ctx, guest, p, tmp)
             }
         }
     }
@@ -224,7 +234,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
         val made = call { files().create(path(parentDocumentId), name, dir) }
         notifyChanged(parentDocumentId)
-        return docId(made.path)
+        return docId(guestId, made.path)
     }
 
     override fun deleteDocument(documentId: String) {
@@ -235,12 +245,12 @@ class GuestDocumentsProvider : DocumentsProvider() {
     override fun renameDocument(documentId: String, displayName: String): String {
         val renamed = call { files().rename(path(documentId), displayName) }
         notifyChanged(parentOf(documentId))
-        return docId(renamed.path)
+        return docId(guestId, renamed.path)
     }
 
-    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = parentDocumentId == "/" || documentId.startsWith("$parentDocumentId/")
+    override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = documentIsChild(parentDocumentId, documentId)
 
-    override fun getDocumentType(documentId: String): String = if (documentId == "/") {
+    override fun getDocumentType(documentId: String): String = if (splitDocId(documentId)?.second == "") {
         Document.MIME_TYPE_DIR
     } else {
         queryDocument(documentId, arrayOf(Document.COLUMN_MIME_TYPE)).use {
@@ -256,7 +266,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
             if (f.path.isNotEmpty()) flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
         }
         c.newRow().apply {
-            add(Document.COLUMN_DOCUMENT_ID, docId(f.path))
+            add(Document.COLUMN_DOCUMENT_ID, docId(guestId, f.path))
             add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { ctx.featureHost.control.config.value?.hostname ?: ctx.getString(R.string.app_name) })
             add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else mimeTypeOf(f.name))
             add(Document.COLUMN_SIZE, if (f.dir) null else f.size)
@@ -300,9 +310,27 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
         fun authority(context: Context) = "${context.packageName}.files"
 
-        fun docId(path: String) = "/$path"
+        /** The local guest's ids are the bare paths they were before guest records, so its kept grants still work. */
+        fun docId(guest: String, path: String) = if (guest == GuestRecord.LOCAL_ID) "/$path" else "@$guest/$path"
 
-        private fun parentOf(docId: String) = docId.substringBeforeLast('/', "").ifEmpty { "/" }
+        /** The guest and path [docId] names, or null if it isn't a document id. */
+        internal fun splitDocId(docId: String): Pair<String, String>? = when {
+            docId.startsWith("/") -> GuestRecord.LOCAL_ID to docId.removePrefix("/")
+            docId.startsWith("@") && '/' in docId -> docId.substring(1).substringBefore('/') to docId.substringAfter('/')
+            else -> null
+        }
+
+        /** Whether [child] is below [parent], in the same guest. */
+        internal fun documentIsChild(parent: String, child: String): Boolean {
+            val (parentGuest, parentPath) = splitDocId(parent) ?: return false
+            val (childGuest, childPath) = splitDocId(child) ?: return false
+            return parentGuest == childGuest && (parentPath.isEmpty() || childPath.startsWith("$parentPath/"))
+        }
+
+        internal fun parentOf(docId: String): String {
+            val (guest, path) = splitDocId(docId) ?: return docId
+            return docId(guest, path.substringBeforeLast('/', ""))
+        }
 
         /** Tells pickers the root changed, e.g. when the VM starts or stops. */
         fun rootsChanged(context: Context) {

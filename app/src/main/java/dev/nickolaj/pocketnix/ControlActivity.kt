@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.Plan
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiWindowActivity
 import dev.nickolaj.pocketnix.gui.validAppId
@@ -36,12 +37,14 @@ class ControlActivity : Activity() {
             ACTION_LAUNCH -> if (BuildConfig.DEBUG) {
                 val app = intent.getStringExtra(EXTRA_APP).orEmpty()
                 if (validAppId(app)) {
-                    startActivity(GuiWindowActivity.appIntent(this, app, intent.getStringExtra(EXTRA_ACTION).orEmpty(), intent.getBooleanExtra(EXTRA_NEW, false)))
+                    startActivity(GuiWindowActivity.appIntent(this, app, intent.getStringExtra(EXTRA_ACTION).orEmpty(), intent.getBooleanExtra(EXTRA_NEW, false), vm.active.guest.value.id))
                 }
             }
 
             // Debug builds: the setup screen's button (`--es user alice --es services ssh,gui`).
             ACTION_SETUP -> if (BuildConfig.DEBUG) {
+                // A setup is the local guest's: its disk, and its selections.
+                vm.activate(GuestRecord.LOCAL_ID)
                 knobs(intent, ACTION_SETUP)
                 requireFeature<ManagedFeature>().install(Selections(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
             }
@@ -84,12 +87,15 @@ class ControlActivity : Activity() {
         }
     }
 
+    // The guest first: per-guest knobs among the extras are its.
+    @Suppress("DEPRECATION") // Bundle.get: anything but a String isn't the extra's
     private fun start(intent: Intent) {
+        vm.tcpExtra(intent.extras?.get(EXTRA_TCP))
         knobs(intent, null)
         vm.start()
     }
 
-    /** Stores the extras of the knobs that come with [action] (`--ei memoryMb 1024`, `--es tcp 10.0.2.2:9100`). */
+    /** Stores the extras of the knobs that come with [action] (`--ei memoryMb 1024`), for the active guest where they're per guest. */
     @Suppress("DEPRECATION") // Bundle.get: a knob's parse takes whichever type its extra was sent as
     private fun knobs(intent: Intent, action: String?) {
         val s = vm.settings
@@ -106,6 +112,9 @@ class ControlActivity : Activity() {
         const val ACTION_LAUNCH = "dev.nickolaj.pocketnix.action.DEBUG_LAUNCH"
         const val ACTION_SETUP = "dev.nickolaj.pocketnix.action.DEBUG_SETUP"
         const val ACTION_MANAGED = "dev.nickolaj.pocketnix.action.DEBUG_MANAGED"
+
+        /** START, debug builds: `host:port` activates that TCP agent's guest record, and `""` the local guest ([ActiveGuest.tcpExtra]). */
+        const val EXTRA_TCP = "tcp"
 
         // Knob extras (START's, and SETUP's releaseUrl) are declared in KnobRegistry.
         const val EXTRA_USER = "user"

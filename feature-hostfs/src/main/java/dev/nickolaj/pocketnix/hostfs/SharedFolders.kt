@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.edit
+import dev.nickolaj.pocketnix.core.GuestRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,19 +33,47 @@ interface FolderStore {
     fun update(folder: SharedFolder, name: String = folder.name, writable: Boolean = folder.writable)
 
     fun remove(folder: SharedFolder)
+
+    /** Reads the folders again, for the guest that's active now. */
+    fun reload()
+}
+
+/** The app's persisted permissions on SAF trees: there is one for a URI, whichever guests share it. */
+fun interface UriGrants {
+    fun release(uri: String)
+}
+
+/** [UriGrants] in Android's persisted permissions. */
+class AndroidGrants(private val context: Context) : UriGrants {
+    override fun release(uri: String) {
+        val resolver = context.contentResolver
+        val parsed = Uri.parse(uri)
+        // A read-only tree holds only a read grant, which asking for both doesn't release.
+        runCatching { resolver.releasePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            .recoverCatching { resolver.releasePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            .onFailure { Log.w("SharedFolders", "releasing $uri: ${it.message}") }
+    }
 }
 
 /**
- * The folders the user shares with the guest: device state, so the app owns
- * it (docs/configuration.md, Shared Android folders). Each holds a persisted tree permission.
+ * The folders the user shares with the active guest: device state, so the app
+ * owns it (docs/configuration.md, Shared Android folders). Each holds a
+ * persisted tree permission, kept while any guest's list names its URI.
  */
-class SharedFolders(private val context: Context) : FolderStore {
-    private val prefs = context.getSharedPreferences("host-folders", Context.MODE_PRIVATE)
-    private val _folders = MutableStateFlow(load())
+class SharedFolders(
+    private val context: Context,
+    /** The active guest. */
+    private val guest: () -> GuestRecord,
+    /** Every guest. */
+    private val guests: () -> List<GuestRecord>,
+    private val grants: UriGrants = AndroidGrants(context)
+) : FolderStore {
+    private fun prefs(of: GuestRecord) = context.getSharedPreferences(of.prefsName(PREFS), Context.MODE_PRIVATE)
+    private val _folders = MutableStateFlow(load(guest()))
     override val folders: StateFlow<List<SharedFolder>> = _folders.asStateFlow()
 
-    private fun load(): List<SharedFolder> = runCatching {
-        val a = JSONArray(prefs.getString(KEY, "[]"))
+    private fun load(of: GuestRecord): List<SharedFolder> = runCatching {
+        val a = JSONArray(prefs(of).getString(KEY, "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             SharedFolder(it.getString("name"), it.getString("uri"), it.optBoolean("writable", true))
         }
@@ -52,7 +81,7 @@ class SharedFolders(private val context: Context) : FolderStore {
 
     private fun save(list: List<SharedFolder>) {
         val a = JSONArray(list.map { JSONObject().put("name", it.name).put("uri", it.uri).put("writable", it.writable) })
-        prefs.edit { putString(KEY, a.toString()) }
+        prefs(guest()).edit { putString(KEY, a.toString()) }
         _folders.value = list
     }
 
@@ -79,17 +108,22 @@ class SharedFolders(private val context: Context) : FolderStore {
 
     override fun remove(folder: SharedFolder) {
         save(folders.value - folder)
-        if (folders.value.none { it.uri == folder.uri }) {
-            runCatching {
-                context.contentResolver.releasePersistableUriPermission(
-                    Uri.parse(folder.uri),
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-        }
+        if (guests().none { g -> load(g).any { it.uri == folder.uri } }) grants.release(folder.uri)
+    }
+
+    override fun reload() {
+        _folders.value = load(guest())
+    }
+
+    /** Releases the permissions only [removed] holds, for a guest about to go: call while its list is still there. */
+    fun forget(removed: GuestRecord) {
+        val others = guests().filter { it.id != removed.id }.flatMap { load(it) }.map { it.uri }.toSet()
+        for (uri in load(removed).map { it.uri }.distinct() - others) grants.release(uri)
     }
 
     companion object {
+        /** The preference file of the local guest's folders, the base of the others' ([GuestRecord.prefsName]). */
+        const val PREFS = "host-folders"
         private const val TAG = "SharedFolders"
         private const val KEY = "folders"
 

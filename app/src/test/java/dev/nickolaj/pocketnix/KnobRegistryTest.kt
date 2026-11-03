@@ -46,7 +46,7 @@ class KnobRegistryTest {
     @Test
     fun everyKnobOfTodayIsDeclared() {
         val ids = KnobRegistry.all.map { it.id }
-        for (id in listOf("memoryMb", "cpus", "network", "audio", "guestRam", "tcpBackend", "tcpAddress", "releaseUrl", "guiHashes", "startOnBoot", "keepScreenOn", "textSize", "wakeLocks")) {
+        for (id in listOf("memoryMb", "cpus", "network", "audio", "guestRam", "releaseUrl", "guiHashes", "startOnBoot", "keepScreenOn", "textSize", "wakeLocks")) {
             assertTrue("$id is declared", id in ids)
         }
     }
@@ -60,8 +60,6 @@ class KnobRegistryTest {
                 "network" to false,
                 "audio" to true,
                 "guestRam" to false,
-                "tcpBackend" to true,
-                "tcpAddress" to "192.168.1.5:9200",
                 "releaseUrl" to "http://192.168.1.5:8000/",
                 "guiHashes" to true,
                 "startOnBoot" to true,
@@ -78,8 +76,6 @@ class KnobRegistryTest {
         assertFalse(s.network)
         assertTrue(s.audio)
         assertFalse(s.guestRam)
-        assertTrue(s.tcpBackend)
-        assertEquals("192.168.1.5:9200", s.tcpAddress)
         assertEquals("http://192.168.1.5:8000/", s.releaseUrl)
         assertTrue(s.guiHashes)
         assertTrue(s.startOnBoot)
@@ -95,23 +91,10 @@ class KnobRegistryTest {
         val s = settings()
         s.memoryMb = 4096
         s.network = false
-        s.tcpBackend = true
         s.start("cpus" to 1)
         assertEquals(4096, s.memoryMb)
         assertFalse(s.network)
-        assertTrue(s.tcpBackend)
         assertEquals(1, s.cpus)
-    }
-
-    @Test
-    fun anEmptyTcpExtraTurnsTheTcpBackendOff() {
-        val s = settings()
-        s.start("tcp" to "192.168.1.5:9200")
-        assertTrue(s.tcpBackend)
-        assertEquals("192.168.1.5:9200", s.tcpAddress)
-        s.start("tcp" to "")
-        assertFalse(s.tcpBackend)
-        assertEquals("192.168.1.5:9200", s.tcpAddress)
     }
 
     @Test
@@ -135,12 +118,9 @@ class KnobRegistryTest {
     @Test
     fun aDebugOnlyKnobIsIgnoredInRelease() {
         val release = settings(debug = false)
-        release.start("audio" to true, "tcp" to "192.168.1.5:9200")
+        release.start("audio" to true)
         assertFalse(release.audio)
-        assertFalse(release.tcpBackend)
-        val debug = settings()
-        assertFalse(debug.audio)
-        assertFalse(debug.tcpBackend)
+        assertFalse(settings().audio)
     }
 
     @Test
@@ -206,7 +186,7 @@ class KnobRegistryTest {
         assertTrue(s.audio)
         assertEquals("true", listed(s).getValue("audio").getString("value"))
         assertEquals("4096", setKnob(s, "memoryMb", "4096"))
-        assertEquals("192.168.1.5:9200", setKnob(s, "tcpAddress", "192.168.1.5:9200"))
+        assertEquals("http://10.0.2.2:8000", setKnob(s, "releaseUrl", "http://10.0.2.2:8000"))
         assertEquals("", setKnob(s, "releaseUrl", ""))
     }
 
@@ -214,8 +194,8 @@ class KnobRegistryTest {
     @Test
     fun aControlValueIsTheKnobsNotItsExtras() {
         val s = settings()
-        assertEquals("true", setKnob(s, "tcpBackend", "true"))
-        assertTrue(s.tcpBackend)
+        assertEquals("0", setKnob(s, "cpus", "0"))
+        assertEquals(0, s.cpus)
     }
 
     @Test

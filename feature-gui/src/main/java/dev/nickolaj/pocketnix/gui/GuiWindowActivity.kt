@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -48,6 +49,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
@@ -67,6 +69,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+
+/** What a launch asks of the active guest. */
+internal sealed interface LaunchGuest {
+    data object Active : LaunchGuest
+
+    /** The app is [to]'s, which isn't active. */
+    data class Other(val to: GuestRecord) : LaunchGuest
+
+    /** The app's guest was removed. */
+    data object Gone : LaunchGuest
+}
+
+/** What a switch away from [active] ends, for a question that asks first. */
+fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows end."
 
 /**
  * One guest toplevel as an Android window: its own document task, so it has
@@ -299,6 +315,20 @@ class GuiWindowActivity :
             gui.disown(it.id, this)
             gui.launches.forget(it.id)
         }
+        val active = featureHost.guest.value
+        when (val g = launchGuest(t.guest, active, guestLifecycle.guests.value)) {
+            LaunchGuest.Active -> {}
+
+            LaunchGuest.Gone -> {
+                splash?.show(SplashStatus("The guest this app belongs to was removed from pocketnix.", failed = true))
+                return
+            }
+
+            is LaunchGuest.Other -> {
+                askSwitch(active, g.to)
+                return
+            }
+        }
         val s = guestLifecycle.state.value
         if (s == VmState.Stopped || s is VmState.Failed) {
             val missing = guestLifecycle.unmetRequirements()
@@ -309,6 +339,25 @@ class GuiWindowActivity :
             guestLifecycle.start()
         }
         follow(gui.launch(t.app, t.action))
+    }
+
+    /** This app is another guest's: a switch ends what runs on [active], so it asks. */
+    private fun askSwitch(active: GuestRecord, to: GuestRecord) {
+        guestLifecycle.switchBlocked()?.let { why ->
+            splash?.show(SplashStatus(why, failed = true))
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage("This app is on ${to.name}. Switch to it? ${switchEnds(active)}")
+            .setPositiveButton("Switch") { _, _ ->
+                guard("launch: switch to ${to.id}") {
+                    guestLifecycle.activate(to.id)
+                    startLaunch()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finishAndRemoveTask() }
+            .setOnCancelListener { finishAndRemoveTask() }
+            .show()
     }
 
     private fun follow(l: Launch) {
@@ -471,35 +520,47 @@ class GuiWindowActivity :
     }
 
     /** An app-list entry to launch, and the action ("" for none). */
-    internal data class AppTarget(val app: String, val action: String)
+    internal data class AppTarget(val app: String, val action: String, val guest: String = GuestRecord.LOCAL_ID)
 
     companion object {
         internal const val SCHEME = "pocketnix-gui"
         private const val TAG = "GuiWindowActivity"
         private const val KEY_WINDOW = "window"
         private const val KEY_LAUNCH = "launch"
+        private const val GUEST_PARAM = "guest"
         private const val BAR_REVEAL_MS = 4_000L
 
         /**
          * Launches entry [app] ([action] "" for none) on a splash that becomes
          * its window. The same entry and action share a task, so a second tap
          * brings the first forward the way an Android app's icon does;
-         * [newWindow] always starts another.
+         * [newWindow] always starts another. It's guest [guest]'s app; the
+         * local guest's URI names none, as it did before guest records.
          */
-        fun appIntent(context: Context, app: String, action: String = "", newWindow: Boolean = false): Intent {
+        fun appIntent(context: Context, app: String, action: String = "", newWindow: Boolean = false, guest: String = GuestRecord.LOCAL_ID): Intent {
             val uri = Uri.Builder().scheme(SCHEME).authority("app").appendPath(app)
                 .apply { if (action.isNotEmpty()) appendQueryParameter("action", action) }
                 .apply { if (newWindow) appendQueryParameter("new", UUID.randomUUID().toString()) }
+                .apply { if (guest != GuestRecord.LOCAL_ID) appendQueryParameter(GUEST_PARAM, guest) }
                 .build()
             return Intent(Intent.ACTION_VIEW, uri, context, GuiWindowActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
 
         /** An app URI's entry and action. */
-        internal fun parseApp(uri: Uri): AppTarget? {
-            if (uri.scheme != SCHEME || uri.host != "app") return null
-            val app = uri.pathSegments.singleOrNull()?.takeIf(::validAppId) ?: return null
-            return AppTarget(app, uri.getQueryParameter("action").orEmpty())
+        internal fun parseApp(uri: Uri): AppTarget? = appTarget(uri.scheme, uri.host, uri.pathSegments, uri::getQueryParameter)
+
+        /** The entry and action of an app URI in parts. One that names no guest (every pin from before guest records) is the local guest's. */
+        internal fun appTarget(scheme: String?, host: String?, path: List<String>, query: (String) -> String?): AppTarget? {
+            if (scheme != SCHEME || host != "app") return null
+            val app = path.singleOrNull()?.takeIf(::validAppId) ?: return null
+            return AppTarget(app, query("action").orEmpty(), query(GUEST_PARAM) ?: GuestRecord.LOCAL_ID)
+        }
+
+        /** What [wanted], a launch's guest, asks of an app on [active] among [guests]. */
+        internal fun launchGuest(wanted: String, active: GuestRecord, guests: List<GuestRecord>): LaunchGuest = when {
+            wanted == active.id -> LaunchGuest.Active
+            else -> guests.firstOrNull { it.id == wanted }?.let { LaunchGuest.Other(it) } ?: LaunchGuest.Gone
         }
 
         /** Whether a task's base intent is a launch's, which shows its window under the app's URI. */

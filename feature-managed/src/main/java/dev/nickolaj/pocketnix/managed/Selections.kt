@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.managed
 import android.content.Context
 import androidx.core.content.edit
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.GuestRecord
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,9 +49,9 @@ interface ManagedStore {
     var packages: Set<String>
 }
 
-/** [ManagedStore] in the app's `managed` prefs. */
-class ManagedPrefs(context: Context) : ManagedStore {
-    private val prefs = context.getSharedPreferences("managed", Context.MODE_PRIVATE)
+/** [ManagedStore] in the active guest's `managed` prefs. */
+class ManagedPrefs(private val context: Context, private val guest: () -> GuestRecord) : ManagedStore {
+    private val prefs get() = context.getSharedPreferences(guest().prefsName(PREFS), Context.MODE_PRIVATE)
 
     override var selections: Selections?
         get() {
@@ -77,4 +78,9 @@ class ManagedPrefs(context: Context) : ManagedStore {
             return (0 until a.length()).map { a.getString(it) }.toSet()
         }
         set(v) = prefs.edit { putString("packages", JSONArray(v.sorted()).toString()) }
+
+    companion object {
+        /** The preference file of the local guest's selections, the base of the others' ([GuestRecord.prefsName]). */
+        const val PREFS = "managed"
+    }
 }

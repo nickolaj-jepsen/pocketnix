@@ -1,0 +1,201 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.remote.SSH_REQUIREMENT
+import dev.nickolaj.pocketnix.gui.stopQuestion
+import dev.nickolaj.pocketnix.provision.diskInUse
+import dev.nickolaj.pocketnix.service.tileLine
+import dev.nickolaj.pocketnix.service.vmNotice
+import java.nio.file.Files
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Stop, the tile, the notification and the phone's boot act on the active guest, and never reach past it. */
+class ActiveGuestControlsTest {
+    private val files = Files.createTempDirectory("guest-controls").toFile()
+    private val phone = RigAgent()
+    private val desk = RigAgent()
+    private val rig = GuestRig(files, phone.dialer)
+    private val deskRecord = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "desk.lan", 9100, "", "", null)
+
+    @After
+    fun tearDown() {
+        rig.close()
+        phone.close()
+        desk.close()
+        files.deleteRecursively()
+    }
+
+    /** The local VM up, and the remote active in front of it. */
+    private fun localBehindRemote() {
+        rig.onHost { rig.active.start() }
+        rig.await("the local guest's tab") { phone.tabsOpened.get() == 1 }
+        rig.onHost { rig.active.tcpExtra("127.0.0.1:${desk.port}") }
+        rig.await("the remote's tab") { desk.tabsOpened.get() == 1 }
+    }
+
+    @Test
+    fun stopOnARemoteDisconnectsAndLeavesTheLocalEngineAlone() {
+        localBehindRemote()
+        rig.onHost { rig.active.stop() }
+
+        rig.await("the remote stopped") { rig.active.engine.value.state.value == VmState.Stopped }
+        rig.await("the link down") { rig.control.link.value == dev.nickolaj.pocketnix.agent.ControlChannel.Link.Down }
+        rig.await("its tab's stream ended") { desk.tabsEnded.get() == 1 }
+        assertFalse("the remote wasn't asked to power off", "poweroff" in desk.asked)
+        assertFalse("nor the local guest", "poweroff" in phone.asked)
+        assertEquals(VmState.Running, rig.local.state.value)
+        assertEquals(0, rig.local.forceStops)
+        assertEquals("the remote stays active", deskRecord.transport, (rig.store.active.value as GuestRecord.Remote).transport)
+    }
+
+    @Test
+    fun stopOnTheLocalGuestPowersItOff() {
+        rig.onHost { rig.active.start() }
+        rig.await("the link") { phone.controlOpened.get() >= 1 && rig.control.link.value is dev.nickolaj.pocketnix.agent.ControlChannel.Link.Up }
+        // The fake answers but no guest powers off: the engine's state ends the wait.
+        rig.onHost {
+            rig.active.stop()
+        }
+        rig.await("the ask") { "poweroff" in phone.asked }
+        rig.local.state.value = VmState.Stopped
+        rig.await("the stop's end") { !rig.active.stopping.value }
+        assertEquals("no hard stop", 0, rig.local.forceStops)
+    }
+
+    @Test
+    fun theNotificationNamesTheActiveGuest() {
+        val up = VmPhase.Running("box")
+        val onRemote = vmNotice(deskRecord, up, VmState.Stopped, "This phone")
+        assertTrue(onRemote.text, onRemote.text.contains("Desk"))
+        assertTrue(onRemote.stoppable)
+        val local = GuestRecord.Local("Pixel", "avf")
+        assertTrue(vmNotice(local, up, VmState.Running, "Pixel").text.contains("Pixel"))
+    }
+
+    /** The VM dies with the process: the service stays for it after the active guest's stop, and Stop doesn't reach it. */
+    @Test
+    fun theNotificationStaysForTheLocalVmBehindAStoppedRemote() {
+        val stopped = vmNotice(deskRecord, VmPhase.Stopped, VmState.Running, "Pixel")
+        assertFalse("the service keeps the process", stopped.off)
+        assertFalse("nothing of the active guest to stop", stopped.stoppable)
+        assertTrue(stopped.text, stopped.text.contains("Desk") && stopped.text.contains("Pixel"))
+        assertFalse(vmNotice(deskRecord, VmPhase.Stopped, VmState.Starting, "Pixel").off)
+        assertTrue("nothing left to keep alive", vmNotice(deskRecord, VmPhase.Stopped, VmState.Stopped, "Pixel").off)
+        assertTrue(vmNotice(GuestRecord.Local("Pixel", "avf"), VmPhase.Stopped, VmState.Stopped, "Pixel").off)
+    }
+
+    @Test
+    fun theTileNamesTheActiveGuest() {
+        assertTrue(tileLine(deskRecord, VmPhase.Stopped).contains("Desk"))
+        assertTrue(tileLine(deskRecord, VmPhase.Running("box")).contains("box"))
+        assertTrue(tileLine(GuestRecord.Local("Pixel", "avf"), VmPhase.Stopped).contains("Pixel"))
+    }
+
+    @Test
+    fun aStopWithoutPowerAsksAboutDisconnecting() {
+        assertTrue(stopQuestion(emptyList(), power = false, name = "Desk").contains("Desk"))
+        assertFalse(stopQuestion(emptyList(), power = false, name = "Desk") == stopQuestion(emptyList(), power = true, name = "Desk"))
+    }
+
+    @Test
+    fun startOnBootStartsOnlyTheLocalVm() {
+        rig.store.put(deskRecord)
+        rig.onHost { rig.active.activate(deskRecord.id) }
+        rig.onHost { rig.active.stop() }
+        rig.await("the remote stopped") { rig.active.engine.value.state.value == VmState.Stopped }
+        rig.settings.startOnBoot = true
+
+        assertTrue(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
+
+        assertEquals(VmState.Running, rig.local.state.value)
+        assertEquals("the active guest stays", deskRecord.id, rig.store.active.value.id)
+        assertEquals("and isn't connected", VmState.Stopped, rig.active.engine.value.state.value)
+        assertTrue("what keeps the VM alive started", rig.keptAlive > 0)
+    }
+
+    @Test
+    fun startOnBootOffStartsNothing() {
+        assertFalse(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
+        assertEquals(VmState.Stopped, rig.local.state.value)
+    }
+
+    @Test
+    fun startOnBootWaitsForTheUserWhenThePhoneLacksSomething() {
+        rig.settings.startOnBoot = true
+        rig.local.unmet = listOf("disk.image")
+        assertFalse(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
+        assertEquals(VmState.Stopped, rig.local.state.value)
+    }
+
+    /** Provision looks at the disk's own VM, which may run behind a remote that has no disk. */
+    @Test
+    fun theDiskIsInUseBehindARemote() {
+        localBehindRemote()
+        assertFalse(diskInUse(rig.active.engine.value))
+        assertTrue(diskInUse(rig.active.local))
+    }
+
+    /** R3's record with this build's engine: it can be active, and says what it lacks. */
+    @Test
+    fun anSshRecordReportsItsRequirementAndFailsClearly() {
+        val ssh = deskRecord.copy(id = "ssh-desk", transport = GuestRecord.Transport.SSH, user = "me")
+        rig.store.put(ssh)
+        assertTrue(rig.onHost { rig.active.activate(ssh.id) })
+
+        assertEquals(ssh, rig.store.active.value)
+        val engine = rig.active.engine.value
+        assertEquals(listOf(SSH_REQUIREMENT), engine.requirements(rig.context).map { it.id })
+        assertFalse(engine.requirements(rig.context).single().satisfied)
+        assertTrue(engine.state.value is VmState.Failed)
+        assertFalse(rig.active.capabilities.value.power)
+    }
+
+    /** A release build holds no plain TCP, whatever the list says. */
+    @Test
+    fun aTcpRecordInAReleaseBuildConnectsNothing() {
+        GuestRig(Files.createTempDirectory("tcp-release-engine").toFile(), phone.dialer, debug = false).use { release ->
+            release.store.put(deskRecord)
+            release.onHost { release.active.activate(deskRecord.id) }
+            assertTrue(release.active.engine.value.state.value is VmState.Failed)
+            assertEquals(null, release.active.engine.value.dialer)
+        }
+    }
+
+    @Test
+    fun anEditReachesARemoteAtItsNextStart() {
+        val agent = RigAgent()
+        try {
+            val record = deskRecord.copy(host = "127.0.0.1", port = desk.port)
+            rig.store.put(record)
+            rig.onHost { rig.active.activate(record.id) }
+            rig.await("the first agent") { desk.controlOpened.get() >= 1 }
+
+            rig.onHost { rig.active.edit(record.copy(name = "Renamed", port = agent.port)) }
+            assertEquals("Renamed", rig.store.active.value.name)
+            assertEquals("not while connected", 0, agent.controlOpened.get())
+
+            rig.onHost { rig.active.stop() }
+            rig.await("the stop") { rig.active.engine.value.state.value == VmState.Stopped && !rig.active.stopping.value }
+            rig.onHost { rig.active.start() }
+            rig.await("the edited agent") { agent.controlOpened.get() >= 1 }
+        } finally {
+            agent.close()
+        }
+    }
+
+    @Test
+    fun aSwitchWaitsWhileItsBlocked() {
+        val blockedRig = GuestRig(Files.createTempDirectory("guest-blocked").toFile(), phone.dialer, blocker = { "a setup is under way" })
+        blockedRig.use {
+            it.store.put(deskRecord)
+            assertFalse(it.onHost { it.active.activate(deskRecord.id) })
+            assertEquals(GuestRecord.LOCAL_ID, it.store.active.value.id)
+        }
+    }
+}

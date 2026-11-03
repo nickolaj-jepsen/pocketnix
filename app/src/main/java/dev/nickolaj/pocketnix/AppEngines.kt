@@ -4,23 +4,18 @@ import android.content.Context
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
-import dev.nickolaj.pocketnix.engine.remote.TcpEngine
+import dev.nickolaj.pocketnix.engine.remote.remoteEngine
 import dev.nickolaj.pocketnix.host.StorageBalloon
 
-/** The app's explicit list of engines, and which of them [settings] choose. */
-internal class AppEngines(app: Context, private val settings: Settings) {
-    private val avf by lazy { AvfEngine(app, StorageBalloon.RESERVE) }
+/** The app's explicit list of engines: the local guest's, and what reaches a remote's. */
+internal class AppEngines(app: Context, private val debug: Boolean) {
+    /** The local guest's engine, which outlives a switch; one VM per app. */
+    val local: VmEngine = AvfEngine(app, StorageBalloon.RESERVE)
 
-    /** The engine the settings choose now. */
-    fun picked(): VmEngine = if (settings.tcpBackend) {
-        val (host, port) = settings.tcpAddress.split(":").let { it[0] to (it.getOrNull(1)?.toIntOrNull() ?: 9100) }
-        TcpEngine(host, port)
-    } else {
-        avf
-    }
+    fun remote(record: GuestRecord.Remote): VmEngine = remoteEngine(record, debug)
 
     companion object {
-        // Settings' guest: knob values and the active guest are the local one's.
-        val LOCAL_GUEST = GuestRecord.Local("This phone", AvfEngine.ID)
+        /** The local record's engine while `guests.json` doesn't name one. */
+        const val DEFAULT_LOCAL = AvfEngine.ID
     }
 }

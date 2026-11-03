@@ -132,6 +132,10 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  * - `--method knob --arg <id> [--extra value:s:<value>]`: stores a knob's value
  *   ([setKnob]; no extra is an empty value) and answers it as `value`. It only
  *   stores: restarting the VM for a before-boot knob is the caller's
+ * - `--method guests`: the guest records as `guests`, one `<id>\t<name>` line each,
+ *   active or not; the dump's `guests` line says which is active
+ * - `--method guest-remove --arg <id>`: removes a remote and everything it keeps
+ *   here, as its dialog does ([ActiveGuest.remove])
  * - `content read --uri content://<package>.control/stats`: the GUI link's
  *   counters and histograms as one line of JSON (`GuiSession.stats`)
  *
@@ -234,6 +238,10 @@ class ControlProvider : ContentProvider() {
                     runBlocking { vm.features.requireFeature<ForwardFeature>().answerOffer(port, allow) }
                     if (allow) awaitForward(vm, port)
                 }
+
+                "guests" -> out.putString("guests", encode(vm.guests.value.map { "${it.id}\t${it.name}" }))
+
+                "guest-remove" -> if (!onMain { vm.active.remove(arg ?: error("guest-remove needs an id")) }) error("no remote $arg to remove")
 
                 "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings), "UTF-8"))
 

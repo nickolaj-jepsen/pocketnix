@@ -3,9 +3,13 @@ package dev.nickolaj.pocketnix.gui
 import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
+import dev.nickolaj.pocketnix.core.GuestRam
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -73,7 +77,8 @@ class GuiFeature(
     val managedGuest: ManagedGuest,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((GuiFeature) -> FeatureUi)? = null
-) : Feature {
+) : Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_GUI
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
@@ -93,7 +98,12 @@ class GuiFeature(
                 val dialer = host.dialer
                 when {
                     !on -> session.stop(closeWindows = true)
-                    dialer != null -> session.start(dialer, host.knobs[hashes])
+
+                    dialer != null -> {
+                        session.guestRam = guestRamOffered(host.engine.value, GuestRam.mapped)
+                        session.start(dialer, host.knobs[hashes])
+                    }
+
                     else -> session.stop(closeWindows = false)
                 }
             }
@@ -108,4 +118,14 @@ class GuiFeature(
     }
 
     override fun detach(closeWindows: Boolean) = session.stop(closeWindows)
+
+    override fun guestChanged(guest: GuestRecord) = session.guestChanged()
+
+    override fun guestRemoved(guest: GuestRecord) = session.shortcuts.guestRemoved(guest)
 }
+
+/**
+ * Whether the compositor may send guest pages: [mapped] guest RAM is the local
+ * VM's, which may run behind a guest whose [engine] has none of it.
+ */
+internal fun guestRamOffered(engine: EngineCapabilities, mapped: Boolean): Boolean = mapped && engine.guestRam != null

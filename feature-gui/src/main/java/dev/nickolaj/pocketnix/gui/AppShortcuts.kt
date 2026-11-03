@@ -15,6 +15,7 @@ import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.feature.gui.R
@@ -25,8 +26,13 @@ import kotlin.math.roundToInt
  * long-press menus of pocketnix's icon and the apps launcher's. Shortcut
  * calls run on their own thread: they are binder calls, and some throw when
  * Android rate-limits an app in the background.
+ *
+ * The recent apps are the active guest's. A pin is its guest's for good: its id
+ * and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]), and it
+ * changes only while that guest is active. The apps launcher's icon follows the
+ * active guest, as there is one alias for the app.
  */
-class AppShortcuts(private val context: Context, private val catalog: AppCatalog, private val iconSize: () -> Int) {
+class AppShortcuts(private val context: Context, private val catalog: AppCatalog, private val guest: () -> GuestRecord, private val iconSize: () -> Int) {
     private val handler = Handler(HandlerThread("gui-shortcuts").apply { start() }.looper)
     private val sm: ShortcutManager get() = context.getSystemService(ShortcutManager::class.java)
     private val syncNow = Runnable { guard("shortcuts: sync") { sync(catalog.apps.associateBy { it.id }) } }
@@ -48,8 +54,8 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
     fun pin(app: AppEntry): Pin = guard("shortcuts: pin ${app.id}", Pin.UNSUPPORTED) {
         val sm = sm
         if (!sm.isRequestPinShortcutSupported) return@guard Pin.UNSUPPORTED
-        if (sm.pinnedShortcuts.any { appOf(it.id) == app.id }) return@guard Pin.ALREADY
-        sm.requestPinShortcut(info(app, PIN + app.id, null, 0), null)
+        if (ownPins(sm).any { appOf(it.id) == app.id }) return@guard Pin.ALREADY
+        sm.requestPinShortcut(info(app, shortcutId(guest().id, PIN, app.id), null, 0), null)
         Pin.ASKED
     }
 
@@ -66,11 +72,23 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
     fun disable(app: String) {
         handler.post {
             guard("shortcuts: disable $app") {
-                val ids = sm.pinnedShortcuts.filter { it.isEnabled && appOf(it.id) == app }
+                val ids = ownPins(sm).filter { it.isEnabled && appOf(it.id) == app }
                 for (s in ids) sm.disableShortcuts(listOf(s.id), appGone((s.shortLabel ?: app).toString()))
             }
         }
     }
+
+    /** The pins of [removed], which is gone with its apps: they say so instead of opening anything. */
+    fun guestRemoved(removed: GuestRecord) {
+        handler.post {
+            guard("shortcuts: guest ${removed.id} removed") {
+                val pins = sm.pinnedShortcuts.filter { it.isEnabled && guestOf(it.id) == removed.id }
+                for (s in pins) sm.disableShortcuts(listOf(s.id), "${removed.name} was removed from pocketnix")
+            }
+        }
+    }
+
+    private fun ownPins(sm: ShortcutManager) = guest().id.let { active -> sm.pinnedShortcuts.filter { guestOf(it.id) == active } }
 
     private fun setLauncher(on: Boolean) {
         guard("shortcuts: launcher $on") {
@@ -85,7 +103,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     private fun sync(apps: Map<String, AppEntry>) {
         val sm = sm
-        val pinned = sm.pinnedShortcuts
+        val pinned = ownPins(sm)
         val gone = pinned.filter { it.isEnabled && appOf(it.id) !in apps }
         if (gone.isNotEmpty()) {
             Log.i(TAG, "disabling pins of apps the guest no longer has: ${gone.map { it.id }}")
@@ -98,12 +116,13 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, null, 0) })
 
         val recent = catalog.recent.filter { !it.noDisplay }.take(RECENT_SHOWN)
+        val active = guest().id
         val activities = listOfNotNull(
             RECENT_MAIN to ComponentName(context, MAIN_ACTIVITY),
             (RECENT_APPS to launcher).takeIf { launcherEnabled }
         )
         sm.dynamicShortcuts = activities.flatMap { (prefix, activity) ->
-            recent.mapIndexed { rank, app -> info(app, prefix + app.id, activity, rank) }
+            recent.mapIndexed { rank, app -> info(app, shortcutId(active, prefix, app.id), activity, rank) }
         }
     }
 
@@ -111,7 +130,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         .setShortLabel(app.label)
         .setLongLabel(app.label)
         .setIcon(icon(app))
-        .setIntent(GuiWindowActivity.appIntent(context, app.id))
+        .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
         .apply { if (activity != null) setActivity(activity) }
         .build()
@@ -150,7 +169,13 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         /** The activity-alias in the manifest; aliases are named after the code's package, not the application id. */
         const val LAUNCHER_ALIAS = "dev.nickolaj.pocketnix.AppsLauncher"
 
+        /** A shortcut's id: the local guest's are as they were before guest records, so existing pins stay these. */
+        internal fun shortcutId(guest: String, kind: String, app: String): String = if (guest == GuestRecord.LOCAL_ID) kind + app else "@$guest/$kind$app"
+
+        /** The guest a shortcut id names. */
+        internal fun guestOf(shortcutId: String): String = if (shortcutId.startsWith("@")) shortcutId.substring(1).substringBefore('/') else GuestRecord.LOCAL_ID
+
         /** The app a shortcut id names, whichever kind it is. */
-        internal fun appOf(shortcutId: String): String = shortcutId.substringAfter(':')
+        internal fun appOf(shortcutId: String): String = (if (shortcutId.startsWith("@")) shortcutId.substringAfter('/') else shortcutId).substringAfter(':')
     }
 }

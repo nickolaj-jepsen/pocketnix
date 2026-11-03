@@ -7,6 +7,7 @@ import android.service.quicksettings.TileService
 import dev.nickolaj.pocketnix.ControlActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -17,9 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** A Quick Settings tile that starts and stops the VM, showing its state. */
+/** A Quick Settings tile that starts and stops the active guest, naming it and showing its state. */
 class VmTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watch: Job? = null
@@ -27,10 +29,10 @@ class VmTileService : TileService() {
 
     override fun onStartListening() {
         watch = scope.launch {
-            vm.phase.collect { phase ->
+            combine(vm.active.guest, vm.phase) { guest, phase -> guest to phase }.collect { (guest, phase) ->
                 val tile = qsTile ?: return@collect
                 tile.state = if (phase.off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-                tile.subtitle = tileSubtitle(phase)
+                tile.subtitle = tileLine(guest, phase)
                 tile.updateTile()
             }
         }
@@ -71,7 +73,10 @@ class VmTileService : TileService() {
     }
 }
 
-/** The tile's subtitle for [phase]: one short line under the label. */
+/** The tile's subtitle: one short line under the label, for active [guest] in [phase]. */
+internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase)}"
+
+/** [tileLine]'s part for [phase]. */
 internal fun tileSubtitle(phase: VmPhase): String = when (phase) {
     VmPhase.Stopped -> "Stopped"
     is VmPhase.Failed -> "Failed"

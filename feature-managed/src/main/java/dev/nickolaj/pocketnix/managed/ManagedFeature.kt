@@ -10,6 +10,8 @@ import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobValues
 import java.io.File
@@ -75,7 +77,8 @@ class ManagedFeature(
     private val scope: CoroutineScope,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((ManagedFeature) -> FeatureUi)? = null
-) : Feature {
+) : Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_MANAGED
 
     override val knobs: List<Knob<*>> = listOf(releaseUrl)
@@ -125,6 +128,10 @@ class ManagedFeature(
     // The attach's scope ends its sync; an operation under way ends with the link.
     override fun detach(closeWindows: Boolean) {
         attached = false
+    }
+
+    override fun guestChanged(guest: GuestRecord) {
+        _syncError.value = null
     }
 
     override fun dump(): List<String> {

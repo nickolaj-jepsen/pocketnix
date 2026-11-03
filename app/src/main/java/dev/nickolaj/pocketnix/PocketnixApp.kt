@@ -49,6 +49,12 @@ class PocketnixApp :
 
     override fun unmetRequirements(): List<Requirement> = vm.unmetRequirements()
 
+    override val guests: StateFlow<List<GuestRecord>> get() = vm.guests
+
+    override fun activate(id: String): Boolean = vm.activate(id)
+
+    override fun switchBlocked(): String? = vm.switchBlocked()
+
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
         // Here, not in onCreate: content providers run between the two.

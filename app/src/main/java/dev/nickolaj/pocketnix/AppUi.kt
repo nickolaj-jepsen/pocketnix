@@ -32,6 +32,7 @@ const val MENU_SETTINGS = "app.settings"
 const val MENU_REBOOT = "app.reboot"
 const val MENU_RESTART_BOOT_MENU = "app.restart-boot-menu"
 const val MENU_START_BOOT_MENU = "app.start-boot-menu"
+const val MENU_GUESTS = "app.guests"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 
@@ -41,14 +42,18 @@ fun appMenuEntries(
     running: Boolean,
     bootMenu: Boolean,
     canStart: Boolean,
+    power: Boolean = true,
+    showGuests: Boolean = false,
+    guests: () -> Unit = {},
     settings: () -> Unit = {},
     reboot: () -> Unit = {},
     restartBootMenu: () -> Unit = {},
     startBootMenu: () -> Unit = {}
 ): List<MenuEntry> = buildList {
+    if (showGuests) add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", run = settings))
     if (running) {
-        add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp, run = reboot))
+        if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp, run = reboot))
         if (bootMenu) add(MenuEntry(MENU_RESTART_BOOT_MENU, "Restart with boot menu", run = restartBootMenu))
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
@@ -89,12 +94,14 @@ class AppUi(
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet) { link, state, engine, unmet ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet, vm.guests) { link, state, engine, unmet, guests ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = running(state),
             bootMenu = engine.capabilities.bootMenu,
             canStart = unmet.isEmpty(),
+            power = engine.capabilities.power,
+            showGuests = false,
             settings = { open.show("app.settings") { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
@@ -112,7 +119,7 @@ class AppUi(
     }
 
     /** Asks whether to stop the VM, then does. */
-    fun askStop() = confirm(stopQuestion(windowTitles()), vm::stop)
+    fun askStop() = confirm(stopQuestion(windowTitles(), vm.active.capabilities.value.power, vm.active.guest.value.name), vm::stop)
 
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
 

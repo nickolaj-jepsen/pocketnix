@@ -39,7 +39,9 @@ import dev.nickolaj.pocketnix.ofType
 @Composable
 fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
-    val rows = remember { KnobRegistry.rows.filter { s.visible(it.knob) } }
+    val capabilities by vm.active.capabilities.collectAsState()
+    val local = capabilities.localDisk
+    val rows = remember(local) { KnobRegistry.rows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
     val fields = remember { mutableStateMapOf<Knob<*>, Any>().apply { rows.forEach { put(it.knob, it.field(s)) } } }
     var sharedFolders by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
@@ -53,7 +55,8 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!stopped) Text("Changes apply when the VM next starts or the guest reboots.")
                 val context = LocalContext.current
-                val limit = remember { MemoryLimit.read(context) }
+                // Android's limit is on this process, which holds only a local VM.
+                val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
                 for (row in rows) {
                     if (row.onlyWith == null || fields[row.onlyWith] == true) {
                         val field = fields.getValue(row.knob)
@@ -67,7 +70,6 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(enabled = valid, onClick = {
                 rows.forEach { it.save(s, fields.getValue(it.knob)) }
-                vm.reloadEngine()
                 onDismiss()
             }) { Text("Save") }
         },

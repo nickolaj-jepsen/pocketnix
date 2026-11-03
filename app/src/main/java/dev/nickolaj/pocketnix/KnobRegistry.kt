@@ -37,30 +37,6 @@ object KnobRegistry {
     /** Guest RAM in the app's memory, so GUI frames cross without a copy over the stream; off only for A/B tests, so a release build reads the default. */
     val guestRam = Knob("guestRam", KnobType.BOOL, true, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = true)
 
-    /** Run against an agent over TCP ([tcpAddress]) instead of the VM. Its extra is [tcpAddress]'s: `""` turns it off. */
-    val tcpBackend = Knob(
-        "tcpBackend",
-        KnobType.BOOL,
-        false,
-        Visibility.DebugOnly,
-        KnobScope.BEFORE_BOOT,
-        perGuest = false,
-        extra = "tcp",
-        parse = { raw -> (raw as? String)?.isNotEmpty() }
-    )
-
-    /** host:port of the TCP agent; 10.0.2.2 is the emulator's host. An empty extra leaves it as it was. */
-    val tcpAddress = Knob(
-        "tcpAddress",
-        KnobType.STRING,
-        "10.0.2.2:9100",
-        Visibility.DebugOnly,
-        KnobScope.BEFORE_BOOT,
-        perGuest = false,
-        extra = "tcp",
-        parse = { raw -> (raw as? String)?.takeIf { it.isNotEmpty() } }
-    )
-
     /** Where the release's base image and package index are, instead of GitHub; "" for GitHub. */
     val releaseUrl = Knob(
         "releaseUrl",
@@ -86,17 +62,15 @@ object KnobRegistry {
     /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
     val wakeLocks = Knob("wakeLocks", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = true, extra = null)
 
-    val all: List<Knob<*>> = listOf(memoryMb, cpus, network, audio, guestRam, tcpBackend, tcpAddress, releaseUrl, guiHashes, startOnBoot, keepScreenOn, textSize, wakeLocks)
+    val all: List<Knob<*>> = listOf(memoryMb, cpus, network, audio, guestRam, releaseUrl, guiHashes, startOnBoot, keepScreenOn, textSize, wakeLocks)
 
     /** The settings dialog's rows, in order. */
     val rows: List<KnobRow<*>> = listOf(
-        KnobRow(memoryMb, "Memory (MB)"),
-        KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1),
-        KnobRow(network, "Network"),
+        KnobRow(memoryMb, "Memory (MB)", localOnly = true),
+        KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1, localOnly = true),
+        KnobRow(network, "Network", localOnly = true),
         KnobRow(startOnBoot, "Start when the phone boots"),
         KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep"),
-        KnobRow(tcpBackend, "TCP agent backend (debug)"),
-        KnobRow(tcpAddress, "Agent host:port", onlyWith = tcpBackend),
         KnobRow(releaseUrl, "Release files URL (debug)")
     )
 
@@ -124,13 +98,15 @@ object KnobRegistry {
 
 /**
  * [knob]'s settings-dialog row. A [toggle] shows the knob as a switch, its
- * values (on, off); [onlyWith] shows the row only while that switch is on.
+ * values (on, off); [onlyWith] shows the row only while that switch is on;
+ * [localOnly] only for a guest on the phone, as it sizes the VM there.
  */
 data class KnobRow<T : Any>(
     val knob: Knob<T>,
     val label: String,
     val toggle: Pair<T, T>? = null,
-    val onlyWith: Knob<Boolean>? = null
+    val onlyWith: Knob<Boolean>? = null,
+    val localOnly: Boolean = false
 )
 
 fun Visibility.allows(ctx: VisibilityContext): Boolean = when (this) {

@@ -8,34 +8,37 @@ import android.content.pm.PackageManager
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R
+import dev.nickolaj.pocketnix.core.dirIn
 import java.io.File
 import java.util.UUID
 
 /**
  * Saves through the file provider's copy fallback (agents without ranged
  * access) that couldn't reach the guest (the VM stopped, the link dropped):
- * kept in app storage and uploaded when the agent is back, rather than lost.
+ * kept in the guest's app storage and uploaded when its agent is back, rather
+ * than lost; another guest never gets them.
  */
 object PendingUploads {
     private const val TAG = "PendingUploads"
     private const val NOTIFICATION = 99_999
 
-    private fun dir(context: Context) = File(context.filesDir, "pending-uploads").apply { mkdirs() }
+    private fun dir(context: Context, guest: GuestRecord) = File(guest.dirIn(context.filesDir), "pending-uploads").apply { mkdirs() }
 
-    /** Keeps [copy] (moved, not copied) for a later upload to [path]. */
-    fun keep(context: Context, path: String, copy: File) {
+    /** Keeps [copy] (moved, not copied) for a later upload to [path] in [guest]. */
+    fun keep(context: Context, guest: GuestRecord, path: String, copy: File) {
         val id = UUID.randomUUID().toString()
-        val kept = File(dir(context), id)
+        val kept = File(dir(context, guest), id)
         if (!copy.renameTo(kept)) copy.copyTo(kept, overwrite = true).also { copy.delete() }
-        File(dir(context), "$id.path").writeText(path)
+        File(dir(context, guest), "$id.path").writeText(path)
         notify(context, "Couldn't save ${path.substringAfterLast('/')} in the guest", "Kept a copy; it's saved when the VM is back.")
     }
 
-    /** Uploads what's pending; returns how many went through. Blocks. */
-    fun retry(context: Context, files: GuestFiles): Int {
+    /** Uploads what's pending for [guest], through its [files]; returns how many went through. Blocks. */
+    fun retry(context: Context, guest: GuestRecord, files: GuestFiles): Int {
         var done = 0
-        for (target in dir(context).listFiles { f -> f.name.endsWith(".path") }.orEmpty()) {
+        for (target in dir(context, guest).listFiles { f -> f.name.endsWith(".path") }.orEmpty()) {
             val data = File(target.path.removeSuffix(".path"))
             val path = target.readText()
             try {

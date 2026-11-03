@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
@@ -41,7 +42,7 @@ class GuiFeatureLifecycleTest {
     private val harness = FeatureHarness()
     private val guests = mutableListOf<Guest>()
     private val files = Files.createTempDirectory("gui-feature").toFile()
-    private val session = GuiSession(PhoneContext(files), "test", NoOverrides)
+    private val session = GuiSession(PhoneContext(files), "test", { GuestRecord.Local("test", "avf") }, NoOverrides)
 
     // What the terminal heard: each list of windows in tabs, and the window to select.
     private val tabs = CopyOnWriteArrayList<List<Int>>()

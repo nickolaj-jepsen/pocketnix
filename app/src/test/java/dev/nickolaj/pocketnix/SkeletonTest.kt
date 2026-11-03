@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.RealAgent
 import dev.nickolaj.pocketnix.agent.open
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
@@ -20,6 +21,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.backend
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -107,7 +109,7 @@ class SkeletonTest {
             h.control,
             { dialer },
             "pocketnix skeleton",
-            null,
+            { null },
             {}
         )
         h.start(dialer, listOf(terminal))
@@ -143,8 +145,17 @@ class SkeletonTest {
         assertNull(engine.dialer)
     }
 
+    /** D45: the extra makes the debug TCP agent the active guest's record, and its agent the one the features attach to. */
     @Test
-    fun activeGuestIsTheDebugTcpRecord() = pending("F12")
+    fun activeGuestIsTheDebugTcpRecord() = GuestRig(Files.createTempDirectory("skeleton-guests").toFile(), agent.dialer).use { rig ->
+        rig.onHost { rig.active.tcpExtra("127.0.0.1:${agent.port}") }
+        val record = rig.host.guest.value as GuestRecord.Remote
+        assertEquals(GuestRecord.Transport.TCP, record.transport)
+        assertEquals("127.0.0.1" to agent.port, record.host to record.port)
+        assertFalse(rig.host.engine.value.power)
+        val up = runBlocking { withTimeout(10_000) { rig.control.link.filterIsInstance<ControlChannel.Link.Up>().first() } }
+        assertTrue(up.serves("terminal"))
+    }
 
     @Test
     fun mainPathOverSsh() = pending("R3")

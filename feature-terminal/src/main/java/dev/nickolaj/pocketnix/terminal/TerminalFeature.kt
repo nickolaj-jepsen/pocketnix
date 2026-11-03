@@ -9,6 +9,8 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -27,9 +29,11 @@ import org.json.JSONObject
  *
  * Each attach gives a guest with no running terminal a first tab, and applies
  * the config's theme and font. A tab needs nothing from the control link, so
- * tabs open, run and reopen while it's down; a detach leaves them to their own
- * streams, which end with the agent. An agent without the terminal feature
- * gets no tabs and no theme.
+ * tabs open, run and reopen while it's down, and a link's drop leaves them to
+ * their own streams. The guest's stop ends their streams, as a stop that only
+ * disconnects leaves the agent running: the tabs stay, ended. A switch of guest
+ * closes them, and takes the next guest's saved colours. An agent without the
+ * terminal feature gets no tabs and no theme.
  */
 class TerminalFeature(
     val tabs: Tabs,
@@ -38,8 +42,8 @@ class TerminalFeature(
     /** The active guest's agent, null while none runs: [FeatureHost.dialer], reachable before the first attach. */
     private val dialer: () -> AgentDialer?,
     private val appVersion: String,
-    /** The last module's colours, applied at once: the agent answers long after the first frame. */
-    savedColors: Map<String, String>?,
+    /** The active guest's last module colours, applied at once: the agent answers long after the first frame. */
+    private val savedColors: () -> Map<String, String>?,
     private val saveColors: (Map<String, String>) -> Unit,
     override val knobs: List<Knob<*>> = emptyList(),
     private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile,
@@ -47,7 +51,8 @@ class TerminalFeature(
     val actions: TerminalActions? = null,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((TerminalFeature) -> FeatureUi)? = null
-) : Feature {
+) : Feature,
+    GuestScoped {
     override val id = Wire.FEATURE_TERMINAL
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
@@ -75,7 +80,7 @@ class TerminalFeature(
     private var applied: Theme? = null
 
     init {
-        savedColors?.let { applyColors(it, "saved") }
+        savedColors()?.let { applyColors(it, "saved") }
     }
 
     private val unserved: Boolean get() = (control.link.value as? ControlChannel.Link.Up)?.serves(id) == false
@@ -96,7 +101,16 @@ class TerminalFeature(
     }
 
     override fun detach(closeWindows: Boolean) {
-        if (closeWindows) applied = null
+        if (!closeWindows) return
+        applied = null
+        tabs.disconnectAll()
+    }
+
+    override fun guestChanged(guest: GuestRecord) {
+        tabs.closeAll()
+        _typeface.value = null
+        val saved = savedColors()
+        applyColors(saved.orEmpty(), if (saved != null) "saved" else "default")
     }
 
     /** A new terminal tab running [profile], or [command] when set; null while the agent can't be reached. */

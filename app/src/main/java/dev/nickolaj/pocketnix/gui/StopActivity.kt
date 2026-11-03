@@ -11,7 +11,7 @@ import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 
-/** Stops the VM, asking first while GUI windows are open, since they close with it. */
+/** Stops the active guest, asking first while GUI windows are open, since they close with it. */
 class StopActivity :
     Activity(),
     Helper {
@@ -26,7 +26,7 @@ class StopActivity :
             return
         }
         AlertDialog.Builder(this)
-            .setMessage(stopQuestion(windows))
+            .setMessage(stopQuestion(windows, vm.active.capabilities.value.power, vm.active.guest.value.name))
             .setPositiveButton("Stop") { _, _ -> guard("stop") { vm.stop() } }
             .setNegativeButton(android.R.string.cancel, null)
             .setOnDismissListener { finish() }
@@ -38,8 +38,14 @@ class StopActivity :
     }
 }
 
-/** The question before stopping the VM, naming the open windows [titles]. */
-fun stopQuestion(titles: List<String>): String = "Stop the VM? The guest shuts down and every tab ends. ${closingWindows(titles)}".trim()
+/**
+ * The question before stopping guest [name], naming the open windows [titles]:
+ * without [power] over it a stop only disconnects, and it stays up.
+ */
+fun stopQuestion(titles: List<String>, power: Boolean, name: String): String {
+    val what = if (power) "Stop the VM? The guest shuts down and every tab ends." else "Disconnect from $name? It keeps running, and every tab ends."
+    return "$what ${closingWindows(titles)}".trim()
+}
 
 /** "Its windows close too: A, B." for [titles], or "" with none. */
 fun closingWindows(titles: List<String>): String = if (titles.isEmpty()) "" else "Its windows close too: ${titles.joinToString(", ")}."

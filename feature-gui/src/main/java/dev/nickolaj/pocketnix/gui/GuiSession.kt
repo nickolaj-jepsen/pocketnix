@@ -19,7 +19,9 @@ import android.view.SurfaceControl
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.AppForeground
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.feature.gui.R
@@ -44,7 +46,9 @@ import org.json.JSONObject
 class GuiSession(
     private val app: Context,
     appVersion: String,
-    overrides: OverrideStore = PrefsOverrideStore(app)
+    /** The active guest, whose app list, icons and app settings these are. */
+    private val guest: () -> GuestRecord,
+    overrides: OverrideStore = PrefsOverrideStore(app, guest)
 ) : GuiLink.Listener,
     GuiBackend,
     GuiLauncher,
@@ -58,9 +62,9 @@ class GuiSession(
     private val link = GuiLink(appVersion, this)
 
     /** The guest's app list and icons, kept for when the VM is off. */
-    override val catalog = AppCatalog(File(app.filesDir, "gui"))
+    override val catalog = AppCatalog(catalogDir())
     override val launches = Launches(link::send)
-    override val shortcuts = AppShortcuts(app, catalog) { iconSize(large = true) }
+    override val shortcuts = AppShortcuts(app, catalog, guest) { iconSize(large = true) }
 
     /** Each app's size preset and input mode: the module's, under the user's changes. */
     override val appSettings = AppSettings(overrides)
@@ -176,10 +180,22 @@ class GuiSession(
         link.send(Gui.settings(f.first, f.second))
     }
 
+    private fun catalogDir() = File(guest().dirIn(app.filesDir), "gui")
+
+    /** Another guest is active: its app list, icons, app settings and shortcuts take over. */
+    fun guestChanged() {
+        catalog.moveTo(catalogDir())
+        appSettings.reload()
+        shortcuts.update()
+    }
+
+    /** This guest's RAM is the app's to read, which the next [start] tells the compositor. */
+    @Volatile var guestRam = false
+
     /** Keeps the GUI stream connected through [dialer]; [hashes] has the compositor send content hashes to check. */
     override fun start(dialer: AgentDialer, hashes: Boolean) {
         started = true
-        link.start(dialer, hashes)
+        link.start(dialer, hashes, guestRam)
     }
 
     /** Drops the stream; with [closeWindows] (the guest stopped, or turned GUI off) every window goes too. */

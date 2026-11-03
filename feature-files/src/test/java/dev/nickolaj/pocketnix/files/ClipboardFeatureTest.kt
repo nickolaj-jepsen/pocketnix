@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -157,6 +158,21 @@ class ClipboardFeatureTest {
         feature.clipboardSeen(clip)
         assertEquals("from android", nextRequest()!!.getString("text"))
         assertNull(requests.poll())
+    }
+
+    /** A clip seen with no guest running would otherwise go to the next one started. */
+    @Test
+    fun aKeptClipIsNotTheNextGuests() {
+        val clipboard = Clipboard()
+        val feature = ClipboardFeature(clipboard, "test")
+        val marker = Marker()
+        clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
+        feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("from android")))
+        feature.guestChanged(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null))
+
+        harness.start(agent(emptyList()).dialer, listOf(feature, marker))
+        harness.awaitTrue("the feature's attach") { marker.attached }
+        assertNull(requests.poll(1, TimeUnit.SECONDS))
     }
 
     @Test

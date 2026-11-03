@@ -7,7 +7,6 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
-import dev.nickolaj.pocketnix.core.GuestRam
 import java.io.EOFException
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -48,10 +47,13 @@ class GuiLink(
 
     val connected: Boolean get() = writer != null
 
-    /** (Re)starts the link; [hashes] asks the compositor for content hashes. */
-    fun start(dialer: AgentDialer, hashes: Boolean = false) {
+    /**
+     * (Re)starts the link; [hashes] asks the compositor for content hashes, and
+     * [guestRam] offers it this guest's RAM as the app maps it.
+     */
+    fun start(dialer: AgentDialer, hashes: Boolean = false, guestRam: Boolean = false) {
         stop()
-        val t = Thread({ run(dialer, hashes) }, "gui-link").apply { isDaemon = true }
+        val t = Thread({ run(dialer, hashes, guestRam) }, "gui-link").apply { isDaemon = true }
         thread = t
         t.start()
     }
@@ -74,7 +76,7 @@ class GuiLink(
         w.send(frame)
     }
 
-    private fun run(dialer: AgentDialer, hashes: Boolean) {
+    private fun run(dialer: AgentDialer, hashes: Boolean, guestRam: Boolean) {
         val me = Thread.currentThread()
         var backoff = MIN_BACKOFF_MS
         var downLogged = false
@@ -95,7 +97,7 @@ class GuiLink(
                 stream = s
                 if (thread !== me) break
                 w = Writer(s)
-                w.send(Gui.hello(appVersion, hashes, GuestRam.mapped))
+                w.send(Gui.hello(appVersion, hashes, guestRam))
                 val reader = GuiReader(s.input)
                 val hello = when (val first = reader.next() ?: throw EOFException("the compositor closed before its hello")) {
                     is GuiMessage.Hello -> first
