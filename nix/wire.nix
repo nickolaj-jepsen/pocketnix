@@ -1252,7 +1252,7 @@ in rec {
   video = {
     frames = {
       doc = "Video stream frame types (docs/video-protocol.md).";
-      targets = ["rust"];
+      targets = ["kotlin" "rust"];
       rustType = "u8";
       hex = true;
       entries = [
@@ -1269,7 +1269,7 @@ in rec {
           value = 82;
         }
         {
-          # `gui`'s PRESENTED is another frame, and they render into one file.
+          # `gui`'s PRESENTED is another frame, and they render into one Rust file.
           name = "PRESENTED";
           rust = "PRESENTED_UNIT";
           value = 83;
@@ -1278,7 +1278,7 @@ in rec {
     };
     limits = {
       doc = "What a video stream keeps to.";
-      targets = ["rust"];
+      targets = ["kotlin" "rust"];
       rustType = "usize";
       entries = [
         {
