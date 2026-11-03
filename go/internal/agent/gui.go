@@ -17,14 +17,20 @@ import (
 // guiSocket returns the session user's runtime directory and the GUI
 // socket's path.
 func guiSocket(cfg *File) (runtime, path string, err error) {
+	return runtimeSocket(cfg, cfg.GUISocket, protocol.GUISocket)
+}
+
+// runtimeSocket returns the session user's runtime directory and a socket's
+// path: configured, absolute or relative to that directory, or else fallback.
+func runtimeSocket(cfg *File, configured, fallback string) (runtime, path string, err error) {
 	u, err := sessionUser(cfg.User)
 	if err != nil {
 		return "", "", err
 	}
 	runtime = runtimeDir(u.uid)
-	path = cfg.GUISocket
+	path = configured
 	if path == "" {
-		path = protocol.GUISocket
+		path = fallback
 	}
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(runtime, path)
@@ -33,10 +39,7 @@ func guiSocket(cfg *File) (runtime, path string, err error) {
 }
 
 // dialGUI connects to the compositor's GUI socket, or refuses with
-// [protocol.CodeDisabled] while the GUI is off. The runtime directory is the
-// user's, so the socket is opened through its os.Root and connected to by that
-// descriptor: nothing the user puts there can lead root's connection to
-// another socket.
+// [protocol.CodeDisabled] while the GUI is off.
 func dialGUI(cfg *File) (*net.UnixConn, error) {
 	if !cfg.GUI.HasBackend(protocol.BackendWayland) {
 		return nil, protocol.Errorf(protocol.CodeDisabled, "GUI is not enabled")
@@ -45,7 +48,15 @@ func dialGUI(cfg *File) (*net.UnixConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) error { return fmt.Errorf("GUI socket %s: %w", p, err) }
+	return dialInRuntime(runtime, p, "GUI socket")
+}
+
+// dialInRuntime connects to a backend's socket p below the session user's
+// runtime directory. That directory is the user's, so the socket is opened
+// through its os.Root and connected to by that descriptor: nothing the user
+// puts there can lead root's connection to another socket.
+func dialInRuntime(runtime, p, what string) (*net.UnixConn, error) {
+	fail := func(err error) error { return fmt.Errorf("%s %s: %w", what, p, err) }
 	dir, err := configuredDir(runtime, filepath.Dir(p), false, nil)
 	if err != nil {
 		return nil, fail(err)
@@ -77,12 +88,18 @@ func dialGUI(cfg *File) (*net.UnixConn, error) {
 	return conn.(*net.UnixConn), nil
 }
 
-// dialVideo reaches the video bridge's socket (docs/video-protocol.md).
+// dialVideo connects to the video bridge's socket (docs/video-protocol.md), or
+// refuses with [protocol.CodeDisabled] without the backend. Its socket
+// activation is what starts the bridge.
 func dialVideo(cfg *File) (*net.UnixConn, error) {
 	if !cfg.GUI.HasBackend(protocol.BackendVideo) {
 		return nil, protocol.Errorf(protocol.CodeDisabled, "the video backend is not installed")
 	}
-	return nil, protocol.Errorf(protocol.CodeUnavailable, "no video bridge in this build")
+	runtime, p, err := runtimeSocket(cfg, cfg.VideoSocket, protocol.VideoSocket)
+	if err != nil {
+		return nil, err
+	}
+	return dialInRuntime(runtime, p, "video socket")
 }
 
 // backendFeatures drops from versions the GUI backends gui didn't install:

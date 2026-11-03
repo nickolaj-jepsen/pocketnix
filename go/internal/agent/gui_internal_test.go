@@ -38,20 +38,9 @@ func TestBackendsChooseTheFeatures(t *testing.T) {
 }
 
 func TestVideoStreamNeedsItsBackend(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		gui  *protocol.GUI
-		code string
-	}{
-		{"not installed", &protocol.GUI{Enable: true}, protocol.CodeDisabled},
-		{"installed, no bridge yet", &protocol.GUI{Enable: true, Backends: []string{"video"}}, protocol.CodeUnavailable},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			_, err := dialVideo(&File{Config: protocol.Config{GUI: c.gui}})
-			if got := protocol.CodeOf(err); got != c.code {
-				t.Errorf("code = %q, want %q (%v)", got, c.code, err)
-			}
-		})
+	_, err := dialVideo(&File{Config: protocol.Config{GUI: &protocol.GUI{Enable: true}}})
+	if got := protocol.CodeOf(err); got != protocol.CodeDisabled {
+		t.Errorf("code = %q, want %q (%v)", got, protocol.CodeDisabled, err)
 	}
 }
 

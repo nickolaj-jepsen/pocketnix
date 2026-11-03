@@ -41,6 +41,9 @@ type File struct {
 	// GUISocket is the compositor's GUI socket: absolute, or relative to the
 	// session user's runtime directory; empty is [protocol.GUISocket].
 	GUISocket string `json:"guiSocket,omitempty"`
+	// VideoSocket is the video bridge's handover socket, the same way; empty
+	// is [protocol.VideoSocket].
+	VideoSocket string `json:"videoSocket,omitempty"`
 	// ForwardOffers is absent, and so off, in a config the module didn't write.
 	ForwardOffers ForwardOffersConfig `json:"forwardOffers"`
 	// Managed makes the guest rebuild its own flake (pocketnix.guest.managed).

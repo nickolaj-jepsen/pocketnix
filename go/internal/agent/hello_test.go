@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -145,5 +146,31 @@ func TestUnknownBackendIsRefused(t *testing.T) {
 	h.write(videoConfig("vidoe"))
 	if err := h.srv.Reload(); err == nil {
 		t.Error("a config with an unknown backend loaded")
+	}
+}
+
+func TestVideoHandsTheStreamToTheBridge(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "video.sock")
+	conns := fakeBackend(t, sock)
+	cfg := videoConfig("wayland", "video")
+	cfg["videoSocket"] = sock
+	h := start(t, cfg, unixAddr)
+
+	app, err := h.client.Dial()
+	must(t, err)
+	defer app.Close()
+	must(t, protocol.WriteJSON(app, map[string]any{
+		"type": protocol.TypeHello, "version": protocol.Version, "stream": protocol.StreamVideo,
+		"width": 504, "codecs": []string{"h264"},
+	}))
+	bridge := accepted(t, conns)
+	// Fields only the bridge reads come with the Hello.
+	if bridge.hello["width"] != float64(504) {
+		t.Errorf("the bridge's Hello: %v", bridge.hello)
+	}
+	got, err := protocol.ReadHello(app)
+	must(t, err)
+	if got.Agent != "backend" {
+		t.Errorf("the app's answer came from %q", got.Agent)
 	}
 }
