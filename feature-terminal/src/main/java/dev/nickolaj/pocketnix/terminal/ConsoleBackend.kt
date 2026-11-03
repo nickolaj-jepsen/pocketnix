@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.terminal
 
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 
 /** A terminal backend showing this console. Its session never ends: the console outlives VM runs. */

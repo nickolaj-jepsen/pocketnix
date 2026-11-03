@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix
 
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestFiles
@@ -20,6 +19,7 @@ import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.terminal.PtyBackend
+import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException

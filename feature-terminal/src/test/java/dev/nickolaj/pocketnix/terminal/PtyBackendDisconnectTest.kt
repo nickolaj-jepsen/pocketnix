@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.terminal
 
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.Frames
 import java.util.concurrent.CountDownLatch

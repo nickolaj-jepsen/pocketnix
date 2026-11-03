@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix
 
 import android.content.ContextWrapper
-import com.termux.terminal.TerminalBackend
 import com.termux.terminal.drainOutput
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Protocol
@@ -18,6 +17,7 @@ import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
+import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.backend
 import java.io.ByteArrayOutputStream

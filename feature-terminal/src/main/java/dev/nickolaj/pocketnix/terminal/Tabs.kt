@@ -4,10 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.util.Log
-import com.termux.terminal.TerminalBackend
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.terminal.termux.forTermux
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -99,7 +99,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     // Started at a default size rather than at the view's first layout, which a
     // hidden activity never gets; attaching to the view resizes it.
-    private fun session(backend: TerminalBackend) = TerminalSession(backend, TRANSCRIPT_ROWS, client).apply { updateSize(80, 24, 1, 1) }
+    private fun session(backend: TerminalBackend) = TerminalSession(backend.forTermux(), TRANSCRIPT_ROWS, client).apply { updateSize(80, 24, 1, 1) }
 
     private val _tabs = MutableStateFlow(listOf(console))
     val tabs: StateFlow<List<Tab>> = _tabs.asStateFlow()

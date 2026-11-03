@@ -1,11 +1,11 @@
 package dev.nickolaj.pocketnix.agent
 
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.files.ClipSnapshot
 import dev.nickolaj.pocketnix.files.GuestCopy
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.UdpForwarder
 import dev.nickolaj.pocketnix.terminal.PtyBackend
+import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.DatagramPacket

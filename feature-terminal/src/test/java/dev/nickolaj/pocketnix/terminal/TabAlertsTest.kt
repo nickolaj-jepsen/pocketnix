@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
 import android.content.ContextWrapper
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TabAlerts.Companion.shouldNotify
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
 import android.util.Log
-import com.termux.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.AgentStream
