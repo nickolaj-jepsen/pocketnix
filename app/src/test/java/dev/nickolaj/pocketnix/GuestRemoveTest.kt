@@ -197,5 +197,8 @@ class GuestRemoveTest {
         assertTrue(rig.store.deleteFiles("inner"))
         assertFalse(inner.exists())
         assertTrue("a link inside goes, not what it points at", disk.exists())
+
+        // Or the teardown's deleteRecursively follows it back into the directory it's deleting, and can trip over itself.
+        Files.delete(File(files, "guests/evil").toPath())
     }
 }
