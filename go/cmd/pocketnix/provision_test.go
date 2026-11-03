@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
 // testImage is larger than the fake's push limit and mostly zeros.
@@ -20,6 +22,17 @@ func testImage(t *testing.T) (string, []byte) {
 	p := filepath.Join(t.TempDir(), "disk.raw")
 	os.WriteFile(p, img, 0o644)
 	return p, img
+}
+
+func TestReleaseURL(t *testing.T) {
+	for format, want := range map[string]string{
+		protocol.ReleaseAPKFormat:       "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v0.4.0/pocketnix-0.4.0.apk",
+		protocol.ReleaseBaseImageFormat: "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v0.4.0/pocketnix-base-0.4.0.img.gz",
+	} {
+		if got := releaseURL(format, "0.4.0"); got != want {
+			t.Errorf("releaseURL(%q) = %q, want %q", format, got, want)
+		}
+	}
 }
 
 func provisionFor(t *testing.T, args ...string) error {

@@ -38,7 +38,7 @@ var (
 	userName = regexp.MustCompile("^" + protocol.UserNamePattern + "$")
 	// pinLine is the seeded flake.nix's pocketnix input; a flake.nix without
 	// it isn't pinned by the app. The other side is nix/managed/flake.nix.
-	pinLine = regexp.MustCompile(`(inputs\.pocketnix\.url\s*=\s*"github:nickolaj-jepsen/pocketnix/v)([^"]*)(")`)
+	pinLine = regexp.MustCompile(`(inputs\.pocketnix\.url\s*=\s*"` + regexp.QuoteMeta(protocol.ReleaseFlakePrefix) + `)([^"]*)(")`)
 )
 
 // Options are an update-check's or update-apply's.
@@ -248,7 +248,7 @@ func pinOverride(flake, pin string) ([]string, error) {
 	if string(m[2]) == pin {
 		return []string{}, nil
 	}
-	return []string{"--override-input", "pocketnix", "github:nickolaj-jepsen/pocketnix/v" + pin}, nil
+	return []string{"--override-input", "pocketnix", protocol.ReleaseFlakePrefix + pin}, nil
 }
 
 // flakeStamp fingerprints the flake's files, so an apply can tell that the

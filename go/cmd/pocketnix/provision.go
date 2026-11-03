@@ -24,6 +24,7 @@ import (
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/image"
+	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
 
 const provisionUsage = `usage: pocketnix provision [--image <file|installable>] [flags]
@@ -428,11 +429,16 @@ func nixBuild(installable string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
+// releaseURL is where release version publishes the asset that format names.
+func releaseURL(format, version string) string {
+	return fmt.Sprintf(protocol.ReleaseURLFormat, version) + fmt.Sprintf(format, version)
+}
+
 func downloadRelease(version, dst string) error {
 	if version == "dev" || version == "0.0.0" {
 		return fmt.Errorf("this CLI (%s) has no release APK", version)
 	}
-	url := fmt.Sprintf("https://github.com/nickolaj-jepsen/pocketnix/releases/download/v%s/pocketnix-%s.apk", version, version)
+	url := releaseURL(protocol.ReleaseAPKFormat, version)
 	resp, err := http.Get(url)
 	if err != nil {
 		return err
@@ -466,8 +472,8 @@ func downloadBaseImage(version, dst string) error {
 	if version == "dev" || version == "0.0.0" {
 		return fmt.Errorf("this CLI (%s) has no release image; pass --image", version)
 	}
-	base := fmt.Sprintf("https://github.com/nickolaj-jepsen/pocketnix/releases/download/v%s/pocketnix-base-%s.img.gz", version, version)
-	sum, err := httpText(base + ".sha256")
+	base := releaseURL(protocol.ReleaseBaseImageFormat, version)
+	sum, err := httpText(base + protocol.ReleaseSumSuffix)
 	if err != nil {
 		return err
 	}
