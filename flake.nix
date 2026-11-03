@@ -404,6 +404,11 @@
         x86_64-linux.qemu-engine = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {
           image = self.packages.x86_64-linux.example-image;
         };
+        # x86_64 only, as qemu-engine: a push from CI's aarch64 job would publish the library's build without its notices.
+        x86_64-linux.ghostty-fuzz = import ./nix/ghostty-fuzz.nix {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          ghostty = ghosttyFor nixpkgs.legacyPackages.x86_64-linux;
+        };
         x86_64-linux.agent = import ./nix/test.nix {
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
