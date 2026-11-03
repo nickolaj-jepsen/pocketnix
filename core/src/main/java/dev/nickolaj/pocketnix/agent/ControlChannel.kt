@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.agent
 
 import android.util.Log
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.peerText
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -32,7 +34,9 @@ class ControlChannel(
     private val scope: CoroutineScope,
     private val appVersion: String,
     /** How long the agent may be quiet before a ping; three times this without a word drops the stream. */
-    private val keepaliveMs: Long = 15_000
+    private val keepaliveMs: Long = 15_000,
+    /** The first wait between dials. */
+    private val minBackoffMs: Long = MIN_BACKOFF_MS
 ) {
     sealed interface Link {
         data object Down : Link
@@ -106,10 +110,22 @@ class ControlChannel(
     /** An agent that sends codes echoes every request's id, so its error without one (a line it couldn't read) answers none. */
     private fun stray(msg: JSONObject): Boolean = !msg.has("id") && msg.optString("code").isNotEmpty()
 
-    fun start(dialer: AgentDialer) {
+    private val retry = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Ends a wait between dials, as something that was in the way may have gone: the app came back, or the network did. */
+    fun retryNow() {
+        retry.tryEmit(Unit)
+    }
+
+    /**
+     * Talks to [dialer]'s agent until [stop]. [patient] dials rarely once an
+     * agent has been absent for a while, which suits a VM on this phone and not
+     * a machine that may be back at any moment.
+     */
+    fun start(dialer: AgentDialer, patient: Boolean = true) {
         stop()
         job = scope.launch(Dispatchers.IO) {
-            var backoff = MIN_BACKOFF_MS
+            var backoff = minBackoffMs
             var downSince = System.currentTimeMillis()
             while (isActive) {
                 var s: AgentStream? = null
@@ -120,10 +136,10 @@ class ControlChannel(
                     if (!isActive) break
                     stream = s
                     unsupported.clear()
-                    val up = Link.Up(hello.optString("agent"), hello.optBoolean("storageBalloon"), Protocol.features(hello), connections.incrementAndGet())
+                    val up = Link.Up(peerText(hello.optString("agent")), hello.optBoolean("storageBalloon"), Protocol.features(hello), connections.incrementAndGet())
                     _link.value = up
-                    Log.i(TAG, "control stream up (agent ${hello.optString("agent")})")
-                    backoff = MIN_BACKOFF_MS
+                    Log.i(TAG, "control stream up (agent ${up.agentVersion})")
+                    backoff = minBackoffMs
                     val keepalive = launch { keepalive(s) }
                     try {
                         readLoop(s, up.features)
@@ -133,7 +149,7 @@ class ControlChannel(
                     }
                 } catch (e: AgentException) {
                     Log.w(TAG, "agent refused the control stream: ${e.message}")
-                    _link.value = Link.Refused(e.message ?: "refused")
+                    _link.value = Link.Refused(peerText(e.message ?: "refused"))
                     return@launch
                 } catch (e: IOException) {
                     // Expected while the guest boots; the agent listens late.
@@ -148,10 +164,8 @@ class ControlChannel(
                         if (_link.value is Link.Up) _link.value = Link.Down
                     }
                 }
-                delay(backoff)
-                // An agent that hasn't come in [SLOW_AFTER_MS] isn't booting: stop asking virtmgr so often.
-                val cap = if (System.currentTimeMillis() - downSince > SLOW_AFTER_MS) MAX_SLOW_BACKOFF_MS else MAX_BACKOFF_MS
-                backoff = (backoff * 2).coerceAtMost(cap)
+                val nudged = withTimeoutOrNull(backoff) { retry.first() } != null
+                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, System.currentTimeMillis() - downSince, patient)
             }
         }
     }
@@ -274,11 +288,11 @@ class ControlChannel(
     /**
      * Talks to [dialer]'s agent while the VM is [VmState.Running]. In any other
      * state, a reboot's Starting included, it stops and forgets what the last
-     * boot's agent said: none of it is the next boot's.
+     * boot's agent said: none of it is the next boot's. See [start] for [patient].
      */
-    fun follow(state: VmState, dialer: AgentDialer?) {
+    fun follow(state: VmState, dialer: AgentDialer?, patient: Boolean = true) {
         if (state == VmState.Running) {
-            dialer?.let { start(it) }
+            dialer?.let { start(it, patient) }
         } else {
             stop()
             clear()
@@ -293,12 +307,22 @@ class ControlChannel(
         _portListeners.value = null
     }
 
-    private companion object {
-        const val TAG = "ControlChannel"
+    internal companion object {
+        private const val TAG = "ControlChannel"
         const val MIN_BACKOFF_MS = 250L
         const val MAX_BACKOFF_MS = 2_000L
         const val MAX_SLOW_BACKOFF_MS = 30_000L
         const val SLOW_AFTER_MS = 120_000L
         const val KEEPALIVE_MISSES = 3
+
+        /**
+         * The wait after [backoff] with the agent absent for [downForMs]. An agent
+         * that hasn't come in [SLOW_AFTER_MS] isn't booting: [patient] stops asking
+         * virtmgr so often.
+         */
+        internal fun nextBackoff(backoff: Long, downForMs: Long, patient: Boolean): Long {
+            val cap = if (patient && downForMs > SLOW_AFTER_MS) MAX_SLOW_BACKOFF_MS else MAX_BACKOFF_MS
+            return (backoff * 2).coerceAtMost(cap)
+        }
     }
 }

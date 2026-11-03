@@ -1,6 +1,7 @@
 // The app's side of the agent wire protocol; go/internal/protocol is the contract, and [Wire] its constants.
 package dev.nickolaj.pocketnix.agent
 
+import dev.nickolaj.pocketnix.core.peerText
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
@@ -121,7 +122,10 @@ class AgentException(message: String, sentCode: String? = null) : IOException(me
 
     companion object {
         /** The exception for an agent's error message ([Wire.TYPE_ERROR]). */
-        fun of(msg: JSONObject) = AgentException(msg.optString("message"), msg.optString("code"))
+        fun of(msg: JSONObject) = AgentException(peerText(msg.optString("message"), MESSAGE_MAX, keepLines = true), msg.optString("code"))
+
+        // Generous: a failed build's message is shown whole.
+        private const val MESSAGE_MAX = 4096
     }
 }
 
@@ -189,7 +193,7 @@ data class GuestConfig(
             val theme = t.optJSONObject("theme") ?: JSONObject()
             val colors = theme.optJSONObject("colors") ?: JSONObject()
             return GuestConfig(
-                hostname = o.optString("hostname"),
+                hostname = peerText(o.optString("hostname")),
                 forwards = o.optJSONArray("forwards").objects().takeIf { features.serves(Wire.FEATURE_FORWARD) }.orEmpty().map {
                     val guest = it.getInt("guestPort")
                     Forward(

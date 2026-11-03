@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.agent
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,39 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControlChannelTest {
+    @Test
+    fun onlyAPatientChannelSlowsDownForAnAbsentAgent() {
+        val long = ControlChannel.SLOW_AFTER_MS + 1
+        assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, 0, patient = true))
+        assertEquals(ControlChannel.MAX_SLOW_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_SLOW_BACKOFF_MS, long, patient = true))
+        assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, long, patient = false))
+    }
+
+    /** The app coming back, or the network, needn't wait out a long backoff. */
+    @Test
+    fun retryNowEndsTheWaitBetweenDials() {
+        val dials = AtomicInteger()
+        val dialer = AgentDialer {
+            dials.incrementAndGet()
+            throw IOException("down")
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val channel = ControlChannel(scope, "test", minBackoffMs = 3_600_000L)
+            channel.start(dialer)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (dials.get() < 1 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+            while (dials.get() < 2 && System.currentTimeMillis() < deadline) {
+                channel.retryNow()
+                Thread.sleep(5)
+            }
+            assertEquals(2, dials.get())
+            channel.stop()
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val agents = mutableListOf<FakeAgent>()
 
