@@ -111,7 +111,8 @@ class PtyBackend(
                 connected.await()
                 val s = stream ?: return@execute
                 runCatching {
-                    synchronized(s) { Frames.write(s.output, Frames.RESIZE, Frames.resize(rows, columns)) }
+                    // A winsize's pixels are the whole terminal's, not a cell's.
+                    synchronized(s) { Frames.write(s.output, Frames.RESIZE, Frames.resize(rows, columns, columns * cellWidthPixels, rows * cellHeightPixels)) }
                 }
             }
         }

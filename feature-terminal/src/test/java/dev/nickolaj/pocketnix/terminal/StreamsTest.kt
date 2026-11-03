@@ -61,6 +61,24 @@ class StreamsTest {
     }
 
     @Test
+    fun aResizeCarriesTheTerminalsPixelSize() {
+        val resize = ArrayBlockingQueue<List<Int>>(1)
+        val agent = FakeAgent { c ->
+            while (true) {
+                val f = Frames.read(c.input) ?: break
+                if (f.type != Frames.RESIZE) continue
+                val b = ByteBuffer.wrap(f.payload)
+                resize.add(List(4) { b.short.toInt() and 0xffff })
+            }
+        }.also { servers += it }
+        val pty = PtyBackend(agent.dialer, null, "test")
+        pty.start(80, 24, 1, 1, RecordingSink())
+        pty.resize(100, 30, 12, 24)
+        assertEquals("rows, columns, width, height", listOf(30, 100, 1200, 720), resize.poll(5, TimeUnit.SECONDS))
+        pty.close()
+    }
+
+    @Test
     fun ptyFramesArriveWholeAndInOrder() {
         val frames = (1..50).map { i -> ByteArray(i * 997) { i.toByte() } }
         val dialer = rawAgent("""{"type":"hello","version":1}""") { out ->
