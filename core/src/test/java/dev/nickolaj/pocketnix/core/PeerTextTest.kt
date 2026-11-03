@@ -11,7 +11,7 @@ class PeerTextTest {
 
     @Test
     fun controlAndBidiCharactersGo() {
-        assertEquals("a]0;pwnbcd", peerText("a\u001B]0;pwn\u0007b‮c\r\nd⁦"))
+        assertEquals("a]0;pwnbcd", peerText("a\u001B]0;pwn\u0007b\u202Ec\r\nd\u2066"))
     }
 
     @Test

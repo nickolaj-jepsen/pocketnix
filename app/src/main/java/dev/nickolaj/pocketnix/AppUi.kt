@@ -206,6 +206,14 @@ class AppUi(
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    // Ahead of the flows that read them: on the main thread those run as they're made.
+
+    /** A first screen's card on a phone that can't run the local guest. */
+    internal val noVmCard = ComposeContent { ConnectCard(noLocalVm = true, onConnect = ::addMachine) }
+
+    /** The same beside what's still missing for the local guest. */
+    internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
+
     private val options: StateFlow<SetupOptions> = combine(unmet, vm.active.guest) { unmet, guest -> setupOptions(unmet, guest is GuestRecord.Local, localRunnable()) }
         .stateIn(scope, SharingStarted.Eagerly, SetupOptions())
 
@@ -213,12 +221,6 @@ class AppUi(
     val diskNeeded: StateFlow<List<Requirement>> = options.map { listOfNotNull(it.disk) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val requirements: StateFlow<List<RequirementPrompt>> = options.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
-
-    /** A first screen's card on a phone that can't run the local guest. */
-    internal val noVmCard = ComposeContent { ConnectCard(noLocalVm = true, onConnect = ::addMachine) }
-
-    /** The same beside what's still missing for the local guest. */
-    internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
 
     private fun prompts(o: SetupOptions): List<RequirementPrompt> {
         val shown = o.listed.map { RequirementPrompt(it, it.fix, null) }

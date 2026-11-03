@@ -9,7 +9,7 @@ private fun isUnsafe(c: Char, keepLines: Boolean): Boolean = when {
     Character.isISOControl(c) -> true
 
     // The formatting marks and overrides that can reorder or hide what's shown.
-    c == '؜' || c in '​'..'‏' || c in '‪'..'‮' || c in '⁠'..'⁯' || c == '' -> true
+    c.code == 0x061C || c.code in 0x200B..0x200F || c.code in 0x202A..0x202E || c.code in 0x2060..0x206F || c.code == 0xFEFF -> true
 
     else -> false
 }

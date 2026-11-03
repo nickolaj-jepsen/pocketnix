@@ -1,11 +1,14 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,6 +86,15 @@ class SetupOptionsTest {
     fun grantsMissingWithADiskStillOfferAMachine() = VmRig(files, phone.dialer).use { rig ->
         val prompts = rig.prompts("avf.grant.manage")
         assertEquals(listOf(rig.vm.appUi.orConnectCard), prompts.mapNotNull { it.content })
+    }
+
+    /** On the main thread a flow runs as it's made, so the first screen's prompts come before the app has finished starting. */
+    @Test
+    fun theCardIsThereFromTheFirstPrompts() {
+        val local = FakeLocalEngine(phone.dialer).apply { unmet = listOf("avf.feature") }
+        val vm = Vm(FakeContext(files), Dispatchers.Unconfined, AppEngines(listOf(local), emptySet(), debug = true) { error("this test has no SSH key") })
+        assertEquals(listOf(vm.appUi.noVmCard), vm.ui.requirements.value.mapNotNull { it.content })
+        vm.debugScope.cancel()
     }
 
     /** What both cards' button does, and the form's. */
