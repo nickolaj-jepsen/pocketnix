@@ -348,6 +348,21 @@ class SshEngineTest {
         assertEquals(0, factory.violations)
     }
 
+    /** D43: a remote's Stop disconnects, ending its streams. */
+    @Test
+    fun aStopEndsTheStreams() {
+        val e = engine().started()
+        val (s, _) = e.dialer!!.open(Protocol.hello("control", "test"))
+        val ended = CountDownLatch(1)
+        thread(isDaemon = true) {
+            runCatching { while (s.input.read() >= 0) Unit }
+            ended.countDown()
+        }
+        e.forceStop()
+        assertTrue("the stream ended", ended.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertNull(e.dialer)
+    }
+
     /** Stop on an engine mid-connect: Stopped at once, and the connect's late end changes nothing. */
     @Test
     fun aStopDuringAConnectStaysStopped() {
@@ -382,11 +397,16 @@ class SshEngineTest {
             val closer = CountDownLatch(1)
             thread(isDaemon = true) {
                 s.close()
-                e.forceStop()
                 closer.countDown()
             }
             assertTrue("close returned", closer.await(FROZEN_MS, TimeUnit.MILLISECONDS))
-            assertTrue("the reader woke", ended.await(FROZEN_MS, TimeUnit.MILLISECONDS))
+            assertTrue("the reader woke, the connection still up", ended.await(FROZEN_MS, TimeUnit.MILLISECONDS))
+            val stopped = CountDownLatch(1)
+            thread(isDaemon = true) {
+                e.forceStop()
+                stopped.countDown()
+            }
+            assertTrue("stop returned", stopped.await(FROZEN_MS, TimeUnit.MILLISECONDS))
             assertEquals(VmState.Stopped, e.state.value)
         } finally {
             fixture.sshd.freezeConnections(false)
