@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.engine.remote
 
 import java.io.File
+import java.security.GeneralSecurityException
 import java.security.KeyPair
 import java.security.MessageDigest
 import java.security.PublicKey
@@ -27,7 +28,7 @@ fun interface SshKeys {
     /**
      * The key, made on first use; it blocks on the Keystore, so it stays off the main thread.
      *
-     * @throws java.security.GeneralSecurityException when no mechanism can hold one
+     * @throws GeneralSecurityException when no mechanism can hold one
      */
     fun identity(): SshIdentity
 }
@@ -88,7 +89,7 @@ internal class ChosenSshKeys(private val dir: File, private val mechanisms: List
                 runCatching { m.delete() }
             }
         }
-        throw java.security.GeneralSecurityException("no SSH key mechanism works").apply { failures.forEach(::addSuppressed) }
+        throw GeneralSecurityException("no SSH key mechanism works").apply { failures.forEach(::addSuppressed) }
     }
 
     private fun selfTest(pair: KeyPair) {

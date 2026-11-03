@@ -186,9 +186,8 @@ internal class SshDialer(
     @Volatile private var closed = false
 
     /** The connection, made now if there is none. @throws IOException when it can't be */
-    fun connect(): Unit = synchronized(lock) {
-        client()
-        Unit
+    fun connect() {
+        synchronized(lock) { client() }
     }
 
     override fun dial(): AgentStream = try {

@@ -19,8 +19,6 @@ internal object SshCrypto {
     // R8 keeps these by name: engine-remote/consumer-rules.pro.
     @Suppress("DEPRECATION")
     private object Edwards : Provider("PocketnixEdwards", 1.0, "BouncyCastle's Ed25519 and X25519") {
-        private fun readResolve(): Any = Edwards
-
         init {
             put("KeyFactory.Ed25519", "$EDEC.KeyFactorySpi\$Ed25519")
             put("Signature.Ed25519", "$EDEC.SignatureSpi\$Ed25519")
