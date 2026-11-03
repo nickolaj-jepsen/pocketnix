@@ -1,10 +1,12 @@
 package dev.nickolaj.pocketnix.terminal
 
 import android.content.Context
+import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
+import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 
 /** A terminal emulator and the view that draws it: a surface draws only its own engine's models. */
 interface TerminalEngine {
-    /** Names it in the contract test's runs. */
+    /** Names it: the `terminal.engine` knob's value, and the contract test's run. */
     val id: String
 
     /** The colours a model starts with. */
@@ -15,4 +17,13 @@ interface TerminalEngine {
 
     /** The view tabs show in, one per screen. */
     fun surface(context: Context, client: TerminalSurface.Client): TerminalSurface
+}
+
+/** The engines the `terminal.engine` knob chooses from. */
+val TERMINAL_ENGINES: List<TerminalEngine> = listOf(TermuxEngine, GhosttyEngine)
+
+/** The engine named [id], or Termux for one this build can't run. */
+fun terminalEngine(id: String): TerminalEngine = when {
+    id == GhosttyEngine.id && GhosttyEngine.available -> GhosttyEngine
+    else -> TermuxEngine
 }

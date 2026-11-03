@@ -2,6 +2,8 @@ package dev.nickolaj.pocketnix.terminal
 
 import android.view.KeyEvent
 import dev.nickolaj.pocketnix.terminal.TerminalModel.Screen
+import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
+import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyModel
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.io.ByteArrayOutputStream
@@ -12,6 +14,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -22,16 +26,23 @@ private const val BEL = "\u0007"
 /** What any [TerminalModel] promises, on the JVM; this test's thread stands in for the main thread. */
 @RunWith(Parameterized::class)
 class TerminalModelContractTest(private val fixture: Fixture) {
-    /** An [engine], and how to run on this thread what the real main thread would. */
-    class Fixture(val engine: TerminalEngine, val pump: (TerminalModel) -> Unit) {
+    /** An [engine], whether this run has it, and how to run on this thread what the real main thread would. */
+    class Fixture(val engine: TerminalEngine, val available: () -> Boolean = { true }, val pump: (TerminalModel) -> Unit) {
         override fun toString() = engine.id
     }
 
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun engines() = listOf(Fixture(TermuxEngine) { (it as TermuxModel).drainOutput() })
+        fun engines() = listOf(
+            Fixture(TermuxEngine) { (it as TermuxModel).drainOutput() },
+            Fixture(GhosttyEngine, GhosttyEngine::available) { (it as GhosttyModel).drainOutput() }
+        )
     }
+
+    // Outside `nix run .#gradle` there's no host build of the native library.
+    @Before
+    fun engineIsHere() = assumeTrue("no native library for ${fixture.engine.id}", fixture.available())
 
     private class Backend : TerminalBackend {
         @Volatile lateinit var sink: TerminalBackend.Sink
@@ -241,6 +252,35 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun aHalfWrittenStringUnderTheAlternateSurvivesReadingTheMainScreen() {
+        val r = rig()
+        r.output("before\r\n$ESC[?1049h$ESC]2;half")
+        assertEquals("before", r.model.transcript(Screen.MAIN))
+        r.output("-way$BEL")
+        assertEquals("half-way", r.model.title)
+    }
+
+    // A theme mustn't cost the program its half-written sequence, which the colours going through the stream could.
+    @Test
+    fun aThemeAppliedInsideASequenceLeavesItWhole() {
+        val r = rig()
+        r.output("$ESC]11;#102030$BEL")
+        r.output("$ESC[3")
+        r.themed(mapOf("background" to "#1e1e2e"))
+        r.output("1mafter")
+        assertEquals("after", r.model.transcript(Screen.ACTIVE))
+        r.output("$ESC]11;?$BEL")
+        r.backend.awaitTyped("$ESC]11;rgb:1e1e/1e1e/2e2e$BEL")
+    }
+
+    @Test
+    fun aTranscriptIsTrimmedAtBothEnds() {
+        val r = rig()
+        r.output("   indented  \r\n  next\r\n")
+        assertEquals("indented\n  next", r.model.transcript(Screen.ACTIVE))
+    }
+
+    @Test
     fun scrollbackIsReadableFromItsOldestRow() {
         val r = rig(rows = 6)
         r.output((1..20).joinToString("\r\n") { "line$it" })
@@ -281,6 +321,28 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun theMainScreenUnderTheAlternateKeepsAllItsScrollback() {
+        val r = rig(columns = 80, rows = 24, scrollback = 6000)
+        for (batch in (0 until 5000).chunked(200)) r.output(batch.joinToString("") { "line$it\r\n" })
+        r.output("$ESC[?1049htui")
+        assertEquals(4977, r.model.scrollbackRows(Screen.MAIN))
+        assertEquals("line0", r.model.rows(Screen.MAIN).first().text.trimEnd())
+        assertTrue(r.model.transcript(Screen.MAIN).startsWith("line0\nline1\n"))
+    }
+
+    // The alternate screen has three ways in, and the primary reads the same under any.
+    @Test
+    fun theMainScreenReadsUnderEveryAlternate() {
+        for (mode in listOf(47, 1047, 1049)) {
+            val r = rig()
+            r.output("shell\r\n$ESC[?${mode}htui")
+            assertTrue("$mode", r.model.alternateScreen)
+            assertEquals("$mode", "tui", r.model.transcript(Screen.ACTIVE))
+            assertEquals("$mode", "shell", r.model.transcript(Screen.MAIN))
+        }
+    }
+
+    @Test
     fun readingMainWhileTheAlternateShowsLeavesTheModelAlone() {
         val r = rig()
         r.output("shell\r\n$ESC[?1049htui")
@@ -304,6 +366,20 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.output("$ESC]8;;https://example.org/x$BEL" + "link$ESC]8;;$BEL\r\n$ESC[?1049h")
         assertEquals(emptyList<LinkAt>(), r.model.hyperlinks(Screen.ACTIVE))
         assertEquals(listOf("https://example.org/x"), r.model.hyperlinks(Screen.MAIN).map { it.url })
+    }
+
+    @Test
+    fun aLinkUnderTheAlternateKeepsItsPlace() {
+        val r = rig(rows = 2)
+        r.output("$ESC]8;;https://example.org/x$BEL" + "link$ESC]8;;$BEL\r\none\r\ntwo\r\n$ESC[?1049h")
+        assertEquals(listOf(LinkAt("https://example.org/x", -2, 0)), r.model.hyperlinks(Screen.MAIN))
+    }
+
+    @Test
+    fun aWrappedLinkIsOneLink() {
+        val r = rig(columns = 4)
+        r.output("$ESC]8;;https://example.org/x$BEL" + "abcdefgh$ESC]8;;$BEL")
+        assertEquals(listOf(LinkAt("https://example.org/x", 0, 0)), r.model.hyperlinks(Screen.ACTIVE))
     }
 
     @Test
@@ -459,6 +535,15 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.model.paste("p", submit = false)
         r.model.key(KeyEvent.KEYCODE_DPAD_UP)
         r.backend.awaitTyped("p$ESC[A")
+    }
+
+    // Well over one's bound, with room for an engine that keeps whole pages of it.
+    @Test
+    fun scrollbackIsBounded() {
+        val r = rig(columns = 40, rows = 6, scrollback = 100)
+        for (batch in (0 until 20_000).chunked(500)) r.output(batch.joinToString("") { "line$it\r\n" })
+        val kept = r.model.scrollbackRows(Screen.ACTIVE)
+        assertTrue("$kept rows", kept in 1 until 10_000)
     }
 
     private fun Rig.themed(colors: Map<String, String>) = fixture.engine.defaultPalette.with(colors).also { model.setTheme(it) }

@@ -1,0 +1,296 @@
+package dev.nickolaj.pocketnix.terminal.ghostty
+
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.annotation.VisibleForTesting
+import dev.nickolaj.pocketnix.terminal.BufferRow
+import dev.nickolaj.pocketnix.terminal.LinkAt
+import dev.nickolaj.pocketnix.terminal.Paste
+import dev.nickolaj.pocketnix.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.terminal.TerminalModel
+import dev.nickolaj.pocketnix.terminal.TerminalPalette
+import java.io.IOException
+import java.lang.ref.Cleaner
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * A [TerminalModel] on libghostty-vt. The native terminal lives from the first
+ * [resize] until the model is collected, and an overlapping native call would
+ * crash the process, so each holds [lock] whatever thread it comes from.
+ */
+class GhosttyModel internal constructor(private val backend: TerminalBackend, private val scrollback: Int, version: String) : TerminalModel {
+    private val version = version.toByteArray()
+    private val lock = Any()
+    private var handle = 0L
+    private var palette: TerminalPalette? = null
+
+    private val output = OutputQueue(OUTPUT_BYTES)
+    private val outputBatch = ByteArray(OUTPUT_BYTES)
+    private val input = LinkedBlockingQueue<ByteArray>()
+    private val pendingInput = AtomicLong()
+    private val handler = Handler(Looper.getMainLooper())
+    private val drainScheduled = AtomicBoolean()
+    private val drain = Runnable { drainOutput() }
+    private val dropCopy = Runnable { synchronized(lock) { GhosttyNative.dropCopy(handle) } }
+
+    /** What the backend reported, for the main thread to act on. */
+    @Volatile private var exit: Exit? = null
+
+    private class Exit(val status: Int?, val reason: String?)
+
+    override var listener: TerminalModel.Listener? = null
+
+    @Volatile override var running = true
+        private set
+
+    @Volatile override var title: String? = null
+        private set
+
+    override val mouseTracking: Boolean get() = native(false, GhosttyNative::mouseTracking)
+    override val alternateScreen: Boolean get() = native(false, GhosttyNative::alternateScreen)
+
+    private inline fun <T> native(none: T, call: (Long) -> T): T = synchronized(lock) { if (handle == 0L) none else call(handle) }
+
+    override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
+        if (synchronized(lock) { handle != 0L }) {
+            if (running) backend.resize(columns, rows, cellWidthPixels, cellHeightPixels)
+            native(Unit) { GhosttyNative.resize(it, columns, rows, cellWidthPixels, cellHeightPixels) }
+            takeEvents()
+        } else {
+            start(columns, rows, cellWidthPixels, cellHeightPixels)
+        }
+    }
+
+    private fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
+        val created = GhosttyNative.create(columns, rows, cellWidthPixels, cellHeightPixels, scrollback, version)
+        if (created == 0L) {
+            Log.e(TAG, "no memory for a terminal")
+            return
+        }
+        synchronized(lock) { handle = created }
+        CLEANER.register(this, Free(created))
+        palette?.let(::applyTheme)
+        Thread(::writeInput, "GhosttyInput").apply { isDaemon = true }.start()
+        backend.start(columns, rows, cellWidthPixels, cellHeightPixels, Sink())
+    }
+
+    // Holds no model, or the model could never be collected.
+    private class Free(private val handle: Long) : Runnable {
+        override fun run() = GhosttyNative.free(handle)
+    }
+
+    private inner class Sink : TerminalBackend.Sink {
+        override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
+            if (count == 0) return running
+            return output.write(data, offset, count, ::scheduleDrain)
+        }
+
+        override fun onExit(status: Int?, reason: String?) {
+            exit = Exit(status, reason)
+            scheduleDrain()
+        }
+    }
+
+    private fun scheduleDrain() {
+        if (drainScheduled.compareAndSet(false, true)) handler.post(drain)
+    }
+
+    /** Takes in what the backend delivered, as the main thread does: android.jar's stub `Handler` never runs a message. */
+    @VisibleForTesting
+    fun drainOutput() {
+        drainScheduled.set(false)
+        val n = output.read(outputBatch)
+        if (n > 0) {
+            feed(outputBatch, n)
+            // Output inside a synchronized update shows when its close arrives, in one piece.
+            if (!native(false, GhosttyNative::synchronizedOutput)) listener?.screenChanged()
+        }
+        if (!output.isEmpty) scheduleDrain()
+        exit?.let(::end)
+    }
+
+    private fun end(exit: Exit) {
+        if (!running) return
+        // Closed first: a backend still delivering can't keep the main thread here.
+        output.close()
+        while (true) {
+            val n = output.read(outputBatch)
+            if (n == 0) break
+            feed(outputBatch, n)
+        }
+        running = false
+        input.offer(END_OF_INPUT)
+        backend.close()
+        // CAN: the output can have stopped inside a sequence, which would swallow this.
+        val banner = "\u0018\r\n[${describeExit(exit)} - press Enter]".toByteArray()
+        feed(banner, banner.size)
+        listener?.screenChanged()
+        listener?.finished()
+    }
+
+    // TerminalSession.describeExit's words, for a tab to end the same on either engine.
+    private fun describeExit(exit: Exit): String {
+        exit.reason?.let { return it }
+        val status = exit.status ?: return "Process completed"
+        return when {
+            status > 0 -> "Process completed (code $status)"
+            status < 0 -> "Process completed (signal ${-status})"
+            else -> "Process completed"
+        }
+    }
+
+    private fun feed(bytes: ByteArray, count: Int) {
+        native(Unit) { GhosttyNative.write(it, bytes, 0, count) }
+        takeEvents()
+    }
+
+    private fun takeEvents() {
+        for (event in GhosttyEvent.decode(native(null, GhosttyNative::takeEvents))) {
+            when (event) {
+                is GhosttyEvent.Reply -> send(event.bytes)
+
+                GhosttyEvent.Bell -> listener?.bell()
+
+                GhosttyEvent.Title -> {
+                    refreshTitle()
+                    listener?.titleChanged()
+                }
+
+                is GhosttyEvent.Notify -> listener?.notify(event.title, event.body)
+
+                is GhosttyEvent.Copy -> listener?.copy(event.text)
+
+                GhosttyEvent.Colors -> listener?.colorsChanged()
+            }
+        }
+    }
+
+    private fun refreshTitle() {
+        title = native(null, GhosttyNative::title)?.let { String(it) }
+    }
+
+    private fun writeInput() {
+        try {
+            while (true) {
+                val chunk = input.take()
+                if (chunk === END_OF_INPUT) return
+                pendingInput.addAndGet(-chunk.size.toLong())
+                backend.write(chunk, 0, chunk.size)
+            }
+        } catch (_: IOException) {
+            // The backend reports the end through onExit.
+        } catch (_: InterruptedException) {
+            // As above.
+        }
+    }
+
+    // Never blocks the main thread on a backend that isn't reading, as a console before the guest's tty is up.
+    private fun send(bytes: ByteArray) {
+        if (bytes.isEmpty() || !running) return
+        if (pendingInput.addAndGet(bytes.size.toLong()) > MAX_PENDING_INPUT) {
+            pendingInput.addAndGet(-bytes.size.toLong())
+            Log.w(TAG, "dropping ${bytes.size} bytes of input: the session isn't reading")
+            return
+        }
+        input.offer(bytes)
+    }
+
+    override fun write(text: String) = send(text.toByteArray())
+
+    override fun paste(text: String, submit: Boolean): Boolean {
+        val bracketed = synchronized(lock) {
+            if (handle == 0L) return false
+            GhosttyNative.bracketedPaste(handle)
+        }
+        if (!running) return false
+        if (text.isEmpty() && !submit) return true
+        write(Paste.encode(text, bracketed, submit))
+        return true
+    }
+
+    override fun key(keyCode: Int, metaState: Int): Boolean {
+        val code = native(null) { GhosttyNative.key(it, keyCode, metaState) } ?: return false
+        send(code)
+        return true
+    }
+
+    // A read of the primary screen under the alternate works on a copy of the whole terminal: the reads of one
+    // main-thread message share it, and it goes with the next.
+    private inline fun <T> read(screen: TerminalModel.Screen, none: T, read: (Long, Boolean) -> T): T = synchronized(lock) {
+        if (handle == 0L) return none
+        val main = screen == TerminalModel.Screen.MAIN
+        if (main && GhosttyNative.alternateScreen(handle)) handler.post(dropCopy)
+        read(handle, main)
+    }
+
+    override fun transcript(screen: TerminalModel.Screen): String = read(screen, null, GhosttyNative::transcript)?.let { String(it).trim() }.orEmpty()
+
+    override fun scrollbackRows(screen: TerminalModel.Screen): Int = read(screen, 0, GhosttyNative::scrollbackRows)
+
+    override fun rows(screen: TerminalModel.Screen): List<BufferRow> {
+        val b = wrap(read(screen, null, GhosttyNative::rows) ?: return emptyList())
+        return buildList {
+            while (b.hasRemaining()) {
+                val wraps = b.get().toInt() != 0
+                val text = ByteArray(b.getInt()).also { b.get(it) }
+                add(BufferRow(String(text), wraps))
+            }
+        }
+    }
+
+    override fun hyperlinks(screen: TerminalModel.Screen): List<LinkAt> {
+        val b = wrap(read(screen, null, GhosttyNative::links) ?: return emptyList())
+        return buildList {
+            while (b.hasRemaining()) {
+                val row = b.getInt()
+                val column = b.getInt()
+                val url = ByteArray(b.getInt()).also { b.get(it) }
+                add(LinkAt(String(url), row, column))
+            }
+        }
+    }
+
+    override fun setTheme(palette: TerminalPalette) {
+        this.palette = palette
+        applyTheme(palette)
+    }
+
+    private fun applyTheme(palette: TerminalPalette) {
+        val native = palette.indexed.copyOf(GhosttyEngine.INDEXED_COLORS + 3)
+        native[GhosttyEngine.INDEXED_COLORS] = palette.foreground
+        native[GhosttyEngine.INDEXED_COLORS + 1] = palette.background
+        native[GhosttyEngine.INDEXED_COLORS + 2] = palette.cursor
+        native(Unit) { GhosttyNative.setTheme(it, native) }
+    }
+
+    override fun reset() {
+        synchronized(lock) {
+            if (handle == 0L) return
+            GhosttyNative.reset(handle)
+        }
+        takeEvents()
+        refreshTitle()
+        listener?.screenChanged()
+    }
+
+    override fun finish() {
+        if (running) backend.close()
+    }
+
+    override fun disconnect() {
+        if (running) backend.disconnect()
+    }
+
+    private companion object {
+        const val TAG = "GhosttyModel"
+
+        // TerminalSession's bounds on a tab's output and input.
+        const val OUTPUT_BYTES = 64 * 1024
+        const val MAX_PENDING_INPUT = 16L shl 20
+        val END_OF_INPUT = ByteArray(0)
+        val CLEANER: Cleaner = Cleaner.create()
+    }
+}
