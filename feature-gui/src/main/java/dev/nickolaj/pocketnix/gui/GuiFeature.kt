@@ -91,7 +91,7 @@ class GuiFeature(
 
     override val knobs: List<Knob<*>> = listOf(hashes, backendKnob)
 
-    /** Each window's `wayland` backend, which the launcher and the window activities work with. */
+    /** The `wayland` backend, which the launcher and the window activities work with. */
     val session: GuiSession get() = backends.wayland
 
     /** What shows the GUI now. */
