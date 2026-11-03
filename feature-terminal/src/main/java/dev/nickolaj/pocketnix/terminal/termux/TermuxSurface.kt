@@ -18,8 +18,9 @@ import java.lang.ref.WeakReference
 internal class TermuxSurface(context: Context, private val client: TerminalSurface.Client) : TerminalSurface {
     private val terminal = TerminalView(context, null).apply { setTerminalViewClient(ViewClient()) }
 
-    // Held here, as the model holds it weakly: models outlive the screen.
-    private val cursorBlink: (Boolean) -> Unit = ::setCursorBlink
+    // Held here, as the model holds it weakly: models outlive the screen. Detached,
+    // the view mustn't start its blinker, which would root it in the Choreographer.
+    private val cursorBlink: (Boolean) -> Unit = { if (terminal.isAttachedToWindow) setCursorBlink(it) }
 
     override val view: View get() = terminal
 
