@@ -39,6 +39,7 @@ func Features() map[string]int {
 		FeatureTerminal:  FeatureTerminalVersion,
 		FeatureForward:   FeatureForwardVersion,
 		FeatureGUI:       FeatureGUIVersion,
+		FeatureVideo:     FeatureVideoVersion,
 		FeatureAudio:     FeatureAudioVersion,
 		FeatureFiles:     FeatureFilesVersion,
 		FeatureHostFS:    FeatureHostFSVersion,

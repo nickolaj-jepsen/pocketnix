@@ -54,3 +54,10 @@ func TestVideoStreamNeedsItsBackend(t *testing.T) {
 		})
 	}
 }
+
+func TestWaylandStreamNeedsItsBackend(t *testing.T) {
+	_, err := dialGUI(&File{Config: protocol.Config{GUI: &protocol.GUI{Enable: true, Backends: []string{"video"}}}})
+	if got := protocol.CodeOf(err); got != protocol.CodeDisabled {
+		t.Errorf("code = %q, want %q (%v)", got, protocol.CodeDisabled, err)
+	}
+}

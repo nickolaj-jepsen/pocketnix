@@ -27,7 +27,7 @@ import kotlin.math.max
  */
 class WindowSurface internal constructor(
     context: Context,
-    private val session: GuiSession,
+    private val session: WindowSession,
     private val host: WindowHost,
     /** Whether [host] still shows the window: a dismissed host's surface tells the session nothing. */
     private val bound: () -> Boolean,

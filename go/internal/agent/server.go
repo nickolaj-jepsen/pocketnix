@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net"
 	"os"
 	"sync"
@@ -104,14 +105,30 @@ func (s *Server) Reload() error {
 	if err != nil {
 		return err
 	}
+	before := backendFeatures(s.features.featureVersions(), s.config().GUI)
 	s.mu.Lock()
 	s.cfg = cfg
 	s.mu.Unlock()
 	s.pushLatest(func() any { return configMessage(s.config()) })
+	// The app reads the features map from the Hello, once per stream.
+	if !maps.Equal(before, backendFeatures(s.features.featureVersions(), cfg.GUI)) {
+		s.closeControls()
+	}
 	s.Updates.Configure(cfg.Updates)
 	s.wakes.changed()
 	s.forward.configured()
 	return nil
+}
+
+// closeControls ends every control stream, so the app says Hello again.
+func (s *Server) closeControls() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for w := range s.controls {
+		if c, ok := w.w.(io.Closer); ok {
+			c.Close()
+		}
+	}
 }
 
 // push sends msg to every control stream.

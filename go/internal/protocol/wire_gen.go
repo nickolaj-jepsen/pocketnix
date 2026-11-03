@@ -303,7 +303,8 @@ const (
 	// older one.
 	StreamAudio = "audio"
 	// Handed to the guest compositor over its GUI socket; the compositor
-	// answers the Hello. The agent refuses it while [GUI.Enable] is off.
+	// answers the Hello. The agent refuses it unless the wayland backend is
+	// installed.
 	StreamGUI = "gui"
 	// The whole guest desktop as H.264, handed to the video bridge
 	// (docs/video-protocol.md).

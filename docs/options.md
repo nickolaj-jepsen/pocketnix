@@ -593,14 +593,14 @@ null
 The GUI backends to install\. ` wayland ` shows each guest app as an
 Android window through the pocketnix compositor\. ` video ` shows the
 whole desktop as one H\.264 stream, from a headless compositor on a
-Wayland socket of its own, which starts when the app first opens the
-stream\. The agent advertises what’s installed, and the app’s
+Wayland socket of its own, which starts when the desktop is opened in
+the app\. The agent advertises what’s installed, and the app’s
 ` gui.backend ` setting picks among those\.
 
 
 
 *Type:*
-list of (one of “wayland”, “video”)
+non-empty (list of (one of “wayland”, “video”))
 
 
 

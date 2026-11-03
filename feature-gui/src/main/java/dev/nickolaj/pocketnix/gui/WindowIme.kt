@@ -39,7 +39,7 @@ import dev.nickolaj.pocketnix.coreui.Modifiers
 internal class WindowIme(
     private val view: View,
     private val window: Int,
-    private val session: GuiSession,
+    private val session: WindowSession,
     private val input: WindowInput,
     private val zoom: Zoom
 ) {

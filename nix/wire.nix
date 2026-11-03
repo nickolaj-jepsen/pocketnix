@@ -154,7 +154,7 @@ in rec {
           value = "gui";
           doc = ''
             Handed to the guest compositor over its GUI socket; the compositor answers the
-            Hello. The agent refuses it while [GUI.Enable] is off.
+            Hello. The agent refuses it unless the wayland backend is installed.
           '';
         }
         {

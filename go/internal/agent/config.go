@@ -291,6 +291,11 @@ func checkGUI(g *protocol.GUI) error {
 	if g == nil {
 		return nil
 	}
+	for _, b := range g.Backends {
+		if b != protocol.BackendWayland && b != protocol.BackendVideo {
+			return fmt.Errorf("gui: unknown backend %q", b)
+		}
+	}
 	check := func(what string, a protocol.AppSettings) error {
 		switch a.Size {
 		case "", protocol.SizePhone, protocol.SizeCompact, protocol.SizeDesktop:

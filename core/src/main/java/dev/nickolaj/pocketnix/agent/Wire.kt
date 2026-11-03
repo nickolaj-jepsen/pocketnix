@@ -274,7 +274,7 @@ object Wire {
     /** Carries the guest's sound to the app after the Hello: raw PCM, signed 16-bit little-endian, 48 kHz, 2 channels interleaved, as it plays. Nothing comes while the guest is silent. A newer audio stream ends the older one. */
     const val STREAM_AUDIO = "audio"
 
-    /** Handed to the guest compositor over its GUI socket; the compositor answers the Hello. The agent refuses it while [GUI.Enable] is off. */
+    /** Handed to the guest compositor over its GUI socket; the compositor answers the Hello. The agent refuses it unless the wayland backend is installed. */
     const val STREAM_GUI = "gui"
 
     /** The whole guest desktop as H.264, handed to the video bridge (docs/video-protocol.md). */

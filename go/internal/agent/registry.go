@@ -15,7 +15,8 @@ import (
 // A Feature is one slice of the agent's behaviour: the stream kinds, control
 // requests, guest-socket requests and connect snapshots it serves, under one
 // name and version. The agent's features map ([protocol.Hello] "features") is
-// the registered features' names and versions.
+// the registered features' names and versions, less the GUI backends the guest
+// didn't install.
 //
 // Registering one key twice in a namespace panics at startup, and a stream
 // kind counts once across Streams and OutOfProcess. Keys repeat across

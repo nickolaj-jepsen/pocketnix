@@ -46,7 +46,12 @@ class GuiSession(
     appVersion: String,
     overrides: OverrideStore = PrefsOverrideStore(app)
 ) : GuiLink.Listener,
-    GuiBackend {
+    GuiBackend,
+    GuiLauncher,
+    WindowSession {
+    override val launcher: GuiLauncher get() = this
+    override val canMoveOut: Boolean get() = true
+
     // Guards the state and the renderers; the link's thread, the render thread and the main thread take it.
     private val lock = Any()
     private val state = GuiState()
@@ -82,7 +87,7 @@ class GuiSession(
     override val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
 
     /** Selects a window's tab in the terminal screen; called on the main thread. */
-    @Volatile var selectTab: (Int) -> Unit = {}
+    @Volatile override var selectTab: (Int) -> Unit = {}
 
     // Windows the user moved, whose `toplevel` echo hasn't come yet: the move shows them where they went.
     private val moving = ConcurrentHashMap.newKeySet<Int>()
@@ -610,7 +615,7 @@ class GuiSession(
     // compositor instance) still gets callbacks: only the bound one speaks for the window.
 
     /** [h]'s surface is [width] × [height] under [parent]: show the window's layers there. */
-    internal fun attach(h: WindowHost, parent: SurfaceControl, width: Int, height: Int) = guard("window ${h.windowId.u}: attach") {
+    override fun attach(h: WindowHost, parent: SurfaceControl, width: Int, height: Int) = guard("window ${h.windowId.u}: attach") {
         val id = h.windowId
         val r = synchronized(lock) {
             val v = views[id]?.takeIf { it.host === h } ?: return@guard
@@ -633,7 +638,7 @@ class GuiSession(
     }
 
     /** [h]'s surface is going away. */
-    internal fun detach(h: WindowHost) = guard("window ${h.windowId.u}: detach") {
+    override fun detach(h: WindowHost) = guard("window ${h.windowId.u}: detach") {
         synchronized(lock) {
             val v = views[h.windowId]?.takeIf { it.host === h } ?: return@guard
             v.renderer?.destroy()
@@ -641,26 +646,26 @@ class GuiSession(
         }
     }
 
-    internal fun windowState(h: WindowHost, s: WindowState) {
+    override fun windowState(h: WindowHost, s: WindowState) {
         val v = views[s.id]?.takeIf { it.host === h } ?: return
         if (v.sent == s) return
         v.sent = s
         link.send(Gui.window(s))
     }
 
-    internal fun send(frame: ByteArray) = link.send(frame)
+    override fun send(frame: ByteArray) = link.send(frame)
 
     /** The next `ime` serial on this connection. */
-    internal fun nextImeSerial(): Int = imeSerial.incrementAndGet()
+    override fun nextImeSerial(): Int = imeSerial.incrementAndGet()
 
     /** The focused text input as last announced. */
-    internal val currentTextInput: TextInputState get() = textInput
+    override val currentTextInput: TextInputState get() = textInput
 
     /** A key event came from input device [deviceId]: the guest's keymap follows the keyboard last typed on. */
-    internal fun typedOn(deviceId: Int) = keyboardLayouts.typedOn(deviceId)
+    override fun typedOn(deviceId: Int) = keyboardLayouts.typedOn(deviceId)
 
     /** How touches reach window [id]: its app's input mode, Pointer where Touch can't reach the client. */
-    fun inputMode(id: Int): InputMode {
+    override fun inputMode(id: Int): InputMode {
         val m = appSettings.of(appKey(id)).input
         return if (m == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else m
     }
@@ -670,7 +675,7 @@ class GuiSession(
      * [density]: its app's size preset, lowered by the fit while the
      * client's minimum doesn't fit.
      */
-    internal fun fitScale(id: Int, width: Int, height: Int, density: Float): Float {
+    override fun fitScale(id: Int, width: Int, height: Int, density: Float): Float {
         val t = synchronized(lock) { state.windows[id]?.toplevel }
         val factor = appSettings.of(appKey(t)).size.factor
         // A compositor that sends no scale leaves the minimum's scale a guess that can be stale: no fit.
@@ -686,10 +691,10 @@ class GuiSession(
     }
 
     /** Window [id]'s geometry in window pixels, larger than its view when the client's minimum is. */
-    internal fun contentSize(id: Int): Pair<Int, Int> = inputRead { state.windows[id]?.toplevel }?.let { it.width to it.height } ?: (0 to 0)
+    override fun contentSize(id: Int): Pair<Int, Int> = inputRead { state.windows[id]?.toplevel }?.let { it.width to it.height } ?: (0 to 0)
 
     /** The id window [id]'s settings go by: its app-list entry's, else its app id; "" for neither. */
-    fun appKey(id: Int): String = appKey(inputRead { state.windows[id]?.toplevel })
+    override fun appKey(id: Int): String = appKey(inputRead { state.windows[id]?.toplevel })
 
     private fun appKey(t: GuiMessage.Toplevel?): String = t?.app?.ifEmpty { t.appId }.orEmpty()
 
@@ -702,7 +707,7 @@ class GuiSession(
     }
 
     /** Whether window [id]'s client has a wl_touch, so Touch mode can reach it. */
-    fun hasTouch(id: Int): Boolean = inputRead { state.windows[id]?.toplevel?.touch } == true
+    override fun hasTouch(id: Int): Boolean = inputRead { state.windows[id]?.toplevel?.touch } == true
 
     /** [block] under the session's lock; on the main thread, which input waits on, the wait is recorded as `mainLockWait`. */
     private inline fun <T> inputRead(block: () -> T): T {
@@ -799,10 +804,10 @@ class GuiSession(
     internal fun appOf(window: Int): AppEntry? = synchronized(lock) { state.windows[window]?.toplevel?.app }?.let(catalog::app)
 
     /** The titles of the open windows, for asking before the VM stops. */
-    fun windowTitles(): List<String> = synchronized(lock) { state.windows.keys.toList() }.map(::title)
+    override fun windowTitles(): List<String> = synchronized(lock) { state.windows.keys.toList() }.map(::title)
 
     /** An icon's size in pixels: a launcher grid's, or [large] for a splash or shortcut. */
-    fun iconSize(large: Boolean): Int {
+    override fun iconSize(large: Boolean): Int {
         val dp = if (large) LARGE_ICON_DP else SMALL_ICON_DP
         return (dp * app.resources.displayMetrics.density).roundToInt().coerceIn(GuiWire.MIN_ICON_SIZE, GuiWire.MAX_ICON_SIZE)
     }
@@ -828,7 +833,7 @@ class GuiSession(
     }
 
     /** For `pocketnix control stats`: [GuiStats], the display's frame interval and each window's surfaces. */
-    fun stats(): JSONObject = synchronized(lock) {
+    override fun stats(): JSONObject = synchronized(lock) {
         val windows = JSONArray()
         for (w in state.windows.values) {
             val surfaces = JSONArray()
@@ -862,7 +867,7 @@ class GuiSession(
     }
 
     /** Debug dumps: the connection, every window, the hash checks, the app list and the launches waited on. */
-    fun dump(): List<String> = synchronized(lock) {
+    override fun dump(): List<String> = synchronized(lock) {
         listOf(
             "connected=${link.connected} ready=${_ready.value} instance=${state.instance} hashes ok=$hashesOk bad=$hashesBad",
             "apps=${catalog.apps.map { it.id }} recent=${catalog.recent.map { it.id }} launcher=${shortcuts.launcherEnabled} " +

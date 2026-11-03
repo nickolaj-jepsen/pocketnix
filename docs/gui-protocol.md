@@ -1012,7 +1012,8 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
     what it leaves out from `defaults`.
   - The app applies them, under the user's own changes per entry; the
     compositor gets only the resulting size factors, through `settings`.
-  - GUI is on exactly when `gui.enable` is true. The app then keeps one `gui`
+  - GUI is on when `gui.enable` is true and `gui.backends` has `wayland`, as
+    it does by default. The app then keeps one `gui`
     stream open, reconnecting with backoff.
   - An older app ignores the field, and an older agent never sends it.
 - Guest request `protocol.GuestFrameBuffers` (`bytes`): the agent answers
