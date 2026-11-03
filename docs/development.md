@@ -545,22 +545,22 @@ flowchart LR
   `POCKETNIX_RELEASE_KEY_PASSWORD`.
 - An APK carrying QEMU needs three things published with it. GPLv2 asks for all
   three, and the build holds a check to each:
-  - The licence texts and notices of everything in the APK, in its assets, which
-    Settings' Licences shows. `assembleRelease` fails unless they cover the release
+  - The licence texts and notices of everything in the APK, edk2's OpenSSL among them,
+    in its assets, which Settings' Licences shows. `assembleRelease` fails unless they cover the release
     (`CheckThirdPartyNotices`, in `:build-logic`). A new or bumped dependency needs its
     licence read, then a row in `third-party/maven.tsv`; a new native library or asset
     needs one in `third-party/project.tsv` or `nix/third-party/components.nix`.
   - The statement of our changes to QEMU, `nix/third-party/qemu-changes.nix`. Changing
     a patch or `qemu.nix`'s `postPatch` fails `checks.third-party` until that file
     has its new date and pin.
-  - QEMU's corresponding source, `.#qemu-android-source`: QEMU's and its static
-    libraries' sources, the patches, and the recipe. `release.yml` puts it in `dist/`,
+  - QEMU's corresponding source, `.#qemu-android-source`: QEMU's tree (edk2's source is
+    in it) and its static libraries' sources, the patches, and the recipe. `release.yml` puts it in `dist/`,
     uploads it beside the APK, and refuses an APK with QEMU and no source there.
     `checks.third-party` holds the archive to the build's real inputs, and to no
     binaries and no SDK or NDK. Keep each release's asset for as long as its APK is up.
 - CI uploads no APK and pushes no QEMU binaries, since that source doesn't sit beside
-  those. `checks.third-party` runs in a job that pushes: its closure is sources and
-  text, with no QEMU and no NDK, so keep it that way (`nix/third-party/default.nix`).
+  those. The archive and `checks.third-party` hold no QEMU binary and no NDK, in their
+  closures either (`nix/third-party/default.nix`).
 - The base image has no such treatment yet.
 - Keep one signing key forever. A new key forces an uninstall, which deletes
   every user's VM disk.

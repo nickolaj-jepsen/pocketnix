@@ -1,6 +1,6 @@
 # What publishing the APK's Nix-built executables owes, for the x86_64 flake outputs and Gradle:
 # `notices` (the app's Licences screen) and `source` (QEMU's corresponding source, a release asset).
-# None of these build QEMU or need the NDK, so that a job pushing to the cache can check them.
+# None of these build QEMU or need the NDK, so a build of them can't publish what the NDK's terms forbid.
 {
   nixpkgs,
   qemuAndroid ? import ../qemu-android {inherit nixpkgs;},
@@ -108,8 +108,12 @@
         '')
         components.source)}
 
-      extract vhost-device-vsock ${srcOf components.other.vhost-device-vsock} ${shellArgs components.other.vhost-device-vsock.texts}
-      row ${row components.other.vhost-device-vsock ''"$(textsOf vhost-device-vsock)"''}
+      ${lib.concatStrings (lib.mapAttrsToList (key: c:
+        lib.optionalString (c ? texts) ''
+          extract ${key} ${c.src} ${shellArgs c.texts}
+          row ${row c ''"$(textsOf ${key})"''}
+        '')
+      components.other)}
       ${lib.concatStrings (lib.mapAttrsToList (key: c:
         lib.optionalString (c ? committed || c ? headerOf) ''
           mkdir -p $out/texts/${key}

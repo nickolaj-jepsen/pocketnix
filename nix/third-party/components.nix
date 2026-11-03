@@ -114,6 +114,17 @@ in {
       files = [vsockFile];
       texts = ["LICENSE-APACHE" "LICENSE-BSD-3-Clause"];
     };
+    edk2 = {
+      name = "edk2";
+      # pc-bios/README, which names the tag the image was built at and what's bundled in it.
+      version = "edk2-stable202302, in QEMU ${qemu.version}";
+      src = qemu.src;
+      licence = "BSD-2-Clause-Patent, with OpenSSL's and others'";
+      upstream = "https://github.com/tianocore/edk2";
+      carried = "libedk2-aarch64.so: QEMU's edk2-aarch64-code.fd without its padding; QEMU's source has edk2's under roms/edk2";
+      files = ["libedk2-aarch64.so"];
+      texts = ["pc-bios/README" "pc-bios/edk2-licenses.txt"];
+    };
     rust-std = {
       name = "Rust standard library";
       inherit (pkgs.buildPackages.rustc) version;

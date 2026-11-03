@@ -110,10 +110,9 @@ that cross directories.
   units then exist and nothing starts them. `homeManagerModules.remote` reloads
   and starts them itself.
 - In `nix/qemu-android`'s cross set, `buildPackages.rustc` and a package's `cargoDeps` are
-  built with the cross rustc, so with the NDK: anything `checks.third-party` uses from
-  them would have a pushing CI job build and publish the NDK. `pkgsBuildBuild` has native
-  ones. A `.tar.gz` also hides store paths from `allowedRequisites`, so that goes on the
-  tree before it's packed.
+  built with the cross rustc, so with the NDK: using them in `nix/third-party` puts the NDK
+  in its closure. `pkgsBuildBuild` has native ones. A `.tar.gz` also hides store paths from
+  `allowedRequisites`, which is why that sits on the tree before it's packed.
 - A user unit's `StateDirectory=foo`, with `~/.config/foo` there and no state
   directory yet, makes systemd link the state directory to the config directory
   (it takes that for systemd 253's layout): a home-manager config file doesn't go

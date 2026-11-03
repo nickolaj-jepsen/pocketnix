@@ -1,6 +1,6 @@
 # checks.x86_64-linux.third-party: the archive and the notices against the build's real inputs, walked
 # from QEMU's derivation rather than taken from nix/third-party/components.nix. Reads derivations'
-# attributes but builds none of them: this runs in a job that pushes what it builds.
+# attributes but builds none of them.
 {
   pkgs,
   qemu,
