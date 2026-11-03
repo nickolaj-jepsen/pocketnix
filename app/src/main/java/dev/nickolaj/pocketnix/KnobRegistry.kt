@@ -7,6 +7,8 @@ import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.VisibilityContext
+import dev.nickolaj.pocketnix.terminal.TERMINAL_ENGINES
+import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 
 /**
  * The app's knobs, each declared once: [Settings] stores them under their ids,
@@ -63,6 +65,17 @@ object KnobRegistry {
 
     /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
     val wakeLocks = Knob("wakeLocks", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = true, extra = null)
+
+    /** What runs a new terminal tab. */
+    val terminalEngine = Knob(
+        "terminal.engine",
+        KnobType.ENUM,
+        TermuxEngine.id,
+        Visibility.DebugOnly,
+        KnobScope.LIVE,
+        perGuest = false,
+        values = TERMINAL_ENGINES.map { it.id }
+    )
 
     // The knobs that are the app's own, not a feature's.
     private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, startOnBoot, wakeLocks)

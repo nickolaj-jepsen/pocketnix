@@ -15,6 +15,8 @@ class Tab(
     val kind: Kind,
     /** The emulator; on the main thread, as [TerminalModel] says. */
     val model: TerminalModel,
+    /** What made [model]; it stays for the tab's whole life, across a reopen. */
+    val engine: TerminalEngine,
     private val agentTab: () -> String = { "" }
 ) {
     sealed interface Kind {
@@ -61,8 +63,10 @@ class Tabs(
     private val context: Context,
     consoleBackend: TerminalBackend,
     private val terminalVersion: String,
-    /** What runs every tab. */
-    val engine: TerminalEngine = TermuxEngine
+    /** What runs the console, and draws the screen: [select] leaves a tab of another engine unseen. */
+    val engine: TerminalEngine = TermuxEngine,
+    /** What runs a new terminal tab; asked at each. */
+    private val tabEngine: () -> TerminalEngine = { engine }
 ) {
     /** The view showing a tab; set while the screen has one. */
     @Volatile var surface: TerminalSurface? = null
@@ -99,11 +103,11 @@ class Tabs(
         }
 
     private var nextId = 0
-    val console = Tab(nextId++, Tab.Kind.Console, model(consoleBackend))
+    val console = Tab(nextId++, Tab.Kind.Console, model(engine, consoleBackend), engine)
 
     // Started at a default size rather than at the view's first layout, which a
     // hidden activity never gets; attaching to the view resizes it.
-    private fun model(backend: TerminalBackend): TerminalModel = engine.model(backend, TRANSCRIPT_ROWS, terminalVersion).also {
+    private fun model(engine: TerminalEngine, backend: TerminalBackend): TerminalModel = engine.model(backend, TRANSCRIPT_ROWS, terminalVersion).also {
         it.listener = Events(it)
         it.setTheme(palette)
         it.resize(80, 24, 1, 1)
@@ -131,7 +135,8 @@ class Tabs(
 
     /** A tab of [kind] on [backend], selected; [agentTab]: the agent's id for the session once it has one. */
     fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab {
-        val tab = Tab(nextId++, kind, model(backend), agentTab)
+        val engine = tabEngine()
+        val tab = Tab(nextId++, kind, model(engine, backend), engine, agentTab)
         _tabs.update { it + tab }
         select(tab.id)
         return tab
@@ -145,7 +150,7 @@ class Tabs(
      */
     fun reopen(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, model(backend), agentTab).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, agentTab).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -158,8 +163,9 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
+    /** Shows tab [id], unless the screen can't draw it ([engine]): a selected tab always takes the keys it shows. */
     fun select(id: Int) {
-        val tab = _tabs.value.firstOrNull { it.id == id } ?: return
+        val tab = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.engine === engine } ?: return
         _selected.value = id
         _selectedWindow.value = 0
         if (shown) seen(tab)
@@ -188,7 +194,7 @@ class Tabs(
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
-        if (_selected.value == id) select(remaining.last().id)
+        if (_selected.value == id) select(remaining.last { it.engine === engine }.id)
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
@@ -260,4 +266,4 @@ internal fun Context.copyToClipboard(text: String) {
 }
 
 /** The app's tabs, starting with [console]'s; their alerts name [hostname] ([TabAlerts]). */
-fun appTabs(context: Context, console: ConsoleLog, appVersion: String, hostname: () -> String?): Tabs = Tabs(context, console.backend(), appVersion).apply { alerts = TabAlerts(context, hostname) }
+fun appTabs(context: Context, console: ConsoleLog, appVersion: String, hostname: () -> String?, tabEngine: () -> TerminalEngine): Tabs = Tabs(context, console.backend(), appVersion, tabEngine = tabEngine).apply { alerts = TabAlerts(context, hostname) }

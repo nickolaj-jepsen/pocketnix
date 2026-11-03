@@ -80,6 +80,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalLinks
 import dev.nickolaj.pocketnix.terminal.TerminalSettings
 import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.appTabs
+import dev.nickolaj.pocketnix.terminal.terminalEngine
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ranked
@@ -231,14 +232,14 @@ internal class AppFeatures(
     )
 
     private val terminal = TerminalFeature(
-        appTabs(app, console, appVersion, hostname),
+        appTabs(app, console, appVersion, hostname) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
         FontCache(File(app.cacheDir, "fonts"), appVersion),
         control,
         dialer,
         appVersion,
         { settings.terminalColors },
         { settings.terminalColors = it },
-        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn),
+        listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         actions = terminalActions,
         uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) }
     )

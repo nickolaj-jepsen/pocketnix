@@ -153,6 +153,14 @@ class KnobRegistryTest {
     }
 
     @Test
+    fun aReleaseRunsTabsOnTermuxWhateverWasStored() {
+        settings()[KnobRegistry.terminalEngine] = "ghostty"
+        assertEquals("ghostty", settings()[KnobRegistry.terminalEngine])
+        val release = settings(debug = false)
+        assertEquals("termux", release[KnobRegistry.terminalEngine])
+    }
+
+    @Test
     fun aDebugOnlyKnobReadsItsDefaultInRelease() {
         settings().guestRam = false
         assertTrue(settings(debug = false).guestRam)
