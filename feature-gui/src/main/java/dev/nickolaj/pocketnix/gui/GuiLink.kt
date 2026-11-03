@@ -93,7 +93,7 @@ class GuiLink(
             var announced = false
             var error: Throwable? = null
             try {
-                s = dialing.open(Protocol.hello("gui", appVersion)).first
+                s = dialing.open(Protocol.hello(Wire.STREAM_GUI, appVersion)).first
                 stream = s
                 if (thread !== me) break
                 w = Writer(s)

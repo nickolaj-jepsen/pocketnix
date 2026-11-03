@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.guestLifecycle
@@ -310,6 +309,7 @@ class GuiWindowActivity :
     /** Boots the VM if it's off, and launches the app; again after a failure. */
     private fun startLaunch() {
         val t = target ?: return
+        watch?.cancel()
         launch?.let {
             gui.launches.cancel(it.id)
             gui.disown(it.id, this)
@@ -329,14 +329,10 @@ class GuiWindowActivity :
                 return
             }
         }
-        val s = guestLifecycle.state.value
-        if (s == VmState.Stopped || s is VmState.Failed) {
-            val missing = guestLifecycle.unmetRequirements()
-            if (missing.isNotEmpty()) {
-                splash?.show(SplashStatus("The VM can't start yet (${missing.joinToString { it.id }}): pocketnix shows what's missing.", failed = true))
-                return
-            }
-            guestLifecycle.start()
+        val missing = guestLifecycle.startUnlessUnmet()
+        if (missing.isNotEmpty()) {
+            splash?.show(SplashStatus("The VM can't start yet (${missing.joinToString { it.id }}): pocketnix shows what's missing.", failed = true))
+            return
         }
         follow(gui.launch(t.app, t.action))
     }
@@ -350,9 +346,13 @@ class GuiWindowActivity :
         AlertDialog.Builder(this)
             .setMessage("This app is on ${to.name}. Switch to it? ${switchEnds(active)}")
             .setPositiveButton("Switch") { _, _ ->
-                guard("launch: switch to ${to.id}") {
-                    guestLifecycle.activate(to.id)
-                    startLaunch()
+                splash?.show(SplashStatus("Switching to ${to.name}…"))
+                scope.launch {
+                    if (guestLifecycle.activateAndWait(to.id, featureHost.guest)) {
+                        startLaunch()
+                    } else {
+                        splash?.show(SplashStatus(guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true))
+                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel) { _, _ -> finishAndRemoveTask() }

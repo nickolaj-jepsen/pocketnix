@@ -7,12 +7,9 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.Feature
-import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
-import dev.nickolaj.pocketnix.core.MenuEntry
-import dev.nickolaj.pocketnix.core.RequirementPrompt
-import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.guard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -232,12 +229,7 @@ class ForwardFeature(
     }
 
     /** Only banners: the forwards' failures. */
-    private class Contributions(override val banners: StateFlow<List<Banner>>) : FeatureUi {
-        override val menuEntries: StateFlow<List<MenuEntry>> = MutableStateFlow(emptyList())
-        override val tabEntries: StateFlow<List<TabEntry>> = MutableStateFlow(emptyList())
-        override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
-        override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
-    }
+    private class Contributions(override val banners: StateFlow<List<Banner>>) : NoFeatureUi()
 
     private companion object {
         const val TAG = "ForwardFeature"

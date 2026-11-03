@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Datagrams
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.Closeable
 import java.net.DatagramPacket
@@ -116,7 +117,7 @@ class UdpForwarder(
 
         private fun run() {
             try {
-                val s = dialer.open(Protocol.hello("udp", appVersion) { put("port", f.guestPort) }).first
+                val s = dialer.open(Protocol.hello(Wire.STREAM_UDP, appVersion) { put("port", f.guestPort) }).first
                 stream = s
                 // Closed while dialing: close() found no stream to close.
                 if (done) {

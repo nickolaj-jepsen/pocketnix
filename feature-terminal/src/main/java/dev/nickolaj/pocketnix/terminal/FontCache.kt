@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.DataInputStream
 import java.io.File
@@ -15,7 +16,7 @@ class FontCache(private val dir: File, private val appVersion: String) {
         require(sha256.matches(Regex("[0-9a-f]{64}"))) { "bad font hash $sha256" }
         val file = File(dir, "$sha256.ttf")
         if (file.exists()) return file
-        val (s, hello) = dialer.open(Protocol.hello("font", appVersion))
+        val (s, hello) = dialer.open(Protocol.hello(Wire.STREAM_FONT, appVersion))
         val bytes = s.use {
             val size = hello.optLong("size")
             if (size <= 0 || size > MAX_FONT) throw IOException("font size $size")

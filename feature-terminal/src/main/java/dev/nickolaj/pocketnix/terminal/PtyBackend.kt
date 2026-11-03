@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -44,7 +45,7 @@ class PtyBackend(
         var reason: String? = null
         try {
             val (s, hello) = dialer.open(
-                Protocol.hello("pty", appVersion) {
+                Protocol.hello(Wire.STREAM_PTY, appVersion) {
                     profile?.let { put("profile", it) }
                     command?.let { put("command", it) }
                     put("rows", rows)

@@ -27,8 +27,9 @@ interface AudioOutput : Closeable {
 /**
  * Plays the guest's sound from the agent's `audio` stream (go/internal/protocol's
  * StreamAudio): raw PCM, signed 16-bit, 48 kHz, stereo, into an [output] per
- * stream. Reconnects with backoff until [stop]; an agent that refuses the
- * stream (no sound pipe, or older) stops it until the next [start].
+ * stream. Reconnects with backoff until [stop], also while the agent says
+ * the sound pipe is unavailable; any other refusal (an older agent) stops it
+ * until the next [start].
  */
 class GuestAudio(private val appVersion: String, private val output: () -> AudioOutput = ::AudioTrackOutput) {
     enum class Status { OFF, DIALING, STREAMING, REFUSED }
