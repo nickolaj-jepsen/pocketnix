@@ -82,8 +82,12 @@ class NotifyFeatureTest {
         harness.start(agent.dialer, listOf(feature))
         assertEquals("post local 7 Build [(ok, OK)]", notices.next())
 
+        assertEquals("notice Old agent", notices.next())
+        assertEquals("cancel local 7", notices.next())
         feature.answer("desk", 7, "ok")
+        assertEquals("a chosen action says it reached nobody", true, notices.next()?.startsWith("notice "))
         feature.answer("desk", 7, null)
+        assertEquals("a dismissal has nothing to say", null, notices.log.poll())
         // The next request the agent sees is this one.
         feature.answer("local", 7, "after")
         assertEquals("after", nextRequest()!!.getString("key"))

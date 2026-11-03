@@ -59,7 +59,7 @@ interface GuestNotices {
     /** Withdraws [guest]'s notification with id [id]. */
     fun cancel(guest: String, id: Long)
 
-    /** Shows an older agent's notification, which has no id and can't be answered. */
+    /** Shows a line that can't be answered: an older agent's notification, which has no id, or the app's own. */
     fun notice(title: String, body: String)
 }
 
@@ -99,12 +99,13 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     /**
      * Tells [guest] what became of its notification [id]: the user chose
      * action [key], or (null) dismissed it. Dropped while detached, and while
-     * another guest is active.
+     * another guest is active; a chosen action says so, or the tap would seem to do nothing.
      */
     fun answer(guest: String, id: Long, key: String?) {
-        val l = live ?: return
-        if (l.guest != guest) {
-            Log.i(TAG, "dropped an answer for guest $guest: ${l.guest} is active")
+        val l = live
+        if (l == null || l.guest != guest) {
+            Log.i(TAG, "dropped an answer for guest $guest: ${l?.guest ?: "none"} is active")
+            if (key != null) notices.notice(APP_NAME, UNANSWERED)
             return
         }
         val req = if (key != null) {
@@ -120,6 +121,8 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
 
     private companion object {
         const val TAG = "NotifyFeature"
+        const val APP_NAME = "pocketnix"
+        const val UNANSWERED = "Nothing happened: that notification came from a guest the app isn't connected to now."
 
         // org.freedesktop.Notifications' "dismissed by the user".
         const val CLOSED_DISMISSED = 2
