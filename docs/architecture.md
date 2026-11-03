@@ -37,6 +37,7 @@ flowchart TB
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, vendored and changed to run over a stream instead of a local subprocess. |
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
+| `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
 
 ## App modules
@@ -186,7 +187,7 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
   error. Core features stay inside the agent, since tabs are its children
   and an agent restart ends them; heavy or experimental backends run as
   their own processes. `gui` is served this way, by the compositor, and
-  `video` is registered the same way, with its bridge coming in V1.
+  `video` by the video bridge.
 - On a remote the agent listens on a unix socket instead, in a directory only
   its user can enter; ssh is what carries the app there. A unix listener admits
   only root and the agent's own uid by peer credentials, as vsock's admits only
