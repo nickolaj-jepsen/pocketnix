@@ -12,7 +12,6 @@ import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
-import dev.nickolaj.pocketnix.terminal.termux.termuxDefaultPalette
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +97,7 @@ class TerminalFeature(
             }
         }
         // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
-        if (tabs.all().none { it.kind is Tab.Kind.Pty && it.session.isRunning }) openTab()
+        if (tabs.all().none { it.kind is Tab.Kind.Pty && it.model.running }) openTab()
     }
 
     override fun detach(closeWindows: Boolean) {
@@ -162,7 +161,7 @@ class TerminalFeature(
     fun debugType(id: Int, input: String, enter: Boolean) {
         val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
         val text = if (enter) "$input\r" else input
-        if (text.isNotEmpty()) tab.session.write(text)
+        if (text.isNotEmpty()) tab.model.write(text)
     }
 
     /** The control dump's line for the terminal's colours. */
@@ -178,15 +177,14 @@ class TerminalFeature(
         val shown = tabs.all().filter { only == null || it.id == only }
         if (shown.isEmpty()) error("no tab $only")
         for (tab in shown) {
-            add("tab ${tab.id} ${tab.kind} '${tab.title}' running=${tab.session.isRunning}")
-            val text = tab.session.emulator?.screen?.transcriptText ?: "(no emulator yet)"
-            for (line in text.lines().takeLast(lines)) add("|${tab.id}| $line")
+            add("tab ${tab.id} ${tab.kind} '${tab.title}' running=${tab.model.running}")
+            for (line in tab.model.transcript(TerminalModel.Screen.ACTIVE).lines().takeLast(lines)) add("|${tab.id}| $line")
         }
     }
 
     private fun applyColors(colors: Map<String, String>, source: String) {
         themeSource = source
-        tabs.palette = termuxDefaultPalette.with(colors)
+        tabs.palette = tabs.engine.defaultPalette.with(colors)
         _themeRevision.value++
     }
 

@@ -89,6 +89,4 @@ dependencies {
     implementation(project(":engine-qemu"))
 
     testImplementation(project(":testing"))
-    // SkeletonTest and AgentIntegrationTest read a pty stream and a tab's emulator themselves.
-    testImplementation(project(":terminal-view"))
 }

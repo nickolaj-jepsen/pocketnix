@@ -1,0 +1,74 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.graphics.Typeface
+import android.view.KeyEvent
+import android.view.View
+import dev.nickolaj.pocketnix.coreui.Modifier
+
+/**
+ * One reusable view that draws the [attach]ed model and takes its input, on the
+ * main thread. It belongs to the screen, and models outlive it. Its engine's
+ * models only ([TerminalEngine]).
+ */
+interface TerminalSurface {
+    val view: View
+
+    /** The model shown, null before the first [attach]. */
+    val model: TerminalModel?
+
+    /** Shows [model], sized to the view once that has a size. */
+    fun attach(model: TerminalModel)
+
+    /** The attached model's text changed. */
+    fun screenChanged()
+
+    /** Sets the text size in pixels, which can resize the model. */
+    fun setTextSize(px: Int)
+
+    /** Sets the typeface, which can resize the model. */
+    fun setTypeface(typeface: Typeface)
+
+    /** Whether the cursor blinks. */
+    fun setCursorBlink(enabled: Boolean)
+
+    /** Types Android key [keyCode] as if pressed, modifiers and [Client] included. */
+    fun typeKey(keyCode: Int)
+
+    /** Types [codePoint] as the soft keyboard would. */
+    fun typeCodePoint(codePoint: Int)
+
+    /** The OSC 8 link at view-relative pixels, or null. */
+    fun hyperlinkAt(x: Float, y: Float): String?
+
+    /** The text selected when the context menu was asked for, until [clearStoredSelection]. */
+    val storedSelection: String?
+
+    fun clearStoredSelection()
+
+    /** What the screen answers for the view. */
+    interface Client {
+        /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */
+        fun onScale(scale: Float): Float
+
+        /** A tap at view-relative pixels that the terminal didn't take as its program's click. */
+        fun onTap(x: Float, y: Float)
+
+        /** A key before the terminal sees it; true if it's been used. */
+        fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean
+
+        /** As [onKeyDown]. */
+        fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean
+
+        /** The context menu is wanted at view-relative pixels: More… on a selection, or a right-click. */
+        fun onContextMenu(x: Float, y: Float)
+
+        /** Whether [modifier] applies to the key being typed, using it up if it's one-shot. */
+        fun readModifier(modifier: Modifier): Boolean
+
+        /** Whether the next [onCodePoint] may combine with Fn, which that call uses up. */
+        fun fnActive(): Boolean
+
+        /** A code point before the terminal sees it; true if it's been used. */
+        fun onCodePoint(codePoint: Int, ctrlDown: Boolean): Boolean
+    }
+}

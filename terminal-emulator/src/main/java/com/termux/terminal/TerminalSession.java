@@ -5,6 +5,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 
+import androidx.annotation.VisibleForTesting;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -56,6 +58,8 @@ public class TerminalSession extends TerminalOutput {
     private boolean mRunning = true;
     /** The exit status, only valid once not {@link #isRunning()}; null if unknown. */
     private Integer mExitStatus;
+    /** What the backend reported, for the main thread to act on. */
+    private volatile Exit mExit;
 
     /** Set by the application for user identification of session, not by terminal. */
     public String mSessionName;
@@ -138,7 +142,8 @@ public class TerminalSession extends TerminalOutput {
 
             @Override
             public void onExit(Integer status, String reason) {
-                mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, new Exit(status, reason)));
+                mExit = new Exit(status, reason);
+                mMainThreadHandler.sendEmptyMessage(MSG_PROCESS_EXITED);
             }
         });
     }
@@ -151,6 +156,12 @@ public class TerminalSession extends TerminalOutput {
             this.status = status;
             this.reason = reason;
         }
+    }
+
+    /** Takes in what the backend delivered, as the main thread's handler does: android.jar's stub Handler never runs a message. */
+    @VisibleForTesting
+    public void drainOutput() {
+        mMainThreadHandler.handleMessage(new Message());
     }
 
     /** Write data to the backend. */
@@ -308,9 +319,9 @@ public class TerminalSession extends TerminalOutput {
                 }
             }
 
-            if (msg.what == MSG_PROCESS_EXITED) {
+            Exit exit = mExit;
+            if (exit != null) {
                 if (!isRunning()) return;
-                Exit exit = (Exit) msg.obj;
                 // Output delivered before the exit may still be queued.
                 while ((bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false)) > 0) {
                     try {

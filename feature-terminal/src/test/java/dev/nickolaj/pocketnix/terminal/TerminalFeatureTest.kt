@@ -2,8 +2,6 @@ package dev.nickolaj.pocketnix.terminal
 
 import android.content.ContextWrapper
 import android.graphics.Typeface
-import com.termux.terminal.drainOutput
-import com.termux.terminal.end
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
@@ -162,7 +160,7 @@ class TerminalFeatureTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("terminal", JSONObject().put("theme", theme))
     }
 
-    private fun TerminalFeature.running() = tabs.all().filter { it.kind is Tab.Kind.Pty && it.session.isRunning }
+    private fun TerminalFeature.running() = tabs.all().filter { it.kind is Tab.Kind.Pty && it.model.running }
 
     @Test
     fun aBootLandsInAShellAndAReconnectKeepsIt() {
@@ -242,7 +240,11 @@ class TerminalFeatureTest {
         guest.nextPty()
         assertNull("a running tab doesn't reopen", harness.onHost { terminal.reopenTab(tab.id) })
 
-        harness.onHost { tab.session.end() }
+        harness.onHost { tab.model.finish() }
+        harness.awaitTrue("the tab's end") {
+            tab.drainOutput()
+            tab.ended
+        }
         val again = harness.onHost { terminal.reopenTab(tab.id) }!!
         assertEquals(tab.id, again.id)
         assertEquals("work", guest.nextPty().getString("profile"))
@@ -310,7 +312,7 @@ class TerminalFeatureTest {
         val id = harness.onHost { terminal.running().single().id }
 
         harness.awaitTrue("the output in the transcript") {
-            terminal.running().single().session.drainOutput()
+            terminal.running().single().drainOutput()
             "|$id| world" in terminal.tabLines(id, LINES)
         }
         val one = harness.onHost { terminal.tabLines(id, LINES) }

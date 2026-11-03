@@ -3,7 +3,6 @@ package dev.nickolaj.pocketnix.terminal
 import android.content.Context
 import android.util.Log
 import android.widget.Toast
-import com.termux.terminal.TerminalBuffer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Wire
@@ -125,7 +124,7 @@ fun webOpen(url: String, listening: List<Forward>, offerable: Set<Int>): WebOpen
 /** One row of a terminal buffer, and whether it wraps into the next. */
 class BufferRow(val text: String, val wraps: Boolean)
 
-/** A link and the cell it starts at, rows as [TerminalBuffer]'s external ones. */
+/** A link and the cell it starts at: row 0 is the screen's first, scrollback's are negative. */
 data class LinkAt(val url: String, val row: Int, val col: Int)
 
 // Up to a character URLs never hold unescaped (RFC 3986), such as the backslash of a printf escape.
@@ -226,7 +225,7 @@ interface TerminalLinks {
     suspend fun forward(port: Int): Forward
 }
 
-/** The terminal's link and share actions, on the main thread, where the emulator lives. */
+/** The terminal's link and share actions, on the main thread, where the model lives. */
 class TerminalActions(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -272,14 +271,9 @@ class TerminalActions(
      * built during composition, where a throw would kill the app and the VM.
      */
     fun links(tab: Tab): List<String> = guard("listing links", emptyList()) {
-        val emulator = tab.session.emulator ?: return@guard emptyList()
-        val main = emulator.mainBuffer
-        val buffers = if (emulator.screen !== main) listOf(emulator.screen, main) else listOf(main)
-        buffers.flatMap { b ->
-            val first = -b.activeTranscriptRows
-            val rows = (first until emulator.rows).map { r -> BufferRow(b.getSelectedText(0, r, emulator.columns, r, false), b.getLineWrap(r)) }
-            linkList(plainLinks(rows, first) + b.hyperlinks.map { LinkAt(it.url, it.row, it.col) })
-        }.distinct().take(MAX_LINKS)
+        val model = tab.model
+        val screens = if (model.alternateScreen) listOf(TerminalModel.Screen.ACTIVE, TerminalModel.Screen.MAIN) else listOf(TerminalModel.Screen.MAIN)
+        screens.flatMap { s -> linkList(plainLinks(model.rows(s), -model.scrollbackRows(s)) + model.hyperlinks(s)) }.distinct().take(MAX_LINKS)
     }
 
     /** [tab]'s context menu, with the [selection] More… stored. */
@@ -289,13 +283,12 @@ class TerminalActions(
         open = ::open,
         share = { links.shareText(it, name = "selection") },
         shareTranscript = { shareTranscript(tab) },
-        reset = { tab.session.reset() }
+        reset = { tab.model.reset() }
     )
 
     /** Shares [tab]'s scrollback, the shell's even while a full-screen program shows. */
     fun shareTranscript(tab: Tab) = guard("sharing the transcript") {
-        val text = tab.session.emulator?.mainBuffer?.transcriptText ?: return@guard
-        links.shareText(text, name = "transcript")
+        links.shareText(tab.model.transcript(TerminalModel.Screen.MAIN), name = "transcript")
     }
 
     // The agent's name for a guest path's document.

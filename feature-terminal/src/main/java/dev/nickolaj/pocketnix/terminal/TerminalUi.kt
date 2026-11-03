@@ -151,7 +151,7 @@ class TerminalUi(
     )
 
     private fun close(tab: Tab) {
-        if (!tab.session.isRunning) return tabs.close(tab.id)
+        if (!tab.model.running) return tabs.close(tab.id)
         open.show("terminal.close") { dismiss ->
             ComposeContent { ConfirmDialog("Close ${tab.title}? What runs in it gets a hangup.", dismiss) { tabs.close(tab.id) } }
         }

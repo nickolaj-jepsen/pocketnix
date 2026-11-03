@@ -23,7 +23,8 @@ class TabAlertsTest {
 
     @Test
     fun aBellNotifiesWhileAGuiWindowIsInFront() {
-        val tabs = Tabs(ContextWrapper(null), Idle, "test")
+        val console = Idle()
+        val tabs = Tabs(ContextWrapper(null), console, "test")
         val posted = mutableListOf<Boolean>()
         tabs.alerts = object : Tabs.Alerts {
             override fun alert(tab: Tab, watched: Boolean, screenShown: Boolean, title: String?, body: String?) {
@@ -35,12 +36,19 @@ class TabAlertsTest {
         // The terminal screen stops when a guest window's activity, in a task of its own, comes in front.
         tabs.shown = true
         tabs.shown = false
-        tabs.console.session.onBell()
+        val bell = byteArrayOf(7)
+        console.sink.onOutput(bell, 0, bell.size)
+        tabs.console.drainOutput()
         assertEquals(listOf(true), posted)
     }
 
-    private object Idle : TerminalBackend {
-        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {}
+    private class Idle : TerminalBackend {
+        lateinit var sink: TerminalBackend.Sink
+
+        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
+            this.sink = sink
+        }
+
         override fun write(data: ByteArray, offset: Int, count: Int) {}
         override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {}
         override fun close() {}

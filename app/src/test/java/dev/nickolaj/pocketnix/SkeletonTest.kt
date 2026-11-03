@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix
 
 import android.content.ContextWrapper
-import com.termux.terminal.drainOutput
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.RealAgent
@@ -20,6 +19,7 @@ import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.backend
+import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
@@ -123,7 +123,7 @@ class SkeletonTest {
         val tab = h.onHost { terminal.tabs.all().first { it.kind is Tab.Kind.Pty } }
         h.onHost { terminal.debugType(tab.id, "echo skeleton-$((6*7))", enter = true) }
         await("echo") {
-            tab.session.drainOutput()
+            (tab.model as TermuxModel).drainOutput()
             "|${tab.id}| skeleton-42" in terminal.tabLines(tab.id, 40)
         }
         assertTrue("the agent names its session", tab.agentId.isNotEmpty())

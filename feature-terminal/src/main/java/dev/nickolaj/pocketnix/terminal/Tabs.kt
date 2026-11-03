@@ -3,12 +3,8 @@ package dev.nickolaj.pocketnix.terminal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.util.Log
-import com.termux.terminal.TerminalSession
-import com.termux.terminal.TerminalSessionClient
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.terminal.termux.forTermux
-import dev.nickolaj.pocketnix.terminal.termux.termuxDefaultPalette
+import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,7 +13,8 @@ import kotlinx.coroutines.flow.update
 class Tab(
     val id: Int,
     val kind: Kind,
-    val session: TerminalSession,
+    /** The emulator; on the main thread, as [TerminalModel] says. */
+    val model: TerminalModel,
     private val agentTab: () -> String = { "" }
 ) {
     sealed interface Kind {
@@ -38,11 +35,11 @@ class Tab(
     val title: String
         get() = when (kind) {
             Kind.Console -> "console"
-            is Kind.Pty -> tabTitle(userTitle, session.title, kind.name)
+            is Kind.Pty -> tabTitle(userTitle, model.title, kind.name)
         }
 
     /** A terminal tab whose session is over; the console never ends. */
-    val ended: Boolean get() = kind != Kind.Console && !session.isRunning
+    val ended: Boolean get() = kind != Kind.Console && !model.running
 
     /** The agent's id for its session (`POCKETNIX_TAB`), "" for the console and until the agent answers. */
     val agentId: String get() = agentTab()
@@ -60,15 +57,15 @@ fun tabTitle(user: String, osc: String?, profile: String): String = user.ifBlank
  * terminal, or a guest window in a tab ([selectedWindow]). The console tab
  * comes first and stays.
  */
-class Tabs(private val context: Context, consoleBackend: TerminalBackend, private val terminalVersion: String) {
-    /** The UI showing a session; set while one is attached. */
-    interface View {
-        fun onTextChanged(session: TerminalSession)
-        fun onColorsChanged()
-        fun onCursorStateChange(visible: Boolean)
-    }
-
-    @Volatile var view: View? = null
+class Tabs(
+    private val context: Context,
+    consoleBackend: TerminalBackend,
+    private val terminalVersion: String,
+    /** What runs every tab. */
+    val engine: TerminalEngine = TermuxEngine
+) {
+    /** The view showing a tab; set while the screen has one. */
+    @Volatile var surface: TerminalSurface? = null
 
     /** Told when a tab asks for attention, and when that's been seen. */
     interface Alerts {
@@ -90,26 +87,31 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
             if (v && _selectedWindow.value == 0) {
                 seen(current())
                 // Output that arrived while hidden wasn't drawn.
-                view?.onTextChanged(current().session)
+                redraw(current().model)
             }
         }
 
     /** The default colours of every tab, open and to come; a change resets the colours their programs set. */
-    var palette: TerminalPalette = termuxDefaultPalette
+    var palette: TerminalPalette = engine.defaultPalette
         set(p) {
             field = p
-            for (tab in _tabs.value) tab.session.emulator?.mColors?.setDefaults(p.forTermux())
+            for (tab in _tabs.value) tab.model.setTheme(p)
         }
 
     private var nextId = 0
-    private val client = Client()
-    val console = Tab(nextId++, Tab.Kind.Console, session(consoleBackend))
+    val console = Tab(nextId++, Tab.Kind.Console, model(consoleBackend))
 
     // Started at a default size rather than at the view's first layout, which a
     // hidden activity never gets; attaching to the view resizes it.
-    private fun session(backend: TerminalBackend) = TerminalSession(backend.forTermux(), TRANSCRIPT_ROWS, client).apply {
-        updateSize(80, 24, 1, 1)
-        emulator.mColors.setDefaults(palette.forTermux())
+    private fun model(backend: TerminalBackend): TerminalModel = engine.model(backend, TRANSCRIPT_ROWS, terminalVersion).also {
+        it.listener = Events(it)
+        it.setTheme(palette)
+        it.resize(80, 24, 1, 1)
+    }
+
+    private fun redraw(model: TerminalModel) {
+        val s = surface ?: return
+        if (s.model === model) s.screenChanged()
     }
 
     private val _tabs = MutableStateFlow(listOf(console))
@@ -129,7 +131,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     /** A tab of [kind] on [backend], selected; [agentTab]: the agent's id for the session once it has one. */
     fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab {
-        val tab = Tab(nextId++, kind, session(backend), agentTab)
+        val tab = Tab(nextId++, kind, model(backend), agentTab)
         _tabs.update { it + tab }
         select(tab.id)
         return tab
@@ -143,7 +145,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
      */
     fun reopen(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, session(backend), agentTab).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(backend), agentTab).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -177,12 +179,12 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
     }
 
     /** The running terminal tabs a guest window can follow: those the agent gave an id. */
-    fun windowTargets(): List<Tab> = _tabs.value.filter { it.agentId.isNotEmpty() && it.session.isRunning }
+    fun windowTargets(): List<Tab> = _tabs.value.filter { it.agentId.isNotEmpty() && it.model.running }
 
     fun close(id: Int) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (tab.kind == Tab.Kind.Console) return
-        tab.session.finishIfRunning()
+        tab.model.finish()
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
@@ -191,7 +193,7 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
     fun disconnectAll() {
-        for (tab in _tabs.value) if (tab.kind != Tab.Kind.Console) tab.session.disconnect()
+        for (tab in _tabs.value) if (tab.kind != Tab.Kind.Console) tab.model.disconnect()
     }
 
     /** Closes every terminal tab, as another guest's sessions can't reopen here. */
@@ -207,8 +209,8 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
         alerts?.seen(tab)
     }
 
-    private fun attention(session: TerminalSession, title: String?, body: String?) {
-        val tab = _tabs.value.firstOrNull { it.session === session } ?: return
+    private fun attention(model: TerminalModel, title: String?, body: String?) {
+        val tab = _tabs.value.firstOrNull { it.model === model } ?: return
         val watched = shown && tab.id == _selected.value && _selectedWindow.value == 0
         if (!watched && !tab.attention) {
             tab.attention = true
@@ -221,55 +223,42 @@ class Tabs(private val context: Context, consoleBackend: TerminalBackend, privat
 
     fun all(): List<Tab> = _tabs.value
 
-    private inner class Client : TerminalSessionClient {
-        override fun onTextChanged(changedSession: TerminalSession) {
+    private inner class Events(private val model: TerminalModel) : TerminalModel.Listener {
+        override fun screenChanged() {
             // Hidden or locked, a redraw per output batch is battery for nothing.
-            if (shown) view?.onTextChanged(changedSession)
+            if (shown) redraw(model)
         }
 
-        override fun onTitleChanged(changedSession: TerminalSession) {
+        override fun titleChanged() {
             _revision.update { it + 1 }
         }
 
-        override fun onSessionFinished(finishedSession: TerminalSession) {
+        override fun finished() {
             _revision.update { it + 1 }
         }
 
-        override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {
+        override fun copy(text: String) {
             val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-            cm.setPrimaryClip(ClipData.newPlainText("terminal", text ?: return))
+            cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
         }
 
-        override fun onPasteTextFromClipboard(session: TerminalSession?) {
+        override fun pasteRequested() {
             val cm = context.getSystemService(ClipboardManager::class.java) ?: return
             val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
-            val emulator = session?.emulator ?: return
-            session.write(Paste.encode(text, emulator.isBracketedPasteMode, submit = false))
+            model.paste(text, submit = false)
         }
 
-        override fun onBell(session: TerminalSession) = attention(session, null, null)
+        override fun bell() = attention(model, null, null)
 
-        override fun onNotify(session: TerminalSession, title: String?, body: String) = attention(session, title, body)
+        override fun notify(title: String?, body: String) = attention(model, title, body)
 
-        override fun onColorsChanged(session: TerminalSession) {
-            view?.onColorsChanged()
+        override fun colorsChanged() {
+            surface?.view?.invalidate()
         }
 
-        override fun onTerminalCursorStateChange(state: Boolean) {
-            view?.onCursorStateChange(state)
+        override fun cursorBlink(enabled: Boolean) {
+            surface?.setCursorBlink(enabled)
         }
-
-        override fun getTerminalCursorStyle(): Int? = null
-
-        override fun getTerminalVersionString(): String = terminalVersion
-
-        override fun logError(tag: String?, message: String?) = Log.e(tag, message ?: "").let {}
-        override fun logWarn(tag: String?, message: String?) = Log.w(tag, message ?: "").let {}
-        override fun logInfo(tag: String?, message: String?) = Log.i(tag, message ?: "").let {}
-        override fun logDebug(tag: String?, message: String?) = Log.d(tag, message ?: "").let {}
-        override fun logVerbose(tag: String?, message: String?) = Log.v(tag, message ?: "").let {}
-        override fun logStackTraceWithMessage(tag: String?, message: String?, e: Exception?) = Log.e(tag, message, e).let {}
-        override fun logStackTrace(tag: String?, e: Exception?) = Log.e(tag, "", e).let {}
     }
 
     private companion object {
