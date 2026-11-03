@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.files
 
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import java.io.IOException
@@ -11,7 +12,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,10 +37,14 @@ class TransfersTest {
         agent.close()
     }
 
-    private fun transfers(guest: String?, active: String = "desk"): Transfers {
+    private val up by lazy {
         harness.control.start(agent.dialer)
         harness.awaitUp()
-        return Transfers(ContextWrapper(null), harness.control, { null }, guest) { active }
+    }
+
+    private fun transfers(guest: String?, active: String = "desk"): Transfers {
+        up
+        return Transfers(ContextWrapper(null), harness.control, { GuestFiles(agent.dialer, "test") }, guest) { active }
     }
 
     @Test
@@ -59,11 +63,8 @@ class TransfersTest {
         assertFalse(t.forActiveGuest)
         assertThrows(IOException::class.java) { t.cancel("r1") }
         assertThrows(IOException::class.java) { t.picked("r1", emptyList()) }
-        assertNull(requests.poll(NOTHING_SENT_MS, TimeUnit.MILLISECONDS))
-    }
-
-    private companion object {
-        // A call stays on this machine: one wrongly sent shows well within this.
-        const val NOTHING_SENT_MS = 500L
+        // Requests keep their order on the stream, so this arriving first means nothing went before it.
+        transfers("desk").cancel("sentinel")
+        assertEquals("sentinel", requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!.getString("ref"))
     }
 }

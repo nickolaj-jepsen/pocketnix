@@ -1506,3 +1506,15 @@ func TestSmokeStepsUsageErrorsComeBeforeThePhone(t *testing.T) {
 		t.Errorf("a valid run: %v, adb called: %v", err, d.adbCalled())
 	}
 }
+
+func TestNotificationPostedUnderAGuestsTag(t *testing.T) {
+	const pkg = "dev.nickolaj.pocketnix.debug"
+	record := func(tag string) string {
+		return "  NotificationRecord(0x0abc1234: pkg=" + pkg + " user=UserHandle{0} id=7 tag=" + tag + " importance=3)\n        android.text=String (hello)\n"
+	}
+	for tag, want := range map[string]bool{"guest": true, "guest:desk": true, "guestbook": false, "tab": false} {
+		if got := notificationPosted(record(tag), pkg, "hello"); got != want {
+			t.Errorf("tag %s: posted = %v, want %v", tag, got, want)
+		}
+	}
+}

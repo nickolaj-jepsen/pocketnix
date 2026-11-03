@@ -596,7 +596,7 @@ const (
 	wakeLockTag = "pocketnix:guest"
 	// wakeLockCommand's grep exits 1 when no line matches.
 	wakeLockCommand = "dumpsys power | grep -F " + wakeLockTag
-	// guestNotificationTag mirrors GuestNotifications.TAG.
+	// guestNotificationTag mirrors GuestNotifications.tag: a remote's adds ":<id>".
 	guestNotificationTag = "guest"
 	// gpuFailure is crosvm's line when a GPU context after the first can't map its blob (engine-avf/AGENTS.md).
 	gpuFailure = "ResourceUnmapBlob: ErrUnspec"
@@ -1127,14 +1127,15 @@ func (s *smoker) outputState(tab int) string {
 }
 
 // notificationPosted is whether dumpsys notification's lines show a
-// notification of pkg's, under the guest's tag, holding text.
+// notification of pkg's, under a guest's tag, holding text.
 func notificationPosted(out, pkg, text string) bool {
 	record := ""
 	for _, l := range strings.Split(out, "\n") {
 		if strings.Contains(l, "NotificationRecord(") {
 			record = l
 		}
-		if strings.Contains(l, text) && strings.Contains(record, "pkg="+pkg+" ") && strings.Contains(record, " tag="+guestNotificationTag+" ") {
+		if strings.Contains(l, text) && strings.Contains(record, "pkg="+pkg+" ") &&
+			(strings.Contains(record, " tag="+guestNotificationTag+" ") || strings.Contains(record, " tag="+guestNotificationTag+":")) {
 			return true
 		}
 	}

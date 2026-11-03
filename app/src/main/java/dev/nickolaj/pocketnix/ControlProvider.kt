@@ -241,7 +241,7 @@ class ControlProvider : ContentProvider() {
 
                 "guests" -> out.putString("guests", encode(vm.guests.value.map { "${it.id}\t${it.name}" }))
 
-                "guest-remove" -> if (!onMain { vm.active.remove(arg ?: error("guest-remove needs an id")) }) error("no remote $arg to remove")
+                "guest-remove" -> if (!onMain { vm.active.remove(arg ?: error("guest-remove needs an id")) }) error("couldn't remove $arg: no such remote, or its files won't delete")
 
                 "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings, vm.knobs), "UTF-8"))
 

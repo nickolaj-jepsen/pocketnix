@@ -60,7 +60,7 @@
     text = ''
       # assets <workflow> <file of names> <tag>: the steps' commands name exactly these assets.
       # cache <workflow> <name>: every cachix-action and `cachix push` is for this cache, there is
-      # an action, and no job that builds the Android SDK (`.#gradle`, `nix develop`) lets its
+      # an action, and no job that builds the Android SDK (`.#gradle`, `.#qemu-android*`, `nix develop`) lets its
       # action push: the SDK is unfree, and a filter doesn't stop it going in a closure.
       mode=$1 file=$2
       parsed=$(yq -o=json . "$file")
@@ -92,7 +92,7 @@
             exit 1
           fi
           leaking=$(jq -r '.jobs // {} | to_entries[]
-            | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|nix develop")))
+            | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android|nix develop")))
             | select(any(.value.steps[]; ((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true))
             | .key' <<<"$parsed")
           [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
@@ -160,6 +160,7 @@
     "a push to another cache" = fixture {extraRun = "cachix push ${oneCharOff cache.name} /nix/store/x";};
     "gradle under an action that pushes" = fixture {extraRun = "nix run .#gradle -- assembleDebug";};
     "nix develop under an action that pushes" = fixture {extraRun = "nix develop --command ./gradlew assembleRelease";};
+    "the QEMU cross build under an action that pushes" = fixture {extraRun = "nix build .#qemu-android-jnilibs";};
     "gradle with an action filtering what it pushes" = fixture {
       cacheStep = {
         uses = "cachix/cachix-action@v16";
