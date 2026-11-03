@@ -39,6 +39,7 @@ flowchart TB
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
+| `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts. `nix/third-party` holds the native side and QEMU's source archive. |
 
 ## App modules
 
@@ -47,14 +48,14 @@ more of the agent's stream kinds on the app side, and each engine has one.
 
 | Module | Holds |
 |---|---|
-| `:build-logic` | An included build of convention plugins: the shared `android {}` defaults. |
+| `:build-logic` | An included build of convention plugins: the shared `android {}` defaults, and the APK's third-party notices. |
 | `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, and the main activity's name. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. |
-| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules

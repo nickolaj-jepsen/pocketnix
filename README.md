@@ -70,3 +70,9 @@ The guest compositor (`compositor/`) started from
 (see `compositor/LICENSE` and `compositor/NOTICE`). The app's zstd decoder
 (`feature-gui/src/main/cpp/zstd`) is [Zstandard](https://github.com/facebook/zstd)'s,
 under its BSD licence.
+
+The APK also carries a modified [QEMU](https://www.qemu.org) (GPL-2.0-only, as its
+own program that the app runs) and the libraries inside it. Settings' Licences lists
+everything the APK carries with its licence text, and QEMU's source is published
+beside each release's APK as `pocketnix-qemu-source-<version>.tar.gz`
+([Releasing](docs/development.md#releasing)).
