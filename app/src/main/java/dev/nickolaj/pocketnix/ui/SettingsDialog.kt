@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.agent.serves
 import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
@@ -44,6 +46,8 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val inputs by s.visibilityChanges.collectAsState()
     val rows = remember(local, inputs) { vm.settingsRows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
     val form = remember { KnobForm(s) }
+    val showFolders = remember(local, inputs) { showsHostFolders(local, s.lastFeatures) }
+    val guest by vm.active.guest.collectAsState()
     var sharedFolders by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()
@@ -52,10 +56,10 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("VM settings") },
+        title = { Text(if (local) "VM settings" else "${guest.name} settings") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!stopped) Text("Changes apply when the VM next starts or the guest reboots.")
+                if (!stopped && local) Text("Changes apply when the VM next starts or the guest reboots.")
                 val context = LocalContext.current
                 // Android's limit is on this process, which holds only a local VM.
                 val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
@@ -66,7 +70,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                         Field(row, field, hint = hint) { form.edit(row, it) }
                     }
                 }
-                TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
+                if (showFolders) TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
                 TextButton(onClick = { licences = true }) { Text("Licences…") }
             }
         },
@@ -81,6 +85,12 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
     if (licences) LicencesDialog { licences = false }
 }
+
+/**
+ * Whether shared folders can be offered: a local guest gets them as asked, an old
+ * agent saying why not; a remote's agent runs as a user, so only its own [features] map (the last seen) can promise them.
+ */
+internal fun showsHostFolders(local: Boolean, features: Map<String, Int>?): Boolean = local || features?.serves(Wire.FEATURE_HOST_FS) == true
 
 /**
  * The dialog's fields: each row's as edited, else as stored, so the rows may

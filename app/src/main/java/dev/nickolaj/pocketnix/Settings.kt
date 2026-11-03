@@ -96,6 +96,9 @@ class Settings(
     /** Remote [gone] was removed; its id starts over in [inputs]. */
     fun forget(gone: GuestRecord) = inputs.forget(gone)
 
+    /** This guest's features map as [VisibilityContext.features] has it. */
+    val lastFeatures: Map<String, Int>? get() = inputs.context(guest).features
+
     /** Changes when [visible]'s answers may have, beside a switch. */
     val visibilityChanges: StateFlow<Any> get() = inputs.changes
 
