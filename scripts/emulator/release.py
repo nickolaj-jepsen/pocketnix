@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""The release APK (R8) on the same emulator: first screen, add form, fingerprint, connection. Nothing scripted exists there."""
+import os, re, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ui import *
+M = MACHINE
+PKG = "dev.nickolaj.pocketnix"
+user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+fails = 0
+def ok(name, c, detail=""):
+    global fails
+    fails += 0 if c else 1
+    print(("PASS " if c else "FAIL ") + name + (f": {detail}" if detail else ""), flush=True)
+adb("shell", "am", "force-stop", "dev.nickolaj.pocketnix.debug")
+adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
+adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
+wait("Connect to a machine", True); t = " | ".join(texts())
+ok("release: card, no grants", "can't run a VM" in t and "pm grant" not in t)
+tap("Connect to a machine"); wait("Host", True)
+fill("Host", "10.0.2.2"); fill("User", user); fill("Port", "2299"); hide_ime()
+tap("Copy key"); tap("Save")
+wait("Trust this machine?"); fp = open(f"{M}/fp2299").read().strip(); t = " | ".join(texts())
+ok("release: fingerprint shown", fp in t, fp)
+tap("Trust and connect")
+wait("refused the app's SSH key", timeout=60); ok("release: key refusal", True)
+adb("root"); time.sleep(3); adb("wait-for-device")
+line = adb("shell", "cat", f"/data/data/{PKG}/files/ssh/id.pub").strip()
+open(f"{M}/authorized_keys", "a").write(f"restrict,port-forwarding {line}\n")
+before = open(f"{M}/sshd2299.log").read().count("Accepted publickey")
+tap("Connect"); wait("Disconnect", True, 60); time.sleep(3)
+log = open(f"{M}/sshd2299.log").read()
+ok("release: logged in", log.count("Accepted publickey") > before)
+ok("release: channels", "server_request_direct_streamlocal" in log)
+t = texts(); ok("release: no console tab, and a tab running", "console" not in t and "×" in t, str(t)[:120])
+tap("⋮"); time.sleep(1); t = texts(); ok("release: Guests on the menu, no System", "Guests" in t and "System and updates" not in t, str(t)[:120]); adb("shell", "input", "keyevent", "KEYCODE_BACK")
+ok("release: no crash", PKG not in adb("logcat", "-d", "-b", "crash"))
+lc = adb("logcat", "-d")
+ok("release: no private key in logcat", not re.search(r"BEGIN OPENSSH PRIVATE KEY|PRIVATE KEY-----", lc))
+print("EXIT", 1 if fails else 0)
+sys.exit(1 if fails else 0)

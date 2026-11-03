@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Boots an x86_64 google_apis emulator of API $1 on its own adb server, and writes
+# $STATE/env.sh for the rest to source. API 34's has no virtualization_framework; 36's does.
+set -euo pipefail
+api=${1:?usage: boot.sh <api>}
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+STATE=${POCKETNIX_EMU_STATE:-/tmp/pocketnix-emulator}
+avd=$STATE/emu$api
+port=5694 adb_port=5098
+mkdir -p "$avd/logs"
+expr='{repo, api}: let
+  nixpkgs = (builtins.getFlake "git+file://${repo}").inputs.nixpkgs;
+  pkgs = import nixpkgs { system = "x86_64-linux"; config = {android_sdk.accept_license = true; allowUnfree = true;}; };
+in [ (pkgs.androidenv.composeAndroidPackages { platformVersions = [api]; includeEmulator = true; includeSystemImages = true; systemImageTypes = ["google_apis"]; abiVersions = ["x86_64"]; }).androidsdk pkgs.jdk21_headless ]'
+built=$(nix build --no-link --print-out-paths --impure --expr "($expr) {repo = \"$repo\"; api = \"$api\";}" 2>"$avd/logs/nix-sdk.log")
+sdk=$(grep -- '-androidsdk$' <<<"$built")/libexec/android-sdk
+jdk=$(grep -- '-openjdk-' <<<"$built")
+pocketnix=$(nix build --no-link --print-out-paths "$repo#pocketnix-cli" 2>>"$avd/logs/nix-sdk.log")/bin/pocketnix
+cat >"$STATE/env.sh" <<ENV
+export ANDROID_ADB_SERVER_PORT=$adb_port ADB_MDNS_AUTO_CONNECT=none ANDROID_SERIAL=emulator-$port
+export ANDROID_SDK_ROOT=$sdk ANDROID_HOME=$sdk ANDROID_USER_HOME=$avd/android ANDROID_AVD_HOME=$avd/avd
+export PATH=$sdk/platform-tools:$(ls -d "$sdk"/build-tools/* | tail -1):$jdk/bin:\$PATH
+export POCKETNIX_BIN=$pocketnix POCKETNIX_EMU_STATE=$STATE
+ENV
+# shellcheck disable=SC1091
+. "$STATE/env.sh"
+if [ ! -f "$ANDROID_AVD_HOME/g$api.ini" ]; then
+  mkdir -p "$ANDROID_AVD_HOME/g$api.avd" "$ANDROID_USER_HOME"
+  printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/g$api.avd" "$api" >"$ANDROID_AVD_HOME/g$api.ini"
+  cat >"$ANDROID_AVD_HOME/g$api.avd/config.ini" <<CFG
+avd.ini.encoding=UTF-8
+PlayStore.enabled=no
+abi.type=x86_64
+hw.cpu.arch=x86_64
+hw.cpu.ncore=4
+hw.ramSize=4096
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.keyboard=yes
+hw.gpu.enabled=yes
+hw.gpu.mode=swiftshader_indirect
+disk.dataPartition.size=6G
+image.sysdir.1=system-images/android-$api/google_apis/x86_64/
+tag.id=google_apis
+CFG
+fi
+adb start-server >/dev/null 2>&1
+(unset LD_LIBRARY_PATH; exec "$sdk/emulator/emulator" -avd "g$api" -port $port -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect) >"$avd/logs/emulator.log" 2>&1 &
+echo $! >"$STATE/emulator.pid"
+end=$(($(date +%s) + 240))
+until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+  [ "$(date +%s)" -lt "$end" ] || { echo "not booted: $avd/logs/emulator.log" >&2; exit 1; }
+  sleep 2
+done
+adb shell pm list features >"$avd/logs/features.txt"
+echo "virtualization_framework: $(grep -c virtualization_framework "$avd/logs/features.txt" || true)"
+for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$s" 0; done
+adb shell input keyevent 82 || true

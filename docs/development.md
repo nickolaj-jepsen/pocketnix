@@ -160,6 +160,20 @@ loopback outside a test: the agent hands a shell to anyone who reaches it.
 `pocketnix agent --connect <tcp:...|unix:...|vsock:<cid>:9100> <command>`
 talks to an agent the way the app does (`pocketnix agent -h`).
 
+## The remote UI on an emulator
+
+`scripts/emulator/run.sh` drives the real UI over uiautomator against a throwaway sshd
+and `nix run .#remote-agent`, which is the only place the add form, the fingerprint dialog, the
+Guests dialog, the tile and R8's login run. `--api 34` has no AVF, for the first screen's card
+and the whole remote path; `--api 36` has the feature and no VM, for the setup form's way to a
+machine. Give it the APKs from `assembleDebug` and `assembleRelease`. It stops all it started.
+Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
+
+```bash
+scripts/emulator/run.sh --api 34 --debug-apk app/build/outputs/apk/debug/app-debug.apk \
+  --release-apk app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
 ## Scripted control
 
 `ControlActivity` takes intents over adb (it needs the `DUMP` permission,
