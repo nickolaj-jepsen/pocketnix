@@ -42,8 +42,8 @@ class NotifyFeatureTest {
     /** Records what it is asked to show. */
     private class Notices : GuestNotices {
         val log = LinkedBlockingQueue<String>()
-        override fun post(n: GuestNotification) = log.put("post ${n.id} ${n.title} ${n.buttons}")
-        override fun cancel(id: Long) = log.put("cancel $id")
+        override fun post(guest: String, n: GuestNotification) = log.put("post $guest ${n.id} ${n.title} ${n.buttons}")
+        override fun cancel(guest: String, id: Long) = log.put("cancel $guest $id")
         override fun notice(title: String, body: String) = log.put("notice $title $body")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
@@ -55,23 +55,37 @@ class NotifyFeatureTest {
         val notices = Notices()
         val feature = NotifyFeature(notices)
         harness.start(agent.dialer, listOf(feature))
-        assertEquals("post 7 Build [(ok, OK)]", notices.next())
+        assertEquals("post local 7 Build [(ok, OK)]", notices.next())
         assertEquals("notice Old agent", notices.next())
-        assertEquals("cancel 7", notices.next())
+        assertEquals("cancel local 7", notices.next())
 
-        feature.answer(7, "ok")
+        feature.answer("local", 7, "ok")
         val action = nextRequest()!!
         assertEquals(Wire.TYPE_NOTIFY_ACTION, action.getString("type"))
         assertEquals(7L, action.getLong("notification"))
         assertEquals("ok", action.getString("key"))
-        feature.answer(7, null)
+        feature.answer("local", 7, null)
         assertEquals(Wire.TYPE_NOTIFY_CLOSED, nextRequest()!!.getString("type"))
 
         harness.stopGuest()
-        feature.answer(7, null)
+        feature.answer("local", 7, null)
         // The next request the agent sees is this one: the detached feature's answer was dropped.
         runBlocking { harness.control.call(JSONObject().put("type", "after-detach")) }
         assertEquals("after-detach", nextRequest()!!.getString("type"))
         assertEquals(1, agent.connections.get())
+    }
+
+    @Test
+    fun anAnswerForAnotherGuestIsDroppedThoughItsIdIsTaken() {
+        val notices = Notices()
+        val feature = NotifyFeature(notices)
+        harness.start(agent.dialer, listOf(feature))
+        assertEquals("post local 7 Build [(ok, OK)]", notices.next())
+
+        feature.answer("desk", 7, "ok")
+        feature.answer("desk", 7, null)
+        // The next request the agent sees is this one.
+        feature.answer("local", 7, "after")
+        assertEquals("after", nextRequest()!!.getString("key"))
     }
 }

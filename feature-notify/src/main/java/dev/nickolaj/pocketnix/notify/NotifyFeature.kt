@@ -53,11 +53,11 @@ data class GuestNotification(
 
 /** Where guest notifications are shown: Android's notifications on the phone. */
 interface GuestNotices {
-    /** Posts [n], replacing the one with its id. */
-    fun post(n: GuestNotification)
+    /** Posts [n] of [guest], replacing that guest's one with its id. */
+    fun post(guest: String, n: GuestNotification)
 
-    /** Withdraws the notification with guest id [id]. */
-    fun cancel(id: Long)
+    /** Withdraws [guest]'s notification with id [id]. */
+    fun cancel(guest: String, id: Long)
 
     /** Shows an older agent's notification, which has no id and can't be answered. */
     fun notice(title: String, body: String)
@@ -65,41 +65,56 @@ interface GuestNotices {
 
 /**
  * Guest notifications on the phone: the agent's notify pushes become
- * [notices], and what the user does with one goes back through [answer].
+ * [notices], and what the user does with one goes back through [answer], to
+ * the guest that posted it or to nobody. Agent ids count up per agent, so they
+ * mean nothing to another guest.
  */
 class NotifyFeature(private val notices: GuestNotices) : Feature {
     override val id = Wire.FEATURE_NOTIFY
 
-    // The live link's control and attach scope; null while detached.
-    @Volatile private var live: Pair<ControlChannel, CoroutineScope>? = null
+    private class Live(val guest: String, val control: ControlChannel, val scope: CoroutineScope)
+
+    // Null while detached.
+    @Volatile private var live: Live? = null
 
     override val events: Map<String, (JSONObject) -> Unit> = mapOf(
-        Wire.TYPE_NOTIFY to { ev -> GuestNotification.parse(ev)?.let(notices::post) ?: notices.notice(ev.optString("title"), ev.optString("body")) },
-        Wire.TYPE_NOTIFY_CLOSE to { ev -> notices.cancel(ev.optLong("notification")) }
+        Wire.TYPE_NOTIFY to ::notified,
+        Wire.TYPE_NOTIFY_CLOSE to { ev -> live?.let { notices.cancel(it.guest, ev.optLong("notification")) } }
     )
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
-        live = host.control to scope
+        live = Live(host.guest.value.id, host.control, scope)
     }
 
     override fun detach(closeWindows: Boolean) {
         live = null
     }
 
+    private fun notified(ev: JSONObject) {
+        val guest = live?.guest ?: return
+        val n = GuestNotification.parse(ev)
+        if (n != null) notices.post(guest, n) else notices.notice(ev.optString("title"), ev.optString("body"))
+    }
+
     /**
-     * Tells the guest what became of its notification [id]: the user chose
-     * action [key], or (null) dismissed it. Dropped while detached.
+     * Tells [guest] what became of its notification [id]: the user chose
+     * action [key], or (null) dismissed it. Dropped while detached, and while
+     * another guest is active.
      */
-    fun answer(id: Long, key: String?) {
-        val (control, scope) = live ?: return
+    fun answer(guest: String, id: Long, key: String?) {
+        val l = live ?: return
+        if (l.guest != guest) {
+            Log.i(TAG, "dropped an answer for guest $guest: ${l.guest} is active")
+            return
+        }
         val req = if (key != null) {
             JSONObject().put("type", Wire.TYPE_NOTIFY_ACTION).put("notification", id).put("key", key)
         } else {
             JSONObject().put("type", Wire.TYPE_NOTIFY_CLOSED).put("notification", id).put("reason", CLOSED_DISMISSED)
         }
-        scope.launch {
+        l.scope.launch {
             // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.
-            runCatching { control.call(req) }.onFailure { Log.w(TAG, "${req.optString("type")}: ${it.message}") }
+            runCatching { l.control.call(req) }.onFailure { Log.w(TAG, "${req.optString("type")}: ${it.message}") }
         }
     }
 

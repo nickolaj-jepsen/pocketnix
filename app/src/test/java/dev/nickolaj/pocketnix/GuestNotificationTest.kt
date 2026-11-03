@@ -1,12 +1,18 @@
 package dev.nickolaj.pocketnix
 
+import android.content.Intent
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.notify.GuestNotification
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.w3c.dom.Element
 
 class GuestNotificationTest {
     @Test
@@ -47,5 +53,29 @@ class GuestNotificationTest {
         // Past Int.MAX_VALUE, a uint32 still gets its own id.
         assertNotEquals(androidId(1), androidId(0xFFFF_FFFFL))
         assertNotEquals(androidId(0x7FFF_FFFFL), androidId(0x8000_0000L))
+    }
+
+    @Test
+    fun aRemotesNotificationsHaveATagOfTheirOwnAndTheLocalGuestsKeepsTheCliOne() {
+        assertEquals("guest", GuestNotifications.tag(GuestRecord.LOCAL_ID))
+        assertNotEquals(GuestNotifications.tag("desk"), GuestNotifications.tag("laptop"))
+        assertNotEquals(GuestNotifications.tag(GuestRecord.LOCAL_ID), GuestNotifications.tag("desk"))
+    }
+
+    @Test
+    fun onlyTheAliasIsATap() {
+        assertTrue(GuestNotifications.isNotificationTap(GuestNotifications.TAP_ALIAS, 0))
+        assertFalse("any app can start the exported activity", GuestNotifications.isNotificationTap("dev.nickolaj.pocketnix.MainActivity", 0))
+        assertFalse(GuestNotifications.isNotificationTap(null, 0))
+        assertFalse("Recents' replay", GuestNotifications.isNotificationTap(GuestNotifications.TAP_ALIAS, Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY))
+    }
+
+    @Test
+    fun noOtherAppCanStartTheAlias() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
+        val aliases = manifest.getElementsByTagName("activity-alias")
+        val tap = (0 until aliases.length).map { aliases.item(it) as Element }.single { it.getAttribute("android:name") == "." + GuestNotifications.TAP_ALIAS.substringAfterLast('.') }
+        assertEquals("false", tap.getAttribute("android:exported"))
+        assertEquals(".MainActivity", tap.getAttribute("android:targetActivity"))
     }
 }

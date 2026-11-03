@@ -90,12 +90,9 @@ class MainActivity : ComponentActivity() {
 
     /** A tapped guest notification without a default action is gone, which its program may wait for. */
     private fun guestNotificationOpened(intent: Intent?) {
-        val id = intent?.getLongExtra(EXTRA_GUEST_NOTIFICATION, 0L) ?: 0L
-        // Recents replays the launching intent: that tap was answered already.
-        if (id != 0L && intent!!.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) requireFeature<NotifyFeature>().answer(id, null)
-    }
-
-    companion object {
-        const val EXTRA_GUEST_NOTIFICATION = "dev.nickolaj.pocketnix.extra.GUEST_NOTIFICATION"
+        if (intent == null || !GuestNotifications.isNotificationTap(intent.component?.className, intent.flags)) return
+        val guest = intent.getStringExtra(GuestNotificationReceiver.EXTRA_GUEST) ?: return
+        val id = intent.getLongExtra(GuestNotificationReceiver.EXTRA_ID, 0L)
+        if (id != 0L) requireFeature<NotifyFeature>().answer(guest, id, null)
     }
 }

@@ -29,6 +29,12 @@ class PickerActivity :
         answered = savedInstanceState?.getBoolean(STATE_ANSWERED) ?: false
         // Recreated (a rotation): the picker is up already, and its result comes here.
         if (savedInstanceState != null) return
+        if (!transfers().forActiveGuest) {
+            answered = true
+            Toast.makeText(this, ANOTHER_GUEST, Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
         val doc = if (pick) {
             val types = intent.getStringArrayExtra(EXTRA_TYPES).orEmpty()
             Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -92,12 +98,13 @@ class PickerActivity :
         Thread({ runCatching { transfers.cancel(ref) }.onFailure { Log.w(TAG, "cancel $ref: ${it.message}") } }, "transfer").start()
     }
 
-    private fun transfers() = Transfers(applicationContext, featureHost.control, requireFeature<FilesFeature>()::files)
+    private fun transfers() = Transfers(applicationContext, featureHost.control, requireFeature<FilesFeature>()::files, intent.getStringExtra(EXTRA_GUEST)) { featureHost.guest.value.id }
 
     companion object {
         private const val TAG = "PickerActivity"
         private const val REQUEST = 1
         private const val STATE_ANSWERED = "answered"
+        private const val EXTRA_GUEST = "guest"
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_REF = "ref"
         private const val EXTRA_TYPES = "types"
@@ -105,13 +112,15 @@ class PickerActivity :
         private const val EXTRA_NAME = "name"
         private const val EXTRA_MIME = "mime"
 
-        /** Starts the picker for a pick or save push. */
+        /** Starts the picker for a pick or save push of the active guest; once another is active, it says so and asks nothing. */
         fun intent(context: Context, msg: JSONObject): Intent {
+            val guest = context.featureHost.guest.value.id
             val types = msg.optJSONArray("types")?.let { a -> Array(a.length()) { a.getString(it) } } ?: emptyArray()
             return Intent(context, PickerActivity::class.java)
                 // Each request is its own activity; the data keeps their PendingIntents apart.
-                .setData(Uri.fromParts("pocketnix-transfer", msg.optString("ref"), null))
+                .setData(Uri.fromParts("pocketnix-transfer", msg.optString("ref"), guest))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(EXTRA_GUEST, guest)
                 .putExtra(EXTRA_KIND, msg.optString("type"))
                 .putExtra(EXTRA_REF, msg.optString("ref"))
                 .putExtra(EXTRA_TYPES, types)

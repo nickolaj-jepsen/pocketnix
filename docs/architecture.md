@@ -215,7 +215,10 @@ stateDiagram-v2
   - The apps launcher's icon follows the active guest's config: there is one
     alias for the app.
   - A SAF tree permission is released only when no guest's list names the URI.
-  - Notification channels and ids are shared.
+  - Notification channels are shared. A notification carries its guest: a
+    remote's tag names it, so another guest's same id can't replace it, and an
+    answer, like a pick or save notice's, is dropped while another guest is
+    active.
 
 ## Integrations
 

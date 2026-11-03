@@ -30,6 +30,12 @@
             </intent-filter>
         </activity>
 
+        <!-- A tap on a guest notification without a default action: not exported, so no other app can tell a guest it was dismissed. -->
+        <activity-alias
+            android:name=".GuestNotificationTap"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- Asks before the tile or the notification stops the VM under open GUI windows. -->
         <activity
             android:name=".gui.StopActivity"
