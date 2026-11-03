@@ -1,0 +1,52 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.FakeContext
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+
+/** The app's real [Vm], features and all, with [localDialer]'s agent as the local VM's guest. */
+internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String> = setOf("avf")) : Closeable {
+    private val thread = Executors.newSingleThreadExecutor()
+    private val main = thread.asCoroutineDispatcher()
+    val local = FakeLocalEngine(localDialer)
+    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(local, engines, debug = true)) }
+
+    fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
+
+    /** Waits until [condition] holds on the main thread's stand-in; throws naming [what] after a while. */
+    fun await(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!onMain { condition() }) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting for $what" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    /** Boots the active local guest and waits for its agent. */
+    fun boot() {
+        onMain { vm.start() }
+        awaitUp()
+    }
+
+    fun awaitUp() = await("the link") { vm.control.link.value is ControlChannel.Link.Up }
+
+    fun awaitDown() = await("the link's end") { vm.control.link.value !is ControlChannel.Link.Up }
+
+    override fun close() {
+        vm.control.stop()
+        vm.debugScope.cancel()
+        thread.shutdownNow()
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+        const val POLL_MS = 10L
+    }
+}

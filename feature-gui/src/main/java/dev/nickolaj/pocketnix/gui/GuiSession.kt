@@ -887,6 +887,7 @@ class GuiSession(
     /** Debug dumps: the connection, every window, the hash checks, the app list and the launches waited on. */
     override fun dump(): List<String> = synchronized(lock) {
         listOf(
+            // The CLI's guiUp and dumpGUI read this line's start, after the dump's `gui `.
             "connected=${link.connected} ready=${_ready.value} instance=${state.instance} hashes ok=$hashesOk bad=$hashesBad",
             "apps=${catalog.apps.map { it.id }} recent=${catalog.recent.map { it.id }} launcher=${shortcuts.launcherEnabled} " +
                 "launches=${owners.keys.map { "$it:${launches[it]?.state?.value}" }}"

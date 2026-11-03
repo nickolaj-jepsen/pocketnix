@@ -8,9 +8,18 @@ import dev.nickolaj.pocketnix.engine.remote.remoteEngine
 import dev.nickolaj.pocketnix.host.StorageBalloon
 
 /** The app's explicit list of engines: the local guest's, and what reaches a remote's. */
-internal class AppEngines(app: Context, private val debug: Boolean) {
+internal class AppEngines(
     /** The local guest's engine, which outlives a switch; one VM per app. */
-    val local: VmEngine = AvfEngine(app, StorageBalloon.RESERVE)
+    val local: VmEngine,
+    /** Ids of the engines this phone can run: [dev.nickolaj.pocketnix.core.VisibilityContext.engines]. */
+    val available: Set<String>,
+    private val debug: Boolean
+) {
+    constructor(app: Context, debug: Boolean) : this(
+        AvfEngine(app, StorageBalloon.RESERVE),
+        if (app.packageManager.hasSystemFeature(AvfEngine.SYSTEM_FEATURE)) setOf(AvfEngine.ID) else emptySet(),
+        debug
+    )
 
     fun remote(record: GuestRecord.Remote): VmEngine = remoteEngine(record, debug)
 

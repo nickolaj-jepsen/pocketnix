@@ -315,6 +315,7 @@ internal class AppFeatures(
      */
     fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
+        // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
         add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value}")
         add(terminal.themeLine())

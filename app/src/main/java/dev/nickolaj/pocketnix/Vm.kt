@@ -25,6 +25,7 @@ import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.ui.MainUi
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,10 +51,15 @@ import kotlinx.coroutines.withContext
  * foreground service keeps the process (and so a local VM) alive while any
  * guest is up.
  */
-class Vm(private val app: Context) : GuestLifecycle {
+class Vm internal constructor(
+    private val app: Context,
+    /** Where everything of the VM's runs: the main thread in the app. */
+    main: CoroutineDispatcher = Dispatchers.Main.immediate,
+    engines: AppEngines = AppEngines(app, BuildConfig.DEBUG)
+) : GuestLifecycle {
     // A failed coroutine logs instead of crashing the app, and with it the VM.
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
+        SupervisorJob() + main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
     )
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
 
@@ -64,8 +70,6 @@ class Vm(private val app: Context) : GuestLifecycle {
     val control = ControlChannel(scope, appInfo.helloName)
 
     private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, { this }) { active.engine.value.dialer }
-
-    private val engines = AppEngines(app, appInfo.debug)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(

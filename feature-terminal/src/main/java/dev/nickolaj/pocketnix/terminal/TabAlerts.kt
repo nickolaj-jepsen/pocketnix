@@ -23,7 +23,8 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
     private val lastBell = HashMap<Int, Long>()
 
     init {
-        manager.createNotificationChannel(
+        // Null only in JVM tests, which build the real features.
+        manager?.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.terminal_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
     }

@@ -44,8 +44,7 @@ class AvfEngine(private val context: Context, private val diskReserve: Long) : V
     override val id = ID
     override val capabilities = CAPABILITIES
 
-    // PackageManager.FEATURE_VIRTUALIZATION_FRAMEWORK is @SystemApi, so spell it out.
-    override fun requirements(context: Context): List<Requirement> = avfRequirements(context, context.packageManager.hasSystemFeature("android.software.virtualization_framework"))
+    override fun requirements(context: Context): List<Requirement> = avfRequirements(context, context.packageManager.hasSystemFeature(SYSTEM_FEATURE))
 
     // Lifecycle work and VM callbacks run here, one at a time.
     private val lifecycle = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "avf-lifecycle") }
@@ -351,6 +350,9 @@ class AvfEngine(private val context: Context, private val diskReserve: Long) : V
 
     companion object {
         const val ID = "avf"
+
+        /** PackageManager.FEATURE_VIRTUALIZATION_FRAMEWORK, which is @SystemApi. */
+        const val SYSTEM_FEATURE = "android.software.virtualization_framework"
 
         /** The hidden APIs [AvfReflect] reaches: the AVF API is @SystemApi, VirtualMachineCustomImageConfig @hide. */
         val HIDDEN_APIS = listOf("Landroid/system/virtualmachine/", "Landroid/system/virtualizationservice/")

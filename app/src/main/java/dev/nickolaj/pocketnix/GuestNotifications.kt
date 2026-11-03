@@ -27,7 +27,8 @@ class GuestNotifications(private val context: Context, private val hostname: () 
     private var nextNotice = NOTICE_BASE
 
     init {
-        manager.createNotificationChannels(
+        // Null only in JVM tests, which build the real features.
+        manager?.createNotificationChannels(
             listOf(
                 NotificationChannel(CHANNEL, context.getString(R.string.guest_channel), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_LOW, context.getString(R.string.guest_low_channel), NotificationManager.IMPORTANCE_LOW),

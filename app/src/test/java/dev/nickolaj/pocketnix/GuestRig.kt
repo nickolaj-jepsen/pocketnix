@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.Frames
+import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FakeContext
@@ -46,7 +47,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A guest's agent: counts its tab streams and records what the control stream asks. */
-class RigAgent : Closeable {
+class RigAgent(features: Map<String, Int>? = Protocol.FEATURES) : Closeable {
     val tabsOpened = AtomicInteger()
     val tabsEnded = AtomicInteger()
     val controlOpened = AtomicInteger()
@@ -55,6 +56,7 @@ class RigAgent : Closeable {
     val asked = CopyOnWriteArrayList<String>()
 
     private val agent = FakeAgent(
+        features = features,
         answer = { hello -> if (hello.optString("stream") == Wire.STREAM_PTY) mapOf("tab" to "agent-tab") else emptyMap() }
     ) { c ->
         when (c.hello.optString("stream")) {

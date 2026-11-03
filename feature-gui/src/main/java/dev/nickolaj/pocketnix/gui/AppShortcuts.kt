@@ -61,7 +61,8 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     /** Whether the apps launcher's icon is in the app drawer. */
     val launcherEnabled: Boolean
-        get() = context.packageManager.getComponentEnabledSetting(launcher) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        // Null only in JVM tests, which read the real dump.
+        get() = context.packageManager?.getComponentEnabledSetting(launcher) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
     /** Shows or hides the apps launcher's icon, as the guest turns GUI on or off. */
     fun setLauncherEnabled(on: Boolean) {
