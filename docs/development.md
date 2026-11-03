@@ -36,6 +36,8 @@ changing an option or bumping `flake.lock` (nixpkgs renders the doc), run
 their notices from `POCKETNIX_QEMU_NOTICES`, which `nix/android.nix` sets for the
 devshell and `nix run .#gradle`. Outside them a debug build goes without, and a
 release build fails rather than ship none.
+`:feature-terminal` takes libghostty-vt from `POCKETNIX_GHOSTTY_VT` the same way,
+for debug builds only; outside them the ghostty engine says it isn't available.
 
 ## Test
 

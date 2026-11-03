@@ -1,5 +1,8 @@
-{pkgs}: let
-  android = import ./android.nix {inherit pkgs;};
+{
+  pkgs,
+  ghostty,
+}: let
+  android = import ./android.nix {inherit pkgs ghostty;};
   androidCli = import ./android-cli.nix {inherit pkgs;};
   goTests = pkgs.callPackage ./go.nix {withTests = true;};
   compositorTests = pkgs.callPackage ./compositor.nix {withTests = true;};

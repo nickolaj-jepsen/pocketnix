@@ -1,7 +1,11 @@
 # What Gradle needs to build the app: the devshell's and `nix run .#gradle`'s.
-# pkgs needs allowUnfree and android_sdk.accept_license.
-{pkgs}: let
+# pkgs needs allowUnfree and android_sdk.accept_license; ghostty is nix/ghostty.nix.
+{
+  pkgs,
+  ghostty,
+}: let
   buildToolsVersion = "36.0.0";
+  ndkVersion = "28.2.13676358";
   sdk =
     (pkgs.androidenv.composeAndroidPackages {
       # The app compiles against 36.1, the terminal modules against 36.
@@ -9,7 +13,7 @@
       buildToolsVersions = [buildToolsVersion];
       includeNDK = true;
       # AGP's default NDK; it tries to download any other into the read-only SDK.
-      ndkVersions = ["28.2.13676358"];
+      ndkVersions = [ndkVersion];
     }).androidsdk;
   sdkRoot = "${sdk}/libexec/android-sdk";
   qemuAndroid = import ./qemu-android {nixpkgs = pkgs.path;};
@@ -29,5 +33,6 @@ in {
     POCKETNIX_QEMU_JNILIBS = "${qemuAndroid.jniLibs}";
     # Their licences and ours: the app's notices (the third-party-notices plugin reads it).
     POCKETNIX_QEMU_NOTICES = "${thirdParty.notices}";
+    POCKETNIX_GHOSTTY_VT = "${ghostty.android "${sdkRoot}/ndk/${ndkVersion}"}";
   };
 }

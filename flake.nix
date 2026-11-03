@@ -15,10 +15,23 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
+  # Not flakes, so a guest locking this flake needn't fetch them: only the app's and checks.ghostty-fuzz's builds use them.
+  # ghostty's own pin of zig-overlay, for the Zig it asks for.
+  inputs.zig-overlay = {
+    url = "github:mitchellh/zig-overlay/dcffc7a25ed2cbbc7c1c3c448c312abf46ae6cb8";
+    flake = false;
+  };
+  inputs.ghostty = {
+    url = "github:ghostty-org/ghostty/v1.4.0";
+    flake = false;
+  };
+
   outputs = {
     self,
     nixpkgs,
     home-manager,
+    zig-overlay,
+    ghostty,
   }: let
     systems = ["aarch64-linux" "x86_64-linux"];
     forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
@@ -32,6 +45,11 @@
     };
     qemuAndroid = import ./nix/qemu-android {inherit nixpkgs;};
     thirdParty = import ./nix/third-party {inherit nixpkgs qemuAndroid;};
+    ghosttyFor = pkgs:
+      import ./nix/ghostty.nix {
+        inherit pkgs nixpkgs zig-overlay;
+        src = ghostty;
+      };
   in {
     packages = forAll (pkgs: let
       own = self.packages.${pkgs.stdenv.hostPlatform.system};
@@ -157,6 +175,7 @@
           program = nixpkgs.lib.getExe (import ./nix/gradle.nix {
             pkgs = androidPkgs;
             inherit (self.packages.x86_64-linux) pocketnix pocketnix-compositor;
+            ghostty = ghosttyFor androidPkgs;
           });
           meta.description = "Run ./gradlew with the Android SDK and the JVM tests' real agent, compositor and foot";
         };
@@ -413,7 +432,10 @@
       };
 
     # `nix develop`, then `./gradlew assembleDebug`.
-    devShells.x86_64-linux.default = import ./nix/devshell.nix {pkgs = androidPkgs;};
+    devShells.x86_64-linux.default = import ./nix/devshell.nix {
+      pkgs = androidPkgs;
+      ghostty = ghosttyFor androidPkgs;
+    };
 
     formatter = forAll (pkgs: import ./nix/treefmt.nix {inherit pkgs;});
   };
