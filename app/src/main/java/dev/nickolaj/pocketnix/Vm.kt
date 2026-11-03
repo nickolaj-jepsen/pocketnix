@@ -18,6 +18,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -99,7 +100,8 @@ class Vm internal constructor(
         parts.guestData(),
         ::startService,
         parts::switchBlocker,
-        parts::warnMemoryLimit
+        parts::warnMemoryLimit,
+        { AppForeground.process.visible.value }
     )
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
@@ -139,7 +141,7 @@ class Vm internal constructor(
         appInfo,
         settings,
         AppForeground.process.visible
-    ) { ev -> Log.i(TAG, "ignoring agent push ${ev.optString("type")}") }
+    ) { ev -> Log.i(TAG, "ignoring agent push ${peerText(ev.optString("type"))}") }
 
     init {
         retryOnNewNetwork()

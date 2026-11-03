@@ -62,7 +62,9 @@ class ActiveGuest(
     /** Why a switch must wait now, or null. */
     private val blocker: () -> String? = { null },
     /** Before the local VM boots, with the memory it will have. */
-    private val beforeLocalBoot: (memoryMb: Int) -> Unit = {}
+    private val beforeLocalBoot: (memoryMb: Int) -> Unit = {},
+    /** Someone is looking at the app, so a remote's link is worth asking after often. */
+    private val appVisible: () -> Boolean = { false }
 ) {
     private val localSettings = settings.of(store.local)
     private val _local = MutableStateFlow(localEngine(store.local.engineId))
@@ -128,7 +130,7 @@ class ActiveGuest(
         scope.launch {
             _engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
                 // A switch may overtake its old engine's last state on its way here.
-                if (e === _engine.value) control.follow(s, e.dialer, patient = e.capabilities.power)
+                if (e === _engine.value) control.follow(s, e.dialer) { !e.capabilities.power && appVisible() }
             }
         }
         scope.launch {

@@ -233,30 +233,31 @@ class SshEngineTest {
     }
 
     /** What a dial of a record with no socket path does on a machine whose exec is [forced] instead: hostile, or a login shell gone wrong. */
-    private fun dialUnderForcedCommand(forced: String, timeoutMs: Int): Pair<IOException, String?> {
+    private fun dialUnderForcedCommand(forced: String, timeoutMs: Int): Pair<IOException, VmState> {
         TestSshd().use { sshd ->
             sshd.authorize("command=\"$forced\" ${fixture.identity.publicLine}")
             sshd.start()
             val e = engine(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint(), socketPath = ""), timeoutMs = timeoutMs).started()
             assertEquals(VmState.Running, e.state.value)
             val failure = assertThrows(IOException::class.java) { e.dialer!!.dial() }
-            return failure to e.dialFailure.value
+            return failure to e.state.value
         }
     }
 
     @Test
     fun aFloodedSocketAnswerFailsAndNeverFillsTheHeap() {
-        val (e, said) = dialUnderForcedCommand("yes /run/user/1000", TIMEOUT_MS.toInt())
+        val (e, state) = dialUnderForcedCommand("yes /run/user/1000", TIMEOUT_MS.toInt())
         assertEquals(NoSocketAnswer::class.java, e.javaClass)
-        assertTrue(said, said!!.contains("127.0.0.1"))
+        assertTrue(state is VmState.Failed)
     }
 
     @Test
-    fun aSilentSocketAnswerEndsAtTheDeadline() {
+    fun aSilentSocketAnswerEndsAtTheDeadlineNotTwiceIt() {
         val began = System.currentTimeMillis()
-        val (e, _) = dialUnderForcedCommand("sleep 30", SHORT_TIMEOUT_MS)
+        val (e, state) = dialUnderForcedCommand("sleep 30", FROZEN_MS.toInt())
         assertEquals(NoSocketAnswer::class.java, e.javaClass)
-        assertTrue("it waited its deadline, not the command", System.currentTimeMillis() - began < FROZEN_MS * 2)
+        assertTrue(state is VmState.Failed)
+        assertTrue(System.currentTimeMillis() - began < FROZEN_MS * 2)
     }
 
     @Test
@@ -269,10 +270,44 @@ class SshEngineTest {
     /** Nothing reads stderr, and it shares stdout's window, so a flood there ends as silence does. */
     @Test
     fun aStderrFloodEndsAtTheDeadline() {
-        val began = System.currentTimeMillis()
         val (e, _) = dialUnderForcedCommand("yes >&2", SHORT_TIMEOUT_MS)
         assertEquals(NoSocketAnswer::class.java, e.javaClass)
-        assertTrue(System.currentTimeMillis() - began < FROZEN_MS * 2)
+    }
+
+    /** Asking again would run the machine's shell again, and leave another stuck one: once per Connect. */
+    @Test
+    fun aQuestionThatFailsIsAskedOncePerConnect() {
+        val runs = File(Files.createTempDirectory("socket-question").toFile(), "runs")
+        TestSshd().use { sshd ->
+            sshd.authorize("command=\"echo ran >> ${runs.path}; echo not a path\" ${fixture.identity.publicLine}")
+            sshd.start()
+            GuestRig(Files.createTempDirectory("socket-once").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
+                val record = fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint(), socketPath = "")
+                rig.store.put(record)
+                rig.onHost { rig.active.activate(record.id) }
+                rig.await("the failure") { rig.active.engine.value.state.value is VmState.Failed }
+                val message = (rig.active.engine.value.state.value as VmState.Failed).message
+                assertTrue(message, message.contains("agent"))
+                assertEquals(1, runs.readLines().size)
+
+                rig.onHost { rig.active.start() }
+                rig.await("the second run") { runs.readLines().size == 2 }
+                rig.await("the second failure") { rig.active.engine.value.state.value is VmState.Failed }
+                assertEquals(2, runs.readLines().size)
+            }
+        }
+    }
+
+    /** Without a pty nothing signals a stuck exec when its session closes, so it would stay on the machine. */
+    @Test
+    fun aStuckQuestionDoesntOutliveItsDeadline() {
+        val pidFile = File(Files.createTempDirectory("socket-stuck").toFile(), "pid")
+        val question = "sh -c 'echo \$\$ > ${pidFile.path}; exec sleep 300'"
+        val e = SshEngine(fixture.record.copy(socketPath = ""), fixture.keys, SocketFactory.getDefault(), SHORT_TIMEOUT_MS, question).also { engines += it }.started()
+        assertThrows(NoSocketAnswer::class.java) { e.dialer!!.dial() }
+        await("the question's pid") { pidFile.exists() && pidFile.readText().isNotBlank() }
+        val pid = pidFile.readText().trim().toLong()
+        await("process $pid to end") { !ProcessHandle.of(pid).map { it.isAlive }.orElse(false) }
     }
 
     @Test

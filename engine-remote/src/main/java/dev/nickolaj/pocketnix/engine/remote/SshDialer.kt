@@ -28,6 +28,8 @@ import net.schmizz.sshj.connection.ConnectionException
 import net.schmizz.sshj.connection.channel.ChannelInputStream
 import net.schmizz.sshj.connection.channel.OpenFailException
 import net.schmizz.sshj.connection.channel.direct.AbstractDirectChannel
+import net.schmizz.sshj.connection.channel.direct.Session
+import net.schmizz.sshj.connection.channel.direct.Signal
 import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
@@ -39,8 +41,11 @@ internal class HostKeyRefused(val refusal: HostKeyRefusal) : IOException("the ho
 /** The machine refused the app's key: retrying can't help until someone authorizes it. */
 internal class KeyNotAuthorized(cause: Throwable) : IOException("the machine refused the app's key", cause)
 
-/** The machine gave no usable answer to where its agent's socket is. */
+/** The machine gave no usable answer to where its agent's socket is, and asking again would run its shell again: only the user can say try. */
 class NoSocketAnswer(message: String) : IOException(message)
+
+/** The app's own key can't be used. */
+internal class NoClientKey(message: String, cause: Throwable) : IOException(message, cause)
 
 private const val KEEPALIVE_S = 15
 private const val KEEPALIVE_MISSES = 3
@@ -49,7 +54,7 @@ private const val KEEPALIVE_MISSES = 3
 private const val MAX_SOCKET_ANSWER = 4096
 
 // Through sh: the user's login shell needn't speak POSIX. nix/remote-test.nix runs this same string against a real session.
-internal const val SOCKET_QUESTION = "sh -c 'echo \"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"'"
+const val SOCKET_QUESTION = "sh -c 'echo \"\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}\"'"
 
 // A channel's close waits on the machine's answer, and a stuck machine mustn't hold up the next one's.
 private val closing = Executors.newCachedThreadPool { r -> Thread(r, "ssh-close").apply { isDaemon = true } }
@@ -183,10 +188,12 @@ internal class SshDialer(
     private val keys: SshKeys,
     private val socketFactory: SocketFactory,
     private val timeoutMs: Int,
-    /** A connection failed in a way retrying can't fix: a [HostKeyRefused] or [KeyNotAuthorized]. */
+    /** A connection failed in a way retrying can't fix: a [HostKeyRefused], [KeyNotAuthorized] or [NoSocketAnswer]. */
     private val onFatal: (IOException) -> Unit,
     /** How the last dial went: why it failed, in the app's own words, or null. */
-    private val onDial: (String?) -> Unit = {}
+    private val onDial: (String?) -> Unit = {},
+    /** What a record with no socket path asks the machine. */
+    private val socketQuestion: String = SOCKET_QUESTION
 ) : AgentDialer,
     Closeable {
     private val lock = Any()
@@ -231,7 +238,7 @@ internal class SshDialer(
         // sshd sends the same reason for a socket no one serves and for forwarding it won't do.
         e is OpenFailException -> "The ssh server on ${record.host} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?"
 
-        e is NoSocketAnswer -> "${record.host} didn't say where its agent is: ${e.message}."
+        e is NoClientKey -> "This phone's SSH key can't be used right now."
 
         else -> unreachable()
     }
@@ -304,7 +311,7 @@ internal class SshDialer(
             throw e
         } catch (e: GeneralSecurityException) {
             disconnect(ssh)
-            throw IOException("the app's SSH key: ${e.message}", e)
+            throw NoClientKey("the app's SSH key: ${e.message}", e)
         } catch (e: RuntimeException) {
             // sshj's for a missing algorithm.
             disconnect(ssh)
@@ -312,31 +319,55 @@ internal class SshDialer(
         }
     }
 
-    private fun socketOn(ssh: SSHClient): String = socketPath ?: askSocket(ssh).also { socketPath = it }
+    private fun socketOn(ssh: SSHClient): String = socketPath ?: try {
+        askSocket(ssh).also { socketPath = it }
+    } catch (e: NoSocketAnswer) {
+        onFatal(e)
+        throw e
+    }
 
-    /** Holds [lock], so the machine gets a bounded time and a bounded answer: a shell's startup files can hang or flood this. */
+    /**
+     * Holds [lock], so the machine gets a bounded time and a bounded answer: a shell's startup
+     * files can hang or flood this, and a question left running stays on the machine, as nothing
+     * else signals it without a pty. sshd refuses signals to a forced command.
+     */
     private fun askSocket(ssh: SSHClient): String {
-        val session = ssh.startSession()
         val late = AtomicBoolean()
-        val ask = watchdog.schedule({
+        // For what can stick before there is a read to end: a write on a dead network's full socket.
+        val stuck = watchdog.schedule({
             late.set(true)
-            // Closing waits on the machine's answer, so off the watchdog: it has the socket to close too.
-            closing.execute { runCatching { session.close() } }
-        }, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-        val stuck = watchdog.schedule({ runCatching { ssh.socket?.close() } }, 2L * timeoutMs, TimeUnit.MILLISECONDS)
+            runCatching { ssh.socket?.close() }
+        }, 2L * timeoutMs, TimeUnit.MILLISECONDS)
+        var session: Session? = null
+        var command: Session.Command? = null
+        var answered = false
         try {
-            val out = readAnswer(session.exec(SOCKET_QUESTION).inputStream)
+            session = ssh.startSession()
+            val asking = session.exec(socketQuestion)
+            command = asking
+            val input = asking.inputStream
+            val ask = watchdog.schedule({
+                late.set(true)
+                (input as ChannelInputStream).eof()
+            }, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            val out = try {
+                readAnswer(input)
+            } finally {
+                ask.cancel(false)
+            }
             if (late.get()) throw NoSocketAnswer("it didn't answer in time")
-            return "${runtimeDir(out)}/${Wire.REMOTE_AGENT_SOCKET}"
+            return "${runtimeDir(out)}/${Wire.REMOTE_AGENT_SOCKET}".also { answered = true }
         } catch (e: NoSocketAnswer) {
             throw e
         } catch (e: IOException) {
             if (late.get()) throw NoSocketAnswer("it didn't answer in time")
             throw e
         } finally {
-            ask.cancel(false)
+            // Here, under the watchdog: a failed question's connection closes as soon as this returns.
+            if (!answered) runCatching { command?.signal(Signal.KILL) }
             stuck.cancel(false)
-            closing.execute { runCatching { session.close() } }
+            val ending = session
+            closing.execute { runCatching { ending?.close() } }
         }
     }
 

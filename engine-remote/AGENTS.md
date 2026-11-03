@@ -29,8 +29,11 @@ that cross directories.
 ## Traps (verified on the desktop)
 
 - A blank socket path's question is an exec on the machine, whose login shell may hang
-  or flood it, as may a forced `command=`. `SshDialer.askSocket` bounds its size and time;
-  stderr, which nothing reads, shares the channel's window, so a flood there ends in the deadline.
+  or flood it, as may a forced `command=`. `SshDialer.askSocket` bounds its size and time, and
+  a failed question ends the engine, so it's asked once per Connect; stderr, which nothing
+  reads, shares the channel's window, so a flood there ends at the deadline. Without a pty
+  nothing signals a stuck exec when the session closes: it gets a kill, which sshd refuses to
+  send to a forced command.
 
 - `AllowTcpForwarding no` or `DisableForwarding yes` refuse streamlocal even with
   `AllowStreamLocalForwarding yes`, and any TCP-only `permitopen` refuses every socket.

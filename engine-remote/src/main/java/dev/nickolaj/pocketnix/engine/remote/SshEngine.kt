@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.engine.remote
 
 import android.content.Context
+import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -35,7 +36,9 @@ class SshEngine(
     private val keys: SshKeys,
     private val socketFactory: SocketFactory = SocketFactory.getDefault(),
     /** How long a connect, or a wait on the machine's answer, may take. */
-    private val timeoutMs: Int = DEFAULT_TIMEOUT_MS
+    private val timeoutMs: Int = DEFAULT_TIMEOUT_MS,
+    /** What a record with no socket path asks the machine. */
+    private val socketQuestion: String = SOCKET_QUESTION
 ) : VmEngine,
     HostKeyChecking,
     RemoteLinkStatus {
@@ -65,7 +68,7 @@ class SshEngine(
     override fun start(settings: () -> VmSettings, console: ConsoleLog) {
         current?.close()
         lateinit var d: SshDialer
-        d = SshDialer(record, keys, socketFactory, timeoutMs, { failed(d, it) }) { failure -> dialed(d, failure) }
+        d = SshDialer(record, keys, socketFactory, timeoutMs, { failed(d, it) }, { failure -> dialed(d, failure) }, socketQuestion)
         current = d
         _refusedHostKey.value = null
         _dialFailure.value = null
@@ -112,11 +115,14 @@ class SshEngine(
 
         is KeyNotAuthorized -> "${record.user}@${record.host} refused the app's SSH key: add its public key to that user's authorized_keys."
 
+        is NoSocketAnswer -> "${record.host} didn't say where its agent is: ${e.message}. A login shell that prints or hangs does this; Connect asks again."
+
         else -> "Can't reach ${record.host}:${record.port}: ${reason(e)}"
     }
 
     // Nothing of an ssh failure's text: it can be the peer's, sent before any host key check.
     private fun reason(e: IOException): String = if (e is SSHException) {
+        Log.w(TAG, "ssh failure: ${e.javaClass.simpleName} ${e.disconnectReason}; caused by ${e.cause?.javaClass?.simpleName}")
         "the ssh connection failed (${e.disconnectReason.name.lowercase().replace('_', ' ')})"
     } else {
         peerText(e.message ?: e.javaClass.simpleName)
@@ -131,6 +137,7 @@ class SshEngine(
 
     companion object {
         const val ID = "ssh"
+        private const val TAG = "SshEngine"
         private const val DEFAULT_TIMEOUT_MS = 15_000
     }
 }
