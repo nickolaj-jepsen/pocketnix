@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
 import android.util.Log
+import dev.nickolaj.pocketnix.core.peerText
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,7 +55,7 @@ data class AppEntry(
             if (!validAppId(id)) return null
             return AppEntry(
                 id = id,
-                name = o.optString("name"),
+                name = peerText(o.optString("name")),
                 genericName = o.optString("genericName"),
                 comment = o.optString("comment"),
                 keywords = o.optJSONArray("keywords").strings(),

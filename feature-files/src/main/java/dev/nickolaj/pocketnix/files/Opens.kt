@@ -95,7 +95,7 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
      */
     fun shareText(text: String, name: String = "text") {
         if (text.length <= MAX_INTENT_CHARS) {
-            startOrNotify("Share from $host", text.take(200)) { chooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)) }
+            startOrNotify("Share from $host", peerText(text)) { chooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)) }
             return
         }
         val file = "$name-${System.currentTimeMillis()}.txt"
