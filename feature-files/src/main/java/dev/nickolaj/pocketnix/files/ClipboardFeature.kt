@@ -38,12 +38,42 @@ interface PhoneClipboard {
 
     /**
      * Hands [send] the size and bytes of the last seen clipboard's data of
-     * [mime], which may end in a wildcard subtype. Throws when it has none.
+     * [mime], which may end in a wildcard subtype. Throws when it has none, and
+     * for a guest not [onPhone] when the clip it read is sensitive.
      */
-    fun <T> withData(mime: String, send: (size: Long, input: InputStream) -> T): T
+    fun <T> withData(mime: String, onPhone: Boolean, send: (size: Long, input: InputStream) -> T): T
 
     /** Drops the clipboard last seen: [withData] has nothing to read until the next [seen]. */
     fun forget()
+}
+
+/**
+ * The clip last seen and whether it's sensitive, as one value: a guest's paste on another
+ * thread reads this while a focus changes it, so what it decides on is what it reads.
+ */
+class SeenClipboard<T : Any> {
+    private class Seen<T>(val clip: T, val sensitive: Boolean)
+
+    @Volatile private var seen: Seen<T>? = null
+
+    fun keep(clip: T, sensitive: Boolean) {
+        seen = Seen(clip, sensitive)
+    }
+
+    fun forget() {
+        seen = null
+    }
+
+    /**
+     * The clip, for a guest [onPhone] or not.
+     *
+     * @throws IOException when there is none, or it's sensitive and the guest is off the phone
+     */
+    fun forPaste(onPhone: Boolean): T {
+        val s = seen ?: throw IOException("the app hasn't seen the clipboard yet")
+        if (s.sensitive && !onPhone) throw IOException("the clipboard holds nothing for this guest")
+        return s.clip
+    }
 }
 
 /**
@@ -203,7 +233,7 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
         val ref = ev.optString("ref")
         try {
             if (synchronized(lock) { withheld }) throw IOException("the clipboard holds nothing for this guest")
-            phone.withData(ev.optString("mime")) { size, input -> l.files.share("clipboard", size, input, ref) }
+            phone.withData(ev.optString("mime"), l.onPhone) { size, input -> l.files.share("clipboard", size, input, ref) }
         } catch (e: Exception) {
             runCatching { l.control.call(JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref).put("error", e.message ?: e.toString())) }
             throw e

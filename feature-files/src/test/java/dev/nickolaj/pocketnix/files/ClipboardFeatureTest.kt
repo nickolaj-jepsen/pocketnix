@@ -18,6 +18,7 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import org.json.JSONObject
 import org.junit.After
@@ -63,7 +64,7 @@ class ClipboardFeatureTest {
             log.put("data $mime ${out.toByteArray().decodeToString()}")
         }
 
-        override fun <T> withData(mime: String, send: (size: Long, input: InputStream) -> T): T {
+        override fun <T> withData(mime: String, onPhone: Boolean, send: (size: Long, input: InputStream) -> T): T {
             if (forgotten) throw IOException("it was forgotten")
             val bytes = pasted?.toByteArray() ?: throw IOException("nothing to paste")
             return send(bytes.size.toLong(), bytes.inputStream())
@@ -609,6 +610,63 @@ class ClipboardFeatureTest {
 
         guestPastes()
         assertEquals("newer", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+    }
+
+    /**
+     * A focus keeping its clip before the feature hears of it, as `AndroidClipboard` does: a paste
+     * in that gap passes the feature's own check, and must be refused by the clip it reads.
+     */
+    private class ClipboardInAGap(private val snapshot: ClipSnapshot, private val onPaste: String) : PhoneClipboard {
+        val inTheGap = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        private val last = SeenClipboard<String>()
+
+        override fun seen(clip: ClipData): ClipSnapshot {
+            last.keep(onPaste, snapshot.sensitive)
+            inTheGap.countDown()
+            goOn.await()
+            return snapshot
+        }
+
+        override fun forget() = last.forget()
+        override fun putText(label: String, text: String, sensitive: Boolean) = Unit
+        override fun putData(label: String, mime: String, sensitive: Boolean, fill: (OutputStream) -> Unit) = Unit
+
+        override fun <T> withData(mime: String, onPhone: Boolean, send: (size: Long, input: InputStream) -> T): T {
+            val bytes = last.forPaste(onPhone).toByteArray()
+            return send(bytes.size.toLong(), bytes.inputStream())
+        }
+    }
+
+    private fun aPasteInTheGap(capabilities: EngineCapabilities, shared: LinkedBlockingQueue<String>) {
+        val clipboard = ClipboardInAGap(text("hunter2", sensitive = true), "hunter2")
+        val feature = ClipboardFeature(clipboard, "test")
+        attach(feature, pastingGuest(shared), capabilities = capabilities)
+        val focus = thread { feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))) }
+        assertTrue(clipboard.inTheGap.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        guestPastes()
+        gapDone = {
+            clipboard.goOn.countDown()
+            focus.join()
+        }
+    }
+
+    private var gapDone: () -> Unit = {}
+
+    @Test
+    fun aPasteBetweenAFocusAndItsOfferIsRefusedOffThePhone() {
+        val shared = LinkedBlockingQueue<String>()
+        aPasteInTheGap(EngineCapabilities.REMOTE, shared)
+        assertPasteRefused(shared)
+        gapDone()
+    }
+
+    @Test
+    fun aPasteInThatGapIsAnsweredOnThePhonesOwnGuest() {
+        val shared = LinkedBlockingQueue<String>()
+        aPasteInTheGap(ON_PHONE, shared)
+        assertEquals("hunter2", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        gapDone()
     }
 
     /** Off the phone it doesn't cross by itself: no text, no types. The next plain clip is the next thing the agent hears. */

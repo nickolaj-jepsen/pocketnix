@@ -20,23 +20,21 @@ class AndroidClipboard(private val context: Context) : PhoneClipboard {
     private val manager = context.getSystemService(ClipboardManager::class.java)
 
     /** Android's clipboard as the app last saw it (on focus), which a guest's typed paste reads. */
-    @Volatile private var clip: ClipData? = null
+    private val last = SeenClipboard<ClipData>()
 
     override fun seen(clip: ClipData): ClipSnapshot? {
         if (clip.getItemAt(0).uri?.authority == Transfers.clipAuthority(context)) return null
-        this.clip = clip
         val desc = clip.description
         val types = (0 until desc.mimeTypeCount).map { desc.getMimeType(it) }.distinct()
         // An image's "text" is its URI.
         val text = if (types.any { it.startsWith("text/") }) clip.getItemAt(0).coerceToText(context)?.toString().orEmpty() else ""
         // A flag that can't be read counts as set: a clip mistaken for a secret costs a paste, the reverse leaks it.
         val sensitive = runCatching { desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true }.getOrDefault(true)
+        last.keep(clip, sensitive)
         return ClipSnapshot(text, types, desc.timestamp, sensitive)
     }
 
-    override fun forget() {
-        clip = null
-    }
+    override fun forget() = last.forget()
 
     override fun putText(label: String, text: String, sensitive: Boolean) = set(ClipData.newPlainText(label, text), sensitive)
 
@@ -56,8 +54,8 @@ class AndroidClipboard(private val context: Context) : PhoneClipboard {
         dir.listFiles()?.filter { it != file }?.forEach { it.delete() }
     }
 
-    override fun <T> withData(mime: String, send: (size: Long, input: InputStream) -> T): T {
-        val c = clip ?: throw IOException("the app hasn't seen the clipboard yet")
+    override fun <T> withData(mime: String, onPhone: Boolean, send: (size: Long, input: InputStream) -> T): T {
+        val c = last.forPaste(onPhone)
         for (i in 0 until c.itemCount) {
             val item = c.getItemAt(i)
             val uri = item.uri
