@@ -52,7 +52,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU: its executables and what it needs of the phone, with the engine coming in Q2. |
-| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each. |
+| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. |
 | `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
@@ -72,7 +72,8 @@ more of the agent's stream kinds on the app side, and each engine has one.
   against the namespace. Each package lives in one module, except two whose
   component names hold them there: `service`'s `SetupService` is
   `:feature-managed`'s, and `gui`'s `StopActivity` is `:app`'s, since it stops
-  the VM through `Vm`. `engine` is `:core`'s (`VmEngine`, `ConsoleLog`), and an
+  the VM through `Vm`. `:testing`'s fixtures sit in the packages they stand in
+  for. `engine` is `:core`'s (`VmEngine`, `ConsoleLog`), and an
   engine module's package is below it, as its namespace is (`engine.avf`).
 - An engine module reaches no feature module, so what it needs of one comes
   from `AppEngines`: `AvfEngine` takes `host.StorageBalloon`'s reserve as its
@@ -95,9 +96,54 @@ more of the agent's stream kinds on the app side, and each engine has one.
   it, and exports the real `org.json`, since android.jar's is a stub on the
   JVM.
 - `:app` lists its features and engines in code, with no ServiceLoader or
-  reflection, since R8 shrinks release builds. Activities and providers in a
-  feature module reach their feature through the application,
-  `(applicationContext as FeatureHost).feature<T>()`. A screen that shows or needs the running guest uses `core.GuestLifecycle`, which the application also implements.
+  reflection, since R8 shrinks release builds.
+
+## How a feature registers
+
+A feature's name is an entry in `nix/wire.nix`'s `features`, which both sides
+use (`nix run .#wire` renders it), and nothing finds a feature by scanning: the
+agent and the app each list theirs.
+
+- In the agent, a `Feature` in `go/internal/agent`, whose doc says what it can
+  hold, goes in `Server.registerFeatures`. A key registered twice panics at
+  startup. The agent's features map comes from what's registered, so a feature
+  a build can't serve stays out of it by not being registered
+  (`go/AGENTS.md`'s `remote` tag).
+- In the app, a class implementing `core.Feature`, whose doc states when it's
+  attached and detached, goes in `AppFeatures.list`, in attach order. Features
+  can't reach each other, so what one needs of another is wired in
+  `AppFeatures`. The app's features map isn't built from that list:
+  `Protocol.FEATURES` is written by hand, and a feature goes there once the app
+  has its side of it.
+- Pushes: `Feature.events` holds a handler per push type. `core.Features`
+  refuses two handlers for one type, and drops a push for a feature that isn't
+  attached.
+- Knobs: a knob on `Feature.knobs` joins the app's own in `KnobRegistry.all`,
+  which `ControlActivity`'s extras and `pocketnix control knob` go by, so
+  declaring it gives it both. The settings dialog works differently:
+  `KnobRegistry.rows` is written by hand, and a knob shows there only with a
+  row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
+  is the last one seen from that guest, which lets a stopped guest's knobs be
+  set, and is null when there is none to go by; what null means is the
+  predicate's to decide.
+- UI: `Feature.ui` (`core.FeatureUi`) contributes to the main screen, which
+  draws the union. No contributor can state its place among the others', so
+  `mainUiOrder` in `:app` holds it.
+- What a feature keeps of the active guest beyond its link follows a switch
+  through `core.GuestScoped`.
+- Activities and providers in a feature module reach their feature through the
+  application, `(applicationContext as FeatureHost).feature<T>()`. A screen
+  that shows or needs the running guest uses `core.GuestLifecycle`, which the
+  application also implements.
+- A module's hidden-API prefixes go in `hiddenApis`, in `PocketnixApp`, which
+  applies the whole list before any provider runs.
+- A new module goes in `settings.gradle.kts` and `:app`'s dependencies, with one
+  convention plugin and a lint baseline ([Test](development.md#test)). A
+  `feature-` or `engine-` name already has its rule in `nix/module-deps.nix`.
+
+An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
+`:core`: `EngineInfo` holds what it can do and what it needs of the phone, and
+`AppEngines.available` is what a `VisibilityContext` sees of the phone.
 
 ## The agent link
 
@@ -139,7 +185,8 @@ more of the agent's stream kinds on the app side, and each engine has one.
   that same user), and a backend that is down gets the app an `unavailable`
   error. Core features stay inside the agent, since tabs are its children
   and an agent restart ends them; heavy or experimental backends run as
-  their own processes. `gui` is the one served this way, by the compositor.
+  their own processes. `gui` is served this way, by the compositor, and
+  `video` is registered the same way, with its bridge coming in V1.
 - On a remote the agent listens on a unix socket instead, in a directory only
   its user can enter; ssh is what carries the app there. A unix listener admits
   only root and the agent's own uid by peer credentials, as vsock's admits only
