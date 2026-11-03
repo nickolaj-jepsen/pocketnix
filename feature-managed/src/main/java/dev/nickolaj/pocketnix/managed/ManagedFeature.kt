@@ -185,7 +185,7 @@ class ManagedFeature(
         val name = release.baseImage()
         val gz = disk.resolveSibling("$name.part")
         Release.download(release.url(name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
-        Release.verify(release.url("$name.sha256"), gz)
+        Release.verify(release.url(name + Wire.RELEASE_SUM_SUFFIX), gz)
         val part = File(disk.path + ".part")
         Release.unpack(gz, part) { done, total -> _setup.value = Setup.Working(done, total, true) }
         phone.grow(part)

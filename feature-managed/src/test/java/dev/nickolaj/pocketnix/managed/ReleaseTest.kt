@@ -56,6 +56,19 @@ class ReleaseTest {
     }
 
     @Test
+    fun aReleasesFilesAreOnGitHubUnderItsTag() {
+        val r = Release(AppInfo("0.4.0", debug = false))
+        assertEquals(
+            "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v0.4.0/pocketnix-base-0.4.0.img.gz",
+            r.url(r.baseImage()).toString()
+        )
+        assertEquals(
+            "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v0.4.0/pocketnix-packages-0.4.0.tsv.gz",
+            r.url(r.packageIndex()).toString()
+        )
+    }
+
+    @Test
     fun aBuildBetweenReleasesUsesTheLastOnesFilesUnpinned() {
         val r = Release(AppInfo("0.4.0-12-gabcdef", debug = true))
         assertEquals("pocketnix-packages-0.4.0.tsv.gz", r.packageIndex())

@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.managed
 
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
 import java.io.File
 import java.io.IOException
@@ -22,13 +23,13 @@ class Release(app: AppInfo, private val override: () -> String = { "" }) {
     /** The version a managed guest's flake pins, or null for a build that isn't a release. */
     val pin: String? = app.version.takeIf { Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(it) }
 
-    fun baseImage() = "pocketnix-base-$version.img.gz"
+    fun baseImage() = Wire.RELEASE_BASE_IMAGE_FORMAT.format(version)
 
-    fun packageIndex() = "pocketnix-packages-$version.tsv.gz"
+    fun packageIndex() = Wire.RELEASE_PACKAGE_INDEX_FORMAT.format(version)
 
     /** Where the release's file [name] is. */
     fun url(name: String): URL {
-        val base = override().ifEmpty { "https://github.com/nickolaj-jepsen/pocketnix/releases/download/v$version/" }
+        val base = override().ifEmpty { Wire.RELEASE_URL_FORMAT.format(version) }
         return URL(base.trimEnd('/') + "/" + name)
     }
 
@@ -83,7 +84,7 @@ class Release(app: AppInfo, private val override: () -> String = { "" }) {
          * whole and never fetch it again.
          */
         fun verify(sums: URL, file: File) {
-            val name = sums.path.substringAfterLast('/').removeSuffix(".sha256")
+            val name = sums.path.substringAfterLast('/').removeSuffix(Wire.RELEASE_SUM_SUFFIX)
             val text = (sums.openConnection() as HttpURLConnection).run {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
