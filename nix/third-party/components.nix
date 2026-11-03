@@ -139,7 +139,7 @@ in {
       licence = "Apache-2.0 WITH LLVM-exception";
       upstream = "https://github.com/llvm/llvm-project";
       carried = "linked by the NDK into every native library";
-      committed = ["llvm-LICENSE.txt"];
+      committed = ["llvm-compiler-rt-LICENSE.txt" "llvm-libunwind-LICENSE.txt"];
     };
     bionic-crt = {
       name = "bionic's CRT objects";
