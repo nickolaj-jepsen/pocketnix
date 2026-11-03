@@ -59,7 +59,9 @@
     excludeShellChecks = ["SC2016"];
     text = ''
       # assets <workflow> <file of names> <tag>: the steps' commands name exactly these assets.
-      # cache <workflow> <name>: every cachix-action pushes to this cache, and there is one.
+      # cache <workflow> <name>: every cachix-action and `cachix push` is for this cache, there is
+      # an action, and no job that builds the Android SDK (`.#gradle`, `nix develop`) lets its
+      # action push: the SDK is unfree, and a filter doesn't stop it going in a closure.
       mode=$1 file=$2
       parsed=$(yq -o=json . "$file")
       case "$mode" in
@@ -84,6 +86,16 @@
             echo "$file: a cachix-action isn't for the cache $3" >&2
             exit 1
           fi
+          pushes=$(jq -r '[.jobs // {} | .[] | .steps // [] | .[] | .run // empty] | join("\n")' <<<"$parsed" | grep -oE 'cachix push +[^ ]+' || true)
+          if [ -n "$pushes" ] && grep -vFx -- "cachix push $3" <<<"$pushes"; then
+            echo "$file: a cachix push isn't to the cache $3" >&2
+            exit 1
+          fi
+          leaking=$(jq -r '.jobs // {} | to_entries[]
+            | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|nix develop")))
+            | select(any(.value.steps[]; ((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true))
+            | .key' <<<"$parsed")
+          [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
           ;;
         *)
           echo "unknown mode $mode" >&2
@@ -103,16 +115,32 @@
       uses = "cachix/cachix-action@v16";
       "with".name = cache.name;
     },
+    extraRun ? "true",
   }:
     json "workflow.yml" {
       jobs.publish.steps = [
         {run = tagTest;}
         cacheStep
+        {run = extraRun;}
         {run = lib.concatLines ([ver] ++ map (n: ''touch "dist/${n}"'') names);}
       ];
     };
   oneCharOff = s: lib.substring 0 (lib.stringLength s - 1) s + "?";
   accepted = fixture {};
+  readOnlyCache = {
+    uses = "cachix/cachix-action@v16";
+    "with" = {
+      name = cache.name;
+      skipPush = true;
+    };
+  };
+  acceptedCache = {
+    "a job building the SDK whose action only reads" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix run .#gradle -- assembleDebug";
+    };
+    "a push to the cache" = fixture {extraRun = "cachix push ${cache.name} /nix/store/x";};
+  };
   refusedAssets = {
     "a name one character off" = fixture {names = [(oneCharOff (lib.head assetNames))] ++ lib.tail assetNames;};
     "a name missing" = fixture {names = lib.tail assetNames;};
@@ -129,6 +157,19 @@
       };
     };
     "no cache step" = fixture {cacheStep = {run = "true";};};
+    "a push to another cache" = fixture {extraRun = "cachix push ${oneCharOff cache.name} /nix/store/x";};
+    "gradle under an action that pushes" = fixture {extraRun = "nix run .#gradle -- assembleDebug";};
+    "nix develop under an action that pushes" = fixture {extraRun = "nix develop --command ./gradlew assembleRelease";};
+    "gradle with an action filtering what it pushes" = fixture {
+      cacheStep = {
+        uses = "cachix/cachix-action@v16";
+        "with" = {
+          name = cache.name;
+          pushFilter = "android-sdk";
+        };
+      };
+      extraRun = "nix run .#gradle -- assembleDebug";
+    };
   };
 in
   pkgs.runCommand "pocketnix-wire-release-check" {} ''
@@ -144,6 +185,10 @@ in
     # The check itself: what it must take, and what it must not.
     ${check} assets ${accepted} ${namesFile assetNames} ${lib.escapeShellArg tag}
     ${check} cache ${accepted} ${lib.escapeShellArg cache.name}
+    ${lib.concatStrings (lib.mapAttrsToList (what: file: ''
+        ${check} cache ${file} ${lib.escapeShellArg cache.name} || { echo "the check itself is broken: it refused "${lib.escapeShellArg what} >&2; exit 1; }
+      '')
+      acceptedCache)}
     ${lib.concatStrings (lib.mapAttrsToList (what: file: ''
         refused ${lib.escapeShellArg what} ${check} assets ${file} ${namesFile assetNames} ${lib.escapeShellArg tag}
       '')

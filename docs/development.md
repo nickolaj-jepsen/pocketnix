@@ -7,11 +7,15 @@ nix develop   # the toolchains for everything below (x86_64-linux only)
 ```
 
 The shell also puts this checkout's `pocketnix` on PATH, rebuilt from source
-on each run.
+on each run. It holds the QEMU binaries the APK carries, so when the cache below
+misses them, for a commit CI hasn't built or a Nix that doesn't use the cache, a
+cold `nix develop` cross-builds them with the Android NDK: minutes and a few GB,
+even for the Go or compositor loop.
 
 The guest is `aarch64-linux`. On x86_64, building the example image needs
 `boot.binfmt.emulatedSystems = ["aarch64-linux"]` or an aarch64 builder.
-CI pushes what it builds to the `pocketnix` Cachix cache, which the flake's
+CI pushes what it builds to the `pocketnix` Cachix cache (of its Android job, only
+the QEMU binaries: the SDK and NDK may not be redistributed), which the flake's
 `nixConfig` offers ([Getting started](getting-started.md#requirements)), so a commit CI has built downloads its aarch64 agent, kernel and
 compositor instead of emulating them; a guest whose nixpkgs differs from this
 flake's builds its own.

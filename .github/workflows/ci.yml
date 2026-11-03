@@ -5,9 +5,9 @@ on:
     branches: [main]
   pull_request:
 
-# Every job pushes what it builds to the pocketnix Cachix cache, so desktops
-# download the aarch64 builds instead of emulating them. Fork PRs have no
-# token and only read.
+# These jobs push what they build to the pocketnix Cachix cache, so desktops
+# download the aarch64 builds instead of emulating them, but for android, which
+# pushes one path. Fork PRs have no token and only read.
 jobs:
   # The guest's own AVF image, booted and switched under QEMU TCG.
   aarch64:
@@ -57,12 +57,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
+      # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
+      # closure with it, whatever a pushFilter says: gradle's closure holds them. So this job only reads.
       - uses: cachix/cachix-action@v16
         with:
           name: pocketnix
-          # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
-          # closure with it, whatever a pushFilter says: gradle's closure holds them.
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: true
+      # Spares a cold `nix develop` the toolchain. Its derivation's allowedRequisites hold its closure.
+      - name: Push the QEMU jniLibs
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          path=$(nix build -L --no-link --print-out-paths .#qemu-android-jnilibs)
+          if [ -n "$CACHIX_AUTH_TOKEN" ]; then cachix push pocketnix "$path"; fi
       # The JVM tests run against the real agent, compositor and foot; assembleRelease
       # (unsigned here) runs R8, whose rules only a release build exercises.
       - run: nix run .#gradle -- assembleDebug assembleRelease testDebugUnitTest lintDebug --console=plain
