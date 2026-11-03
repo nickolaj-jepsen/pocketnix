@@ -1,0 +1,38 @@
+{
+  "values": {
+    "smp": 1,
+    "tbMib": 256
+  },
+  "qemu": [
+    "-M", "virt,acpi=off,memory-backend=mem",
+    "-accel", "tcg,tb-size={tbMib}",
+    "-cpu", "max,pauth-impdef=on",
+    "-smp", "{smp}",
+    "-m", "{ramMib}M",
+    "-object", "memory-backend-file,id=mem,size={ramMib}M,mem-path=/proc/self/fd/{ramFd},share=on",
+    "-bios", "{firmware}",
+    "-smbios", "type=11,value=io.systemd.boot.kernel-cmdline-extra=systemd.default_device_timeout_sec=600 rd.systemd.default_device_timeout_sec=600",
+    "-drive", "if=none,id=disk,file={disk},format=raw,discard=unmap,aio=threads",
+    "-device", "virtio-blk-pci,drive=disk",
+    "-device", "virtio-serial-pci",
+    "-chardev", "socket,id=con,fd={consoleFd}",
+    "-device", "virtconsole,chardev=con",
+    "-serial", "file:{dir}/pl011.log",
+    "-chardev", "socket,id=qmp,fd={qmpFd}",
+    "-mon", "chardev=qmp,mode=control",
+    "-chardev", "socket,id=vsock,path={dir}/vhost.sock",
+    "-device", "vhost-user-vsock-pci,chardev=vsock",
+    "-nic", "{nic}",
+    "-device", "virtio-rng-pci",
+    "-device", "virtio-balloon-pci,free-page-reporting=on",
+    "-action", "reboot=shutdown",
+    "-display", "none",
+    "-monitor", "none",
+    "-parallel", "none"
+  ],
+  "vsock": [
+    "--guest-cid", "3",
+    "--socket", "{dir}/vhost.sock",
+    "--uds-path", "{dir}/vm.vsock"
+  ]
+}

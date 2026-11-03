@@ -6,6 +6,15 @@ plugins {
 val qemuJniLibs: String? = providers.environmentVariable("POCKETNIX_QEMU_JNILIBS").orNull
 
 android {
+    // QemuNative's native half.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = libs.versions.cmake.get()
+        }
+    }
+    // QEMU_FIRMWARE is no ELF to strip; :app says the same for its own task.
+    packaging.jniLibs.keepDebugSymbols += "**/libedk2-aarch64.so"
     qemuJniLibs?.let { sourceSets.getByName("main").jniLibs.directories.add(it) }
 }
 
@@ -20,6 +29,7 @@ tasks.matching { it.name == "mergeReleaseJniLibFolders" }.configureEach { depend
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":engine-disk"))
 
     testImplementation(project(":testing"))
 }

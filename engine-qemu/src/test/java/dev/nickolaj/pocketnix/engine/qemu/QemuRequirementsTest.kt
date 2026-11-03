@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.engine.qemu
 
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import java.io.File
 import java.nio.file.Files
 import org.junit.After
@@ -13,6 +14,8 @@ class QemuRequirementsTest {
 
     private val phone = object : ContextWrapper(null) {
         override fun getApplicationInfo() = ApplicationInfo().also { it.nativeLibraryDir = dir.path }
+
+        override fun getFilesDir(): File = dir
     }
 
     @After
@@ -31,13 +34,30 @@ class QemuRequirementsTest {
     @Test
     fun oneExecutableIsNotEnough() {
         File(dir, "libqemu-system-aarch64.so").writeText("")
+        File(dir, "libedk2-aarch64.so").writeText("")
         assertEquals(false, satisfied())
     }
 
     @Test
-    fun bothExecutablesMakeItAvailable() {
+    fun noFirmwareIsNotEnough() {
         File(dir, "libqemu-system-aarch64.so").writeText("")
         File(dir, "libvhost-device-vsock.so").writeText("")
+        assertEquals(false, satisfied())
+    }
+
+    @Test
+    fun bothExecutablesAndTheFirmwareMakeItAvailable() {
+        File(dir, "libqemu-system-aarch64.so").writeText("")
+        File(dir, "libvhost-device-vsock.so").writeText("")
+        File(dir, "libedk2-aarch64.so").writeText("")
         assertEquals(true, satisfied())
+        assertEquals(true, qemuAvailable(phone))
+    }
+
+    @Test
+    fun itNeedsTheDiskImage() {
+        assertEquals(false, qemuRequirements(phone).single { it.id == DiskImage.REQUIREMENT }.satisfied)
+        DiskImage.file(phone).writeText("")
+        assertEquals(true, qemuRequirements(phone).single { it.id == DiskImage.REQUIREMENT }.satisfied)
     }
 }
