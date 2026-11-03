@@ -7,6 +7,7 @@
 package transport
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -19,11 +20,16 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/unixsock"
 )
 
+// ErrNoTCP refuses a tcp: address to listen on in the remote build, whose agent
+// is a machine's user behind ssh. Trying again can't help.
+var ErrNoTCP = errors.New("the remote build doesn't listen on TCP, which admits anyone who reaches the port: use a unix socket")
+
 // Listen opens a listener on addr. A vsock listener only accepts the host
 // (CID 2): any other peer is a process inside the guest, which must not get
 // the app's access to PTYs and forwards. A unix listener only accepts root and
 // its own uid, whatever the socket's directory allows, and refuses with
-// [unixsock.ErrInUse] a path another process still serves.
+// [unixsock.ErrInUse] a path another process still serves. A TCP listener
+// admits anyone, and the remote build refuses one with [ErrNoTCP].
 func Listen(addr string) (net.Listener, error) {
 	scheme, rest, ok := strings.Cut(addr, ":")
 	if !ok {
@@ -41,6 +47,9 @@ func Listen(addr string) (net.Listener, error) {
 		}
 		return hostOnly{l}, nil
 	case "tcp":
+		if !tcpListenBuilt {
+			return nil, ErrNoTCP
+		}
 		return net.Listen("tcp", rest)
 	case "unix":
 		if err := unixsock.Claim(rest); err != nil {

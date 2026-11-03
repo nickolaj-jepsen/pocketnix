@@ -41,7 +41,7 @@ func start(t *testing.T, cfg map[string]any, addr func(dir string) string) *harn
 		t.Fatal(err)
 	}
 	h.srv = srv
-	l, err := transport.Listen(addr(dir))
+	l, err := testListen(addr(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,15 @@ func start(t *testing.T, cfg map[string]any, addr func(dir string) string) *harn
 	dial := l.Addr().Network() + ":" + l.Addr().String()
 	h.client = &client.Client{App: "test", Dial: func() (net.Conn, error) { return transport.Dial(dial) }}
 	return h
+}
+
+// testListen is [transport.Listen], but for tcp: in any build: the remote build's
+// transport refuses it, and these tests are about the agent behind the listener.
+func testListen(addr string) (net.Listener, error) {
+	if hostPort, ok := strings.CutPrefix(addr, "tcp:"); ok {
+		return net.Listen("tcp", hostPort)
+	}
+	return transport.Listen(addr)
 }
 
 func unixAddr(dir string) string { return "unix:" + filepath.Join(dir, "agent.sock") }

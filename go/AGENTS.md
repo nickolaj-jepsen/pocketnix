@@ -28,6 +28,8 @@ that cross directories.
   stub in a `remote` one, and tests needing it take the same tag. A feature it
   can't serve isn't registered, so it's absent from the features map. `checks.go-remote`
   vets and tests under the tag; the build itself fails if one of them links.
+  Under the tag `transport.Listen` refuses `tcp:`, so a test that wants TCP under
+  it listens for itself (`testListen`).
   The Nix build strips symbols, so `go tool nm` needs a build of your own:
   `go version -m` shows the modules on a stripped binary.
 

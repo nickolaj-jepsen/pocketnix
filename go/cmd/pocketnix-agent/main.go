@@ -116,7 +116,7 @@ func main() {
 func serve(srv *agent.Server, addr string) {
 	for {
 		l, err := transport.Listen(addr)
-		if errors.Is(err, unixsock.ErrInUse) {
+		if errors.Is(err, unixsock.ErrInUse) || errors.Is(err, transport.ErrNoTCP) {
 			log.Fatalf("listen on %s: %v", addr, err)
 		}
 		if err != nil {
