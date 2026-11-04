@@ -21,8 +21,9 @@ internal fun Project.configureAndroidDefaults() {
         buildTypes.getByName("debug").ndk.abiFilters += "x86_64"
         // KeyEvent constants compile inline; android.jar's stubs (Log) return defaults instead of throwing.
         testOptions.unitTests.isReturnDefaultValues = true
-        // Errors fail the build; the baseline holds the warnings from before lint ran in CI.
-        lint.baseline = file("lint-baseline.xml")
+        // Errors fail the build. A baseline, where a module has one, holds warnings from before lint ran in CI;
+        // it quotes source by line, so a new module goes without.
+        file("lint-baseline.xml").takeIf { it.isFile }?.let { lint.baseline = it }
     }
     tasks.withType<Test>().configureEach {
         // The integration tests' opt-ins (nix run .#gradle sets them): inputs, so setting one reruns the tests.
