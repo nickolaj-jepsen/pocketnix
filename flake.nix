@@ -399,7 +399,7 @@
           # Its autologin is root.
           prompt = ''@[^ ]+:~\][$#]'';
         };
-        x86_64-linux.third-party = thirdParty.check (import ./nix/android.nix {pkgs = androidPkgs;}).env;
+        x86_64-linux.third-party = thirdParty.check self.devShells.x86_64-linux.default;
         # x86_64 only: CI's aarch64 job pushes what it builds, and this builds edk2 from QEMU's tree,
         # which a push would publish without its licences' notices.
         x86_64-linux.qemu-engine = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {
