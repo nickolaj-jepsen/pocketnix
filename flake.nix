@@ -177,6 +177,7 @@
             pkgs = androidPkgs;
             inherit (self.packages.x86_64-linux) pocketnix pocketnix-compositor;
             ghostty = ghosttyFor androidPkgs;
+            inherit thirdParty;
           });
           meta.description = "Run ./gradlew with the Android SDK and the JVM tests' real agent, compositor and foot";
         };
@@ -441,6 +442,7 @@
     devShells.x86_64-linux.default = import ./nix/devshell.nix {
       pkgs = androidPkgs;
       ghostty = ghosttyFor androidPkgs;
+      inherit thirdParty;
     };
 
     formatter = forAll (pkgs: import ./nix/treefmt.nix {inherit pkgs;});

@@ -1,8 +1,9 @@
 {
   pkgs,
   ghostty,
+  thirdParty,
 }: let
-  android = import ./android.nix {inherit pkgs ghostty;};
+  android = import ./android.nix {inherit pkgs ghostty thirdParty;};
   androidCli = import ./android-cli.nix {inherit pkgs;};
   goTests = pkgs.callPackage ./go.nix {withTests = true;};
   compositorTests = pkgs.callPackage ./compositor.nix {withTests = true;};

@@ -5,8 +5,9 @@
   pocketnix,
   pocketnix-compositor,
   ghostty,
+  thirdParty,
 }: let
-  android = import ./android.nix {inherit pkgs ghostty;};
+  android = import ./android.nix {inherit pkgs ghostty thirdParty;};
   compositorTests = pkgs.callPackage ./compositor.nix {withTests = true;};
 in
   pkgs.writeShellApplication {

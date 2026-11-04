@@ -3,6 +3,9 @@
 {
   pkgs,
   ghostty,
+  # nix/third-party, from the flake's own nixpkgs: `pkgs.path` is another store copy of it, and a build
+  # from that is another store path than the one CI pushes.
+  thirdParty,
 }: let
   buildToolsVersion = "36.0.0";
   ndkVersion = "28.2.13676358";
@@ -16,11 +19,6 @@
       ndkVersions = [ndkVersion];
     }).androidsdk;
   sdkRoot = "${sdk}/libexec/android-sdk";
-  qemuAndroid = import ./qemu-android {nixpkgs = pkgs.path;};
-  thirdParty = import ./third-party {
-    nixpkgs = pkgs.path;
-    inherit qemuAndroid;
-  };
 in {
   packages = [pkgs.jdk21 pkgs.android-tools];
   env = {
