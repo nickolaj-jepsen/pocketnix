@@ -413,7 +413,11 @@ class AgentIntegrationTest {
                     b.soTimeout = 1_000
                     assertEquals(null, roundTrip(b, f.hostPort, "2"))
                     // Once a's flow idles out, b gets the slot.
-                    Thread.sleep(1_500)
+                    val deadline = System.currentTimeMillis() + 10_000
+                    while (fw.flowCount > 0) {
+                        check(System.currentTimeMillis() < deadline) { "a's flow never idled out" }
+                        Thread.sleep(10)
+                    }
                     b.soTimeout = 5_000
                     assertEquals("echo:3", roundTrip(b, f.hostPort, "3"))
                 }

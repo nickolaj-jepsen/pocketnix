@@ -185,7 +185,7 @@ class ForwardFeature(
 
     override fun dump(): List<String> = listOf(
         "forwards listening=${listening.value.joinToString(",") { "${it.hostPort}:${it.guestPort}" }} failing=${_errors.value.size}"
-    )
+    ) + forwards.problems()
 
     /**
      * Answers guest [port]'s offer: allowing picks its phone port

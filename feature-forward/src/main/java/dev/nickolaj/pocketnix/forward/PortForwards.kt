@@ -65,6 +65,10 @@ open class PortForwards(private val appVersion: String) {
     @Synchronized
     fun failure(f: Forward): String? = failed[f]
 
+    /** What's keeping clients of a listening UDP forward from the guest, such as an agent too old for them. */
+    @Synchronized
+    fun problems(): List<String> = active.values.mapNotNull { (it as? UdpForwarder)?.problem }
+
     private inner class Listener(private val f: Forward, private val dialer: AgentDialer) : Closeable {
         private val server = ServerSocket(f.hostPort, 16, bindAddress(f.lan))
 
