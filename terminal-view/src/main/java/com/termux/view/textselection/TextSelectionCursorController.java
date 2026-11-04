@@ -338,6 +338,19 @@ public class TextSelectionCursorController implements CursorController {
         return cx;
     }
 
+    /** Selects the cells without showing that, and takes the Copy action. The caller has checked the rows. */
+    public String copyCells(int startRow, int startColumn, int endRow, int endColumn) {
+        int columns = terminalView.mEmulator.mColumns;
+        mSelY1 = startRow;
+        mSelY2 = endRow;
+        mSelX1 = Math.max(0, Math.min(startColumn, columns - 1));
+        mSelX2 = Math.max(0, Math.min(endColumn, columns - 1));
+        String selectedText = getSelectedText();
+        terminalView.mClient.onCopySelection(selectedText);
+        mSelX1 = mSelY1 = mSelX2 = mSelY2 = -1;
+        return selectedText;
+    }
+
     public void decrementYTextSelectionCursors(int decrement) {
         mSelY1 -= decrement;
         mSelY2 -= decrement;

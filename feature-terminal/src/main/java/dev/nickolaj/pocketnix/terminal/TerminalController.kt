@@ -1,11 +1,11 @@
 package dev.nickolaj.pocketnix.terminal
 
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ExtraKeys
 import dev.nickolaj.pocketnix.coreui.FnKeys
@@ -14,8 +14,9 @@ import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
 
 /**
- * Wires one [TerminalSurface] to the tabs: shows the selected tab, feeds it
- * extra keys, and holds the modifier state the view reads.
+ * Wires the screen's [TerminalSurface]s, one per engine in one view, to the tabs:
+ * shows the selected tab in its engine's, feeds it extra keys, and holds the
+ * modifier state the view reads.
  */
 internal class TerminalController(
     private val context: Context,
@@ -24,10 +25,15 @@ internal class TerminalController(
     val modifiers: Modifiers,
     private val onModifiersChanged: () -> Unit
 ) {
+    private var container: FrameLayout? = null
+    private val surfaces = HashMap<TerminalEngine, TerminalSurface>()
+    private var typeface: Typeface? = null
+
+    /** The one showing. */
     private var surface: TerminalSurface? = null
 
-    /** The surface's view, while there is one. */
-    val view: View? get() = surface?.view
+    /** The view all the surfaces are in, while there is one. */
+    val view: View? get() = container
 
     private var textSize = settings.textSize.takeIf { it > 0 }
         ?: (DEFAULT_TEXT_DP * context.resources.displayMetrics.density).toInt()
@@ -45,18 +51,30 @@ internal class TerminalController(
         surface?.clearStoredSelection()
     }
 
-    fun create(): View = tabs.engine.surface(context, Client()).let { s ->
-        surface = s
-        s.setTextSize(textSize)
-        val v = s.view
-        v.isFocusable = true
-        v.isFocusableInTouchMode = true
-        v.keepScreenOn = settings.keepScreenOn
+    private val client = Client()
+
+    fun create(): View = FrameLayout(context).also { frame ->
+        frame.keepScreenOn = settings.keepScreenOn
         // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
-        v.setOnFocusChangeListener { _, focused -> if (!focused) releaseHeld() }
-        v.viewTreeObserver.addOnWindowFocusChangeListener { focused -> if (!focused) releaseHeld() }
-        tabs.surface = s
-        v
+        frame.viewTreeObserver.addOnWindowFocusChangeListener { focused -> if (!focused) releaseHeld() }
+        container = frame
+    }
+
+    // A surface's view takes time and memory, so an engine no tab has shown has none.
+    private fun surfaceFor(engine: TerminalEngine): TerminalSurface? {
+        surfaces[engine]?.let { return it }
+        val frame = container ?: return null
+        return engine.surface(context, client).also { s ->
+            s.setTextSize(textSize)
+            typeface?.let(s::setTypeface)
+            val v = s.view
+            v.isFocusable = true
+            v.isFocusableInTouchMode = true
+            v.setOnFocusChangeListener { _, focused -> if (!focused) releaseHeld() }
+            v.visibility = View.GONE
+            frame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            surfaces[engine] = s
+        }
     }
 
     /** Detaches the view, which [Tabs] outlives along with the activity it belongs to. */
@@ -66,6 +84,8 @@ internal class TerminalController(
         if (textSizePending) settings.textSize = textSize
         textSizePending = false
         surface = null
+        surfaces.clear()
+        container = null
     }
 
     private fun releaseHeld() {
@@ -78,11 +98,17 @@ internal class TerminalController(
     private val applyTextSize = Runnable {
         textSizePending = false
         settings.textSize = textSize
-        surface?.setTextSize(textSize)
+        surfaces.values.forEach { it.setTextSize(textSize) }
     }
 
     fun show(tab: Tab) {
-        val s = surface ?: return
+        val s = surfaceFor(tab.engine) ?: return
+        if (surface !== s) {
+            surface?.view?.visibility = View.GONE
+            s.view.visibility = View.VISIBLE
+            surface = s
+            tabs.surface = s
+        }
         if (s.model !== tab.model) s.attach(tab.model)
         s.screenChanged()
         // Otherwise a hardware keyboard types into whichever button was last focused.
@@ -90,11 +116,13 @@ internal class TerminalController(
     }
 
     fun setTypeface(t: Typeface?) {
-        surface?.setTypeface(t ?: Typeface.MONOSPACE)
+        val shown = t ?: Typeface.MONOSPACE
+        typeface = shown
+        surfaces.values.forEach { it.setTypeface(shown) }
     }
 
     fun redraw() {
-        view?.invalidate()
+        surface?.view?.invalidate()
     }
 
     /** Sends one extra key (or its swipe-up popup) as if typed. */
@@ -186,9 +214,7 @@ internal class TerminalController(
         override fun copy(text: String) = context.copyToClipboard(text)
 
         override fun pasteRequested() {
-            val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-            val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
-            surface?.model?.paste(text, submit = false)
+            surface?.model?.let(tabs::pasteClipboard)
         }
 
         // The view uses up one-shot modifiers; the key bar must show that.

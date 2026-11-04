@@ -30,3 +30,16 @@ that cross directories.
 - The Kitty image media read files or shared memory the guest names: stay off.
 - `checks.ghostty-fuzz` doesn't fuzz under ASan, whose shadow memory grows about
   a quarter MiB per terminal until it passes any limit; ASan reads the corpus once.
+- A render state's default colours stay unset until both foreground and background
+  are, and reverse video swaps them there; `pn_render` swaps them back, as
+  `GhosttyRenderer` swaps each cell's.
+- A selection read from the terminal is only good until the next mutating call; one
+  set on it is the terminal's, and follows its text as that scrolls.
+- The render state doesn't honour mode 2026 by itself: capture the frame in
+  `OPT_RENDER_HOLD`'s callback, skip updates during the hold, and time the hold out,
+  or a program that never ends one freezes the screen.
+
+## Traps in the ghostty view (verified on an API 36 emulator)
+
+- `ACTION_CANCEL` follows an injected touch whose first event has an unknown tool type:
+  Compose's pointer interop cancels it. A script's pinch has to start as a `FINGER`.

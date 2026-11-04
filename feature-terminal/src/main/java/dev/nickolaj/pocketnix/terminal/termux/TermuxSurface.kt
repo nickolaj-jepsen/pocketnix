@@ -53,6 +53,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun clearStoredSelection() = terminal.unsetStoredSelectedText()
 
+    override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
+
     private inner class ViewClient : TerminalViewClient {
         override fun onScale(scale: Float) = client.onScale(scale)
 

@@ -1,0 +1,600 @@
+package dev.nickolaj.pocketnix.terminal.ghostty
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Typeface
+import android.text.InputType
+import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.widget.Scroller
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.terminal.TerminalSurface
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Draws a [GhosttyModel] on a Canvas and takes its input, gesture for gesture as
+ * the Termux view does for its own: this is what a tab with the other engine has to
+ * feel like. Detached, it does nothing: nothing here runs on a clock of its own.
+ */
+@SuppressLint("ViewConstructor")
+internal class GhosttyView(context: Context, private val client: TerminalSurface.Client) : View(context) {
+    var model: GhosttyModel? = null
+        private set
+
+    val grid = GhosttyGrid()
+    val selection = GhosttySelection(this, client)
+
+    private var renderer = GhosttyRenderer(DEFAULT_TEXT_PX, Typeface.MONOSPACE)
+    private val frame = ByteBuffer.allocateDirect(FRAME_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+    private var wantFullFrame = true
+    private var sized = false
+    private var sizedColumns = 0
+    private var sizedRows = 0
+    private var sizedCellWidth = 0
+    private var sizedCellHeight = 0
+    private var combiningAccent = 0
+    private val scroller = Scroller(context)
+    private var scrollRemainder = 0f
+    private var scrolledWithFinger = false
+    private var scaleFactor = 1f
+
+    // A drag's wheel events stay at the cell it began on.
+    private var wheelDownTime = -1L
+    private var wheelColumn = 0
+    private var wheelRow = 0
+
+    val fontWidth: Float get() = renderer.fontWidth
+
+    private val gestures = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean = onDrag(e2, dy)
+
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean = onFlung(e2, velocityY)
+
+            override fun onLongPress(e: MotionEvent) = onLongPressed(e)
+        },
+        null,
+        true
+    ).apply {
+        setOnDoubleTapListener(
+            object : GestureDetector.OnDoubleTapListener {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean = onTapped(e)
+
+                // Not a tap: it may go on to be a pinch.
+                override fun onDoubleTap(e: MotionEvent) = false
+
+                override fun onDoubleTapEvent(e: MotionEvent) = true
+            }
+        )
+    }
+
+    private val scales = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector) = true
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (model == null || selection.active) return true
+                scaleFactor = client.onScale(scaleFactor * detector.scaleFactor)
+                return true
+            }
+        }
+    ).apply { isQuickScaleEnabled = false }
+
+    private var afterLongPress = false
+
+    init {
+        isVerticalScrollBarEnabled = true
+    }
+
+    fun attach(model: GhosttyModel) {
+        selection.stop()
+        this.model = model
+        wantFullFrame = true
+        sized = false
+        combiningAccent = 0
+        model.scrollToBottom()
+        updateSize()
+        invalidate()
+    }
+
+    fun screenChanged() {
+        if (!isAttachedToWindow) return
+        // Output brings the view back to the bottom, but not from under a selection.
+        if (!selection.active) model?.scrollToBottom()
+        postInvalidateOnAnimation()
+    }
+
+    fun setTextSize(px: Int) {
+        renderer = GhosttyRenderer(px, renderer.typeface)
+        updateSize()
+        invalidate()
+    }
+
+    fun setTypeface(typeface: Typeface) {
+        renderer = GhosttyRenderer(renderer.textSize, typeface)
+        updateSize()
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = updateSize()
+
+    // Termux's sums, so that a screen fits the same size on either engine.
+    private fun updateSize() {
+        val m = model ?: return
+        if (width == 0 || height == 0) return
+        val columns = maxOf(MIN_SIZE, (width / renderer.fontWidth).toInt())
+        val rows = maxOf(MIN_SIZE, (height - renderer.lineSpacingAndAscent) / renderer.lineSpacing)
+        if (sized && columns == sizedColumns && rows == sizedRows && cellWidth() == sizedCellWidth && renderer.lineSpacing == sizedCellHeight) return
+        sized = true
+        sizedColumns = columns
+        sizedRows = rows
+        sizedCellWidth = cellWidth()
+        sizedCellHeight = renderer.lineSpacing
+        m.resize(columns, rows, cellWidth(), renderer.lineSpacing)
+        invalidate()
+    }
+
+    private fun cellWidth() = renderer.fontWidth.toInt()
+
+    override fun onCheckIsTextEditor() = true
+
+    override fun isOpaque() = true
+
+    override fun onDraw(canvas: Canvas) {
+        if (model == null) {
+            canvas.drawColor(BLANK)
+            return
+        }
+        guard("drawing the terminal") {
+            pump()
+            renderer.draw(canvas, grid)
+            selection.render(grid)
+        }
+    }
+
+    // A frame is what changed, and may not hold it all: a row per call at the least, so this ends.
+    private fun pump() {
+        val m = model ?: return
+        var full = wantFullFrame
+        wantFullFrame = false
+        do {
+            frame.clear()
+            val n = m.render(frame, full)
+            full = false
+            if (n == 0) return
+            frame.limit(n)
+        } while (grid.apply(frame))
+    }
+
+    override fun computeVerticalScrollRange() = if (model == null) 1 else grid.scrollTotal
+
+    override fun computeVerticalScrollExtent() = if (model == null) 1 else grid.scrollLength
+
+    override fun computeVerticalScrollOffset() = if (model == null) 1 else grid.scrollOffset
+
+    /** The column under view-relative [x]. */
+    fun columnAt(x: Float): Int = (x / renderer.fontWidth).toInt()
+
+    // The viewport's row under view-relative [y].
+    private fun viewportRowAt(y: Float): Int = ((y - renderer.lineSpacingAndAscent) / renderer.lineSpacing).toInt()
+
+    /** The selection's row, counted as [SelectedCells]', a handle at view-relative [y] marks. */
+    fun rowAtHandle(y: Int): Int = (y - HANDLE_OFFSET) / renderer.lineSpacing + grid.topRow
+
+    /** The view-relative x of a column's left edge. */
+    fun pointX(column: Int): Int = (minOf(column, grid.columns) * renderer.fontWidth).roundToInt()
+
+    /** The view-relative y of the top of a row counted as [SelectedCells]'. */
+    fun pointY(row: Int): Int = (row - grid.topRow) * renderer.lineSpacing
+
+    fun hyperlinkAt(x: Float, y: Float): String? {
+        if (x < 0) return null
+        return model?.hyperlinkAt(viewportRowAt(y), columnAt(x))
+    }
+
+    fun copyCells(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? {
+        val m = model ?: return null
+        if (!isLaidOut || !m.select(startRow, startColumn, endRow, endColumn)) return null
+        return selection.copy()
+    }
+
+    private fun onTapped(e: MotionEvent): Boolean {
+        if (model == null) return true
+        if (selection.active) {
+            selection.stop()
+            return true
+        }
+        requestFocus()
+        client.onTap(e.x, e.y)
+        return true
+    }
+
+    private fun onLifted(e: MotionEvent) {
+        scrollRemainder = 0f
+        val m = model ?: return
+        // A quick click when the program wants one: no waiting to see if it's a double tap.
+        if (m.mouseTracking && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && !scrolledWithFinger) {
+            sendMouse(e, MOUSE_PRESS, MOUSE_LEFT)
+            sendMouse(e, MOUSE_RELEASE, MOUSE_LEFT)
+            return
+        }
+        scrolledWithFinger = false
+    }
+
+    private fun onDrag(e: MotionEvent, dy: Float): Boolean {
+        val m = model ?: return true
+        // A held mouse button is its motion; a finger never is, as no press came before it.
+        if (m.mouseTracking && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            sendMouse(e, MOUSE_MOTION, MOUSE_LEFT, pressed = true)
+        } else {
+            scrolledWithFinger = true
+            val distance = dy + scrollRemainder
+            val rows = (distance / renderer.lineSpacing).toInt()
+            scrollRemainder = distance - rows * renderer.lineSpacing
+            scrollBy(e, rows)
+        }
+        return true
+    }
+
+    private fun onFlung(e: MotionEvent, velocityY: Float): Boolean {
+        val m = model ?: return true
+        if (!scroller.isFinished) return true
+        val tracking = m.mouseTracking
+        val velocity = -(velocityY * FLING_SCALE).toInt()
+        if (tracking) {
+            scroller.fling(0, 0, 0, velocity, 0, 0, -grid.rows / 2, grid.rows / 2)
+        } else {
+            scroller.fling(0, grid.topRow, 0, velocity, 0, 0, grid.topRow - grid.scrollOffset, 0)
+        }
+        post(
+            object : Runnable {
+                private var lastY = 0
+
+                override fun run() {
+                    if (!isAttachedToWindow || model !== m || tracking != m.mouseTracking) {
+                        scroller.abortAnimation()
+                        return
+                    }
+                    if (scroller.isFinished) return
+                    val more = scroller.computeScrollOffset()
+                    val y = scroller.currY
+                    scrollBy(e, if (tracking) y - lastY else y - grid.topRow)
+                    lastY = y
+                    if (more) post(this)
+                }
+            }
+        )
+        return true
+    }
+
+    private fun onLongPressed(e: MotionEvent) {
+        if (scales.isInProgress || selection.active) return
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (requestFocus()) selection.startWord(viewportRowAt(e.y), columnAt(e.x))
+        afterLongPress = true
+    }
+
+    private fun scrollBy(e: MotionEvent, rowsDown: Int) {
+        val m = model ?: return
+        if (rowsDown == 0) return
+        val up = rowsDown < 0
+        val rows = abs(rowsDown)
+        when {
+            m.mouseTracking -> repeat(rows) { sendWheel(e, up) }
+
+            // What makes less scroll, which takes the alternate screen without a mouse.
+            m.alternateScreen -> repeat(rows) { m.key(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
+
+            else -> {
+                m.scroll(rowsDown)
+                // The frame says where that left the view, so a fling sees it next time round.
+                invalidate()
+                pump()
+            }
+        }
+    }
+
+    private fun sendWheel(e: MotionEvent, up: Boolean) {
+        if (wheelDownTime != e.downTime) {
+            wheelDownTime = e.downTime
+            wheelColumn = columnAt(e.x)
+            wheelRow = viewportRowAt(e.y)
+        }
+        sendMouseAt(wheelColumn, wheelRow, MOUSE_PRESS, if (up) MOUSE_WHEEL_UP else MOUSE_WHEEL_DOWN, e.metaState, false)
+    }
+
+    private fun sendMouse(e: MotionEvent, action: Int, button: Int, pressed: Boolean = false) = sendMouseAt(columnAt(e.x), viewportRowAt(e.y), action, button, e.metaState, pressed)
+
+    // The middle of the cell, as the encoder works out its own cell from pixels.
+    private fun sendMouseAt(column: Int, row: Int, action: Int, button: Int, metaState: Int, pressed: Boolean) {
+        val x = (column.coerceAtLeast(0) + 0.5f) * cellWidth()
+        val y = (row.coerceAtLeast(0) + 0.5f) * renderer.lineSpacing
+        model?.mouse(action, button, x, y, metaState, pressed)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (model != null && event.isFromSource(InputDevice.SOURCE_MOUSE) && event.action == MotionEvent.ACTION_SCROLL) {
+            scrollBy(event, if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0f) -WHEEL_ROWS else WHEEL_ROWS)
+            return true
+        }
+        return false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val m = model ?: return true
+        if (selection.active) {
+            selection.touched(event)
+            recognize(event)
+            return true
+        }
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            when {
+                event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) -> {
+                    if (event.action == MotionEvent.ACTION_DOWN) client.onContextMenu(event.x, event.y)
+                    return true
+                }
+
+                event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> client.pasteRequested()
+
+                m.mouseTracking -> when (event.action) {
+                    MotionEvent.ACTION_DOWN -> sendMouse(event, MOUSE_PRESS, MOUSE_LEFT)
+                    MotionEvent.ACTION_UP -> sendMouse(event, MOUSE_RELEASE, MOUSE_LEFT)
+                    MotionEvent.ACTION_MOVE -> sendMouse(event, MOUSE_MOTION, MOUSE_LEFT, pressed = true)
+                }
+            }
+        }
+        recognize(event)
+        return true
+    }
+
+    private fun recognize(event: MotionEvent) {
+        gestures.onTouchEvent(event)
+        scales.onTouchEvent(event)
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> afterLongPress = false
+
+            // Not after a long press: lifting the finger then doesn't move vim's cursor.
+            MotionEvent.ACTION_UP -> if (!afterLongPress) onLifted(event)
+        }
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        // Some keyboards keep their state under TYPE_NULL, as the Termux view's notes tell.
+        outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
+        return object : BaseInputConnection(this, true) {
+            override fun finishComposingText(): Boolean {
+                super.finishComposingText()
+                editable?.let {
+                    typeText(it)
+                    it.clear()
+                }
+                return true
+            }
+
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                super.commitText(text, newCursorPosition)
+                if (model == null) return true
+                editable?.let {
+                    typeText(it)
+                    it.clear()
+                }
+                return true
+            }
+
+            override fun deleteSurroundingText(leftLength: Int, rightLength: Int): Boolean {
+                // Samsung's keyboard asks for more than one with its spell check on.
+                val delete = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
+                repeat(leftLength) { sendKeyEvent(delete) }
+                return super.deleteSurroundingText(leftLength, rightLength)
+            }
+        }
+    }
+
+    private fun typeText(text: CharSequence) {
+        selection.stop()
+        var i = 0
+        while (i < text.length) {
+            val high = text[i++]
+            var codePoint = when {
+                !high.isHighSurrogate() -> high.code
+                i < text.length -> Character.toCodePoint(high, text[i++])
+                else -> REPLACEMENT_CHARACTER
+            }
+            if (client.readModifier(Modifier.SHIFT)) codePoint = Character.toUpperCase(codePoint)
+            var ctrl = false
+            if (codePoint <= LAST_CONTROL && codePoint != ESCAPE) {
+                // A keyboard's Enter as text, or a Ctrl sent as its control character.
+                if (codePoint == '\n'.code) codePoint = '\r'.code
+                ctrl = true
+                codePoint = when (codePoint) {
+                    31 -> '_'.code
+                    30 -> '^'.code
+                    29 -> ']'.code
+                    28 -> '\\'.code
+                    else -> codePoint + 96
+                }
+            }
+            inputCodePoint(SOURCE_SOFT_KEYBOARD, codePoint, ctrl, false)
+        }
+    }
+
+    fun typeKey(keyCode: Int) {
+        onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+    }
+
+    fun typeCodePoint(codePoint: Int) = inputCodePoint(KeyCharacterMap.VIRTUAL_KEYBOARD, codePoint, false, false)
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && selection.active) {
+            selection.stop()
+            return true
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val m = model ?: return true
+        selection.stop()
+        if (client.onKeyDown(keyCode, event)) {
+            invalidate()
+            return true
+        }
+        if (event.isSystem) return super.onKeyDown(keyCode, event)
+        if (event.action == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            event.characters?.let(m::write)
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) return super.onKeyDown(keyCode, event)
+
+        val metaState = event.metaState
+        val control = event.isCtrlPressed || client.readModifier(Modifier.CTRL)
+        val leftAlt = metaState and KeyEvent.META_ALT_LEFT_ON != 0 || client.readModifier(Modifier.ALT)
+        val shift = event.isShiftPressed || client.readModifier(Modifier.SHIFT)
+        val rightAlt = metaState and KeyEvent.META_ALT_RIGHT_ON != 0
+
+        var keyMeta = 0
+        if (control) keyMeta = keyMeta or KeyEvent.META_CTRL_ON
+        if (event.isAltPressed || leftAlt) keyMeta = keyMeta or KeyEvent.META_ALT_ON
+        if (shift) keyMeta = keyMeta or KeyEvent.META_SHIFT_ON
+        if (event.isNumLockOn) keyMeta = keyMeta or KeyEvent.META_NUM_LOCK_ON
+        if (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift)) return true
+
+        // Ctrl is handled here, and left Alt goes to the terminal; right Alt composes characters.
+        var bitsToClear = KeyEvent.META_CTRL_MASK
+        if (!rightAlt) bitsToClear = bitsToClear or KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        var effective = metaState and bitsToClear.inv()
+        if (shift) effective = effective or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        if (client.fnActive()) effective = effective or KeyEvent.META_FUNCTION_ON
+
+        var result = event.getUnicodeChar(effective)
+        if (result == 0) return false
+        val previousAccent = combiningAccent
+        if (result and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            if (combiningAccent != 0) inputCodePoint(event.deviceId, combiningAccent, control, leftAlt)
+            combiningAccent = result and KeyCharacterMap.COMBINING_ACCENT_MASK
+        } else {
+            if (combiningAccent != 0) {
+                val combined = KeyCharacterMap.getDeadChar(combiningAccent, result)
+                if (combined > 0) result = combined
+                combiningAccent = 0
+            }
+            inputCodePoint(event.deviceId, result, control, leftAlt)
+        }
+        if (combiningAccent != previousAccent) invalidate()
+        return true
+    }
+
+    // Shift with page up or down scrolls the view rather than going to the program.
+    private fun typeSpecialKey(m: GhosttyModel, event: KeyEvent, keyCode: Int, keyMeta: Int, shift: Boolean): Boolean {
+        if (shift && (keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN)) {
+            val rows = if (keyCode == KeyEvent.KEYCODE_PAGE_UP) -grid.rows else grid.rows
+            val now = event.eventTime
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
+            scrollBy(down, rows)
+            down.recycle()
+            return true
+        }
+        return m.key(keyCode, keyMeta)
+    }
+
+    private fun inputCodePoint(source: Int, typed: Int, controlFromEvent: Boolean, leftAltFromEvent: Boolean) {
+        val m = model ?: return
+        val control = controlFromEvent || client.readModifier(Modifier.CTRL)
+        val alt = leftAltFromEvent || client.readModifier(Modifier.ALT)
+        if (client.onCodePoint(typed, control)) return
+        var codePoint = typed
+        if (control) {
+            codePoint = when (codePoint) {
+                in 'a'.code..'z'.code -> codePoint - 'a'.code + 1
+                in 'A'.code..'Z'.code -> codePoint - 'A'.code + 1
+                ' '.code, '2'.code -> 0
+                '['.code, '3'.code -> 27
+                '\\'.code, '4'.code -> 28
+                ']'.code, '5'.code -> 29
+                '^'.code, '6'.code -> 30
+                '_'.code, '7'.code, '/'.code -> 31
+                '8'.code -> 127
+                else -> codePoint
+            }
+        }
+        if (codePoint < 0) return
+        // A Bluetooth keyboard's own takes on what terminal programs expect in ASCII.
+        if (source > SOURCE_SOFT_KEYBOARD) {
+            codePoint = when (codePoint) {
+                0x02DC -> '~'.code
+                0x02CB -> '`'.code
+                0x02C6 -> '^'.code
+                else -> codePoint
+            }
+        }
+        if (!Character.isValidCodePoint(codePoint)) return
+        // Left Alt is an escape first, which readline's Alt+B and Alt+F read.
+        m.write((if (alt) "\u001b" else "") + String(Character.toChars(codePoint)))
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (model == null && keyCode != KeyEvent.KEYCODE_BACK) return true
+        if (client.onKeyUp(keyCode, event)) {
+            invalidate()
+            return true
+        }
+        if (event.isSystem) return super.onKeyUp(keyCode, event)
+        return true
+    }
+
+    // A selection's handles and toolbar are windows of their own: they'd stay over whatever shows here instead.
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility != VISIBLE) selection.stop()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        scroller.abortAnimation()
+        selection.stop()
+    }
+
+    private companion object {
+        const val DEFAULT_TEXT_PX = 24
+        const val MIN_SIZE = 4
+
+        // A big screen of plain cells in one frame; anything more takes more frames.
+        const val FRAME_BYTES = 1 shl 18
+        const val BLANK = 0xff000000.toInt()
+        const val FLING_SCALE = 0.25f
+        const val WHEEL_ROWS = 3
+
+        // The Termux view's getCursorY: a handle's touch point sits this far below its row.
+        const val HANDLE_OFFSET = 40
+        const val SOURCE_SOFT_KEYBOARD = 0
+        const val REPLACEMENT_CHARACTER = 0xFFFD
+        const val LAST_CONTROL = 31
+        const val ESCAPE = 27
+
+        // ghostty_shim.h's pn_mouse, whose buttons are GhosttyMouseButton's.
+        const val MOUSE_PRESS = 0
+        const val MOUSE_RELEASE = 1
+        const val MOUSE_MOTION = 2
+        const val MOUSE_LEFT = 1
+        const val MOUSE_WHEEL_UP = 4
+        const val MOUSE_WHEEL_DOWN = 5
+    }
+}

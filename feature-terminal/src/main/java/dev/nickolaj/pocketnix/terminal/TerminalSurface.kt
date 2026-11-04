@@ -42,6 +42,15 @@ interface TerminalSurface {
 
     fun clearStoredSelection()
 
+    /**
+     * Selects from one cell to another, inclusive, as dragging the handles would,
+     * and takes the selection's Copy, through [Client.copy], which ends it. Rows
+     * count from the first on screen, scrollback's being negative, as
+     * [TerminalModel.hyperlinks]' do. Answers the text, or null with nothing copied
+     * when the view has no size yet or a row isn't there.
+     */
+    fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String?
+
     /** What the screen answers for the view. */
     interface Client {
         /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */

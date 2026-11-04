@@ -1517,6 +1517,19 @@ public final class TerminalView extends View {
         if (mTextSelectionCursorController != null) mTextSelectionCursorController.unsetStoredSelectedText();
     }
 
+    /**
+     * Selects from one cell to another, inclusive, and takes the selection's Copy. Rows are external: negative
+     * ones are scrollback.
+     *
+     * @return The text copied, or null with nothing copied if this has no emulator yet or a row isn't there.
+     */
+    public String copyCells(int startRow, int startColumn, int endRow, int endColumn) {
+        if (mEmulator == null || !isLaidOut()) return null;
+        int first = -mEmulator.getScreen().getActiveTranscriptRows();
+        if (startRow < first || endRow < first || startRow >= mEmulator.mRows || endRow >= mEmulator.mRows) return null;
+        return getTextSelectionCursorController().copyCells(startRow, startColumn, endRow, endColumn);
+    }
+
     private ActionMode getTextSelectionActionMode() {
         if (mTextSelectionCursorController != null) {
             return mTextSelectionCursorController.getActionMode();
@@ -1556,6 +1569,13 @@ public final class TerminalView extends View {
         if (mTextSelectionCursorController != null) {
             getViewTreeObserver().addOnTouchModeChangeListener(mTextSelectionCursorController);
         }
+    }
+
+    // A selection's handles and toolbar are windows of their own: they'd stay over whatever shows here instead.
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (visibility != VISIBLE && mTextSelectionCursorController != null) stopTextSelectionMode();
     }
 
     @Override

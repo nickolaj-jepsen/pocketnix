@@ -7,13 +7,12 @@ import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TabsEngineTest {
-    // Another engine than the screen's, on Termux's models so the test needs no native library.
-    private object Unseen : TerminalEngine by TermuxEngine {
-        override val id = "unseen"
+    // Another engine than the console's, on Termux's models so the test needs no native library.
+    private object Other : TerminalEngine by TermuxEngine {
+        override val id = "other"
 
         override fun surface(context: Context, client: TerminalSurface.Client): TerminalSurface = error("no surface")
     }
@@ -42,43 +41,45 @@ class TabsEngineTest {
     @Test
     fun aNewTabRunsTheEngineAskedForThenAndTheOthersKeepTheirs() {
         val first = open(TermuxEngine)
-        val second = open(Unseen)
+        val second = open(Other)
         assertSame(TermuxEngine, first.engine)
-        assertSame(Unseen, second.engine)
+        assertSame(Other, second.engine)
     }
 
     @Test
     fun theConsoleRunsTheScreensEngineWhateverNewTabsDo() {
-        open(Unseen)
+        open(Other)
         assertSame(TermuxEngine, tabs.console.engine)
     }
 
     @Test
-    fun aTabTheScreenCantDrawRunsUnseenAndTheKeysStayWithTheOneShown() {
-        val shown = open(TermuxEngine)
-        val unseen = open(Unseen)
-        assertEquals(shown.id, tabs.current().id)
-        tabs.select(unseen.id)
-        assertEquals(shown.id, tabs.current().id)
-        assertTrue(unseen in tabs.all())
+    fun aTabOfAnotherEngineCanBeSelected() {
+        val first = open(TermuxEngine)
+        val other = open(Other)
+        assertEquals(other.id, tabs.current().id)
+        tabs.select(first.id)
+        assertEquals(first.id, tabs.current().id)
+        tabs.select(other.id)
+        assertEquals(other.id, tabs.current().id)
     }
 
     @Test
-    fun closingTheShownTabSkipsATabTheScreenCantDraw() {
+    fun closingTheShownTabGoesToTheLastWhateverItsEngine() {
         val shown = open(TermuxEngine)
-        open(Unseen)
+        val other = open(Other)
+        tabs.select(shown.id)
         tabs.close(shown.id)
-        assertEquals(tabs.console.id, tabs.current().id)
+        assertEquals(other.id, tabs.current().id)
     }
 
     @Test
     fun aReopenedTabKeepsItsEngine() {
         val backend = Idle()
-        val tab = open(Unseen, backend)
+        val tab = open(Other, backend)
         backend.sink!!.onExit(0, null)
         tab.drainOutput()
         next = TermuxEngine
-        assertSame(Unseen, tabs.reopen(tab.id, Idle())!!.engine)
+        assertSame(Other, tabs.reopen(tab.id, Idle())!!.engine)
     }
 
     @Test

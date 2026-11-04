@@ -63,7 +63,7 @@ class Tabs(
     private val context: Context,
     consoleBackend: TerminalBackend,
     private val terminalVersion: String,
-    /** What runs the console, and draws the screen: [select] leaves a tab of another engine unseen. */
+    /** What runs the console and gives the screen's colours their base. */
     val engine: TerminalEngine = TermuxEngine,
     /** What runs a new terminal tab; asked at each. */
     private val tabEngine: () -> TerminalEngine = { engine }
@@ -163,9 +163,9 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
-    /** Shows tab [id], unless the screen can't draw it ([engine]): a selected tab always takes the keys it shows. */
+    /** Shows tab [id]. */
     fun select(id: Int) {
-        val tab = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.engine === engine } ?: return
+        val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         _selected.value = id
         _selectedWindow.value = 0
         if (shown) seen(tab)
@@ -194,7 +194,7 @@ class Tabs(
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
-        if (_selected.value == id) select(remaining.last { it.engine === engine }.id)
+        if (_selected.value == id) select(remaining.last().id)
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
@@ -223,6 +223,13 @@ class Tabs(
             _revision.update { it + 1 }
         }
         alerts?.alert(tab, watched, shown, title, body)
+    }
+
+    /** Types the phone's clipboard into [model] as a paste; false if it can't be read, as outside the foreground, or nothing took it. */
+    fun pasteClipboard(model: TerminalModel): Boolean {
+        val cm = context.getSystemService(ClipboardManager::class.java) ?: return false
+        val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return false
+        return model.paste(text, submit = false)
     }
 
     fun current(): Tab = _tabs.value.firstOrNull { it.id == _selected.value } ?: console
