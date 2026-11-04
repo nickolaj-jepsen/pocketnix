@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -48,14 +49,25 @@ func startOffers(t *testing.T, cfg map[string]any, addr func(string) string, pro
 	return h, ctl
 }
 
+// listen opens a listener below the ephemeral range: a snapshot keeps only the lowest
+// [protocol.MaxPortListeners], and outside a sandbox the real /proc lists all of the
+// user's. A random start keeps test runs side by side from taking each other's port.
 func listen(t *testing.T) (net.Listener, int) {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	return listenFrom(t, 1024+rand.IntN(4000))
+}
+
+func listenFrom(t *testing.T, port int) (net.Listener, int) {
+	t.Helper()
+	for ; port < 32768; port++ {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			t.Cleanup(func() { l.Close() })
+			return l, port
+		}
 	}
-	t.Cleanup(func() { l.Close() })
-	return l, l.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free port below the ephemeral range")
+	return nil, 0
 }
 
 // awaitPorts waits for a snapshot that ok accepts. Other tests' listeners
@@ -86,6 +98,16 @@ func control(t *testing.T, h *harness) *client.Control {
 	}
 	t.Cleanup(func() { ctl.Close() })
 	return ctl
+}
+
+func TestATestsListenerStaysInASnapshotPastTheCap(t *testing.T) {
+	_, ctl := startOffers(t, offersConfig(), unixAddr, "")
+	// More of the user's than a snapshot holds, all below where an ephemeral port would land.
+	for range protocol.MaxPortListeners + 1 {
+		listenFrom(t, 10000)
+	}
+	_, port := listen(t)
+	awaitPorts(t, ctl, fmt.Sprint("with ", port), func(ps []int) bool { return slices.Contains(ps, port) })
 }
 
 func TestPortListenersFollowAListener(t *testing.T) {
