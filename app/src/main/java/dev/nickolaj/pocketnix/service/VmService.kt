@@ -26,7 +26,11 @@ class VmService : ForegroundKeeper() {
     override val notificationId = NOTIFICATION_ID
     override val foregroundType = SPECIAL_USE
 
-    override fun onStarted() = vm.serviceStarted()
+    override fun onStarted() {
+        vm.serviceStarted()
+        // A start that crossed a stop: `notice` has nothing new to say, and a real start has left off by the time it gets here.
+        if (vm.notice.value.off) finish()
+    }
 
     override fun notification(): Notification {
         val notice = vm.notice.value

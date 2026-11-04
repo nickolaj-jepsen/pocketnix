@@ -22,6 +22,11 @@ class SetupService : ForegroundKeeper() {
     override val notificationId = NOTIFICATION_ID
     override val foregroundType = DATA_SYNC
 
+    // A start that crossed the end: `setup` has nothing new to say.
+    override fun onStarted() {
+        if (setup.value !is ManagedFeature.Setup.Working) finish()
+    }
+
     override fun notification(): Notification {
         val now = setup.value as? ManagedFeature.Setup.Working
         val builder = Notification.Builder(this, VM_CHANNEL)

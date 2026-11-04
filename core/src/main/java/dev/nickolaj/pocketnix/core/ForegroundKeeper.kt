@@ -94,6 +94,13 @@ abstract class ForegroundKeeper : Service() {
         }
     }
 
+    /** A foreground type's time limit (`dataSync`, from 15): not stopping now is a crash, which would cost the process. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(javaClass.simpleName, "the foreground service's time is up")
+        guard("stopForeground") { stopForeground(STOP_FOREGROUND_REMOVE) }
+        guard("stopSelf") { stopSelf() }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {

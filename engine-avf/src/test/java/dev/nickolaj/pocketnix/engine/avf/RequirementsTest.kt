@@ -45,6 +45,13 @@ class RequirementsTest {
     }
 
     @Test
+    fun aPhoneWithTheFeatureThatCantBootIsntSatisfied() {
+        val tooOld = FULL_PHONE.copy(customImage = false)
+        val feature = avfRequirementsOn(Phone(all), feature = true, tooOld).single { it.id == "avf.feature" }
+        assertFalse(feature.satisfied)
+    }
+
+    @Test
     fun aMissingDiskOrFeatureIsUnsatisfied() {
         assertEquals(setOf(DiskImage.REQUIREMENT, "avf.feature"), unsatisfied(Phone(all), hasAvf = false))
     }
