@@ -2853,7 +2853,7 @@ fn per_window_video_an_encoder_that_hangs_leaves_pixels() {
 #[test]
 fn per_window_video_an_encoder_dying_mid_stream_leaves_full_pixels() {
     let Some(encoder) = encoder_path() else { return };
-    let body = format!("'{}' \"$@\" <&0 &\nreal=$!\nsleep 1\nkill -9 $real\nexit 0", encoder.display());
+    let body = format!("(sleep 2; kill -9 $$) &\nexec '{}' \"$@\"", encoder.display());
     let (compositor, dir) = broken_encoder_compositor("video-dying-encoder", &body);
     let mut app = App::connect_video(&compositor, 4);
     let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
