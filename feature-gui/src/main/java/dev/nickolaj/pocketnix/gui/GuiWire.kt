@@ -23,6 +23,9 @@ object GuiWire {
     /** Guest-physical page addresses: only to an app whose hello said guestRam. */
     const val ENCODING_PAGES = 2
 
+    /** An H.264 access unit: only to an app whose hello said videoCodecs. */
+    const val ENCODING_VIDEO = 3
+
     // A COMMIT's flags.
     const val FLAG_BUFFER = 1 shl 0
     const val FLAG_FULL = 1 shl 1
@@ -54,6 +57,11 @@ object GuiWire {
     const val TOUCH_CANCEL = 0x43
     const val TOUCH_FRAME = 0x44
 
+    // The hello's fields offering video commits, docs/gui-protocol.md "Video commits".
+    const val HELLO_VIDEO_CODECS = "videoCodecs"
+    const val HELLO_VIDEO_SURFACES = "videoSurfaces"
+    const val CODEC_H264 = "h264"
+
     // An icon request's size bounds, in pixels; the compositor clamps others.
     const val MIN_ICON_SIZE = 16
     const val MAX_ICON_SIZE = 512
@@ -74,6 +82,9 @@ object GuiWire {
 
     /** The size of the guest pages a PAGES commit points at. */
     const val GUEST_PAGE = 4096
+
+    /** A VIDEO commit's largest dataLength: an access unit's, as on a video stream. */
+    const val MAX_VIDEO_COMMIT = 16 shl 20
 
     // MODIFIERS's bits.
     const val MOD_SHIFT = 1 shl 0

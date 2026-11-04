@@ -90,6 +90,10 @@ of this protocol as it needs:
   the SPS's VUI.
   The app sets the same on what it shows, whatever the decoder assumes.
 - The picture includes the cursor, and the app draws none, in any touch mode.
+- Before a unit reaches a decoder, the app checks it, as for [the GUI protocol's video
+  commits](gui-protocol.md#video-commits), with the bridge's Hello's or last `output`'s size,
+  and a failure is a violation. A keyframe holds one SPS, one PPS and IDR slices, and any
+  other unit holds no SPS, PPS or IDR slice.
 - Units come when the desktop changes, and an idle desktop sends none: the app keeps
   showing the last picture. A stream's start, KEYFRAME and `output` each make a unit
   whether or not anything changed.

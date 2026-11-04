@@ -1077,6 +1077,11 @@ in rec {
           value = 2;
           doc = "Guest-physical page addresses: only to an app whose hello said guestRam.";
         }
+        {
+          name = "ENCODING_VIDEO";
+          value = 3;
+          doc = "An H.264 access unit: only to an app whose hello said videoCodecs.";
+        }
       ];
     };
     limits = {
@@ -1118,6 +1123,30 @@ in rec {
           name = "GUEST_PAGE";
           value = 4096;
           doc = "The size of the guest pages a PAGES commit points at.";
+        }
+        {
+          name = "MAX_VIDEO_COMMIT";
+          value = (builtins.head (builtins.filter (e: e.name == "MAX_UNIT") video.limits.entries)).value;
+          doc = "A VIDEO commit's largest dataLength: an access unit's, as on a video stream.";
+        }
+      ];
+    };
+    # Serde's rename_all can't read a constant, so HelloMsg's field names stay literal, naming this.
+    hello = {
+      doc = "The hello's fields offering video commits, docs/gui-protocol.md \"Video commits\".";
+      targets = ["kotlin" "rust"];
+      entries = [
+        {
+          name = "HELLO_VIDEO_CODECS";
+          value = "videoCodecs";
+        }
+        {
+          name = "HELLO_VIDEO_SURFACES";
+          value = "videoSurfaces";
+        }
+        {
+          name = "CODEC_H264";
+          value = "h264";
         }
       ];
     };

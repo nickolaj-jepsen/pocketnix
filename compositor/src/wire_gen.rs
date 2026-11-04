@@ -11,6 +11,8 @@ pub const ENCODING_RAW: u8 = 0;
 pub const ENCODING_ZSTD: u8 = 1;
 /// Guest-physical page addresses: only to an app whose hello said guestRam.
 pub const ENCODING_PAGES: u8 = 2;
+/// An H.264 access unit: only to an app whose hello said videoCodecs.
+pub const ENCODING_VIDEO: u8 = 3;
 
 // A COMMIT's flags.
 pub const FLAG_BUFFER: u16 = 1 << 0;
@@ -43,6 +45,11 @@ pub const TOUCH_MOTION: u8 = 0x42;
 pub const TOUCH_CANCEL: u8 = 0x43;
 pub const TOUCH_FRAME: u8 = 0x44;
 
+// The hello's fields offering video commits, docs/gui-protocol.md "Video commits".
+pub const HELLO_VIDEO_CODECS: &str = "videoCodecs";
+pub const HELLO_VIDEO_SURFACES: &str = "videoSurfaces";
+pub const CODEC_H264: &str = "h264";
+
 // An icon request's size bounds, in pixels; the compositor clamps others.
 pub const MIN_ICON_SIZE: u32 = 16;
 pub const MAX_ICON_SIZE: u32 = 512;
@@ -61,6 +68,8 @@ pub const MAX_DIMENSION: u32 = 16384;
 pub const MAX_BUFFER_BYTES: u64 = 64 << 20;
 /// The size of the guest pages a PAGES commit points at.
 pub const GUEST_PAGE: usize = 4096;
+/// A VIDEO commit's largest dataLength: an access unit's, as on a video stream.
+pub const MAX_VIDEO_COMMIT: usize = 16 << 20;
 
 // MODIFIERS's bits.
 pub const MOD_SHIFT: u8 = 1 << 0;

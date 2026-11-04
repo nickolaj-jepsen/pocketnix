@@ -65,6 +65,8 @@ agent, the NixOS module and the app.
    `hashes: true` asks for a content hash on every commit that carries pixels.
    `guestRam: true` says the app maps the guest's RAM (see Guest RAM), so
    commits may be PAGES.
+   `videoCodecs` and `videoSurfaces` say the app decodes video commits (see
+   Video commits).
 2. The compositor answers with
    `{"type":"hello","version":<v>,"compositor":"<build>","instance":"<id>"}`,
    where `v` is the highest version both speak (the agent's `Negotiate` rule),
@@ -95,7 +97,7 @@ On every connection, after its `hello`, the compositor sends its whole state:
 - for each window: its `toplevel`, then the `toplevel` of each dialog in it
   (parents before children), a `surface` for each surface in the window
   (dialogs' included), then one group of FULL commits for every surface of
-  the window that has a buffer
+  the window that has a buffer, pixels or keyframes (see Video commits)
 - `cursor`
 - `text-input`
 - `apps`
@@ -194,6 +196,9 @@ other than frame callbacks pausing while no app is connected.
 | `icon` | `icon`, `size` | Render an icon (see Icons). |
 | `launch` | `id`, `app`, `action`, `tab` | Start an app (see Launching). |
 | `launch-cancel` | `id` | The app stopped waiting for a launch (see Launching). |
+| `video-keyframe` | `surface` | The app needs a keyframe for this surface (see Video commits). |
+| `video-pixels` | `surface` | The app can't decode this surface: send it as pixels (see Video commits). |
+| `video-resume` | `surface` | The app can decode this surface again (see Video commits). |
 | `text` | `window`, `text` | Type `text` as key presses (see Typing text). |
 | `ime` | `session`, `serial`, `deleteBefore`, `deleteAfter`, `commit`, `preedit`, `preeditCursorBegin`, `preeditCursorEnd` | An edit from Android's IME (see Text input). |
 
@@ -261,7 +266,9 @@ Fields:
   converting. The compositor converts from the client's `wl_shm` format while
   packing.
 - `encoding`: `0` raw, `1` zstd, `2` PAGES (see Guest RAM; only to an app
-  whose hello said `guestRam`, and any other app ends the connection).
+  whose hello said `guestRam`, and any other app ends the connection), `3`
+  VIDEO (see Video commits; only to an app whose hello said `videoCodecs`, and
+  any other app ends the connection).
 - `transform`: a `wl_output.transform` value, with `wl_surface.set_buffer_transform`'s
   meaning. 0 for nearly every client.
 - `rects`: damage, in buffer pixels of the untransformed buffer, clipped to
@@ -320,6 +327,107 @@ data into one of their slots instead of sending it.
   it shows the commit. A new connection frees every slot.
 - With no slot free, or no frame buffers, the compositor sends the data on
   the stream as before.
+
+### Video commits
+
+The compositor may send a busy surface as H.264 instead of pixels. Which
+surfaces are busy is its choice, and any surface may go back to pixels at any
+commit, so an app that offers this must still take pixels for every surface. Here
+"pixels" means a BUFFER commit in encodings 0 to 2, and "VIDEO" a BUFFER commit in
+encoding 3.
+
+**Offering it.** The app's hello adds `videoCodecs`, the codecs it decodes, best
+first (this version knows `"h264"`), and `videoSurfaces`, how many surfaces it
+can decode at once. The compositor never sends VIDEO without a codec it knows in
+`videoCodecs`, with `videoSurfaces` absent or 0, or with `hashes: true` (a hash can't
+cover a lossy picture). An older compositor ignores these fields, and an older app
+sends none.
+
+**In video.** A surface is in video from a VIDEO commit until a pixel commit, HIDDEN
+or its removal. At most `videoSurfaces` surfaces are in video after every commit, in
+stream order, so one leaves before another enters, within a group too. The compositor
+may take an idle surface out with a FULL pixel commit.
+
+**The commit.** A VIDEO commit has BUFFER set and `format` 2. A surface with alpha never
+goes as video, though the compositor may treat a buffer whose opaque region covers it
+as `format` 2. The data is one H.264 access unit, Annex B, of the surface's buffer, on
+the stream, in the COMMIT and COMMIT_DATA frames. PAGES doesn't apply.
+
+- `dataLength` is the access unit's length, from 1 to `MAX_VIDEO_COMMIT`.
+- `rectCount` is 1, the whole buffer, whatever changed. SCROLL and HASH are never set.
+- FULL says a keyframe: an IDR picture preceded by its SPS and PPS, so a decoder
+  can start there. Without FULL the commit depends on the surface's commits since
+  its last keyframe, in order.
+- The stream is 4:2:0, 8-bit, limited range, BT.601 (`smpte170m`), with no B-frames,
+  and says so in the SPS's VUI. The size the SPS crops to is `width` × `height`, each
+  side rounded up to even. An odd side's last column or row is padding,
+  which the app crops: the picture is the top-left `width` × `height`. A surface with
+  an odd side and a `transform` other than 0 goes as pixels.
+- The app shows it with this matrix and range, and sRGB's transfer, as the pixels were
+  sRGB before the encoder.
+- A commit that breaks a rule the app can see is a protocol error. Checking a unit
+  lists what it must check.
+
+**Checking a unit.** Guest output reaches a hardware decoder, so before a unit does,
+the app checks it, and any failure is a protocol error. NAL types are only 1, 5, 6, 7,
+8 and 9. A FULL commit holds one SPS, one PPS and IDR slices; any other commit holds no
+SPS, PPS or IDR slice. The SPS says 4:2:0, 8-bit, `frame_mbs_only`, and a cropped size
+matching the commit's as above, with no left or top crop and at most 15 pixels cropped
+from the right or bottom. The app checks a decoder's output against the commit's size as
+above too, and drops an output that differs.
+
+**The picture.** It takes the surface's place as a commit's pixels would: `transform`,
+the source rectangle, `dstWidth` × `dstHeight`, `x`, `y` and `z` apply to it unchanged.
+A VIDEO commit's source rectangle and scale apply with its picture; its `x`, `y` and `z`
+apply with its group, and a commit without BUFFER moves it, as for any surface, and
+applies to the newest picture still on its way. A picture may reach the screen up to the decoder's latency after its group's other commits,
+an exception to Groups' rule: the app needn't hold them for it. Once a pixel or HIDDEN
+commit is applied, the output of any older VIDEO commit is dropped. Decoded pictures aren't in
+Buffer rotation, and their damage is the whole buffer.
+
+**Entering and leaving.** The rules in Commits and Applying a commit hold, with these
+additions, since a decoded picture leaves the app no reference copy:
+
+- A surface's first VIDEO commit, and the first after any pixels, is FULL.
+- A surface's first pixel commit after VIDEO is FULL, and it makes the reference copy
+  again. A non-FULL pixel commit right after VIDEO is a protocol error, as for a surface
+  without content.
+- A size or format change needs a FULL commit, as ever.
+- When a window isn't visible (the app said so, or hasn't yet said otherwise), the
+  compositor sends each of its surfaces in video a FULL pixel commit straight away, as
+  one group, whether or not the client has drawn. So a hidden window always has a
+  reference copy, and the app redraws from it on return. It may go back to video once
+  the window is visible.
+
+**Frames can't be skipped.** Each commit depends on the one before it, so when commits
+back up (see Frame pacing) the compositor drops a video surface's unsent commits only by
+following them with a FULL commit, a keyframe or pixels, which it makes from its mirror.
+On a new connection the encoder starts over: the replay's FULL commit is pixels or a
+keyframe.
+
+**Keyframes.** `video-keyframe` `{surface}` asks for one when a decoder starts or fails.
+The surface's next BUFFER commit is FULL, a keyframe or pixels, and one comes whether or
+not the client has drawn. It doesn't wait for PRESENTED: only a backlogged connection
+delays it. Requests before it arrives count as the one. A surface not in video ignores
+it.
+
+**Falling back.** `video-pixels` `{surface}` says the app can't decode this surface. The
+compositor sends FULL pixels next, as `video-keyframe` does, and no more VIDEO for that
+surface until `video-resume` `{surface}` or a new connection, a fallback that outlives the
+surface's leaving and rejoining a window. An app with no decoder to spare answers a VIDEO
+commit with `video-pixels`, whatever the count, and that's never a protocol error. It's
+never an error for a surface to stay in pixels. `video-resume` makes no commit.
+
+**Crossing.** The compositor ignores these three for a surface it doesn't know. The app
+may drop a surface's VIDEO commits from when it loses their decoder, as long as it has
+sent `video-keyframe`, `video-pixels` or a `window` with `visible: false`, until the next
+FULL commit it can show. That's no protocol error, as the request crossed them on the way. Dropping
+drops the picture, and placement still applies.
+
+**Pacing.** PRESENTED keeps its meaning, a commit on screen. A dropped commit counts as
+shown, so its group is acknowledged like any other. A decoder that holds units before its
+output counts a commit as shown once queued, for as long as it holds them, or pacing would
+stall it.
 
 ### COMMIT_DATA (`0x02`)
 
@@ -392,7 +500,8 @@ a buffer that's two or three commits behind.
   it's `suspended`, and its dialogs' clients too. With no app connected, all
   callbacks are held.
 - If commits back up for a surface, the compositor may replace that surface's
-  unsent commits with one FULL commit from its mirror.
+  unsent commits with one FULL commit from its mirror, which for a surface in
+  video may be a keyframe (see Video commits).
 
 ## Input
 
