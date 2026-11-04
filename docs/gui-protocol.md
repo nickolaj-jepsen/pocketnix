@@ -1049,7 +1049,8 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
 
 - Crate `compositor/`, binary `pocketnix-compositor`. wprs's Apache-2.0
   `LICENSE` and `NOTICE` stay in the crate.
-- `pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes]`
+- `pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes] [--video-encoder PATH]`
+- `--video-encoder` names the program that encodes video commits, by `video/src/encoder_main.rs`'s protocol. Without it, the compositor sends no VIDEO. It's a separate program so that x264's GPL stays out of the Apache-2.0 compositor.
 - Sockets: it takes listening `AF_UNIX` stream sockets from systemd socket
   activation (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`): the one named
   `gui` is the GUI socket, `wayland` the Wayland socket. It unsets the
