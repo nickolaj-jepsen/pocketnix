@@ -343,7 +343,7 @@ func probeApp(dev adb.Device, pkg string) doctorApp {
 	return a
 }
 
-// capNonProtectedVM mirrors AvfReflect.CAPABILITY_NON_PROTECTED_VM.
+// capNonProtectedVM mirrors AvfEngine.CAPABILITY_NON_PROTECTED_VM.
 const capNonProtectedVM = 2
 
 // appVerdict adds the app's caps answer to v: it can only warn, as the

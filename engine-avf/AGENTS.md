@@ -41,7 +41,7 @@ that cross directories.
 - A guest `reboot` stops crosvm with `STOP_REASON_REBOOT`; the app must start the
   VM again then, and leave it stopped on `poweroff`.
 - The Java config never sets several `VirtualMachineRawConfig` fields
-  (`customMemoryBackingFiles`, `boostUclamp`); They're out of the public API's reach.run` uses.
+  (`customMemoryBackingFiles`, `boostUclamp`), and no public or test API reaches them.
 - crosvm maps app-made memory as guest RAM (`--file-backed-mapping …,ram`), as
   a memory region of its own: a virtio buffer across its edge kills the device
   ("invalid descriptor chain memory regions"), and u-boot's kernel load
@@ -79,3 +79,24 @@ that cross directories.
   EPERM), so `--host-cpu-topology`'s pinning and `boostUclamp` do nothing; the
   vCPUs run anywhere, often on little cores. The app can't reach crosvm's
   threads either.
+
+## Traps (read in AOSP's release branches, not seen on a device)
+
+- `com.android.virt` is `updatable: false` on every branch from 14 to 17, so an Android 14 phone has no
+  custom image config however its other modules update: `avf.feature` says so.
+- `VirtualMachine`'s console pipes live as long as the object and it keeps their far ends open, so a read never
+  sees the end of a VM, its streams don't own their descriptors (closing them wakes nothing), and they're shared with
+  the next `run`. The getters take the lock `run` holds, so they come before it.
+- At 17 `CallbackTranslator.onDied` calls `handleStopped(reason, cid)`, its arguments swapped, and passes
+  `onStopped` the untranslated reason, so it can bring `WATCHDOG_REBOOT` (17) and `HOST_SHUTDOWN` (18), and can come
+  twice, from the death recipients as well.
+- `onError` comes only from a payload's `notifyError` in the guest, so a custom image rarely sends it and nothing
+  promises `onStopped` after it.
+- `VirtualMachineException.getCode()` is new in 17. Up to 16, an incompatible config is only its message.
+- `isFeatureEnabled` is a binder call that spawns a virtmgr and needs `MANAGE_VIRTUAL_MACHINE`, so it's for a launch,
+  not for `caps`. With networking compiled out it's false and virtmgr ignores `networkSupported` with a warning.
+- The hidden-API policy hides a member by leaving it out of `getMethods`, not by throwing, so a failed exemption looks
+  like an older AVF unless something says otherwise: `AvfInspection.membersVisible`.
+- `Context.getSystemService(Class)` is final, and android.jar's returns null on a JVM: `ReflectivePlatform`
+  takes a lookup.
+

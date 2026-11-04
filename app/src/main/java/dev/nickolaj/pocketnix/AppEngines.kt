@@ -30,7 +30,7 @@ internal class AppEngines(
     constructor(app: Context, debug: Boolean) : this(
         listOf(AvfEngine(app, StorageBalloon.RESERVE), QemuEngine(app, StorageBalloon.RESERVE)),
         buildSet {
-            if (app.packageManager.hasSystemFeature(AvfEngine.SYSTEM_FEATURE)) add(AvfEngine.ID)
+            if (AvfEngine.available(app)) add(AvfEngine.ID)
             if (qemuAvailable(app)) add(QemuEngine.ID)
         },
         debug,

@@ -35,7 +35,7 @@ flags:
 const (
 	// maxPull bounds the backup's one adb pull: bulk USB transfers drop the device after ~100–200 MB.
 	maxPull = 64 << 20
-	// stopDeadline outlasts Vm.GRACEFUL_STOP_MS plus AvfEngine.forceStop's 10 s wait for
+	// stopDeadline outlasts Vm.GRACEFUL_STOP_MS plus AvfEngine's 10 s STOP_GIVE_UP_MS wait for
 	// onStopped, after which the app reports the VM stopped either way.
 	stopDeadline = 60 * time.Second
 	// startDeadline bounds the wait for a START to reach the app; status counts Starting as running.

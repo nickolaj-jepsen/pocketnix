@@ -14,7 +14,7 @@ import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.VmEngine
-import dev.nickolaj.pocketnix.engine.avf.AvfReflect
+import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import java.io.File
@@ -51,14 +51,13 @@ class ProvisionProvider : ContentProvider() {
         val vm = (ctx.applicationContext as PocketnixApp).vm
         // This call can beat PocketnixApp.onCreate's exemption.
         exemptHiddenApis()
-        val mgr = runCatching { AvfReflect.manager(ctx) }.getOrNull()
-        val probe = AvfReflect.probe()
+        val phone = AvfEngine.inspectPhone(ctx)
         return Caps(
-            capabilities = mgr?.let { AvfReflect.capabilities(it) } ?: 0,
-            manager = mgr != null,
-            gpuFlagTypes = probe.gpuFlagTypes,
-            rawConfigBinder = probe.rawConfigBinder,
-            autoMemoryBalloon = probe.autoMemoryBalloon,
+            capabilities = phone.capabilities,
+            manager = phone.manager,
+            gpuFlagTypes = phone.gpuFlagTypes,
+            rawConfigBinder = phone.rawConfigBinder,
+            autoMemoryBalloon = phone.autoMemoryBalloon,
             launched = vm.active.local.launched,
             appVersion = BuildConfig.VERSION_NAME,
             memoryMb = vm.active.forLocal.memoryMb
