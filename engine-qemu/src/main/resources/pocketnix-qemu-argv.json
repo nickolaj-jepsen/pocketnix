@@ -11,7 +11,7 @@
     "-m", "{ramMib}M",
     "-object", "memory-backend-file,id=mem,size={ramMib}M,mem-path=/proc/self/fd/{ramFd},share=on",
     "-bios", "{firmware}",
-    "-smbios", "type=11,value=io.systemd.boot.kernel-cmdline-extra=systemd.default_device_timeout_sec=600 rd.systemd.default_device_timeout_sec=600",
+    "-smbios", "type=11,value=io.systemd.boot.kernel-cmdline-extra=systemd.default_device_timeout_sec=600 rd.systemd.default_device_timeout_sec=600 systemd.clock_usec={clockUsec} systemd.set_credential_binary=systemd.unit-dropin.serial-getty@hvc0.service:W1VuaXRdCkFmdGVyPXN5c3RlbWQtdXNlci1zZXNzaW9ucy5zZXJ2aWNlCltTZXJ2aWNlXQpSZXN0YXJ0PWFsd2F5cwo=",
     "-drive", "if=none,id=disk,file={disk},format=raw,discard=unmap,aio=threads",
     "-device", "virtio-blk-pci,drive=disk",
     "-device", "virtio-serial-pci",

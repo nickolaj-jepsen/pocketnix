@@ -4,10 +4,12 @@
 Launches as QemuEngine does: guest RAM in a memfd of the launcher's, the two
 children, console and QMP on inherited socketpairs, the agent over CONNECT on
 vhost-device-vsock's socket. In order: guest RAM at the virt board's base, an
-agent Hello, the kernel command line's extra, a name resolved through the
-supplied resolv.conf, free pages going back to the memfd, a reboot read from
-QMP and a Hello after it, a poweroff, then the boot menu on hvc0.
+agent Hello, the kernel command line's extra, the guest's clock, a name resolved
+through the supplied resolv.conf, free pages going back to the memfd, a reboot read from
+QMP and a Hello after it with logins held back, the console's login still coming with no
+failed unit, a poweroff, then the boot menu on hvc0.
 """
+import base64
 import json
 import os
 import re
@@ -29,6 +31,7 @@ BOOT_MENU = rb"Reboot Into Firmware Interface"
 # What the stub resolver answers, and only it: the sandbox has no other.
 NAME, ADDRESS = "q2.pocketnix.test", "192.0.2.77"
 LONG = 1800
+HOLD_LOGINS = base64.b64encode(b"[Service]\nExecStartPre=/run/current-system/sw/bin/sleep 120\n").decode()
 T0 = time.monotonic()
 
 
@@ -43,6 +46,10 @@ def fail(what):
 
 def render(args, values):
     return [re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), a) for a in args]
+
+
+def with_cmdline(args, more):
+    return [f"{a} {more}" if "kernel-cmdline-extra=" in a else a for a in args]
 
 
 class Console:
@@ -123,7 +130,7 @@ class Qmp:
 
 
 class Vm:
-    def __init__(self, tag):
+    def __init__(self, tag, cmdline=""):
         self.tag = tag
         for p in ("vhost.sock", "vm.vsock"):
             if os.path.exists(f"{RUN}/{p}"):
@@ -132,7 +139,7 @@ class Vm:
         os.ftruncate(self.memfd, RAM_MIB << 20)
         os.pwrite(self.memfd, b"HOST", 1 << 20)
         values = {"dir": RUN, "ramMib": RAM_MIB, "ramFd": self.memfd, "firmware": ENV["FIRMWARE"], **ARGV["values"],
-                  "disk": f"{RUN}/disk.img", "nic": "user,model=virtio-net-pci"}
+                  "disk": f"{RUN}/disk.img", "nic": "user,model=virtio-net-pci", "clockUsec": int(time.time() * 1e6)}
         self.vsock = subprocess.Popen([ENV["VSOCK"], *render(ARGV["vsock"], values)], stdout=sys.stderr)
         while not os.path.exists(f"{RUN}/vhost.sock"):
             if self.vsock.poll() is not None:
@@ -141,11 +148,12 @@ class Vm:
         con, qmp = socket.socketpair(), socket.socketpair()
         values |= {"consoleFd": con[1].fileno(), "qmpFd": qmp[1].fileno()}
         env = dict(ENV, SLIRP_RESOLV_CONF=f"{RUN}/resolv.conf", LD_LIBRARY_PATH=ENV["SLIRP_LIB"])
-        self.qemu = subprocess.Popen([ENV["QEMU"], *render(ARGV["qemu"], values)], stdin=subprocess.DEVNULL, env=env,
+        self.qemu = subprocess.Popen([ENV["QEMU"], *with_cmdline(render(ARGV["qemu"], values), cmdline)], stdin=subprocess.DEVNULL, env=env,
                                      pass_fds=[self.memfd, con[1].fileno(), qmp[1].fileno()])
         con[1].close()
         qmp[1].close()
         self.started = time.monotonic()
+        self.launched = int(time.time())
         self.con, self.qmp = Console(con[0]), Qmp(qmp[0])
         self.qmp.cmd("qmp_capabilities")
         log(f"{tag}: QEMU {self.qemu.pid}, vhost-device-vsock {self.vsock.pid}")
@@ -216,6 +224,14 @@ def dns_stub():
     threading.Thread(target=serve, daemon=True).start()
 
 
+def timestamp(con, cmd, tag):
+    rc, out = con.run(cmd, tag)
+    found = re.findall(r"\b\d{10}\b", out)
+    if rc or not found:
+        fail(f"{cmd}: rc {rc}: {out}")
+    return int(found[-1])
+
+
 def blocks_mib(fd):
     return os.fstat(fd).st_blocks * 512 >> 20
 
@@ -241,6 +257,14 @@ def main():
     rc, out = vm.con.run("cat /proc/cmdline", "CMDLINE")
     if rc or "rd.systemd.default_device_timeout_sec=600" not in out:
         fail(f"SMBIOS's kernel command line extra isn't in {out}")
+    # The launch's time, and nothing here corrects it: the sandbox has no NTP.
+    behind = time.time() - timestamp(vm.con, "date +%s", "CLOCK")
+    if not -5 <= behind < time.monotonic() - vm.started:
+        fail(f"the guest's clock is {behind:.0f} s behind the host's, {time.monotonic() - vm.started:.0f} s after the launch")
+    log(f"the guest's clock is {behind:.0f} s behind the host's")
+    activated = timestamp(vm.con, "stat -c %Y /run/current-system", "ACTIVATED")
+    if not vm.launched - 5 <= activated <= time.time():
+        fail(f"activation's clock read {activated}, launched at {vm.launched}")
     rc, out = vm.con.run(f"getent ahostsv4 {NAME}", "DNS")
     if rc or ADDRESS not in out:
         fail(f"{NAME} didn't resolve through resolv.conf: rc {rc}: {out}")
@@ -259,9 +283,14 @@ def main():
     vm.con.send(b"sudo systemctl reboot\r")
     vm.exits_with("guest-reset")
 
-    vm = Vm("after the reboot")
+    # As on a guest whose home-manager holds logins back: past `login`'s own timeout, which would leave no console.
+    vm = Vm("after the reboot, logins held back", f"systemd.set_credential_binary=systemd.unit-dropin.systemd-user-sessions.service:{HOLD_LOGINS}")
     vm.hello()
     vm.shell()
+    rc, _ = vm.con.run("test $(systemctl --failed --plain --no-legend | wc -l) = 0", "FAILED")
+    if rc:
+        fail("a unit failed")
+    log("hvc0's login came once logins opened, and no unit failed")
     vm.con.send(b"sudo systemctl poweroff\r")
     vm.exits_with("guest-shutdown")
 

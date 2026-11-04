@@ -137,7 +137,8 @@ private class PhoneBoot(
             "disk" to DiskImage.file(context).path,
             "consoleFd" to conChild.fd.toString(),
             "qmpFd" to monChild.fd.toString(),
-            "nic" to if (settings.network) "user,model=virtio-net-pci" else "none"
+            "nic" to if (settings.network) "user,model=virtio-net-pci" else "none",
+            "clockUsec" to TimeUnit.MILLISECONDS.toMicros(System.currentTimeMillis()).toString()
         )
         val q = Child("QEMU", "$lib/$QEMU_EXECUTABLE", args.qemu(values + smp(args)), env, intArrayOf(ram.fd, conChild.fd, monChild.fd), File(dir, "qemu.log"), ::childGone)
         qemu = q

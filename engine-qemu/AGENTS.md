@@ -23,6 +23,22 @@ that cross directories. The executables are built by `nix/qemu-android`.
 - `useLegacyPackaging` (in `:app`, which decides extraction for the whole APK)
   sets `extractNativeLibs`, and every native library is then compressed in the
   APK and extracted at install. Without it nativeLibraryDir has nothing to exec.
+- edk2 owns the virt board's PL031 and marks it `disabled` in the device tree it passes on, and
+  the AVF kernel has no EFI RTC driver, so the guest has no RTC: its clock starts at systemd's
+  built-in epoch, months back, until NTP steps it, and everything stamped before then keeps the
+  old date (a generation "switched 231d ago"). `systemd.clock_usec` on the kernel command line
+  starts it at the launch. PID 1 applies it again after the switch to the real root, so it
+  runs behind by that much until NTP; `rd.systemd.clock_usec` isn't honoured at all.
+- `login`'s own 60 s timeout (`LOGIN_TIMEOUT`) runs while pam_systemd waits on the session scope,
+  which is ordered after `systemd-user-sessions`, and a home-manager service holds that for
+  minutes under TCG. The login ends, the scope then fails with `resources` ("No PIDs left to
+  attach"), the guest reads `degraded`, and `serial-getty@hvc0` (`Restart=no` here) never comes
+  back, so hvc0 has no login. A credential on the kernel command line drops in the order and a
+  restart, on any existing disk and for QEMU only. Credentials over SMBIOS itself don't arrive:
+  only what `kernel-cmdline-extra` passes does.
+- The API 34 google_apis x86_64 image translates arm64, executables included, so QEMU runs on
+  it under `adb install --abi arm64-v8a`: the firmware and the kernel come up, and the first
+  boot's udev outlasts the 10 min device timeouts into emergency mode. `scripts/emulator/run.sh --qemu`.
 - The binary has no blobs, and its compiled-in data dir is a store path: firmware
   needs a full path on the command line. `virtio-net-pci` has no default ROM,
   so `romfile=` isn't needed, but the board's default NIC still appears unless

@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.engine.qemu
 
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -18,7 +19,8 @@ class QemuArgsTest {
         "disk" to "/data/disk.img",
         "consoleFd" to "92",
         "qmpFd" to "93",
-        "nic" to "none"
+        "nic" to "none",
+        "clockUsec" to "1700000000000000"
     )
 
     private fun List<String>.after(flag: String) = indices.filter { this[it] == flag }.map { this[it + 1] }
@@ -53,6 +55,18 @@ class QemuArgsTest {
     @Test
     fun noNetworkMeansNoNic() {
         assertEquals(listOf("none"), args.qemu(values).after("-nic"))
+    }
+
+    @Test
+    fun theGuestsClockStartsAtTheLaunch() {
+        assertTrue(" systemd.clock_usec=1700000000000000" in args.qemu(values).after("-smbios").single())
+    }
+
+    @Test
+    fun theConsolesLoginWaitsForLoginsToOpen() {
+        val credential = Regex("""systemd\.set_credential_binary=systemd\.unit-dropin\.serial-getty@hvc0\.service:(\S+)""").find(args.qemu(values).after("-smbios").single())
+        val dropin = Base64.getDecoder().decode(checkNotNull(credential).groupValues[1]).decodeToString()
+        assertTrue(dropin, "After=systemd-user-sessions.service\n" in dropin)
     }
 
     @Test
