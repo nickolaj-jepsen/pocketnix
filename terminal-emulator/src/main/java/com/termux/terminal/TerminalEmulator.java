@@ -2000,11 +2000,7 @@ public final class TerminalEmulator {
                 mSession.write("\033[>41;320;0c");
                 break;
             case 'q': // "${CSI}>q" or "${CSI}>0q". Report the terminal's name and version (XTVERSION).
-                if (getArg0(0) == 0) {
-                    String version = mClient == null ? null : mClient.getTerminalVersionString();
-                    if (version == null || version.isEmpty()) version = DEFAULT_VERSION_STRING;
-                    mSession.write("\033P>|" + version + "\033\\");
-                }
+                if (getArg0(0) == 0) mSession.write(xtversionReply(terminalVersionString()));
                 break;
             case 'm':
                 // https://bugs.launchpad.net/gnome-terminal/+bug/96676/comments/25
@@ -2069,6 +2065,17 @@ public final class TerminalEmulator {
                 parseArg(b);
                 break;
         }
+    }
+
+    /** What XTVERSION reports: the client's name for this terminal, or {@link #DEFAULT_VERSION_STRING}. */
+    private String terminalVersionString() {
+        String version = mClient == null ? null : mClient.getTerminalVersionString();
+        return version == null || version.isEmpty() ? DEFAULT_VERSION_STRING : version;
+    }
+
+    /** XTVERSION's answer, as xterm's control sequences give it: `DCS > | Pt ST`. */
+    private static String xtversionReply(String version) {
+        return "\033P>|" + version + "\033\\";
     }
 
     private void startEscapeSequence() {
