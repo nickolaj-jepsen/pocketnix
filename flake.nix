@@ -258,7 +258,10 @@
           withTests = true;
           tags = ["remote"];
         };
-        compositor = pkgs.callPackage ./nix/compositor.nix {withTests = true;};
+        compositor = pkgs.callPackage ./nix/compositor.nix {
+          withTests = true;
+          withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
+        };
         avf-boot = pkgs.callPackage ./nix/avf-boot-test.nix {
           name = "avf-boot";
           image = own.example-image;

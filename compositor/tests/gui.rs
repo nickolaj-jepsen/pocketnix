@@ -42,6 +42,8 @@ use wayland_client::protocol::wl_keyboard;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
 use wayland_client::protocol::wl_pointer;
 use wayland_client::protocol::wl_pointer::WlPointer;
+use wayland_client::protocol::wl_output;
+use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat;
 use wayland_client::protocol::wl_seat::WlSeat;
@@ -73,6 +75,9 @@ use xkbcommon::xkb;
 #[path = "../src/bench/guest_ram.rs"]
 mod guest_ram;
 
+#[path = "support/h264.rs"]
+mod h264;
+
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 const FLAG_BUFFER: u16 = 1;
@@ -84,6 +89,7 @@ const FLAG_HIDDEN: u16 = 32;
 
 const ENCODING_ZSTD: u8 = 1;
 const ENCODING_PAGES: u8 = 2;
+const ENCODING_VIDEO: u8 = 3;
 const RELEASED: u8 = 0x11;
 
 const BTN_LEFT: u32 = 0x110;
@@ -205,6 +211,8 @@ struct Commit {
     rects: Vec<[u32; 4]>,
     hash: u64,
     encoding: u8,
+    format: u8,
+    transform: u8,
 }
 
 #[derive(Debug)]
@@ -235,6 +243,13 @@ struct App {
     /// Whether PAGES commits are RELEASEd once copied; otherwise their seqs pile up in `lent`.
     release: bool,
     lent: Vec<u32>,
+    /// What the hello offered of video: `videoSurfaces`, 0 for none.
+    video_limit: usize,
+    /// Surfaces in video, by the spec's meaning, with their units so far: FULL, and the unit.
+    in_video: HashMap<u32, Vec<(bool, Vec<u8>)>>,
+    video_commits: usize,
+    /// Surfaces removed and not announced again: a commit for one is fatal to the app.
+    gone: std::collections::HashSet<u32>,
 }
 
 fn be32(b: &[u8], at: usize) -> u32 {
@@ -263,6 +278,10 @@ impl App {
             release: true,
             lent: Vec::new(),
             guest_ram: None,
+            video_limit: 0,
+            in_video: HashMap::new(),
+            video_commits: 0,
+            gone: Default::default(),
         };
         let mut hello = json!({"type": "hello", "version": 2, "minVersion": 2, "app": "test", "hashes": true});
         if guest_ram.is_some() {
@@ -271,6 +290,43 @@ impl App {
         app.guest_ram = guest_ram;
         app.send_json(hello);
         app
+    }
+
+    /// Connects with a hello of `fields` and no hashes, showing what comes, and waits for `ready`.
+    /// A VIDEO commit it hasn't offered, or that breaks the spec's rules, panics in `commit`.
+    fn connect_with_hello(compositor: &Compositor, fields: Value) -> Self {
+        let stream = UnixStream::connect(compositor.gui_socket()).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let mut hello = json!({"type": "hello", "version": 2, "minVersion": 2, "app": "test"});
+        hello.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        let offered = hello["videoCodecs"].as_array().is_some_and(|c| c.contains(&json!("h264")));
+        let mut app = App {
+            stream,
+            layers: HashMap::new(),
+            auto_ack: true,
+            hashed: 0,
+            icons: Vec::new(),
+            release: true,
+            lent: Vec::new(),
+            guest_ram: None,
+            video_limit: if offered { hello["videoSurfaces"].as_u64().unwrap_or(0) as usize } else { 0 },
+            in_video: HashMap::new(),
+            video_commits: 0,
+            gone: Default::default(),
+        };
+        app.send_json(hello);
+        app.wait_json("ready");
+        app.send_json(json!({"type": "output", "width": 800, "height": 600, "scale": 1.0, "refresh": 60000}));
+        app
+    }
+
+    /// Connects offering H.264 for `surfaces` surfaces at once.
+    fn connect_video(compositor: &Compositor, surfaces: usize) -> Self {
+        Self::connect_with_hello(compositor, json!({"videoCodecs": ["h264"], "videoSurfaces": surfaces}))
+    }
+
+    fn show(&mut self, window: u32, visible: bool) {
+        self.send_json(json!({"type": "window", "id": window, "width": 0, "height": 0, "scale": 1.0, "focused": true, "visible": visible}));
     }
 
     /// Hands back every PAGES commit's slot kept so far.
@@ -360,7 +416,17 @@ impl App {
         loop {
             let (ty, p) = self.read_frame().expect("the compositor closed the connection");
             match ty {
-                0x00 => return Msg::Json(serde_json::from_slice(&p).unwrap()),
+                0x00 => {
+                    let v: Value = serde_json::from_slice(&p).unwrap();
+                    if v["type"] == "surface-removed" || v["type"] == "toplevel-removed" {
+                        let id = v["id"].as_u64().unwrap() as u32;
+                        self.in_video.remove(&id);
+                        self.gone.insert(id);
+                    } else if v["type"] == "surface" {
+                        self.gone.remove(&(v["id"].as_u64().unwrap() as u32));
+                    }
+                    return Msg::Json(v);
+                }
                 0x01 => return Msg::Commit(self.commit(p)),
                 0x02 => panic!("COMMIT_DATA without a COMMIT"),
                 0x03 => {
@@ -399,6 +465,8 @@ impl App {
                 .collect(),
             hash: u64::from_be_bytes(p[80..88].try_into().unwrap()),
             encoding: p[19],
+            format: p[18],
+            transform: p[20],
         };
         let mut raw = p[header + 16 * rect_count..].to_vec();
         while raw.len() < data_len {
@@ -408,11 +476,17 @@ impl App {
             raw.extend_from_slice(&more[4..]);
         }
         assert_eq!(raw.len(), data_len);
+        assert!(!self.gone.contains(&c.surface), "seq {} for removed surface {}", c.seq, c.surface);
 
         if c.flags & FLAG_HIDDEN != 0 {
             self.layers.remove(&c.surface);
+            self.in_video.remove(&c.surface);
         }
-        if c.flags & FLAG_BUFFER != 0 {
+        if c.flags & FLAG_BUFFER != 0 && c.encoding == ENCODING_VIDEO {
+            self.video_commit(&c, raw);
+        } else if c.flags & FLAG_BUFFER != 0 {
+            let left_video = self.in_video.remove(&c.surface).is_some();
+            assert!(!left_video || c.flags & FLAG_FULL != 0, "a non-FULL pixel commit right after VIDEO: seq {}", c.seq);
             let expected: u32 = c.rects.iter().map(|r| r[2] * r[3] * 4).sum();
             let data = match c.encoding {
                 ENCODING_ZSTD => zstd::stream::decode_all(&raw[..]).unwrap(),
@@ -474,6 +548,24 @@ impl App {
             self.presented(c.window, c.seq);
         }
         c
+    }
+
+    /// A VIDEO commit, checked as the spec has the app check it. It leaves no reference copy.
+    fn video_commit(&mut self, c: &Commit, unit: Vec<u8>) {
+        assert!(self.video_limit > 0, "VIDEO to an app that didn't offer it");
+        assert_eq!(c.format, 2, "a VIDEO commit's format");
+        assert_eq!(c.rects, vec![[0, 0, c.width, c.height]], "a VIDEO commit's rect");
+        assert_eq!(c.flags & (FLAG_SCROLL | FLAG_HASH), 0, "SCROLL or HASH on VIDEO");
+        assert!(!unit.is_empty() && unit.len() <= 16 << 20, "a unit of {} bytes", unit.len());
+        let full = c.flags & FLAG_FULL != 0;
+        assert!(self.in_video.contains_key(&c.surface) || full, "a surface's first VIDEO isn't FULL: seq {}", c.seq);
+        if let Err(why) = h264::check_unit(&unit, full, c.width, c.height) {
+            panic!("seq {}: {why}", c.seq);
+        }
+        self.layers.remove(&c.surface);
+        self.in_video.entry(c.surface).or_default().push((full, unit));
+        self.video_commits += 1;
+        assert!(self.in_video.len() <= self.video_limit, "{} surfaces in video", self.in_video.len());
     }
 
     fn wait<T>(&mut self, what: &str, mut f: impl FnMut(&Msg) -> Option<T>) -> T {
@@ -592,6 +684,11 @@ struct Pattern {
 
 impl Pattern {
     fn connect(compositor: &Compositor, width: i32, height: i32) -> Self {
+        Self::connect_as(compositor, width, height, wl_shm::Format::Argb8888)
+    }
+
+    /// `connect`, with buffers of `format`.
+    fn connect_as(compositor: &Compositor, width: i32, height: i32, format: wl_shm::Format) -> Self {
         let conn = Connection::from_socket(UnixStream::connect(compositor.wayland_socket()).unwrap()).unwrap();
         let (globals, queue) = registry_queue_init::<Wl>(&conn).unwrap();
         let qh = queue.handle();
@@ -610,7 +707,7 @@ impl Pattern {
         file.set_len(2 * size).unwrap();
         let pool: WlShmPool = shm.create_pool(file.as_fd(), 2 * size as i32, &qh, ());
         let buffers = (0..2)
-            .map(|i| pool.create_buffer(i * size as i32, width, height, width * 4, wl_shm::Format::Argb8888, &qh, ()))
+            .map(|i| pool.create_buffer(i * size as i32, width, height, width * 4, format, &qh, ()))
             .collect();
 
         let surface = compositor.create_surface(&qh, ());
@@ -1980,6 +2077,7 @@ wayland_client::delegate_noop!(Wl: ignore WlShm);
 wayland_client::delegate_noop!(Wl: ignore WlShmPool);
 wayland_client::delegate_noop!(Wl: ignore WlBuffer);
 wayland_client::delegate_noop!(Wl: ignore WlSurface);
+wayland_client::delegate_noop!(Wl: ignore WlRegion);
 
 impl Dispatch<XdgWmBase, ()> for Wl {
     fn event(_: &mut Self, base: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
@@ -2162,4 +2260,564 @@ impl Dispatch<WlKeyboard, ()> for Wl {
             _ => {}
         }
     }
+}
+
+// Per-window video: docs/gui-protocol.md, "Video commits". Run them all with `per_window_video`.
+
+/// Runs `$POCKETNIX_VIDEO_ENCODER`, which `nix/compositor.nix` sets where these tests run. Elsewhere
+/// they can't run, and say so.
+fn encoder_path() -> Option<PathBuf> {
+    let path = std::env::var_os("POCKETNIX_VIDEO_ENCODER").map(PathBuf::from);
+    if path.is_none() {
+        eprintln!("POCKETNIX_VIDEO_ENCODER isn't set: skipping");
+    }
+    path
+}
+
+fn video_compositor(name: &str, encoder: &Path) -> Compositor {
+    Compositor::start_with(name, |cmd| {
+        cmd.arg("--video-encoder").arg(encoder);
+    })
+}
+
+/// How many frames `moving_blocks` takes to come round.
+const BLOCK_FRAMES: u32 = 18;
+
+/// A picture in big blocks of colour that move sideways, so every row changes and none is a scroll.
+fn moving_blocks(width: i32, height: i32, frame: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height as u32 {
+        for x in 0..width as u32 {
+            let (r, g, b) = match ((x + frame * 8) / 48 + y / 48) % 3 {
+                0 => (220, 40, 40),
+                1 => (40, 200, 60),
+                _ => (50, 60, 210),
+            };
+            // A little texture, which also keeps a row from repeating another.
+            let t = (x.wrapping_add(frame * 8).wrapping_mul(31) ^ y.wrapping_mul(17)) as u8 & 7;
+            out.extend_from_slice(&[b + t, g + t, r + t, 0xff]);
+        }
+    }
+    out
+}
+
+/// A client drawing `moving_blocks` at about 60 fps on a thread of its own, as the app's side has
+/// to keep reading meanwhile.
+struct Drawer {
+    drawing: Arc<std::sync::atomic::AtomicBool>,
+    /// The frame last committed, once paused.
+    last: Arc<std::sync::atomic::AtomicU32>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<Pattern>>,
+    /// Drawn in advance, as making one is slow enough in a test build to hold the client under
+    /// the rate it's meant to draw at.
+    frames: Arc<Vec<Vec<u8>>>,
+}
+
+impl Drawer {
+    fn start(client: Pattern) -> Self {
+        Self::start_at(client, Duration::from_millis(16))
+    }
+
+    fn start_at(mut client: Pattern, period: Duration) -> Self {
+        use std::sync::atomic::AtomicBool;
+        use std::sync::atomic::AtomicU32;
+        use std::sync::atomic::Ordering;
+        let frames: Vec<Vec<u8>> = (0..BLOCK_FRAMES).map(|f| moving_blocks(client.width, client.height, f)).collect();
+        let frames = Arc::new(frames);
+        let drawing = Arc::new(AtomicBool::new(true));
+        let stop = Arc::new(AtomicBool::new(false));
+        let last = Arc::new(AtomicU32::new(u32::MAX));
+        let (d, s, l, pictures) = (drawing.clone(), stop.clone(), last.clone(), frames.clone());
+        let thread = std::thread::spawn(move || {
+            let mut frame = 0;
+            while !s.load(Ordering::Acquire) {
+                if d.load(Ordering::Acquire) {
+                    let (w, h) = (client.width, client.height);
+                    client.draw(&pictures[(frame % BLOCK_FRAMES) as usize], [0, 0, w, h], false);
+                    frame += 1;
+                } else if frame > 0 {
+                    l.store(frame - 1, Ordering::Release);
+                }
+                client.roundtrip();
+                std::thread::sleep(period);
+            }
+            client
+        });
+        Self { drawing, last, stop, thread: Some(thread), frames }
+    }
+
+    /// Stops drawing, and returns the last frame's pixels once the compositor has them.
+    fn pause(&self) -> Vec<u8> {
+        use std::sync::atomic::Ordering;
+        self.last.store(u32::MAX, Ordering::Release);
+        self.drawing.store(false, Ordering::Release);
+        let mut frame = u32::MAX;
+        wait_for("the drawer to pause", || {
+            frame = self.last.load(Ordering::Acquire);
+            frame != u32::MAX
+        });
+        self.frames[(frame % BLOCK_FRAMES) as usize].clone()
+    }
+
+    fn resume(&self) {
+        self.drawing.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    fn finish(mut self) -> Pattern {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        self.thread.take().unwrap().join().unwrap()
+    }
+}
+
+impl Drop for Drawer {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Connects a drawing Xrgb8888 client of this size: its window's id, once the app has shown it.
+fn draw_xrgb(compositor: &Compositor, app: &mut App, w: i32, h: i32) -> (u32, Drawer) {
+    app.sync();
+    let client = Pattern::connect_as(compositor, w, h, wl_shm::Format::Xrgb8888);
+    let drawer = Drawer::start(client);
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    app.show(window, true);
+    (window, drawer)
+}
+
+/// Reads until `surface` is in video, which its client's drawing must bring about.
+fn until_in_video(app: &mut App, surface: u32) -> Commit {
+    let c = app.wait_commit("the surface to go to video", |c| c.surface == surface && c.encoding == ENCODING_VIDEO);
+    assert_ne!(c.flags & FLAG_FULL, 0, "its first VIDEO commit");
+    c
+}
+
+/// The app's next commit on `surface` that carries a picture.
+fn next_buffer(app: &mut App, surface: u32) -> Commit {
+    app.wait_commit("a BUFFER commit", |c| c.surface == surface && c.flags & FLAG_BUFFER != 0)
+}
+
+/// Decodes units with ffmpeg, which must have nothing to say about them: each frame's RGBA.
+fn decode(units: &[&[u8]], name: &str, width: u32, height: u32) -> Vec<Vec<u8>> {
+    let dir = test_dir(&format!("decode-{name}"));
+    let input = dir.join("in.h264");
+    std::fs::write(&input, units.concat()).unwrap();
+    let out = Command::new(std::env::var_os("FFMPEG").expect("FFMPEG comes with POCKETNIX_VIDEO_ENCODER"))
+        .args(["-nostdin", "-v", "error", "-xerror", "-f", "h264", "-i"])
+        .arg(&input)
+        .args(["-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+        .env_remove("LD_LIBRARY_PATH")
+        .output()
+        .unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "ffmpeg: {}", String::from_utf8_lossy(&out.stderr));
+    let _ = std::fs::remove_dir_all(dir);
+    out.stdout.chunks_exact(width as usize * height as usize * 4).map(<[u8]>::to_vec).collect()
+}
+
+/// What ffprobe says of a stream's frames, in order: `(pict_type, key_frame)`, and its first's colour.
+fn probe(units: &[&[u8]], name: &str) -> (Vec<(String, bool)>, Value) {
+    let dir = test_dir(&format!("probe-{name}"));
+    let input = dir.join("in.h264");
+    std::fs::write(&input, units.concat()).unwrap();
+    let out = Command::new(std::env::var_os("FFPROBE").expect("FFPROBE comes with POCKETNIX_VIDEO_ENCODER"))
+        .args(["-v", "error", "-f", "h264", "-show_frames", "-of", "json"])
+        .arg(&input)
+        .env_remove("LD_LIBRARY_PATH")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "ffprobe: {}", String::from_utf8_lossy(&out.stderr));
+    let _ = std::fs::remove_dir_all(dir);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let frames = v["frames"].as_array().unwrap();
+    let list = frames.iter().map(|f| (f["pict_type"].as_str().unwrap().to_owned(), f["key_frame"] == 1)).collect();
+    (list, frames[0].clone())
+}
+
+/// How far a decoded picture is from ARGB8888 rows `want`, over its top-left `w` × `h`: the mean of
+/// each channel's distance. Stride is the decoded picture's width.
+fn distance(decoded: &[u8], stride: i32, want: &[u8], w: i32, h: i32) -> f64 {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let d = &decoded[(y * stride as usize + x) * 4..];
+            let s = &want[(y * w as usize + x) * 4..];
+            for (a, b) in [(d[0], s[2]), (d[1], s[1]), (d[2], s[0])] {
+                sum += a.abs_diff(b) as u64;
+                n += 1;
+            }
+        }
+    }
+    sum as f64 / n as f64
+}
+
+/// Every unit so far of a surface in video, from its last keyframe.
+fn units_since_keyframe(app: &App, surface: u32) -> Vec<&[u8]> {
+    let units = &app.in_video[&surface];
+    let start = units.iter().rposition(|(full, _)| *full).expect("a keyframe");
+    units[start..].iter().map(|(_, unit)| &unit[..]).collect()
+}
+
+/// A busy window goes to video, and its stream decodes to what was drawn, for an `w` × `h` buffer.
+fn busy_window_decodes(name: &str, w: i32, h: i32) {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor(name, &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, w, h);
+
+    let first = app.wait_commit("the first commit", |c| c.surface == window && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(first.encoding, ENCODING_VIDEO, "a surface isn't busy on its first commit");
+    let entered = until_in_video(&mut app, window);
+    assert_eq!((entered.width, entered.height), (w as u32, h as u32));
+    for _ in 0..30 {
+        let c = next_buffer(&mut app, window);
+        assert_eq!(c.encoding, ENCODING_VIDEO, "a busy surface stays in video");
+        assert_eq!(c.flags & FLAG_FULL, 0, "nothing asked for this keyframe");
+    }
+
+    let (cw, ch) = ((w + 1) / 2 * 2, (h + 1) / 2 * 2);
+    let units = units_since_keyframe(&app, window);
+    let sps = h264::check_unit(units[0], true, w as u32, h as u32).unwrap().unwrap();
+    assert_eq!(sps.colour, Some((false, 6, 6, 6)), "limited range, smpte170m");
+    let frames = decode(&units, name, cw as u32, ch as u32);
+    assert_eq!(frames.len(), units.len(), "a frame per unit");
+    let (types, colour) = probe(&units, name);
+    assert_eq!(colour["color_range"], "tv");
+    assert_eq!(colour["color_space"], "smpte170m");
+    assert!(types[0].1 && types[1..].iter().all(|(t, key)| t == "P" && !key), "{types:?}");
+
+    // A keyframe alone, of a picture known exactly, on request and with the client idle.
+    let want = drawer.pause();
+    app.send_json(json!({"type": "video-keyframe", "surface": window}));
+    let key = app.wait_commit("the answer to video-keyframe", |c| c.surface == window && c.flags & FLAG_FULL != 0);
+    assert_eq!(key.encoding, ENCODING_VIDEO, "not idle for long enough to leave");
+    let unit = app.in_video[&window].last().unwrap().1.clone();
+    let frames = decode(&[&unit], &format!("{name}-key"), cw as u32, ch as u32);
+    assert_eq!(frames.len(), 1);
+    let off = distance(&frames[0], cw, &want, w, h);
+    assert!(off < 12.0, "the keyframe is {off} away from what was drawn");
+
+    // An odd side's padding repeats the picture's edge, which the app crops away.
+    if w != cw {
+        let off = (0..h as usize).map(|y| {
+            let row = &frames[0][y * cw as usize * 4..];
+            (0..3).map(|c| row[(w as usize - 1) * 4 + c].abs_diff(row[w as usize * 4 + c]) as u64).sum::<u64>()
+        });
+        let mean = off.sum::<u64>() as f64 / h as f64 / 3.0;
+        assert!(mean < 12.0, "the padded column is {mean} from its neighbour");
+    }
+
+    // A reconnect starts over: its replay is whole, and video comes back with a new keyframe.
+    drawer.resume();
+    let mut second = App::connect_video(&compositor, 4);
+    second.show(window, true);
+    let replay = second.wait_commit("the replay", |c| c.surface == window);
+    assert_ne!(replay.flags & FLAG_FULL, 0, "a replay is FULL");
+    let again = until_in_video(&mut second, window);
+    let unit = second.in_video[&window][0].1.clone();
+    assert_eq!(again.flags & FLAG_FULL, FLAG_FULL);
+    assert_eq!(decode(&[&unit], &format!("{name}-again"), cw as u32, ch as u32).len(), 1);
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_a_busy_window_decodes() {
+    busy_window_decodes("video-even", 640, 360);
+}
+
+#[test]
+fn per_window_video_an_odd_size_is_padded_and_cropped() {
+    busy_window_decodes("video-odd", 641, 361);
+}
+
+#[test]
+fn per_window_video_needs_the_hello_to_offer_it() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-unoffered", &encoder);
+    let hellos = [
+        json!({}),
+        json!({"videoCodecs": ["h264"]}),
+        json!({"videoCodecs": ["h264"], "videoSurfaces": 0}),
+        json!({"videoCodecs": ["av1"], "videoSurfaces": 4}),
+        json!({"videoCodecs": ["h264"], "videoSurfaces": 4, "hashes": true}),
+    ];
+    let (mut first, drawer) = {
+        let mut app = App::connect_with_hello(&compositor, hellos[0].clone());
+        let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+        ((app, window), drawer)
+    };
+    let window = first.1;
+    let mut commits = 0;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        commits += u32::from(next_buffer(&mut first.0, window).encoding != ENCODING_VIDEO);
+    }
+    assert!(commits > 30, "only {commits} commits to judge by");
+    for hello in &hellos[1..] {
+        let mut app = App::connect_with_hello(&compositor, hello.clone());
+        app.show(window, true);
+        // App::commit panics on a VIDEO commit this hello didn't offer; `hashes` on one with a hash.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let c = next_buffer(&mut app, window);
+            assert_ne!(c.encoding, ENCODING_VIDEO, "VIDEO after {hello}");
+        }
+    }
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_without_an_encoder_stays_in_pixels() {
+    if encoder_path().is_none() {
+        return;
+    }
+    let compositor = Compositor::start("video-no-encoder");
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO);
+    }
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_pixels_falls_back_until_resumed() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-fallback", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, window);
+
+    app.send_json(json!({"type": "video-pixels", "surface": window}));
+    let pixels = app.wait_commit("FULL pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(pixels.flags & FLAG_FULL, 0, "the first pixel commit after VIDEO");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "VIDEO after video-pixels");
+    }
+
+    // It outlives the surface's leaving the window and coming back: the window unmaps and remaps.
+    let mut client = drawer.finish();
+    client.surface.attach(None, 0, 0);
+    client.surface.commit();
+    client.roundtrip();
+    app.wait_json_where("toplevel-removed", |v| v["id"] == window);
+    let (w, h) = (client.width, client.height);
+    client.surface.commit();
+    client.dispatch_until("the configure of a remap", |s| s.configure.is_some());
+    client.draw(&moving_blocks(w, h, 0), [0, 0, w, h], false);
+    app.wait_json_where("toplevel", |v| v["id"] == window);
+    app.show(window, true);
+    let drawer = Drawer::start(client);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "VIDEO after a remap, with video-pixels in force");
+    }
+
+    app.send_json(json!({"type": "video-resume", "surface": window}));
+    until_in_video(&mut app, window);
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_a_window_hidden_gets_pixels_with_its_client_idle() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-hidden", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, window);
+
+    let want = drawer.pause();
+    // What the client drew before it paused may still be on its way.
+    app.sync();
+    app.show(window, false);
+    let pixels = app.wait_commit("FULL pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(pixels.flags & FLAG_FULL, 0, "a hidden window's reference copy");
+    assert_eq!(app.layers[&window].pixels.len(), want.len());
+    let got = &app.layers[&window].pixels;
+    assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
+    assert!(!app.in_video.contains_key(&window));
+
+    // Visible again, video comes back once its client is drawing.
+    app.show(window, true);
+    drawer.resume();
+    until_in_video(&mut app, window);
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_an_idle_surface_leaves_and_frees_its_slot() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-idle", &encoder);
+    // One slot: App::commit panics if a second surface enters before the first has left.
+    let mut app = App::connect_video(&compositor, 1);
+    let (first, first_drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, first);
+
+    let (second, second_drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        let c = next_buffer(&mut app, second);
+        assert_ne!(c.encoding, ENCODING_VIDEO, "a second surface in video with a limit of 1");
+    }
+
+    let want = first_drawer.pause();
+    let left = app.wait_commit("the idle surface's pixels", |c| c.surface == first && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(left.flags & FLAG_FULL, 0, "leaving video");
+    let got = &app.layers[&first].pixels;
+    assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
+    until_in_video(&mut app, second);
+    drop(first_drawer.finish());
+    drop(second_drawer.finish());
+}
+
+#[test]
+fn per_window_video_alpha_stays_in_pixels_unless_an_opaque_region_covers_it() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-alpha", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    app.sync();
+    let (w, h) = (640, 360);
+    let drawer = Drawer::start(Pattern::connect(&compositor, w, h));
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    app.show(window, true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "ARGB without an opaque region");
+    }
+
+    let client = drawer.finish();
+    let region = client.compositor.create_region(&client.qh, ());
+    region.add(0, 0, w, h);
+    client.surface.set_opaque_region(Some(&region));
+    client.surface.commit();
+    let drawer = Drawer::start(client);
+    let c = until_in_video(&mut app, window);
+    assert_eq!(c.format, 2);
+
+    // Its region shrinking is a format change, and it goes back to pixels with alpha.
+    let client = drawer.finish();
+    client.surface.set_opaque_region(None);
+    client.surface.commit();
+    let drawer = Drawer::start(client);
+    let c = app.wait_commit("pixels again", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_eq!((c.flags & FLAG_FULL, c.format), (FLAG_FULL, 1));
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_an_odd_transformed_surface_stays_in_pixels() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-transform", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    app.sync();
+    let client = Pattern::connect_as(&compositor, 641, 360, wl_shm::Format::Xrgb8888);
+    client.surface.set_buffer_transform(wl_output::Transform::_90);
+    let drawer = Drawer::start(client);
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    app.show(window, true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "an odd side and a transform");
+    }
+    drop(drawer.finish());
+
+    // An even one may: the picture takes the buffer's place, transform and all.
+    let client = Pattern::connect_as(&compositor, 640, 360, wl_shm::Format::Xrgb8888);
+    client.surface.set_buffer_transform(wl_output::Transform::_90);
+    let drawer = Drawer::start(client);
+    let even = app.wait_json_where("toplevel", |v| v["id"] != window)["id"].as_u64().unwrap() as u32;
+    app.show(even, true);
+    let c = until_in_video(&mut app, even);
+    assert_eq!(c.transform, 1);
+    drop(drawer.finish());
+}
+
+#[test]
+fn per_window_video_a_removed_surface_has_no_commits_after_its_removal() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-removed", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, window);
+    let client = drawer.finish();
+    // A last picture on its way to the encoder as the window goes.
+    let (w, h) = (client.width, client.height);
+    let mut client = client;
+    client.draw(&moving_blocks(w, h, 1), [0, 0, w, h], false);
+    client.roundtrip();
+    client.toplevel.destroy();
+    client.surface.destroy();
+    client.roundtrip();
+    app.wait_json_where("toplevel-removed", |v| v["id"] == window);
+    // App::commit panics on a commit for it from here on, and the encoder's still at it.
+    app.sync();
+    std::thread::sleep(Duration::from_millis(100));
+    app.sync();
+}
+
+/// A compositor whose encoder is a shell script of `body`.
+fn broken_encoder_compositor(name: &str, body: &str) -> (Compositor, PathBuf) {
+    let dir = test_dir(&format!("{name}-encoder"));
+    let script = dir.join("encoder");
+    write(&script, format!("#!/bin/sh\n{body}\n"));
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (video_compositor(name, &script), dir)
+}
+
+/// Whatever became of the encoder, the window goes on in pixels with nothing lost, for good.
+fn survives_a_broken_encoder(name: &str, body: &str) {
+    if encoder_path().is_none() {
+        return;
+    }
+    let (compositor, dir) = broken_encoder_compositor(name, body);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    // Each commit that went to it comes as FULL pixels instead, in its place. App::commit would
+    // refuse a non-FULL one, or a seq out of order, and the first the app saw decides nothing.
+    let mut full_pixels = 0;
+    let mut seq = 0;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while Instant::now() < deadline {
+        let c = next_buffer(&mut app, window);
+        assert_ne!(c.encoding, ENCODING_VIDEO, "VIDEO from a broken encoder");
+        assert!(c.seq > seq);
+        seq = c.seq;
+        full_pixels += u32::from(c.flags & FLAG_FULL != 0);
+    }
+    assert!(full_pixels >= 2, "the first commit and the one the encoder failed");
+    let want = drawer.pause();
+    app.sync();
+    std::thread::sleep(Duration::from_millis(200));
+    app.sync();
+    let got = &app.layers[&window].pixels;
+    assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
+    drop(drawer.finish());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn per_window_video_an_encoder_that_dies_leaves_pixels() {
+    survives_a_broken_encoder("video-dead-encoder", "exit 1");
+}
+
+#[test]
+fn per_window_video_an_encoder_that_hangs_leaves_pixels() {
+    survives_a_broken_encoder("video-hung-encoder", "exec sleep 1000");
+}
+
+#[test]
+fn per_window_video_a_missing_encoder_leaves_pixels() {
+    if encoder_path().is_none() {
+        return;
+    }
+    let compositor = video_compositor("video-no-program", Path::new("/nonexistent/encoder"));
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO);
+    }
+    drop(drawer.finish());
 }
