@@ -86,6 +86,13 @@ public final class TerminalSession extends TerminalOutput {
     private boolean mHeldChange;
     /** When the current hold stops being honoured, or 0 with none. */
     private long mHoldDeadline;
+
+    /** Asks the main thread for a drain; whether that was queued. */
+    interface DrainPoster {
+        boolean post();
+    }
+
+    private volatile DrainPoster mDrainPoster = () -> mMainThreadHandler.sendEmptyMessage(MSG_DRAIN);
     private LongClock mClock = SystemClock::uptimeMillis;
 
     private static final String LOG_TAG = "TerminalSession";
@@ -184,7 +191,7 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     private void requestDrain() {
-        if (mDrainPosted.compareAndSet(false, true) && !mMainThreadHandler.sendEmptyMessage(MSG_DRAIN))
+        if (mDrainPosted.compareAndSet(false, true) && !mDrainPoster.post())
             mDrainPosted.set(false);
     }
 
@@ -206,7 +213,7 @@ public final class TerminalSession extends TerminalOutput {
             }
             try {
                 mBackend.write(chunk, 0, chunk.length);
-            } catch (IOException | RuntimeException e) {
+            } catch (Throwable e) {
                 // The session runs until the backend reports its end; what's typed until then has nowhere to go.
                 Logger.logWarn(mClient, LOG_TAG, "The backend's write failed: " + e);
                 closeInput();
@@ -378,6 +385,10 @@ public final class TerminalSession extends TerminalOutput {
         mClock = clock;
     }
 
+    void setDrainPosterForTest(DrainPoster poster) {
+        mDrainPoster = poster;
+    }
+
     /** Takes one buffer of output in, and the end once output is done; whether there may be more. */
     private boolean drainOnce() {
         if (mFinished) return false;
@@ -408,8 +419,10 @@ public final class TerminalSession extends TerminalOutput {
         boolean released = mEmulator.takeSynchronizedOutputRelease();
         if (mEmulator.isSynchronizedOutput()) {
             mHeldChange = true;
-            if (mHoldDeadline == 0) {
+            // One frame ended and the next began in a chunk: that's a new hold, with its own time.
+            if (mHoldDeadline == 0 || released) {
                 mHoldDeadline = mClock.now() + SYNC_HOLD_TIMEOUT_MS;
+                mMainThreadHandler.removeMessages(MSG_SYNC_TIMEOUT);
                 mMainThreadHandler.sendEmptyMessageDelayed(MSG_SYNC_TIMEOUT, SYNC_HOLD_TIMEOUT_MS);
             }
             if (!released) return;
@@ -492,6 +505,8 @@ public final class TerminalSession extends TerminalOutput {
             } catch (Throwable t) {
                 // A client's callback, on the main thread, where a crash powers the VM off.
                 Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Taking in output failed", t);
+                // A backend blocked on the full queue sends no other wake-up. Each drain takes a buffer, so this ends.
+                requestDrain();
             }
         }
 

@@ -108,6 +108,20 @@ public class TerminalSessionTest extends TestCase {
         assertFalse(session.getEmulator().isSynchronizedOutput());
     }
 
+    public void testABurstOfOutputPostsOneDrainUntilItsTaken() {
+        int[] posts = {0};
+        session.setDrainPosterForTest(() -> {
+            posts[0]++;
+            return true;
+        });
+        started();
+        for (int i = 0; i < 5; i++) backend.out("a");
+        assertEquals(1, posts[0]);
+        session.drainOutput();
+        backend.out("a");
+        assertEquals(2, posts[0]);
+    }
+
     public void testTheEndReleasesAHoldBeforeItsTold() {
         started();
         backend.out("\033[?2026ha");

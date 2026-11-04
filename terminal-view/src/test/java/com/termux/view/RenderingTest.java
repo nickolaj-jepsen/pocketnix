@@ -24,7 +24,9 @@ public class RenderingTest {
         boolean bold, underline, strike;
         float skew;
         int measures;
+        String features;
 
+        @Override public void setFontFeatureSettings(String settings) { features = settings; }
         @Override public void setFakeBoldText(boolean b) { bold = b; }
         @Override public void setUnderlineText(boolean b) { underline = b; }
         @Override public void setStrikeThruText(boolean b) { strike = b; }
@@ -84,6 +86,12 @@ public class RenderingTest {
     private Run runWith(String text) {
         for (Run r : runs) if (r.text.contains(text)) return r;
         throw new AssertionError("no run with " + text);
+    }
+
+    @Test
+    public void ligaturesAreAskedFor() {
+        assertTrue(paint.features, paint.features.contains("'liga' on"));
+        assertTrue(paint.features, paint.features.contains("'calt' on"));
     }
 
     @Test
