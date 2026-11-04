@@ -21,18 +21,17 @@ android {
         versionName = pocketnixVersion
     }
 
-    // CI passes the release key as Gradle properties; without them release builds stay unsigned.
-    val releaseStore = project.findProperty("POCKETNIX_RELEASE_STORE_FILE") as? String
-    signingConfigs {
-        if (releaseStore != null) {
-            // A wrong path would otherwise publish an unsigned release.
-            require(file(releaseStore).isFile) { "POCKETNIX_RELEASE_STORE_FILE $releaseStore is not a file" }
-            create("release") {
-                storeFile = file(releaseStore)
-                storePassword = project.findProperty("POCKETNIX_RELEASE_STORE_PASSWORD") as? String
-                keyAlias = project.findProperty("POCKETNIX_RELEASE_KEY_ALIAS") as? String
-                keyPassword = project.findProperty("POCKETNIX_RELEASE_KEY_PASSWORD") as? String
-            }
+    // Gradle properties from CI's release job. An unsigned build has no `release` config at all (`app/AGENTS.md`).
+    fun releaseProperty(name: String) = project.findProperty("POCKETNIX_RELEASE_$name") as? String
+    val keystore = releaseProperty("STORE_FILE")?.let(::file)
+    if (keystore != null) {
+        // A wrong path would otherwise publish an unsigned release.
+        require(keystore.isFile) { "POCKETNIX_RELEASE_STORE_FILE $keystore is not a file" }
+        signingConfigs.create("release") {
+            storeFile = keystore
+            storePassword = releaseProperty("STORE_PASSWORD")
+            keyAlias = releaseProperty("KEY_ALIAS")
+            keyPassword = releaseProperty("KEY_PASSWORD")
         }
     }
 
@@ -42,10 +41,10 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -65,31 +64,32 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.kotlinx.coroutines.android)
-    // The AVF API is @SystemApi and VirtualMachineCustomImageConfig is @hide; this lifts the
-    // hidden-API check for this process only (a global adb exemption would cover every app).
-    implementation(libs.hiddenapibypass)
     implementation(project(":core"))
     implementation(project(":core-ui"))
-    implementation(project(":feature-host"))
-    implementation(project(":feature-audio"))
-    implementation(project(":feature-notify"))
-    implementation(project(":feature-forward"))
-    implementation(project(":feature-hostfs"))
-    implementation(project(":feature-files"))
-    implementation(project(":feature-managed"))
-    implementation(project(":feature-terminal"))
-    implementation(project(":feature-gui"))
     implementation(project(":engine-disk"))
     implementation(project(":engine-avf"))
-    implementation(project(":engine-remote"))
     implementation(project(":engine-qemu"))
+    implementation(project(":engine-remote"))
+    implementation(project(":feature-audio"))
+    implementation(project(":feature-files"))
+    implementation(project(":feature-forward"))
+    implementation(project(":feature-gui"))
+    implementation(project(":feature-host"))
+    implementation(project(":feature-hostfs"))
+    implementation(project(":feature-managed"))
+    implementation(project(":feature-notify"))
+    implementation(project(":feature-terminal"))
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    // The AVF API isn't in the SDK: this lifts the hidden-API check for this process alone, where
+    // a global adb exemption would cover every app.
+    implementation(libs.hiddenapibypass)
 
     testImplementation(project(":testing"))
 }
