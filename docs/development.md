@@ -11,7 +11,7 @@ on each run. It holds the QEMU binaries the APK carries. A cold `nix develop` do
 them from the `pocketnix` cache when main's CI has pushed this commit's, and otherwise
 cross-builds them with the Android NDK: minutes and a few GB, even for the Go or
 compositor loop. The SDK and NDK themselves always come from Google, as no cache may
-hold them.
+hold them, and the debug build's libghostty-vt still builds with them.
 
 The guest is `aarch64-linux`. On x86_64, building the example image needs
 `boot.binfmt.emulatedSystems = ["aarch64-linux"]` or an aarch64 builder.
