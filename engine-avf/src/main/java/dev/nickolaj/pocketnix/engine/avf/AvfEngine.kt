@@ -95,6 +95,7 @@ class AvfEngine internal constructor(
 
             val manager = platform.manager() ?: throw AvfMissing(noManagerMessage())
             val phone = platform.inspect()
+            Log.i(TAG, "this phone's AVF: $phone")
             val capabilities = manager.capabilities()
             if (capabilities != 0 && capabilities and CAPABILITY_NON_PROTECTED_VM == 0) {
                 throw IOException("This phone's hypervisor runs protected VMs only, and pocketnix needs a non-protected one.")
@@ -143,6 +144,7 @@ class AvfEngine internal constructor(
                 // A stop before the VM runs means no VM runs.
                 if (context.stopRequested) throw IOException("stopped before it started")
                 vm.run(backing)
+                boot.started()
                 return boot
             } catch (e: Throwable) {
                 boot?.release() ?: ram.release()
@@ -275,6 +277,9 @@ private class AvfBoot(
     @Volatile private var answered = false
 
     private val asked = settings
+
+    /** What this launch got, which [release] doesn't change for whoever asks afterwards. */
+    @Volatile private var guestRam = false
     private var pump: ConsolePump? = null
     private var input: OutputStream? = null
 
@@ -285,7 +290,7 @@ private class AvfBoot(
             gpu = vm.got.gpu.launched,
             gpuAsked = asked.gpu,
             gpuRefused = refusals.gpuRefused,
-            guestRam = ram.mapped(),
+            guestRam = guestRam,
             virtioSnd = asked.audio && vm.got.audio
         )
 
@@ -302,6 +307,11 @@ private class AvfBoot(
         }
         console.input = input
         pump = ConsolePump(vm.consoleOutput(), console).also { it.start() }
+    }
+
+    /** The platform has the VM. */
+    fun started() {
+        guestRam = ram.mapped()
     }
 
     override fun onError(code: Int, message: String?) {

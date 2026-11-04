@@ -529,6 +529,16 @@ class AvfLifecycleTest {
     }
 
     @Test
+    fun whatALaunchGotStaysToldAfterItEnds() {
+        settings = settings.copy(guestRam = true)
+        running()
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        assertFalse("released", ram.mapped())
+        assertTrue(engine.launched!!.guestRam)
+    }
+
+    @Test
     fun audioWinsOverGuestRam() {
         settings = settings.copy(guestRam = true, audio = true)
         val vm = running()
