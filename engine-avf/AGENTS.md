@@ -112,7 +112,7 @@ that cross directories.
 
 - None runs a VM, but the framework there is real, so `pocketnix doctor`'s `caps` answer checks the reflection's names:
   34 has no manager; 35 has `setNetworkSupported` on the outer builder, no balloon, sound or backing files, and its
-  `createVm` says "Non-protected VMs are not supported on this device", which reaches `Failed`; 36 has it all.
+  config's `build` says "Non-protected VMs are not supported on this device", which reaches `Failed`; 36 has it all.
 - On API 36's image virtmgr aborts in its `main`, and the framework's first call waits on it for good: a hung platform
-  call, as `LifecycleTimings.launchMs` is there for.
+  call, as `LifecycleTimings.launchMs` is there for. `getCapabilities` is one, so `caps` and `pocketnix doctor` wait too.
 
