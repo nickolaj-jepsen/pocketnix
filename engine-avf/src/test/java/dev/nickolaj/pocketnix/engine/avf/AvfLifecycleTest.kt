@@ -352,6 +352,113 @@ class AvfLifecycleTest {
     }
 
     @Test
+    fun aStatusThatSaysStoppedDoesntConfirmAStopWithNoEnd() {
+        val vm = running()
+        vm.onStop = {}
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        // The platform's `stop` has dropped the VM by now, so its status says stopped, whatever crosvm is doing.
+        assertFalse(vm.running)
+        start()
+        assertTrue(awaitFailed().message.contains("still shutting down"))
+        assertEquals(1, platform.vms.size)
+    }
+
+    @Test
+    fun aLateEndOfAnEarlierVmReachesTheNewBootsCallbackAndChangesNothing() {
+        val first = running()
+        first.onStop = {}
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        first.callbacks.onStopped(1)
+        val second = running()
+        // The same again, now through the one slot the new boot holds.
+        first.callbacks.onStopped(1)
+        Thread.sleep(SETTLE_MS)
+        assertEquals(VmState.Running, engine.state.value)
+        assertTrue(second.running)
+    }
+
+    @Test
+    fun aStopThatFindsTheVmGoneNeedsNoEnd() {
+        val vm = running()
+        vm.onStop = { throw IOException("VM is not running") }
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        running()
+        assertEquals("no unconfirmed VM in the way", 2, platform.vms.size)
+    }
+
+    @Test
+    fun aConfigThatCantBeBuiltIsntTheGpus() {
+        settings = settings.copy(gpu = true)
+        platform.onOpen = { throw AvfConfigFailed(IllegalStateException("no")) }
+        start()
+        awaitFailed()
+        assertFalse(engine.launched?.gpuRefused == true)
+        platform.onOpen = {}
+        running()
+        assertEquals(GpuChoice.GFXSTREAM, platform.vms.last().spec.gpu)
+    }
+
+    @Test
+    fun aGuestThatAnswersBetweenRebootsNeverCounts() {
+        val vm = running()
+        vm.answered()
+        var last = vm
+        repeat(timings.maxSilentReboots * 3) { i ->
+            last.callbacks.onStopped(StopReasons.REBOOT)
+            awaitVms(i + 2)
+            awaitState { it == VmState.Running }
+            last = platform.vms.last()
+            last.answered()
+        }
+        assertEquals(VmState.Running, engine.state.value)
+        assertEquals(timings.maxSilentReboots * 3, engine.guestReboots)
+    }
+
+    private var clockMs = 0L
+
+    private fun clockedEngine() = AvfEngine(phone, 0, { platform }, ram, timings.copy(now = { clockMs }, silentBootMs = 1_000, earlyDeathMs = 100))
+
+    private fun rebootsLiving(ms: Long, dial: Boolean, times: Int = timings.maxSilentReboots + 3): AvfEngine {
+        val e = clockedEngine()
+        val before = platform.vms.size
+        e.start({ settings }, console)
+        repeat(times) { i ->
+            runBlocking { withTimeout(TIMEOUT_MS) { e.state.first { it == VmState.Running || it is VmState.Failed } } }
+            if (e.state.value is VmState.Failed) return e
+            val vm = platform.vms.last()
+            if (dial) runCatching { e.dialer!!.dial() }
+            clockMs += ms
+            vm.callbacks.onStopped(StopReasons.REBOOT)
+            await("boot ${i + 2}") { platform.vms.size >= before + i + 2 || e.state.value is VmState.Failed }
+        }
+        runBlocking { withTimeout(TIMEOUT_MS) { e.state.first { it == VmState.Running || it is VmState.Failed } } }
+        return e
+    }
+
+    @Test
+    fun bootsThatDieWhileDialsGoUnansweredCount() {
+        assertTrue(rebootsLiving(500, dial = true).state.value is VmState.Failed)
+    }
+
+    @Test
+    fun aBootThatOutlivesAnAgentsLatenessDoesntCount() {
+        assertEquals(VmState.Running, rebootsLiving(2_000, dial = true).state.value)
+    }
+
+    @Test
+    fun aBootNobodyDialledOnlyCountsIfItEndedTooSoonForAnAgent() {
+        assertEquals("behind a remote guest", VmState.Running, rebootsLiving(500, dial = false).state.value)
+    }
+
+    @Test
+    fun aBootNobodyDialledThatEndedTooSoonForAnAgentCounts() {
+        assertTrue(rebootsLiving(50, dial = false).state.value is VmState.Failed)
+    }
+
+    @Test
     fun anEarlierLaunchesCallbacksChangeNothing() {
         val first = running()
         first.callbacks.onStopped(StopReasons.REBOOT)
@@ -446,12 +553,12 @@ class AvfLifecycleTest {
     }
 
     @Test
-    fun aVmThatTurnsOutGoneAfterAnUnconfirmedStopIsNoObstacle() {
+    fun aVmWhoseEndComesAfterAnUnconfirmedStopIsNoObstacle() {
         val vm = running()
         vm.onStop = { vm.running = true }
         engine.forceStop()
         awaitState { it == VmState.Stopped }
-        vm.running = false
+        vm.callbacks.onStopped(1)
         running()
         assertEquals(2, platform.vms.size)
     }

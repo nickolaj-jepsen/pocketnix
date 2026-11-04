@@ -28,11 +28,11 @@ import kotlinx.coroutines.flow.StateFlow
 class QemuEngine internal constructor(private val context: Context, private val diskReserve: Long, booter: QemuBooter) : VmEngine {
     constructor(context: Context, diskReserve: Long) : this(context, diskReserve, PhoneBooter(context))
 
-    private val lifecycle = LocalVmLifecycle(TAG, Launcher(booter), LifecycleTimings(killAfterMs = QUIT_GRACE_MS))
+    private val lifecycle = LocalVmLifecycle(TAG, Launcher(booter), LifecycleTimings(killAfterMs = QUIT_GRACE_MS, silentBootMs = AGENT_LATE_MS))
 
     override val id = ID
     override val capabilities = CAPABILITIES
-    override val agentLateMs = 10 * 60_000L
+    override val agentLateMs = AGENT_LATE_MS
 
     override fun requirements(context: Context): List<Requirement> = qemuRequirements(context)
 
@@ -110,6 +110,9 @@ class QemuEngine internal constructor(private val context: Context, private val 
         private const val GUEST_SHUTDOWN = "guest-shutdown"
 
         private const val TAG = "QemuEngine"
+
+        /** TCG is slow, and a boot takes minutes (`engine-qemu/AGENTS.md`). */
+        private const val AGENT_LATE_MS = 10 * 60_000L
 
         /** How long a quit has to flush the disk before QEMU is killed. */
         private const val QUIT_GRACE_MS = 5_000L

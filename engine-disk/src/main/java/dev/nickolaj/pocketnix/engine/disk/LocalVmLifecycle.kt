@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
+import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,12 +52,15 @@ interface LocalBoot {
 }
 
 /** What a [LocalLauncher] sees of the lifecycle during one launch and the boot it makes. */
-class LaunchContext internal constructor(private val stop: () -> Boolean, private val end: () -> Unit) {
+class LaunchContext internal constructor(private val stop: () -> Boolean, private val end: () -> Unit, private val say: (String) -> Unit) {
     /** Whether a stop has been asked for: a launch checks this between steps, and throws or returns. */
     val stopRequested: Boolean get() = stop()
 
     /** The VM has ended. Safe from any thread at any time, also before the launch returns; later calls change nothing. */
     fun exited() = end()
+
+    /** Writes a line on the console for the user. A tab that's behind can't hold this up. */
+    fun note(line: String) = say(line)
 }
 
 /** Boots a guest: on a thread of its own, as it may block for long. */
@@ -79,8 +83,17 @@ data class LifecycleTimings(
     val stopGiveUpMs: Long = 10_000,
     /** How long a boot's release may take before the state moves on without it. */
     val releaseMs: Long = 5_000,
-    /** Guest reboots in a row, with no agent answering in between, before it's called a boot loop. */
-    val maxSilentReboots: Int = 5
+    /** Reboots in a row that look like a boot dying, by [silentBootMs] and [earlyDeathMs], before it's called a boot loop. */
+    val maxSilentReboots: Int = 5,
+    /** A boot in which dials went unanswered for longer than this isn't dying early, whatever became of it. An agent's late by then. */
+    val silentBootMs: Long = VmEngine.AGENT_LATE_MS,
+    /**
+     * A boot nobody dialled (a VM behind a remote guest) can't be said to have failed to answer, so it only counts when it
+     * ended sooner than any agent could have come up.
+     */
+    val earlyDeathMs: Long = 30_000,
+    /** Milliseconds, from any fixed point. */
+    val now: () -> Long = { System.nanoTime() / 1_000_000 }
 )
 
 /**
@@ -98,6 +111,7 @@ data class LifecycleTimings(
  */
 class LocalVmLifecycle(private val tag: String, private val launcher: LocalLauncher, private val timings: LifecycleTimings = LifecycleTimings()) {
     private val lock = Any()
+    private val notes = ConsoleNotes(tag)
 
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     val state: StateFlow<VmState> = _state.asStateFlow()
@@ -131,6 +145,8 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
         var stopRequested = false
         var exited = false
         var answered = false
+        var dialTried = false
+        var upSince = timings.now()
         var thread: Thread? = null
         val deadlines = ArrayList<Deadline>()
     }
@@ -156,16 +172,23 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
         current = attempt
         dialer = null
         _state.value = VmState.Starting
-        val thread = worker("launch") { runLaunch(attempt) }
-        attempt.thread = thread
-        attempt.deadlines += after(timings.launchMs, "launch deadline") { launchTimedOut(attempt) }
-        thread.start()
+        try {
+            val thread = worker("launch") { runLaunch(attempt) }
+            attempt.thread = thread
+            attempt.deadlines += after(timings.launchMs, "launch deadline") { launchTimedOut(attempt) }
+            thread.start()
+        } catch (e: Throwable) {
+            // No thread to be had. This runs on a caller's thread, and on the main thread a throw costs the VM.
+            Log.e(tag, "no thread for a launch", e)
+            publishEndLocked(VmState.Failed("The phone couldn't start a thread: ${describe(e)}"))
+        }
     }
 
     private fun runLaunch(attempt: Attempt) {
         val context = LaunchContext(
             stop = { synchronized(lock) { attempt.stopRequested } },
-            end = { exited(attempt) }
+            end = { exited(attempt) },
+            say = { notes.say(attempt.console, it) }
         )
         val boot = try {
             confirmNothingLeftRunning()
@@ -197,28 +220,33 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
     private fun launched(attempt: Attempt, boot: LocalBoot) {
         var stop = false
         var handleExit = false
-        synchronized(lock) {
+        val givenUpOn = synchronized(lock) {
             if (current !== attempt) {
-                // Given up on: nobody's waiting for this one, and it mustn't stay.
-                abandon(boot)
-                return
-            }
-            cancelDeadlines(attempt)
-            lastBoot = boot
-            attempt.boot = boot
-            when {
-                attempt.exited -> handleExit = true
+                true
+            } else {
+                cancelDeadlines(attempt)
+                lastBoot = boot
+                attempt.boot = boot
+                attempt.upSince = timings.now()
+                // From here its end goes the usual way, whether or not a stop is what brings that.
+                attempt.phase = Phase.UP
+                when {
+                    attempt.exited -> handleExit = true
 
-                attempt.stopRequested -> stop = true
+                    attempt.stopRequested -> stop = true
 
-                else -> {
-                    attempt.phase = Phase.UP
-                    dialer = answerMarking(attempt, boot)
-                    _state.value = VmState.Running
+                    else -> {
+                        dialer = answerMarking(attempt, boot)
+                        _state.value = VmState.Running
+                    }
                 }
+                false
             }
         }
-        if (handleExit) {
+        if (givenUpOn) {
+            // Nobody's waiting for this one, and it mustn't stay. On this thread, so that a next start waits for it (`stuckLaunch`).
+            abandon(boot)
+        } else if (handleExit) {
             handleEnd(attempt)
         } else if (stop) {
             beginStop(attempt, boot)
@@ -226,6 +254,7 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
     }
 
     private fun answerMarking(attempt: Attempt, boot: LocalBoot) = AgentDialer {
+        synchronized(lock) { attempt.dialTried = true }
         val stream = try {
             boot.dialer.dial()
         } catch (e: IOException) {
@@ -250,6 +279,8 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
             if (attempt.stopRequested) null else "Android's VM service didn't answer in ${timings.launchMs / 1000} s. Restart the app to reach it again."
         }
         Log.w(tag, "a launch got no answer in time")
+        // Its boot, if it ever comes, is gone by then too, and this is what the launch can't get to.
+        attempt.console.input = null
         publishEnd(attempt, if (message == null) VmState.Stopped else VmState.Failed(message))
     }
 
@@ -291,7 +322,8 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
             attempt.boot?.also { unconfirmed = it }
         }
         Log.w(tag, "a stop had no answer in time; reporting the VM stopped, as far as anyone can tell")
-        attempt.console.append("\r\n[The VM didn't confirm it stopped.]\r\n")
+        if (boot == null) attempt.console.input = null
+        notes.say(attempt.console, "\r\n[The VM didn't confirm it stopped.]\r\n")
         publishEnd(attempt, VmState.Stopped, boot)
     }
 
@@ -315,9 +347,13 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
                 if (current !== attempt || attempt.phase == Phase.ENDING) return@worker
                 attempt.phase = Phase.ENDING
                 cancelDeadlines(attempt)
-                dialer = null
                 boot = attempt.boot ?: return@worker
                 outcome = runCatching { boot.outcome(attempt.stopRequested) }.getOrElse { BootOutcome.Failed(describe(it)) }
+                // Booting again starts now, for all that what the last boot held takes a moment to go.
+                if (outcome is BootOutcome.BootAgain) {
+                    dialer = null
+                    _state.value = VmState.Starting
+                }
             }
             when (outcome) {
                 BootOutcome.Stopped -> publishEnd(attempt, VmState.Stopped, boot)
@@ -341,7 +377,7 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
             }
             if (outcome.guestReboot) {
                 guestReboots++
-                silentReboots++
+                if (lookedLikeADyingBoot(attempt)) silentReboots++ else silentReboots = 0
                 silentReboots > timings.maxSilentReboots
             } else {
                 false
@@ -352,10 +388,19 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
             publishEnd(attempt, VmState.Failed("The guest keeps rebooting before its agent answers (${timings.maxSilentReboots} times in a row). Try one CPU in Settings, or the boot menu for an older generation."), null)
             return
         }
-        attempt.console.append(outcome.line)
+        notes.say(attempt.console, outcome.line)
         synchronized(lock) {
-            if (current === attempt) launch(Attempt(attempt.settings, attempt.console))
+            if (current !== attempt) return
+            // A stop may have come while that was written.
+            if (attempt.stopRequested) publishEndLocked(VmState.Stopped) else launch(Attempt(attempt.settings, attempt.console))
         }
+    }
+
+    // Under the lock. A guest that answered, or ran on past when an agent would be late, is really rebooting.
+    private fun lookedLikeADyingBoot(attempt: Attempt): Boolean {
+        if (attempt.answered) return false
+        val lived = timings.now() - attempt.upSince
+        return lived < if (attempt.dialTried) timings.silentBootMs else timings.earlyDeathMs
     }
 
     private fun publishEnd(attempt: Attempt, state: VmState, boot: LocalBoot? = null) {
@@ -380,10 +425,8 @@ class LocalVmLifecycle(private val tag: String, private val launcher: LocalLaunc
     }
 
     private fun abandon(boot: LocalBoot) {
-        worker("abandon") {
-            guarded("stop") { boot.stop() }
-            guarded("release") { boot.release() }
-        }.start()
+        guarded("stop") { boot.stop() }
+        guarded("release") { boot.release() }
     }
 
     private fun cancelDeadlines(attempt: Attempt) {

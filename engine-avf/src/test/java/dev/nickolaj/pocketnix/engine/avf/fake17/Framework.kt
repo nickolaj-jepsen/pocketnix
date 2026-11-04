@@ -28,6 +28,7 @@ object World {
     var useSixteen = false
     var rawOnly = true
     var noSetConfig = false
+    var deadBinder: Any? = null
 
     fun reset() {
         capabilities = 3
@@ -45,6 +46,7 @@ object World {
         useSixteen = false
         rawOnly = true
         noSetConfig = false
+        deadBinder = null
     }
 }
 
@@ -200,6 +202,7 @@ interface IVirtualizationService {
 
 private class RealBinder : IVirtualizationService {
     override fun createVm(config: VirtualMachineConfigParcel, consoleOut: Any?, consoleIn: Any?, log: Any?, dump: Any?): Any {
+        if (World.deadBinder === this) throw RuntimeException(android.os.DeadObjectException())
         World.created.add(config)
         return Any()
     }

@@ -57,12 +57,14 @@ internal interface AvfVm {
     /** Asks the VM to end, which [AvfCallback.onStopped] tells of. */
     fun stop()
 
-    /** Whether the VM runs. Conservatively true if it can't be asked. */
-    fun isRunning(): Boolean
+    /** What the platform says now. On the one object it keeps per name, so it speaks of the latest `run`. */
+    fun status(): VmStatus
 
     /** A stream to a guest's vsock [port]. @throws IOException while nothing accepts there */
     fun connect(port: Long): AgentStream
 }
+
+internal enum class VmStatus { RUNNING, STOPPED, UNKNOWN }
 
 internal interface AvfCallback {
     fun onError(code: Int, message: String?)
@@ -72,8 +74,14 @@ internal interface AvfCallback {
 
 /** The VM's output, in a way that a stop can end a read without closing what the platform owns. */
 internal interface ConsoleSource : Closeable {
-    /** Reads up to [buffer]'s size: the bytes read, 0 after [timeoutMs] with none, -1 at the end. */
-    fun read(buffer: ByteArray, timeoutMs: Int): Int
+    /**
+     * Reads up to [buffer]'s size: the bytes read, or -1 at the end. With [block] it waits for output until [wake], and
+     * without it, or woken, it answers 0 when there's none.
+     */
+    fun read(buffer: ByteArray, block: Boolean): Int
+
+    /** Ends any [read]'s wait, and any later one's. */
+    fun wake()
 }
 
 /** What a launch asks of AVF. Pure data, which [planLaunch] decides. */
@@ -110,6 +118,9 @@ internal class GuestRamBacking(
     /** The config going to virtmgr carries it. */
     val carried: () -> Unit
 )
+
+/** A config couldn't be built, which AVF hasn't seen, so nothing it could refuse is to blame. */
+internal class AvfConfigFailed(cause: Throwable) : IOException("AVF wouldn't take this VM's config: ${cause.message ?: cause}", cause)
 
 /** A VM stored from an earlier launch can't take this launch's config; removing it is the cure. */
 internal class StoredVmUnusable(message: String, cause: Throwable? = null) : IOException(message, cause)

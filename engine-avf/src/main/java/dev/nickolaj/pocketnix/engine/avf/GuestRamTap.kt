@@ -52,9 +52,16 @@ internal class GuestRamTap(private val classes: ClassSource) {
      * @throws GuestRamNotCarried when it couldn't: nothing was created, or what was has been stopped by [stopVm]
      */
     fun run(vm: Any, ram: GuestRamBacking, startVm: () -> Unit, stopVm: () -> Unit) {
-        val tap = Tap(ram)
+        lateinit var tap: Tap
         val installed = try {
-            install(vm, tap)
+            val holder = holderFor(vm)
+            val field = serviceClass!!.fieldNamed(FIELD_BINDER)!!.apply { isAccessible = true }
+            val current = field.get(holder) ?: throw IllegalStateException("no binder")
+            val handler = if (Proxy.isProxyClass(current.javaClass)) Proxy.getInvocationHandler(current) as? Tap else null
+            val real = handler?.real ?: current
+            tap = Tap(ram, real)
+            field.set(holder, Proxy.newProxyInstance(binderInterface!!.classLoader, arrayOf(binderInterface), tap))
+            Installed(holder, field, real)
         } catch (e: Exception) {
             throw GuestRamNotCarried("the service holder can't be reached: $e", e)
         }
@@ -62,7 +69,7 @@ internal class GuestRamTap(private val classes: ClassSource) {
             startVm()
         } finally {
             tap.disarm()
-            installed.forEach { it.restore() }
+            installed.restore()
         }
         if (!tap.carried) {
             runCatching { stopVm() }
@@ -76,33 +83,14 @@ internal class GuestRamTap(private val classes: ClassSource) {
         }
     }
 
-    private fun install(vm: Any, tap: Tap): List<Installed> {
-        val holders = holdersFor(vm)
-        if (holders.isEmpty()) throw IllegalStateException("no service holder")
-        val field = serviceClass!!.fieldNamed(FIELD_BINDER)!!.apply { isAccessible = true }
-        return holders.map { holder ->
-            val current = field.get(holder) ?: throw IllegalStateException("no binder")
-            val real = (Proxy.isProxyClass(current.javaClass) && Proxy.getInvocationHandler(current) is Tap).let { stale ->
-                if (stale) (Proxy.getInvocationHandler(current) as Tap).real else current
-            }
-            tap.real = real
-            field.set(holder, Proxy.newProxyInstance(binderInterface!!.classLoader, arrayOf(binderInterface), tap))
-            Installed(holder, field, real)
-        }
-    }
-
-    private fun holdersFor(vm: Any): List<Any> {
+    /** What `run` will call `createVm` on: a final field is what it uses, and otherwise it looks the service up afresh. */
+    private fun holderFor(vm: Any): Any {
         val onVm = vm.javaClass.fieldNamed(FIELD_SERVICE)!!.apply { isAccessible = true }
-        val mine = onVm.get(vm)
-        // A final field is what `run` uses, whatever `getInstance` says; it doesn't look it up again.
-        if (Modifier.isFinal(onVm.modifiers)) return listOfNotNull(mine)
-        val fresh = serviceClass!!.methodNamed(METHOD_GET_INSTANCE)!!.apply { isAccessible = true }.invokeUnwrapped(null)
-        return listOfNotNull(fresh, mine).distinct()
+        val holder = if (Modifier.isFinal(onVm.modifiers)) onVm.get(vm) else serviceClass!!.methodNamed(METHOD_GET_INSTANCE)!!.apply { isAccessible = true }.invokeUnwrapped(null)
+        return holder ?: throw IllegalStateException("no service holder")
     }
 
-    private inner class Tap(private val ram: GuestRamBacking) : InvocationHandler {
-        lateinit var real: Any
-
+    private inner class Tap(private val ram: GuestRamBacking, val real: Any) : InvocationHandler {
         @Volatile private var armed = true
 
         @Volatile var carried = false

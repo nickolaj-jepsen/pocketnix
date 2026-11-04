@@ -166,7 +166,13 @@ internal class ReflectivePlatform(
         override fun open(spec: VmSpec): AvfVm {
             val phone = inspect()
             if (!phone.customImage) throw AvfMissing("This phone's AVF can't boot a custom image, which takes Android 15 or later: it has no VirtualMachineCustomImageConfig.")
-            val built = buildConfig(spec, phone)
+            val built = try {
+                buildConfig(spec, phone)
+            } catch (e: AvfMissing) {
+                throw e
+            } catch (e: Exception) {
+                throw AvfConfigFailed(e)
+            }
             val vm = try {
                 required(managerClass!!, "getOrCreate").invokeUnwrapped(manager, spec.name, built.config)!!
             } catch (e: AvfMissing) {
@@ -334,11 +340,11 @@ internal class ReflectivePlatform(
             required(cls, "stop").invokeUnwrapped(vm)
         }
 
-        override fun isRunning(): Boolean = try {
-            required(cls, "getStatus").invokeUnwrapped(vm) == STATUS_RUNNING
+        override fun status(): VmStatus = try {
+            if (required(cls, "getStatus").invokeUnwrapped(vm) == STATUS_RUNNING) VmStatus.RUNNING else VmStatus.STOPPED
         } catch (e: Exception) {
             Log.w(TAG, "getStatus: $e")
-            true
+            VmStatus.UNKNOWN
         }
 
         override fun connect(port: Long): AgentStream {
@@ -382,29 +388,43 @@ internal class ReflectivePlatform(
 
     /**
      * The framework's console streams don't own their descriptors, and it keeps those open across runs, so a read would
-     * never see the end, and closing wakes nothing. It waits with a timeout instead.
+     * never see the end, and closing wakes nothing. It waits on a pipe of its own too, which [wake] ends.
      */
     private class PollingConsole(private val input: InputStream) : ConsoleSource {
         private val descriptor = (input as? FileInputStream)?.fd
+        private val wakePipe = ParcelFileDescriptor.createPipe()
 
-        override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+        override fun read(buffer: ByteArray, block: Boolean): Int {
             if (descriptor != null) {
-                val poll = StructPollfd().apply {
+                val output = StructPollfd().apply {
                     fd = descriptor
                     events = OsConstants.POLLIN.toShort()
                 }
+                val woken = StructPollfd().apply {
+                    fd = wakePipe[0].fileDescriptor
+                    events = OsConstants.POLLIN.toShort()
+                }
                 try {
-                    if (Os.poll(arrayOf(poll), timeoutMs) == 0) return 0
+                    Os.poll(arrayOf(output, woken), if (block) -1 else 0)
                 } catch (e: ErrnoException) {
                     if (e.errno == OsConstants.EINTR) return 0
                     throw IOException("console poll: ${e.message}", e)
                 }
+                if (output.revents.toInt() == 0) return 0
             }
-            val n = input.read(buffer)
-            return if (n == 0) 0 else n
+            return input.read(buffer)
         }
 
-        override fun close() = input.close()
+        override fun wake() {
+            // Closing the write end is what poll sees.
+            runCatching { wakePipe[1].close() }
+        }
+
+        override fun close() {
+            runCatching { input.close() }
+            runCatching { wakePipe[1].close() }
+            runCatching { wakePipe[0].close() }
+        }
     }
 
     /**

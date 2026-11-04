@@ -3,13 +3,14 @@ package dev.nickolaj.pocketnix.engine.avf
 /** `VirtualMachineCallback.STOP_REASON_*`, AOSP's values. At 17 the callback passes virtualizationcommon's DeathReason through, whose names go further. */
 internal object StopReasons {
     const val VIRTUALIZATION_SERVICE_DIED = -1
+    const val KILLED = 1
     const val SHUTDOWN = 3
     const val REBOOT = 5
 
     private val NAMES = mapOf(
         VIRTUALIZATION_SERVICE_DIED to "VIRTUALIZATION_SERVICE_DIED",
         0 to "INFRASTRUCTURE_ERROR",
-        1 to "KILLED",
+        KILLED to "KILLED",
         2 to "UNKNOWN",
         SHUTDOWN to "SHUTDOWN",
         4 to "START_FAILED",

@@ -79,8 +79,7 @@ class AvfEngine internal constructor(
 
     override fun requirements(context: Context): List<Requirement> {
         val feature = runCatching { context.packageManager.hasSystemFeature(SYSTEM_FEATURE) }.getOrDefault(false)
-        val phone = platform.inspect()
-        return avfRequirements(context, feature && phone.canBoot, whyNot = if (feature) phone.whyNotBootable() else null)
+        return avfRequirementsOn(context, feature, platform.inspect())
     }
 
     override fun start(settings: () -> VmSettings, console: ConsoleLog) = lifecycle.start(settings, console)
@@ -101,7 +100,7 @@ class AvfEngine internal constructor(
                 throw IOException("This phone's hypervisor runs protected VMs only, and pocketnix needs a non-protected one.")
             }
             if (settings.network && manager.networkBuiltIn() == false) {
-                console.append("\r\n[This phone's AVF was built without networking: the guest has no network.]\r\n")
+                context.note("\r\n[This phone's AVF was built without networking: the guest has no network.]\r\n")
             }
 
             while (true) {
@@ -112,13 +111,15 @@ class AvfEngine internal constructor(
                 } catch (e: GuestRamNotCarried) {
                     if (!refusals.refuseGuestRam()) throw IOException("guest RAM: ${e.message}", e)
                     Log.w(TAG, "guest RAM refused, launching on crosvm's RAM (the GPU isn't to blame)", e)
-                    console.append("\r\n[Guest RAM didn't reach the VM: starting it on its own RAM.]\r\n")
+                    context.note("\r\n[Guest RAM didn't reach the VM: starting it on its own RAM.]\r\n")
                 } catch (e: VmServiceDied) {
                     // The descriptor can be what killed it, and nothing says otherwise.
                     if (!plan.guestRam || !refusals.refuseGuestRam()) throw e
                     Log.w(TAG, "AVF's service died with guest RAM along, launching without", e)
-                    console.append("\r\n[Android's VM service died: starting the VM on its own RAM.]\r\n")
+                    context.note("\r\n[Android's VM service died: starting the VM on its own RAM.]\r\n")
                 } catch (e: AvfMissing) {
+                    throw e
+                } catch (e: AvfConfigFailed) {
                     throw e
                 } catch (e: StoredVmUnusable) {
                     throw IOException("The VM stored from before can't be used: ${e.message}", e)
@@ -126,7 +127,7 @@ class AvfEngine internal constructor(
                     if (context.stopRequested) throw e
                     if (plan.spec.gpu != GpuChoice.GFXSTREAM || !refusals.refuseGpu()) throw e
                     Log.w(TAG, "a GPU launch failed, launching without", e)
-                    console.append("\r\n[The VM didn't start with the phone's GPU: starting it without.]\r\n")
+                    context.note("\r\n[The VM didn't start with the phone's GPU: starting it without.]\r\n")
                 }
             }
         }
@@ -147,7 +148,7 @@ class AvfEngine internal constructor(
                 boot.started()
                 return boot
             } catch (e: Throwable) {
-                boot?.release() ?: ram.release()
+                boot?.discard() ?: ram.release()
                 throw e
             }
         }
@@ -259,6 +260,9 @@ fun avfRequirements(context: Context, hasAvf: Boolean, whyNot: String? = null): 
     )
 }
 
+/** [avfRequirements] on a phone with or without the [feature] that [phone] looks like this: a feature alone boots nothing. */
+internal fun avfRequirementsOn(context: Context, feature: Boolean, phone: AvfInspection): List<Requirement> = avfRequirements(context, feature && phone.canBoot, whyNot = if (feature) phone.whyNotBootable() else null)
+
 /** One running VM, or one on its way, and the only holder of what goes with it. */
 private class AvfBoot(
     private val vm: AvfVm,
@@ -280,6 +284,13 @@ private class AvfBoot(
 
     /** What this launch got, which [release] doesn't change for whoever asks afterwards. */
     @Volatile private var guestRam = false
+
+    /** A launch gave up on this boot and may try again, on a boot of its own. */
+    @Volatile private var discarded = false
+
+    // Under this object's lock: `run` hasn't returned, and an end that came meanwhile.
+    private var runReturned = false
+    private var endDuringRun: Int? = null
     private var pump: ConsolePump? = null
     private var input: OutputStream? = null
 
@@ -309,9 +320,20 @@ private class AvfBoot(
         pump = ConsolePump(vm.consoleOutput(), console).also { it.start() }
     }
 
-    /** The platform has the VM. */
+    /** The platform has the VM. An end that came during `run` is judged now that there's a status to judge it by. */
     fun started() {
         guestRam = ram.mapped()
+        val end = synchronized(this) {
+            runReturned = true
+            endDuringRun
+        }
+        if (end != null) ended(end)
+    }
+
+    /** This launch's next try won't be this boot: nothing the platform says of it matters any more. */
+    fun discard() {
+        discarded = true
+        release()
     }
 
     override fun onError(code: Int, message: String?) {
@@ -321,17 +343,41 @@ private class AvfBoot(
 
     override fun onStopped(reason: Int) {
         Log.i(TAG, "VM stopped: ${StopReasons.describe(reason)}")
+        if (discarded) return
+        val waiting = synchronized(this) {
+            if (!runReturned) endDuringRun = reason
+            !runReturned
+        }
+        if (!waiting) ended(reason)
+    }
+
+    private fun ended(reason: Int) {
+        // The platform keeps one object per name, whose one callback can hear a stop of the VM before this one (15 to 16-qpr2 by
+        // `executeCallback`, 17 by `setCallback` rebinding the old translator). Callback identity can't tell them apart: this can.
+        if (vm.status() == VmStatus.RUNNING) {
+            Log.w(TAG, "an end while the VM runs is an earlier VM's: ${StopReasons.describe(reason)}")
+            return
+        }
         this.reason = reason
         context.exited()
     }
 
-    override fun stop() = vm.stop()
+    override fun stop() {
+        try {
+            vm.stop()
+        } catch (e: Exception) {
+            Log.w(TAG, "stop: $e")
+            // Not running, as it says. No end will come for a VM that's already gone.
+            if (vm.status() == VmStatus.STOPPED) ended(StopReasons.KILLED)
+        }
+    }
 
     override fun agentAnswered() {
         answered = true
     }
 
-    override fun stillAlive(): Boolean = vm.isRunning()
+    // Only its end says so. From 16 on `stop` drops the VM, and so its status, whatever crosvm goes on doing.
+    override fun stillAlive(): Boolean = reason == null
 
     override fun outcome(stopRequested: Boolean): BootOutcome {
         val gpuLaunch = vm.got.gpu == GpuChoice.GFXSTREAM
@@ -381,6 +427,7 @@ private class ConsolePump(private val source: ConsoleSource, private val console
 
     fun stop() {
         stopping = true
+        source.wake()
     }
 
     private fun run() {
@@ -388,19 +435,28 @@ private class ConsolePump(private val source: ConsoleSource, private val console
         try {
             while (true) {
                 // What's already there when it stops is still the VM's output.
-                val n = source.read(buffer, if (stopping) 0 else POLL_MS)
+                val n = source.read(buffer, !stopping)
                 if (n < 0 || (n == 0 && stopping)) break
-                if (n > 0) console.append(buffer, 0, n)
+                if (n > 0) deliver(buffer, n)
             }
-        } catch (e: IOException) {
-            Log.d("AvfEngine", "console: $e")
+        } catch (e: Throwable) {
+            Log.w(TAG, "console: $e")
         } finally {
             runCatching { source.close() }
         }
     }
 
+    private fun deliver(buffer: ByteArray, count: Int) {
+        try {
+            console.append(buffer, 0, count)
+        } catch (e: Throwable) {
+            // One tab's trouble: the log and the other tabs still want the VM's output.
+            Log.w(TAG, "a console tab: $e")
+        }
+    }
+
     private companion object {
+        const val TAG = "AvfEngine"
         const val BUFFER = 16 * 1024
-        const val POLL_MS = 250
     }
 }

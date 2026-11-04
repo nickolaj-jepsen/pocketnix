@@ -9,7 +9,6 @@ import java.io.OutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 
 /** A phone with everything, unless a test says otherwise. */
 internal val FULL_PHONE = AvfInspection(
@@ -43,6 +42,11 @@ internal class FakePlatform(var phone: AvfInspection = FULL_PHONE) : AvfPlatform
     /** Called in each open, before the VM is made. */
     var onOpen: (VmSpec) -> Unit = {}
 
+    // The platform keeps one object per name: one callback slot, one status, whichever open a caller came through.
+    @Volatile var slot: AvfCallback? = null
+
+    @Volatile var running = false
+
     override fun inspect() = phone
 
     override fun manager(): AvfManager? = if (hasManager) Manager() else null
@@ -71,7 +75,17 @@ internal class FakePlatform(var phone: AvfInspection = FULL_PHONE) : AvfPlatform
 internal class FakeVm(val spec: VmSpec, private val platform: FakePlatform) : AvfVm {
     override val got = GotConfig(spec.gpu, spec.audio, spec.network, spec.balloon)
 
-    lateinit var callbacks: AvfCallback
+    /** What this VM says of itself, through the platform's one slot: its end sets the status only if it's the latest. */
+    val callbacks = object : AvfCallback {
+        override fun onError(code: Int, message: String?) {
+            platform.slot?.onError(code, message)
+        }
+
+        override fun onStopped(reason: Int) {
+            if (platform.vms.lastOrNull() === this@FakeVm) platform.running = false
+            platform.slot?.onStopped(reason)
+        }
+    }
     var ran = false
     var ramOnRun: GuestRamBacking? = null
     val stops = CountDownLatch(1)
@@ -79,13 +93,19 @@ internal class FakeVm(val spec: VmSpec, private val platform: FakePlatform) : Av
 
     /** What a stop does: the platform answering, by default. */
     var onStop: () -> Unit = { callbacks.onStopped(1) }
-    var running = false
+
+    /** The platform's one status, as this VM's only caller sees it. */
+    var running: Boolean
+        get() = platform.running
+        set(value) {
+            platform.running = value
+        }
     val consoleOut = FakeConsole()
     val consoleIn = ByteArrayOutputStream()
     var dial: () -> AgentStream = { throw IOException("nothing accepts") }
 
     override fun setCallback(callback: AvfCallback) {
-        callbacks = callback
+        platform.slot = callback
     }
 
     override fun consoleOutput() = consoleOut
@@ -93,11 +113,17 @@ internal class FakeVm(val spec: VmSpec, private val platform: FakePlatform) : Av
     override fun consoleInput(): OutputStream = consoleIn
 
     override fun run(ram: GuestRamBacking?) {
-        platform.onRun(this, ram)
+        // Running from the moment the platform has it, as an end during `run` has to be able to say otherwise.
+        running = true
+        try {
+            platform.onRun(this, ram)
+        } catch (e: Exception) {
+            running = false
+            throw e
+        }
         ramOnRun = ram
         ram?.carried?.invoke()
         ran = true
-        running = true
     }
 
     override fun stop() {
@@ -107,7 +133,7 @@ internal class FakeVm(val spec: VmSpec, private val platform: FakePlatform) : Av
         onStop()
     }
 
-    override fun isRunning() = running
+    override fun status() = if (running) VmStatus.RUNNING else VmStatus.STOPPED
 
     override fun connect(port: Long): AgentStream = dial()
 }
@@ -117,10 +143,14 @@ internal class FakeConsole : ConsoleSource {
 
     @Volatile var closed = false
 
-    override fun read(buffer: ByteArray, timeoutMs: Int): Int {
-        val next = lines.poll(timeoutMs.toLong(), TimeUnit.MILLISECONDS) ?: return 0
+    override fun read(buffer: ByteArray, block: Boolean): Int {
+        val next = (if (block) lines.take() else lines.poll()) ?: return 0
         System.arraycopy(next, 0, buffer, 0, next.size)
         return next.size
+    }
+
+    override fun wake() {
+        lines.add(ByteArray(0))
     }
 
     override fun close() {

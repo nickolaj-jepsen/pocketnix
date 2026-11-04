@@ -414,7 +414,18 @@ class ReflectivePlatformTest {
         World.replaceServiceBeforeRun = true
         assertThrows(GuestRamNotCarried::class.java) { vm.run(backing()) }
         assertEquals("createVm went by on the new service", 1, World.created.size)
-        assertFalse(vm.isRunning())
+        assertEquals(VmStatus.STOPPED, vm.status())
+    }
+
+    @Test
+    fun aDeadServiceLeftOnTheVmIsntWhatTheFieldGoesThrough() {
+        val vm = manager().openVm()
+        vm.run(null)
+        // virtmgr dies and the VM keeps its old holder: `run` will use a new one, from `getInstance`.
+        World.deadBinder = dev.nickolaj.pocketnix.engine.avf.fake17.VirtualizationService.getInstance().getBinder()
+        World.service = null
+        vm.run(backing())
+        assertEquals(1, World.created.last().getRawConfig().customMemoryBackingFiles!!.size)
     }
 
     @Test
