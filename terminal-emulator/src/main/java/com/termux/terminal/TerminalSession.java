@@ -37,6 +37,18 @@ public final class TerminalSession extends TerminalOutput {
     /** Reads taken after the end before giving up on a backend still writing: its contract says it won't. */
     private static final int MAX_READS_AFTER_EXIT = 64;
 
+    /**
+     * The most one message on the main thread takes in, as a few bytes of output can cost a screenful of work: what's between
+     * two messages, as input, gets its turn. An app-not-responding kill powers off the VM.
+     */
+    static final int MAX_DRAIN_BYTES = 4 * 1024;
+
+    // The last of each in a batch: each is a binder call a few bytes can ask for, and the later one replaces the earlier.
+    private String mClipInBatch;
+    private boolean mNotifyInBatch;
+    private String mNotifyTitleInBatch;
+    private String mNotifyBodyInBatch;
+
     public final String mHandle = UUID.randomUUID().toString();
 
     TerminalEmulator mEmulator;
@@ -67,7 +79,7 @@ public final class TerminalSession extends TerminalOutput {
 
     private final Integer mTranscriptRows;
 
-    private final byte[] mReceiveBuffer = new byte[64 * 1024];
+    private final byte[] mReceiveBuffer = new byte[MAX_DRAIN_BYTES];
 
     /** A drain message is on its way, so more output needs no other. */
     private final AtomicBoolean mDrainPosted = new AtomicBoolean();
@@ -346,7 +358,7 @@ public final class TerminalSession extends TerminalOutput {
 
     @Override
     public void onCopyTextToClipboard(String text) {
-        mClient.onCopyTextToClipboard(this, text);
+        mClipInBatch = text;
     }
 
     @Override
@@ -366,7 +378,19 @@ public final class TerminalSession extends TerminalOutput {
 
     @Override
     public void onNotify(String title, String body) {
-        mClient.onNotify(this, title, body);
+        mNotifyInBatch = true;
+        mNotifyTitleInBatch = title;
+        mNotifyBodyInBatch = body;
+    }
+
+    private void deliverBatch() {
+        String clip = mClipInBatch;
+        mClipInBatch = null;
+        if (clip != null) mClient.onCopyTextToClipboard(this, clip);
+        if (mNotifyInBatch) {
+            mNotifyInBatch = false;
+            mClient.onNotify(this, mNotifyTitleInBatch, mNotifyBodyInBatch);
+        }
     }
 
     /**
@@ -395,6 +419,7 @@ public final class TerminalSession extends TerminalOutput {
         int read = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
         if (read > 0) {
             feed(mReceiveBuffer, read);
+            deliverBatch();
             screenMaybeChanged();
         }
         if (mExitReported.get() && (read <= 0 || ++mReadsAfterExit >= MAX_READS_AFTER_EXIT)) {

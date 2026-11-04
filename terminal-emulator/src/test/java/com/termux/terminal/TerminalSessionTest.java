@@ -15,11 +15,14 @@ public class TerminalSessionTest extends TestCase {
     private static final class Client implements TerminalSessionClient {
         int textChanges;
         int finished;
+        final java.util.List<String> copied = new java.util.ArrayList<>();
+        final java.util.List<String> notified = new java.util.ArrayList<>();
 
         @Override public void onTextChanged(TerminalSession s) { textChanges++; }
         @Override public void onTitleChanged(TerminalSession s) {}
         @Override public void onSessionFinished(TerminalSession s) { finished++; }
-        @Override public void onCopyTextToClipboard(TerminalSession s, String text) {}
+        @Override public void onCopyTextToClipboard(TerminalSession s, String text) { copied.add(text); }
+        @Override public void onNotify(TerminalSession s, String title, String body) { notified.add(body); }
         @Override public void onBell(TerminalSession s) {}
         @Override public void onColorsChanged(TerminalSession s) {}
         @Override public void onTerminalCursorStateChange(boolean state) {}
@@ -120,6 +123,28 @@ public class TerminalSessionTest extends TestCase {
         session.drainOutput();
         backend.out("a");
         assertEquals(2, posts[0]);
+    }
+
+    public void testOneMessageTakesInABoundedAmount() throws Exception {
+        session.setDrainPosterForTest(() -> true);
+        started();
+        byte[] output = new byte[3 * TerminalSession.MAX_DRAIN_BYTES];
+        java.util.Arrays.fill(output, (byte) 'a');
+        backend.sink.onOutput(output, 0, output.length);
+        session.mMainThreadHandler.handleMessage(new android.os.Message());
+        byte[] rest = new byte[output.length];
+        assertEquals(output.length - TerminalSession.MAX_DRAIN_BYTES, session.mProcessToTerminalIOQueue.read(rest, false));
+    }
+
+    public void testABatchMakesOneClipboardWriteAndOneNotification() {
+        started();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 20; i++) sb.append("\033]52;c;QQ==\007\033]9;first\007");
+        sb.append("\033]52;c;Qg==\007\033]9;last\007");
+        backend.out(sb.toString());
+        session.drainOutput();
+        assertEquals(java.util.Collections.singletonList("B"), client.copied);
+        assertEquals(java.util.Collections.singletonList("last"), client.notified);
     }
 
     public void testTheEndReleasesAHoldBeforeItsTold() {
