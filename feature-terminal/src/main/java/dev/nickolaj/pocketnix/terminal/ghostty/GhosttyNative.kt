@@ -62,6 +62,33 @@ internal object GhosttyNative {
 
     /** Frees the copy a [main] read of the primary screen may have kept. */
     external fun dropCopy(handle: Long)
+
+    /** Packs what changed on screen, or everything if [full], into direct [buffer] from its start; answers the bytes used, which [GhosttyGrid.apply] reads. */
+    external fun render(handle: Long, buffer: ByteBuffer, full: Boolean): Int
+
+    /** Lets go of a program's hold on the screen. */
+    external fun endHold(handle: Long)
+
+    /** Moves the viewport by [rows], up being negative. */
+    external fun scroll(handle: Long, rows: Int)
+
+    external fun scrollToBottom(handle: Long)
+
+    /** Selects between two cells, rows counted from the active area's first; false if a row isn't there. */
+    external fun select(handle: Long, startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): Boolean
+
+    /** Selects the word at a cell of the viewport; false if there's no such cell. */
+    external fun selectWord(handle: Long, row: Int, column: Int): Boolean
+
+    external fun clearSelection(handle: Long)
+
+    external fun selectionText(handle: Long): ByteArray?
+
+    /** The link at a cell of the viewport. */
+    external fun hyperlinkAt(handle: Long, row: Int, column: Int): ByteArray?
+
+    /** What a mouse event sends the program. `ghostty_shim.h`'s `pn_mouse` says what its arguments mean. */
+    external fun mouse(handle: Long, action: Int, button: Int, x: Float, y: Float, metaState: Int, pressed: Boolean): ByteArray?
 }
 
 /** What a native call caused, for the main thread to act on. `ghostty_shim.h`'s `PN_EVENT_*` is the other side. */
@@ -78,6 +105,8 @@ internal sealed interface GhosttyEvent {
 
     data object Colors : GhosttyEvent
 
+    data object Frame : GhosttyEvent
+
     companion object {
         fun decode(bytes: ByteArray?): List<GhosttyEvent> {
             val b = wrap(bytes ?: return emptyList())
@@ -92,6 +121,7 @@ internal sealed interface GhosttyEvent {
                         3 -> add(notification(payload))
                         4 -> add(Copy(String(payload)))
                         5 -> add(Colors)
+                        6 -> add(Frame)
                     }
                 }
             }

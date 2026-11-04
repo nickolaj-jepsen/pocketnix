@@ -136,3 +136,62 @@ void FN(dropCopy)(JNIEnv *env, jobject self, jlong handle) {
   (void)self;
   pn_drop_copy(term(handle));
 }
+
+jint FN(render)(JNIEnv *env, jobject self, jlong handle, jobject buffer, jboolean full) {
+  (void)self;
+  uint8_t *dst = (*env)->GetDirectBufferAddress(env, buffer);
+  jlong cap = (*env)->GetDirectBufferCapacity(env, buffer);
+  if (!dst || cap <= 0) return 0;
+  return (jint)pn_render(term(handle), dst, (size_t)(cap > INT32_MAX ? INT32_MAX : cap), full);
+}
+
+void FN(endHold)(JNIEnv *env, jobject self, jlong handle) {
+  (void)env;
+  (void)self;
+  pn_end_hold(term(handle));
+}
+
+void FN(scroll)(JNIEnv *env, jobject self, jlong handle, jint rows) {
+  (void)env;
+  (void)self;
+  pn_scroll(term(handle), rows);
+}
+
+void FN(scrollToBottom)(JNIEnv *env, jobject self, jlong handle) {
+  (void)env;
+  (void)self;
+  pn_scroll_to_bottom(term(handle));
+}
+
+jboolean FN(select)(JNIEnv *env, jobject self, jlong handle, jint startRow, jint startColumn, jint endRow, jint endColumn) {
+  (void)env;
+  (void)self;
+  return pn_select(term(handle), startRow, startColumn, endRow, endColumn);
+}
+
+jboolean FN(selectWord)(JNIEnv *env, jobject self, jlong handle, jint row, jint column) {
+  (void)env;
+  (void)self;
+  return pn_select_word(term(handle), row, column);
+}
+
+void FN(clearSelection)(JNIEnv *env, jobject self, jlong handle) {
+  (void)env;
+  (void)self;
+  pn_clear_selection(term(handle));
+}
+
+jbyteArray FN(selectionText)(JNIEnv *env, jobject self, jlong handle) {
+  (void)self;
+  return array(env, pn_selection_text(term(handle)));
+}
+
+jbyteArray FN(hyperlinkAt)(JNIEnv *env, jobject self, jlong handle, jint row, jint column) {
+  (void)self;
+  return array(env, pn_hyperlink_at(term(handle), row, column));
+}
+
+jbyteArray FN(mouse)(JNIEnv *env, jobject self, jlong handle, jint action, jint button, jfloat x, jfloat y, jint metaState, jboolean pressed) {
+  (void)self;
+  return array(env, pn_mouse(term(handle), action, button, x, y, metaState, pressed));
+}

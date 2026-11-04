@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalPalette
 import java.io.IOException
 import java.lang.ref.Cleaner
+import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -35,6 +36,8 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
     private val drainScheduled = AtomicBoolean()
     private val drain = Runnable { drainOutput() }
     private val dropCopy = Runnable { synchronized(lock) { GhosttyNative.dropCopy(handle) } }
+    private val endHold = Runnable { endHeldFrame() }
+    private var holdTimed = false
 
     /** What the backend reported, for the main thread to act on. */
     @Volatile private var exit: Exit? = null
@@ -105,11 +108,28 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         val n = output.read(outputBatch)
         if (n > 0) {
             feed(outputBatch, n)
-            // Output inside a synchronized update shows when its close arrives, in one piece.
-            if (!native(false, GhosttyNative::synchronizedOutput)) listener?.screenChanged()
+            // Output inside a synchronized update shows when its close arrives, in one piece, or when the program has been too long about it.
+            if (native(false, GhosttyNative::synchronizedOutput)) {
+                if (!holdTimed) {
+                    holdTimed = true
+                    handler.postDelayed(endHold, MAX_HOLD_MS)
+                }
+            } else {
+                handler.removeCallbacks(endHold)
+                holdTimed = false
+                listener?.screenChanged()
+            }
         }
         if (!output.isEmpty) scheduleDrain()
         exit?.let(::end)
+    }
+
+    /** Lets go of a program's hold on the screen. As [drainOutput], for a test: the stub `Handler` runs no timer. */
+    @VisibleForTesting
+    fun endHeldFrame() {
+        holdTimed = false
+        native(Unit, GhosttyNative::endHold)
+        listener?.screenChanged()
     }
 
     private fun end(exit: Exit) {
@@ -164,6 +184,8 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
                 is GhosttyEvent.Copy -> listener?.copy(event.text)
 
                 GhosttyEvent.Colors -> listener?.colorsChanged()
+
+                GhosttyEvent.Frame -> listener?.screenChanged()
             }
         }
     }
@@ -253,6 +275,28 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         }
     }
 
+    /** See [GhosttyNative.render]; 0 before the first [resize]. */
+    internal fun render(buffer: ByteBuffer, full: Boolean): Int = native(0) { GhosttyNative.render(it, buffer, full) }
+
+    /** Sends the program a mouse event, as its modes encode it: `ghostty_shim.h`'s `pn_mouse`. */
+    internal fun mouse(action: Int, button: Int, x: Float, y: Float, metaState: Int, pressed: Boolean) {
+        native(null) { GhosttyNative.mouse(it, action, button, x, y, metaState, pressed) }?.let(::send)
+    }
+
+    internal fun scroll(rows: Int) = native(Unit) { GhosttyNative.scroll(it, rows) }
+
+    internal fun scrollToBottom() = native(Unit, GhosttyNative::scrollToBottom)
+
+    internal fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): Boolean = native(false) { GhosttyNative.select(it, startRow, startColumn, endRow, endColumn) }
+
+    internal fun selectWord(row: Int, column: Int): Boolean = native(false) { GhosttyNative.selectWord(it, row, column) }
+
+    internal fun clearSelection() = native(Unit, GhosttyNative::clearSelection)
+
+    internal fun selectionText(): String? = native(null, GhosttyNative::selectionText)?.let { String(it) }
+
+    internal fun hyperlinkAt(row: Int, column: Int): String? = native(null) { GhosttyNative.hyperlinkAt(it, row, column) }?.let { String(it) }
+
     override fun setTheme(palette: TerminalPalette) {
         this.palette = palette
         applyTheme(palette)
@@ -290,6 +334,9 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         // TerminalSession's bounds on a tab's output and input.
         const val OUTPUT_BYTES = 64 * 1024
         const val MAX_PENDING_INPUT = 16L shl 20
+
+        // The library's docs' figure: a program can hold the screen no longer, and can't push this back.
+        const val MAX_HOLD_MS = 1000L
         val END_OF_INPUT = ByteArray(0)
         val CLEANER: Cleaner = Cleaner.create()
     }
