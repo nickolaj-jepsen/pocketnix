@@ -133,11 +133,32 @@
             | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android|nix develop")))
             | select(any(.value.steps[]; ((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true))
             | .key' <<<"$parsed")
-          # A job building those holds them, and its APKs carry QEMU: it publishes through neither door.
-          publishing=$(jq -r '.jobs // {} | to_entries[]
-            | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android")))
-            | select(any(.value.steps[]; ((.run // "") | test("cachix push")) or ((.uses // "") | startswith("actions/upload-artifact"))))
-            | .key' <<<"$parsed")
+          # A job building those holds them, and its APKs carry QEMU: it publishes through neither door,
+          # but for exactly one shape, QEMU's source and then its binaries, by name, on main only: those
+          # paths' own derivations hold their closures to themselves.
+          publishing=$(jq -r --arg cache "$3" '
+            .on as $trigger
+            | def lines: [.value.steps // [] | .[] | .run // "" | split("\n")[] | sub("^ +"; "") | sub(" +$"; "")];
+              def builds: "source=$(nix build -L .#qemu-android-source --no-link --print-out-paths)",
+                "jnilibs=$(nix build -L .#qemu-android-jnilibs --no-link --print-out-paths)";
+              def closures: "test \"$(nix path-info -r \"$source\" \"$jnilibs\" | wc -l)\" = 2";
+              def pushes: "cachix push \($cache) \"$source\"", "cachix push \($cache) \"$jnilibs\"";
+              def actions: [.value.steps[] | select((.uses // "") | startswith("cachix/cachix-action"))];
+              def only_qemu_published: lines as $l
+                | (.value.if == "github.event_name == \u0027push\u0027")
+                and ($trigger.push.branches == ["main"])
+                and ($trigger.push.tags == null)
+                and (actions | length > 0 and all(.with.skipPush == true))
+                and (any(.value.steps[]; (.uses // "") | startswith("actions/upload-artifact")) | not)
+                and ($l | map(select(test("\\.#|nix develop|nix run|gradle|cachix |nix copy|nix-store|upload"))) == [builds, pushes])
+                and ($l | index(closures)) != null
+                and ($l | index(closures)) > ($l | index("jnilibs=$(nix build -L .#qemu-android-jnilibs --no-link --print-out-paths)"))
+                and ($l | index(closures)) < ($l | index("cachix push \($cache) \"$source\""));
+              .jobs // {} | to_entries[]
+              | select(any(.value.steps // [] | .[]; (.run // "") | test("\\.#gradle|\\.#qemu-android|nix develop")))
+              | select(any(.value.steps[]; ((.run // "") | test("cachix ")) or ((.uses // "") | startswith("actions/upload-artifact"))))
+              | select(only_qemu_published | not)
+              | .key' <<<"$parsed")
           [ -z "$publishing" ] || { echo "$file: these jobs build the Android SDK or QEMU and publish: $publishing" >&2; exit 1; }
           checksPushed=$(jq -r '.jobs // {} | to_entries[]
             | select((.value."runs-on" // "") | test("arm") | not)
@@ -201,7 +222,29 @@
       cacheStep = readOnlyCache;
       extraRun = "nix flake check -L";
     };
+    "QEMU's source, then its binaries, by name" = qemuPublish {};
   };
+  # QEMU's one publishing job; each of `refusedCache`'s differs from it in the one way its name says.
+  qemuBuilds = ["source=$(nix build -L .#qemu-android-source --no-link --print-out-paths)" "jnilibs=$(nix build -L .#qemu-android-jnilibs --no-link --print-out-paths)"];
+  qemuClosures = ''test "$(nix path-info -r "$source" "$jnilibs" | wc -l)" = 2'';
+  qemuPushes = [''cachix push ${cache.name} "$source"'' ''cachix push ${cache.name} "$jnilibs"''];
+  qemuPublish = {
+    lines ? qemuBuilds ++ [qemuClosures] ++ qemuPushes,
+    condition ? "github.event_name == 'push'",
+    trigger ? {
+      push.branches = ["main"];
+      pull_request = {};
+    },
+    cacheStep ? readOnlyCache,
+    extraSteps ? [],
+  }:
+    json "workflow.yml" {
+      on = trigger;
+      jobs.publish = {
+        "if" = condition;
+        steps = [cacheStep {run = lib.concatLines lines;}] ++ extraSteps;
+      };
+    };
   refusedAssets = {
     "a name one character off" = fixture {names = [(oneCharOff (lib.head assetNames))] ++ lib.tail assetNames;};
     "a name missing" = fixture {names = lib.tail assetNames;};
@@ -262,6 +305,63 @@
     "x86_64 building the checks and pushing by hand" = fixture {
       cacheStep = readOnlyCache;
       extraRun = "nix flake check -L\ncachix push ${cache.name} /nix/store/x";
+    };
+    "QEMU's binaries pushed before their source" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures] ++ lib.reverseList qemuPushes;
+    };
+    "QEMU's binaries pushed with no source" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures (lib.last qemuPushes)];
+    };
+    "QEMU's source pushed with no binaries" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures (lib.head qemuPushes)];
+    };
+    "a third push beside QEMU's" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures] ++ qemuPushes ++ [''cachix push ${cache.name} "$other"''];
+    };
+    "QEMU pushed by a result link" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures "cachix push ${cache.name} ./result" (lib.last qemuPushes)];
+    };
+    "another attribute built beside QEMU's" = qemuPublish {
+      lines = ["nix build .#qemu-android"] ++ qemuBuilds ++ [qemuClosures] ++ qemuPushes;
+    };
+    "QEMU's source from another attribute" = qemuPublish {
+      lines = ["source=$(nix build -L .#qemu-android --no-link --print-out-paths)" (lib.last qemuBuilds) qemuClosures] ++ qemuPushes;
+    };
+    "gradle beside QEMU's publish" = qemuPublish {
+      lines = qemuBuilds ++ ["nix run .#gradle -- assembleDebug" qemuClosures] ++ qemuPushes;
+    };
+    "nix develop beside QEMU's publish" = qemuPublish {
+      lines = qemuBuilds ++ ["nix develop --command true" qemuClosures] ++ qemuPushes;
+    };
+    "an uploaded artifact beside QEMU's publish" = qemuPublish {
+      extraSteps = [{uses = "actions/upload-artifact@v4";}];
+    };
+    "a copy by hand beside QEMU's publish" = qemuPublish {
+      lines = qemuBuilds ++ [qemuClosures] ++ qemuPushes ++ ["nix copy --to s3://x /nix/store/x"];
+    };
+    "a watching cachix beside QEMU's publish" = qemuPublish {
+      lines = ["cachix watch-store ${cache.name} &"] ++ qemuBuilds ++ [qemuClosures] ++ qemuPushes;
+    };
+    "QEMU's publish under an action that pushes" = qemuPublish {
+      cacheStep = {
+        uses = "cachix/cachix-action@v16";
+        "with".name = cache.name;
+      };
+    };
+    "QEMU's publish on every event" = qemuPublish {condition = "true";};
+    "QEMU's publish on any branch" = qemuPublish {trigger.push = {};};
+    "QEMU's publish on a tag" = qemuPublish {
+      trigger.push = {
+        branches = ["main"];
+        tags = ["v*"];
+      };
+    };
+    "QEMU's publish without checking its closures" = qemuPublish {lines = qemuBuilds ++ qemuPushes;};
+    "QEMU's closures checked after the push" = qemuPublish {
+      lines = qemuBuilds ++ qemuPushes ++ [qemuClosures];
+    };
+    "QEMU's closures checked before the binaries are built" = qemuPublish {
+      lines = [(lib.head qemuBuilds) qemuClosures (lib.last qemuBuilds)] ++ qemuPushes;
     };
     "gradle under an action that pushes" = fixture {extraRun = "nix run .#gradle -- assembleDebug";};
     "nix develop under an action that pushes" = fixture {extraRun = "nix develop --command ./gradlew assembleRelease";};

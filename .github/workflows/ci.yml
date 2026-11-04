@@ -6,8 +6,8 @@ on:
   pull_request:
 
 # Only aarch64 pushes what it builds to the pocketnix Cachix cache, so desktops
-# download those builds instead of emulating them. The others build what we don't
-# publish, and fork PRs have no token and only read.
+# download those builds instead of emulating them, and qemu-android pushes two paths
+# by name. The others build what we don't publish, and fork PRs have no token and only read.
 jobs:
   # The guest's own AVF image, booted and switched under QEMU TCG.
   aarch64:
@@ -54,14 +54,41 @@ jobs:
           skipPush: true
       - run: nix flake check -L
 
+  # QEMU's binaries for `nix develop`, with their licences, and their source first, so that a binary is
+  # never up without it. Their build needs the NDK, whose terms forbid redistributing it, so the action
+  # only reads and each path goes up by name; checks.wire allows no other shape of this. Each path's
+  # closure is itself, which its build fails on otherwise, and this says so again before the push.
+  qemu-android:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: pocketnix
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - name: Publish QEMU's source, then its binaries
+        run: |
+          source=$(nix build -L .#qemu-android-source --no-link --print-out-paths)
+          jnilibs=$(nix build -L .#qemu-android-jnilibs --no-link --print-out-paths)
+          test "$(nix path-info -r "$source" "$jnilibs" | wc -l)" = 2
+          cachix push pocketnix "$source"
+          cachix push pocketnix "$jnilibs"
+
+  # After qemu-android, so that on main it downloads them; on a PR that job is skipped, and this
+  # builds its own. It runs even if the push failed, as its tests don't depend on the cache.
   android:
+    needs: qemu-android
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
       # closure with it, whatever a pushFilter says: gradle's closure holds them. So this job only
-      # reads, and publishes nothing: its APKs carry QEMU, whose source sits beside a release's APK only.
+      # reads, and publishes nothing: an APK's source sits beside a release's APK only.
       - uses: cachix/cachix-action@v16
         with:
           name: pocketnix
