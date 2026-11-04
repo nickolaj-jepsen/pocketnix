@@ -188,6 +188,14 @@ class GhosttyRenderTest {
     }
 
     @Test
+    fun aWideCellThatWontFitLeavesABlankAtTheRowsEnd() {
+        feed("x".repeat(COLUMNS - 1) + "\u4e16")
+        render()
+        assertEquals(" ", grid.lines[0].text(COLUMNS - 1))
+        assertEquals("\u4e16", grid.lines[1].text(0))
+    }
+
+    @Test
     fun aGraphemeKeepsItsCombiningMarksAndAnOverlongOneIsCut() {
         feed("é")
         feed("\r\nz" + "́".repeat(100))
@@ -368,6 +376,13 @@ class GhosttyRenderTest {
         awaitTyped("\u001b[<0;3;2M\u001b[<0;3;2m\u001b[<64;3;2M\u001b[<65;3;2M")
     }
 
+    @Test
+    fun aHeldButtonsMotionReportsAsDragging() {
+        feed("\u001b[?1002h\u001b[?1006h")
+        model.mouse(MOUSE_MOTION, MOUSE_LEFT, 8.5f * CELL_WIDTH, 0.5f * CELL_HEIGHT, 0, true)
+        awaitTyped("\u001b[<32;9;1M")
+    }
+
     private fun awaitTyped(expected: String) {
         val deadline = System.currentTimeMillis() + 5000
         while (typed() != expected && System.currentTimeMillis() < deadline) Thread.yield()
@@ -482,6 +497,7 @@ class GhosttyRenderTest {
         // ghostty_shim.h's pn_mouse, whose buttons are GhosttyMouseButton's.
         const val MOUSE_PRESS = 0
         const val MOUSE_RELEASE = 1
+        const val MOUSE_MOTION = 2
         const val MOUSE_LEFT = 1
         const val MOUSE_WHEEL_UP = 4
         const val MOUSE_WHEEL_DOWN = 5
