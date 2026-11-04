@@ -2452,6 +2452,17 @@ fn distance(decoded: &[u8], stride: i32, want: &[u8], w: i32, h: i32) -> f64 {
     sum as f64 / n as f64
 }
 
+/// How many encoders the compositor is running right now.
+fn encoders_running(compositor: &Compositor) -> usize {
+    let pid = compositor.child.id();
+    let tasks = std::fs::read_dir(format!("/proc/{pid}/task")).unwrap();
+    tasks
+        .filter_map(|task| std::fs::read_to_string(task.unwrap().path().join("children")).ok())
+        .flat_map(|children| children.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+        .filter(|child| std::fs::read(format!("/proc/{child}/cmdline")).is_ok_and(|c| c.windows(7).any(|w| w == b"encoder")))
+        .count()
+}
+
 /// Every unit so far of a surface in video, from its last keyframe.
 fn units_since_keyframe(app: &App, surface: u32) -> Vec<&[u8]> {
     let units = &app.in_video[&surface];
@@ -2518,6 +2529,12 @@ fn busy_window_decodes(name: &str, w: i32, h: i32) {
     let unit = second.in_video[&window][0].1.clone();
     assert_eq!(again.flags & FLAG_FULL, FLAG_FULL);
     assert_eq!(decode(&[&unit], &format!("{name}-again"), cw as u32, ch as u32).len(), 1);
+    // The connection it replaced encodes nothing more: one stream, one encoder.
+    drop(app);
+    wait_for("the old connection's encoder to end", || {
+        let _ = second.next();
+        encoders_running(&compositor) == 1
+    });
     drop(drawer.finish());
 }
 
@@ -2711,6 +2728,7 @@ fn per_window_video_an_idle_surface_leaves_with_nothing_else_going_on() {
     assert!(paused.elapsed() < Duration::from_secs(8), "it took {:?} to leave", paused.elapsed());
     let got = &app.layers[&window].pixels;
     assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
+    wait_for("its encoder to end", || encoders_running(&compositor) == 0);
     drop(drawer.finish());
     let _ = std::fs::remove_dir_all(dir);
 }
