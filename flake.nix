@@ -83,10 +83,11 @@
         # `pocketnix deploy compositor`'s default. It links cross libraries the guest lacks:
         # deploy rewrites it to the guest's own (nix/deploy-rewrite.nix).
         pocketnix-compositor-cross-aarch64 = pkgs.pkgsCross.aarch64-multiplatform.callPackage ./nix/compositor.nix {};
-        # The QEMU engine's executables, for arm64 Android; the APK carries `qemu-android-jnilibs`.
+        # The QEMU engine's executables, for arm64 Android. The APK carries `qemu-android-jnilibs`'
+        # `jniLibs/`, and CI pushes it, with its licences, after `qemu-android-source`.
         qemu-android = qemuAndroid.qemu;
         vhost-device-vsock-android = qemuAndroid.vhost-device-vsock;
-        qemu-android-jnilibs = qemuAndroid.jniLibs;
+        qemu-android-jnilibs = thirdParty.jniLibs;
         # What publishing those owes (nix/third-party): the app's notices, and the release's source archive.
         qemu-android-notices = thirdParty.notices;
         qemu-android-source = thirdParty.tarball;
@@ -398,7 +399,7 @@
           # Its autologin is root.
           prompt = ''@[^ ]+:~\][$#]'';
         };
-        x86_64-linux.third-party = thirdParty.check;
+        x86_64-linux.third-party = thirdParty.check (import ./nix/android.nix {pkgs = androidPkgs;}).env;
         # x86_64 only: CI's aarch64 job pushes what it builds, and this builds edk2 from QEMU's tree,
         # which a push would publish without its licences' notices.
         x86_64-linux.qemu-engine = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {

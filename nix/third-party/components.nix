@@ -12,7 +12,7 @@
   vsockFile = "libvhost-device-vsock.so";
   staticInQemu = "static in ${qemuFile}";
 in {
-  inherit qemuFile vsockFile;
+  inherit qemuFile vsockFile vhost-device-vsock;
 
   linked = let
     inputs = d: lib.filter lib.isDerivation ((d.buildInputs or []) ++ (d.propagatedBuildInputs or []));

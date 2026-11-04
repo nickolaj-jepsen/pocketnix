@@ -1,6 +1,7 @@
 # What publishing the APK's Nix-built executables owes, for the x86_64 flake outputs and Gradle:
-# `notices` (the app's Licences screen) and `source` (QEMU's corresponding source, a release asset).
-# None of these build QEMU or need the NDK, so a build of them can't publish what the NDK's terms forbid.
+# `notices` (the app's Licences screen), `tarball` (QEMU's corresponding source, a release asset and on
+# the cache) and `jniLibs` (the executables with their notices, as CI pushes them). Only `jniLibs`
+# builds QEMU, and it holds nothing of the build; `notices`, `tarball` and `check` don't need the NDK.
 {
   nixpkgs,
   qemuAndroid ? import ../qemu-android {inherit nixpkgs;},
@@ -10,6 +11,7 @@
   build = pkgs.buildPackages;
   version = lib.fileContents ../../VERSION;
   nixpkgsLock = (lib.importJSON ../../flake.lock).nodes.nixpkgs.locked;
+  cacheUrl = (import ../wire.nix).release.cache.url;
   components = import ./components.nix {inherit pkgs qemu vhost-device-vsock;};
   changes = import ./qemu-changes.nix;
 
@@ -47,7 +49,8 @@
     + ''
 
       QEMU's source, with these changes and the recipe that applies them, is published
-      beside this app's APK as pocketnix-qemu-source-${version}.tar.gz.
+      beside this app's APK as pocketnix-qemu-source-${version}.tar.gz, and beside the
+      binaries on the pocketnix binary cache.
     '');
   # A date from the pin, so a bump can't leave it stale.
   statement = build.runCommand "pocketnix-qemu-changes" {} ''
@@ -190,14 +193,55 @@
       done < crates
     '';
 
+  # On a cache there's no APK around a binary, so this path answers for itself: the licences, the changes,
+  # and where its source is. The source's path is text, not a reference, or a cold `nix develop` would
+  # download 150 MB of it.
+  sourcePath = builtins.unsafeDiscardStringContext "${source.tarball}";
+  jniLibsReadme = build.writeText "README.md" ''
+    # QEMU and vhost-device-vsock for pocketnix ${version}
+
+    What pocketnix's APK carries, for arm64 Android, under `jniLibs/`. Modified QEMU under the GNU GPL
+    v2: `licences/texts/qemu/COPYING` is the licence, `CHANGES.txt` says what's changed and when, and
+    `licences/native.tsv` lists every component in these files with its licence and texts.
+
+    The complete corresponding source is on the same cache, under this store path:
+
+        ${sourcePath}
+
+    Fetch it with `nix copy --from ${cacheUrl} ${sourcePath}`, or from this repository's flake at the
+    same commit with `nix build .#qemu-android-source`.
+  '';
+  jniLibs =
+    build.runCommand "pocketnix-qemu-android-${version}" {
+      allowedRequisites = [];
+    } ''
+      mkdir -p $out/jniLibs
+      cp -r ${qemuAndroid.jniLibs}/. $out/jniLibs/
+      cp -r ${notices} $out/licences
+      cp ${statement} $out/CHANGES.txt
+      cp ${jniLibsReadme} $out/README.md
+      chmod -R u+w $out
+
+      # Every executable here has its notice, and each notice's file is here.
+      (cd $out/jniLibs/arm64-v8a && ls | LC_ALL=C sort) > carried
+      cut -f6 $out/licences/native.tsv | tr , '\n' | grep . | LC_ALL=C sort -u > named
+      diff -u --label "the files under jniLibs/" carried --label "the files licences/native.tsv names" named >&2 \
+        || { echo "these binaries and their notices differ" >&2; exit 1; }
+      for f in licences/texts/qemu/COPYING licences/texts/qemu/LICENSE CHANGES.txt; do
+        [ -s "$out/$f" ] || { echo "$f is missing, and GPLv2 asks for it with the binary" >&2; exit 1; }
+      done
+    '';
+
   source = import ./qemu-source.nix {
     inherit nixpkgs pkgs components statement notices version nixpkgsLock patchName cargoDeps;
   };
 in {
-  inherit notices statement;
+  inherit notices statement jniLibs;
   inherit (source) tarball;
-  check = import ./check.nix {
-    inherit pkgs qemu components changes version fromNixpkgs patchName notices nixpkgsLock cargoDeps;
-    inherit (source) tarball sourceFile;
-  };
+  check = devShellEnv:
+    import ./check.nix {
+      inherit devShellEnv jniLibs;
+      inherit pkgs qemu components changes version fromNixpkgs patchName notices nixpkgsLock cargoDeps;
+      inherit (source) tarball sourceFile;
+    };
 }

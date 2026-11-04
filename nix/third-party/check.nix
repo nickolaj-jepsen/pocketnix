@@ -6,6 +6,8 @@
   qemu,
   components,
   changes,
+  devShellEnv,
+  jniLibs,
   version,
   nixpkgsLock,
   fromNixpkgs,
@@ -50,8 +52,17 @@
     fi
   '';
 
-  nonFree =
-    map (e: e.key) (lib.filter (e: lib.any (l: !(l.free or true)) (lib.toList (e.drv.meta.license or []))) real);
+  nonFree = map (e: e.key) (lib.filter (e: lib.any (l: !(l.free or true)) (lib.toList (e.drv.meta.license or []))) (real
+    ++ [
+      {
+        key = "vhost-device-vsock";
+        drv = components.vhost-device-vsock;
+      }
+    ]));
+
+  # By name, not by context: this check doesn't build QEMU.
+  discard = builtins.unsafeDiscardStringContext;
+  publishedPath = discard "${jniLibs}";
 
   ownPatches = map patchName (lib.filter (p: !fromNixpkgs p) qemu.patches);
   pins = {
@@ -81,6 +92,10 @@ in
     same "what QEMU's build links" ${lines "linked" expectedLinked} \
       "nix/third-party/components.nix's source" ${lines "listed" listed}
     same "nothing unfree" /dev/null "QEMU's inputs with an unfree licence" ${lines "unfree" nonFree}
+
+    # What the app builds from is the one path CI pushes, or the cache would never be used.
+    same "the path CI pushes" ${lines "published" ["${publishedPath}/jniLibs" "${publishedPath}/licences"]} \
+      "what nix/android.nix gives Gradle" ${lines "gradle" [(discard devShellEnv.POCKETNIX_QEMU_JNILIBS) (discard devShellEnv.POCKETNIX_QEMU_NOTICES)]}
 
     # The firmware image whose contents components.nix states.
     top=$({ tar tf ${components.other.edk2.src} || true; } | head -1 | cut -d/ -f1)

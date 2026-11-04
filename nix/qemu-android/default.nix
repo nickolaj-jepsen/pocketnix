@@ -14,12 +14,13 @@
 in {
   inherit pkgs qemu vhost-device-vsock;
   # Its file names are engine-qemu's QEMU_EXECUTABLES and QEMU_FIRMWARE. The firmware goes the same
-  # way: Android extracts by name, and QEMU reads it from nativeLibraryDir.
+  # way: Android extracts by name, and QEMU reads it from nativeLibraryDir. The compiled-in store paths
+  # go, as nothing on a phone reads them: nix/third-party publishes this, and a path takes its closure
+  # with it, which would be QEMU's and glib's outputs with no licence beside them, or the NDK's, whose
+  # terms forbid redistributing it.
   jniLibs =
     pkgs.buildPackages.runCommand "pocketnix-qemu-jnilibs" {
-      # The NDK's terms forbid redistributing it, and a path published anywhere takes its closure
-      # with it: anything more in the closure fails the build, not the publish.
-      allowedRequisites = ["out" qemu pkgs.glib];
+      allowedRequisites = [];
     } ''
       dir=$out/arm64-v8a
       mkdir -p $dir
@@ -38,5 +39,6 @@ in {
           exit 1
         fi
       done
+      ${pkgs.buildPackages.removeReferencesTo}/bin/remove-references-to -t ${qemu} -t ${pkgs.glib} $dir/*
     '';
 }

@@ -30,9 +30,10 @@ in {
     # AGP fetches a dynamically linked aapt2 from Maven, which can't run on NixOS.
     GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
     # Native code from Nix, one variable per module that packages it, which reads it from its build.gradle.kts.
-    POCKETNIX_QEMU_JNILIBS = "${qemuAndroid.jniLibs}";
+    # The path CI pushes: the APK takes only these directories of it, not its README or CHANGES.txt.
+    POCKETNIX_QEMU_JNILIBS = "${thirdParty.jniLibs}/jniLibs";
     # Their licences and ours: the app's notices (the third-party-notices plugin reads it).
-    POCKETNIX_QEMU_NOTICES = "${thirdParty.notices}";
+    POCKETNIX_QEMU_NOTICES = "${thirdParty.jniLibs}/licences";
     POCKETNIX_GHOSTTY_VT = "${ghostty.android "${sdkRoot}/ndk/${ndkVersion}"}";
   };
 }
