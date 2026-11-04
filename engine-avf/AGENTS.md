@@ -92,7 +92,15 @@ that cross directories.
   twice, from the death recipients as well.
 - `onError` comes only from a payload's `notifyError` in the guest, so a custom image rarely sends it and nothing
   promises `onStopped` after it.
-- `VirtualMachineException.getCode()` is new in 17. Up to 16, an incompatible config is only its message.
+- `VirtualMachineException.getCode()` is in 16-qpr2 and 17. At 15 and 16, an incompatible config is only its message.
+- The manager caches one `VirtualMachine` per name, with one callback slot from 15 to 16-qpr2, so a late stop of the
+  VM before can reach the newest boot's callback: `AvfBoot` asks the status before it believes an end.
+- From 16 `stop()` runs `dropVm`, so `getStatus` says stopped at once, whatever crosvm goes on doing: only `onStopped`
+  confirms a stop. At 17 a guest's own stop doesn't run `dropVm`, by the swapped arguments above, and `checkStopped`
+  passes all the same as `getState` says dead.
+- `mMemoryManagementCallbacks` is decided when the `VirtualMachine` is built, from the stored config: in the first
+  process after a guest-RAM launch, a crosvm-RAM launch has its balloon but no trim callbacks. At 16 only,
+  `onTrimMemory` takes `mLock` on the main thread, so a hung `run` plus a trim is an ANR; 17 moved it to an executor.
 - `isFeatureEnabled` is a binder call that spawns a virtmgr and needs `MANAGE_VIRTUAL_MACHINE`, so it's for a launch,
   not for `caps`. With networking compiled out it's false and virtmgr ignores `networkSupported` with a warning.
 - The hidden-API policy hides a member by leaving it out of `getMethods`, not by throwing, so a failed exemption looks
