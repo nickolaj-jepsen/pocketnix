@@ -2336,10 +2336,11 @@ impl Drawer {
                     let (w, h) = (client.width, client.height);
                     client.draw(&pictures[(frame % BLOCK_FRAMES) as usize], [0, 0, w, h], false);
                     frame += 1;
+                    client.roundtrip();
                 } else if frame > 0 {
+                    // Silent: a request from it would make the compositor flush, as nothing else may.
                     l.store(frame - 1, Ordering::Release);
                 }
-                client.roundtrip();
                 std::thread::sleep(period);
             }
             client
@@ -2628,20 +2629,38 @@ fn per_window_video_a_window_hidden_gets_pixels_with_its_client_idle() {
     let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
     until_in_video(&mut app, window);
 
-    let want = drawer.pause();
-    // What the client drew before it paused may still be on its way.
-    app.sync();
-    app.show(window, false);
-    let pixels = app.wait_commit("FULL pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
-    assert_ne!(pixels.flags & FLAG_FULL, 0, "a hidden window's reference copy");
-    assert_eq!(app.layers[&window].pixels.len(), want.len());
-    let got = &app.layers[&window].pixels;
-    assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
-    assert!(!app.in_video.contains_key(&window));
+    // Straight away, not when idleness would have taken it out anyway. A stalled machine can
+    // miss that once, so it has a few tries.
+    let mut left_at_once = false;
+    for _ in 0..3 {
+        let want = drawer.pause();
+        let paused = Instant::now();
+        app.show(window, false);
+        let pixels = app.wait_commit("FULL pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+        left_at_once = paused.elapsed() < Duration::from_millis(900);
+        assert_ne!(pixels.flags & FLAG_FULL, 0, "a hidden window's reference copy");
+        assert!(!app.in_video.contains_key(&window));
+        let got = &app.layers[&window].pixels;
+        assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
 
-    // Visible again, video comes back once its client is drawing.
+        // Visible again, video comes back once its client is drawing.
+        app.show(window, true);
+        drawer.resume();
+        until_in_video(&mut app, window);
+        if left_at_once {
+            break;
+        }
+    }
+    assert!(left_at_once, "the window's surface left video no sooner than an idle one does");
+
+    // Hidden with its client still drawing, it stays out of video until it's shown again.
+    app.show(window, false);
+    app.wait_commit("FULL pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_FULL != 0);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "VIDEO to a hidden window");
+    }
     app.show(window, true);
-    drawer.resume();
     until_in_video(&mut app, window);
     drop(drawer.finish());
 }
@@ -2670,6 +2689,25 @@ fn per_window_video_an_idle_surface_leaves_and_frees_its_slot() {
     until_in_video(&mut app, second);
     drop(first_drawer.finish());
     drop(second_drawer.finish());
+}
+
+#[test]
+fn per_window_video_an_idle_surface_leaves_with_nothing_else_going_on() {
+    let Some(encoder) = encoder_path() else { return };
+    let compositor = video_compositor("video-idle-alone", &encoder);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, window);
+    // Past this its client is silent and the app has nothing to say: only the compositor can act,
+    // which it does long before anything else in it happens to wake it.
+    let want = drawer.pause();
+    let paused = Instant::now();
+    let left = app.wait_commit("the idle surface's pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(left.flags & FLAG_FULL, 0, "leaving video");
+    assert!(paused.elapsed() < Duration::from_secs(8), "it took {:?} to leave", paused.elapsed());
+    let got = &app.layers[&window].pixels;
+    assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
+    drop(drawer.finish());
 }
 
 #[test]
@@ -2805,6 +2843,26 @@ fn per_window_video_an_encoder_that_dies_leaves_pixels() {
 #[test]
 fn per_window_video_an_encoder_that_hangs_leaves_pixels() {
     survives_a_broken_encoder("video-hung-encoder", "exec sleep 1000");
+}
+
+#[test]
+fn per_window_video_an_encoder_dying_mid_stream_leaves_full_pixels() {
+    let Some(encoder) = encoder_path() else { return };
+    let body = format!("'{}' \"$@\" <&0 &\nreal=$!\nsleep 1\nkill -9 $real\nexit 0", encoder.display());
+    let (compositor, dir) = broken_encoder_compositor("video-dying-encoder", &body);
+    let mut app = App::connect_video(&compositor, 4);
+    let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
+    until_in_video(&mut app, window);
+    // App::commit refuses a non-FULL pixel commit after VIDEO: one on its way to the encoder when
+    // it died has to become FULL.
+    let c = app.wait_commit("pixels", |c| c.surface == window && c.encoding != ENCODING_VIDEO && c.flags & FLAG_BUFFER != 0);
+    assert_ne!(c.flags & FLAG_FULL, 0);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        assert_ne!(next_buffer(&mut app, window).encoding, ENCODING_VIDEO, "VIDEO after its encoder failed");
+    }
+    drop(drawer.finish());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
