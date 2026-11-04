@@ -69,9 +69,9 @@ opens with what it covers, and the NixOS VM tests run on x86_64 only.
 - `nix run .#gradle` is `./gradlew` with the Android SDK and the real agent,
   compositor and foot, which the JVM integration tests opt into
   (`POCKETNIX_AGENT`, `POCKETNIX_COMPOSITOR`, `POCKETNIX_SSHD`); plain `./gradlew` skips them.
-- Lint fails on errors; each module's `lint-baseline.xml` holds the warnings
-  from before it ran in CI. A new module needs one, as lint fails without it:
-  `nix run .#gradle -- :<module>:updateLintBaseline`.
+- Lint fails on errors. A module's `lint-baseline.xml`, where it has one, holds warnings from before
+  lint ran in CI. A baseline quotes source by line, so it's churn and a licence hazard, and a new module
+  goes without.
 - A NixOS VM test runs interactively with
   `nix run .#checks.x86_64-linux.<test>.driverInteractive`.
 
@@ -546,6 +546,20 @@ report's input latencies are its.
 
 `provision` grants them. By hand, they are [Getting started's](getting-started.md#permissions),
 for the debug build's package, `dev.nickolaj.pocketnix.debug`.
+
+## Provenance
+
+`third-party/source-provenance.tsv` says where each tree of third-party source comes from, its licence and its
+base. `checks.<system>.provenance` (`nix/provenance-check.py`) fails on a file that claims a copyright or licence
+outside a row, a row with no files, or a row disagreeing with `third-party/project.tsv`.
+
+`terminal-emulator/` and `terminal-view/` are upstream Termux at the commit the table names, under GPL-3.0-only with
+Apache-2.0 parts from Terminal Emulator for Android, which upstream doesn't mark per file. While they're in it, the APK
+as a whole is conveyed under GPLv3. `third-party/termux-base.sha256` holds the base's hashes, so the check knows each
+file's layer: unchanged carries no mark; changed says `// Modified by the pocketnix project, <date>: <what>` on its
+first line (GPLv3 section 5(a), Apache-2.0 section 4(b)); new says `// Written for pocketnix, not from upstream
+Termux: <licence>`. To take an upstream fix, read upstream's diff from the base, apply it, and move the hash only for a
+new base.
 
 ## Releasing
 

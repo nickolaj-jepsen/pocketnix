@@ -269,6 +269,7 @@
         };
         format = (import ./nix/treefmt.nix {inherit pkgs;}).check self;
         module-deps = import ./nix/module-deps.nix {inherit pkgs;};
+        provenance = import ./nix/provenance.nix {inherit pkgs;};
         remote-config = import ./nix/remote-config-check.nix {inherit pkgs self nixpkgs;};
         options-doc = pkgs.runCommand "pocketnix-options-doc-check" {} ''
           diff -u ${./docs/options.md} ${own.options-doc} || { echo "docs/options.md is stale: nix run .#options-doc" >&2; exit 1; }

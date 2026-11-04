@@ -34,12 +34,12 @@ flowchart TB
 | Directory | What |
 |---|---|
 | `app/` | The Android app (Kotlin, Compose), with the other modules under "App modules" beside it. |
-| `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, vendored and changed to run over a stream instead of a local subprocess. |
+| `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, changed to run over a stream instead of a local subprocess. Each changed file says so ([Provenance](development.md#provenance)). |
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't. |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
-| `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts. `nix/third-party` holds the native side and QEMU's source archive. |
+| `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts, and where third-party source in this repository comes from. `nix/third-party` holds the native side and QEMU's source archive. |
 
 ## App modules
 
@@ -49,11 +49,11 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | Module | Holds |
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults, and the APK's third-party notices. |
-| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, and the main activity's name. |
+| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules both foreground services keep. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
-| `:engine-disk` | `DiskImage` and `BootMenu`, shared by the engines that boot a local disk. |
-| `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
+| `:engine-disk` | `DiskImage`, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
+| `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. |
 | `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
@@ -80,7 +80,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 - An engine module reaches no feature module, so what it needs of one comes
   from `AppEngines`: `AvfEngine` takes `host.StorageBalloon`'s reserve as its
   `diskReserve`.
-- Each library but the vendored terminal ones applies one convention plugin from
+- Each library applies one convention plugin from
   `build-logic`, `pocketnix.android.library` or, with composables,
   `pocketnix.android.compose`; it holds the shared `android {}` defaults, so a
   module's build file has only its plugin, dependencies and what is its own. AGP's built-in Kotlin
@@ -140,7 +140,7 @@ agent and the app each list theirs.
 - A module's hidden-API prefixes go in `hiddenApis`, in `PocketnixApp`, which
   applies the whole list before any provider runs.
 - A new module goes in `settings.gradle.kts` and `:app`'s dependencies, with one
-  convention plugin and a lint baseline ([Test](development.md#test)). A
+  convention plugin and no lint baseline ([Test](development.md#test)). A
   `feature-` or `engine-` name already has its rule in `nix/module-deps.nix`.
 
 An engine registers the same way, in `AppEngines`, implementing `VmEngine` in

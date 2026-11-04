@@ -62,7 +62,9 @@ building it, the requirements, ssh access and the first boot.
 
 ## License
 
-GPL-3.0-or-later. The terminal libraries come from [Termux](https://github.com/termux/termux-app).
+GPL-3.0-or-later. The terminal libraries come from [Termux](https://github.com/termux/termux-app),
+under GPL-3.0-only with Apache-2.0 parts from Terminal Emulator for Android, so the APK as a whole is
+conveyed under GPLv3 while they're in it.
 The guest compositor (`compositor/`) started from
 [wprs](https://github.com/wayland-transpositor/wprs) and stays Apache-2.0
 (see `compositor/LICENSE` and `compositor/NOTICE`). The app's zstd decoder

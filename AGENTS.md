@@ -9,8 +9,11 @@ in `docs/development.md`.
 `docs/architecture.md` maps the directories. Beyond it:
 
 - The app is `dev.nickolaj.pocketnix`; debug builds add `.debug`.
-- `terminal-emulator/`, `terminal-view/` are vendored (Termux, by way of
-  Podroid): edit them freely; there is no upstream sync.
+- `terminal-emulator/`, `terminal-view/` are upstream Termux with this project's
+  layer on top. Edit them freely, and a changed file's first line says so with a date,
+  which `checks.<system>.provenance` enforces: `git log` separates the layers from the
+  commit that imported the base, and `third-party/source-provenance.tsv` names it, so an
+  upstream fix can be looked for.
 - The source directories' own `AGENTS.md` files hold the traps that bite
   there: read the one for the directory you change. A directory with no traps
   has no file.

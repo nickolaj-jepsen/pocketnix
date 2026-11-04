@@ -478,12 +478,21 @@ public final class TerminalSession extends TerminalOutput {
         @Override
         public void handleMessage(Message msg) {
             if (msg.what == MSG_SYNC_TIMEOUT) {
-                expireHold();
+                try {
+                    expireHold();
+                } catch (Throwable t) {
+                    Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Ending a hold failed", t);
+                }
                 return;
             }
             mDrainPosted.set(false);
-            expireHold();
-            if (drainOnce()) requestDrain();
+            try {
+                expireHold();
+                if (drainOnce()) requestDrain();
+            } catch (Throwable t) {
+                // A client's callback, on the main thread, where a crash powers the VM off.
+                Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Taking in output failed", t);
+            }
         }
 
     }
