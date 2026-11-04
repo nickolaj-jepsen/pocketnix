@@ -6,7 +6,9 @@ There are three ways in. The first two run a VM on the phone:
   through Obtainium), grant it the two AVF permissions once from a computer
   (see [Permissions](#permissions)), open it, and fill in the setup form. It
   downloads a NixOS image and configures it from the app; Configure changes
-  it later. The rest of this page is for the other way.
+  it later. On a phone without AVF there's nothing to grant and no computer
+  involved: the same guest runs emulated, under QEMU, and far slower. A boot takes
+  minutes, and the app says so. The rest of this page is for the other way.
 - **Your own flake**: describe the guest in Nix and provision it from your
   computer, as below. `pocketnix provision` without `--image` does the first
   way's setup over adb instead.
@@ -59,8 +61,8 @@ These are for a VM on the phone.
 - A phone whose AVF runs non-protected custom VMs (see [Tested
   devices](#tested-devices)). The app's first screen lists anything missing,
   and `pocketnix doctor` checks a phone over adb before anything is installed.
-  On a phone without AVF that screen offers a machine to connect to instead, and
-  asks for nothing else.
+  On a phone without AVF that screen offers the setup form and a machine to
+  connect to, and asks for no adb.
 - USB debugging on the phone, and `adb` on your machine (provisioning needs it
   once).
 - Nix with flakes, on a machine that can build `aarch64-linux`:

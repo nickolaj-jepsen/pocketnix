@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -67,12 +68,15 @@ class Vm internal constructor(
         SupervisorJob() + main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
     )
     private val sshKeys = engines.sshKeys
-    private val available = engines.available
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+    private val sharedPrefs = SharedKnobPrefs(app.getSharedPreferences(Settings.PREFS, Context.MODE_PRIVATE))
+
+    // The preference itself: a knob's value through Settings asks this what's visible.
+    private val runnable: () -> Set<String> = { engines.runnable(appInfo.debug && sharedPrefs.read(KnobRegistry.forceNoAvf.id, KnobType.BOOL) == true) }
 
     // Before anything that reads a guest's name of a preference or a file.
-    private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(SharedKnobPrefs(app.getSharedPreferences(Settings.PREFS, Context.MODE_PRIVATE)), appInfo.debug) }
-    val settings = Settings(app, guestStore.active.value, KnobInputs(appInfo, engines.available))
+    private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(sharedPrefs, appInfo.debug) }
+    val settings = Settings(app, guestStore.active.value, KnobInputs(appInfo, runnable))
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 
@@ -89,7 +93,7 @@ class Vm internal constructor(
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(
         guestStore,
-        engines::local,
+        { id -> engines.local(id, runnable()) },
         engines::remote,
         settings,
         console,
@@ -172,6 +176,7 @@ class Vm internal constructor(
                     }
                 }
         }
+        scope.launch { settings.flow(KnobRegistry.forceNoAvf).collect { active.followLocalEngine() } }
         scope.launch {
             // Kept for the next start: the GPU is fixed while the VM runs.
             control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
@@ -231,8 +236,11 @@ class Vm internal constructor(
 
     override fun unmetRequirements(): List<Requirement> = active.engine.value.requirements(app).filter { !it.satisfied }
 
-    /** Whether this phone can run the local guest's engine. */
-    fun localRunnable(): Boolean = active.local.id in available
+    /** Whether this phone can run the local guest's engine; one that's up evidently can. */
+    fun localRunnable(): Boolean = active.local.let { it.state.value.up() || it.id in runnable() }
+
+    /** Whether the local guest could start right now, or runs already: [localRunnable], with nothing left to set up. */
+    fun localStartable(): Boolean = localRunnable() && active.local.let { e -> e.state.value.up() || e.requirements(app).all { it.satisfied } }
 
     /** The first screen's setup form, a disk's prompt. */
     internal val setupForm get() = parts.setupForm

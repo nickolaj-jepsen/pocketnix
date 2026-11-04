@@ -340,7 +340,9 @@ ref. With no app connected, a request fails instead of queueing.
   built ([Updates](updates.md)).
 - Setup is either the first-run screen's one form (a managed guest from the
   release's base image) or `provision` (your own flake). The AVF permissions
-  need adb once either way, since only the shell user can grant them.
+  need adb once either way, since only the shell user can grant them. A phone
+  without AVF runs the same disk under QEMU, whatever the local record names,
+  and needs neither: the first-run form alone.
 - What changes with the system lives in the module and applies live; what
   must exist before boot, or only the phone knows, lives in the app.
   The exception is `pocketnix.guest.gpu.enable`, by choice: the GPU goes

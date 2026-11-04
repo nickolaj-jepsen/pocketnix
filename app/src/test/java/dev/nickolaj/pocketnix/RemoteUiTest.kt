@@ -109,9 +109,9 @@ class RemoteUiTest {
     @Test
     fun aPhoneThatCantRunItsVmOpensTheAppFromTheTile() {
         val phone = GuestRecord.Local("Phone", "avf")
-        assertTrue(tileOpensApp(phone, localRunnable = false))
-        assertFalse(tileOpensApp(phone, localRunnable = true))
-        assertFalse("a remote doesn't care", tileOpensApp(GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null), localRunnable = false))
+        assertTrue(tileOpensApp(phone, localStartable = false))
+        assertFalse(tileOpensApp(phone, localStartable = true))
+        assertFalse("a remote doesn't care", tileOpensApp(GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null), localStartable = false))
     }
 
     @Test

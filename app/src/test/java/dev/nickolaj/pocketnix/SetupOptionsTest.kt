@@ -61,6 +61,15 @@ class SetupOptionsTest {
     }
 
     @Test
+    fun withQemuAndNoAvfTheDiskIsAllThatsAskedForAndAMachineOffered() {
+        val o = setupOptions(listOf(disk), local = true, runnable = true)
+        assertEquals("no grant step", emptyList<Requirement>(), o.listed)
+        assertEquals(disk, o.disk)
+        assertTrue(o.remote)
+        assertEquals(emptyList<Requirement>(), o.moot)
+    }
+
+    @Test
     fun nothingUnmetOffersNothing() {
         assertEquals(SetupOptions(), setupOptions(emptyList(), local = true, runnable = false))
     }
@@ -78,6 +87,19 @@ class SetupOptionsTest {
         assertEquals("no prompt lists a fix", emptyList<String>(), prompts.map { it.text }.filter { it.isNotEmpty() })
         assertEquals("the card alone, and no setup form", listOf(rig.vm.appUi.noVmCard), prompts.mapNotNull { it.content })
         assertTrue(showsRequirements(VmPhase.Stopped, prompts.map { it.requirement }))
+    }
+
+    /** The screen on a phone with QEMU and no AVF, whose local record says avf as every record does: its engine's disk and nothing of AVF's. */
+    @Test
+    fun aPhoneWithQemuAndNoAvfOffersTheFormAndAMachineWithNoGrant() = VmRig(files, phone.dialer, engines = setOf("qemu")).use { rig ->
+        rig.local.unmet = listOf("avf.feature", "avf.grant.manage", DiskImage.REQUIREMENT)
+        rig.other.unmet = listOf(DiskImage.REQUIREMENT)
+        rig.onMain { rig.vm.appUi.checkRequirements() }
+        rig.await("the disk's prompt") { rig.vm.ui.requirements.value.map { it.requirement.id } == listOf(DiskImage.REQUIREMENT) }
+        val prompts = rig.vm.ui.requirements.value
+        assertEquals("nothing listed: no grant, no adb", emptyList<String>(), prompts.map { it.text }.filter { it.isNotEmpty() })
+        assertEquals("the setup form, which offers the machine itself", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
+        assertTrue(rig.vm.localRunnable())
     }
 
     @Test

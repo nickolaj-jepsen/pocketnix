@@ -36,9 +36,10 @@ private const val SETUP_ROOM_GB = 8
  * the release's base image becomes the disk and the VM boots, if by then
  * nothing else is missing. The guest's first rebuild applies the rest.
  * [onConnect] is the other way in: a machine that already runs the agent.
+ * [emulatedNote] is what someone about to wait on an emulated guest should know.
  */
 @Composable
-fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
+fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier, emulatedNote: String? = null) {
     val context = LocalContext.current
     val guest = context.guestLifecycle
     val managed = context.requireFeature<ManagedFeature>()
@@ -56,6 +57,7 @@ fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
             color = LocalContentColor.current.copy(alpha = 0.8f),
             fontSize = 13.sp
         )
+        if (emulatedNote != null) Text(emulatedNote, color = LocalContentColor.current.copy(alpha = 0.8f), fontSize = 13.sp)
         OutlinedTextField(
             user,
             { user = it.lowercase().take(32) },
@@ -96,11 +98,14 @@ fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
                 managed.install(Selections(user, services)) { if (guest.unmetRequirements().isEmpty()) guest.start() }
             }
         ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
-        Text(
-            "Or bring your own NixOS flake from a computer: `pocketnix provision --image …` (see the docs).",
-            color = LocalContentColor.current.copy(alpha = 0.6f),
-            fontSize = 12.sp
-        )
+        // `provision` is adb and AVF's grants, which a phone without AVF needn't have.
+        if (emulatedNote == null) {
+            Text(
+                "Or bring your own NixOS flake from a computer: `pocketnix provision --image …` (see the docs).",
+                color = LocalContentColor.current.copy(alpha = 0.6f),
+                fontSize = 12.sp
+            )
+        }
         TextButton(onClick = onConnect, enabled = !working) { Text("Or connect to a machine") }
     }
 }

@@ -19,6 +19,7 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
+import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopQuestion
@@ -49,6 +50,10 @@ const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
 const val BANNER_REMOTE_FAILED = "app.remote-failed"
 const val BANNER_NOT_CONNECTED = "app.not-connected"
+const val BANNER_SLOW_BOOT = "app.slow-boot"
+
+/** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
+internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
 
 /** The ⋮ entries that are the VM's own, whatever features there are. */
 fun appMenuEntries(
@@ -81,6 +86,8 @@ internal fun appBanners(
     capabilities: EngineCapabilities,
     /** What a remote's engine says of its link. */
     link: RemoteSignals = RemoteSignals(),
+    /** The engine boots far slower than hardware virtualisation does ([slowToBoot]). */
+    slowBoot: Boolean = false,
     bootMenu: () -> Unit = {},
     reviewHostKey: () -> Unit = {},
     copySshKey: () -> Unit = {}
@@ -95,6 +102,7 @@ internal fun appBanners(
         add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its tabs."))
     }
     if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
+    if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
             add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOf(UiAction("Boot menu", bootMenu))))
@@ -104,6 +112,9 @@ internal fun appBanners(
         }
     }
 }
+
+/** Whether [engine] boots a guest of its own and gives its agent longer than hardware virtualisation needs. */
+internal fun slowToBoot(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.agentLateMs > VmEngine.AGENT_LATE_MS
 
 /** What a remote's engine says of its link, for the banners. */
 internal data class RemoteSignals(
@@ -155,12 +166,13 @@ class AppUi(
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
     private val _unmet = MutableStateFlow(vm.unmetRequirements())
+    private val runnable = MutableStateFlow(localRunnable())
 
     /** What the active engine still needs from the phone: as of the last [checkRequirements]. */
     val unmet: StateFlow<List<Requirement>> = _unmet.asStateFlow()
 
     init {
-        scope.launch { combine(vm.engine, vm.state, setup) { _, _, _ -> }.collect { checkRequirements() } }
+        scope.launch { combine(vm.engine, vm.state, setup, vm.settings.flow(KnobRegistry.forceNoAvf)) { _, _, _, _ -> }.collect { checkRequirements() } }
     }
 
     /** The active guest's refused host key, and the question about it. */
@@ -185,6 +197,7 @@ class AppUi(
             phase,
             engine.capabilities,
             signals,
+            slowBoot = slowToBoot(engine),
             bootMenu = vm::restartWithBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey
@@ -214,7 +227,7 @@ class AppUi(
     /** The same beside what's still missing for the local guest. */
     internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
 
-    private val options: StateFlow<SetupOptions> = combine(unmet, vm.active.guest) { unmet, guest -> setupOptions(unmet, guest is GuestRecord.Local, localRunnable()) }
+    private val options: StateFlow<SetupOptions> = combine(unmet, vm.active.guest, runnable) { unmet, guest, runnable -> setupOptions(unmet, guest is GuestRecord.Local, runnable) }
         .stateIn(scope, SharingStarted.Eagerly, SetupOptions())
 
     /** The disk this phone can use, for the form that makes it; its form offers a machine itself. */
@@ -245,7 +258,11 @@ class AppUi(
     /** Reads [unmet] again: `pocketnix provision` grants and pushes while the app is open, so a screen asks as it resumes. */
     fun checkRequirements() {
         _unmet.value = vm.unmetRequirements()
+        runnable.value = localRunnable()
     }
+
+    /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */
+    fun setupNote(): String? = "$EMULATED_GUEST_NOTE The guest then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
 
     /** Asks whether to stop the VM, then does. */
     fun askStop() = confirm(stopQuestion(windowTitles(), vm.active.capabilities.value.power, vm.active.guest.value.name), vm::stop)

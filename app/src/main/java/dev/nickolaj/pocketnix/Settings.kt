@@ -36,13 +36,15 @@ interface KnobPrefs {
  * What [Visibility.When] predicates decide on, for every guest; the contract
  * is [VisibilityContext]'s. Safe from any thread.
  */
-class KnobInputs(private val app: AppInfo, private val engines: Set<String>) {
+class KnobInputs(private val app: AppInfo, private val engines: () -> Set<String>) {
+    constructor(app: AppInfo, engines: Set<String>) : this(app, { engines })
+
     private val seen = MutableStateFlow<Map<String, Map<String, Int>>>(emptyMap())
 
     /** Changes with what [context] returns. */
     val changes: StateFlow<Any> get() = seen
 
-    fun context(guest: GuestRecord) = VisibilityContext(app, engines, seen.value[guest.id])
+    fun context(guest: GuestRecord) = VisibilityContext(app, engines(), seen.value[guest.id])
 
     /** [guest]'s agent came up with [features], null from a legacy agent. */
     fun agentSeen(guest: GuestRecord, features: Map<String, Int>?) = seen.update { if (features == null) it - guest.id else it + (guest.id to features) }

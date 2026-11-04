@@ -154,6 +154,12 @@ class ActiveGuest(
         _capabilities.value = e.capabilities
     }
 
+    /** What the phone can run changed, so the local guest's engine may have: a local guest takes it now, unless its engine is up. */
+    fun followLocalEngine() {
+        val g = guest.value
+        if (g is GuestRecord.Local && !_engine.value.state.value.up()) setEngine(g)
+    }
+
     /** Whether the local VM runs behind another active guest or as the active one. */
     fun anyUp(): Boolean = local.state.value.up() || _engine.value.state.value.up()
 
@@ -245,8 +251,8 @@ class ActiveGuest(
         }
         val e = _engine.value
         if (e.state.value.up()) return
-        // An edit made while it was connected.
-        if (guest.value != engineRecord) setEngine(guest.value)
+        // An edit made while it was connected, or a change to what runs the local guest.
+        if (guest.value != engineRecord || (guest.value is GuestRecord.Local && e !== local)) setEngine(guest.value)
         val now = _engine.value
         prepare(now)
         boot(now)

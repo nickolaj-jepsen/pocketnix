@@ -37,8 +37,18 @@ internal class AppEngines(
         keystoreSshKeys(app.filesDir)
     )
 
-    /** The local guest's engine with [id]; [DEFAULT_LOCAL]'s for an id this build doesn't have. */
-    fun local(id: String): VmEngine = locals.firstOrNull { it.id == id } ?: locals.first { it.id == DEFAULT_LOCAL }
+    /**
+     * What runs a local record naming [id]: that engine if it's in [runnable], so a phone with AVF
+     * keeps what its record says, else the first that is. With none, the named one
+     * ([DEFAULT_LOCAL]'s for an id this build doesn't have), whose requirements say why it can't.
+     */
+    fun local(id: String, runnable: Set<String> = available): VmEngine {
+        val named = locals.firstOrNull { it.id == id } ?: locals.first { it.id == DEFAULT_LOCAL }
+        return named.takeIf { it.id in runnable } ?: locals.firstOrNull { it.id in runnable } ?: named
+    }
+
+    /** [available], without AVF when [noAvf] ([KnobRegistry.forceNoAvf]). */
+    fun runnable(noAvf: Boolean): Set<String> = if (noAvf) available - AvfEngine.ID else available
 
     fun remote(record: GuestRecord.Remote): VmEngine = remoteEngine(record, debug, sshKeys)
 

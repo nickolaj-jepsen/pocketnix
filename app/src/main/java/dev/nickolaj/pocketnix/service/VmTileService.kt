@@ -50,7 +50,7 @@ class VmTileService : TileService() {
     }
 
     private fun toggle() {
-        if (tileOpensApp(vm.active.guest.value, vm.localRunnable())) {
+        if (tileOpensApp(vm.active.guest.value, vm.localStartable())) {
             val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivityAndCollapse(PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE))
             return
@@ -79,8 +79,8 @@ class VmTileService : TileService() {
     }
 }
 
-/** Whether a tap can only open the app, which offers a machine: the local [guest]'s engine isn't one this phone can run. */
-internal fun tileOpensApp(guest: GuestRecord, localRunnable: Boolean): Boolean = guest is GuestRecord.Local && !localRunnable
+/** Whether a tap can only open the app, whose first screen says what's next: the local [guest] can't start yet ([Vm.localStartable]). */
+internal fun tileOpensApp(guest: GuestRecord, localStartable: Boolean): Boolean = guest is GuestRecord.Local && !localStartable
 
 /** The tile's subtitle: one short line under the label, for active [guest] in [phase]. */
 internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase, guest is GuestRecord.Local)}"

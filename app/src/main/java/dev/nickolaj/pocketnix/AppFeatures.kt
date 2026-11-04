@@ -268,7 +268,7 @@ internal class AppFeatures(
     }
 
     /** The form that makes the local guest's disk. */
-    val setupForm = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }) }
+    val setupForm = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }, emulatedNote = vm().appUi.setupNote()) }
 
     private val folders = SharedFolders(app, { guests.active.value }, { guests.guests.value })
     private val hostFs = HostFsFeature(
@@ -330,7 +330,7 @@ internal class AppFeatures(
         val engine = active.engine.value
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
-        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value}")
+        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
         add(sshKey)
         add(terminal.themeLine())
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
