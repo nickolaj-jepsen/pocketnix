@@ -261,6 +261,13 @@ class ReflectivePlatformTest {
         assertTrue(failure.message, "build" in failure.message!!)
     }
 
+    @Test
+    fun aMissingSetConfigIsMissingNotAnIncompatibleStoredVm() {
+        World.noSetConfig = true
+        val failure = assertThrows(AvfMissing::class.java) { manager().openVm() }
+        assertTrue(failure.message, "setConfig" in failure.message!!)
+    }
+
     class NoBuild {
         fun setName(v: String) = this
 

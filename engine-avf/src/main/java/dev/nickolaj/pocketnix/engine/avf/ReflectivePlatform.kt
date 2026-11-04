@@ -181,7 +181,7 @@ internal class ReflectivePlatform(
 
         /** Every launch runs with its own config, also when the VM was stored from before. */
         private fun setConfig(vm: Any, config: Any) {
-            val setter = vm.javaClass.methodNamed("setConfig") ?: throw StoredVmUnusable("this phone's VirtualMachine has no setConfig")
+            val setter = required(vm.javaClass, "setConfig")
             try {
                 setter.invokeUnwrapped(vm, config)
             } catch (e: Exception) {

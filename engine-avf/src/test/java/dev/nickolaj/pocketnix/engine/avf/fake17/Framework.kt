@@ -27,6 +27,7 @@ object World {
     var replaceServiceBeforeRun = false
     var useSixteen = false
     var rawOnly = true
+    var noSetConfig = false
 
     fun reset() {
         capabilities = 3
@@ -43,8 +44,12 @@ object World {
         replaceServiceBeforeRun = false
         useSixteen = false
         rawOnly = true
+        noSetConfig = false
     }
 }
+
+/** A VM of a build that has no `setConfig`. */
+class VirtualMachineWithoutSetConfig
 
 class VirtualMachineManager {
     fun getCapabilities(): Int = World.capabilities
@@ -52,6 +57,7 @@ class VirtualMachineManager {
     fun getOrCreate(name: String, config: VirtualMachineConfig): Any {
         World.loadFailure?.let { throw it }
         World.lastConfig = config
+        if (World.noSetConfig) return VirtualMachineWithoutSetConfig()
         val vm = World.stored ?: (if (World.useSixteen) VirtualMachine16(config) else VirtualMachine(config)).also { World.stored = it as? VirtualMachine }
         return vm
     }
