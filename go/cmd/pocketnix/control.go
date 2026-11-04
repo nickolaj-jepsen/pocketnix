@@ -76,8 +76,8 @@ commands:
         take the app out of Android's memory limit until the phone reboots
         (docs/development.md, "Android's memory limit")
   stats
-        the GUI link's counters and latency histograms, as JSON (see
-        pocketnix bench -h)
+        the GUI link's counters and latency histograms and the tabs' counters,
+        as JSON (see pocketnix bench -h)
   knob [<id> [<value>]]
         no id: list the knobs this build shows, as the app reports them. <id>:
         print the value. <value>: set it; a before-boot knob that changes on

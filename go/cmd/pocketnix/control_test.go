@@ -94,6 +94,8 @@ func fakeControl(state, line string) (string, int) {
 		os.Remove(fakeTabPath(state, id))
 		os.Remove(fakeTabPath(state, id) + ".ended")
 		return "Result: Bundle[{ok=true}]\n", 0
+	case model && len(w) >= 6 && w[0] == "content" && w[1] == "call" && w[5] == "gc":
+		return "Result: Bundle[{ok=true}]\n", 0
 	case len(w) == 6 && w[0] == "content" && w[1] == "call" && w[5] == "offers":
 		b, _ := os.ReadFile(filepath.Join(state, "control-offers"))
 		if model {
@@ -243,6 +245,14 @@ func fakeNewTab(state string) int {
 	id = max(id, 1)
 	putFile(p, strconv.Itoa(id+1))
 	putFile(fakeTabPath(state, id), "")
+	engine := "termux"
+	if b, err := os.ReadFile(fakeKnobPath(state, engineKnob)); err == nil {
+		engine = string(b)
+	}
+	if b, err := os.ReadFile(filepath.Join(state, "control", "only-engine")); err == nil {
+		engine = string(b)
+	}
+	putFile(fakeTabPath(state, id)+".engine", engine)
 	return id
 }
 
@@ -260,6 +270,9 @@ type fakeReaction struct {
 	Remove []string          `json:"remove,omitempty"`
 	// Reboot ends every terminal tab, and the app counts it as AvfEngine does.
 	Reboot bool `json:"reboot,omitempty"`
+	// Appended is the output's size for the tab's counters, and Ends ends its session.
+	Appended int64 `json:"appended,omitempty"`
+	Ends     bool  `json:"ends,omitempty"`
 }
 
 // matches is whether a line typed into a tab sets r off.
@@ -285,6 +298,14 @@ func (r fakeReaction) apply(state string, tab int, re *regexp.Regexp, s string, 
 		if tab >= 0 {
 			appendFile(fakeTabPath(state, tab), expand(o)+"\n")
 		}
+	}
+	if r.Appended > 0 {
+		putFile(fakeTabPath(state, tab)+".appended", strconv.FormatInt(r.Appended, 10))
+		putFile(fakeTabPath(state, tab)+".last", strconv.FormatInt((fakeStatsReads(state)+1)*1e9, 10))
+	}
+	if r.Ends {
+		putFile(fakeTabPath(state, tab)+".ended", "")
+		putFile(fakeTabPath(state, tab)+".ends-at", strconv.FormatInt(fakeStatsReads(state)+fakeEndSeenAfter, 10))
 	}
 	for p, v := range r.Write {
 		putFile(filepath.Join(state, expand(p)), expand(v))
@@ -425,6 +446,51 @@ func fakeWindows(state string) []string {
 	return apps
 }
 
+// fakeEndSeenAfter is how many stats reads pass before the app reports a session's end,
+// as a poll comes well after the last output.
+const fakeEndSeenAfter = 3
+
+func fakeStatsReads(state string) int64 {
+	b, _ := os.ReadFile(filepath.Join(state, "control", "stats-reads"))
+	n, _ := strconv.ParseInt(string(b), 10, 64)
+	return n
+}
+
+// fakeTerminalStats is TerminalFeature.debugStats: the clock is a second per read, the
+// last tab opened is the one selected, and it draws once per read while shown
+// (unless the state has control/hidden).
+func fakeTerminalStats(state string) string {
+	reads := fakeStatsReads(state) + 1
+	putFile(filepath.Join(state, "control", "stats-reads"), strconv.FormatInt(reads, 10))
+	shown := !exists(filepath.Join(state, "control", "hidden"))
+	ids := fakeTabs(state)
+	selected := 0
+	if len(ids) > 0 {
+		selected = ids[len(ids)-1]
+	}
+	tabs := map[string]tabCounters{}
+	for _, id := range ids {
+		p := fakeTabPath(state, id)
+		read := func(suffix string) int64 {
+			b, _ := os.ReadFile(p + suffix)
+			n, _ := strconv.ParseInt(string(b), 10, 64)
+			return n
+		}
+		engine, _ := os.ReadFile(p + ".engine")
+		draws := read(".draws")
+		if shown && id == selected {
+			draws++
+			putFile(p+".draws", strconv.FormatInt(draws, 10))
+		}
+		tabs[strconv.Itoa(id)] = tabCounters{
+			Engine: string(engine), Running: !exists(p+".ended") || reads < read(".ends-at"), BytesAppended: read(".appended"), Appends: read(".appended") / 65536,
+			AppendNs: read(".appended") * 10, LastAppendAtNs: read(".last"), Draws: draws, DrawNs: draws * 1000,
+		}
+	}
+	b, _ := json.Marshal(terminalStats{Shown: shown, Selected: selected, NowNs: reads * 1e9, Tabs: tabs})
+	return string(b)
+}
+
 // fakeStats is GuiStats' snapshot: each read, every open window has drawn
 // one more frame, from guest RAM when the state has control/pages.
 func fakeStats(state string) string {
@@ -443,7 +509,7 @@ func fakeStats(state string) string {
 	}
 	b, _ = json.Marshal(counters)
 	putFile(p, string(b))
-	return `{"source":"app","counters":` + string(b) + `,"histograms":{}}` + "\n"
+	return `{"source":"app","counters":` + string(b) + `,"histograms":{},"terminal":` + fakeTerminalStats(state) + `}` + "\n"
 }
 
 // fakeOffers are the model's offers: one per guest listener, allowed

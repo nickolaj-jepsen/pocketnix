@@ -85,7 +85,7 @@ func startBenchKnobs(o benchOpts) (*benchKnobs, error) {
 	if err := k.ctl.changeKnobs(o.ctx, k.changes, k.wasUp, true); err != nil {
 		return k, err
 	}
-	if k.wasUp && !slices.ContainsFunc(k.changes, knobChange.beforeBoot) {
+	if !o.needsClient() || k.wasUp && !slices.ContainsFunc(k.changes, knobChange.beforeBoot) {
 		return k, nil
 	}
 	// A VM that just booted connects its GUI a moment after the agent; startPhone says if it never does.

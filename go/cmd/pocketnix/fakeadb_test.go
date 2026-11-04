@@ -409,6 +409,13 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 		return fakeNotifications(state, w)
 	case strings.Contains(line, ".control"):
 		return fakeControl(state, line)
+	// A run's memory: a little more each read.
+	case strings.HasPrefix(line, "grep '^RssAnon:' "):
+		p := filepath.Join(state, "anon-reads")
+		b, _ := os.ReadFile(p)
+		n, _ := strconv.Atoi(string(b))
+		putFile(p, strconv.Itoa(n+1))
+		return fmt.Sprintf("RssAnon:\t%d kB\n", 1000+n), 0
 	// sampleScript: no canned answer, as its text is too long for a canned file's name.
 	case strings.Contains(line, "cat /proc/uptime"):
 		return "U 100.0 200.0\nP cpu 1 0 1 8 0 0 0\n", 0

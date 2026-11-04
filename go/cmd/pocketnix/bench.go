@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -24,16 +25,20 @@ import (
 const benchUsage = `usage: pocketnix bench run [flags] <workload>...
        pocketnix bench report <dir> [<baseline dir>]
 
-Benchmarks the GUI pipeline. A workload is a pocketnix-gui-bench client mode
-and its flags, quoted as one argument: "noise", "scroll --res 0.5",
-"rect --rate 30", "touch". "pocketnix-gui-bench --help" lists them.
+Benchmarks the GUI pipeline and the terminal. A GUI workload is a
+pocketnix-gui-bench client mode and its flags, quoted as one argument: "noise",
+"scroll --res 0.5", "rect --rate 30", "touch". "pocketnix-gui-bench --help"
+lists them. A terminal workload is "tab:" and a shell command, "tab:yes | head
+-c 200M": it runs to its end in a new tab, in front on a phone that's unlocked.
 
 run measures each workload --reps times, interleaved, writes each run's
-JSON to --out and prints the report. On a phone (the default), the guest's
-client runs over --ssh while the phone's CPU, the app's own stats and the
-battery are sampled over adb; the phone must be unlocked, with the debug
-app's VM running and GUI on. --local runs the desktop tier instead: a
-compositor and a stand-in app (pocketnix-gui-bench sink) on this machine.
+JSON to --out and prints the report. A directory keeps the runs it has, so
+--reps 1 turn about into two directories makes back-to-back pairs. On a phone
+(the default), the guest's client runs over --ssh while the phone's CPU, the
+app's own stats and the battery are sampled over adb; the phone must be
+unlocked, with the debug app's VM running and GUI on. --local runs the desktop
+tier instead: a compositor and a stand-in app (pocketnix-gui-bench sink) on
+this machine.
 
 report summarizes a run directory, against a baseline's when given.
 
@@ -46,6 +51,8 @@ run flags:
                        --duration 5s --warmup 2s
   --cooldown <dur>     the longest wait before a run for the phone to stop
                        throttling (60s)
+  --tab-timeout <dur>  the longest a tab: workload may run, which --duration
+                       and --warmup don't apply to (1h)
   --serial <serial>    adb device (default: adb's only device)
   --package <pkg>      the app (default dev.nickolaj.pocketnix.debug)
   --ssh <command>      runs a shell line in the guest (default "ssh phone-usb";
@@ -95,6 +102,7 @@ type benchOpts struct {
 	out                        string
 	reps                       int
 	duration, warmup, cooldown time.Duration
+	tabTimeout                 time.Duration
 	serial, pkg, ssh, guestBin string
 	local, guestRAM            bool
 	compositor, guiBench, sink string
@@ -113,6 +121,7 @@ func benchRun(args []string) error {
 	fs.DurationVar(&o.duration, "duration", 10*time.Second, "")
 	fs.DurationVar(&o.warmup, "warmup", 3*time.Second, "")
 	fs.DurationVar(&o.cooldown, "cooldown", time.Minute, "")
+	fs.DurationVar(&o.tabTimeout, "tab-timeout", time.Hour, "")
 	quick := fs.Bool("quick", false, "")
 	fs.StringVar(&o.serial, "serial", "", "")
 	fs.StringVar(&o.pkg, "package", debugPackage, "")
@@ -134,6 +143,9 @@ func benchRun(args []string) error {
 	if len(o.workloads) == 0 || o.reps < 1 {
 		fs.Usage()
 		return errUsage
+	}
+	if o.local && slices.ContainsFunc(o.workloads, isTabWorkload) {
+		return errors.New("a tab: workload runs in the app, and --local has no app")
 	}
 	if o.local && len(o.knobs) > 0 {
 		return errors.New("--knob sets the app's knobs, and --local has no app")
@@ -185,7 +197,12 @@ func benchWorkloads(o benchOpts, knobs map[string]string) error {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "bench: %s, rep %d/%d\n", w, rep, o.reps)
-			res, err := t.run(clientArgs(w, o))
+			var res map[string]any
+			if cmd, ok := strings.CutPrefix(w, tabPrefix); ok {
+				res, err = t.(*phone).runTab(cmd)
+			} else {
+				res, err = t.run(clientArgs(w, o))
+			}
 			if err != nil {
 				return fmt.Errorf("%s, rep %d: %w", w, rep, err)
 			}
@@ -195,8 +212,7 @@ func benchWorkloads(o benchOpts, knobs map[string]string) error {
 				res["knobs"] = knobs
 			}
 			b, _ := json.MarshalIndent(res, "", "  ")
-			name := fmt.Sprintf("%02d-%s-%d.json", i+1, slug(w), rep)
-			if err := os.WriteFile(filepath.Join(o.out, name), b, 0o644); err != nil {
+			if err := os.WriteFile(newRunPath(o.out, i, w, rep), b, 0o644); err != nil {
 				return err
 			}
 		}
@@ -207,6 +223,21 @@ func benchWorkloads(o benchOpts, knobs map[string]string) error {
 	}
 	fmt.Print(report)
 	return os.WriteFile(filepath.Join(o.out, "report.txt"), []byte(report), 0o644)
+}
+
+// newRunPath names a run's file, past any run the directory already has.
+func newRunPath(dir string, i int, workload string, rep int) string {
+	for n := rep; ; n++ {
+		p := filepath.Join(dir, fmt.Sprintf("%02d-%s-%d.json", i+1, slug(workload), n))
+		if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+			return p
+		}
+	}
+}
+
+// needsClient is whether a run has a workload for the guest's GUI client.
+func (o benchOpts) needsClient() bool {
+	return slices.ContainsFunc(o.workloads, func(w string) bool { return !isTabWorkload(w) })
 }
 
 func clientArgs(workload string, o benchOpts) []string {
@@ -402,35 +433,27 @@ var execStartPath = regexp.MustCompile(`path=(\S+)`)
 func startPhone(o benchOpts) (benchTarget, error) {
 	p := &phone{o: o, dev: adb.Device{Serial: o.serial}, ssh: strings.Fields(o.ssh)}
 	p.ctl = control{provider{dev: p.dev, authority: o.pkg + ".control"}}
-	if len(p.ssh) == 0 {
-		return nil, errors.New("--ssh is empty")
-	}
 	dump, err := p.ctl.dump(-1, 1)
 	if err != nil {
 		return nil, fmt.Errorf("the debug app: %w", err)
 	}
-	if !strings.Contains(dump, "gui connected=true ready=true") {
-		return nil, fmt.Errorf("the app has no GUI connection; is the VM running with GUI on?\n%s", dump)
+	if o.needsClient() {
+		if len(p.ssh) == 0 {
+			return nil, errors.New("--ssh is empty")
+		}
+		if !strings.Contains(dump, guiUp) {
+			return nil, fmt.Errorf("the app has no GUI connection; is the VM running with GUI on?\n%s", dump)
+		}
 	}
 	if locked, err := p.locked(); err != nil {
 		return nil, err
 	} else if locked {
 		return nil, errPhoneLocked
 	}
-	p.guestBin = o.guestBin
-	if p.guestBin == "" {
-		out, err := p.guest("systemctl --user show -P ExecStart pocketnix-compositor.service")
-		if err != nil {
-			return nil, fmt.Errorf("finding the guest's compositor: %w", err)
+	if o.needsClient() {
+		if err := p.findGuestBench(); err != nil {
+			return nil, err
 		}
-		m := execStartPath.FindStringSubmatch(out)
-		if m == nil {
-			return nil, fmt.Errorf("the compositor unit's ExecStart has no path: %q", out)
-		}
-		p.guestBin = filepath.Join(filepath.Dir(m[1]), "pocketnix-gui-bench")
-	}
-	if _, err := p.guest("test -x " + adb.ShellQuote(p.guestBin)); err != nil {
-		return nil, fmt.Errorf("the guest has no %s: its compositor predates the benchmarks", p.guestBin)
 	}
 	// Keeps the screen on while plugged in, for the run; close restores it.
 	if out, err := p.dev.Shell("settings get global stay_on_while_plugged_in"); err == nil {
@@ -438,6 +461,26 @@ func startPhone(o benchOpts) (benchTarget, error) {
 		p.dev.Shell("settings put global stay_on_while_plugged_in 7")
 	}
 	return p, nil
+}
+
+// findGuestBench sets guestBin: --guest-bench, or the one beside the guest's compositor.
+func (p *phone) findGuestBench() error {
+	p.guestBin = p.o.guestBin
+	if p.guestBin == "" {
+		out, err := p.guest("systemctl --user show -P ExecStart pocketnix-compositor.service")
+		if err != nil {
+			return fmt.Errorf("finding the guest's compositor: %w", err)
+		}
+		m := execStartPath.FindStringSubmatch(out)
+		if m == nil {
+			return fmt.Errorf("the compositor unit's ExecStart has no path: %q", out)
+		}
+		p.guestBin = filepath.Join(filepath.Dir(m[1]), "pocketnix-gui-bench")
+	}
+	if _, err := p.guest("test -x " + adb.ShellQuote(p.guestBin)); err != nil {
+		return fmt.Errorf("the guest has no %s: its compositor predates the benchmarks", p.guestBin)
+	}
+	return nil
 }
 
 func (p *phone) guest(cmdline string) (string, error) {

@@ -182,6 +182,7 @@ func runMetrics(r map[string]any) map[string]float64 {
 	if b, _ := dig(r, "android", "after", "charging").(bool); b {
 		m["powerMw"] = math.NaN()
 	}
+	terminalMetrics(r, m)
 	return m
 }
 
@@ -190,6 +191,8 @@ type workloadRuns struct {
 	runs []map[string]float64
 	// Conditions worth a note: a warm or throttled phone, a charger.
 	notes map[string]bool
+	// A terminal workload's engines, by id.
+	engines map[string]bool
 }
 
 func loadRuns(dir string) ([]*workloadRuns, error) {
@@ -212,11 +215,12 @@ func loadRuns(dir string) ([]*workloadRuns, error) {
 		name, _ := r["workload"].(string)
 		w := by[name]
 		if w == nil {
-			w = &workloadRuns{name: name, notes: map[string]bool{}}
+			w = &workloadRuns{name: name, notes: map[string]bool{}, engines: map[string]bool{}}
 			by[name] = w
 			order = append(order, w)
 		}
 		w.runs = append(w.runs, runMetrics(r))
+		noteTerminal(w, r)
 		if s := num(dig(r, "android", "after", "thermalStatus")); s > 0 {
 			w.notes[fmt.Sprintf("thermal status %g", s)] = true
 		}
@@ -274,13 +278,45 @@ func f1(v float64) string {
 // benchReport is the medians of each workload's runs in dir, and their
 // change from baseline's when given.
 func benchReport(dir, baseline string) (string, error) {
-	runs, err := loadRuns(dir)
+	all, err := loadRuns(dir)
 	if err != nil {
 		return "", err
 	}
+	runs, tabs := splitRuns(all)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "%s: medians of each workload's runs\n\n", dir)
-	t := tabwriter.NewWriter(&sb, 0, 0, 2, ' ', tabwriter.AlignRight)
+	if len(tabs) > 0 {
+		terminalTables(&sb, tabs)
+	}
+	if len(runs) > 0 {
+		guiTables(&sb, runs)
+	}
+	writeNotes(&sb, all)
+	if baseline != "" {
+		base, err := loadRuns(baseline)
+		if err != nil {
+			return sb.String(), err
+		}
+		baseGUI, baseTabs := splitRuns(base)
+		if len(baseTabs) > 0 {
+			fmt.Fprintf(&sb, "\n\n%s: medians of each workload's runs\n\n", baseline)
+			terminalTables(&sb, baseTabs)
+			writeNotes(&sb, baseTabs)
+		}
+		if len(tabs) > 0 && len(baseTabs) > 0 {
+			terminalAgainst(&sb, baseline, tabs, baseTabs)
+		}
+		if len(runs) > 0 {
+			guiAgainst(&sb, baseline, runs, baseGUI)
+		}
+	}
+	sb.WriteString("\n")
+	return sb.String(), nil
+}
+
+// guiTables writes the GUI workloads' figures.
+func guiTables(sb *strings.Builder, runs []*workloadRuns) {
+	t := tabwriter.NewWriter(sb, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(t, "workload\tbuffer\truns\tfps (range)\tlatency p50\tp95 ms\tinput p50\tcompositor ms/f\tapp ms/f\twire MB/s\tcomp %\tclient %\tguest %\tapp %\tvm %\tsf %\tphone %\tmW\t")
 	for _, w := range runs {
 		lo, hi := w.spread("fps")
@@ -292,8 +328,8 @@ func benchReport(dir, baseline string) (string, error) {
 			f1(w.median("appPct")), f1(w.median("vmPct")), f1(w.median("sfPct")), f1(w.median("phonePct")), f1(w.median("powerMw")))
 	}
 	t.Flush()
-	fmt.Fprintf(&sb, "\nstages, ms a frame (compositor: take = shm copy and scroll detection per buffer, pack, compress; app: decode, buffer copy, fence wait), and latencies in ms\n\n")
-	t = tabwriter.NewWriter(&sb, 0, 0, 2, ' ', tabwriter.AlignRight)
+	fmt.Fprintf(sb, "\nstages, ms a frame (compositor: take = shm copy and scroll detection per buffer, pack, compress; app: decode, buffer copy, fence wait), and latencies in ms\n\n")
+	t = tabwriter.NewWriter(sb, 0, 0, 2, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(t, "workload\ttake\tpack\tcompress\tslowest shard\tall shards\tdecode\tcopy\tfence\tsent→presented p50\tSF commit p50\tapp input→shown p50\tmain thread's lock wait p95\t")
 	for _, w := range runs {
 		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", w.name,
@@ -304,8 +340,8 @@ func benchReport(dir, baseline string) (string, error) {
 	}
 	t.Flush()
 	if policies := vmPolicies(runs); len(policies) > 0 {
-		fmt.Fprintf(&sb, "\nclocks over the run: MHz the threads ran at, weighted by their CPU time, and the VM's time per cpufreq policy\n\n")
-		t = tabwriter.NewWriter(&sb, 0, 0, 2, ' ', tabwriter.AlignRight)
+		fmt.Fprintf(sb, "\nclocks over the run: MHz the threads ran at, weighted by their CPU time, and the VM's time per cpufreq policy\n\n")
+		t = tabwriter.NewWriter(sb, 0, 0, 2, ' ', tabwriter.AlignRight)
 		fmt.Fprint(t, "workload\tvm MHz\tgui-link MHz\tgui-unpack MHz\t")
 		for _, p := range policies {
 			fmt.Fprintf(t, "vm %% %s\t", p)
@@ -320,6 +356,9 @@ func benchReport(dir, baseline string) (string, error) {
 		}
 		t.Flush()
 	}
+}
+
+func writeNotes(sb *strings.Builder, runs []*workloadRuns) {
 	for _, w := range runs {
 		var notes []string
 		for n := range w.notes {
@@ -327,46 +366,49 @@ func benchReport(dir, baseline string) (string, error) {
 		}
 		if len(notes) > 0 {
 			sort.Strings(notes)
-			fmt.Fprintf(&sb, "\n%s: %s", w.name, strings.Join(notes, ", "))
+			fmt.Fprintf(sb, "\n%s: %s", w.name, strings.Join(notes, ", "))
 		}
 	}
-	if baseline != "" {
-		base, err := loadRuns(baseline)
-		if err != nil {
-			return sb.String(), err
+}
+
+// guiAgainst writes the GUI workloads' change from base's.
+func guiAgainst(sb *strings.Builder, baseline string, runs, base []*workloadRuns) {
+	fmt.Fprintf(sb, "\n\nagainst %s (positive is more)\n\n", baseline)
+	t := tabwriter.NewWriter(sb, 0, 0, 2, ' ', tabwriter.AlignRight)
+	cols := []againstColumn{
+		{"fps", "fps"}, {"lat50", "latency p50"}, {"lat95", "p95"}, {"compMs", "compositor ms/f"},
+		{"appMs", "app ms/f"}, {"wireMBs", "wire MB/s"}, {"guestPct", "guest %"}, {"phonePct", "phone %"},
+	}
+	writeAgainst(t, cols, runs, base)
+	t.Flush()
+}
+
+type againstColumn struct{ key, title string }
+
+// writeAgainst writes one row per workload base also has.
+func writeAgainst(t *tabwriter.Writer, cols []againstColumn, runs, base []*workloadRuns) {
+	fmt.Fprint(t, "workload\t")
+	for _, c := range cols {
+		fmt.Fprint(t, c.title+"\t")
+	}
+	fmt.Fprintln(t)
+	for _, w := range runs {
+		var b *workloadRuns
+		for _, x := range base {
+			if x.name == w.name {
+				b = x
+			}
 		}
-		fmt.Fprintf(&sb, "\n\nagainst %s (positive is more)\n\n", baseline)
-		t = tabwriter.NewWriter(&sb, 0, 0, 2, ' ', tabwriter.AlignRight)
-		cols := []struct{ key, title string }{
-			{"fps", "fps"}, {"lat50", "latency p50"}, {"lat95", "p95"}, {"compMs", "compositor ms/f"},
-			{"appMs", "app ms/f"}, {"wireMBs", "wire MB/s"}, {"guestPct", "guest %"}, {"phonePct", "phone %"},
+		if b == nil {
+			continue
 		}
-		fmt.Fprint(t, "workload\t")
+		fmt.Fprint(t, w.name+"\t")
 		for _, c := range cols {
-			fmt.Fprint(t, c.title+"\t")
+			now, was := w.median(c.key), b.median(c.key)
+			fmt.Fprintf(t, "%s → %s (%s)\t", f1(was), f1(now), change(was, now))
 		}
 		fmt.Fprintln(t)
-		for _, w := range runs {
-			var b *workloadRuns
-			for _, x := range base {
-				if x.name == w.name {
-					b = x
-				}
-			}
-			if b == nil {
-				continue
-			}
-			fmt.Fprint(t, w.name+"\t")
-			for _, c := range cols {
-				now, was := w.median(c.key), b.median(c.key)
-				fmt.Fprintf(t, "%s → %s (%s)\t", f1(was), f1(now), change(was, now))
-			}
-			fmt.Fprintln(t)
-		}
-		t.Flush()
 	}
-	sb.WriteString("\n")
-	return sb.String(), nil
 }
 
 // vmPolicies are the cpufreq policies any run reports the VM's time on.

@@ -28,11 +28,12 @@ type androidSample struct {
 }
 
 // sampleScript prints one tagged line per thing measured: U uptime, A an
-// app thread's stat, V a VM process's stat, S surfaceflinger's, P the
-// phone's CPU line.
+// app thread's stat, M the main thread's again, V a VM process's stat, S
+// surfaceflinger's, P the phone's CPU line.
 func sampleScript(pkg string) string {
 	return `pid=$(pidof ` + pkg + `); uid=$(stat -c %u /proc/$pid); echo "U $(cat /proc/uptime)";
 for t in /proc/$pid/task/*; do echo "A $(cat $t/stat)"; done;
+echo "M $(cat /proc/$pid/task/$pid/stat)";
 ps -A -o PID=,UID= | while read p u; do [ "$u" = "$uid" ] && [ "$p" != "$pid" ] && echo "V $(cat /proc/$p/stat)"; done;
 for p in $(pidof surfaceflinger); do echo "S $(cat /proc/$p/stat)"; done;
 echo "P $(head -1 /proc/stat)"`
@@ -62,7 +63,7 @@ func parseAndroidSample(out string) (androidSample, error) {
 			if len(f) > 0 {
 				s.uptime, _ = strconv.ParseFloat(f[0], 64)
 			}
-		case "A", "V", "S":
+		case "A", "M", "V", "S":
 			name, ticks, ok := statTicks(rest)
 			if !ok {
 				continue
@@ -75,6 +76,8 @@ func parseAndroidSample(out string) (androidSample, error) {
 				} else {
 					s.groups["app-other"] += ticks
 				}
+			case "M":
+				s.groups["main"] += ticks
 			case "V":
 				s.groups["vm"] += ticks
 				s.vm[name] += ticks
@@ -162,6 +165,13 @@ func (p *phone) conditions() map[string]any {
 			c["batteryLevel"], _ = strconv.Atoi(m[1])
 		}
 		c["charging"] = powered.MatchString(out)
+	}
+	if out, err := p.dev.Shell("cat /proc/loadavg"); err == nil {
+		if f := strings.Fields(out); len(f) > 0 {
+			if load, err := strconv.ParseFloat(f[0], 64); err == nil {
+				c["load1"] = load
+			}
+		}
 	}
 	if out, err := p.dev.Shell("dumpsys thermalservice | grep -m1 'Thermal Status'"); err == nil {
 		if m := thermalStatus.FindStringSubmatch(out); m != nil {

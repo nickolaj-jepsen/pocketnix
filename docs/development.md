@@ -492,9 +492,10 @@ it offers today.
 
 ## Benchmarks
 
-`pocketnix bench` measures the GUI pipeline: frame rate, latency, and what
-each stage costs in CPU and bytes. Its flags and workloads are in
-`pocketnix bench -h` and `pocketnix-gui-bench --help`.
+`pocketnix bench` measures the GUI pipeline, as frame rate, latency, and what
+each stage costs in CPU and bytes, and the terminal, as what a tab's output costs the
+main thread. Its flags and workloads are in `pocketnix bench -h` and
+`pocketnix-gui-bench --help`.
 
 ```mermaid
 flowchart LR
@@ -528,13 +529,24 @@ flowchart LR
   state, which reboots the VM again for a before-boot knob: a benchmark
   that left a knob changed would quietly alter the phone. If that fails, or the
   CLI is killed outright, the commands that undo it are in what it printed.
-- `pocketnix bench report <dir> <baseline>` compares two runs' directories.
+- `pocketnix bench report <dir> <baseline>` compares two runs' directories. A
+  directory keeps its runs, so taking `--reps 1` in turn into two directories
+  gives back-to-back pairs, which is how to compare on a phone whose load moves.
+- A `tab:<command>` workload runs a shell command to its end in a new terminal
+  tab, on whichever engine `--knob terminal.engine=<id>` chooses. It needs neither
+  GUI nor `--ssh`, and it times itself by the app's clock. `TerminalCounters` says
+  what an append and a draw hold, the same on both engines; the rest of the main
+  thread's time shows as the report's `main %`, and rasterising as `render %`. A
+  pty turns each `\n` into `\r\n`, so `yes` appends half as much again as it
+  writes. A tab out of sight appends and never draws, so a run refuses to start
+  on one and notes one that hid before its end.
 
 ```bash
 nix run .#bench -- run --ssh "ssh phone-usb" noise gradient scroll "scroll --res 0.5" rect touch
 nix run .#bench -- run --local noise scroll
 nix run .#bench -- run --local --guest-ram noise scroll
 nix run .#bench -- run --quick --ssh "ssh phone-usb" scroll    # one short run, to iterate
+nix run .#bench -- run --out /tmp/termux --knob terminal.engine=termux 'tab:yes | head -c 200M'
 ```
 
 Compare runs made in the same conditions: a warm phone throttles, and the
