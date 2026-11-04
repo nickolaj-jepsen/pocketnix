@@ -2,9 +2,8 @@
 package com.termux.view;
 
 /**
- * Blinks the cursor at a rate. Output and typing keep it solid, and blinking resumes a full interval after they pause,
- * as a block cursor inverts its cell, and a blink during typing reads as flicker. One delayed wake-up per interval, none
- * while off or paused.
+ * Blinks the cursor at a rate. Output and typing keep it solid, and blinking resumes a full interval after they pause.
+ * One delayed wake-up per interval, none while off or paused.
  */
 final class CursorBlinker {
 
