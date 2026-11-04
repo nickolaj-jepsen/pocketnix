@@ -13,8 +13,8 @@ that cross directories.
 - The AVF API is `@SystemApi` and `VirtualMachineCustomImageConfig` is `@hide`:
   reach them by reflection with in-process HiddenApiBypass. Its
   `GpuConfig.Builder` takes boxed `Boolean`s on GrapheneOS 17, so a
-  `boolean.class` lookup throws (`AvfReflect.set` tries both).
-- A third-party VM gets the phone's GPU through gfxstream (`AvfReflect.GPU_GFXSTREAM`),
+  `boolean.class` lookup throws.
+- A third-party VM gets the phone's GPU through gfxstream ,
   but the Pixel's android14-6.1 pKVM unmaps nothing from a running VM: deleting
   a memslot is EPERM, and a guest page stays on the host page it first
   faulted on. With crosvm's default per-blob memslots the first GPU context
@@ -41,8 +41,7 @@ that cross directories.
 - A guest `reboot` stops crosvm with `STOP_REASON_REBOOT`; the app must start the
   VM again then, and leave it stopped on `poweroff`.
 - The Java config never sets several `VirtualMachineRawConfig` fields
-  (`customMemoryBackingFiles`, `boostUclamp`); `AvfReflect.editRawConfig`
-  reaches them through the binder `VirtualMachine.run` uses.
+  (`customMemoryBackingFiles`, `boostUclamp`); They're out of the public API's reach.run` uses.
 - crosvm maps app-made memory as guest RAM (`--file-backed-mapping …,ram`), as
   a memory region of its own: a virtio buffer across its edge kills the device
   ("invalid descriptor chain memory regions"), and u-boot's kernel load
