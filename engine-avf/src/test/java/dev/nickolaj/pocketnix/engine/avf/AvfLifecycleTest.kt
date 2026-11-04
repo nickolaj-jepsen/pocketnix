@@ -12,6 +12,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -505,6 +506,29 @@ class AvfLifecycleTest {
     }
 
     // forceStop.
+
+    @Test
+    fun aStopWhileARebootsLineIsWrittenMeansNoFurtherBoot() {
+        // The wait outlasts the test's, so the stop lands in it however busy the machine is.
+        val patient = AvfEngine(phone, 0, { platform }, ram, timings.copy(noteWaitMs = TIMEOUT_MS))
+        val inLine = CountDownLatch(1)
+        val stopAsked = CountDownLatch(1)
+        console.listen { data, offset, count ->
+            if ("rebooted" in String(data, offset, count)) {
+                inLine.countDown()
+                stopAsked.await()
+            }
+            true
+        }
+        patient.start({ settings }, console)
+        runBlocking { withTimeout(TIMEOUT_MS) { patient.state.first { it == VmState.Running } } }
+        platform.vms.last().callbacks.onStopped(StopReasons.REBOOT)
+        assertTrue(inLine.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        patient.forceStop()
+        stopAsked.countDown()
+        runBlocking { withTimeout(TIMEOUT_MS) { patient.state.first { it == VmState.Stopped } } }
+        assertEquals(1, platform.vms.size)
+    }
 
     @Test
     fun aStopReachesStoppedAndReleasesEverything() {

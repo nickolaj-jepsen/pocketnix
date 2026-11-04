@@ -92,6 +92,8 @@ data class LifecycleTimings(
      * ended sooner than any agent could have come up.
      */
     val earlyDeathMs: Long = 30_000,
+    /** How long the lifecycle waits for a line of its own to reach the console, before it goes on without. */
+    val noteWaitMs: Long = 100,
     /** Milliseconds, from any fixed point. */
     val now: () -> Long = { System.nanoTime() / 1_000_000 }
 )
@@ -111,7 +113,7 @@ data class LifecycleTimings(
  */
 class LocalVmLifecycle(private val tag: String, private val launcher: LocalLauncher, private val timings: LifecycleTimings = LifecycleTimings()) {
     private val lock = Any()
-    private val notes = ConsoleNotes(tag)
+    private val notes = ConsoleNotes(tag, timings.noteWaitMs)
 
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     val state: StateFlow<VmState> = _state.asStateFlow()
