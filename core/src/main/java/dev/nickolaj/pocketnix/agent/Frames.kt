@@ -69,3 +69,50 @@ object Frames {
         return ByteBuffer.wrap(payload).int
     }
 }
+
+/**
+ * UDP stream datagrams: [length u16 BE][payload], both ways, after the Hello.
+ * Length 0 is a datagram. go/internal/protocol's WriteDatagram is the other side.
+ */
+object Datagrams {
+    const val MAX_PAYLOAD = Wire.MAX_DATAGRAM
+    private const val HEADER = 2
+
+    /** One datagram's bytes, for a single write, so concurrent writers can't interleave. */
+    fun encode(payload: ByteArray, offset: Int = 0, count: Int = payload.size - offset): ByteArray {
+        require(count in 0..MAX_PAYLOAD) { "datagram of $count bytes" }
+        val out = ByteArray(HEADER + count)
+        out[0] = (count ushr 8).toByte()
+        out[1] = count.toByte()
+        System.arraycopy(payload, offset, out, HEADER, count)
+        return out
+    }
+
+    /**
+     * Reads the next datagram's length, or -1 at a clean end of stream.
+     *
+     * @throws IOException when the stream ends inside the length, or it says more than [MAX_PAYLOAD]
+     */
+    fun readLength(input: InputStream): Int {
+        val high = input.read()
+        if (high < 0) return -1
+        val low = input.read()
+        if (low < 0) throw IOException("stream ended inside a datagram's length", EOFException())
+        val n = (high shl 8) or low
+        if (n > MAX_PAYLOAD) throw IOException("datagram of $n bytes")
+        return n
+    }
+
+    /**
+     * Reads one datagram into [buffer]: its length, or -1 at a clean end of stream.
+     *
+     * @throws IOException when the stream ends inside it, or it doesn't fit [buffer] or [MAX_PAYLOAD]
+     */
+    fun read(input: InputStream, buffer: ByteArray): Int {
+        val n = readLength(input)
+        if (n < 0) return -1
+        if (n > buffer.size) throw IOException("datagram of $n bytes for a buffer of ${buffer.size}")
+        Frames.readFully(input, buffer, n)
+        return n
+    }
+}
