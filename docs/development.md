@@ -7,14 +7,16 @@ nix develop   # the toolchains for everything below (x86_64-linux only)
 ```
 
 The shell also puts this checkout's `pocketnix` on PATH, rebuilt from source
-on each run. It holds the QEMU binaries the APK carries, which no cache offers
-([Releasing](#releasing) says why), so a cold `nix develop` cross-builds them with
-the Android NDK: minutes and a few GB, even for the Go or compositor loop.
+on each run. It holds the QEMU binaries the APK carries. A cold `nix develop` downloads
+them from the `pocketnix` cache when main's CI has pushed this commit's, and otherwise
+cross-builds them with the Android NDK: minutes and a few GB, even for the Go or
+compositor loop. The SDK and NDK themselves always come from Google, as no cache may
+hold them.
 
 The guest is `aarch64-linux`. On x86_64, building the example image needs
 `boot.binfmt.emulatedSystems = ["aarch64-linux"]` or an aarch64 builder.
-CI pushes what it builds to the `pocketnix` Cachix cache (its Android job pushes
-nothing: the SDK and NDK may not be redistributed), which the flake's
+CI's aarch64 job pushes what it builds to the `pocketnix` Cachix cache, as CI's
+`qemu-android` job does QEMU's binaries and source, which the flake's
 `nixConfig` offers ([Getting started](getting-started.md#requirements)), so a commit CI has built downloads its aarch64 agent, kernel and
 compositor instead of emulating them; a guest whose nixpkgs differs from this
 flake's builds its own.
@@ -577,9 +579,16 @@ flowchart LR
     uploads it beside the APK, and refuses an APK with QEMU and no source there.
     `checks.third-party` holds the archive to the build's real inputs, and to no
     binaries and no SDK or NDK. Keep each release's asset for as long as its APK is up.
-- CI uploads no APK and pushes no QEMU binaries, since that source doesn't sit beside
-  those. The archive and `checks.third-party` hold no QEMU binary and no NDK, in their
-  closures either (`nix/third-party/default.nix`).
+- CI uploads no APK, since that source doesn't sit beside one. The archive and
+  `checks.third-party` hold no QEMU binary and no NDK, in their closures either
+  (`nix/third-party/default.nix`).
+- On the cache, QEMU's binaries are `.#qemu-android-jnilibs`: the path holds their licence
+  texts and `CHANGES.txt`, and its `README.md` names the source's store path. Main's
+  `qemu-android` job pushes the source first and then that path, each by name, and
+  `checks.wire` refuses any other shape of a job that builds them and publishes. Each path's
+  closure is itself, so nothing else goes with it. To get the source for a commit:
+  `nix build .#qemu-android-source`, or `nix copy --from https://pocketnix.cachix.org <path>`
+  with the path from the README.
 - The base image has no such treatment yet.
 - Keep one signing key forever. A new key forces an uninstall, which deletes
   every user's VM disk.
