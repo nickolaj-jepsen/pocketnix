@@ -1,7 +1,13 @@
+// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide.
 package com.termux.terminal;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.HashMap;
 
@@ -65,6 +71,26 @@ public final class TerminalBuffer {
      * The bitmap number end for {@link #mTerminalBitmaps} keys.
      */
     public static final int TERMINAL_BITMAP__NUM_END = Integer.MAX_VALUE;
+
+    /** OSC 8 URLs this buffer's cells point at, by link id. */
+    private final HashMap<Integer, String> mHyperlinks = new HashMap<>();
+
+    /** How many URLs to hold before dropping those no cell uses any more, which a guest could otherwise grow without end. */
+    private static final int MAX_HYPERLINKS_BEFORE_SWEEP = 1024;
+
+    /** An OSC 8 link's first cell in reading order. */
+    public static final class Hyperlink {
+        public final String url;
+        /** External: negative rows are history. */
+        public final int row;
+        public final int col;
+
+        Hyperlink(String url, int row, int col) {
+            this.url = url;
+            this.row = row;
+            this.col = col;
+        }
+    }
 
 
 
@@ -207,6 +233,55 @@ public final class TerminalBuffer {
           return "";
         }
         return text.substring(x1 + 1, x2);
+    }
+
+    /** Makes {@code id} stand for {@code url} in this buffer, for cells written with it. */
+    void registerHyperlink(int id, String url) {
+        if (mHyperlinks.size() >= MAX_HYPERLINKS_BEFORE_SWEEP) {
+            Set<Integer> used = new HashSet<>();
+            for (TerminalRow line : mLines) {
+                if (line == null || !line.hasLinks()) continue;
+                for (int col = 0; col < mColumns; col++) used.add(line.getLink(col));
+            }
+            mHyperlinks.keySet().retainAll(used);
+        }
+        mHyperlinks.put(id, url);
+    }
+
+    /** The OSC 8 link at a cell, in external rows, or null outside the buffer or on a cell without one. */
+    public String getHyperlinkAt(int column, int row) {
+        if (row < -mActiveTranscriptRows || row >= mScreenRows || column < 0 || column >= mColumns) return null;
+        TerminalRow line = mLines[externalToInternalRow(row)];
+        return line == null ? null : mHyperlinks.get(line.getLink(column));
+    }
+
+    /** The links with cells in this buffer, newest first, each once however many rows it wrapped over. */
+    public List<Hyperlink> getHyperlinks() {
+        Map<Integer, Hyperlink> found = new LinkedHashMap<>();
+        for (int row = -mActiveTranscriptRows; row < mScreenRows; row++) {
+            TerminalRow line = mLines[externalToInternalRow(row)];
+            if (line == null || !line.hasLinks()) continue;
+            for (int col = 0; col < mColumns; col++) {
+                int id = line.getLink(col);
+                if (id == 0 || found.containsKey(id)) continue;
+                String url = mHyperlinks.get(id);
+                if (url != null) found.put(id, new Hyperlink(url, row, col));
+            }
+        }
+        List<Integer> ids = new ArrayList<>(found.keySet());
+        // Ids only grow, so a higher one was opened later.
+        Collections.sort(ids, Collections.reverseOrder());
+        List<Hyperlink> links = new ArrayList<>(ids.size());
+        for (int id : ids) links.add(found.get(id));
+        return links;
+    }
+
+    public int getScreenRows() {
+        return mScreenRows;
+    }
+
+    public int getColumns() {
+        return mColumns;
     }
 
     public int getActiveTranscriptRows() {
@@ -363,13 +438,22 @@ public final class TerminalBuffer {
 
                 int currentOldCol = 0;
                 long styleAtCol = 0;
+                int linkAtCol = 0;
                 for (int i = 0; i < lastNonSpaceIndex; i++) {
                     // Note that looping over java character, not cells.
                     char c = oldLine.mText[i];
                     int codePoint = (Character.isHighSurrogate(c)) ? Character.toCodePoint(c, oldLine.mText[++i]) : c;
                     int displayWidth = WcWidth.width(codePoint);
                     // Use the last style if this is a zero-width character:
-                    if (displayWidth > 0) styleAtCol = oldLine.getStyle(currentOldCol);
+                    if (displayWidth > 0) {
+                        styleAtCol = oldLine.getStyle(currentOldCol);
+                        linkAtCol = oldLine.getLink(currentOldCol);
+                    }
+                    // Nowhere fits it, on a screen one column wide.
+                    if (displayWidth > mColumns) {
+                        currentOldCol += displayWidth;
+                        continue;
+                    }
 
                     // Line wrap as necessary:
                     if (currentOutputExternalColumn + displayWidth > mColumns) {
@@ -385,7 +469,7 @@ public final class TerminalBuffer {
 
                     int offsetDueToCombiningChar = ((displayWidth <= 0 && currentOutputExternalColumn > 0) ? 1 : 0);
                     int outputColumn = currentOutputExternalColumn - offsetDueToCombiningChar;
-                    setChar(outputColumn, currentOutputExternalRow, codePoint, styleAtCol);
+                    setChar(outputColumn, currentOutputExternalRow, codePoint, styleAtCol, linkAtCol);
 
                     if (displayWidth > 0) {
                         if (oldCursorRow == externalOldRow && oldCursorColumn == currentOldCol) {
@@ -522,10 +606,15 @@ public final class TerminalBuffer {
     }
 
     public void setChar(int column, int row, int codePoint, long style) {
+        setChar(column, row, codePoint, style, 0);
+    }
+
+    /** As {@link #setChar(int, int, int, long)}, with the OSC 8 link the cell belongs to; see {@link #registerHyperlink}. */
+    public void setChar(int column, int row, int codePoint, long style, int linkId) {
         if (row  < 0 || row >= mScreenRows || column < 0 || column >= mColumns)
             throw new IllegalArgumentException("TerminalBuffer.setChar(): row=" + row + ", column=" + column + ", mScreenRows=" + mScreenRows + ", mColumns=" + mColumns);
         row = externalToInternalRow(row);
-        allocateFullLineIfNecessary(row).setChar(column, codePoint, style);
+        allocateFullLineIfNecessary(row).setChar(column, codePoint, style, linkId);
     }
 
     public long getStyleAt(int externalRow, int column) {

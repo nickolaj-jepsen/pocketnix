@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: no subprocess to read a system property; an image's size is checked before it's decoded.
 package com.termux.terminal;
 
 import android.app.WallpaperManager;
@@ -10,7 +11,6 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Build;
 
-import java.util.Properties;
 
 /**
  * A terminal bitmap for images.
@@ -106,23 +106,9 @@ public class TerminalBitmap {
     private static int initMaxBitmapSize() {
         // Synced with `RecordingCanvas.MAX_BITMAP_SIZE`.
         // - https://cs.android.com/android/platform/superproject/+/android-16.0.0_r1:frameworks/base/graphics/java/android/graphics/RecordingCanvas.java;l=42-50
-        int defaultSize =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ?
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM ?
                     150 * 1024 * 1024 : // 150 MB
                     100 * 1024 * 1024;  // 100 MB
-
-        Properties systemProperties = AndroidUtils.getSystemProperties(LOG_TAG);
-        String maxTextureSizeString = systemProperties.getProperty("ro.hwui.max_texture_allocation_size");
-
-        if (maxTextureSizeString == null) return defaultSize;
-
-        try {
-            int maxTextureSize = Integer.parseInt(maxTextureSizeString);
-            return maxTextureSize > 0 ? maxTextureSize : defaultSize;
-        }
-        catch (Exception e) {
-            return defaultSize;
-        }
     }
 
 
@@ -197,6 +183,23 @@ public class TerminalBitmap {
                 Logger.logError(terminalBuffer.getClient(), LOG_TAG,
                     "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
                         " Image data not set");
+                return null;
+            }
+
+            // Checked before decoding, so a small file can't claim a bitmap larger than the phone can hold.
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(image, 0, image.length, bounds);
+            if (bounds.outWidth * (long) bounds.outHeight * 4 > MAX_BITMAP_SIZE) {
+                Logger.logError(terminalBuffer.getClient(), LOG_TAG,
+                    "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
+                        " " + bounds.outWidth + "x" + bounds.outHeight + " is over the max bitmap size");
+                return null;
+            }
+            if (width * (long) height * 4 > MAX_BITMAP_SIZE) {
+                Logger.logError(terminalBuffer.getClient(), LOG_TAG,
+                    "Create terminal bitmap " + bitmapNum + " from image byte array failed:" +
+                        " the " + width + "x" + height + " asked for is over the max bitmap size");
                 return null;
             }
 

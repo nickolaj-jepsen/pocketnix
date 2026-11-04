@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: an effect bit for OSC 8 links.
 package com.termux.terminal;
 
 /**
@@ -37,6 +38,8 @@ public final class TextStyle {
     private final static int CHARACTER_ATTRIBUTE_TRUECOLOR_BACKGROUND= 1 << 10;
     /** If true, character represents a {@link TerminalBitmap} slice, not text. */
     public final static int TERMINAL_BITMAP = 1 << 15;
+    /** The cell belongs to an OSC 8 link, so it's underlined whatever SGR says. See {@link TerminalRow#getLink(int)}. */
+    public final static int CHARACTER_ATTRIBUTE_HYPERLINK = 1 << 11;
 
     public final static int COLOR_INDEX_FOREGROUND = 256;
     public final static int COLOR_INDEX_BACKGROUND = 257;
@@ -49,7 +52,7 @@ public final class TextStyle {
     final static long NORMAL = encode(COLOR_INDEX_FOREGROUND, COLOR_INDEX_BACKGROUND, 0);
 
     static long encode(int foreColor, int backColor, int effect) {
-        long result = effect & 0b111111111;
+        long result = effect & (0b111111111 | CHARACTER_ATTRIBUTE_HYPERLINK);
         if ((0xff000000 & foreColor) == 0xff000000) {
             // 24-bit color.
             result |= CHARACTER_ATTRIBUTE_TRUECOLOR_FOREGROUND | ((foreColor & 0x00ffffffL) << 40L);
@@ -86,7 +89,7 @@ public final class TextStyle {
     }
 
     public static int decodeEffect(long style) {
-        return (int) (style & 0b11111111111);
+        return (int) (style & 0b111111111111);
     }
 
 

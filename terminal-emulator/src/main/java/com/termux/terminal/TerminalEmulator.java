@@ -1,9 +1,9 @@
+// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, no throw at any size.
 package com.termux.terminal;
-
-import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Stack;
@@ -42,6 +42,9 @@ public final class TerminalEmulator {
 
     /** Used for invalid data - http://en.wikipedia.org/wiki/Replacement_character#Replacement_character */
     public static final int UNICODE_REPLACEMENT_CHAR = 0xFFFD;
+
+    /** What XTVERSION reports when the client names nothing. */
+    public static final String DEFAULT_VERSION_STRING = "pocketnix";
 
     /*
      * Escape sequences starting with an ESC character.
@@ -210,6 +213,8 @@ public final class TerminalEmulator {
     private static final int DECSET_BIT_LEFTRIGHT_MARGIN_MODE = 1 << 11;
     /** Not really DECSET bit... - http://www.vt100.net/docs/vt510-rm/DECSACE */
     private static final int DECSET_BIT_RECTANGULAR_CHANGEATTRIBUTE = 1 << 12;
+    /** DECSET 2026 - the program is drawing a frame, which shouldn't show until it's done. */
+    private static final int DECSET_BIT_SYNCHRONIZED_OUTPUT = 1 << 13;
 
 
     private String mTitle;
@@ -351,6 +356,33 @@ public final class TerminalEmulator {
     /** The {@link ITermImage} if an iTerm image command is being processed. */
     private ITermImage mITermImage;
 
+    /** Kitty images (APC G), with any chain of messages under way. */
+    private final KittyGraphics mKittyGraphics = new KittyGraphics();
+
+    /** The current OSC, DCS or APC string is being read to its end and dropped, because of its size or its kind. */
+    private boolean mDiscardControlString;
+
+    /** Where a decoded image goes: the screen, unless a test has it. */
+    private ImagePlacer mImagePlacer = (image, col, row, cellWidth, cellHeight, width, height, preserveAspect) ->
+        getScreen().addTerminalBitmapForImage(image, col, row, cellWidth, cellHeight, width, height, preserveAspect);
+
+    /** Puts an encoded image in the cells from a cursor, and says how far it took the cursor (rows, columns). */
+    interface ImagePlacer {
+        int[] place(byte[] image, int col, int row, int cellWidth, int cellHeight, int width, int height, boolean preserveAspect);
+    }
+
+    /** The id of the OSC 8 link open now, which each cell written takes, or 0. */
+    private int mOpenLinkId;
+    private String mOpenLinkUrl;
+    /** The buffer that knows {@link #mOpenLinkId}, as a screen switch can land on one that doesn't. */
+    private TerminalBuffer mOpenLinkBuffer;
+    private int mLastLinkId;
+    /** Longer isn't a URL anything could open. */
+    private static final int MAX_LINK_URL_LENGTH = 8192;
+
+    /** A program ended a hold on the screen since the last {@link #takeSynchronizedOutputRelease()}. */
+    private boolean mSynchronizedOutputReleased;
+
 
 
     /**
@@ -487,6 +519,8 @@ public final class TerminalEmulator {
                 return DECSET_BIT_MOUSE_PROTOCOL_SGR;
             case 2004:
                 return DECSET_BIT_BRACKETED_PASTE_MODE;
+            case 2026:
+                return DECSET_BIT_SYNCHRONIZED_OUTPUT;
             default:
                 return -1;
             // throw new IllegalArgumentException("Unsupported decset: " + decsetBit);
@@ -516,6 +550,48 @@ public final class TerminalEmulator {
 
     public TerminalBuffer getScreen() {
         return mScreen;
+    }
+
+    /** The normal screen, whichever is showing. */
+    public TerminalBuffer getMainBuffer() {
+        return mMainBuffer;
+    }
+
+    public boolean isBracketedPasteMode() {
+        return isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE);
+    }
+
+    /** Whether a program holds the screen for a frame it hasn't finished (DECSET 2026). */
+    public boolean isSynchronizedOutput() {
+        return isDecsetInternalBitSet(DECSET_BIT_SYNCHRONIZED_OUTPUT);
+    }
+
+    /** Whether a hold ended since this was last asked: its frame is complete, even if another hold has begun. */
+    public boolean takeSynchronizedOutputRelease() {
+        boolean released = mSynchronizedOutputReleased;
+        mSynchronizedOutputReleased = false;
+        return released;
+    }
+
+    /** Ends a hold the program didn't. */
+    public void endSynchronizedOutput() {
+        if (isSynchronizedOutput()) mSynchronizedOutputReleased = true;
+        setDecsetinternalBit(DECSET_BIT_SYNCHRONIZED_OUTPUT, false);
+    }
+
+    /** Returns the parser to ground, dropping any sequence or image it was reading. */
+    public void abortSequence() {
+        finishSequence();
+        clearTerminalControlArgs();
+        clearOscTypeVariables();
+        clearDcsTypeVariables();
+        mKittyGraphics.reset();
+        mITermImage = null;
+        mDiscardControlString = false;
+    }
+
+    void setImagePlacerForTest(ImagePlacer placer) {
+        mImagePlacer = placer;
     }
 
     public int getRows() {
@@ -577,8 +653,9 @@ public final class TerminalEmulator {
 
         if (mRows == rows && mColumns == columns) {
             return;
-        } else if (columns < 2 || rows < 2) {
-            throw new IllegalArgumentException("rows=" + rows + ", columns=" + columns);
+        } else if (columns < 1 || rows < 1) {
+            // Nothing could show it: keep what's there.
+            return;
         }
 
         if (mRows != rows) {
@@ -1164,8 +1241,18 @@ public final class TerminalEmulator {
             // `mTerminalControlArgs.length() > 1` is done so that loop does not engage on first
             // character after `q` and only after first command has been fully received.
             (ESC_DCS__SIXEL && ((b == '#' || b == '!' || b == '"') &&
-                ((mTerminalControlArgs.length() >= (mTerminalControlArgsMaxLength / 2)) || (mTerminalControlArgs.length() > 1 && mSixelCommandPartNum == 1))))
+                ((mTerminalControlArgs.length() >= (mTerminalControlArgsMaxLength / 2)) || (mTerminalControlArgs.length() > 1 && mSixelCommandPartNum == 1)))) ||
+            // A run of plain data has none of those, and high-colour encoders send long ones.
+            (ESC_DCS__SIXEL && mTerminalControlArgs.length() >= (mTerminalControlArgsMaxLength / 2) && isSixelDataBoundary(b))
         ) {
+                if (mDiscardControlString) {
+                    clearTerminalControlArgs();
+                    clearDcsTypeVariables();
+                    mDiscardControlString = false;
+                    finishSequence();
+                    return;
+                }
+
                 String dcs = mTerminalControlArgs.toString();
 
                 // Request Selection or Setting (DECRQSS) `DCS $ q P t ST`.
@@ -1274,11 +1361,9 @@ public final class TerminalEmulator {
 
                     boolean isValidDcs = processSixelDcs(dcs);
 
-                    if (!isValidDcs) {
-                        clearTerminalControlArgs();
-                        clearDcsTypeVariables();
-                        finishSequence();
-                        return;
+                    if (!isValidDcs && !(ESC_DCS__ESC && b == '\\')) {
+                        // Drop the image, not the parse: what's left of it mustn't print as text.
+                        mScreen.sixelIgnore();
                     }
 
                     if (ESC_DCS__ESC && b == '\\') {
@@ -1336,6 +1421,16 @@ public final class TerminalEmulator {
                     }
                 }
         }
+    }
+
+    /** Whether a sixel string can be cut before {@code b}: a data byte right after `!` and its count belongs to them. */
+    private boolean isSixelDataBoundary(int b) {
+        if (b == '$' || b == '-') return true;
+        if (b < '?' || b > '~') return false;
+        int length = mTerminalControlArgs.length();
+        if (length == 0) return true;
+        char last = mTerminalControlArgs.charAt(length - 1);
+        return last == '$' || last == '-' || (last >= '?' && last <= '~');
     }
 
     public void clearDcsTypeVariables() {
@@ -1818,6 +1913,7 @@ public final class TerminalEmulator {
             case 8: // Auto-repeat Keys (DECARM). Do not implement.
             case 9: // X10 mouse reporting - outdated. Do not implement.
             case 12: // Control cursor blinking - ignore.
+                break;
             case 25: // Hide/show cursor - no action needed, renderer will check with shouldCursorBeVisible().
                 if (mClient != null)
                     mClient.onTerminalCursorStateChange(setting);
@@ -1879,6 +1975,9 @@ public final class TerminalEmulator {
             case 2004:
                 // Bracketed paste mode - setting bit is enough.
                 break;
+            case 2026:
+                if (!setting) mSynchronizedOutputReleased = true;
+                break;
             default:
                 unknownParameter(externalBit);
                 break;
@@ -1899,6 +1998,13 @@ public final class TerminalEmulator {
                 // mouse report.
                 // The third number is a keyboard identifier not used nowadays.
                 mSession.write("\033[>41;320;0c");
+                break;
+            case 'q': // "${CSI}>q" or "${CSI}>0q". Report the terminal's name and version (XTVERSION).
+                if (getArg0(0) == 0) {
+                    String version = mClient == null ? null : mClient.getTerminalVersionString();
+                    if (version == null || version.isEmpty()) version = DEFAULT_VERSION_STRING;
+                    mSession.write("\033P>|" + version + "\033\\");
+                }
                 break;
             case 'm':
                 // https://bugs.launchpad.net/gnome-terminal/+bug/96676/comments/25
@@ -2094,6 +2200,8 @@ public final class TerminalEmulator {
                 break;
             case '_': // APC - Application Program Command.
                 clearTerminalControlArgs();
+                setTerminalControlArgsMaxLength(KittyGraphics.MAX_MESSAGE_CHARS);
+                mDiscardControlString = false;
                 continueSequence(ESC_APC);
                 break;
             default:
@@ -2123,8 +2231,11 @@ public final class TerminalEmulator {
         mEffect = state.mSavedEffect;
         mForeColor = state.mSavedForeColor;
         mBackColor = state.mSavedBackColor;
-        int mask = (DECSET_BIT_AUTOWRAP | DECSET_BIT_ORIGIN_MODE);
+        boolean cursorWasEnabled = isCursorEnabled();
+        int mask = (DECSET_BIT_AUTOWRAP | DECSET_BIT_ORIGIN_MODE | DECSET_BIT_CURSOR_ENABLED);
         mCurrentDecSetFlags = (mCurrentDecSetFlags & ~mask) | (state.mSavedDecFlags & mask);
+        if (cursorWasEnabled != isCursorEnabled() && mClient != null)
+            mClient.onTerminalCursorStateChange(isCursorEnabled());
         mUseLineDrawingG0 = state.mUseLineDrawingG0;
         mUseLineDrawingG1 = state.mUseLineDrawingG1;
         mUseLineDrawingUsesG0 = state.mUseLineDrawingUsesG0;
@@ -2382,7 +2493,7 @@ public final class TerminalEmulator {
                 // As a result, we adjust the top line by -1, but we leave the bottom line alone.
                 // Also require that top + 2 <= bottom.
                 mTopMargin = Math.max(0, Math.min(getArg0(1) - 1, mRows - 2));
-                mBottomMargin = Math.max(mTopMargin + 2, Math.min(getArg1(mRows), mRows));
+                mBottomMargin = Math.min(mRows, Math.max(mTopMargin + 2, Math.min(getArg1(mRows), mRows)));
 
                 // DECSTBM moves the cursor to column 1, line 1 of the page respecting origin mode.
                 setCursorPosition(0, 0);
@@ -2391,8 +2502,8 @@ public final class TerminalEmulator {
             case 's':
                 if (isDecsetInternalBitSet(DECSET_BIT_LEFTRIGHT_MARGIN_MODE)) {
                     // Set left and right margins (DECSLRM - http://www.vt100.net/docs/vt510-rm/DECSLRM).
-                    mLeftMargin = Math.min(getArg0(1) - 1, mColumns - 2);
-                    mRightMargin = Math.max(mLeftMargin + 1, Math.min(getArg1(mColumns), mColumns));
+                    mLeftMargin = Math.max(0, Math.min(getArg0(1) - 1, mColumns - 2));
+                    mRightMargin = Math.min(mColumns, Math.max(mLeftMargin + 1, Math.min(getArg1(mColumns), mColumns)));
                     // DECSLRM moves the cursor to column 1, line 1 of the page.
                     setCursorPosition(0, 0);
                 } else {
@@ -2593,10 +2704,16 @@ public final class TerminalEmulator {
      */
     private void receiveApc(final int b) {
         switch (b) {
+            case 24: // CAN.
+            case 26: // SUB.
+                abortSequence();
+                break;
             case 27: // Escape.
                 continueSequence(ESC_APC__ESC);
                 break;
             default:
+                // Only the graphics protocol is an APC to keep.
+                if (mTerminalControlArgs.length() == 0 && b != 'G') mDiscardControlString = true;
                 if (!collectTerminalControlArgs(b)) return;
         }
     }
@@ -2607,8 +2724,13 @@ public final class TerminalEmulator {
     private void receiveApcEsc(final int b) {
         switch (b) {
             case '\\':
-                //doApc();
-                //clearApcTypeVariables();
+                doApc();
+                clearApcTypeVariables();
+                break;
+            case 27:
+                // One ESC was data, and this one may start the terminator.
+                if (!collectTerminalControlArgs(27)) return;
+                continueSequence(ESC_APC__ESC);
                 break;
             default:
                 // The ESC character was not followed by a \, so insert the ESC and
@@ -2623,12 +2745,47 @@ public final class TerminalEmulator {
     /**
      * Clear {@link #ESC_APC} type variables.
      */
-    public void clearApcTypeVariables() {}
+    public void clearApcTypeVariables() {
+        clearTerminalControlArgs();
+        mDiscardControlString = false;
+    }
 
     /**
      * Do {@link #ESC_APC}. Check its docs for more info.
      */
-    private void doApc() {}
+    private void doApc() {
+        if (mDiscardControlString || mTerminalControlArgs.length() == 0) {
+            // A message too long to take breaks any chain it was part of.
+            mKittyGraphics.reset();
+            return;
+        }
+        KittyGraphics.Result result = mKittyGraphics.onMessage(mTerminalControlArgs);
+        clearTerminalControlArgs();
+        if (result.image != null) {
+            boolean bothSizes = result.columns > 0 && result.rows > 0;
+            // Capped, as these are the guest's: a bitmap size is checked before anything is allocated for it.
+            int width = (int) Math.min(result.columns * (long) mCellWidthPixels, Integer.MAX_VALUE / 8);
+            int height = (int) Math.min(result.rows * (long) mCellHeightPixels, Integer.MAX_VALUE / 8);
+            moveCursorPastImage(mImagePlacer.place(result.image, mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels,
+                width, height, !bothSizes));
+        }
+        if (result.reply != null) mSession.write(result.reply);
+    }
+
+    /** Moves the cursor as an inline image does, for what its placing returned ({rows, columns}); {0, 0} means nothing was placed. */
+    private void moveCursorPastImage(int[] cursorDelta) {
+        if (cursorDelta[0] == 0 && cursorDelta[1] == 0) return;
+        int col = cursorDelta[1] + mCursorCol;
+        if (col < mColumns - 1) {
+            cursorDelta[0] -= 1;
+        } else {
+            col = 0;
+        }
+        for (; cursorDelta[0] > 0; cursorDelta[0]--) {
+            doLinefeed();
+        }
+        mCursorCol = col;
+    }
 
 
 
@@ -2641,6 +2798,10 @@ public final class TerminalEmulator {
             case 7: // Bell.
                 doOsc("\007");
                 clearOscTypeVariables();
+                break;
+            case 24: // CAN.
+            case 26: // SUB.
+                abortSequence();
                 break;
             case 27: // Escape.
                 continueSequence(ESC_OSC__ESC);
@@ -2678,7 +2839,7 @@ public final class TerminalEmulator {
      */
     void setOscTypeVariables() {
         if (mOscType >= 0) return;
-        if (mTerminalControlArgs.indexOf(":") < 0) return;
+        if (mTerminalControlArgs.indexOf(";") < 0) return;
 
         int value = -1;
         int argsLength = mTerminalControlArgs.length();
@@ -2708,6 +2869,8 @@ public final class TerminalEmulator {
                     // - https://www.reddit.com/r/tasker/comments/prro8t/autoshare_crashed_when_i_pasted_the_file_path/
                     terminalControlArgsMaxLength = (100 * 1024)  +
                         /* `52;Pc;` */ 10;
+                    // MIME-style base64 breaks its lines.
+                    mIgnoreCrLfForOsc = true;
                     break;
                 case 1337: // iTerm image command sends the base64 encoded image, do not run complex logic for each byte.
                     mIsFastPathOsc = true;
@@ -2750,6 +2913,13 @@ public final class TerminalEmulator {
      * The `bellOrStringTerminator` defines whether `OSC` command terminated with a `BEL` or `ST`.
      */
     private void doOsc(String bellOrStringTerminator) {
+        if (mDiscardControlString) {
+            mDiscardControlString = false;
+            clearTerminalControlArgs();
+            finishSequence();
+            return;
+        }
+
         int value = -1;
         String textParameter = "";
         int argsLength = mTerminalControlArgs.length();
@@ -2815,6 +2985,19 @@ public final class TerminalEmulator {
                     if (endOfInput) break;
                 }
                 break;
+            case 8: // Hyperlink: "8;params;URI", and an empty URI closes it.
+                setOpenLink(textParameter.substring(textParameter.indexOf(';') + 1));
+                break;
+            case 9: // A notification; ConEmu's numeric forms ("9;4;1") ask for other things.
+                if (!textParameter.isEmpty() && !isConEmuNumericOsc9(textParameter))
+                    mSession.onNotify(null, textParameter);
+                break;
+            case 777: { // "777;notify;title;body"
+                String[] parts = textParameter.split(";", 3);
+                if (parts.length >= 2 && parts[0].equals("notify"))
+                    mSession.onNotify(parts[1], parts.length == 3 ? parts[2] : "");
+                break;
+            }
             case 10: // Set foreground color.
             case 11: // Set background color.
             case 12: // Set cursor color.
@@ -2850,7 +3033,10 @@ public final class TerminalEmulator {
             case 52: // Manipulate Selection Data. Skip the optional first selection parameter(s).
                 int startIndex = textParameter.indexOf(";") + 1;
                 try {
-                    String clipboardText = new String(Base64.decode(textParameter.substring(startIndex), Base64.DEFAULT), StandardCharsets.UTF_8);
+                    String encoded = textParameter.substring(startIndex);
+                    // A program asking to read the clipboard gets nothing, and mustn't wipe it either.
+                    if (encoded.equals("?")) break;
+                    String clipboardText = new String(Base64.getMimeDecoder().decode(encoded), StandardCharsets.UTF_8);
                     mSession.onCopyTextToClipboard(clipboardText);
                 } catch (Exception e) {
                     Logger.logError(mClient, LOG_TAG, "OSC Manipulate selection, invalid string '" + textParameter + "'");
@@ -2865,20 +3051,12 @@ public final class TerminalEmulator {
                     mColors.reset();
                     mSession.onColorsChanged();
                 } else {
-                    int lastIndex = 0;
-                    for (int charIndex = 0; ; charIndex++) {
-                        boolean endOfInput = charIndex == textParameter.length();
-                        if (endOfInput || textParameter.charAt(charIndex) == ';') {
-                            try {
-                                int colorToReset = Integer.parseInt(textParameter.substring(lastIndex, charIndex));
-                                mColors.reset(colorToReset);
-                                mSession.onColorsChanged();
-                                if (endOfInput) break;
-                                charIndex++;
-                                lastIndex = charIndex;
-                            } catch (NumberFormatException e) {
-                                // Ignore.
-                            }
+                    for (String color : textParameter.split(";")) {
+                        try {
+                            mColors.reset(Integer.parseInt(color));
+                            mSession.onColorsChanged();
+                        } catch (NumberFormatException e) {
+                            // Ignore.
                         }
                     }
                 }
@@ -2894,7 +3072,8 @@ public final class TerminalEmulator {
             case 1337: // iTerm image
                 // - https://iterm2.com/documentation-images.html
                 // - https://iterm2.com/documentation-escape-codes.html
-                String controlCommandPrefix = mTerminalControlArgs.substring(5, Math.min(19, argsLength));
+                // "1337" alone has nothing to read.
+                String controlCommandPrefix = argsLength > 5 ? mTerminalControlArgs.substring(5, Math.min(19, argsLength)) : "";
 
                 if (controlCommandPrefix.startsWith("File=") ||
                     controlCommandPrefix.startsWith("MultipartFile=") ||
@@ -2972,28 +3151,17 @@ public final class TerminalEmulator {
                     if (iTermImage != null && iTermImage.isImageDecoded()) {
                         // Display image as inline in Terminal.
                         if (iTermImage.isInline()) {
-                            int[] cursorDelta = mScreen.addTerminalBitmapForImage(iTermImage.getDecodedImage(),
+                            moveCursorPastImage(mImagePlacer.place(iTermImage.getDecodedImage(),
                                 mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels,
                                 iTermImage.getWidth(), iTermImage.getHeight(),
-                                iTermImage.shouldPreserveAspectRatio());
-
-                            int col = cursorDelta[1] + mCursorCol;
-                            if (col < mColumns - 1) {
-                                cursorDelta[0] -= 1;
-                            } else {
-                                col = 0;
-                            }
-                            for (; cursorDelta[0] > 0; cursorDelta[0]--) {
-                                doLinefeed();
-                            }
-                            mCursorCol = col;
+                                iTermImage.shouldPreserveAspectRatio()));
                         }
                         // Saving files in downloads folder is not supported currently.
                         else {}
                     }
                     break;
                 } else if (controlCommandPrefix.startsWith("ReportCellSize")) {
-                    mSession.write(String.format(Locale.ENGLISH, "\0331337;ReportCellSize=%d;%d\007", mCellHeightPixels, mCellWidthPixels));
+                    mSession.write(String.format(Locale.ENGLISH, "\033]1337;ReportCellSize=%d;%d\007", mCellHeightPixels, mCellWidthPixels));
                 }
 
                 // Free image from memory for any non `MultipartFile=` related commands.
@@ -3012,6 +3180,29 @@ public final class TerminalEmulator {
         }
 
         finishSequence();
+    }
+
+    /** Opens a link for the cells written from now on, or closes it with an empty URL. */
+    private void setOpenLink(String url) {
+        if (url.isEmpty() || url.length() > MAX_LINK_URL_LENGTH) {
+            closeLink();
+            return;
+        }
+        mOpenLinkId = ++mLastLinkId;
+        mOpenLinkUrl = url;
+        mOpenLinkBuffer = null;
+    }
+
+    private void closeLink() {
+        mOpenLinkId = 0;
+        mOpenLinkUrl = null;
+        mOpenLinkBuffer = null;
+    }
+
+    private static boolean isConEmuNumericOsc9(String text) {
+        int i = 0;
+        while (i < text.length() && text.charAt(i) >= '0' && text.charAt(i) <= '9') i++;
+        return i > 0 && (i == text.length() || text.charAt(i) == ';');
     }
 
     private void blockClear(int sx, int sy, int w) {
@@ -3147,6 +3338,10 @@ public final class TerminalEmulator {
     private boolean collectTerminalControlArgs(int b) {
         // FIXME: Use `Logger.logErrorDebug()` and elsewhere in terminal code when support is added
         //  to prevent logging potentially private data to logcat unless user has increased log level.
+        if (mDiscardControlString) {
+            continueSequence(mEscapeState);
+            return true;
+        }
         if (mTerminalControlArgs.length() < mTerminalControlArgsMaxLength) {
             try {
                 // Appending can cause an increase in capacity and cause an OOM.
@@ -3168,6 +3363,12 @@ public final class TerminalEmulator {
         }
 
         clearTerminalControlArgs();
+        if (mEscapeState != ESC_DCS) {
+            // What's left of an OSC or an APC is read and dropped, or a too-big clipboard or image would print as text.
+            mDiscardControlString = true;
+            continueSequence(mEscapeState);
+            return true;
+        }
         finishSequence();
         return false;
     }
@@ -3410,6 +3611,9 @@ public final class TerminalEmulator {
             return;
         }
 
+        // Even wrapped, a margin one column wide has no room for it.
+        if (displayWidth == 2 && mCursorCol >= mColumns - 1) return;
+
         if (mInsertMode && displayWidth > 0) {
             // Move character to right one space.
             int destCol = mCursorCol + displayWidth;
@@ -3425,7 +3629,15 @@ public final class TerminalEmulator {
         // so was mCursorCol changed after the offsetDueToCombiningChar conditional by another thread?
         // TODO: Check if there are thread synchronization issues with mCursorCol and mCursorRow, possibly causing others bugs too.
         if (column < 0) column = 0;
-        mScreen.setChar(column, mCursorRow, codePoint, getStyle());
+        long style = getStyle();
+        if (mOpenLinkId != 0) {
+            if (mOpenLinkBuffer != mScreen) {
+                mScreen.registerHyperlink(mOpenLinkId, mOpenLinkUrl);
+                mOpenLinkBuffer = mScreen;
+            }
+            style |= TextStyle.CHARACTER_ATTRIBUTE_HYPERLINK;
+        }
+        mScreen.setChar(column, mCursorRow, codePoint, style, mOpenLinkId);
 
         if (autoWrap && displayWidth > 0)
             mAboutToAutoWrap = (mCursorCol == mRightMargin - displayWidth);
@@ -3484,6 +3696,8 @@ public final class TerminalEmulator {
 
     /** Reset terminal state so user can interact with it regardless of present state. */
     public void reset() {
+        boolean cursorWasVisible = isCursorEnabled() && (!mCursorBlinkingEnabled || mCursorBlinkState);
+        if (isDecsetInternalBitSet(DECSET_BIT_SYNCHRONIZED_OUTPUT)) mSynchronizedOutputReleased = true;
         setCursorStyle();
         mArgIndex = 0;
         mContinueSequence = false;
@@ -3493,6 +3707,10 @@ public final class TerminalEmulator {
         mBottomMargin = mRows;
         mRightMargin = mColumns;
         mAboutToAutoWrap = false;
+        mEffect = 0;
+        closeLink();
+        mKittyGraphics.reset();
+        mDiscardControlString = false;
         mForeColor = mSavedStateMain.mSavedForeColor = mSavedStateAlt.mSavedForeColor = TextStyle.COLOR_INDEX_FOREGROUND;
         mBackColor = mSavedStateMain.mSavedBackColor = mSavedStateAlt.mSavedBackColor = TextStyle.COLOR_INDEX_BACKGROUND;
         setDefaultTabStops();
@@ -3517,6 +3735,10 @@ public final class TerminalEmulator {
         clearTerminalControlArgs();
         clearOscTypeVariables();
         mITermImage = null;
+
+        // A blink caught off, or a hidden cursor, mustn't stay stuck: the blinker follows through the client.
+        mCursorBlinkState = true;
+        if (!cursorWasVisible && mClient != null) mClient.onTerminalCursorStateChange(true);
     }
 
     public String getSelectedText(int x1, int y1, int x2, int y2) {

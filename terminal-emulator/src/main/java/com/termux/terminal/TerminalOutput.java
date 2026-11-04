@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: notifications (OSC 9, OSC 777).
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -28,5 +29,8 @@ public abstract class TerminalOutput {
     public abstract void onBell();
 
     public abstract void onColorsChanged();
+
+    /** Notify the terminal client that a program asked for a notification: {@code title} may be null. */
+    public void onNotify(String title, String body) {}
 
 }

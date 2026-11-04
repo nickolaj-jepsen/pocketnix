@@ -1,6 +1,7 @@
+// Modified by the pocketnix project, 2026-11-04: java.util.Base64, which also runs on a JVM.
 package com.termux.terminal;
 
-import android.util.Base64;
+import java.util.Base64;
 
 import java.util.Arrays;
 
@@ -376,7 +377,7 @@ public class ITermImage {
             mEncodedImage.setLength(0);
             mEncodedImage.trimToSize();
 
-            mDecodedImage = Base64.decode(encodedImageString, Base64.DEFAULT);
+            mDecodedImage = Base64.getMimeDecoder().decode(encodedImageString);
             if (mDecodedImage == null || mDecodedImage.length < 2) {
                 setStateFailed("The decoded image is not valid: " + Arrays.toString(mDecodedImage) + "\nimage: " + encodedImageString);
                 return false;

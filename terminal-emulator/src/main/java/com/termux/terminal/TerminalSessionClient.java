@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: no shell pid; notifications and a version string; OSC 52 pastes are optional.
 package com.termux.terminal;
 
 import androidx.annotation.NonNull;
@@ -18,7 +19,7 @@ public interface TerminalSessionClient {
 
     void onCopyTextToClipboard(@NonNull TerminalSession session, String text);
 
-    void onPasteTextFromClipboard(@Nullable TerminalSession session);
+    default void onPasteTextFromClipboard(@Nullable TerminalSession session) {}
 
     void onBell(@NonNull TerminalSession session);
 
@@ -26,11 +27,18 @@ public interface TerminalSessionClient {
 
     void onTerminalCursorStateChange(boolean state);
 
-    void setTerminalShellPid(@NonNull TerminalSession session, int pid);
+    /** A program asked for a notification (OSC 9, OSC 777): {@code title} may be null. */
+    default void onNotify(@NonNull TerminalSession session, @Nullable String title, @NonNull String body) {}
 
 
 
     Integer getTerminalCursorStyle();
+
+    /** The name and version XTVERSION reports. Null or empty reports {@link TerminalEmulator#DEFAULT_VERSION_STRING}. */
+    @Nullable
+    default String getTerminalVersionString() {
+        return null;
+    }
 
 
 

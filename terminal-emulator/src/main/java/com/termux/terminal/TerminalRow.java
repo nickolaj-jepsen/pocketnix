@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: OSC 8 links per cell; a cleared row isn't wrapped; growth fits rows one column wide.
 package com.termux.terminal;
 
 import java.util.Arrays;
@@ -51,6 +52,8 @@ public final class TerminalRow {
     boolean mHasNonOneWidthOrSurrogateChars;
     /** If this row has a {@link TerminalBitmap}. Used for performance only. */
     public boolean mHasTerminalBitmap;
+    /** The OSC 8 link id of each column, 0 for none, or null while the row has no link. See {@link TerminalBuffer}. */
+    private int[] mLinks;
 
     /** Construct a blank row (containing only whitespace, ' ') with a specified style. */
     public TerminalRow(int columns, long style) {
@@ -67,6 +70,7 @@ public final class TerminalRow {
         final int x2 = line.findStartOfColumn(sourceX2);
         boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
         final char[] sourceChars = (this == line) ? Arrays.copyOf(line.mText, line.mText.length) : line.mText;
+        final int[] sourceLinks = (this == line && mLinks != null) ? mLinks.clone() : line.mLinks;
         int latestNonCombiningWidth = 0;
         for (int i = x1; i < x2; i++) {
             char sourceChar = sourceChars[i];
@@ -82,7 +86,7 @@ public final class TerminalRow {
                 sourceX1 += latestNonCombiningWidth;
                 latestNonCombiningWidth = w;
             }
-            setChar(destinationX, codePoint, line.getStyle(sourceX1));
+            setChar(destinationX, codePoint, line.getStyle(sourceX1), sourceLinks == null ? 0 : sourceLinks[sourceX1]);
         }
     }
 
@@ -149,10 +153,45 @@ public final class TerminalRow {
         mSpaceUsed = mColumns;
         mHasNonOneWidthOrSurrogateChars = false;
         mHasTerminalBitmap = false;
+        // A reused row isn't still wrapped: a later row would join it in the transcript.
+        mLineWrap = false;
+        mLinks = null;
+    }
+
+    public void setChar(int columnToSet, int codePoint, long style) {
+        setChar(columnToSet, codePoint, style, 0);
+    }
+
+    /**
+     * Sets a cell and the OSC 8 link it belongs to, 0 for none. A combining character joins its base cell, and keeps
+     * that cell's link; a wide character's link covers both its columns.
+     */
+    public void setChar(int columnToSet, int codePoint, long style, int linkId) {
+        final int width = WcWidth.width(codePoint);
+        if (mLinks != null && width > 0) {
+            // A wide character being overwritten leaves a blank in its other column, which isn't a link any more.
+            if (columnToSet > 0 && mHasNonOneWidthOrSurrogateChars && wideDisplayCharacterStartingAt(columnToSet - 1)) mLinks[columnToSet - 1] = 0;
+            if (columnToSet + 1 < mColumns && mHasNonOneWidthOrSurrogateChars && wideDisplayCharacterStartingAt(columnToSet)) mLinks[columnToSet + 1] = 0;
+        }
+        putChar(columnToSet, codePoint, style);
+        if (width <= 0 || (linkId == 0 && mLinks == null)) return;
+        if (mLinks == null) mLinks = new int[mColumns];
+        mLinks[columnToSet] = linkId;
+        if (width == 2 && columnToSet + 1 < mColumns) mLinks[columnToSet + 1] = linkId;
+    }
+
+    /** The OSC 8 link id of a column, 0 for none. */
+    public int getLink(int column) {
+        return mLinks == null ? 0 : mLinks[column];
+    }
+
+    /** Whether any column may hold an OSC 8 link. */
+    boolean hasLinks() {
+        return mLinks != null;
     }
 
     // https://github.com/steven676/Android-Terminal-Emulator/commit/9a47042620bec87617f0b4f5d50568535668fe26
-    public void setChar(int columnToSet, int codePoint, long style) {
+    private void putChar(int columnToSet, int codePoint, long style) {
         if (columnToSet  < 0 || columnToSet >= mStyle.length)
             throw new IllegalArgumentException("TerminalRow.setChar(): columnToSet=" + columnToSet + ", codePoint=" + codePoint + ", style=" + style);
 
@@ -183,10 +222,10 @@ public final class TerminalRow {
             if (wasExtraColForWideChar) columnToSet--;
         } else {
             // Check if we are overwriting the second half of a wide character starting at the previous column:
-            if (wasExtraColForWideChar) setChar(columnToSet - 1, ' ', style);
+            if (wasExtraColForWideChar) putChar(columnToSet - 1, ' ', style);
             // Check if we are overwriting the first half of a wide character starting at the next column:
             boolean overwritingWideCharInNextColumn = newCodePointDisplayWidth == 2 && wideDisplayCharacterStartingAt(columnToSet + 1);
-            if (overwritingWideCharInNextColumn) setChar(columnToSet + 1, ' ', style);
+            if (overwritingWideCharInNextColumn) putChar(columnToSet + 1, ' ', style);
         }
 
         char[] text = mText;
@@ -228,7 +267,7 @@ public final class TerminalRow {
             int oldCharactersAfterColumn = mSpaceUsed - oldNextColumnIndex;
             if (mSpaceUsed + javaCharDifference > text.length) {
                 // We need to grow the array
-                char[] newText = new char[text.length + mColumns];
+                char[] newText = new char[text.length + Math.max(mColumns, javaCharDifference)];
                 System.arraycopy(text, 0, newText, 0, oldNextColumnIndex);
                 System.arraycopy(text, oldNextColumnIndex, newText, newNextColumnIndex, oldCharactersAfterColumn);
                 mText = text = newText;
@@ -248,7 +287,7 @@ public final class TerminalRow {
         if (oldCodePointDisplayWidth == 2 && newCodePointDisplayWidth == 1) {
             // Replace second half of wide char with a space. Which mean that we actually add a ' ' java character.
             if (mSpaceUsed + 1 > text.length) {
-                char[] newText = new char[text.length + mColumns];
+                char[] newText = new char[text.length + Math.max(mColumns, 1)];
                 System.arraycopy(text, 0, newText, 0, newNextColumnIndex);
                 System.arraycopy(text, newNextColumnIndex, newText, newNextColumnIndex + 1, mSpaceUsed - newNextColumnIndex);
                 mText = text = newText;

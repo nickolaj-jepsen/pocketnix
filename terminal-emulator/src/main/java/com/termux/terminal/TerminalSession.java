@@ -1,89 +1,101 @@
+// Modified by the pocketnix project, 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold.
 package com.termux.terminal;
 
 import android.annotation.SuppressLint;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
-import android.system.ErrnoException;
-import android.system.Os;
-import android.system.OsConstants;
+import android.os.SystemClock;
 
-import java.io.File;
-import java.io.FileDescriptor;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * A terminal session, consisting of a process coupled to a terminal interface.
+ * A terminal session, consisting of a {@link TerminalBackend} coupled to a terminal interface.
  * <p>
- * The subprocess will be executed by the constructor, and when the size is made known by a call to
- * {@link #updateSize(int, int, int, int)} terminal emulation will begin and threads will be spawned to handle the subprocess I/O.
- * All terminal emulation and callback methods will be performed on the main thread.
+ * When the size is made known by a call to {@link #updateSize(int, int, int, int)} terminal emulation will begin and
+ * the backend starts. All terminal emulation and callback methods will be performed on the main thread.
  * <p>
- * The child process may be exited forcefully by using the {@link #finishIfRunning()} method.
+ * The backend may be asked to end with the {@link #finishIfRunning()} method.
  * <p>
  * NOTE: The terminal session may outlive the EmulatorView, so be careful with callbacks!
  */
 public final class TerminalSession extends TerminalOutput {
 
-    private static final int MSG_NEW_INPUT = 1;
-    private static final int MSG_PROCESS_EXITED = 4;
+    private static final int MSG_DRAIN = 1;
+    private static final int MSG_SYNC_TIMEOUT = 2;
+
+    /** Input held for a backend that isn't reading: room for a large paste. Past it, input is dropped with a warning. */
+    static final int MAX_PENDING_INPUT_BYTES = 8 * 1024 * 1024;
+
+    /** How long a program may hold the screen (DECSET 2026) before it's shown anyway: it may have died mid-frame. */
+    static final long SYNC_HOLD_TIMEOUT_MS = 1000;
+
+    /** Reads taken after the end before giving up on a backend still writing: its contract says it won't. */
+    private static final int MAX_READS_AFTER_EXIT = 64;
 
     public final String mHandle = UUID.randomUUID().toString();
 
     TerminalEmulator mEmulator;
 
     /**
-     * A queue written to from a separate thread when the process outputs, and read by main thread to process by
-     * terminal emulator.
+     * A queue written to from the backend's threads when it outputs, and read by main thread to process by terminal
+     * emulator.
      */
     final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(64 * 1024);
-    /**
-     * A queue written to from the main thread due to user interaction, and read by another thread which forwards by
-     * writing to the {@link #mTerminalFileDescriptor}.
-     */
-    final ByteQueue mTerminalToProcessIOQueue = new ByteQueue(4096);
-    /** Buffer to write translate code points into utf8 before writing to mTerminalToProcessIOQueue */
+
+    private final ArrayDeque<byte[]> mPendingInput = new ArrayDeque<>();
+    private long mPendingInputBytes;
+    private boolean mInputClosed;
+    private boolean mInputOverflowLogged;
+
+    /** Buffer to write translate code points into utf8 before writing to the backend. */
     private final byte[] mUtf8InputBuffer = new byte[5];
 
     /** Callback which gets notified when a session finishes or changes title. */
     TerminalSessionClient mClient;
 
-    /** The pid of the shell process. 0 if not started and -1 if finished running. */
-    int mShellPid;
-
-    /** The exit status of the shell process. Only valid if ${@link #mShellPid} is -1. */
-    int mShellExitStatus;
-
-    /**
-     * The file descriptor referencing the master half of a pseudo-terminal pair, resulting from calling
-     * {@link JNI#createSubprocess(String, String, String[], String[], int[], int, int, int, int)}.
-     */
-    private int mTerminalFileDescriptor;
+    private final TerminalBackend mBackend;
 
     /** Set by the application for user identification of session, not by terminal. */
     public String mSessionName;
 
     final Handler mMainThreadHandler = new MainThreadHandler();
 
-    private final String mShellPath;
-    private final String mCwd;
-    private final String[] mArgs;
-    private final String[] mEnv;
     private final Integer mTranscriptRows;
 
+    private final byte[] mReceiveBuffer = new byte[64 * 1024];
+
+    /** A drain message is on its way, so more output needs no other. */
+    private final AtomicBoolean mDrainPosted = new AtomicBoolean();
+
+    private final AtomicBoolean mExitReported = new AtomicBoolean();
+    private volatile Integer mExitStatus;
+    private volatile String mExitReason;
+    private int mReadsAfterExit;
+
+    /** Whether the session has ended, as told to the client. */
+    private boolean mFinished;
+
+    private int mLastColumns, mLastRows, mLastCellWidth, mLastCellHeight;
+
+    /** The screen changed while a program held it. */
+    private boolean mHeldChange;
+    /** When the current hold stops being honoured, or 0 with none. */
+    private long mHoldDeadline;
+    private LongClock mClock = SystemClock::uptimeMillis;
 
     private static final String LOG_TAG = "TerminalSession";
 
-    public TerminalSession(String shellPath, String cwd, String[] args, String[] env, Integer transcriptRows, TerminalSessionClient client) {
-        this.mShellPath = shellPath;
-        this.mCwd = cwd;
-        this.mArgs = args;
-        this.mEnv = env;
+    interface LongClock {
+        long now();
+    }
+
+    public TerminalSession(TerminalBackend backend, Integer transcriptRows, TerminalSessionClient client) {
+        this.mBackend = backend;
         this.mTranscriptRows = transcriptRows;
         this.mClient = client;
     }
@@ -99,14 +111,29 @@ public final class TerminalSession extends TerminalOutput {
             mEmulator.updateTerminalSessionClient(client);
     }
 
-    /** Inform the attached pty of the new size and reflow or initialize the emulator. */
+    /** Inform the backend of the new size and reflow or initialize the emulator. */
     public void updateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
         if (mEmulator == null) {
             initializeEmulator(columns, rows, cellWidthPixels, cellHeightPixels);
         } else {
-            JNI.setPtyWindowSize(mTerminalFileDescriptor, rows, columns, cellWidthPixels, cellHeightPixels);
+            boolean changed = columns != mLastColumns || rows != mLastRows || cellWidthPixels != mLastCellWidth || cellHeightPixels != mLastCellHeight;
+            remember(columns, rows, cellWidthPixels, cellHeightPixels);
+            if (changed && isRunning()) {
+                try {
+                    mBackend.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+                } catch (RuntimeException e) {
+                    Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's resize failed", e);
+                }
+            }
             mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
         }
+    }
+
+    private void remember(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        mLastColumns = columns;
+        mLastRows = rows;
+        mLastCellWidth = cellWidthPixels;
+        mLastCellHeight = cellHeightPixels;
     }
 
     /** The terminal title as set through escape sequences or null if none set. */
@@ -122,68 +149,109 @@ public final class TerminalSession extends TerminalOutput {
      */
     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
         mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
+        remember(columns, rows, cellWidthPixels, cellHeightPixels);
 
-        int[] processId = new int[1];
-        mTerminalFileDescriptor = JNI.createSubprocess(mShellPath, mCwd, mArgs, mEnv, processId, rows, columns, cellWidthPixels, cellHeightPixels);
-        mShellPid = processId[0];
-        mClient.setTerminalShellPid(this, mShellPid);
+        Thread writer = new Thread(this::pumpInput, "TermSessionOutputWriter[" + mHandle + "]");
+        writer.setDaemon(true);
+        writer.start();
 
-        final FileDescriptor terminalFileDescriptorWrapped = wrapFileDescriptor(mTerminalFileDescriptor, mClient);
-
-        new Thread("TermSessionInputReader[pid=" + mShellPid + "]") {
-            @Override
-            public void run() {
-                try (InputStream termIn = new FileInputStream(terminalFileDescriptorWrapped)) {
-                    final byte[] buffer = new byte[4096];
-                    while (true) {
-                        int read = termIn.read(buffer);
-                        if (read == -1) return;
-                        if (!mProcessToTerminalIOQueue.write(buffer, 0, read)) return;
-                        mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
-                    }
-                } catch (Exception e) {
-                    // Ignore, just shutting down.
-                }
-            }
-        }.start();
-
-        new Thread("TermSessionOutputWriter[pid=" + mShellPid + "]") {
-            @Override
-            public void run() {
-                final byte[] buffer = new byte[4096];
-                try (FileOutputStream termOut = new FileOutputStream(terminalFileDescriptorWrapped)) {
-                    while (true) {
-                        int bytesToWrite = mTerminalToProcessIOQueue.read(buffer, true);
-                        if (bytesToWrite == -1) return;
-                        termOut.write(buffer, 0, bytesToWrite);
-                    }
-                } catch (IOException e) {
-                    // Ignore.
-                }
-            }
-        }.start();
-
-        new Thread("TermSessionWaiter[pid=" + mShellPid + "]") {
-            @Override
-            public void run() {
-                int processExitCode = JNI.waitFor(mShellPid);
-                mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, processExitCode));
-            }
-        }.start();
-
+        try {
+            mBackend.start(columns, rows, cellWidthPixels, cellHeightPixels, new BackendSink());
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's start failed", e);
+            new BackendSink().onExit(null, "The session didn't start: " + e.getMessage());
+        }
     }
 
-    /** Write data to the shell process. */
+    /** What the backend calls, from any thread. */
+    private final class BackendSink implements TerminalBackend.Sink {
+        @Override
+        public boolean onOutput(byte[] data, int offset, int count) {
+            if (mExitReported.get()) return false;
+            if (count <= 0) return true;
+            if (!mProcessToTerminalIOQueue.write(data, offset, count)) return false;
+            requestDrain();
+            return true;
+        }
+
+        @Override
+        public void onExit(Integer status, String reason) {
+            if (!mExitReported.compareAndSet(false, true)) return;
+            mExitStatus = status;
+            mExitReason = reason;
+            requestDrain();
+        }
+    }
+
+    private void requestDrain() {
+        if (mDrainPosted.compareAndSet(false, true) && !mMainThreadHandler.sendEmptyMessage(MSG_DRAIN))
+            mDrainPosted.set(false);
+    }
+
+    /** Takes input to the backend until the end, on its own thread as a backend's write may block. */
+    private void pumpInput() {
+        while (true) {
+            byte[] chunk;
+            synchronized (mPendingInput) {
+                while (mPendingInput.isEmpty() && !mInputClosed) {
+                    try {
+                        mPendingInput.wait();
+                    } catch (InterruptedException e) {
+                        // Ignore.
+                    }
+                }
+                if (mInputClosed) return;
+                chunk = mPendingInput.poll();
+                mPendingInputBytes -= chunk.length;
+            }
+            try {
+                mBackend.write(chunk, 0, chunk.length);
+            } catch (IOException | RuntimeException e) {
+                // The session runs until the backend reports its end; what's typed until then has nowhere to go.
+                Logger.logWarn(mClient, LOG_TAG, "The backend's write failed: " + e);
+                closeInput();
+                return;
+            }
+        }
+    }
+
+    private void closeInput() {
+        synchronized (mPendingInput) {
+            mInputClosed = true;
+            mPendingInput.clear();
+            mPendingInputBytes = 0;
+            mPendingInput.notifyAll();
+        }
+    }
+
+    /** Write data to the backend. Never waits on it, as this runs on the main thread. */
     @Override
     public void write(byte[] data, int offset, int count) {
-        if (mShellPid > 0) mTerminalToProcessIOQueue.write(data, offset, count);
+        if (count <= 0) return;
+        synchronized (mPendingInput) {
+            if (mInputClosed) return;
+            if (mPendingInputBytes + count > MAX_PENDING_INPUT_BYTES) {
+                if (!mInputOverflowLogged) {
+                    mInputOverflowLogged = true;
+                    Logger.logWarn(mClient, LOG_TAG, "The backend isn't taking input: dropping it past " + MAX_PENDING_INPUT_BYTES + " bytes");
+                }
+                return;
+            }
+            mInputOverflowLogged = false;
+            byte[] copy = new byte[count];
+            System.arraycopy(data, offset, copy, 0, count);
+            mPendingInput.add(copy);
+            mPendingInputBytes += count;
+            mPendingInput.notifyAll();
+        }
     }
 
     /** Write the Unicode code point to the terminal encoded in UTF-8. */
     public void writeCodePoint(boolean prependEscape, int codePoint) {
-        if (codePoint > 1114111 || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+        if (codePoint < 0 || codePoint > 1114111 || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
             // 1114111 (= 2**16 + 1024**2 - 1) is the highest code point, [0xD800,0xDFFF] is the surrogate range.
-            throw new IllegalArgumentException("Invalid code point: " + codePoint);
+            Logger.logWarn(mClient, LOG_TAG, "Invalid code point: " + codePoint);
+            return;
         }
 
         int bufferPosition = 0;
@@ -228,31 +296,31 @@ public final class TerminalSession extends TerminalOutput {
     /** Reset state for terminal emulator state. */
     public void reset() {
         mEmulator.reset();
+        mHeldChange = false;
+        mHoldDeadline = 0;
         notifyScreenUpdate();
     }
 
-    /** Finish this terminal session by sending SIGKILL to the shell. */
+    /** Ask the backend to end this session, which goes on until it reports that it has. */
     public void finishIfRunning() {
         if (isRunning()) {
             try {
-                Os.kill(mShellPid, OsConstants.SIGKILL);
-            } catch (ErrnoException e) {
-                Logger.logWarn(mClient, LOG_TAG, "Failed sending SIGKILL: " + e.getMessage());
+                mBackend.close();
+            } catch (RuntimeException e) {
+                Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's close failed", e);
             }
         }
     }
 
-    /** Cleanup resources when the process exits. */
-    void cleanupResources(int exitStatus) {
-        synchronized (this) {
-            mShellPid = -1;
-            mShellExitStatus = exitStatus;
+    /** The guest's streams are ending under this session: as {@link #finishIfRunning()}, for a backend that tells them apart. */
+    public void disconnect() {
+        if (isRunning()) {
+            try {
+                mBackend.disconnect();
+            } catch (RuntimeException e) {
+                Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's disconnect failed", e);
+            }
         }
-
-        // Stop the reader and writer threads, and close the I/O streams
-        mTerminalToProcessIOQueue.close();
-        mProcessToTerminalIOQueue.close();
-        JNI.close(mTerminalFileDescriptor);
     }
 
     @Override
@@ -261,12 +329,12 @@ public final class TerminalSession extends TerminalOutput {
     }
 
     public synchronized boolean isRunning() {
-        return mShellPid != -1;
+        return !mFinished;
     }
 
-    /** Only valid if not {@link #isRunning()}. */
-    public synchronized int getExitStatus() {
-        return mShellExitStatus;
+    /** Only valid if not {@link #isRunning()}. The exit code or minus the signal, or null if unknown. */
+    public Integer getExitStatus() {
+        return mExitStatus;
     }
 
     @Override
@@ -289,83 +357,133 @@ public final class TerminalSession extends TerminalOutput {
         mClient.onColorsChanged(this);
     }
 
-    public int getPid() {
-        return mShellPid;
+    @Override
+    public void onNotify(String title, String body) {
+        mClient.onNotify(this, title, body);
     }
 
-    /** Returns the shell's working directory or null if it was unavailable. */
-    public String getCwd() {
-        if (mShellPid < 1) {
-            return null;
+    /**
+     * Runs on this thread what the main thread's handler would, until nothing is left for it to do: all output
+     * delivered so far, and the end if it was reported. For a thread that stands in for the main thread.
+     */
+    public void drainOutput() {
+        mDrainPosted.set(false);
+        expireHold();
+        while (drainOnce()) {
+            mDrainPosted.set(false);
         }
-        try {
-            final String cwdSymlink = String.format("/proc/%s/cwd/", mShellPid);
-            String outputPath = new File(cwdSymlink).getCanonicalPath();
-            String outputPathWithTrailingSlash = outputPath;
-            if (!outputPath.endsWith("/")) {
-                outputPathWithTrailingSlash += '/';
-            }
-            if (!cwdSymlink.equals(outputPathWithTrailingSlash)) {
-                return outputPath;
-            }
-        } catch (IOException | SecurityException e) {
-            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "Error getting current directory", e);
-        }
-        return null;
     }
 
-    private static FileDescriptor wrapFileDescriptor(int fileDescriptor, TerminalSessionClient client) {
-        FileDescriptor result = new FileDescriptor();
-        try {
-            Field descriptorField;
-            try {
-                descriptorField = FileDescriptor.class.getDeclaredField("descriptor");
-            } catch (NoSuchFieldException e) {
-                // For desktop java:
-                descriptorField = FileDescriptor.class.getDeclaredField("fd");
-            }
-            descriptorField.setAccessible(true);
-            descriptorField.set(result, fileDescriptor);
-        } catch (NoSuchFieldException | IllegalAccessException | IllegalArgumentException e) {
-            Logger.logStackTraceWithMessage(client, LOG_TAG, "Error accessing FileDescriptor#descriptor private field", e);
-            System.exit(1);
+    void setClockForTest(LongClock clock) {
+        mClock = clock;
+    }
+
+    /** Takes one buffer of output in, and the end once output is done; whether there may be more. */
+    private boolean drainOnce() {
+        if (mFinished) return false;
+        int read = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
+        if (read > 0) {
+            feed(mReceiveBuffer, read);
+            screenMaybeChanged();
         }
-        return result;
+        if (mExitReported.get() && (read <= 0 || ++mReadsAfterExit >= MAX_READS_AFTER_EXIT)) {
+            finish();
+            return false;
+        }
+        return read > 0;
+    }
+
+    private void feed(byte[] bytes, int count) {
+        try {
+            mEmulator.append(bytes, count);
+        } catch (Throwable t) {
+            // A guest chose these bytes, and an app crash powers its VM off: the batch is what's lost.
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The emulator failed on a batch of output", t);
+            mEmulator.abortSequence();
+        }
+    }
+
+    /** Tells the client of output just taken in, unless a program holds the screen for a frame it hasn't finished. */
+    private void screenMaybeChanged() {
+        boolean released = mEmulator.takeSynchronizedOutputRelease();
+        if (mEmulator.isSynchronizedOutput()) {
+            mHeldChange = true;
+            if (mHoldDeadline == 0) {
+                mHoldDeadline = mClock.now() + SYNC_HOLD_TIMEOUT_MS;
+                mMainThreadHandler.sendEmptyMessageDelayed(MSG_SYNC_TIMEOUT, SYNC_HOLD_TIMEOUT_MS);
+            }
+            if (!released) return;
+        } else {
+            mHoldDeadline = 0;
+            mMainThreadHandler.removeMessages(MSG_SYNC_TIMEOUT);
+        }
+        mHeldChange = false;
+        notifyScreenUpdate();
+    }
+
+    private void expireHold() {
+        if (mHoldDeadline == 0 || mClock.now() < mHoldDeadline || mEmulator == null) return;
+        mHoldDeadline = 0;
+        mEmulator.endSynchronizedOutput();
+        mEmulator.takeSynchronizedOutputRelease();
+        if (mHeldChange) {
+            mHeldChange = false;
+            notifyScreenUpdate();
+        }
+    }
+
+    /** Tells the end: everything the backend delivered is on screen by now. */
+    private void finish() {
+        synchronized (this) {
+            mFinished = true;
+        }
+        mProcessToTerminalIOQueue.close();
+        closeInput();
+        mMainThreadHandler.removeMessages(MSG_SYNC_TIMEOUT);
+        try {
+            mBackend.close();
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's close failed", e);
+        }
+
+        // Output can have stopped inside a sequence, which would swallow this.
+        mEmulator.abortSequence();
+        mEmulator.endSynchronizedOutput();
+        mEmulator.takeSynchronizedOutputRelease();
+        mHoldDeadline = 0;
+        mHeldChange = false;
+        byte[] bytesToWrite = ("\r\n[" + describeExit() + " - press Enter]").getBytes(StandardCharsets.UTF_8);
+        feed(bytesToWrite, bytesToWrite.length);
+        notifyScreenUpdate();
+
+        mClient.onSessionFinished(this);
+    }
+
+    private String describeExit() {
+        if (mExitReason != null) return mExitReason;
+        Integer status = mExitStatus;
+        if (status != null && status > 0) return "Process completed (code " + status + ")";
+        if (status != null && status < 0) return "Process completed (signal " + (-status) + ")";
+        return "Process completed";
     }
 
     @SuppressLint("HandlerLeak")
     class MainThreadHandler extends Handler {
 
-        final byte[] mReceiveBuffer = new byte[64 * 1024];
+        MainThreadHandler() {
+            // Not the creating thread's: a model can be built on a thread with no looper.
+            super(Looper.getMainLooper());
+        }
 
         @Override
         public void handleMessage(Message msg) {
-            int bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
-            if (bytesRead > 0) {
-                mEmulator.append(mReceiveBuffer, bytesRead);
-                notifyScreenUpdate();
+            if (msg.what == MSG_SYNC_TIMEOUT) {
+                expireHold();
+                return;
             }
-
-            if (msg.what == MSG_PROCESS_EXITED) {
-                int exitCode = (Integer) msg.obj;
-                cleanupResources(exitCode);
-
-                String exitDescription = "\r\n[Process completed";
-                if (exitCode > 0) {
-                    // Non-zero process exit.
-                    exitDescription += " (code " + exitCode + ")";
-                } else if (exitCode < 0) {
-                    // Negated signal.
-                    exitDescription += " (signal " + (-exitCode) + ")";
-                }
-                exitDescription += " - press Enter]";
-
-                byte[] bytesToWrite = exitDescription.getBytes(StandardCharsets.UTF_8);
-                mEmulator.append(bytesToWrite, bytesToWrite.length);
-                notifyScreenUpdate();
-
-                mClient.onSessionFinished(TerminalSession.this);
-            }
+            mDrainPosted.set(false);
+            expireHold();
+            if (drainOnce()) requestDrain();
         }
 
     }

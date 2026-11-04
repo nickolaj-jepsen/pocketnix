@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: each emulator holds its own theme.
 package com.termux.terminal;
 
 import android.graphics.Color;
@@ -5,8 +6,11 @@ import android.graphics.Color;
 /** Current terminal colors (if different from default). */
 public final class TerminalColors {
 
-    /** Static data - a bit ugly but ok for now. */
+    /** Termux's own defaults, which nothing changes. Each emulator's theme is its {@link #mDefaultColors}. */
     public static final TerminalColorScheme COLOR_SCHEME = new TerminalColorScheme();
+
+    /** What {@link #reset()} returns to: this emulator's theme. */
+    private final int[] mDefaultColors = COLOR_SCHEME.mDefaultColors.clone();
 
     /**
      * The current terminal colors, which are normally set from the color theme, but may be set dynamically with the OSC
@@ -19,14 +23,20 @@ public final class TerminalColors {
         reset();
     }
 
-    /** Reset a particular indexed color with the default color from the color theme. */
+    /** Reset a particular indexed color with the default color from the color theme. An index out of range does nothing. */
     public void reset(int index) {
-        mCurrentColors[index] = COLOR_SCHEME.mDefaultColors[index];
+        if (index >= 0 && index < mCurrentColors.length) mCurrentColors[index] = mDefaultColors[index];
+    }
+
+    /** Sets this emulator's theme, which also drops the colours a program set. {@code colors} holds {@link TextStyle#NUM_INDEXED_COLORS}. */
+    public void setDefaults(int[] colors) {
+        System.arraycopy(colors, 0, mDefaultColors, 0, TextStyle.NUM_INDEXED_COLORS);
+        reset();
     }
 
     /** Reset all indexed colors with the default color from the color theme. */
     public void reset() {
-        System.arraycopy(COLOR_SCHEME.mDefaultColors, 0, mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
+        System.arraycopy(mDefaultColors, 0, mCurrentColors, 0, TextStyle.NUM_INDEXED_COLORS);
     }
 
     /**
