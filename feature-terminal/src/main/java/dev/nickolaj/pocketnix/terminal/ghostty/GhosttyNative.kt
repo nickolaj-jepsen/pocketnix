@@ -88,7 +88,7 @@ internal object GhosttyNative {
     external fun hyperlinkAt(handle: Long, row: Int, column: Int): ByteArray?
 
     /** What a mouse event sends the program. `ghostty_shim.h`'s `pn_mouse` says what its arguments mean. */
-    external fun mouse(handle: Long, action: Int, button: Int, x: Float, y: Float, metaState: Int, pressed: Boolean): ByteArray?
+    external fun mouse(handle: Long, action: Int, button: Int, x: Float, y: Float, metaState: Int): ByteArray?
 }
 
 /** What a native call caused, for the main thread to act on. `ghostty_shim.h`'s `PN_EVENT_*` is the other side. */

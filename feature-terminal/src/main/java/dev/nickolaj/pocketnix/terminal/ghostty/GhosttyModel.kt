@@ -279,8 +279,8 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
     internal fun render(buffer: ByteBuffer, full: Boolean): Int = native(0) { GhosttyNative.render(it, buffer, full) }
 
     /** Sends the program a mouse event, as its modes encode it: `ghostty_shim.h`'s `pn_mouse`. */
-    internal fun mouse(action: Int, button: Int, x: Float, y: Float, metaState: Int, pressed: Boolean) {
-        native(null) { GhosttyNative.mouse(it, action, button, x, y, metaState, pressed) }?.let(::send)
+    internal fun mouse(action: Int, button: Int, x: Float, y: Float, metaState: Int) {
+        native(null) { GhosttyNative.mouse(it, action, button, x, y, metaState) }?.let(::send)
     }
 
     internal fun scroll(rows: Int) = native(Unit) { GhosttyNative.scroll(it, rows) }

@@ -241,7 +241,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         val m = model ?: return true
         // A held mouse button is its motion; a finger never is, as no press came before it.
         if (m.mouseTracking && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            sendMouse(e, MOUSE_MOTION, MOUSE_LEFT, pressed = true)
+            sendMouse(e, MOUSE_MOTION, MOUSE_LEFT)
         } else {
             scrolledWithFinger = true
             val distance = dy + scrollRemainder
@@ -316,16 +316,16 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             wheelColumn = columnAt(e.x)
             wheelRow = viewportRowAt(e.y)
         }
-        sendMouseAt(wheelColumn, wheelRow, MOUSE_PRESS, if (up) MOUSE_WHEEL_UP else MOUSE_WHEEL_DOWN, e.metaState, false)
+        sendMouseAt(wheelColumn, wheelRow, MOUSE_PRESS, if (up) MOUSE_WHEEL_UP else MOUSE_WHEEL_DOWN, e.metaState)
     }
 
-    private fun sendMouse(e: MotionEvent, action: Int, button: Int, pressed: Boolean = false) = sendMouseAt(columnAt(e.x), viewportRowAt(e.y), action, button, e.metaState, pressed)
+    private fun sendMouse(e: MotionEvent, action: Int, button: Int) = sendMouseAt(columnAt(e.x), viewportRowAt(e.y), action, button, e.metaState)
 
     // The middle of the cell, as the encoder works out its own cell from pixels.
-    private fun sendMouseAt(column: Int, row: Int, action: Int, button: Int, metaState: Int, pressed: Boolean) {
+    private fun sendMouseAt(column: Int, row: Int, action: Int, button: Int, metaState: Int) {
         val x = (column.coerceAtLeast(0) + 0.5f) * cellWidth()
         val y = (row.coerceAtLeast(0) + 0.5f) * renderer.lineSpacing
-        model?.mouse(action, button, x, y, metaState, pressed)
+        model?.mouse(action, button, x, y, metaState)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
@@ -356,7 +356,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
                 m.mouseTracking -> when (event.action) {
                     MotionEvent.ACTION_DOWN -> sendMouse(event, MOUSE_PRESS, MOUSE_LEFT)
                     MotionEvent.ACTION_UP -> sendMouse(event, MOUSE_RELEASE, MOUSE_LEFT)
-                    MotionEvent.ACTION_MOVE -> sendMouse(event, MOUSE_MOTION, MOUSE_LEFT, pressed = true)
+                    MotionEvent.ACTION_MOVE -> sendMouse(event, MOUSE_MOTION, MOUSE_LEFT)
                 }
             }
         }

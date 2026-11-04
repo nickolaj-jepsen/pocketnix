@@ -1019,7 +1019,7 @@ pn_bytes pn_hyperlink_at(pn_term *t, int32_t row, int32_t column) {
   return buf_bytes(&t->out);
 }
 
-pn_bytes pn_mouse(pn_term *t, int32_t action, int32_t button, float x, float y, int32_t meta, bool pressed) {
+pn_bytes pn_mouse(pn_term *t, int32_t action, int32_t button, float x, float y, int32_t meta) {
   buf_clear(&t->out);
   if (action < 0 || action > 2 || button < 0 || button > 11) return buf_bytes(&t->out);
   // The encoder divides by these.
@@ -1030,6 +1030,7 @@ pn_bytes pn_mouse(pn_term *t, int32_t action, int32_t button, float x, float y, 
   size.screen_height = size.cell_height * t->size.rows;
   ghostty_mouse_encoder_setopt_from_terminal(t->mouse_encoder, t->term);
   ghostty_mouse_encoder_setopt(t->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+  bool pressed = button != 0;
   ghostty_mouse_encoder_setopt(t->mouse_encoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &pressed);
   ghostty_mouse_event_set_action(t->mouse_event, (GhosttyMouseAction)action);
   if (button == 0) ghostty_mouse_event_clear_button(t->mouse_event);

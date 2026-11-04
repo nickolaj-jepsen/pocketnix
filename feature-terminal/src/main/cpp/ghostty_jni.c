@@ -191,7 +191,7 @@ jbyteArray FN(hyperlinkAt)(JNIEnv *env, jobject self, jlong handle, jint row, ji
   return array(env, pn_hyperlink_at(term(handle), row, column));
 }
 
-jbyteArray FN(mouse)(JNIEnv *env, jobject self, jlong handle, jint action, jint button, jfloat x, jfloat y, jint metaState, jboolean pressed) {
+jbyteArray FN(mouse)(JNIEnv *env, jobject self, jlong handle, jint action, jint button, jfloat x, jfloat y, jint metaState) {
   (void)self;
-  return array(env, pn_mouse(term(handle), action, button, x, y, metaState, pressed));
+  return array(env, pn_mouse(term(handle), action, button, x, y, metaState));
 }

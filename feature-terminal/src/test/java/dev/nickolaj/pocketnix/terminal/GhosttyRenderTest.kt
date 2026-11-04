@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyGrid
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyLine
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyModel
+import dev.nickolaj.pocketnix.terminal.ghostty.SelectedCells
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -73,7 +74,9 @@ class GhosttyRenderTest {
             wantFull = false
             buffer.limit(n)
             rows.add(buffer.getShort(6).toInt() and 0xffff)
-        } while (grid.apply(buffer))
+            val more = grid.apply(buffer)
+            assertFalse("the frame holds only what it says", buffer.hasRemaining())
+        } while (more)
         return rows
     }
 
@@ -334,9 +337,9 @@ class GhosttyRenderTest {
 
     @Test
     fun aLongPressSelectsAWhitespaceBoundedWord() {
-        feed("one path/to-file.txt three")
+        feed("one key:value(x)/to-file.txt three")
         assertTrue(model.selectWord(0, 10))
-        assertEquals("path/to-file.txt", model.selectionText())
+        assertEquals("key:value(x)/to-file.txt", model.selectionText())
     }
 
     @Test
@@ -346,6 +349,13 @@ class GhosttyRenderTest {
         render()
         assertEquals(3, grid.selection!!.startColumn)
         assertEquals(3, grid.selection!!.endColumn)
+    }
+
+    @Test
+    fun aLongPressOnAnEmptyRowSelectsItsCell() {
+        assertTrue(model.selectWord(ROWS - 1, 5))
+        render()
+        assertEquals(SelectedCells(ROWS - 1, 5, ROWS - 1, 5), grid.selection)
     }
 
     @Test
@@ -364,22 +374,22 @@ class GhosttyRenderTest {
 
     @Test
     fun aMouseEventIsEncodedByTheProgramsModes() {
-        model.mouse(MOUSE_PRESS, MOUSE_LEFT, 0f, 0f, 0, false)
+        model.mouse(MOUSE_PRESS, MOUSE_LEFT, 0f, 0f, 0)
         assertEquals("no program asked", "", typed())
         feed("\u001b[?1000h\u001b[?1006h")
         val x = 2.5f * CELL_WIDTH
         val y = 1.5f * CELL_HEIGHT
-        model.mouse(MOUSE_PRESS, MOUSE_LEFT, x, y, 0, false)
-        model.mouse(MOUSE_RELEASE, MOUSE_LEFT, x, y, 0, false)
-        model.mouse(MOUSE_PRESS, MOUSE_WHEEL_UP, x, y, 0, false)
-        model.mouse(MOUSE_PRESS, MOUSE_WHEEL_DOWN, x, y, 0, false)
+        model.mouse(MOUSE_PRESS, MOUSE_LEFT, x, y, 0)
+        model.mouse(MOUSE_RELEASE, MOUSE_LEFT, x, y, 0)
+        model.mouse(MOUSE_PRESS, MOUSE_WHEEL_UP, x, y, 0)
+        model.mouse(MOUSE_PRESS, MOUSE_WHEEL_DOWN, x, y, 0)
         awaitTyped("\u001b[<0;3;2M\u001b[<0;3;2m\u001b[<64;3;2M\u001b[<65;3;2M")
     }
 
     @Test
     fun aHeldButtonsMotionReportsAsDragging() {
         feed("\u001b[?1002h\u001b[?1006h")
-        model.mouse(MOUSE_MOTION, MOUSE_LEFT, 8.5f * CELL_WIDTH, 0.5f * CELL_HEIGHT, 0, true)
+        model.mouse(MOUSE_MOTION, MOUSE_LEFT, 8.5f * CELL_WIDTH, 0.5f * CELL_HEIGHT, 0)
         awaitTyped("\u001b[<32;9;1M")
     }
 
@@ -423,7 +433,9 @@ class GhosttyRenderTest {
         assertTrue(changes > 0)
         render()
         assertEquals("stuck", grid.lines[0].shown())
-        feed("\u001b[?2026l and on")
+        changes = 0
+        feed(" and on")
+        assertTrue("its output shows again", changes > 0)
         render()
         assertEquals("stuck and on", grid.lines[0].shown())
     }
@@ -452,7 +464,7 @@ class GhosttyRenderTest {
 
     @Test
     fun aRunBreaksAtACursorASelectionALookAndAMismeasuredCell() {
-        feed("aa\u001b[31mbb\u001b[0mcc世dd")
+        feed("aa\u001b[31mbb\u001b[0mcc世dd\u001b[32mee\u001b[0m")
         render()
         val line = grid.lines[0]
         line.selectedFrom = 4
@@ -470,7 +482,9 @@ class GhosttyRenderTest {
                 listOf(4, 1, 1, 10f, false, true),
                 listOf(5, 1, 1, 10f, false, false),
                 listOf(6, 2, 1, 10f, false, false),
-                listOf(8, COLUMNS - 8, COLUMNS - 8, (COLUMNS - 8) * 10f, false, false)
+                listOf(8, 2, 2, 20f, false, false),
+                listOf(10, 2, 2, 20f, false, false),
+                listOf(12, COLUMNS - 12, COLUMNS - 12, (COLUMNS - 12) * 10f, false, false)
             ),
             runs
         )

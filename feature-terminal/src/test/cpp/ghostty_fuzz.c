@@ -185,7 +185,7 @@ static void app_step(pn_term *t, uint8_t op, const uint8_t *arg, size_t arg_len)
       if (arg_len >= 4) pn_hyperlink_at(t, i16_at(arg), i16_at(arg + 2));
       break;
     case 17:
-      if (arg_len >= 6) pn_mouse(t, arg[0] % 4, arg[1] % 13, i16_at(arg + 2), i16_at(arg + 4), op, main);
+      if (arg_len >= 6) pn_mouse(t, arg[0] % 4, arg[1] % 13, i16_at(arg + 2), i16_at(arg + 4), op);
       break;
     case 18:
       if (arg_len >= 2) pn_scroll(t, i16_at(arg));

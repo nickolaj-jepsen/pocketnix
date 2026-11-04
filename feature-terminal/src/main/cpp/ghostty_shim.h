@@ -124,7 +124,7 @@ pn_bytes pn_selection_text(pn_term *t);
 pn_bytes pn_hyperlink_at(pn_term *t, int32_t row, int32_t column);
 
 // What a mouse event sends the program, as its modes encode it. [action] is 0 press, 1 release, 2 motion; [button] one of
-// GhosttyMouseButton, 0 for none; [x] and [y] in pixels; [meta] as pn_key's; [pressed] if a button is held during motion.
-pn_bytes pn_mouse(pn_term *t, int32_t action, int32_t button, float x, float y, int32_t meta, bool pressed);
+// GhosttyMouseButton, 0 for none; [x] and [y] in pixels; [meta] as pn_key's.
+pn_bytes pn_mouse(pn_term *t, int32_t action, int32_t button, float x, float y, int32_t meta);
 
 #endif
