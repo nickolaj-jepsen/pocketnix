@@ -6,6 +6,14 @@ edition = "2024"
 rust-version = "1.88"
 publish = false
 
+[[bin]]
+name = "pocketnix-video"
+path = "src/main.rs"
+
+[[bin]]
+name = "pocketnix-video-encoder"
+path = "src/encoder_main.rs"
+
 [dependencies]
 anyhow = "1.0.99"
 libc = "0.2.175"

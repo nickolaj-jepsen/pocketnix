@@ -77,17 +77,37 @@ impl Encoder {
     /// Converts a frame of this encoder's size, `stride` bytes a row. `src` must hold
     /// `stride * height` bytes.
     pub fn convert(&mut self, src: *const u8, stride: u32, order: PixelOrder) -> Result<()> {
-        let (w, h) = (self.width as c_int, self.height as c_int);
+        self.convert_padded(src, stride, order, self.width, self.height)
+    }
+
+    /// [Self::convert] for a frame of `width` by `height`, each at most this encoder's size. Past
+    /// the frame the picture repeats its edge: an odd side's last column or row is padding.
+    /// `src` must hold `stride * height` bytes.
+    pub fn convert_padded(&mut self, src: *const u8, stride: u32, order: PixelOrder, width: u32, height: u32) -> Result<()> {
+        if width > self.width || height > self.height {
+            bail!("a {width}x{height} frame for a {}x{} encoder", self.width, self.height);
+        }
+        let row = self.width as usize;
+        let (w, h) = (width as c_int, height as c_int);
         let (y, uv) = (self.y.as_mut_ptr(), self.uv.as_mut_ptr());
-        // SAFETY: the caller vouches for `src`, and y and uv are sized for w by h.
+        // SAFETY: the caller vouches for `src`, and y and uv are sized for at least w by h. For
+        // an odd side libyuv rounds the chroma up and leaves the luma's padding alone.
         let r = unsafe {
             match order {
-                PixelOrder::Xrgb => pnv_argb_to_nv12(src, stride as c_int, y, uv, w, w, h),
-                PixelOrder::Xbgr => pnv_abgr_to_nv12(src, stride as c_int, y, uv, w, w, h),
+                PixelOrder::Xrgb => pnv_argb_to_nv12(src, stride as c_int, y, uv, row as c_int, w, h),
+                PixelOrder::Xbgr => pnv_abgr_to_nv12(src, stride as c_int, y, uv, row as c_int, w, h),
             }
         };
         if r != 0 {
             bail!("libyuv's conversion failed: {r}");
+        }
+        let (width, height) = (width as usize, height as usize);
+        for line in self.y.chunks_exact_mut(row).take(height) {
+            let edge = line[width - 1];
+            line[width..].fill(edge);
+        }
+        for padding in height..self.height as usize {
+            self.y.copy_within((height - 1) * row..height * row, padding * row);
         }
         Ok(())
     }

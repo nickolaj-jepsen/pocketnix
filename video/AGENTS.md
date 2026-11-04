@@ -7,6 +7,9 @@ It is a C ABI over x264 and libyuv (`shim/encoder.c`), so x264's versioned symbo
 `x264_param_t`'s layout stay its header's. The check is `checks.x86_64-linux.video`; `cargo test`
 needs `x264`, `libyuv` and `libxkbcommon` in its environment.
 
+`pocketnix-video-encoder` shares the encoder with the compositor's per-window video, which can't
+link it (`compositor/AGENTS.md`); `checks.x86_64-linux.compositor` is the check that runs it.
+
 ## Traps (verified on the desktop)
 
 - wlroots drops an input-method commit whose serial isn't the count of `done`s it sent, and
