@@ -995,8 +995,7 @@ in {
       boot.kernelPackages = mkDefault (pkgs.linuxPackagesFor (pkgs.callPackage ./avf-kernel/package.nix {}));
       boot.kernelParams = [
         "console=hvc0"
-        # Pixel 8 Pro's hypervisor advertises MPAM but traps MPAMIDR_EL1: an
-        # oops in init_cpu_features at t=0 with more than one vCPU.
+        # nix/AGENTS.md's MPAM trap.
         "arm64.nompam"
         # Each guest timer wakes a vCPU thread on the phone: no lockup
         # detectors (an hrtimer per vCPU), and let idle timers batch.
