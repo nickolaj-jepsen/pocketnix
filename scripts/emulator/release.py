@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The release APK (R8) on the same emulator: first screen, add form, fingerprint, connection. Nothing scripted exists there."""
+"""The release APK (R8) on the same emulator: first screen, add form, fingerprint, connection. Nothing scripted exists there. Its only libraries are arm64, so under the image's translation it has QEMU: the setup form, and no card."""
 import os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
@@ -14,9 +14,9 @@ def ok(name, c, detail=""):
 adb("shell", "am", "force-stop", "dev.nickolaj.pocketnix.debug")
 adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-wait("Connect to a machine", True); t = " | ".join(texts())
-ok("release: card, no grants", "can't run a VM" in t and "pm grant" not in t)
-tap("Connect to a machine"); wait("Host", True)
+wait("Set up NixOS", True); t = " | ".join(texts())
+ok("release: the form, no grants", "can't run a VM" not in t and "pm grant" not in t)
+scroll_to("Or connect to a machine"); tap("Or connect to a machine"); wait("Host", True)
 fill("Host", "10.0.2.2"); fill("User", user); fill("Port", "2299"); hide_ime()
 tap("Copy key"); tap("Save")
 wait("Trust this machine?"); fp = open(f"{M}/fp2299").read().strip(); t = " | ".join(texts())

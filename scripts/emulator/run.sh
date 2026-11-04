@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# run.sh [--api 34|36] --debug-apk <apk> [--release-apk <apk>]: the remote UI on an emulator, end to
-# end, then everything it started stopped. API 34 has no AVF: flow.py, then release.py. API 36 has
-# the feature, and no VM: flow_avf.py. Exits non-zero on a failed step.
+# run.sh [--api 34|36] [--qemu] --debug-apk <apk> [--release-apk <apk>]: the first screen and the remote
+# UI on an emulator, end to end, then everything it started stopped. API 34 has no AVF: flow.py, then
+# release.py. API 36 has the feature, and no VM: flow_avf.py. --qemu, API 34 only, runs the local guest
+# instead: its arm64 libraries, under the image's translation, in flow_qemu.py, then release_qemu.py.
+# Exits non-zero on a failed step.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-api=34 debug= release=
+api=34 debug= release= qemu=
 while [ $# -gt 0 ]; do
   case $1 in
     --api) api=$2; shift 2 ;;
+    --qemu) qemu=1; shift ;;
     --debug-apk) debug=$(realpath "$2"); shift 2 ;;
     --release-apk) release=$(realpath "$2"); shift 2 ;;
-    *) sed -n '2,4p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,6p' "$0" >&2; exit 2 ;;
   esac
 done
-[ -n "$debug" ] || { sed -n '2,4p' "$0" >&2; exit 2; }
+[ -n "$debug" ] || { sed -n '2,6p' "$0" >&2; exit 2; }
 # shellcheck disable=SC1091
 . "$here/state.sh"
 export POCKETNIX_EMU_STATE=$STATE
@@ -32,19 +35,31 @@ bash "$here/boot.sh" "$api" || exit 1
 . "$STATE/env.sh"
 trap cleanup EXIT
 bash "$here/machine.sh" start || exit 1
-adb install "$debug" | tail -1
+if [ -n "$qemu" ]; then
+  adb install --abi arm64-v8a "$debug" | tail -1
+else
+  adb install "$debug" | tail -1
+fi
 adb shell pm grant dev.nickolaj.pocketnix.debug android.permission.POST_NOTIFICATIONS
 adb logcat -c
 if [ "$api" = 36 ]; then
   python3 -I -B "$here/flow_avf.py" || exit 1
 else
-  python3 -I -B "$here/flow.py" || exit 1
+  if [ -n "$qemu" ]; then
+    python3 -I -B "$here/flow_qemu.py" || exit 1
+  else
+    python3 -I -B "$here/flow.py" || exit 1
+  fi
   if [ -n "$release" ]; then
     ks=$STATE/throwaway.jks
     [ -f "$ks" ] || keytool -genkeypair -keystore "$ks" -storepass throwaway -keypass throwaway -alias a -keyalg RSA -keysize 2048 -validity 3650 -dname CN=throwaway >/dev/null 2>&1
     zipalign -f -p 4 "$release" "$STATE/aligned.apk" || exit 1
     apksigner sign --ks "$ks" --ks-pass pass:throwaway --out "$STATE/release.apk" "$STATE/aligned.apk" || exit 1
     adb install "$STATE/release.apk" | tail -1
-    python3 -I -B "$here/release.py" || exit 1
+    if [ -n "$qemu" ]; then
+      python3 -I -B "$here/release_qemu.py" || exit 1
+    else
+      python3 -I -B "$here/release.py" || exit 1
+    fi
   fi
 fi

@@ -7,7 +7,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck disable=SC1091
 . "$(dirname "$0")/state.sh"
 avd=$STATE/emu$api
-port=5694 adb_port=5098
+# Another run on this machine takes other ports with these.
+port=${POCKETNIX_EMU_PORT:-5694} adb_port=${POCKETNIX_EMU_ADB_PORT:-5098}
 mkdir -p "$avd/logs"
 expr='{repo, api}: let
   nixpkgs = (builtins.getFlake "git+file://${repo}").inputs.nixpkgs;
@@ -41,7 +42,7 @@ hw.lcd.density=420
 hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
-disk.dataPartition.size=6G
+disk.dataPartition.size=16G
 image.sysdir.1=system-images/android-$api/google_apis/x86_64/
 tag.id=google_apis
 CFG

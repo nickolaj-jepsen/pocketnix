@@ -33,6 +33,9 @@ def wait(text, exact=False, timeout=45):
     while time.time() < end:
         n = find(text, exact)
         if n is not None: return n
+        # A loaded machine: another app's ANR dialog covers the screen.
+        if find("isn't responding", False) is not None and (w := find("Wait", True)) is not None:
+            adb("shell", "input", "tap", *map(str, center(w)))
         time.sleep(1)
     raise RuntimeError(f"no '{text}' on screen; shows: {texts()}")
 def gone(text, timeout=30):
@@ -55,6 +58,12 @@ def fill(label, value):
     adb("shell", "input", "keyevent", *["KEYCODE_DEL"] * 8)
     adb("shell", "input", "text", value)
     time.sleep(0.5)
+def scroll_to(text):
+    for _ in range(6):
+        if find(text, True) is not None: return
+        # Above where a keyboard may be, which would take the swipe as typing.
+        adb("shell", "input", "swipe", "540", "1400", "540", "400", "300")
+        time.sleep(1)
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True).stdout)

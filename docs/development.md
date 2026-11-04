@@ -171,6 +171,14 @@ and `nix run .#remote-agent`, which is the only place the add form, the fingerpr
 Guests dialog, the tile and R8's login run. `--api 34` has no AVF, for the first screen's card
 and the whole remote path; `--api 36` has the feature and no VM, for the setup form's way to a
 machine. Give it the APKs from `assembleDebug` and `assembleRelease`. It stops all it started.
+
+`--qemu` runs the local guest instead, on `--api 34`: the image translates arm64, so the APKs'
+arm64 libraries run, QEMU among them, on a phone with no AVF as far as the app can tell. It's the
+real first run, from the form through this `VERSION`'s release to the disk's kernel, and the only
+place a release build starts QEMU. It's QEMU under a translator: a first boot there outlasts the
+guest's device timeouts, so no agent answers, and its timings say nothing. A debug build's `forceNoAvf` knob acts the same way on a
+phone with AVF: the local guest takes QEMU, and nothing asks for grants.
+
 Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
 
 ```bash

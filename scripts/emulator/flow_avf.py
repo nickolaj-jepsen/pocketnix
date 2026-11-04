@@ -17,11 +17,15 @@ wait("Set up NixOS", True); time.sleep(1); shot("avf-setup"); t = " | ".join(tex
 ok("the grants are listed with their fix", "pm grant" in t or "Grant " in t)
 ok("no can't-run card", "can't run a VM" not in t)
 ok("the setup form", "Download and set up" in t or "User name" in t)
+# Acting as a phone without AVF, on this x86_64 build with no QEMU either: nothing of AVF's asks, and the card says it can't.
+def knob(id, value): return subprocess.run([PN, "control", "--serial", SERIAL, "knob", id, value], capture_output=True, text=True, timeout=60).stdout
+knob("forceNoAvf", "true"); wait("can't run a VM"); time.sleep(1); shot("avf-force-no-avf"); t = " | ".join(texts())
+ok("forceNoAvf: no grant", "pm grant" not in t and "Grant " not in t)
+ok("forceNoAvf: no form", "User name" not in t)
+knob("forceNoAvf", "false"); wait("Set up NixOS", True); time.sleep(1); t = " | ".join(texts())
+ok("forceNoAvf off: the grants again", "pm grant" in t or "Grant " in t)
 # The form's own way to a machine, at its end.
-for _ in range(6):
-    if find("Or connect to a machine", True) is not None: break
-    adb("shell", "input", "swipe", "540", "1800", "540", "600", "300")
-    time.sleep(1)
+scroll_to("Or connect to a machine")
 tap("Or connect to a machine"); wait("Host", True); time.sleep(1); shot("avf-add-form")
 fill("Host", "10.0.2.2"); fill("User", user); fill("Port", "2298"); hide_ime()
 line = adb("shell", "run-as", PKG, "cat", "files/ssh/id.pub").strip()
