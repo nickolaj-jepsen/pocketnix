@@ -155,6 +155,8 @@
     waylandDisplay,
     environment ? {},
     unitConfig ? {},
+    # The program that encodes per-window video (`pocketnix-video-encoder`), or none for no such video.
+    videoEncoder ? null,
   }: {
     # A client or the app connecting starts the compositor, which holds both
     # sockets: clients outlive the app's connection.
@@ -195,7 +197,7 @@
         enableDefaultPath = false;
         inherit environment unitConfig;
         serviceConfig = {
-          ExecStart = lib.escapeShellArgs [(lib.getExe' compositor "pocketnix-compositor") "--guest-socket" guestSocket];
+          ExecStart = lib.escapeShellArgs ([(lib.getExe' compositor "pocketnix-compositor") "--guest-socket" guestSocket] ++ lib.optionals (videoEncoder != null) ["--video-encoder" videoEncoder]);
           # Rescans the app list.
           ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
           Sockets = ["pocketnix-gui.socket" "pocketnix-wayland.socket"];

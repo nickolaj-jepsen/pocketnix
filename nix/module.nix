@@ -160,6 +160,10 @@
   guiUnits = shared.guiUnits {
     compositor = gui.package;
     inherit guestExe guestSocket waylandDisplay;
+    videoEncoder =
+      if gui.perWindowVideo
+      then lib.getExe' gui.video.package "pocketnix-video-encoder"
+      else null;
   };
 
   videoUnits = shared.videoUnits {
@@ -766,6 +770,17 @@ in {
         defaultText = lib.literalMD "this flake's `pocketnix-compositor` for the system where it has one, else `nix/compositor.nix` built with this nixpkgs";
         description = "The package providing `pocketnix-compositor`.";
       };
+      perWindowVideo = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Lets the compositor send a busy window as H.264 to an app that offers
+          to decode it (the app's `gui.videoEncoding` setting), rather than as
+          pixels. It runs `gui.video.package`'s `pocketnix-video-encoder` per
+          such window. Off by default: that package links x264, so it is GPL
+          and isn't in the pocketnix cache.
+        '';
+      };
       video = {
         package = mkOption {
           type = types.package;
@@ -775,7 +790,7 @@ in {
             then self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-video
             else pkgs.callPackage ./video.nix {};
           defaultText = lib.literalMD "this flake's `pocketnix-video` for the system where it has one, else `nix/video.nix` built with this nixpkgs";
-          description = "The package providing the video bridge, `pocketnix-video`.";
+          description = "The package providing the video bridge, `pocketnix-video`, and `pocketnix-video-encoder`.";
         };
         swayConfig = mkOption {
           type = types.path;

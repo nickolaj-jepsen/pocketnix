@@ -13,9 +13,57 @@
   guiConstants = lib.concatMapStrings (e: "${e.name} = ${
     if e ? bit
     then "1 << ${toString e.bit}"
-    else toString e.value
+    else builtins.toJSON e.value
   }\n") (lib.concatMap (g: g.entries) (lib.attrValues wire.gui));
   silence = pkgs.runCommand "silence.wav" {} "${pkgs.sox}/bin/sox -n -r 48000 -c 2 -t wav $out trim 0 30";
+  # Speaks the app's side offering video through the command it's given, shows every
+  # window, and returns once a surface's commit is a keyframe.
+  videoProbe = pkgs.writers.writePython3Bin "gui-video-probe" {flakeIgnore = ["E501"];} ''
+    import json
+    import struct
+    import subprocess
+    import sys
+
+    ${guiConstants}
+    HEADER = ">HHIIIHBBBBHiiIIIIIIIIiIIIQ"
+
+
+    def read_exact(f, n):
+        b = f.read(n)
+        if len(b) != n:
+            sys.exit(f"stream ended after {len(b)} of {n} bytes")
+        return b
+
+
+    def send_json(f, msg):
+        b = json.dumps(msg).encode()
+        f.write(struct.pack(">BI", JSON, len(b)) + b)
+        f.flush()
+
+
+    p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    send_json(p.stdin, {"type": "hello", "version": VERSION, "minVersion": MIN_VERSION, "app": "gui-video-probe",
+                        HELLO_VIDEO_CODECS: [CODEC_H264], HELLO_VIDEO_SURFACES: 1})
+    while True:
+        typ, length = struct.unpack(">BI", read_exact(p.stdout, 5))
+        payload = read_exact(p.stdout, length)
+        if typ == JSON:
+            msg = json.loads(payload)
+            if msg.get("type") == "error":
+                sys.exit("compositor error: " + msg.get("message", ""))
+            if msg.get("type") == "toplevel":
+                send_json(p.stdin, {"type": "window", "id": msg["id"], "width": 0, "height": 0, "scale": 1.0,
+                                    "focused": True, "visible": True, "maximized": False, "fullscreen": False})
+        elif typ == COMMIT:
+            fields = struct.unpack(HEADER, payload[:struct.calcsize(HEADER)])
+            flags, seq, encoding = fields[1], fields[4], fields[7]
+            # Keeps the client's frame callbacks coming.
+            p.stdin.write(struct.pack(">BIII", PRESENTED, 8, fields[3], seq))
+            p.stdin.flush()
+            if encoding == ENCODING_VIDEO and flags & FLAG_FULL:
+                print("keyframe")
+                sys.exit(0)
+  '';
   # Speaks the app's side of docs/gui-protocol.md through the command it's
   # given (`pocketnix agent … gui`) up to `ready`, and prints what the replay
   # held as JSON. Fails without a toplevel of --want-app. With --launch, it
@@ -233,6 +281,7 @@ in
         agent.listen = ["tcp:127.0.0.1:9100"];
         gui = {
           enable = true;
+          perWindowVideo = true;
           appDefaults.foot.size = "compact";
         };
         terminal.profiles.env.command = ''printf 'wayland:%s ozone:%s tab:%s\n' "$WAYLAND_DISPLAY" "$NIXOS_OZONE_WL" "$POCKETNIX_TAB"'';
@@ -432,6 +481,12 @@ in
                   data = b"".join(os.pread(ram.fileno(), 4096, a) for a in c["pages"])[:c["pixelBytes"]]
                   assert content_hash(data) == c["hash"], c["seq"]
           phone.succeed("pkill -f 'gui-probe --guest-ram'")
+
+      with subtest("a busy window goes as video, through the module's encoder"):
+          bench = "${self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-compositor}/bin/pocketnix-gui-bench"
+          phone.succeed(user(f"systemd-run --user --unit=video-noise --setenv=WAYLAND_DISPLAY=wayland-0 {bench} client --mode noise --duration 120"))
+          assert "keyframe" in phone.succeed(f"timeout 90 ${videoProbe}/bin/gui-video-probe {A} gui")
+          phone.succeed(user("systemctl --user stop video-noise"))
 
       with subtest("windows outlive the agent"):
           phone.succeed("systemctl restart pocketnix-agent.service")

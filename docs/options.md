@@ -656,11 +656,36 @@ one of “phone”, “compact”, “desktop”
 
 
 
+## pocketnix\.guest\.gui\.perWindowVideo
+
+
+
+Lets the compositor send a busy window as H\.264 to an app that offers
+to decode it (the app’s ` gui.videoEncoding ` setting), rather than as
+pixels\. It runs ` gui.video.package `’s ` pocketnix-video-encoder ` per
+such window\. Off by default: that package links x264, so it is GPL
+and isn’t in the pocketnix cache\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+false
+```
+
+
+
 ## pocketnix\.guest\.gui\.video\.package
 
 
 
-The package providing the video bridge, ` pocketnix-video `\.
+The package providing the video bridge, ` pocketnix-video `, and ` pocketnix-video-encoder `\.
 
 
 
