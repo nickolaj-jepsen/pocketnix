@@ -3,7 +3,9 @@ package dev.nickolaj.pocketnix.terminal.ghostty
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.InputType
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
@@ -28,7 +30,8 @@ import kotlin.math.roundToInt
 /**
  * Draws a [GhosttyModel] on a Canvas and takes its input, gesture for gesture as
  * the Termux view does for its own: this is what a tab with the other engine has to
- * feel like. Detached, it does nothing: nothing here runs on a clock of its own.
+ * feel like. Its one clock is the cursor's blink, which runs only while it's on
+ * screen and focused, so detached or hidden it does nothing.
  */
 @SuppressLint("ViewConstructor")
 internal class GhosttyView(context: Context, private val client: TerminalSurface.Client) : View(context) {
@@ -98,6 +101,12 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     private var afterLongPress = false
 
+    private val blinkTick: Runnable = Runnable {
+        blink.tick()
+        invalidate()
+    }
+    private val blink: CursorBlink = CursorBlink(schedule = { postDelayed(blinkTick, it) }, cancel = { removeCallbacks(blinkTick) }, now = SystemClock::uptimeMillis)
+
     init {
         isVerticalScrollBarEnabled = true
     }
@@ -117,6 +126,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (!isAttachedToWindow) return
         // Output brings the view back to the bottom, but not from under a selection.
         if (!selection.active) model?.scrollToBottom()
+        blink.outputArrived()
         postInvalidateOnAnimation()
     }
 
@@ -163,10 +173,13 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         }
         guard("drawing the terminal") {
             pump()
-            renderer.draw(canvas, grid)
+            updateBlink()
+            renderer.draw(canvas, grid, blink.visible)
             selection.render(grid)
         }
     }
+
+    private fun updateBlink() = blink.update(isAttachedToWindow && isShown && hasWindowFocus() && isFocused && grid.cursorVisible && grid.cursorBlinking && grid.cursorRow >= 0)
 
     // A frame is what changed, and may not hold it all: a row per call at the least, so this ends.
     private fun pump() {
@@ -245,7 +258,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         } else {
             scrolledWithFinger = true
             val distance = dy + scrollRemainder
-            val rows = (distance / renderer.lineSpacing).toInt()
+            val rows = dragRows(distance, renderer.lineSpacing)
             scrollRemainder = distance - rows * renderer.lineSpacing
             scrollBy(e, rows)
         }
@@ -564,12 +577,34 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (visibility != VISIBLE) selection.stop()
+        updateBlink()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        updateBlink()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        updateBlink()
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        updateBlink()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        updateBlink()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         scroller.abortAnimation()
         selection.stop()
+        blink.update(false)
     }
 
     private companion object {

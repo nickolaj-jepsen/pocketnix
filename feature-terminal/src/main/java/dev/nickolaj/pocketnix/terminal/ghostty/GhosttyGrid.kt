@@ -30,7 +30,7 @@ internal class GhosttyGrid {
     var lines: Array<GhosttyLine> = emptyArray()
         private set
 
-    /** Its column, -1 off screen; steady whatever [cursorBlinking] says, as Termux's cursor is. */
+    /** Its column, -1 off screen. */
     var cursorColumn = -1
         private set
     var cursorRow = -1
@@ -38,7 +38,7 @@ internal class GhosttyGrid {
     var cursorVisible = false
         private set
 
-    /** Whether the program asked for a blinking cursor. Nothing here blinks: the app's Termux cursor has never had a blink rate either. */
+    /** Whether the cursor blinks: by default, until the program's DECSCUSR or mode 12 says not. [CursorBlink] keeps the time. */
     var cursorBlinking = false
         private set
 
@@ -120,6 +120,9 @@ internal class GhosttyGrid {
         const val NOT_SELECTED = 0xffff
     }
 }
+
+/** The rows a finger's drag of [distance] pixels scrolls: desktop Ghostty's precision scrolling at its default multiplier of 1. */
+internal fun dragRows(distance: Float, lineSpacing: Int): Int = (distance / lineSpacing).toInt()
 
 /** One row of [GhosttyGrid]. Every cell has text, a blank's being a space, but the second half of a wide one. */
 internal class GhosttyLine(val columns: Int) {

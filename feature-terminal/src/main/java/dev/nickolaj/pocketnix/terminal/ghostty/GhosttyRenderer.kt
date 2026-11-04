@@ -39,12 +39,13 @@ internal class GhosttyRenderer(val textSize: Int, val typeface: Typeface) {
         return width
     }
 
-    fun draw(canvas: Canvas, grid: GhosttyGrid) {
+    /** Draws [grid], leaving out its cursor unless [cursorOn], a blink's other half. */
+    fun draw(canvas: Canvas, grid: GhosttyGrid, cursorOn: Boolean) {
         canvas.drawColor(if (grid.reverseVideo) grid.foreground else grid.background, PorterDuff.Mode.SRC)
         var bottom = lineSpacingAndAscent.toFloat()
         for ((y, line) in grid.lines.withIndex()) {
             bottom += lineSpacing
-            val cursorColumn = if (grid.cursorVisible && y == grid.cursorRow) grid.cursorColumn else -1
+            val cursorColumn = if (cursorOn && grid.cursorVisible && y == grid.cursorRow) grid.cursorColumn else -1
             line.forEachRun(cursorColumn, fontWidth, ::measure) { column, columns, start, count, measured, cursor, selected ->
                 drawRun(canvas, grid, line, bottom, column, columns, start, count, measured, cursor, selected)
             }

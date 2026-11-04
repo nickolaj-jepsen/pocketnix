@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyGrid
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyLine
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyModel
 import dev.nickolaj.pocketnix.terminal.ghostty.SelectedCells
+import dev.nickolaj.pocketnix.terminal.ghostty.dragRows
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -158,14 +159,89 @@ class GhosttyRenderTest {
     }
 
     @Test
-    fun boldBrightensTheFirstEightColoursAsTermuxDoes() {
-        model.setTheme(GhosttyEngine.defaultPalette)
+    fun boldLeavesAColourAsItIsAsDesktopsDefaultDoes() {
+        model.setTheme(THEME)
         feed("\u001b[1;31mA\u001b[0;31mB\u001b[0;91mC")
         render()
         val line = grid.lines[0]
-        assertEquals(line.foreground[2], line.foreground[0])
-        assertNotEquals(line.foreground[1], line.foreground[0])
+        assertEquals(line.foreground[1], line.foreground[0])
+        assertNotEquals(line.foreground[2], line.foreground[0])
         assertTrue(line.attributes[0].toInt() and CellAttr.BOLD != 0)
+    }
+
+    @Test
+    fun textAsDarkAsItsBackgroundStaysSoAtAMinimumContrastOfOne() {
+        feed("\u001b[38;2;1;2;3;48;2;1;2;3mA")
+        render()
+        assertEquals(0xff010203.toInt(), grid.lines[0].foreground[0])
+        assertEquals(0xff010203.toInt(), grid.lines[0].background[0])
+    }
+
+    @Test
+    fun theCursorBlinksByDefaultAndAProgramCanSayOtherwise() {
+        render()
+        assertTrue("by default", grid.cursorBlinking)
+        assertEquals("a block", 1, grid.cursorStyle)
+        for ((sequence, blinking) in listOf("\u001b[2 q" to false, "\u001b[1 q" to true, "\u001b[4 q" to false, "\u001b[5 q" to true, "\u001b[?12l" to false, "\u001b[?12h" to true, "\u001b[6 q" to false, "\u001b[0 q" to true)) {
+            feed(sequence)
+            render()
+            assertEquals(sequence, blinking, grid.cursorBlinking)
+        }
+        assertEquals("the default again is a block", 1, grid.cursorStyle)
+    }
+
+    @Test
+    fun aResetBringsTheBlinkBack() {
+        feed("\u001b[2 q")
+        model.reset()
+        render()
+        assertTrue(grid.cursorBlinking)
+    }
+
+    @Test
+    fun aResetClearsTheTextAsDesktopsDoes() {
+        feed("gone")
+        model.reset()
+        render()
+        assertEquals("", grid.lines[0].shown())
+        assertEquals("", model.transcript(TerminalModel.Screen.ACTIVE))
+    }
+
+    @Test
+    fun aProgramCantReadTheTitleBack() {
+        feed("\u001b]2;secret\u0007\u001b[21t\u001b[5n")
+        awaitTyped("\u001b[0n")
+    }
+
+    @Test
+    fun aUsersCopyTrimsLineEndsButKeepsSpacesInside() {
+        feed("two  words   \r\nnext")
+        assertTrue(model.select(0, 0, 1, 3))
+        assertEquals("two  words\nnext", model.selectionText())
+    }
+
+    @Test
+    fun selectingCopiesNothingByItself() {
+        val copied = ArrayList<String>()
+        val listening = model.listener!!
+        model.listener = object : TerminalModel.Listener by listening {
+            override fun copy(text: String) {
+                copied.add(text)
+            }
+        }
+        feed("word")
+        assertTrue(model.selectWord(0, 1))
+        render()
+        assertEquals(emptyList<String>(), copied)
+        feed("\u001b]52;c;aGk=\u0007")
+        assertEquals("a program's clipboard write is let through", listOf("hi"), copied)
+    }
+
+    @Test
+    fun aFingersLineHeightScrollsOneRow() {
+        assertEquals(1, dragRows(30f, 30))
+        assertEquals(0, dragRows(29f, 30))
+        assertEquals(-3, dragRows(-90f, 30))
     }
 
     @Test

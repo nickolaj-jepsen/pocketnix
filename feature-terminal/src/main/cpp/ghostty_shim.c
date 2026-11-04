@@ -260,6 +260,9 @@ pn_term *pn_new(uint16_t columns, uint16_t rows, uint32_t cell_width, uint32_t c
   ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &scrollback);
   ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes);
   ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES, &clipboard);
+  // Desktop's cursor-style-blink unset: the library's own default is not to blink.
+  bool blink = true;
+  ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink);
   refuse_images(term);
   ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_USERDATA, t);
   ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)on_write_pty);
@@ -734,12 +737,8 @@ static uint8_t cell_graphemes(pn_term *t) {
   return len > PN_FRAME_MAX_CODE_POINTS ? PN_FRAME_MAX_CODE_POINTS : (uint8_t)len;
 }
 
-// Bright for a bold cell of one of the first eight colours, as Termux's renderer does; the library leaves bold to its caller.
-static uint32_t cell_foreground(pn_term *t, const GhosttyRenderStateColors *colors, const GhosttyStyle *style, bool styled) {
+static uint32_t cell_foreground(pn_term *t) {
   GhosttyColorRgb c;
-  if (styled && style->bold && style->fg_color.tag == GHOSTTY_STYLE_COLOR_PALETTE && style->fg_color.value.palette < 8) {
-    return argb(colors->palette[style->fg_color.value.palette + 8]);
-  }
   if (ghostty_render_state_row_cells_get(t->render_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &c) != GHOSTTY_SUCCESS) return 0;
   return argb(c);
 }
@@ -759,7 +758,7 @@ static uint8_t cell_attributes(const GhosttyStyle *style, bool styled, bool link
 }
 
 // Packs the iterator's row, whose head fits; false if it was cut short for lack of room.
-static bool pack_row(pn_term *t, packer *p, uint16_t y, uint16_t columns, const GhosttyRenderStateColors *colors) {
+static bool pack_row(pn_term *t, packer *p, uint16_t y, uint16_t columns) {
   GhosttyRenderStateRowSelection selected = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
   bool has_selection = ghostty_render_state_row_get(t->render_rows, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selected) == GHOSTTY_SUCCESS;
   put_u16(p, y);
@@ -789,7 +788,7 @@ static bool pack_row(pn_term *t, packer *p, uint16_t y, uint16_t columns, const 
     GhosttyColorRgb back;
     bool has_back = ghostty_render_state_row_cells_get(t->render_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &back) == GHOSTTY_SUCCESS;
 
-    put_u32(p, cell_foreground(t, colors, &style, styled));
+    put_u32(p, cell_foreground(t));
     put_u32(p, has_back ? argb(back) : 0);
     put_u8(p, cell_attributes(&style, styled, link));
     put_u8(p, wide == GHOSTTY_CELL_WIDE_WIDE ? 1 : wide == GHOSTTY_CELL_WIDE_NARROW ? 0 : 2);
@@ -867,7 +866,7 @@ size_t pn_render(pn_term *t, uint8_t *dst, size_t cap, bool full) {
         break;
       }
       size_t row_start = p.at;
-      if (!pack_row(t, &p, y, columns, &colors)) {
+      if (!pack_row(t, &p, y, columns)) {
         more = true;
         // Rows before it go first, and it comes whole in the next frame; alone in a frame it can never fit, so it stays cut.
         if (packed > 0) {

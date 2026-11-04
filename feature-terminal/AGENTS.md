@@ -39,6 +39,12 @@ that cross directories.
   `OPT_RENDER_HOLD`'s callback, skip updates during the hold, and time the hold out,
   or a program that never ends one freezes the screen.
 
+## Settled for the ghostty engine
+
+- It follows desktop Ghostty's default settings where the two engines differ, so these
+  are intended, not bugs: the menu's Reset terminal clears the text, as Ghostty's reset
+  does (Termux keeps it), the cursor blinks, and bold doesn't brighten a colour.
+
 ## Traps in the ghostty view (verified on an API 36 emulator)
 
 - `ACTION_CANCEL` follows an injected touch whose first event has an unknown tool type:
