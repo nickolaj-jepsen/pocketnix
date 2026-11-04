@@ -1,10 +1,9 @@
+// Modified by the pocketnix project, 2026-11-04: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Typeface;
@@ -12,9 +11,9 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Choreographer;
 import android.text.Editable;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.ActionMode;
 import android.view.HapticFeedbackConstants;
@@ -38,6 +37,7 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
 import com.termux.terminal.KeyHandler;
+import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
 import com.termux.terminal.TerminalSession;
 import com.termux.view.textselection.TextSelectionCursorController;
@@ -59,10 +59,27 @@ public final class TerminalView extends View {
 
     private TextSelectionCursorController mTextSelectionCursorController;
 
-    private Handler mTerminalCursorBlinkerHandler;
-    private TerminalCursorBlinkerRunnable mTerminalCursorBlinkerRunnable;
+    private final ViewClock mClock = new AndroidClock();
+    private final FrameScheduler mFrameScheduler = new FrameScheduler(mClock, this::paintScreenUpdate);
+    private final CursorBlinker mCursorBlinker = new CursorBlinker(mClock, new CursorBlinker.Host() {
+        @Override
+        public void setCursorBlinking(boolean enabled) {
+            if (mEmulator != null) mEmulator.setCursorBlinkingEnabled(enabled);
+        }
+
+        @Override
+        public void setCursorBlinkState(boolean visible) {
+            if (mEmulator != null) mEmulator.setCursorBlinkState(visible);
+        }
+
+        @Override
+        public void redraw() {
+            invalidate();
+        }
+    });
     private int mTerminalCursorBlinkerRate;
-    private boolean mCursorInvisibleIgnoreOnce;
+    /** An update waiting for its paint is to leave the scroll position alone. */
+    private boolean mSkipScrollingOnPaint = true;
     public static final int TERMINAL_CURSOR_BLINK_RATE_MIN = 100;
     public static final int TERMINAL_CURSOR_BLINK_RATE_MAX = 2000;
 
@@ -132,6 +149,9 @@ public final class TerminalView extends View {
     public final static int KEY_EVENT_SOURCE_SOFT_KEYBOARD = 0;
 
     private static final String LOG_TAG = "TerminalView";
+
+    /** Until a client sets one. */
+    private static final int DEFAULT_TEXT_SIZE = 24;
 
     public TerminalView(Context context, AttributeSet attributes) { // NO_UCD (unused code)
         super(context, attributes);
@@ -258,7 +278,52 @@ public final class TerminalView extends View {
         });
         mScroller = new Scroller(context);
         AccessibilityManager am = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-        mAccessibilityEnabled = am.isEnabled();
+        mAccessibilityEnabled = am != null && am.isEnabled();
+    }
+
+    /**
+     * The display's frames and the main thread's timers. The display-frame API needs a looper, and a view can be built
+     * on a thread without one, so it's only reached once there's something to schedule.
+     */
+    private static final class AndroidClock implements ViewClock {
+        private Handler mHandler;
+        private final java.util.HashMap<Runnable, Choreographer.FrameCallback> mFrameCallbacks = new java.util.HashMap<>();
+
+        @Override
+        public long now() {
+            return SystemClock.uptimeMillis();
+        }
+
+        @Override
+        public void postFrame(Runnable callback) {
+            Choreographer.FrameCallback frame = mFrameCallbacks.get(callback);
+            if (frame == null) {
+                frame = frameTimeNanos -> callback.run();
+                mFrameCallbacks.put(callback, frame);
+            }
+            Choreographer.getInstance().postFrameCallback(frame);
+        }
+
+        @Override
+        public void removeFrame(Runnable callback) {
+            Choreographer.FrameCallback frame = mFrameCallbacks.get(callback);
+            if (frame != null) Choreographer.getInstance().removeFrameCallback(frame);
+        }
+
+        private Handler handler() {
+            if (mHandler == null) mHandler = new Handler(Looper.getMainLooper());
+            return mHandler;
+        }
+
+        @Override
+        public void postDelayed(Runnable callback, long delayMs) {
+            handler().postDelayed(callback, delayMs);
+        }
+
+        @Override
+        public void removeDelayed(Runnable callback) {
+            handler().removeCallbacks(callback);
+        }
     }
 
 
@@ -290,6 +355,7 @@ public final class TerminalView extends View {
     public boolean attachSession(TerminalSession session) {
         if (session == mTermSession) return false;
 
+        mCursorBlinker.stop();
         mTermSession = session;
         mEmulator = null;
         mCombiningAccent = 0;
@@ -456,13 +522,24 @@ public final class TerminalView extends View {
         onScreenUpdated(false);
     }
 
+    /** The screen changed: it's painted when {@link FrameScheduler} says, and the cursor stays solid meanwhile. */
     public void onScreenUpdated(boolean skipScrolling) {
         if (mEmulator == null) return;
+        mSkipScrollingOnPaint &= skipScrolling;
+        mCursorBlinker.activity();
+        mFrameScheduler.changed();
+    }
+
+    private void paintScreenUpdate() {
+        if (mEmulator == null) return;
+        boolean skipScrolling = mSkipScrollingOnPaint;
+        mSkipScrollingOnPaint = true;
 
         int rowsInHistory = mEmulator.getScreen().getActiveTranscriptRows();
         if (mTopRow < -rowsInHistory) setTopRow(-rowsInHistory);
 
-        if (isSelectingText() || mEmulator.isAutoScrollDisabled()) {
+        // Scrolled back, new output keeps the same text in place; typing is what returns to the bottom.
+        if (isSelectingText() || mEmulator.isAutoScrollDisabled() || mTopRow < 0) {
             // Do not scroll when selecting text.
             int rowShift = mEmulator.getScrollCounter();
             if (-mTopRow + rowShift > rowsInHistory) {
@@ -471,10 +548,9 @@ public final class TerminalView extends View {
                 if (isSelectingText())
                     stopTextSelectionMode();
 
-                if (mEmulator.isAutoScrollDisabled()) {
-                    setTopRow(-rowsInHistory);
-                    skipScrolling = true;
-                }
+                // The oldest rows are gone, so what was on screen can't stay: as near as history allows.
+                setTopRow(-rowsInHistory);
+                skipScrolling = true;
             } else {
                 skipScrolling = true;
                 setTopRow(mTopRow - rowShift);
@@ -518,7 +594,7 @@ public final class TerminalView extends View {
     }
 
     public void setTypeface(Typeface newTypeface) {
-        mRenderer = new TerminalRenderer(mRenderer.mTextSize, newTypeface);
+        mRenderer = new TerminalRenderer(mRenderer == null ? DEFAULT_TEXT_SIZE : mRenderer.mTextSize, newTypeface);
         updateSize();
         invalidate();
     }
@@ -553,6 +629,41 @@ public final class TerminalView extends View {
         return new int[] { column, row };
     }
 
+    /**
+     * The cell at view-relative pixels: {column, external row}, the row negative for scrollback, or null outside the
+     * buffer or before there's an emulator.
+     */
+    @Nullable
+    public int[] cellAt(float x, float y) {
+        if (mEmulator == null || mRenderer == null) return null;
+        return CellLocator.cellAt(x, y, mRenderer.mFontWidth, mRenderer.mFontLineSpacing, mRenderer.mFontLineSpacingAndAscent,
+            mTopRow, mEmulator.mColumns, mEmulator.mRows, mEmulator.getScreen().getActiveTranscriptRows());
+    }
+
+    /** The OSC 8 link at view-relative pixels, scrollback's rows included, or null. */
+    @Nullable
+    public String getHyperlinkAt(float x, float y) {
+        int[] cell = cellAt(x, y);
+        return cell == null ? null : mEmulator.getScreen().getHyperlinkAt(cell[0], cell[1]);
+    }
+
+    /**
+     * Selects from one cell to another, inclusive, and takes the selection's Copy. Rows are external.
+     *
+     * @return the text given to {@link TerminalViewClient#onCopySelection(String)}, or null with nothing copied when
+     *         there's no emulator yet or a row isn't there
+     */
+    @Nullable
+    public String copyCells(int startRow, int startColumn, int endRow, int endColumn) {
+        if (mEmulator == null) return null;
+        TerminalBuffer screen = mEmulator.getScreen();
+        int oldest = -screen.getActiveTranscriptRows();
+        if (startRow < oldest || endRow < oldest || startRow >= screen.getScreenRows() || endRow >= screen.getScreenRows()) return null;
+        String text = screen.getSelectedText(startColumn, startRow, endColumn, endRow);
+        mClient.onCopySelection(text);
+        return text;
+    }
+
     /** Send a single mouse event code to the terminal. */
     void sendMouseEventCode(MotionEvent e, int button, boolean pressed) {
         int[] columnAndRow = getColumnAndRow(e, false);
@@ -581,7 +692,8 @@ public final class TerminalView extends View {
             } else if (mEmulator.isAlternateBufferActive()) {
                 // Send up and down key events for scrolling, which is what some terminals do to make scroll work in
                 // e.g. less, which shifts to the alt screen without mouse handling.
-                handleKeyCode(up ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN, 0);
+                mTermSession.write(KeyHandler.getCode(up ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN, 0,
+                    mEmulator.isCursorKeysApplicationMode(), mEmulator.isKeypadApplicationMode()));
             } else {
                 setTopRow(Math.min(0, Math.max(-(mEmulator.getScreen().getActiveTranscriptRows()), mTopRow + (up ? -1 : 1))));
                 if (!awakenScrollBars()) invalidate();
@@ -614,18 +726,10 @@ public final class TerminalView extends View {
             return true;
         } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
-                if (action == MotionEvent.ACTION_DOWN) showContextMenu();
+                if (action == MotionEvent.ACTION_DOWN) mClient.onContextMenu(event.getX(), event.getY());
                 return true;
             } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
-                ClipboardManager clipboardManager = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clipData = clipboardManager.getPrimaryClip();
-                if (clipData != null) {
-                    ClipData.Item clipItem = clipData.getItemAt(0);
-                    if (clipItem != null) {
-                        CharSequence text = clipItem.coerceToText(getContext());
-                        if (!TextUtils.isEmpty(text)) mEmulator.paste(text.toString());
-                    }
-                }
+                if (action == MotionEvent.ACTION_DOWN) mClient.onPasteRequested();
             } else if (mEmulator.isMouseTrackingActive()) { // BUTTON_PRIMARY.
                 switch (event.getAction()) {
                     case MotionEvent.ACTION_DOWN:
@@ -853,8 +957,8 @@ public final class TerminalView extends View {
         if (mTermSession == null) return;
 
         // Ensure cursor is shown when a key is pressed down like long hold on (arrow) keys
-        if (mEmulator != null)
-            mEmulator.setCursorBlinkState(true);
+        mCursorBlinker.activity();
+        returnToBottom();
 
         final boolean controlDown = controlDownFromEvent || mClient.readControlKey();
         final boolean altDown = leftAltDownFromEvent || mClient.readAltKey();
@@ -912,8 +1016,7 @@ public final class TerminalView extends View {
     /** Input the specified keyCode if applicable and return if the input was consumed. */
     public boolean handleKeyCode(int keyCode, int keyMod) {
         // Ensure cursor is shown when a key is pressed down like long hold on (arrow) keys
-        if (mEmulator != null)
-            mEmulator.setCursorBlinkState(true);
+        mCursorBlinker.activity();
 
         if (handleKeyCodeAction(keyCode, keyMod))
             return true;
@@ -921,8 +1024,17 @@ public final class TerminalView extends View {
         TerminalEmulator term = mTermSession.getEmulator();
         String code = KeyHandler.getCode(keyCode, keyMod, term.isCursorKeysApplicationMode(), term.isKeypadApplicationMode());
         if (code == null) return false;
+        returnToBottom();
         mTermSession.write(code);
         return true;
+    }
+
+    /** Typing shows what's typed. Not for a scroll sent as arrow keys, which a program's own screen answers. */
+    private void returnToBottom() {
+        if (mEmulator != null && mTopRow != 0 && !isSelectingText()) {
+            setTopRow(0);
+            invalidate();
+        }
     }
 
     public boolean handleKeyCodeAction(int keyCode, int keyMod) {
@@ -985,20 +1097,18 @@ public final class TerminalView extends View {
     public void updateSize() {
         int viewWidth = getWidth();
         int viewHeight = getHeight();
-        if (viewWidth == 0 || viewHeight == 0 || mTermSession == null) return;
+        if (viewWidth == 0 || viewHeight == 0 || mTermSession == null || mRenderer == null) return;
 
         // Set to 80 and 24 if you want to enable vttest.
         int newColumns = Math.max(4, (int) (viewWidth / mRenderer.mFontWidth));
         int newRows = Math.max(4, (viewHeight - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
 
-        if (mEmulator == null || (newColumns != mEmulator.mColumns || newRows != mEmulator.mRows)) {
+        // A new cell size alone is a resize too: a program may be drawing images by it.
+        if (mEmulator == null || newColumns != mEmulator.mColumns || newRows != mEmulator.mRows
+            || (int) mRenderer.getFontWidth() != mEmulator.getCellWidthPixels() || mRenderer.getFontLineSpacing() != mEmulator.getCellHeightPixels()) {
             mTermSession.updateSize(newColumns, newRows, (int) mRenderer.getFontWidth(), mRenderer.getFontLineSpacing());
             mEmulator = mTermSession.getEmulator();
             mClient.onEmulatorSet();
-
-            // Update mTerminalCursorBlinkerRunnable inner class mEmulator on session change
-            if (mTerminalCursorBlinkerRunnable != null)
-                mTerminalCursorBlinkerRunnable.setEmulator(mEmulator);
 
             // Restore cached top row value if session/emulator was switched back from a
             // different session or after activity restart. The top row value also needs to be
@@ -1020,7 +1130,7 @@ public final class TerminalView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (mEmulator == null) {
+        if (mEmulator == null || mRenderer == null) {
             canvas.drawColor(0XFF000000);
         } else {
             // render the terminal view and highlight any selected text
@@ -1228,7 +1338,7 @@ public final class TerminalView extends View {
 
         if (mTerminalCursorBlinkerRate == 0) {
             mClient.logVerbose(LOG_TAG, "Cursor blinker disabled");
-            stopTerminalCursorBlinker();
+            mCursorBlinker.stop();
         }
 
         return result;
@@ -1261,13 +1371,7 @@ public final class TerminalView extends View {
      * cursor blinker was disabled before reset due to call to
      * {@link com.termux.terminal.TerminalSessionClient#onTerminalCursorStateChange(boolean)}.
      *
-     * How cursor blinker starting works is by registering a {@link Runnable} with the looper of
-     * the main thread of the app which when run, toggles the cursor blinking state and re-registers
-     * itself to be called with the delay set by {@link #mTerminalCursorBlinkerRate}. When cursor
-     * blinking needs to be disabled, we just cancel any callbacks registered. We don't run our own
-     * "thread" and let the thread for the main looper do the work for us, whose usage is also
-     * required to update the UI, since it also handles other calls to update the UI as well based
-     * on a queue.
+     * See {@link CursorBlinker} for how it runs.
      *
      * Note that when moving cursor in text editors like nano, the cursor state is quickly
      * toggled `-> off -> on`, which would call this very quickly sequentially. So that if cursor
@@ -1285,11 +1389,9 @@ public final class TerminalView extends View {
      */
     public synchronized void setTerminalCursorBlinkerState(boolean start, boolean startOnlyIfCursorEnabled) {
         // Stop any existing cursor blinker callbacks
-        stopTerminalCursorBlinker();
+        mCursorBlinker.stop();
 
         if (mEmulator == null) return;
-
-        mEmulator.setCursorBlinkingEnabled(false);
 
         if (start) {
             // If cursor blinker is not enabled or is not valid
@@ -1305,58 +1407,7 @@ public final class TerminalView extends View {
             // Start cursor blinker runnable
             if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
                 mClient.logVerbose(LOG_TAG, "Starting cursor blinker with the blink rate " + mTerminalCursorBlinkerRate);
-            if (mTerminalCursorBlinkerHandler == null)
-                mTerminalCursorBlinkerHandler = new Handler(Looper.getMainLooper());
-            mTerminalCursorBlinkerRunnable = new TerminalCursorBlinkerRunnable(mEmulator, mTerminalCursorBlinkerRate);
-            mEmulator.setCursorBlinkingEnabled(true);
-            mTerminalCursorBlinkerRunnable.run();
-        }
-    }
-
-    /**
-     * Cancel the terminal cursor blinker callbacks
-     */
-    private void stopTerminalCursorBlinker() {
-        if (mTerminalCursorBlinkerHandler != null && mTerminalCursorBlinkerRunnable != null) {
-            if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
-                mClient.logVerbose(LOG_TAG, "Stopping cursor blinker");
-            mTerminalCursorBlinkerHandler.removeCallbacks(mTerminalCursorBlinkerRunnable);
-        }
-    }
-
-    private class TerminalCursorBlinkerRunnable implements Runnable {
-
-        private TerminalEmulator mEmulator;
-        private final int mBlinkRate;
-
-        // Initialize with false so that initial blink state is visible after toggling
-        boolean mCursorVisible = false;
-
-        public TerminalCursorBlinkerRunnable(TerminalEmulator emulator, int blinkRate) {
-            mEmulator = emulator;
-            mBlinkRate = blinkRate;
-        }
-
-        public void setEmulator(TerminalEmulator emulator) {
-            mEmulator = emulator;
-        }
-
-        public void run() {
-            try {
-                if (mEmulator != null) {
-                    // Toggle the blink state and then invalidate() the view so
-                    // that onDraw() is called, which then calls TerminalRenderer.render()
-                    // which checks with TerminalEmulator.shouldCursorBeVisible() to decide whether
-                    // to draw the cursor or not
-                    mCursorVisible = !mCursorVisible;
-                    //mClient.logVerbose(LOG_TAG, "Toggling cursor blink state to " + mCursorVisible);
-                    mEmulator.setCursorBlinkState(mCursorVisible);
-                    invalidate();
-                }
-            } finally {
-                // Recall the Runnable after mBlinkRate milliseconds to toggle the blink state
-                mTerminalCursorBlinkerHandler.postDelayed(this, mBlinkRate);
-            }
+            mCursorBlinker.start(mTerminalCursorBlinkerRate);
         }
     }
 
@@ -1454,6 +1505,9 @@ public final class TerminalView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
 
+        mFrameScheduler.attach();
+        mCursorBlinker.resume();
+
         if (mTextSelectionCursorController != null) {
             getViewTreeObserver().addOnTouchModeChangeListener(mTextSelectionCursorController);
         }
@@ -1463,6 +1517,10 @@ public final class TerminalView extends View {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
 
+        // Choreographer and the main looper would otherwise hold this view, and wake for it.
+        mFrameScheduler.detach();
+        mCursorBlinker.pause();
+
         if (mTextSelectionCursorController != null) {
             // Might solve the following exception
             // android.view.WindowLeaked: Activity com.termux.app.TermuxActivity has leaked window android.widget.PopupWindow
@@ -1470,6 +1528,19 @@ public final class TerminalView extends View {
 
             getViewTreeObserver().removeOnTouchModeChangeListener(mTextSelectionCursorController);
             mTextSelectionCursorController.onDetached();
+        }
+    }
+
+
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        if (isVisible) {
+            mCursorBlinker.resume();
+        } else {
+            mCursorBlinker.pause();
+            stopTextSelectionMode();
         }
     }
 

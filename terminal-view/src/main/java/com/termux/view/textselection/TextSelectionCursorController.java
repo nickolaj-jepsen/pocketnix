@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: Copy, Paste and More go to the view's client.
 package com.termux.view.textselection;
 
 import android.content.ClipboardManager;
@@ -135,22 +136,24 @@ public class TextSelectionCursorController implements CursorController {
                 switch (item.getItemId()) {
                     case ACTION_COPY:
                         String selectedText = getSelectedText();
-                        terminalView.mTermSession.onCopyTextToClipboard(selectedText);
+                        terminalView.mClient.onCopySelection(selectedText);
                         terminalView.stopTextSelectionMode();
                         break;
                     case ACTION_PASTE:
                         terminalView.stopTextSelectionMode();
-                        terminalView.mTermSession.onPasteTextFromClipboard();
+                        terminalView.mClient.onPasteRequested();
                         break;
                     case ACTION_MORE:
                         // We first store the selected text in case TerminalViewClient needs the
                         // selected text before MORE button was pressed since we are going to
                         // stop selection mode
                         mStoredSelectedText = getSelectedText();
+                        int menuX = terminalView.getPointX(mSelX1);
+                        int menuY = terminalView.getPointY(mSelY1);
                         // The text selection needs to be stopped before showing context menu,
                         // otherwise handles will show above popup
                         terminalView.stopTextSelectionMode();
-                        terminalView.showContextMenu();
+                        terminalView.mClient.onContextMenu(menuX, menuY);
                         break;
                 }
 

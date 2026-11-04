@@ -16,7 +16,10 @@ import java.lang.ref.WeakReference
 
 /** A [TerminalSurface] on the vendored [TerminalView]; it draws only [TermuxModel]s. */
 internal class TermuxSurface(context: Context, private val client: TerminalSurface.Client) : TerminalSurface {
-    private val terminal = TerminalView(context, null).apply { setTerminalViewClient(ViewClient()) }
+    private val terminal = TerminalView(context, null).apply {
+        setTerminalViewClient(ViewClient())
+        setTerminalCursorBlinkerRate(BLINK_MS)
+    }
 
     // Held here, as the model holds it weakly: models outlive the screen. Detached,
     // the view mustn't start its blinker, which would root it in the Choreographer.
@@ -54,6 +57,10 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
     override fun clearStoredSelection() = terminal.unsetStoredSelectedText()
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
+
+    private companion object {
+        const val BLINK_MS = 500
+    }
 
     private inner class ViewClient : TerminalViewClient {
         override fun onScale(scale: Float) = client.onScale(scale)

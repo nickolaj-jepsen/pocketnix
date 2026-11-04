@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: ligatures; OSC 8 cells underlined; non-ASCII widths remembered; no allocation per bitmap cell.
 package com.termux.view;
 
 import android.graphics.Bitmap;
@@ -7,7 +8,6 @@ import android.graphics.PorterDuff;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.os.Build;
 
 import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalEmulator;
@@ -24,7 +24,10 @@ public final class TerminalRenderer {
 
     final int mTextSize;
     final Typeface mTypeface;
-    private final Paint mTextPaint = new Paint();
+    private final Paint mTextPaint;
+    private final CodePointWidths mWidths = new CodePointWidths();
+    private final Rect mBitmapSrcRect = new Rect();
+    private final RectF mBitmapDestRect = new RectF();
 
     /** The width of a single mono spaced character obtained by {@link Paint#measureText(String)} on a single 'X'. */
     final float mFontWidth;
@@ -37,11 +40,20 @@ public final class TerminalRenderer {
 
     private final float[] asciiMeasures = new float[127];
 
+    /** Programming fonts' ligatures: within a run, as a run is shaped whole. */
+    static final String FONT_FEATURES = "'liga' on, 'calt' on";
+
     public TerminalRenderer(int textSize, Typeface typeface) {
+        this(textSize, typeface, new Paint());
+    }
+
+    TerminalRenderer(int textSize, Typeface typeface, Paint textPaint) {
         mTextSize = textSize;
         mTypeface = typeface;
+        mTextPaint = textPaint;
 
         mTextPaint.setTypeface(typeface);
+        mTextPaint.setFontFeatureSettings(FONT_FEATURES);
         mTextPaint.setAntiAlias(true);
         mTextPaint.setTextSize(textSize);
 
@@ -105,12 +117,11 @@ public final class TerminalRenderer {
                 final long style = lineObject.getStyle(column);
                 if (TextStyle.isTerminalBitmap(style)) {
                     Bitmap bitmap = mEmulator.getScreen().getSixelBitmap(style);
-                    if (bitmap != null) {
+                    if (bitmap != null && mEmulator.getScreen().getSixelRect(style, mBitmapSrcRect)) {
                         float left = column * mFontWidth;
                         float top = heightOffset - mFontLineSpacing;
-                        Rect bitmapSrcRect = mEmulator.getScreen().getSixelRect(style);
-                        RectF bitmapDestRect = new RectF(left, top, left + mFontWidth, top + mFontLineSpacing);
-                        canvas.drawBitmap(bitmap, bitmapSrcRect, bitmapDestRect, null);
+                        mBitmapDestRect.set(left, top, left + mFontWidth, top + mFontLineSpacing);
+                        canvas.drawBitmap(bitmap, mBitmapSrcRect, mBitmapDestRect, null);
                     }
                     column += 1;
                     measuredWidthForRun = 0.f;
@@ -130,8 +141,7 @@ public final class TerminalRenderer {
                 // This could happen for some fonts which are not truly monospace, or for more exotic characters such as
                 // smileys which android font renders as wide.
                 // If this is detected, we draw this code point scaled to match what wcwidth() expects.
-                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : mTextPaint.measureText(line,
-                    currentCharIndex, charsForCodePoint);
+                final float measuredCodePointWidth = (codePoint < asciiMeasures.length) ? asciiMeasures[codePoint] : widthOf(codePoint, line, currentCharIndex, charsForCodePoint);
                 final boolean fontWidthMismatch = Math.abs(measuredCodePointWidth / mFontWidth - codePointWcWidth) > 0.01;
 
                 if (style != lastRunStyle || insideCursor != lastRunInsideCursor || insideSelection != lastRunInsideSelection || fontWidthMismatch || lastRunFontWidthMismatch) {
@@ -186,7 +196,7 @@ public final class TerminalRenderer {
         final int effect = TextStyle.decodeEffect(textStyle);
         int backColor = TextStyle.decodeBackColor(textStyle);
         final boolean bold = (effect & (TextStyle.CHARACTER_ATTRIBUTE_BOLD | TextStyle.CHARACTER_ATTRIBUTE_BLINK)) != 0;
-        final boolean underline = (effect & TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE) != 0;
+        final boolean underline = (effect & (TextStyle.CHARACTER_ATTRIBUTE_UNDERLINE | TextStyle.CHARACTER_ATTRIBUTE_HYPERLINK)) != 0;
         final boolean italic = (effect & TextStyle.CHARACTER_ATTRIBUTE_ITALIC) != 0;
         final boolean strikeThrough = (effect & TextStyle.CHARACTER_ATTRIBUTE_STRIKETHROUGH) != 0;
         final boolean dim = (effect & TextStyle.CHARACTER_ATTRIBUTE_DIM) != 0;
@@ -256,14 +266,20 @@ public final class TerminalRenderer {
             mTextPaint.setColor(foreColor);
 
             // The text alignment is the default Paint.Align.LEFT.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                canvas.drawTextRun(text, startCharIndex, runWidthChars, startCharIndex, runWidthChars, left, y - mFontLineSpacingAndAscent, false, mTextPaint);
-            } else {
-                canvas.drawText(text, startCharIndex, runWidthChars, left, y - mFontLineSpacingAndAscent, mTextPaint);
-            }
+            canvas.drawTextRun(text, startCharIndex, runWidthChars, startCharIndex, runWidthChars, left, y - mFontLineSpacingAndAscent, false, mTextPaint);
         }
 
         if (savedMatrix) canvas.restore();
+    }
+
+    /** What {@code codePoint} measures in this font, remembered as a frame asks for the same few many times. */
+    private float widthOf(int codePoint, char[] line, int index, int chars) {
+        float width = mWidths.get(codePoint);
+        if (Float.isNaN(width)) {
+            width = mTextPaint.measureText(line, index, chars);
+            mWidths.put(codePoint, width);
+        }
+        return width;
     }
 
     public float getFontWidth() {

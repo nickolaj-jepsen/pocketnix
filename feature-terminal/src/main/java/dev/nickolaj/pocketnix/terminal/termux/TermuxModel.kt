@@ -67,9 +67,8 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
     override fun scrollbackRows(screen: TerminalModel.Screen): Int = buffer(screen)?.activeTranscriptRows ?: 0
 
     override fun rows(screen: TerminalModel.Screen): List<BufferRow> {
-        val emulator = session.emulator ?: return emptyList()
         val b = buffer(screen) ?: return emptyList()
-        return (-b.activeTranscriptRows until emulator.rows).map { r -> BufferRow(b.getSelectedText(0, r, emulator.columns, r, false), b.getLineWrap(r)) }
+        return (-b.activeTranscriptRows until b.screenRows).map { r -> BufferRow(b.getSelectedText(0, r, b.columns, r, false), b.getLineWrap(r)) }
     }
 
     override fun hyperlinks(screen: TerminalModel.Screen): List<LinkAt> = buffer(screen)?.hyperlinks?.map { LinkAt(it.url, it.row, it.col) }.orEmpty()

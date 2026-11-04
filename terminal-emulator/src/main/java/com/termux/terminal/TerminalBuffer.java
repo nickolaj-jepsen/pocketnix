@@ -690,6 +690,16 @@ public final class TerminalBuffer {
     }
 
 
+    /** Fills {@code out} with what {@link #getSixelRect(long)} would return; false with no bitmap. */
+    public synchronized boolean getSixelRect(long style, Rect out) {
+        TerminalBitmap terminalBitmap = getTerminalBitmap(style);
+        if (terminalBitmap == null) return false;
+        int x = TextStyle.getTerminalBitmapX(style);
+        int y = TextStyle.getTerminalBitmapY(style);
+        out.set(x * terminalBitmap.mCellWidth, y * terminalBitmap.mCellHeight, (x + 1) * terminalBitmap.mCellWidth, (y + 1) * terminalBitmap.mCellHeight);
+        return true;
+    }
+
     public synchronized void sixelStart(int width, int height) {
         mTerminalSixel = TerminalSixel.build(getClient(), width, height);
     }

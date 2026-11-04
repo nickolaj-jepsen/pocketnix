@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-11-04: context menu, copy and paste go through the client.
 package com.termux.view;
 
 import android.view.KeyEvent;
@@ -47,6 +48,15 @@ public interface TerminalViewClient {
     boolean onKeyUp(int keyCode, KeyEvent e);
 
     boolean onLongPress(MotionEvent event);
+
+    /** A context menu is wanted at view-relative pixels: More on a selection, or a mouse's right button. */
+    void onContextMenu(float x, float y);
+
+    /** The user copied this selected text. */
+    void onCopySelection(String text);
+
+    /** The user asked to paste, on a selection or with a mouse's middle button; never from guest output. */
+    void onPasteRequested();
 
 
 
