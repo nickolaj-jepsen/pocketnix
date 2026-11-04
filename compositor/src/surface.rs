@@ -80,6 +80,8 @@ pub struct Surf {
     pub entered_output: bool,
     /// The scale this surface was last told to prefer.
     pub applied_scale: Option<f64>,
+    /// Whether its opaque region covers it, whatever its buffer's format says.
+    pub opaque: bool,
 }
 
 pub struct SurfCell(pub Mutex<Surf>);
@@ -100,6 +102,7 @@ impl Surf {
             viewport: Viewport::default(),
             entered_output: false,
             applied_scale: None,
+            opaque: false,
         }
     }
 

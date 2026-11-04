@@ -31,6 +31,7 @@ use crate::state::State;
 use crate::state::toplevel_root;
 use crate::state::window_geometry;
 use crate::surface::with_surf;
+use crate::video;
 use crate::windows::Member;
 
 impl State {
@@ -72,6 +73,7 @@ impl State {
                 }
             }
         }
+        self.video_idle_check();
         self.windowless_callbacks();
         self.sync_text_input();
         self.stats.add("flushes", 1);
@@ -207,6 +209,21 @@ impl State {
             max_size,
             server_side: member.toplevel.current_state().decoration_mode == Some(DecorationMode::ServerSide),
             touch: self.client_has_touch(root),
+        }
+    }
+
+    /// Keeps flushes coming while a surface is in video: nothing else would, with its client idle.
+    fn video_idle_check(&mut self) {
+        if self.video_check_armed || !self.gui.active_conn().is_some_and(|e| e.has_video()) {
+            return;
+        }
+        let timer = self.lh.insert_source(Timer::from_duration(video::IDLE_CHECK), |_, _, state| {
+            state.video_check_armed = false;
+            TimeoutAction::Drop
+        });
+        match timer {
+            Ok(_) => self.video_check_armed = true,
+            Err(e) => tracing::warn!("video idle timer: {e}"),
         }
     }
 

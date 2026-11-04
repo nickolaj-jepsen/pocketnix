@@ -43,6 +43,8 @@ use smithay::wayland::compositor::CompositorClientState;
 use smithay::wayland::compositor::CompositorHandler;
 use smithay::wayland::compositor::CompositorState;
 use smithay::wayland::compositor::Damage;
+use smithay::wayland::compositor::RectangleKind;
+use smithay::wayland::compositor::RegionAttributes;
 use smithay::wayland::compositor::SurfaceAttributes;
 use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::fractional_scale::FractionalScaleHandler;
@@ -201,6 +203,8 @@ pub struct State {
     pub unclaimed_callbacks: HashMap<u32, Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>>,
     /// See `protocol::FRAMES_IN_FLIGHT`.
     pub frames_in_flight: usize,
+    /// A timer is on its way to look for surfaces gone idle in video.
+    pub video_check_armed: bool,
     /// Surfaces that committed frame callbacks not yet sent or fired.
     pub cb_surfaces: Vec<WlSurface>,
     /// The integer wl_output scale each client was last sent.
@@ -319,6 +323,7 @@ impl State {
             layouts: HashMap::new(),
             unclaimed_callbacks: HashMap::new(),
             frames_in_flight: crate::protocol::FRAMES_IN_FLIGHT,
+            video_check_armed: false,
             cb_surfaces: Vec::new(),
             client_scales: HashMap::new(),
             grabs: Vec::new(),
@@ -635,6 +640,7 @@ impl CompositorHandler for State {
             let callbacks = std::mem::take(&mut attrs.frame_callbacks);
             let scale = attrs.buffer_scale;
             let transform = attrs.buffer_transform.into();
+            let opaque_region = attrs.opaque_region.clone();
             drop(guard);
             let viewport = {
                 let mut guard = data.cached_state.get::<ViewportCachedState>();
@@ -663,6 +669,7 @@ impl CompositorHandler for State {
                     }
                     None => {}
                 }
+                s.opaque = opaque_region.as_ref().is_some_and(|r| covers(r, s.logical_size()));
                 s.callbacks.extend(callbacks);
                 let entered = std::mem::replace(&mut s.entered_output, true);
                 (removed, !s.callbacks.is_empty(), entered, refused)
@@ -688,6 +695,16 @@ impl CompositorHandler for State {
             toplevel.reset_initial_configure_sent();
         }
     }
+}
+
+/// Whether `region` holds a whole surface of `size`. A union of rects that happens to is not
+/// recognized, which only leaves a surface treated as having alpha.
+fn covers(region: &RegionAttributes, size: Size<i32, Logical>) -> bool {
+    let whole = Rectangle::from_size(size);
+    region.rects.iter().fold(false, |covered, (kind, rect)| match kind {
+        RectangleKind::Add => covered || rect.contains_rect(whole),
+        RectangleKind::Subtract => covered && !rect.overlaps(whole),
+    })
 }
 
 /// Takes a committed buffer into the surface's mirror. Err for one larger

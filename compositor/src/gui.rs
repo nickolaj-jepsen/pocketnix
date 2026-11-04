@@ -54,6 +54,7 @@ use crate::state::Settings;
 use crate::state::State;
 use crate::state::WindowCfg;
 use crate::state::apply_window_cfg;
+use crate::video::EncoderFactory;
 
 pub struct Gui {
     pub conns: HashMap<u64, Conn>,
@@ -64,6 +65,8 @@ pub struct Gui {
     /// Where frame buffers come from: the agent's guest socket.
     guest_socket: Arc<Path>,
     wake: Ping,
+    /// What runs a video surface's encoder, if the guest has one.
+    encoders: Option<Arc<dyn EncoderFactory>>,
 }
 
 /// One connection: its inbound half here, its outbound half in `emitter`.
@@ -84,7 +87,7 @@ impl Conn {
 }
 
 impl Gui {
-    pub fn new(log_hashes: bool, guest_socket: PathBuf, wake: Ping) -> Self {
+    pub fn new(log_hashes: bool, guest_socket: PathBuf, wake: Ping, encoders: Option<Arc<dyn EncoderFactory>>) -> Self {
         Self {
             conns: HashMap::new(),
             active: None,
@@ -93,6 +96,7 @@ impl Gui {
             log_hashes,
             guest_socket: guest_socket.into(),
             wake,
+            encoders,
         }
     }
 
@@ -241,6 +245,13 @@ struct CloseMsg {
     id: u32,
 }
 
+/// `video-keyframe`, `video-pixels` and `video-resume`.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VideoSurfaceMsg {
+    surface: u32,
+}
+
 #[derive(Deserialize)]
 #[serde(default)]
 struct SettingsMsg {
@@ -264,6 +275,13 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self { size: 1.0 }
     }
+}
+
+/// How many surfaces a hello says the app can decode in a codec we know; 0 for no video.
+fn video_surfaces(hello: &Value) -> usize {
+    let knows_h264 = hello[protocol::HELLO_VIDEO_CODECS].as_array().is_some_and(|c| c.iter().any(|c| c == protocol::CODEC_H264));
+    let surfaces = hello[protocol::HELLO_VIDEO_SURFACES].as_u64().unwrap_or(0);
+    if knows_h264 { surfaces as usize } else { 0 }
 }
 
 impl State {
@@ -316,6 +334,7 @@ impl State {
             self.frames_in_flight,
             self.gui.log_hashes,
             self.gui.wake.clone(),
+            self.gui.encoders.clone(),
         )?;
         let token = self
             .lh
@@ -470,7 +489,8 @@ impl State {
             if msg.get("type").and_then(Value::as_str) != Some("hello") {
                 bail!("expected hello");
             }
-            return self.hello(id, serde_json::from_value(msg).context("malformed hello")?);
+            let video_surfaces = video_surfaces(&msg);
+            return self.hello(id, serde_json::from_value(msg).context("malformed hello")?, video_surfaces);
         }
         let mut f = Fields::new(payload);
         match ty {
@@ -543,7 +563,7 @@ impl State {
         Ok(())
     }
 
-    fn hello(&mut self, id: u64, hello: HelloMsg) -> Result<()> {
+    fn hello(&mut self, id: u64, hello: HelloMsg, video_surfaces: usize) -> Result<()> {
         let Some(version) = protocol::negotiate(hello.min_version, hello.version) else {
             bail!(
                 "no common GUI protocol version: app speaks {}..{}, compositor {}..{}",
@@ -560,7 +580,7 @@ impl State {
         let instance = self.gui.instance.clone();
         let Some(conn) = self.gui.conns.get_mut(&id) else { return Ok(()) };
         conn.ready = true;
-        conn.emitter.configure(hello.hashes, hello.guest_ram);
+        conn.emitter.configure(hello.hashes, hello.guest_ram, video_surfaces);
         conn.send(protocol::json_frame(&json!({
             "type": "hello",
             "version": version,
@@ -646,6 +666,16 @@ impl State {
             "icon" => self.on_icon(conn, serde_json::from_value(msg).context("malformed icon")?),
             "launch" => self.on_launch(serde_json::from_value(msg).context("malformed launch")?)?,
             "launch-cancel" => self.on_launch_cancel(serde_json::from_value(msg).context("malformed launch-cancel")?),
+            "video-keyframe" | "video-pixels" | "video-resume" => {
+                let m: VideoSurfaceMsg = serde_json::from_value(msg).context("malformed video request")?;
+                if let Some(c) = self.gui.conns.get_mut(&conn) {
+                    match ty.as_str() {
+                        "video-keyframe" => c.emitter.video_keyframe(m.surface),
+                        "video-pixels" => c.emitter.video_pixels(m.surface),
+                        _ => c.emitter.video_resume(m.surface),
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())

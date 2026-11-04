@@ -8,6 +8,7 @@
 //! ones are this one's, and `pocketnix bench report` reads them.
 
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::io::BufWriter;
 use std::io::Write;
@@ -15,6 +16,7 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -42,6 +44,12 @@ use crate::surface::Mirror;
 use crate::surface::PixelFormat;
 use crate::surface::Surf;
 use crate::surface::with_surf;
+use crate::video;
+use crate::video::Busy;
+use crate::video::EncoderFactory;
+use crate::video::Pending;
+use crate::video::Track;
+use crate::video::Unit;
 
 /// Above this many queued bytes the compositor stops sending content until
 /// the writer catches up; below half of it, it resumes.
@@ -196,6 +204,36 @@ struct SurfaceWire {
     /// How far into the surface's [crate::scene::DamageLog] its copy goes.
     seq: u64,
     sent: Option<Sent>,
+    busy: Busy,
+    /// Set while the surface is in video, by docs/gui-protocol.md's meaning.
+    video: Option<Track>,
+    /// The app asked for a keyframe that hasn't gone yet.
+    keyframe: bool,
+}
+
+/// What this connection allows of video, for as long as the connection lasts.
+struct VideoOffer {
+    /// None without an encoder to run.
+    encoders: Option<Arc<dyn EncoderFactory>>,
+    /// The hello's `videoSurfaces` if it offered a codec we know: 0 is no video at all.
+    surfaces: usize,
+    /// Surfaces the app said it can't decode, by `video-pixels`. They outlive a [SurfaceWire].
+    pixels_only: HashSet<u32>,
+    /// Surfaces whose encoder failed: a restarted one would only fail the same way.
+    failed: HashSet<u32>,
+    shared: Arc<video::Shared>,
+}
+
+impl VideoOffer {
+    fn allows(&self, surface: u32) -> bool {
+        self.surfaces > 0 && self.encoders.is_some() && !self.pixels_only.contains(&surface) && !self.failed.contains(&surface)
+    }
+}
+
+/// What goes down the connection, in order.
+enum Out {
+    Frame(Vec<u8>),
+    Unit(Unit),
 }
 
 /// A COMMIT ready to send.
@@ -207,11 +245,13 @@ struct Built {
     hash: Option<u64>,
     /// The frame buffer slot a PAGES commit lends the app.
     loan: Option<Loan>,
+    /// A VIDEO commit's picture, for which `data` stays empty.
+    picture: Option<Pending>,
 }
 
 /// The GUI protocol's outbound half of one connection.
 pub struct GuiEmitter {
-    tx: mpsc::Sender<Vec<u8>>,
+    tx: mpsc::Sender<Out>,
     queued: Arc<AtomicUsize>,
     discard: Arc<AtomicBool>,
     starved: Arc<AtomicBool>,
@@ -231,17 +271,33 @@ pub struct GuiEmitter {
     /// The last `apps` message sent.
     pub apps: Option<Value>,
     pacer: Pacer,
+    video: VideoOffer,
 }
 
 impl GuiEmitter {
     /// Starts the writer thread for `stream`. `wake` pings the event loop
     /// when a backlogged emitter can take more; `guest_socket` is where
-    /// frame buffers come from.
-    pub fn new(stream: UnixStream, guest_socket: Arc<Path>, frames_in_flight: usize, log_hashes: bool, wake: Ping) -> Result<Self> {
+    /// frame buffers come from; `encoders`, if any, make video possible.
+    pub fn new(
+        stream: UnixStream,
+        guest_socket: Arc<Path>,
+        frames_in_flight: usize,
+        log_hashes: bool,
+        wake: Ping,
+        encoders: Option<Arc<dyn EncoderFactory>>,
+    ) -> Result<Self> {
         let (tx, rx) = mpsc::channel();
         let queued = Arc::new(AtomicUsize::new(0));
         let discard = Arc::new(AtomicBool::new(false));
         let starved = Arc::new(AtomicBool::new(false));
+        let shared = Arc::new(video::Shared {
+            queued: queued.clone(),
+            waiting: AtomicBool::new(false),
+            wake: wake.clone(),
+            encode_ns: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            failures: AtomicU64::new(0),
+        });
         {
             let (queued, discard, starved) = (queued.clone(), discard.clone(), starved.clone());
             std::thread::Builder::new()
@@ -263,20 +319,77 @@ impl GuiEmitter {
             wire: HashMap::new(),
             apps: None,
             pacer: Pacer::new(frames_in_flight),
+            video: VideoOffer { encoders, surfaces: 0, pixels_only: HashSet::new(), failed: HashSet::new(), shared },
         })
     }
 
-    /// What the app's hello asked of this connection.
-    pub fn configure(&mut self, hashes: bool, guest_ram: bool) {
+    /// What the app's hello asked of this connection. `video_surfaces` is how
+    /// many surfaces it decodes at once, 0 if none or in no codec we know.
+    pub fn configure(&mut self, hashes: bool, guest_ram: bool, video_surfaces: usize) {
         self.hashes = hashes;
         self.guest_ram = guest_ram;
+        // A hash can't cover a lossy picture.
+        self.video.surfaces = if hashes { 0 } else { video_surfaces };
     }
 
     pub fn send(&self, frame: Vec<u8>) {
         self.queued.fetch_add(frame.len(), Ordering::AcqRel);
-        if self.tx.send(frame).is_err() {
+        self.put(Out::Frame(frame));
+    }
+
+    fn put(&self, out: Out) {
+        if self.tx.send(out).is_err() {
             self.discard.store(true, Ordering::Release);
         }
+    }
+
+    /// `video-keyframe`: a surface in video's next BUFFER commit is FULL, and comes now.
+    pub fn video_keyframe(&mut self, surface: u32) {
+        if let Some(wire) = self.wire.get_mut(&surface).filter(|w| w.video.is_some()) {
+            wire.keyframe = true;
+        }
+    }
+
+    /// `video-pixels`: no more VIDEO for this surface, which if in video leaves at the next flush.
+    pub fn video_pixels(&mut self, surface: u32) {
+        if self.wire.contains_key(&surface) {
+            self.video.pixels_only.insert(surface);
+        }
+    }
+
+    /// `video-resume`: VIDEO is allowed again. It makes no commit.
+    pub fn video_resume(&mut self, surface: u32) {
+        self.video.pixels_only.remove(&surface);
+    }
+
+    /// Whether a surface is in video, which an idle client wouldn't get out of without a flush.
+    pub fn has_video(&self) -> bool {
+        self.wire.values().any(|w| w.video.is_some())
+    }
+
+    /// What the workers did since the last call.
+    fn take_video_stats(&self, stats: &mut Stats) {
+        let shared = &self.video.shared;
+        stats.add("bytesSent", shared.bytes.swap(0, Ordering::Relaxed));
+        stats.add("videoEncodeNs", shared.encode_ns.swap(0, Ordering::Relaxed));
+        stats.add("videoFailures", shared.failures.swap(0, Ordering::Relaxed));
+    }
+
+    /// Whether a surface of these layers has a picture for an encoder with no room. Such a window
+    /// waits whole, so its group stays one, and the encoder's worker wakes the event loop.
+    fn encoder_full(&self, layers: &[Layer]) -> bool {
+        let full = || {
+            layers.iter().any(|l| {
+                let track = self.wire.get(&l.id).and_then(|w| w.video.as_ref());
+                track.is_some_and(|t| !t.has_room() && !t.failed())
+            })
+        };
+        if !full() {
+            return false;
+        }
+        // Asked before looking again: a slot freed before this gets seen, and one after it wakes.
+        self.video.shared.waiting.store(true, Ordering::SeqCst);
+        full()
     }
 
     /// Drops whatever is still queued; nothing more gets written.
@@ -379,16 +492,35 @@ impl GuiEmitter {
         }
         self.surfaces.insert(window.id, ids);
 
+        // A hidden window's surfaces leave video, which takes no room.
+        if window.visible && self.encoder_full(layers) {
+            stats.add("videoWaits", 1);
+            return;
+        }
+
         let mut group: Vec<Built> = Vec::new();
         let mut callbacks: Vec<WlCallback> = Vec::new();
         let mut frames = self.guest_ram.then_some(&mut self.frames);
         let hash = want_hash || self.log_hashes;
+        let mut in_video = self.wire.values().filter(|w| w.video.is_some()).count();
         for (z, layer) in layers.iter().enumerate() {
             let wire = self.wire.entry(layer.id).or_default();
             let built = compositor::with_states(&layer.surface, |d| {
                 with_surf(d, |s| {
                     let mut mine = std::mem::take(&mut s.callbacks);
-                    let built = build_commit(s, wire, layer, window, z as u16, hash, !mine.is_empty(), frames.as_deref_mut(), stats);
+                    let built = build_commit(
+                        s,
+                        wire,
+                        layer,
+                        window,
+                        z as u16,
+                        hash,
+                        !mine.is_empty(),
+                        frames.as_deref_mut(),
+                        &mut self.video,
+                        &mut in_video,
+                        stats,
+                    );
                     callbacks.append(&mut mine);
                     built
                 })
@@ -409,7 +541,8 @@ impl GuiEmitter {
         let last = group.len() - 1;
         let mut seq = 0;
         let mut sent = 0;
-        for (i, Built { mut commit, data, hash, loan }) in group.into_iter().enumerate() {
+        let mut encoding = 0;
+        for (i, Built { mut commit, data, hash, loan, picture }) in group.into_iter().enumerate() {
             seq = self.next_seq();
             commit.seq = seq;
             if let Some(loan) = loan {
@@ -424,6 +557,11 @@ impl GuiEmitter {
                     commit.surface, seq, commit.width, commit.height, hash
                 );
             }
+            if let Some(picture) = picture {
+                encoding += picture.bytes_estimate();
+                self.put(Out::Unit(picture.submit(commit)));
+                continue;
+            }
             for frame in commit.encode(&data) {
                 sent += frame.len();
                 self.send(frame);
@@ -433,7 +571,7 @@ impl GuiEmitter {
         stats.add("groupsSent", 1);
         stats.sent(window.id, seq);
         stats.record("groupBuild", start.elapsed());
-        self.pacer.group_sent(window, seq, sent, callbacks, scene.time_ms(), stats);
+        self.pacer.group_sent(window, seq, sent + encoding, callbacks, scene.time_ms(), stats);
     }
 }
 
@@ -447,6 +585,7 @@ impl Emitter for GuiEmitter {
     }
 
     fn flush(&mut self, scene: &mut SceneView<'_>, stats: &mut Stats) {
+        self.take_video_stats(stats);
         self.emit_removals(scene);
         let windows = scene.windows;
         for window in windows {
@@ -457,34 +596,41 @@ impl Emitter for GuiEmitter {
 
 fn writer(
     stream: UnixStream,
-    rx: mpsc::Receiver<Vec<u8>>,
+    rx: mpsc::Receiver<Out>,
     queued: Arc<AtomicUsize>,
     discard: Arc<AtomicBool>,
     starved: Arc<AtomicBool>,
     wake: Ping,
 ) {
     let mut out = BufWriter::with_capacity(1 << 16, stream);
-    while let Ok(mut frame) = rx.recv() {
-        loop {
-            if discard.load(Ordering::Acquire) {
-                return;
-            }
-            let len = frame.len();
-            if out.write_all(&frame).is_err() {
-                discard.store(true, Ordering::Release);
-                return;
-            }
-            let left = queued.fetch_sub(len, Ordering::AcqRel) - len;
-            if left < BACKLOG / 2 && starved.swap(false, Ordering::AcqRel) {
-                wake.ping();
+    let write = |out: &mut BufWriter<UnixStream>, frame: &[u8]| {
+        if discard.load(Ordering::Acquire) || out.write_all(frame).is_err() {
+            return false;
+        }
+        let left = queued.fetch_sub(frame.len(), Ordering::AcqRel) - frame.len();
+        if left < BACKLOG / 2 && starved.swap(false, Ordering::AcqRel) {
+            wake.ping();
+        }
+        true
+    };
+    while let Ok(mut next) = rx.recv() {
+        let wrote = loop {
+            let wrote = match &next {
+                Out::Frame(frame) => write(&mut out, frame),
+                // What's ahead of a unit doesn't wait for its encoder.
+                Out::Unit(unit) => out.flush().is_ok() && unit.recv().is_ok_and(|frames| frames.iter().all(|f| write(&mut out, f))),
+            };
+            if !wrote {
+                break false;
             }
             match rx.try_recv() {
-                Ok(next) => frame = next,
-                Err(_) => break,
+                Ok(item) => next = item,
+                Err(_) => break true,
             }
-        }
-        if out.flush().is_err() {
+        };
+        if !wrote || out.flush().is_err() {
             discard.store(true, Ordering::Release);
+            let _ = out.get_ref().shutdown(std::net::Shutdown::Both);
             return;
         }
     }
@@ -558,6 +704,8 @@ fn build_commit(
     hash: bool,
     force: bool,
     frames: Option<&mut Frames>,
+    video: &mut VideoOffer,
+    in_video: &mut usize,
     stats: &mut Stats,
 ) -> Option<Built> {
     let scale = window.scale;
@@ -582,6 +730,9 @@ fn build_commit(
         ..Default::default()
     };
     let Some(m) = &s.mirror else {
+        if leave_video(wire, in_video, stats) {
+            wire.busy.reset();
+        }
         let had = sent.as_ref().is_some_and(|p| p.content.is_some());
         if !had && !force {
             return None;
@@ -589,7 +740,7 @@ fn build_commit(
         commit.flags = protocol::FLAG_HIDDEN;
         stats.add("commitsHidden", 1);
         wire.sent = Some(Sent { content: None, placement });
-        return Some(Built { commit, data: Vec::new(), hash: None, loan: None });
+        return Some(Built { commit, data: Vec::new(), hash: None, loan: None, picture: None });
     };
     commit.format = wire_format(m.format);
     commit.width = m.width;
@@ -600,12 +751,77 @@ fn build_commit(
     commit.transform = placement.transform;
 
     let content = (m.width, m.height, m.format);
-    let app_has = sent.as_ref().is_some_and(|p| p.content == Some(content));
-    // A whole buffer's data is the mirror as it is; anything less is packed.
-    let mut data = std::borrow::Cow::Borrowed(&[][..]);
     let pack_start = std::time::Instant::now();
     let delta = s.log.since(wire.seq, m.width as u64 * m.height as u64, protocol::MAX_RECTS);
     wire.seq = s.log.seq();
+
+    let changed = delta.full || delta.scroll.is_some() || !delta.rects.is_empty();
+    if changed {
+        wire.busy.saw(pack_start, damaged_fraction(&delta, m));
+    }
+    let can_go = video.allows(layer.id)
+        && window.visible
+        && (m.format == PixelFormat::Rgbx8888 || s.opaque)
+        && video::worth_encoding(m.width, m.height)
+        && (placement.transform == 0 || (m.width % 2 == 0 && m.height % 2 == 0));
+    let stays = wire.video.as_ref().is_some_and(|t| {
+        if t.failed() {
+            video.failed.insert(layer.id);
+        }
+        can_go && !t.failed() && (t.width, t.height) == (m.width, m.height) && t.has_room() && wire.busy.should_stay(pack_start)
+    });
+    let mut left = !stays && leave_video(wire, in_video, stats);
+    if left {
+        wire.busy.reset();
+    }
+    let mut idr = std::mem::take(&mut wire.keyframe) && stays;
+    if !left && !stays && can_go && changed && *in_video < video.surfaces && wire.busy.should_enter(pack_start)
+        && let Some(encoders) = video.encoders.clone()
+    {
+        match Track::start(encoders, m.width, m.height, video.shared.clone()) {
+            Ok(track) => {
+                wire.video = Some(track);
+                *in_video += 1;
+                idr = true;
+                stats.add("videoEntered", 1);
+            }
+            Err(e) => {
+                tracing::warn!("video encoder: {e:#}");
+                video.failed.insert(layer.id);
+            }
+        }
+    }
+    let video_sent = Sent { content: Some((m.width, m.height, PixelFormat::Rgbx8888)), placement };
+    if changed || idr {
+        let picture = wire.video.as_ref().map(|track| track.take_picture(&m.pixels, idr));
+        match picture {
+            Some(Some(picture)) => {
+                commit.flags = protocol::FLAG_BUFFER | if idr { protocol::FLAG_FULL } else { 0 };
+                commit.format = protocol::FORMAT_RGBX8888;
+                commit.encoding = protocol::ENCODING_VIDEO;
+                commit.rects = vec![Rect { x: 0, y: 0, w: m.width, h: m.height }];
+                wire.sent = Some(video_sent);
+                stats.add(if idr { "commitsVideoFull" } else { "commitsVideo" }, 1);
+                stats.time("packNs", pack_start.elapsed());
+                return Some(Built { commit, data: Vec::new(), hash: None, loan: None, picture: Some(picture) });
+            }
+            // Only the event loop takes a slot, and it looked for one above; pixels are right regardless.
+            Some(None) => left = leave_video(wire, in_video, stats),
+            None => {}
+        }
+    } else if wire.video.is_some() {
+        if sent.as_ref().map(|p| p.placement) == Some(placement) && !force {
+            return None;
+        }
+        commit.format = protocol::FORMAT_RGBX8888;
+        wire.sent = Some(video_sent);
+        stats.add("commitsPlacement", 1);
+        return Some(Built { commit, data: Vec::new(), hash: None, loan: None, picture: None });
+    }
+
+    let app_has = !left && sent.as_ref().is_some_and(|p| p.content == Some(content));
+    // A whole buffer's data is the mirror as it is; anything less is packed.
+    let mut data = std::borrow::Cow::Borrowed(&[][..]);
     if !app_has || delta.full {
         commit.flags = protocol::FLAG_BUFFER | protocol::FLAG_FULL;
         commit.rects = vec![Rect { x: 0, y: 0, w: m.width, h: m.height }];
@@ -666,7 +882,27 @@ fn build_commit(
     }
     let data = data.into_owned();
     wire.sent = Some(Sent { content: Some(content), placement });
-    Some(Built { commit, data, hash: hashed, loan })
+    Some(Built { commit, data, hash: hashed, loan, picture: None })
+}
+
+/// Takes a surface out of video, if it's in it. Its next commit has to be a pixel commit and FULL.
+fn leave_video(wire: &mut SurfaceWire, in_video: &mut usize, stats: &mut Stats) -> bool {
+    if wire.video.take().is_none() {
+        return false;
+    }
+    *in_video -= 1;
+    wire.keyframe = false;
+    stats.add("videoLeft", 1);
+    true
+}
+
+/// How much of the buffer a delta redraws, for [Busy].
+fn damaged_fraction(delta: &crate::scene::Delta, m: &Mirror) -> f32 {
+    if delta.full {
+        return 1.0;
+    }
+    let area: u64 = delta.rects.iter().map(Rect::area).sum();
+    (area as f64 / (m.width as u64 * m.height as u64).max(1) as f64).min(1.0) as f32
 }
 
 #[cfg(test)]
@@ -694,6 +930,44 @@ mod tests {
         let big = 8 << 20;
         assert_eq!(callback_wait(&groups(&[(4, big), (5, big)]), 3), Some(4));
         assert_eq!(callback_wait(&groups(&[(4, 100), (5, big)]), 3), None);
+    }
+
+    #[test]
+    fn nothing_passes_a_unit_its_encoder_is_still_on() {
+        use std::io::Read;
+
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        ours.set_read_timeout(Some(std::time::Duration::from_secs(10))).unwrap();
+        let (wake, _ping) = smithay::reexports::calloop::ping::make_ping().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let queued = Arc::new(AtomicUsize::new(0));
+        let thread = {
+            let queued = queued.clone();
+            let flags = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+            std::thread::spawn(move || writer(theirs, rx, queued, flags.0, flags.1, wake))
+        };
+        let (encoded, unit) = mpsc::channel();
+        queued.fetch_add(b"beforeremoved".len(), Ordering::AcqRel);
+        tx.send(Out::Frame(b"before".to_vec())).unwrap();
+        tx.send(Out::Unit(unit)).unwrap();
+        tx.send(Out::Frame(b"removed".to_vec())).unwrap();
+
+        // What's ahead of the unit gets out while its encoder works, and nothing behind it does.
+        let mut got = [0; 6];
+        (&ours).read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"before");
+        ours.set_nonblocking(true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!((&ours).read(&mut [0; 1]).map_err(|e| e.kind()), Err(std::io::ErrorKind::WouldBlock));
+        ours.set_nonblocking(false).unwrap();
+
+        queued.fetch_add(b"unit".len(), Ordering::AcqRel);
+        encoded.send(vec![b"unit".to_vec()]).unwrap();
+        let mut got = [0; 11];
+        (&ours).read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"unitremoved");
+        drop(tx);
+        thread.join().unwrap();
     }
 
     #[test]

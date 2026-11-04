@@ -20,6 +20,7 @@ mod stats;
 mod surface;
 mod text_input;
 mod touch;
+mod video;
 mod watch;
 mod windows;
 
@@ -55,7 +56,7 @@ use crate::state::ClientState;
 use crate::state::State;
 
 const USAGE: &str =
-    "usage: pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes]";
+    "usage: pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes] [--video-encoder PATH]";
 
 struct Args {
     gui_socket: Option<PathBuf>,
@@ -64,6 +65,7 @@ struct Args {
     wayland_display: String,
     log_hashes: bool,
     frames_in_flight: usize,
+    video_encoder: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args> {
@@ -74,6 +76,7 @@ fn parse_args() -> Result<Args> {
         wayland_display: protocol::WAYLAND_DISPLAY.into(),
         log_hashes: std::env::var("POCKETNIX_COMPOSITOR_LOG_HASHES").is_ok_and(|v| v == "1"),
         frames_in_flight: protocol::FRAMES_IN_FLIGHT,
+        video_encoder: None,
     };
     let mut it = std::env::args_os().skip(1);
     while let Some(arg) = it.next() {
@@ -88,6 +91,7 @@ fn parse_args() -> Result<Args> {
                     .map_err(|_| anyhow::anyhow!("--wayland-display must be UTF-8"))?
             }
             Some("--log-hashes") => args.log_hashes = true,
+            Some("--video-encoder") => args.video_encoder = Some(value("--video-encoder")?.into()),
             Some("--frames-in-flight") => {
                 args.frames_in_flight = value("--frames-in-flight")?
                     .to_str()
@@ -212,7 +216,8 @@ fn main() -> Result<()> {
         .handle()
         .insert_source(wake_source, |_, _, _| {})
         .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let gui = Gui::new(args.log_hashes, args.guest_socket, wake);
+    let encoders = args.video_encoder.map(|program| Arc::new(video::ProcessEncoders { program }) as Arc<dyn video::EncoderFactory>);
+    let gui = Gui::new(args.log_hashes, args.guest_socket, wake, encoders);
     let (icon_done, icon_rx) = channel::channel();
     let (launch_exits, exit_rx) = channel::channel();
     let channels = Channels {

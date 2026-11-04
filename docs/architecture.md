@@ -37,7 +37,7 @@ flowchart TB
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, vendored and changed to run over a stream instead of a local subprocess. |
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
-| `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). |
+| `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't. |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
 | `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts. `nix/third-party` holds the native side and QEMU's source archive. |
 
