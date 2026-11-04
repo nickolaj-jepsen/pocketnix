@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: a bound on an encoded image; its pixels' byte count; no subprocess to read a system property; an image's size is checked before it's decoded.
+// Modified by the pocketnix project, 2026-11-04: a bound on an encoded image; a resize that copies by the row; its pixels' byte count; no subprocess to read a system property; an image's size is checked before it's decoded.
 package com.termux.terminal;
 
 import android.app.WallpaperManager;
@@ -445,22 +445,24 @@ public class TerminalBitmap {
         
         Bitmap newBitmap;
         try {
-            int newBitmapSize = bitmapWidth * bitmapHeight * 4;
-            if (newBitmapSize < 0 || newBitmapSize > MAX_BITMAP_SIZE) {
+            long newBitmapSize = bitmapWidth * (long) bitmapHeight * 4;
+            if (newBitmapSize > MAX_BITMAP_SIZE) {
                 Logger.logError(client, logTag, "The new " + label + " bitmap after resize with" +
                     " width " + bitmapWidth + " and height " + bitmapHeight +
                     " has size " + newBitmapSize + " greater than max bitmap size " + MAX_BITMAP_SIZE);
                 return null;
             }
 
-            int[] pixels = new int[bitmap.getAllocationByteCount()];
-            bitmap.getPixels(pixels, 0, bitmap.getWidth(), 0, 0, bitmap.getWidth(), bitmap.getHeight());
-
             newBitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888);
 
             int newWidth = Math.min(bitmap.getWidth(), bitmapWidth);
             int newHeight = Math.min(bitmap.getHeight(), bitmapHeight);
-            newBitmap.setPixels(pixels, 0, bitmap.getWidth(), 0, 0, newWidth, newHeight);
+            // By the row: the whole image at once is as many ints on the Java heap as it has pixels.
+            int[] row = new int[newWidth];
+            for (int y = 0; y < newHeight; y++) {
+                bitmap.getPixels(row, 0, newWidth, 0, y, newWidth, 1);
+                newBitmap.setPixels(row, 0, newWidth, 0, y, newWidth, 1);
+            }
             return newBitmap;
         } catch (Throwable t) {
             if (t instanceof OutOfMemoryError) System.gc();

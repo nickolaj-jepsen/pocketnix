@@ -316,6 +316,199 @@ public class PocketnixVtTest extends TerminalTestCase {
         assertEquals(1, mPlaced.size());
     }
 
+    private TerminalBuffer withLongTranscript(int rows) {
+        mTerminal = new TerminalEmulator(mOutput, 80, rows, INITIAL_CELL_WIDTH_PIXELS, INITIAL_CELL_HEIGHT_PIXELS, 2000, null);
+        return mTerminal.getScreen();
+    }
+
+    /** {@code count} one-cell links in order from {@code first}, ten to a line. */
+    private String linkCells(int first, int count) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = first; i < first + count; i++) {
+            sb.append(ESC + "]8;;http://a/").append(i).append(ST + "x" + ESC + "]8;;" + ST);
+            if (i % 10 == 9) sb.append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    private static long sweepOfAWholeBuffer(TerminalBuffer screen) {
+        return screen.mTotalRows + screen.mTotalRows * (long) screen.mColumns + TerminalBuffer.MAX_HYPERLINKS;
+    }
+
+    public void testASweepThatFreesNothingIsPaidForByTheLinksAfterIt() {
+        TerminalBuffer screen = withLongTranscript(24);
+        int links = 4000;
+        enterString(linkCells(0, links));
+        assertEquals("all still on screen or in scrollback", links, screen.getHyperlinkCount());
+        long visits = screen.getSweepVisits();
+        assertTrue("it does sweep", visits > 0);
+        assertTrue(visits + " visits", visits <= links * (long) TerminalBuffer.VISITS_PER_REQUEST + sweepOfAWholeBuffer(screen));
+    }
+
+    public void testALinkPastTheBoundIsJustText() {
+        TerminalBuffer screen = withLongTranscript(24);
+        int past = 500;
+        enterString(linkCells(0, TerminalBuffer.MAX_HYPERLINKS + past));
+        assertEquals(TerminalBuffer.MAX_HYPERLINKS, screen.getHyperlinkCount());
+        int row = mTerminal.getCursorRow();
+        // The last line written, whose cells came past the bound.
+        int lastLine = (TerminalBuffer.MAX_HYPERLINKS + past) % 10 == 0 ? row - 1 : row;
+        assertEquals('x', screen.getSelectedText(0, lastLine, 0, lastLine).charAt(0));
+        assertNull(screen.getHyperlinkAt(0, lastLine));
+        assertEquals(0, TextStyle.decodeEffect(screen.getStyleAt(lastLine, 0)) & TextStyle.CHARACTER_ATTRIBUTE_HYPERLINK);
+        assertEquals("http://a/0", screen.getHyperlinkAt(0, -screen.getActiveTranscriptRows()));
+    }
+
+    public void testLinksWorkAgainOnceTheOldOnesAreGone() {
+        TerminalBuffer screen = withLongTranscript(24);
+        enterString(linkCells(0, TerminalBuffer.MAX_HYPERLINKS + 10));
+        enterString(ESC + "[3J" + ESC + "[2J" + ESC + "[H");
+        // However long the last sweep's still being paid for.
+        enterString(linkCells(0, (int) (sweepOfAWholeBuffer(screen) / TerminalBuffer.VISITS_PER_REQUEST) + 1));
+        enterString(ESC + "[H" + ESC + "]8;;http://again/" + ST + "y" + ESC + "]8;;" + ST);
+        assertEquals("http://again/", screen.getHyperlinkAt(0, 0));
+        assertTrue(screen.getHyperlinkCount() < TerminalBuffer.MAX_HYPERLINKS);
+    }
+
+    public void testLongUrlsAreBoundedByWhatTheyTake() {
+        TerminalBuffer screen = withLongTranscript(24);
+        StringBuilder url = new StringBuilder("http://a/");
+        while (url.length() < 8000) url.append('a');
+        StringBuilder sb = new StringBuilder();
+        int links = TerminalBuffer.MAX_HYPERLINK_CHARS / url.length() + 20;
+        for (int i = 0; i < links; i++) sb.append(ESC + "]8;;").append(url).append(ST + "x\r\n");
+        enterString(sb.toString());
+        assertEquals(TerminalBuffer.MAX_HYPERLINK_CHARS / url.length(), screen.getHyperlinkCount());
+    }
+
+    public void testAFullBufferDoesntSweepForEveryImage() {
+        TerminalBuffer screen = withLongTranscript(24);
+        int num = TerminalBuffer.TERMINAL_BITMAP__NUM_START;
+        screen.putTerminalBitmapForTest(new TerminalBitmap(null, num, null, 1, 1, 0, new int[2]) {
+            @Override
+            long byteCount() {
+                return TerminalBuffer.MAX_TOTAL_BITMAP_BYTES;
+            }
+        });
+        screen.setChar(0, 0, '+', TextStyle.encodeTerminalBitmap(num, 0, 0));
+        int images = 5000;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < images; i++) sb.append(ESC + "_Ga=T,f=100;" + b64("png") + ST);
+        enterString(sb.toString());
+        long visits = screen.getSweepVisits();
+        assertTrue("it does sweep", visits > 0);
+        long oneSweep = screen.mTotalRows + (long) screen.mColumns;
+        assertTrue(visits + " visits", visits <= images * (long) TerminalBuffer.VISITS_PER_REQUEST + oneSweep);
+    }
+
+    public void testASixelStartIsRefusedWhenNothingMoreCanBePlaced() {
+        TerminalBuffer screen = withLongTranscript(24);
+        int num = TerminalBuffer.TERMINAL_BITMAP__NUM_START;
+        screen.putTerminalBitmapForTest(new TerminalBitmap(null, num, null, 1, 1, 0, new int[2]) {
+            @Override
+            long byteCount() {
+                return TerminalBuffer.MAX_TOTAL_BITMAP_BYTES;
+            }
+        });
+        screen.setChar(0, 0, '+', TextStyle.encodeTerminalBitmap(num, 0, 0));
+        enterString(ESC + "Pq~" + ST);
+        assertTrue("a start asked", screen.getSweepVisits() > 0);
+    }
+
+    public void testHowManyBitmapsIsBounded() {
+        TerminalBuffer screen = withLongTranscript(60);
+        for (int i = 0; i < TerminalBuffer.MAX_BITMAPS; i++) {
+            screen.putTerminalBitmapForTest(new TerminalBitmap(null, i, null, 1, 1, 0, new int[2]));
+            screen.setChar(i % 80, i / 80, '+', TextStyle.encodeTerminalBitmap(i, 0, 0));
+        }
+        assertFalse(screen.bitmapsHaveRoom());
+    }
+
+    public void testBitmapNumbersStayInWhatAStyleHolds() {
+        assertEquals(32767, TextStyle.getTerminalBitmapNum(TextStyle.encodeTerminalBitmap(TerminalBuffer.TERMINAL_BITMAP__NUM_END, 0, 0)));
+        TerminalBuffer screen = withLongTranscript(24);
+        int last = -1;
+        for (int i = 0; i < 40000; i++) last = Math.max(last, screen.freeTerminalBitmapNumForTest());
+        assertEquals(TerminalBuffer.TERMINAL_BITMAP__NUM_END, last);
+    }
+
+    /** A sixel's bookkeeping, with the bitmap's calls recorded: there are no real bitmaps on a JVM. */
+    private static final class RecordingSixel extends TerminalSixel {
+        int allocations;
+        int width, height;
+        long painted;
+
+        RecordingSixel() {
+            super(null);
+        }
+
+        @Override
+        boolean allocate(int w, int h) {
+            allocations++;
+            width = w;
+            height = h;
+            return true;
+        }
+
+        @Override
+        void paint(int x, int y, int bits, int repeat) {
+            assertTrue("inside what's allocated", x + repeat <= width && y + SIXEL__LINE_LEN <= height);
+            painted += repeat * (long) Integer.bitCount(bits);
+        }
+    }
+
+    public void testASixelAllocatesNothingUntilItPaints() {
+        RecordingSixel sixel = new RecordingSixel();
+        assertTrue(sixel.readData('$', 1));
+        assertTrue(sixel.readData('-', 1));
+        assertEquals(0, sixel.allocations);
+        assertNull(sixel.getBitmap());
+        assertTrue(sixel.readData('~', 1));
+        assertEquals(1, sixel.allocations);
+    }
+
+    public void testASixelsBitmapDoublesAsItGrows() {
+        RecordingSixel sixel = new RecordingSixel();
+        for (int line = 0; line < 2000; line++) {
+            assertTrue(sixel.readData('~', 800));
+            assertTrue(sixel.readData('-', 1));
+        }
+        assertEquals(12000, sixel.getHeight());
+        assertTrue(sixel.allocations + " allocations", sixel.allocations <= 10);
+    }
+
+    public void testGrowthStopsAtWhatABitmapCanBe() {
+        // android.jar's SDK_INT is 0, so its limit is the older one, of 100 MiB, or 26214400 pixels.
+        assertEquals(201, TerminalSixel.grown(100, 101, 10));
+        assertEquals(4000, TerminalSixel.grown(2000, 2100, 10));
+        assertEquals(2621, TerminalSixel.grown(2000, 2100, 10000));
+        assertEquals("what's needed, for allocating to refuse", 3000, TerminalSixel.grown(2000, 3000, 10000));
+    }
+
+    public void testASixelPastWhatABitmapCanBeIsDropped() {
+        RecordingSixel sixel = new RecordingSixel();
+        boolean took = true;
+        int lines = 0;
+        while (took && lines < 10000) {
+            took = sixel.readData('~', TerminalSixel.SIXEL__MAX_REPEAT) && sixel.readData('-', 1);
+            lines++;
+        }
+        assertFalse("8192 wide fits 26214400 pixels only so far down", took);
+        assertTrue(lines + " lines", lines <= 3200 / TerminalSixel.SIXEL__LINE_LEN + 1);
+    }
+
+    public void testASixelPaintingOverItselfIsDropped() {
+        RecordingSixel sixel = new RecordingSixel();
+        boolean took = true;
+        int passes = 0;
+        while (took && passes < 100000) {
+            took = sixel.readData('~', TerminalSixel.SIXEL__MAX_REPEAT) && sixel.readData('$', 1);
+            passes++;
+        }
+        assertFalse(took);
+        assertTrue(sixel.painted + " painted", sixel.painted <= TerminalSixel.maxPixelsPainted());
+    }
+
     public void testTheBitmapsOnScreenAreBoundedTogether() {
         withTerminalSized(10, 5);
         TerminalBuffer screen = mTerminal.getScreen();
@@ -330,7 +523,10 @@ public class PocketnixVtTest extends TerminalTestCase {
         screen.setChar(0, 0, '+', TextStyle.encodeTerminalBitmap(num, 0, 0));
         assertFalse(screen.bitmapsHaveRoom());
         screen.setChar(0, 0, ' ', TextStyle.NORMAL);
-        assertTrue("gone from the screen, so it no longer counts", screen.bitmapsHaveRoom());
+        // The sweep that found it still in use has to be paid for before the next.
+        boolean room = false;
+        for (int i = 0; i < screen.mTotalRows && !room; i++) room = screen.bitmapsHaveRoom();
+        assertTrue("gone from the screen, so it no longer counts", room);
     }
 
     public void testAnOversizedKittyMessageIsDroppedWhole() {

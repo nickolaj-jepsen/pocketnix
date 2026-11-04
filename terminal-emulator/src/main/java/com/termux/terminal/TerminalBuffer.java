@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide; a total on the bitmaps' bytes.
+// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide; a total on the bitmaps' bytes; paced sweeps and bounds for links and bitmaps.
 package com.termux.terminal;
 
 import java.util.ArrayList;
@@ -73,13 +73,55 @@ public final class TerminalBuffer {
     /**
      * The bitmap number end for {@link #mTerminalBitmaps} keys.
      */
-    public static final int TERMINAL_BITMAP__NUM_END = Integer.MAX_VALUE;
+    public static final int TERMINAL_BITMAP__NUM_END = 0x7fff;
+
+    /** A style has 16 bits for a bitmap's number, read back signed: {@link TextStyle#getTerminalBitmapNum(long)}. */
+    private int mNextBitmapNum = TERMINAL_BITMAP__NUM_START;
+
+    /** How many images may be held at once. Each is a native allocation however small, and a guest can send them cheaply. */
+    static final int MAX_BITMAPS = 4096;
+
+    private long mBitmapBytes;
+    private final SweepPacer mBitmapSweeps = new SweepPacer();
 
     /** OSC 8 URLs this buffer's cells point at, by link id. */
     private final HashMap<Integer, String> mHyperlinks = new HashMap<>();
 
-    /** How many URLs to hold before dropping those no cell uses any more, which a guest could otherwise grow without end. */
+    /** How many URLs to hold before dropping those no cell uses any more. */
     private static final int MAX_HYPERLINKS_BEFORE_SWEEP = 1024;
+
+    /** The most URLs held, however many cells still use them: a link past this isn't one, its text just text. */
+    static final int MAX_HYPERLINKS = 16 * 1024;
+
+    /** The most chars of URLs held: {@link #MAX_HYPERLINKS} long ones wouldn't fit the heap. */
+    static final int MAX_HYPERLINK_CHARS = 4 * 1024 * 1024;
+
+    private int mHyperlinkChars;
+    private final SweepPacer mHyperlinkSweeps = new SweepPacer();
+    private long mSweepVisits;
+
+    /**
+     * Paces a sweep of the whole buffer, whose cost is the buffer's and whose request can be a few bytes of the guest's. Each
+     * sweep is paid for by the requests after it, at {@link #VISITS_PER_REQUEST} cell visits each, whether it freed anything
+     * or not: so all sweeps together cost at most that per request, plus the last.
+     */
+    private static final class SweepPacer {
+        private long mVisitsOwed;
+
+        void request() {
+            mVisitsOwed = Math.max(0, mVisitsOwed - VISITS_PER_REQUEST);
+        }
+
+        boolean maySweep() {
+            return mVisitsOwed == 0;
+        }
+
+        void swept(long visits) {
+            mVisitsOwed = visits;
+        }
+    }
+
+    static final int VISITS_PER_REQUEST = 64;
 
     /** An OSC 8 link's first cell in reading order. */
     public static final class Hyperlink {
@@ -238,17 +280,58 @@ public final class TerminalBuffer {
         return text.substring(x1 + 1, x2);
     }
 
-    /** Makes {@code id} stand for {@code url} in this buffer, for cells written with it. */
-    void registerHyperlink(int id, String url) {
-        if (mHyperlinks.size() >= MAX_HYPERLINKS_BEFORE_SWEEP) {
-            Set<Integer> used = new HashSet<>();
-            for (TerminalRow line : mLines) {
-                if (line == null || !line.hasLinks()) continue;
-                for (int col = 0; col < mColumns; col++) used.add(line.getLink(col));
-            }
-            mHyperlinks.keySet().retainAll(used);
+    /**
+     * Makes {@code id} stand for {@code url} in this buffer, for cells written with it.
+     *
+     * @return false if the table's full with what cells still use, and then cells can't use {@code id}
+     */
+    boolean registerHyperlink(int id, String url) {
+        mHyperlinkSweeps.request();
+        boolean fits = hyperlinkFits(url);
+        if ((!fits || mHyperlinks.size() >= MAX_HYPERLINKS_BEFORE_SWEEP) && mHyperlinkSweeps.maySweep()) {
+            sweepHyperlinks();
+            fits = hyperlinkFits(url);
         }
-        mHyperlinks.put(id, url);
+        if (!fits) return false;
+        if (mHyperlinks.put(id, url) == null) mHyperlinkChars += url.length();
+        return true;
+    }
+
+    private boolean hyperlinkFits(String url) {
+        return mHyperlinks.size() < MAX_HYPERLINKS && mHyperlinkChars + url.length() <= MAX_HYPERLINK_CHARS;
+    }
+
+    private void sweepHyperlinks() {
+        long visits = 0;
+        Set<Integer> used = new HashSet<>();
+        for (int row = -mActiveTranscriptRows; row < mScreenRows; row++) {
+            visits++;
+            TerminalRow line = mLines[externalToInternalRow(row)];
+            if (line == null || !line.hasLinks()) continue;
+            int last = 0;
+            for (int col = 0; col < mColumns; col++) {
+                int id = line.getLink(col);
+                if (id != last) used.add(id);
+                last = id;
+            }
+            visits += mColumns;
+        }
+        mHyperlinks.keySet().retainAll(used);
+        mHyperlinkChars = 0;
+        for (String url : mHyperlinks.values()) mHyperlinkChars += url.length();
+        visits += mHyperlinks.size();
+        mSweepVisits += visits;
+        mHyperlinkSweeps.swept(visits);
+    }
+
+    /** Every cell visit the sweeps of this buffer have made. */
+    long getSweepVisits() {
+        return mSweepVisits;
+    }
+
+    /** How many URLs are held. */
+    int getHyperlinkCount() {
+        return mHyperlinks.size();
     }
 
     /** The OSC 8 link at a cell, in external rows, or null outside the buffer or on a cell without one. */
@@ -669,6 +752,7 @@ public final class TerminalBuffer {
 
     public synchronized void clearTerminalBitmaps() {
         mTerminalBitmaps.clear();
+        mBitmapBytes = 0;
     }
 
     public synchronized Bitmap getSixelBitmap(long style) {
@@ -708,31 +792,42 @@ public final class TerminalBuffer {
      * own, and a screen of them isn't: their pixels are on the native heap, where running out kills the VM with the process.
      */
     synchronized boolean bitmapsHaveRoom() {
-        if (bitmapBytes() < MAX_TOTAL_BITMAP_BYTES) return true;
+        mBitmapSweeps.request();
+        if (bitmapsFit()) return true;
+        if (!mBitmapSweeps.maySweep()) return false;
         doTerminalBitmapsGC(0);
-        if (bitmapBytes() < MAX_TOTAL_BITMAP_BYTES) return true;
+        if (bitmapsFit()) return true;
         Logger.logError(mClient, LOG_TAG, "The bitmaps on screen are at their limit");
         return false;
     }
 
-    private long bitmapBytes() {
-        long bytes = 0;
-        for (TerminalBitmap bitmap : mTerminalBitmaps.values()) bytes += bitmap.byteCount();
-        return bytes;
+    private boolean bitmapsFit() {
+        return mTerminalBitmaps.size() < MAX_BITMAPS && mBitmapBytes < MAX_TOTAL_BITMAP_BYTES;
+    }
+
+    private void putTerminalBitmap(int bitmapNum, TerminalBitmap bitmap) {
+        mTerminalBitmaps.put(bitmapNum, bitmap);
+        mBitmapBytes += bitmap.byteCount();
+    }
+
+    private void removeTerminalBitmap(int bitmapNum) {
+        TerminalBitmap gone = mTerminalBitmaps.remove(bitmapNum);
+        if (gone != null) mBitmapBytes -= gone.byteCount();
     }
 
     /** For a test: a bitmap as if it had been placed. */
     void putTerminalBitmapForTest(TerminalBitmap bitmap) {
-        mTerminalBitmaps.put(bitmap.mBitmapNum, bitmap);
+        putTerminalBitmap(bitmap.mBitmapNum, bitmap);
     }
 
-    public synchronized void sixelStart(int width, int height) {
-        mTerminalSixel = TerminalSixel.build(getClient(), width, height);
+    /** Starts a sixel image, or ignores it when no more can be placed: it would be painted for nothing. */
+    public synchronized void sixelStart() {
+        mTerminalSixel = bitmapsHaveRoom() ? TerminalSixel.build(getClient()) : null;
     }
 
     public synchronized int sixelEnd(int x, int y, int cellW, int cellH) {
-        if (mTerminalSixel == null) return 0;
-        if (!bitmapsHaveRoom()) {
+        // Nothing painted is nothing to place.
+        if (mTerminalSixel == null || mTerminalSixel.getBitmap() == null) {
             mTerminalSixel = null;
             return 0;
         }
@@ -748,7 +843,7 @@ public final class TerminalBuffer {
         if (terminalBitmap == null || terminalBitmap.getBitmap() == null) {
             return 0;
         }
-        mTerminalBitmaps.put(bitmapNum, terminalBitmap);
+        putTerminalBitmap(bitmapNum, terminalBitmap);
 
         doTerminalBitmapsGC(30000);
         return terminalBitmap.mScrollLines;
@@ -781,18 +876,6 @@ public final class TerminalBuffer {
         return true;
     }
 
-    public synchronized boolean sixelResize(int sixelWidth, int sixelHeight) {
-        //  If an error occurred during processing (like OOM), then remaining sixel command is
-        //  completely read, but is ignored.
-        if (mTerminalSixel != null) {
-            if (!mTerminalSixel.resize(sixelWidth, sixelHeight)) {
-                sixelIgnore();
-                return false;
-            }
-        }
-        return true;
-    }
-
     public synchronized void sixelSetColor(int color) {
         if (mTerminalSixel != null)
             mTerminalSixel.setColor(color);
@@ -805,15 +888,19 @@ public final class TerminalBuffer {
 
 
 
+    int freeTerminalBitmapNumForTest() {
+        return getFreeTerminalBitmapNum();
+    }
+
     private synchronized int getFreeTerminalBitmapNum() {
-        int bitmapNum = TERMINAL_BITMAP__NUM_START;
-        while (mTerminalBitmaps.containsKey(bitmapNum)) {
-            bitmapNum++;
-            if (bitmapNum == TERMINAL_BITMAP__NUM_END) {
-                return -1;
-            }
+        int span = TERMINAL_BITMAP__NUM_END - TERMINAL_BITMAP__NUM_START + 1;
+        // On from the last, so that a run of live numbers is walked once per trip round them, not for each image.
+        for (int tried = 0; tried < span; tried++) {
+            int bitmapNum = mNextBitmapNum;
+            mNextBitmapNum = bitmapNum == TERMINAL_BITMAP__NUM_END ? TERMINAL_BITMAP__NUM_START : bitmapNum + 1;
+            if (!mTerminalBitmaps.containsKey(bitmapNum)) return bitmapNum;
         }
-        return bitmapNum;
+        return -1;
     }
 
 
@@ -831,7 +918,7 @@ public final class TerminalBuffer {
         if (terminalBitmap == null || terminalBitmap.getBitmap() == null) {
             return new int[] {0, 0};
         }
-        mTerminalBitmaps.put(bitmapNum, terminalBitmap);
+        putTerminalBitmap(bitmapNum, terminalBitmap);
 
         doTerminalBitmapsGC(30000);
         return terminalBitmap.mCursorDelta;
@@ -864,7 +951,7 @@ public final class TerminalBuffer {
         }
 
         for(Integer bitmapStyle : bitmapsToRemove) {
-            mTerminalBitmaps.remove(bitmapStyle);
+            removeTerminalBitmap(bitmapStyle);
         }
     }
 
@@ -874,9 +961,11 @@ public final class TerminalBuffer {
         }
 
         Set<Integer> bitmapsToKeep = new HashSet<>();
+        long visits = mLines.length;
 
         for (int line = 0; line < mLines.length; line++) {
             if(mLines[line] != null && mLines[line].mHasTerminalBitmap) {
+                visits += mColumns;
                 for (int column = 0; column < mColumns; column++) {
                     long style = mLines[line].getStyle(column);
                     int bitmapNum = TextStyle.getTerminalBitmapNum(style);
@@ -890,11 +979,13 @@ public final class TerminalBuffer {
         Set<Integer> bitmapNums = new HashSet<>(mTerminalBitmaps.keySet());
         for (Integer bitmapNum: bitmapNums) {
             if (!bitmapsToKeep.contains(bitmapNum)) {
-                mTerminalBitmaps.remove(bitmapNum);
+                removeTerminalBitmap(bitmapNum);
             }
         }
 
         mTerminalBitmapsLastGC = SystemClock.uptimeMillis();
+        mSweepVisits += visits;
+        mBitmapSweeps.swept(visits);
     }
 
 }

@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, no throw at any size.
+// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, no throw at any size.
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -1460,7 +1460,7 @@ public final class TerminalEmulator {
             mSixelArgsCapacity = SIXEL_ARGS__INITIAL_CAPACITY;
 
             // The `P1; P2; P3;` arguements in `sixelDcsSetupArgs` are ignored as they are not supported currently (if ever).
-            mScreen.sixelStart(100, 100);
+            mScreen.sixelStart();
             clearTerminalControlArgs();
         }
     }
@@ -1734,7 +1734,7 @@ public final class TerminalEmulator {
                             mSixelArgsCapacity = sixelArgsExpectedCapacity;
                         }
 
-                        mScreen.sixelResize(sixelWidth, sixelHeight);
+                        // The bitmap grows with what's painted, rather than by what a few bytes claim.
                     }
                 } else {
                     if (isValidDcs)
@@ -3644,11 +3644,12 @@ public final class TerminalEmulator {
         if (column < 0) column = 0;
         long style = getStyle();
         if (mOpenLinkId != 0) {
-            if (mOpenLinkBuffer != mScreen) {
-                mScreen.registerHyperlink(mOpenLinkId, mOpenLinkUrl);
+            if (mOpenLinkBuffer == mScreen || mScreen.registerHyperlink(mOpenLinkId, mOpenLinkUrl)) {
                 mOpenLinkBuffer = mScreen;
+                style |= TextStyle.CHARACTER_ATTRIBUTE_HYPERLINK;
+            } else {
+                closeLink();
             }
-            style |= TextStyle.CHARACTER_ATTRIBUTE_HYPERLINK;
         }
         mScreen.setChar(column, mCursorRow, codePoint, style, mOpenLinkId);
 
