@@ -103,7 +103,7 @@ class UdpForwarder(
                 failures++
                 Log.w(TAG, "forward ${forward.name}: ${e.message}")
                 sleepQuietly(minOf(ERROR_BACKOFF_MS shl minOf(failures, MAX_BACKOFF_SHIFT), MAX_ERROR_BACKOFF_MS))
-            } catch (e: RuntimeException) {
+            } catch (e: Throwable) {
                 Log.e(TAG, "forward ${forward.name}: the socket thread caught", e)
                 sleepQuietly(MAX_ERROR_BACKOFF_MS)
             }
@@ -145,11 +145,14 @@ class UdpForwarder(
     private fun newFlow(source: SocketAddress): Flow? {
         var evicted: Flow? = null
         val flow = synchronized(lock) {
+            // A hung dial's thread outlives its client and can't be taken back, and a forged flood mustn't pile more up.
+            if (dialing >= maxFlows) {
+                lastProblem = "forward ${forward.name}: $dialing connections to the guest haven't returned"
+                return null
+            }
             if (flows.size >= maxFlows) {
                 evicted = oldestOnProbation()?.also { flows.remove(it.source) } ?: return null
             }
-            // A hung dial's thread outlives its client, and a forged flood mustn't pile more up.
-            if (dialing >= maxFlows) return null
             dialing++
             Flow(source).also { flows[source] = it }
         }
@@ -231,7 +234,7 @@ class UdpForwarder(
             if (!start) return
             try {
                 uplinkPool.execute(::drainUplink)
-            } catch (e: RuntimeException) {
+            } catch (e: Throwable) {
                 // Closed, or every thread busy with stuck streams: this client's lost, not the forward.
                 synchronized(this) { uplinkRunning = false }
                 end("no thread for it: ${e.message}")
@@ -252,7 +255,7 @@ class UdpForwarder(
                     out.write(next)
                     out.flush()
                 }
-            } catch (e: IOException) {
+            } catch (e: Throwable) {
                 end("the stream broke: ${e.message}")
             }
         }
@@ -266,7 +269,7 @@ class UdpForwarder(
                 lastProblem = "forward ${forward.name}: $why"
                 end("refused")
                 return
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "forward ${forward.name}: couldn't reach the guest: ${e.message}")
                 end("the dial failed")
                 return
@@ -307,7 +310,7 @@ class UdpForwarder(
                     }
                 }
                 end("the guest ended it")
-            } catch (e: IOException) {
+            } catch (e: Throwable) {
                 end("the stream broke: ${e.message}")
             }
         }

@@ -16,6 +16,8 @@ import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.SocketAddress
 import java.net.SocketException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -374,7 +376,11 @@ class UdpForwarderTest {
 
     @Test
     fun aHeldPortIsRaisedAtOnceAndSoReuseStaysOff() {
-        val held = DatagramSocket(0, loopback).closing()
+        // A holder willing to share is what proves the forwarder isn't: both would have to ask for it.
+        val held = DatagramSocket(null as SocketAddress?).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(loopback, 0))
+        }.closing()
         val raised = runCatching { UdpForwarder(Forward("clash", 9, held.localPort, false, udp = true), AgentDialer { throw IOException("unused") }, "test") }
         assertNotNull(raised.exceptionOrNull() as? SocketException)
     }
