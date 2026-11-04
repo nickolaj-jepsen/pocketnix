@@ -163,6 +163,22 @@ class TerminalFeatureTest {
     private fun TerminalFeature.running() = tabs.all().filter { it.kind is Tab.Kind.Pty && it.model.running }
 
     @Test
+    fun theStatsGiveEachTabsEngineAndCountersAndWhetherTheScreenShows() {
+        val terminal = feature(null)
+        assertFalse(terminal.debugStats().getBoolean("shown"))
+        terminal.tabs.screenStarted()
+        terminal.tabs.console.model.counters.appended(5, 100, 110)
+        val stats = terminal.debugStats()
+        assertTrue(stats.getBoolean("shown"))
+        assertEquals(terminal.tabs.console.id, stats.getInt("selected"))
+        val console = stats.getJSONObject("tabs").getJSONObject(terminal.tabs.console.id.toString())
+        assertEquals("termux", console.getString("engine"))
+        assertEquals(5L, console.getLong("bytesAppended"))
+        assertEquals(10L, console.getLong("appendNs"))
+        assertEquals(110L, console.getLong("lastAppendAtNs"))
+    }
+
+    @Test
     fun aBootLandsInAShellAndAReconnectKeepsIt() {
         val guest = Guest()
         val terminal = feature(guest)

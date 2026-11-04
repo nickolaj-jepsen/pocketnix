@@ -164,6 +164,23 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     fun endSessions() = rigs.forEach { if (it.model.running) it.exit(0) }
 
     @Test
+    fun theCountersCountGuestOutputAndNotTheEndsBanner() {
+        val r = rig()
+        val counters = r.model.counters
+        assertEquals(0L, counters.bytesAppended)
+        assertEquals(0L, counters.lastAppendAtNs)
+        r.output("hello\r\n")
+        assertEquals(7L, counters.bytesAppended)
+        assertEquals(1L, counters.appends)
+        assertTrue(counters.appendNs > 0)
+        val last = counters.lastAppendAtNs
+        assertTrue(last > 0)
+        r.exit(0)
+        assertEquals(7L, counters.bytesAppended)
+        assertEquals(last, counters.lastAppendAtNs)
+    }
+
+    @Test
     fun theFirstResizeStartsTheBackendAtThatSize() {
         val backend = Backend()
         val model = fixture.engine.model(backend, 100, "test-version")

@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.terminal.termux
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Typeface
 import android.util.Log
 import android.view.KeyEvent
@@ -16,7 +17,7 @@ import java.lang.ref.WeakReference
 
 /** A [TerminalSurface] on the vendored [TerminalView]; it draws only [TermuxModel]s. */
 internal class TermuxSurface(context: Context, private val client: TerminalSurface.Client) : TerminalSurface {
-    private val terminal = TerminalView(context, null).apply {
+    private val terminal = TimedView(context).apply {
         setTerminalViewClient(ViewClient())
         setTerminalCursorBlinkerRate(BLINK_MS)
     }
@@ -60,6 +61,14 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     private companion object {
         const val BLINK_MS = 500
+    }
+
+    private inner class TimedView(context: Context) : TerminalView(context, null) {
+        override fun onDraw(canvas: Canvas) {
+            val start = System.nanoTime()
+            super.onDraw(canvas)
+            model?.counters?.drew(start)
+        }
     }
 
     private inner class ViewClient : TerminalViewClient {

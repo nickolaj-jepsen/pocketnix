@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: no shell pid; notifications and a version string; OSC 52 pastes are optional.
+// Modified by the pocketnix project, 2026-11-04: no shell pid; notifications and a version string; OSC 52 pastes are optional; what taking output in cost.
 package com.termux.terminal;
 
 import androidx.annotation.NonNull;
@@ -29,6 +29,9 @@ public interface TerminalSessionClient {
 
     /** A program asked for a notification (OSC 9, OSC 777): {@code title} may be null. */
     default void onNotify(@NonNull TerminalSession session, @Nullable String title, @NonNull String body) {}
+
+    /** The emulator took in {@code bytes} of the backend's output between two {@link System#nanoTime()} readings. */
+    default void onOutputTaken(int bytes, long startNanos, long endNanos) {}
 
 
 

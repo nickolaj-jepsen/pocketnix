@@ -145,8 +145,10 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  *   active or not; the dump's `guests` line says which is active
  * - `--method guest-remove --arg <id>`: removes a remote and everything it keeps
  *   here, as its dialog does ([ActiveGuest.remove])
+ * - `--method gc`: collects the heap, and with it what cleaners free
  * - `content read --uri content://<package>.control/stats`: the GUI link's
- *   counters and histograms as one line of JSON (`GuiSession.stats`)
+ *   counters and histograms and the tabs' counters as one line of JSON
+ *   (`AppFeatures.debugStats`)
  *
  * `content` takes a backslash in a value as escaping the next character, and
  * splits at unescaped colons: send `\\` for each backslash in `input` and
@@ -236,6 +238,11 @@ class ControlProvider : ContentProvider() {
                 }
 
                 "offers" -> out.putString("offers", encode(vm.features.requireFeature<ForwardFeature>().offers.value.describe()))
+
+                "gc" -> {
+                    Runtime.getRuntime().gc()
+                    System.runFinalization()
+                }
 
                 "hog" -> MemoryHog.hold(arg?.toIntOrNull()?.takeIf { it >= 0 } ?: error("hog needs a size in MiB"))
 

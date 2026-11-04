@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.terminal.BufferRow
 import dev.nickolaj.pocketnix.terminal.LinkAt
 import dev.nickolaj.pocketnix.terminal.Paste
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.terminal.TerminalCounters
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalPalette
 import java.lang.ref.WeakReference
@@ -24,6 +25,7 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
     internal var cursorBlink: WeakReference<(Boolean) -> Unit>? = null
 
     override var listener: TerminalModel.Listener? = null
+    override val counters = TerminalCounters()
     override val running: Boolean get() = session.isRunning
     override val title: String? get() = session.title
     override val mouseTracking: Boolean get() = session.emulator?.isMouseTrackingActive == true
@@ -106,6 +108,8 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
         override fun onSessionFinished(finishedSession: TerminalSession) {
             listener?.finished()
         }
+
+        override fun onOutputTaken(bytes: Int, startNanos: Long, endNanos: Long) = counters.appended(bytes, startNanos, endNanos)
 
         override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {
             listener?.copy(text ?: return)

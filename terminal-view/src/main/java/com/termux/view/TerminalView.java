@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place.
+// Modified by the pocketnix project, 2026-11-04: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place; not final, so the adapter can time onDraw.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -43,7 +43,7 @@ import com.termux.terminal.TerminalSession;
 import com.termux.view.textselection.TextSelectionCursorController;
 
 /** View displaying and interacting with a {@link TerminalSession}. */
-public final class TerminalView extends View {
+public class TerminalView extends View {
 
     /** Log terminal view key and IME events. */
     private static boolean TERMINAL_VIEW_KEY_LOGGING_ENABLED = false;

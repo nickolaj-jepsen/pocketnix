@@ -23,6 +23,9 @@ interface TerminalModel {
     /** Told what the terminal's output and session do. */
     var listener: Listener?
 
+    /** What it has cost; the surface showing it adds its draws. */
+    val counters: TerminalCounters
+
     /** Whether the session is on; false from its end ([Listener.finished]). */
     val running: Boolean
 

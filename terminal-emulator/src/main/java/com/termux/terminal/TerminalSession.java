@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold.
+// Modified by the pocketnix project, 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold; tells its client what taking output in cost.
 package com.termux.terminal;
 
 import android.annotation.SuppressLint;
@@ -418,7 +418,9 @@ public final class TerminalSession extends TerminalOutput {
         if (mFinished) return false;
         int read = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
         if (read > 0) {
+            long start = System.nanoTime();
             feed(mReceiveBuffer, read);
+            mClient.onOutputTaken(read, start, System.nanoTime());
             deliverBatch();
             screenMaybeChanged();
         }

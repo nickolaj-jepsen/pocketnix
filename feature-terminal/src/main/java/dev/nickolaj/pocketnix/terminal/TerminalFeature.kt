@@ -189,6 +189,35 @@ class TerminalFeature(
         }
     }
 
+    /**
+     * Debug builds, over adb, from any thread: whether the screen is [Tabs.shown],
+     * the selected tab and `nowNs` (`System.nanoTime`), and each tab's engine, whether
+     * it runs and its [TerminalCounters], under `tabs` by id.
+     */
+    fun debugStats(): JSONObject = JSONObject().apply {
+        put("shown", tabs.shown)
+        put("selected", tabs.selected.value)
+        put("selectedWindow", tabs.selectedWindow.value)
+        put("nowNs", System.nanoTime())
+        val each = JSONObject()
+        for (tab in tabs.all()) {
+            val c = tab.model.counters
+            each.put(
+                tab.id.toString(),
+                JSONObject()
+                    .put("engine", tab.engine.id)
+                    .put("running", tab.model.running)
+                    .put("bytesAppended", c.bytesAppended)
+                    .put("appends", c.appends)
+                    .put("appendNs", c.appendNs)
+                    .put("lastAppendAtNs", c.lastAppendAtNs)
+                    .put("draws", c.draws)
+                    .put("drawNs", c.drawNs)
+            )
+        }
+        put("tabs", each)
+    }
+
     /** The control dump's line for the terminal's colours. */
     fun themeLine(): String = "theme background=#%06x source=$themeSource".format(background and 0xffffff)
 

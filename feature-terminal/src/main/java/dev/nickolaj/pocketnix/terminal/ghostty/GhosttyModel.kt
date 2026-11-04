@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.terminal.BufferRow
 import dev.nickolaj.pocketnix.terminal.LinkAt
 import dev.nickolaj.pocketnix.terminal.Paste
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.terminal.TerminalCounters
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalPalette
 import java.io.IOException
@@ -45,6 +46,7 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
     private class Exit(val status: Int?, val reason: String?)
 
     override var listener: TerminalModel.Listener? = null
+    override val counters = TerminalCounters()
 
     @Volatile override var running = true
         private set
@@ -107,7 +109,7 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         drainScheduled.set(false)
         val n = output.read(outputBatch)
         if (n > 0) {
-            feed(outputBatch, n)
+            feedOutput(n)
             // Output inside a synchronized update shows when its close arrives, in one piece, or when the program has been too long about it.
             if (native(false, GhosttyNative::synchronizedOutput)) {
                 if (!holdTimed) {
@@ -139,7 +141,7 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         while (true) {
             val n = output.read(outputBatch)
             if (n == 0) break
-            feed(outputBatch, n)
+            feedOutput(n)
         }
         running = false
         input.offer(END_OF_INPUT)
@@ -160,6 +162,12 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
             status < 0 -> "Process completed (signal ${-status})"
             else -> "Process completed"
         }
+    }
+
+    private fun feedOutput(count: Int) {
+        val start = System.nanoTime()
+        feed(outputBatch, count)
+        counters.appended(count, start, System.nanoTime())
     }
 
     private fun feed(bytes: ByteArray, count: Int) {

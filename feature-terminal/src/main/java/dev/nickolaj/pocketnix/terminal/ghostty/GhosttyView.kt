@@ -167,16 +167,19 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     override fun isOpaque() = true
 
     override fun onDraw(canvas: Canvas) {
-        if (model == null) {
+        val m = model
+        if (m == null) {
             canvas.drawColor(BLANK)
             return
         }
+        val start = System.nanoTime()
         guard("drawing the terminal") {
             pump()
             updateBlink()
             renderer.draw(canvas, grid, blink.visible)
             selection.render(grid)
         }
+        m.counters.drew(start)
     }
 
     private fun updateBlink() = blink.update(isAttachedToWindow && isShown && hasWindowFocus() && isFocused && grid.cursorVisible && grid.cursorBlinking && grid.cursorRow >= 0)

@@ -360,6 +360,6 @@ internal class AppFeatures(
         MemoryLimit.read(app)?.warning(memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
-    /** The GUI link's [GuiSession.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels) and, once there is a launch ([launched]), `gpu`. */
-    fun debugStats(launched: Launched?): String = statsJson(gui.session.stats(), launched).toString()
+    /** The GUI link's [GuiSession.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */
+    fun debugStats(launched: Launched?): String = statsJson(gui.session.stats(), launched).put("terminal", terminal.debugStats()).toString()
 }
