@@ -34,8 +34,8 @@ class TabAlertsTest {
             override fun seen(tab: Tab) {}
         }
         // The terminal screen stops when a guest window's activity, in a task of its own, comes in front.
-        tabs.shown = true
-        tabs.shown = false
+        tabs.screenStarted()
+        tabs.screenStopped()
         val bell = byteArrayOf(7)
         console.sink.onOutput(bell, 0, bell.size)
         tabs.console.drainOutput()

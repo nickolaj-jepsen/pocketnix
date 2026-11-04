@@ -80,20 +80,33 @@ class Tabs(
 
     @Volatile var alerts: Alerts? = null
 
+    /** Screens started and not yet stopped: a new instance's start can come before the old one's stop. */
+    private var screensStarted = 0
+
     /**
      * Whether the terminal screen is shown, so the selected tab is in view;
      * not whether the app is in front, which a guest window can be instead
-     * (`AppForeground`).
+     * (`AppForeground`). Readable from any thread.
      */
-    var shown = false
-        set(v) {
-            field = v
-            if (v && _selectedWindow.value == 0) {
-                seen(current())
-                // Output that arrived while hidden wasn't drawn.
-                redraw(current().model)
-            }
+    @Volatile var shown = false
+        private set
+
+    /** A screen's `onStart`, on the main thread. */
+    fun screenStarted() {
+        screensStarted++
+        shown = true
+        if (_selectedWindow.value == 0) {
+            seen(current())
+            // Output that arrived while hidden wasn't drawn.
+            redraw(current().model)
         }
+    }
+
+    /** That screen's `onStop`, on the main thread. */
+    fun screenStopped() {
+        screensStarted = (screensStarted - 1).coerceAtLeast(0)
+        shown = screensStarted > 0
+    }
 
     /** The default colours of every tab, open and to come; a change resets the colours their programs set. */
     var palette: TerminalPalette = engine.defaultPalette
