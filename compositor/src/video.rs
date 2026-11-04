@@ -206,7 +206,7 @@ impl VideoEncoder for ProcessEncoder {
         let mut len = [0u8; 4];
         self.socket.read_exact(&mut len)?;
         let len = u32::from_le_bytes(len) as usize;
-        if len == 0 || len > protocol::MAX_VIDEO_COMMIT {
+        if len > protocol::MAX_VIDEO_COMMIT {
             bail!("an access unit of {len} bytes");
         }
         let mut unit = vec![0; len];
@@ -364,7 +364,13 @@ impl Worker {
         let mut commit = job.commit.clone();
         if let Some(e) = encoder {
             let start = Instant::now();
-            match e.encode(&self.pictures, job.slot, job.idr) {
+            let unit = e.encode(&self.pictures, job.slot, job.idr).and_then(|unit| {
+                if unit.is_empty() || unit.len() > protocol::MAX_VIDEO_COMMIT {
+                    bail!("an access unit of {} bytes", unit.len());
+                }
+                Ok(unit)
+            });
+            match unit {
                 Ok(unit) => {
                     self.shared.encode_ns.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     self.last_unit.store(unit.len(), Ordering::Relaxed);

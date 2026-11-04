@@ -2694,7 +2694,11 @@ fn per_window_video_an_idle_surface_leaves_and_frees_its_slot() {
 #[test]
 fn per_window_video_an_idle_surface_leaves_with_nothing_else_going_on() {
     let Some(encoder) = encoder_path() else { return };
-    let compositor = video_compositor("video-idle-alone", &encoder);
+    let dir = test_dir("video-idle-alone-data");
+    // Nothing to watch in the data dirs: a change there would wake the compositor too.
+    let compositor = Compositor::start_with("video-idle-alone", |cmd| {
+        cmd.arg("--video-encoder").arg(&encoder).env("XDG_DATA_HOME", &dir).env("XDG_DATA_DIRS", &dir);
+    });
     let mut app = App::connect_video(&compositor, 4);
     let (window, drawer) = draw_xrgb(&compositor, &mut app, 640, 360);
     until_in_video(&mut app, window);
@@ -2708,6 +2712,7 @@ fn per_window_video_an_idle_surface_leaves_with_nothing_else_going_on() {
     let got = &app.layers[&window].pixels;
     assert!(got.chunks(4).zip(want.chunks(4)).all(|(g, w)| g[..3] == [w[2], w[1], w[0]]), "exactly what was drawn");
     drop(drawer.finish());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
