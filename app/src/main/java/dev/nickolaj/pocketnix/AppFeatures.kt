@@ -355,9 +355,9 @@ internal class AppFeatures(
         }
     }
 
-    /** Warns on the console of a local VM of [memoryMb] bigger than Android's memory limit lets run out of front. */
-    fun warnMemoryLimit(memoryMb: Int) {
-        MemoryLimit.read(app)?.warning(memoryMb)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
+    /** Warns on the console of a local VM of [memoryMb], its engine holding [besideRamMib] more, bigger than Android's memory limit lets run out of front. */
+    fun warnMemoryLimit(memoryMb: Int, besideRamMib: Int) {
+        MemoryLimit.read(app)?.warning(memoryMb, besideRamMib)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
     }
 
     /** The GUI link's [GuiSession.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */

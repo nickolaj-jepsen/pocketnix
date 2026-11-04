@@ -66,7 +66,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                 for (row in rows) {
                     if (row.onlyWith == null || form.isOn(row.onlyWith)) {
                         val field = form.field(row)
-                        val hint = if (row.knob === KnobRegistry.memoryMb) (field as String).toIntOrNull()?.let { limit?.warning(it) } else null
+                        val hint = if (row.knob === KnobRegistry.memoryMb) (field as String).toIntOrNull()?.let { limit?.warning(it, vm.active.local.memoryBesideRamMib) } else null
                         Field(row, field, hint = hint) { form.edit(row, it) }
                     }
                 }

@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
+import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.BootOutcome
@@ -33,6 +34,9 @@ class QemuEngine internal constructor(private val context: Context, private val 
     override val id = ID
     override val capabilities = CAPABILITIES
     override val agentLateMs = AGENT_LATE_MS
+
+    // Its translation cache (`tbMib` in the argv file) fills within a boot; QEMU then holds about this much anonymous and file memory.
+    override val memoryBesideRamMib = MemoryLimit.OVERHEAD_MIB + 350
 
     override fun requirements(context: Context): List<Requirement> = qemuRequirements(context)
 

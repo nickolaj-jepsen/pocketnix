@@ -67,6 +67,9 @@ interface VmEngine : EngineInfo {
     /** How long a running guest's agent may stay silent before that looks like a generation that won't boot. */
     val agentLateMs: Long get() = AGENT_LATE_MS
 
+    /** What the app and this engine hold beside guest RAM, which Android's memory limit ([MemoryLimit]) counts too. */
+    val memoryBesideRamMib: Int get() = MemoryLimit.OVERHEAD_MIB
+
     companion object {
         /** [agentLateMs] for a guest with hardware virtualisation, whose agent answers in seconds. */
         const val AGENT_LATE_MS = 120_000L

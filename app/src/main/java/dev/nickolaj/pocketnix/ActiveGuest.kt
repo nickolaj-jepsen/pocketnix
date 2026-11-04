@@ -61,8 +61,8 @@ class ActiveGuest(
     private val keepAlive: () -> Unit,
     /** Why a switch must wait now, or null. */
     private val blocker: () -> String? = { null },
-    /** Before the local VM boots, with the memory it will have. */
-    private val beforeLocalBoot: (memoryMb: Int) -> Unit = {},
+    /** Before the local VM boots, with the memory it will have and what its engine holds beside that. */
+    private val beforeLocalBoot: (memoryMb: Int, besideRamMib: Int) -> Unit = { _, _ -> },
     /** Someone is looking at the app, so a remote's link is worth asking after often. */
     private val appVisible: () -> Boolean = { false }
 ) {
@@ -254,7 +254,7 @@ class ActiveGuest(
 
     private fun boot(e: VmEngine) {
         if (e === local) {
-            beforeLocalBoot(localSettings.memoryMb)
+            beforeLocalBoot(localSettings.memoryMb, e.memoryBesideRamMib)
             e.start(localSettings::vm, console)
         } else {
             e.start(settings::vm, console)

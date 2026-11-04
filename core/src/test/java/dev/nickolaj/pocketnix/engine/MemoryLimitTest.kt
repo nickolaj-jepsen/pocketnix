@@ -68,4 +68,11 @@ class MemoryLimitTest {
         val warning = limit.warning(4096)!!
         assertTrue(warning, warning.contains("3072") && warning.contains("6144"))
     }
+
+    @Test
+    fun whatTheEngineHoldsBesideRamCounts() {
+        val limit = MemoryLimit(notVisibleMib = 3072, notVisibleSwapMib = 1024)
+        assertNull(limit.warning(2800, besideRamMib = 200))
+        assertNotNull(limit.warning(2800, besideRamMib = 550))
+    }
 }

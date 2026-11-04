@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.engine.qemu
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.VmSettings
 import java.io.File
 import java.nio.file.Files
@@ -12,6 +13,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,6 +37,13 @@ class EngineCapabilitiesTest {
     @Test
     fun aSlowBootUnderTcgIsntCalledLate() {
         assertEquals(600_000L, QemuEngine(ContextWrapper(null), diskReserve = 0).agentLateMs)
+    }
+
+    @Test
+    fun aVmThatFitsAndroidsLimitUnderAvfMayNotUnderQemu() {
+        val limit = MemoryLimit(notVisibleMib = 3072, notVisibleSwapMib = 3072)
+        assertNull(limit.warning(2800))
+        assertNotNull(limit.warning(2800, QemuEngine(ContextWrapper(null), diskReserve = 0).memoryBesideRamMib))
     }
 
     @Test
