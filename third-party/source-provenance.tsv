@@ -2,7 +2,7 @@
 # (checks.<system>.provenance) fails on a file that claims a third party's copyright or licence outside a
 # row here, on a row with no files, on a row disagreeing with third-party/project.tsv about a component it
 # also lists, and on a terminal library file not marked for what it is (the rows marked `manifest`,
-# whose base is third-party/termux-base.sha256).
+# whose base is third-party/termux-base.sha256), and on a row under the GPL-2.0 naming no text that exists.
 # Columns: path prefix, component, licence, upstream, base, how it's carried.
 terminal-emulator/	Termux's terminal libraries	GPL-3.0-only, with Apache-2.0 parts from Terminal Emulator for Android, unmarked upstream	https://github.com/termux/termux-app	8629e632	manifest
 terminal-view/	Termux's terminal libraries	GPL-3.0-only, with Apache-2.0 parts from Terminal Emulator for Android, unmarked upstream	https://github.com/termux/termux-app	8629e632	manifest
@@ -11,4 +11,4 @@ feature-gui/src/main/cpp/zstd/	Zstandard	BSD-3-Clause	https://github.com/faceboo
 compositor/	wprs	Apache-2.0	https://github.com/wayland-transpositor/wprs	12b864dc5b308e63edede4714f664afa88507fce	changed by this project; compositor/NOTICE says how, and upstream's file headers stay
 go/internal/portwatch/headers/	libbpf's headers	LGPL-2.1 OR BSD-2-Clause	https://github.com/libbpf/libbpf	-	verbatim, with its LICENSE files
 nix/qemu-android/setjmp-aarch64/	bionic's setjmp	BSD-2-Clause	https://android.googlesource.com/platform/bionic	-	verbatim; nix/third-party/components.nix lists it
-nix/vgpu-relinquish/	This project's guest kernel module	GPL-2.0	https://github.com/nickolaj-jepsen/pocketnix	-	own code, under the kernel's licence
+nix/vgpu-relinquish/	This project's guest kernel module	GPL-2.0	https://github.com/nickolaj-jepsen/pocketnix	-	own code, under the kernel's licence; its text is third-party/texts/GPL-2.0.txt

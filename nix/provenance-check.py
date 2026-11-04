@@ -6,6 +6,7 @@ Fails on:
 - a row whose path holds no files, or that disagrees with third-party/project.tsv about a component both name;
 - under a `manifest` row, a file not marked for what it is, by third-party/termux-base.sha256's hash of its base:
   unchanged must carry no marker, changed must say so with a date on its first line, new must say it's ours.
+- a row under the GPL-2.0 whose last column names no licence text that exists.
 Usage: provenance-check.py <tree>
 """
 import hashlib
@@ -50,6 +51,10 @@ def main(tree):
     for row in rows:
         if not any(f.startswith(row["path"]) for f in files):
             errors.append(f"{row['path']}: the table has a row for it, and it holds no files")
+
+    for row in rows:
+        if row["licence"].startswith("GPL-2.0") and not any(os.path.isfile(os.path.join(tree, word)) for word in row["carried"].split()):
+            errors.append(f"{row['path']}: under the GPL-2.0, so its last column has to name its licence text")
 
     project = os.path.join(tree, "third-party/project.tsv")
     with open(project, encoding="utf-8") as f:

@@ -55,5 +55,9 @@ in
     printf 'Lib\tabc\tMIT\thttps://example.org\tx\t\t\n' > t/third-party/project.tsv
     refuses "a row that disagrees with the notices"
 
+    fixture
+    printf 'terminal-view/\tOwn\tGPL-2.0\thttps://example.org\t-\town code; its text is third-party/gone.txt\n' >> t/third-party/source-provenance.tsv
+    refuses "a GPL-2.0 row whose text doesn't exist"
+
     touch $out
   ''
