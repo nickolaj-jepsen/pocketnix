@@ -294,7 +294,7 @@ class UdpForwarder(
                     val n = Datagrams.readLength(input)
                     if (n < 0) break
                     if (n > buffer.size) buffer = ByteArray(minOf(maxOf(n, buffer.size * 2), Datagrams.MAX_PAYLOAD))
-                    readExactly(input, buffer, n)
+                    Datagrams.readPayload(input, buffer, n)
                     lastActive = now()
                     answered = true
                     packet.setData(buffer, 0, n)
@@ -309,15 +309,6 @@ class UdpForwarder(
                 end("the guest ended it")
             } catch (e: IOException) {
                 end("the stream broke: ${e.message}")
-            }
-        }
-
-        private fun readExactly(input: InputStream, into: ByteArray, count: Int) {
-            var off = 0
-            while (off < count) {
-                val r = input.read(into, off, count - off)
-                if (r < 0) throw IOException("stream ended inside a datagram")
-                off += r
             }
         }
 

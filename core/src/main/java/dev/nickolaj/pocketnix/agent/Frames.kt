@@ -112,7 +112,14 @@ object Datagrams {
         val n = readLength(input)
         if (n < 0) return -1
         if (n > buffer.size) throw IOException("datagram of $n bytes for a buffer of ${buffer.size}")
-        Frames.readFully(input, buffer, n)
+        readPayload(input, buffer, n)
         return n
     }
+
+    /**
+     * Reads a datagram's [count] bytes, whose length [readLength] gave, into [buffer].
+     *
+     * @throws IOException when the stream ends first
+     */
+    fun readPayload(input: InputStream, buffer: ByteArray, count: Int) = Frames.readFully(input, buffer, count)
 }
