@@ -201,6 +201,16 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
             flow.dropped(seq)
             return
         }
+        val shape = image.cropRect
+        // The unit's SPS passed, yet slice data got to the decoder unread: its output is checked too.
+        val d = decoder
+        if (d == null || shape.width() != d.width || shape.height() != d.height) {
+            Log.w(TAG, "an output of ${shape.width()}x${shape.height()} from ${d?.width}x${d?.height}")
+            GuiStats.add("videoWrongSize")
+            image.close()
+            flow.dropped(seq)
+            return
+        }
         val buffer: HardwareBuffer? = image.hardwareBuffer
         if (buffer == null) {
             image.close()

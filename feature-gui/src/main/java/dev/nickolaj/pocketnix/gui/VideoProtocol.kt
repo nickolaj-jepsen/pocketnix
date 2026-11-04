@@ -75,11 +75,13 @@ internal sealed interface VideoMessage {
 }
 
 /**
- * Reads bridge → app frames into [VideoMessage]s. Unknown frame types, JSON
- * types and fields are skipped; any other violation throws
- * [VideoProtocolException]. Not thread-safe: one reader thread.
+ * Reads bridge → app frames into [VideoMessage]s, on a stream answered with
+ * [width] × [height]. Unknown frame types, JSON types and fields are skipped;
+ * any other violation throws [VideoProtocolException], a unit that fails
+ * [H264Unit]'s check included, so no such unit reaches a decoder. Not
+ * thread-safe: one reader thread.
  */
-internal class VideoReader(private val input: InputStream) {
+internal class VideoReader(private val input: InputStream, private var width: Int, private var height: Int) {
     private var lastSeq = 0L
 
     /** The next message, or null at a clean end of stream. */
@@ -119,7 +121,9 @@ internal class VideoReader(private val input: InputStream) {
             System.arraycopy(f.payload, 8, data, have, n)
             have += n
         }
-        return VideoMessage.AccessUnit(seq, pts, flags and FLAG_KEYFRAME != 0, data)
+        val keyframe = flags and FLAG_KEYFRAME != 0
+        H264Unit.problem(data, keyframe, width, height)?.let { throw VideoProtocolException("unit $seq: $it") }
+        return VideoMessage.AccessUnit(seq, pts, keyframe, data)
     }
 
     private fun parseJson(payload: ByteArray): VideoMessage? {
@@ -131,6 +135,8 @@ internal class VideoReader(private val input: InputStream) {
         return when (o.optString("type")) {
             "output" -> VideoMessage.Output(o.optInt("width"), o.optInt("height"), o.optDouble("scale", 0.0).toFloat()).also {
                 if (it.width <= 0 || it.height <= 0) throw VideoProtocolException("an output of ${it.width}x${it.height}")
+                width = it.width
+                height = it.height
             }
 
             "text-input" -> VideoMessage.TextInput(textInputOf(o))

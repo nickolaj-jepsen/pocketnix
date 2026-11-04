@@ -105,7 +105,7 @@ internal class VideoLink(private val listener: Listener) {
                 backoff = MIN_BACKOFF_MS
                 Log.i(TAG, "connected: ${answer.width}x${answer.height} at ${answer.scale} (instance ${answer.instance})")
                 listener.connected(answer)
-                val reader = VideoReader(opened.input)
+                val reader = VideoReader(opened.input, answer.width, answer.height)
                 while (true) {
                     val msg = reader.next() ?: break
                     // Stopped: what's still arriving is no one's.

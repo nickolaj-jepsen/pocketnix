@@ -193,10 +193,21 @@ class VideoBackendTest {
     @Test
     fun unitsReachTheOutputInOrderAfterItsStart() {
         val (_, s) = up()
-        val p = ByteBuffer.allocate(22).putLong(1).putLong(5).put(1).putInt(1).put(0x65).array()
+        val key = H264Forge.keyframe(500, 1000)
+        val p = ByteBuffer.allocate(21 + key.size).putLong(1).putLong(5).put(1).putInt(key.size).put(key).array()
         synchronized(s.conn.output) { Frames.write(s.conn.output, VideoWire.UNIT, p) }
         waitFor("the unit") { "unit 1" in outputs }
         assertEquals("started 500x1000", outputs.first())
+    }
+
+    @Test
+    fun aForgedKeyframeNeverReachesTheOutputAndCostsARedial() {
+        val (_, s) = up()
+        val key = H264Forge.keyframe(1920, 1080)
+        val p = ByteBuffer.allocate(21 + key.size).putLong(1).putLong(5).put(1).putInt(key.size).put(key).array()
+        synchronized(s.conn.output) { Frames.write(s.conn.output, VideoWire.UNIT, p) }
+        assertNotNull(stream())
+        assertFalse("unit 1" in outputs)
     }
 
     @Test

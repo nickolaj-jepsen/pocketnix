@@ -28,22 +28,55 @@ class VideoReaderTest {
 
     private fun json(text: String) = apply { Frames.write(out, GuiWire.JSON, text.toByteArray()) }
 
-    private fun reader() = VideoReader(ByteArrayInputStream(out.toByteArray()))
+    private val delta = H264Forge.delta()
+
+    private fun reader() = VideoReader(ByteArrayInputStream(out.toByteArray()), 16, 16)
 
     @Test
     fun aUnitComesWholeFromItsFrames() {
-        unit(1, 5, byteArrayOf(1, 2), keyframe = true).more(1, byteArrayOf(3)).more(1, byteArrayOf(4, 5))
+        val whole = H264Forge.keyframe(16, 16)
+        unit(1, whole.size, whole.copyOfRange(0, 5), keyframe = true).more(1, whole.copyOfRange(5, 9)).more(1, whole.copyOfRange(9, whole.size))
         val u = reader().next() as VideoMessage.AccessUnit
         assertEquals(1L, u.seq)
         assertEquals(1000L, u.pts)
         assertTrue(u.keyframe)
-        assertArrayEquals(byteArrayOf(1, 2, 3, 4, 5), u.data)
+        assertArrayEquals(whole, u.data)
     }
 
     @Test
     fun aNonKeyframeSaysSo() {
-        unit(1, 1, byteArrayOf(9))
+        unit(1, delta.size, delta)
         assertFalse((reader().next() as VideoMessage.AccessUnit).keyframe)
+    }
+
+    @Test
+    fun aKeyframeOfAnotherSizeIsAViolation() {
+        val wrong = H264Forge.keyframe(32, 32)
+        unit(1, wrong.size, wrong, keyframe = true)
+        violates()
+    }
+
+    @Test
+    fun anOutputSetsTheSizeUnitsAreCheckedBy() {
+        val next = H264Forge.keyframe(32, 32)
+        json("""{"type":"output","width":32,"height":32,"scale":1}""")
+        unit(1, next.size, next, keyframe = true)
+        val r = reader()
+        r.next()
+        assertTrue((r.next() as VideoMessage.AccessUnit).keyframe)
+    }
+
+    @Test
+    fun aParameterSetInAnotherUnitIsAViolation() {
+        val forged = H264Forge.keyframe(16, 16)
+        unit(1, forged.size, forged)
+        violates()
+    }
+
+    @Test
+    fun aKeyframeWithoutItsParameterSetsIsAViolation() {
+        unit(1, delta.size, delta, keyframe = true)
+        violates()
     }
 
     @Test
@@ -64,7 +97,7 @@ class VideoReaderTest {
     fun unknownFramesAndMessagesAreSkipped() {
         Frames.write(out, 0x7f, byteArrayOf(1, 2, 3))
         json("""{"type":"something-new"}""")
-        unit(1, 1, byteArrayOf(9))
+        unit(1, delta.size, delta)
         assertEquals(1L, (reader().next() as VideoMessage.AccessUnit).seq)
     }
 
@@ -108,7 +141,7 @@ class VideoReaderTest {
 
     @Test
     fun aGapInSeqIsAViolation() {
-        unit(1, 1, byteArrayOf(1)).unit(3, 1, byteArrayOf(1))
+        unit(1, delta.size, delta).unit(3, delta.size, delta)
         violates()
     }
 
