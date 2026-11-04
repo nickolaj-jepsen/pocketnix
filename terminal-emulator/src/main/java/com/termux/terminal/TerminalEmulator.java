@@ -2768,15 +2768,21 @@ public final class TerminalEmulator {
         }
         KittyGraphics.Result result = mKittyGraphics.onMessage(mTerminalControlArgs);
         clearTerminalControlArgs();
+        String reply = result.reply;
         if (result.image != null) {
             boolean bothSizes = result.columns > 0 && result.rows > 0;
             // Capped, as these are the guest's: a bitmap size is checked before anything is allocated for it.
             int width = (int) Math.min(result.columns * (long) mCellWidthPixels, Integer.MAX_VALUE / 8);
             int height = (int) Math.min(result.rows * (long) mCellHeightPixels, Integer.MAX_VALUE / 8);
-            moveCursorPastImage(mImagePlacer.place(result.image, mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels,
-                width, height, !bothSizes));
+            int[] cursorDelta = mImagePlacer.place(result.image, mCursorCol, mCursorRow, mCellWidthPixels, mCellHeightPixels,
+                width, height, !bothSizes);
+            if (cursorDelta[0] == 0 && cursorDelta[1] == 0) {
+                reply = result.notShownReply;
+            } else if (!result.cursorStays) {
+                moveCursorPastImage(cursorDelta);
+            }
         }
-        if (result.reply != null) mSession.write(result.reply);
+        if (reply != null) mSession.write(reply);
     }
 
     /** Moves the cursor as an inline image does, for what its placing returned ({rows, columns}); {0, 0} means nothing was placed. */
@@ -2888,7 +2894,7 @@ public final class TerminalEmulator {
                     // > Older versions of tmux have a limit of 256 bytes for the entire sequence.
                     // - https://iterm2.com/documentation-images.html
                     terminalControlArgsCapacity = 256;
-                    terminalControlArgsMaxLength = TerminalBitmap.MAX_BITMAP_SIZE +
+                    terminalControlArgsMaxLength = TerminalBitmap.MAX_ENCODED_IMAGE_CHARS +
                         /* `1337;File=inline=1;size=209715200;name=xxxxxxxxxxxxxxxxxxxxxxxx;width=8192px;height=8192px;preserveAspectRatio=1:` */ 150;
                     break;
             }

@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide.
+// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide; a total on the bitmaps' bytes.
 package com.termux.terminal;
 
 import java.util.ArrayList;
@@ -50,6 +50,9 @@ public final class TerminalBuffer {
 
     /** The map for bitmap number to the {@link TerminalBitmap} loaded in the terminal. */
     private final HashMap<Integer, TerminalBitmap> mTerminalBitmaps;
+
+    /** Over this, nothing more is placed until something's scrolled away. It can run over by one image. */
+    static final long MAX_TOTAL_BITMAP_BYTES = 256L * 1024 * 1024;
 
     /** The time since last garbage collection for all the {@link TerminalBitmap} that are loaded in the terminal. */
     private long mTerminalBitmapsLastGC;
@@ -700,12 +703,39 @@ public final class TerminalBuffer {
         return true;
     }
 
+    /**
+     * Whether another bitmap may be added, with what's scrolled away dropped first if not. One image's size is bounded on its
+     * own, and a screen of them isn't: their pixels are on the native heap, where running out kills the VM with the process.
+     */
+    synchronized boolean bitmapsHaveRoom() {
+        if (bitmapBytes() < MAX_TOTAL_BITMAP_BYTES) return true;
+        doTerminalBitmapsGC(0);
+        if (bitmapBytes() < MAX_TOTAL_BITMAP_BYTES) return true;
+        Logger.logError(mClient, LOG_TAG, "The bitmaps on screen are at their limit");
+        return false;
+    }
+
+    private long bitmapBytes() {
+        long bytes = 0;
+        for (TerminalBitmap bitmap : mTerminalBitmaps.values()) bytes += bitmap.byteCount();
+        return bytes;
+    }
+
+    /** For a test: a bitmap as if it had been placed. */
+    void putTerminalBitmapForTest(TerminalBitmap bitmap) {
+        mTerminalBitmaps.put(bitmap.mBitmapNum, bitmap);
+    }
+
     public synchronized void sixelStart(int width, int height) {
         mTerminalSixel = TerminalSixel.build(getClient(), width, height);
     }
 
     public synchronized int sixelEnd(int x, int y, int cellW, int cellH) {
         if (mTerminalSixel == null) return 0;
+        if (!bitmapsHaveRoom()) {
+            mTerminalSixel = null;
+            return 0;
+        }
 
         int bitmapNum = getFreeTerminalBitmapNum();
         if (bitmapNum < TERMINAL_BITMAP__NUM_START) {
@@ -788,6 +818,8 @@ public final class TerminalBuffer {
 
 
     public synchronized int[] addTerminalBitmapForImage(byte[] image, int x, int y, int cellW, int cellH, int width, int height, boolean shouldPreserveAspectRatio) {
+        if (!bitmapsHaveRoom()) return new int[] {0, 0};
+
         int bitmapNum = getFreeTerminalBitmapNum();
         if (bitmapNum < TERMINAL_BITMAP__NUM_START) {
             Logger.logError(mClient, LOG_TAG, "Cannot create more than " + TERMINAL_BITMAP__NUM_END + " bitmaps");

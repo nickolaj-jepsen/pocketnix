@@ -167,15 +167,170 @@ public class PocketnixVtTest extends TerminalTestCase {
         assertEquals("the protocol's default is transmit, not display", 0, mPlaced.size());
     }
 
+    private static final String A_PNG = Base64.getEncoder().encodeToString(new byte[] {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0});
+
     public void testKittyAnswersWhoeverNamesAnId() {
-        withTerminalSized(10, 5).enterString(ESC + "_Gi=31,a=q,t=d,f=100;AAAA" + ST);
+        withTerminalSized(10, 5).enterString(ESC + "_Gi=31,a=q,t=d,f=100;" + A_PNG + ST);
         assertEquals(ESC + "_Gi=31;OK" + ST, reply());
         enterString(ESC + "_Gi=31,a=q,t=d,f=24;AAAA" + ST);
         assertTrue(reply().startsWith(ESC + "_Gi=31;ENOTSUP"));
         enterString(ESC + "_Gi=31,q=2,a=q,t=d,f=24;AAAA" + ST);
         assertEquals("q=2 silences errors", "", reply());
-        enterString(ESC + "_Ga=q,t=d,f=100;AAAA" + ST);
+        enterString(ESC + "_Gi=31,q=1,a=q,t=d,f=100;" + A_PNG + ST);
+        assertEquals("q=1 silences OK", "", reply());
+        enterString(ESC + "_Ga=q,t=d,f=100;" + A_PNG + ST);
         assertEquals("no id, no answer", "", reply());
+    }
+
+    public void testKittyQueryTriesToLoadTheImage() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,a=q,f=100;" + b64("not a png") + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=1;EBADPNG"));
+        enterString(ESC + "_Gi=2,a=q,f=100;" + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=2;ENODATA"));
+        enterString(ESC + "_Gi=3,a=q,f=100;!!!!" + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=3;EBADPNG"));
+        String half = A_PNG.substring(0, 8);
+        enterString(ESC + "_Gi=4,a=q,f=100,m=1;" + half + ST);
+        assertEquals("", reply());
+        enterString(ESC + "_Gm=0;" + A_PNG.substring(8) + ST);
+        assertEquals(ESC + "_Gi=4;OK" + ST, reply());
+        assertEquals("a query shows nothing", 0, mPlaced.size());
+    }
+
+    public void testKittyIdsReachThirtyTwoBits() {
+        withTerminalSized(10, 5).enterString(ESC + "_Gi=4294967295,a=q,f=100;" + A_PNG + ST);
+        assertEquals(ESC + "_Gi=4294967295;OK" + ST, reply());
+        enterString(ESC + "_Gi=4294967296,a=q,f=100;" + A_PNG + ST);
+        assertEquals("past the protocol's range is no id", "", reply());
+    }
+
+    public void testKittyNumberIsToldItsNewImagesId() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_GI=13,a=T,f=100;" + b64("png") + ST);
+        String first = reply();
+        assertTrue(first, first.matches("\\x1b_Gi=[1-9][0-9]*,I=13;OK\\x1b\\\\"));
+        enterString(ESC + "_GI=13,a=T,f=100;" + b64("png") + ST);
+        String second = reply();
+        assertTrue(second, second.endsWith(",I=13;OK" + ST));
+        assertFalse("numbers aren't unique, and ids are", first.equals(second));
+    }
+
+    public void testKittyIdAndNumberTogetherAreAnError() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,I=2,a=T,f=100;" + b64("png") + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=1,I=2;EINVAL"));
+        enterString(ESC + "_Gi=1,I=2,q=2,a=T,f=100;" + b64("png") + ST);
+        assertEquals("", reply());
+        assertEquals(0, mPlaced.size());
+    }
+
+    public void testKittySaysOkOnlyForAnImageItShowed() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,a=T,f=100;" + b64("png") + ST);
+        assertEquals(ESC + "_Gi=1;OK" + ST, reply());
+        int[] placed = mDelta.clone();
+        mDelta[0] = 0;
+        mDelta[1] = 0;
+        int col = mTerminal.getCursorCol();
+        enterString(ESC + "_Gi=2,a=T,f=100;" + b64("png") + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=2;EBADPNG"));
+        assertEquals(col, mTerminal.getCursorCol());
+        enterString(ESC + "_Gi=3,q=1,a=T,f=100;" + b64("png") + ST);
+        assertTrue("q=1 keeps errors", reply().startsWith(ESC + "_Gi=3;EBADPNG"));
+        mDelta[0] = placed[0];
+        mDelta[1] = placed[1];
+    }
+
+    public void testKittyRefusedChainSaysWhyAtItsEnd() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,a=T,f=24,m=1;AAAA" + ST);
+        assertEquals("", reply());
+        enterString(ESC + "_Gm=0;AAAA" + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=1;ENOTSUP"));
+        enterString(ESC + "_Gi=2,a=T,f=100,t=f,m=1;AAAA" + ST + ESC + "_Gm=0;AAAA" + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=2;ENOTSUP"));
+        assertEquals(0, mPlaced.size());
+    }
+
+    public void testKittyLaterChunksMaySetQuiet() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,a=T,f=100,m=1;" + b64("png").substring(0, 2) + ST + ESC + "_Gm=0,q=1;" + b64("png").substring(2) + ST);
+        assertEquals("", reply());
+        assertEquals(1, mPlaced.size());
+    }
+
+    public void testKittyRefusesCompression() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=1,a=T,f=100,o=z;" + b64("png") + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=1;ENOTSUP"));
+        assertEquals(0, mPlaced.size());
+    }
+
+    public void testKittyCursorStaysIfAsked() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString("ab" + ESC + "_Ga=T,f=100,C=1;" + b64("png") + ST + "c");
+        assertEquals(1, mPlaced.size());
+        assertEquals("abc", mTerminal.getScreen().getTranscriptText());
+    }
+
+    public void testKittyRepliesWithAPlacementId() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Gi=10,p=3,a=T,f=100;" + b64("png") + ST);
+        assertEquals(ESC + "_Gi=10,p=3;OK" + ST, reply());
+        enterString(ESC + "_Gi=10,p=3,a=p" + ST);
+        assertTrue(reply().startsWith(ESC + "_Gi=10,p=3;ENOENT"));
+    }
+
+    public void testKittyFeatureQuerySaysWhatsSupported() {
+        withTerminalSized(10, 5);
+        enterString(ESC + "_Ga=q,i=31,e=T,f=100,C=1,U=1,c=2,t=d" + ST);
+        String asked = reply();
+        assertTrue(asked, asked.startsWith(ESC + "_Gi=31,e=T") && asked.endsWith(";OK" + ST));
+        for (String key : new String[] {",f=100", ",C=1", ",c=2"}) assertTrue(asked, asked.contains(key));
+        assertFalse("not supported, or default", asked.contains("U=") || asked.contains("t=d"));
+        enterString(ESC + "_Ga=q,i=32,e=T,f=24,t=f" + ST);
+        assertEquals("what's unsupported is left out", ESC + "_Gi=32,e=T;OK" + ST, reply());
+        enterString(ESC + "_Ga=q,i=33,e=f" + ST);
+        assertEquals("no e: no such action", ESC + "_Gi=33;OK" + ST, reply());
+        enterString(ESC + "_Ga=q,e=T" + ST);
+        assertEquals("no id, no answer", "", reply());
+    }
+
+    public void testKittyFeatureQueryLeavesAChainAlone() {
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Ga=T,f=100,m=1;" + b64("png").substring(0, 2) + ST);
+        enterString(ESC + "_Ga=q,i=31,e=T;ignored" + ST);
+        assertEquals(ESC + "_Gi=31,e=T;OK" + ST, reply());
+        enterString(ESC + "_Gm=0;" + b64("png").substring(2) + ST);
+        assertEquals(1, mPlaced.size());
+    }
+
+    public void testTheBitmapsOnScreenAreBoundedTogether() {
+        withTerminalSized(10, 5);
+        TerminalBuffer screen = mTerminal.getScreen();
+        assertTrue(screen.bitmapsHaveRoom());
+        int num = TerminalBuffer.TERMINAL_BITMAP__NUM_START;
+        screen.putTerminalBitmapForTest(new TerminalBitmap(null, num, null, 1, 1, 0, new int[2]) {
+            @Override
+            long byteCount() {
+                return TerminalBuffer.MAX_TOTAL_BITMAP_BYTES;
+            }
+        });
+        screen.setChar(0, 0, '+', TextStyle.encodeTerminalBitmap(num, 0, 0));
+        assertFalse(screen.bitmapsHaveRoom());
+        screen.setChar(0, 0, ' ', TextStyle.NORMAL);
+        assertTrue("gone from the screen, so it no longer counts", screen.bitmapsHaveRoom());
     }
 
     public void testAnOversizedKittyMessageIsDroppedWhole() {

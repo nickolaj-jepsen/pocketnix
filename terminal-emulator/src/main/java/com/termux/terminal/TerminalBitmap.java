@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: no subprocess to read a system property; an image's size is checked before it's decoded.
+// Modified by the pocketnix project, 2026-11-04: a bound on an encoded image; its pixels' byte count; no subprocess to read a system property; an image's size is checked before it's decoded.
 package com.termux.terminal;
 
 import android.app.WallpaperManager;
@@ -103,6 +103,12 @@ public class TerminalBitmap {
      * - https://developer.android.com/topic/performance/memory
      */
     public static final int MAX_BITMAP_SIZE = initMaxBitmapSize();
+
+    /**
+     * The most base64 one image may gather, which sits on the main thread's heap: a builder of 16-bit chars that doubles as
+     * it grows, then what decoding copies. A default heap's growth limit is commonly 256 MiB.
+     */
+    public static final int MAX_ENCODED_IMAGE_CHARS = 16 * 1024 * 1024;
     private static int initMaxBitmapSize() {
         // Synced with `RecordingCanvas.MAX_BITMAP_SIZE`.
         // - https://cs.android.com/android/platform/superproject/+/android-16.0.0_r1:frameworks/base/graphics/java/android/graphics/RecordingCanvas.java;l=42-50
@@ -124,6 +130,11 @@ public class TerminalBitmap {
     protected int mScrollLines;
 
     protected int[] mCursorDelta;
+
+    /** The bytes its pixels take. */
+    long byteCount() {
+        return mBitmap == null ? 0 : mBitmap.getAllocationByteCount();
+    }
 
 
     protected TerminalBitmap(TerminalSessionClient client, int bitmapNum, Bitmap bitmap,

@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: java.util.Base64, which also runs on a JVM.
+// Modified by the pocketnix project, 2026-11-04: java.util.Base64, which also runs on a JVM; a bound on what a multipart image gathers.
 package com.termux.terminal;
 
 import java.util.Base64;
@@ -323,6 +323,10 @@ public class ITermImage {
             setState(ImageState.IMAGE_READING);
 
             if (index < oscArgs.length()) {
+                if (mEncodedImage.length() + oscArgs.length() - index > TerminalBitmap.MAX_ENCODED_IMAGE_CHARS) {
+                    setStateFailed("A multipart image is over the most that may gather");
+                    return false;
+                }
                 try {
                     // Appending can cause an increase in capacity and cause an OOM.
                     mEncodedImage.append(oscArgs.substring(index));
