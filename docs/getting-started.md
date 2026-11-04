@@ -27,9 +27,7 @@ turned off again afterwards.
 
 ### Granting the permissions without a PC
 
-This is Podroid's route (its [v1.2.0 release
-notes](https://github.com/ExTV/Podroid/releases)); it is untested with
-pocketnix. [Shizuku](https://github.com/RikkaApps/Shizuku) runs as the adb
+This route is untested with pocketnix. [Shizuku](https://github.com/RikkaApps/Shizuku) runs as the adb
 shell user, so its `rish` shell can run the same `pm grant`s from a terminal
 app on the phone:
 
