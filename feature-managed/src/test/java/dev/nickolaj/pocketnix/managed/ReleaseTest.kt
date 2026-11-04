@@ -39,9 +39,10 @@ class ReleaseTest {
         }
         s.createContext("/file") { ex ->
             val from = ex.requestHeaders.getFirst("Range")?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            // Before the bytes go, as the client may check this the moment it has the last of them.
+            sent[0] += body.size - from
             ex.sendResponseHeaders(if (from > 0) 206 else 200, (body.size - from).toLong())
             ex.responseBody.use { it.write(body, from, body.size - from) }
-            sent[0] += body.size - from
         }
         s.start()
         server = s
