@@ -54,6 +54,14 @@ commands:
         give a terminal tab its own title; "" goes back to the shell's
   reopen --tab <id>
         start an ended terminal tab again, in its place
+  select --tab <id> <r0> <c0> <r1> <c1>
+        show the tab and select those cells in its view, inclusive, which
+        copies them to the phone's clipboard, and print them; rows count from
+        the first on screen, scrollback's being negative (put -- before a
+        negative one); needs the screen on
+  paste --tab <id>
+        show the tab and paste the phone's clipboard into it, as a selection's
+        Paste does; needs the app in the foreground
   offers
         the guest listeners offered as port forwards this boot, one
         "port=<guest> state=<offered|dismissed|allowed> phone=<port|->" line each
@@ -202,6 +210,43 @@ func runControl(args []string) error {
 			extras = append(extras, "title:s:"+escapeExtra(sub.Arg(0)))
 		}
 		_, err := c.call(cmd, strconv.Itoa(*tab), extras...)
+		return err
+	case "select":
+		tab := sub.Int("tab", -1, "")
+		if err := parseArgs(sub, rest, 4); err != nil {
+			return err
+		}
+		if *tab < 0 {
+			sub.Usage()
+			return errUsage
+		}
+		var extras []string
+		for i, key := range []string{"r0", "c0", "r1", "c1"} {
+			n, err := strconv.Atoi(sub.Arg(i))
+			if err != nil {
+				return fmt.Errorf("not a cell: %q", sub.Arg(i))
+			}
+			extras = append(extras, fmt.Sprintf("%s:i:%d", key, n))
+		}
+		res, err := c.call("select", strconv.Itoa(*tab), extras...)
+		if err != nil {
+			return err
+		}
+		text, err := url.QueryUnescape(res["text"])
+		if err != nil {
+			return err
+		}
+		fmt.Println(text)
+	case "paste":
+		tab := sub.Int("tab", -1, "")
+		if err := parseArgs(sub, rest, 0); err != nil {
+			return err
+		}
+		if *tab < 0 {
+			sub.Usage()
+			return errUsage
+		}
+		_, err := c.call("paste", strconv.Itoa(*tab))
 		return err
 	case "offers":
 		if err := parseArgs(sub, rest, 0); err != nil {

@@ -124,6 +124,14 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  * - `--method reopen --arg <tab id>`: starts an ended terminal tab again
  * - `--method close --arg <tab id>`: closes a terminal tab as its × does,
  *   hanging up what still runs in it
+ * - `--method select --arg <tab id> --extra r0:i:<row> --extra c0:i:<column>
+ *   --extra r1:i:<row> --extra c1:i:<column>`: shows the tab and selects those
+ *   cells in its surface (`TerminalSurface.select`), which copies them to the
+ *   phone's clipboard, and answers them as `text`, URL-encoded; needs the screen,
+ *   and answers an error within [SELECT_TIMEOUT_MS] without one
+ * - `--method paste --arg <tab id>`: shows the tab and pastes the phone's clipboard
+ *   into it as the selection's Paste does; the same applies, and Android lets only
+ *   the app in the foreground read the clipboard
  * - `--method offers`: the port forward offers as `offers`, one
  *   [ForwardOffers.describe] line per known guest port
  * - `--method offer --arg <guest port> --extra answer:s:<allow|dismiss>`:
@@ -211,6 +219,20 @@ class ControlProvider : ContentProvider() {
                 "links" -> {
                     val id = tabId(arg ?: error("links needs a tab id"))
                     out.putString("links", encode(onMain { actions().links(tab(vm, id)) }))
+                }
+
+                "select" -> {
+                    val id = tabId(arg ?: error("select needs a tab id"))
+                    fun cell(key: String) = extras?.takeIf { it.containsKey(key) }?.getInt(key) ?: error("select needs $key")
+                    val text = runBlocking { withTimeoutOrNull(SELECT_TIMEOUT_MS) { withContext(Dispatchers.Main) { terminal.debugSelect(id, cell("r0"), cell("c0"), cell("r1"), cell("c1")) } } }
+                        ?: error("tab $id wasn't on a screen within $SELECT_TIMEOUT_MS ms")
+                    out.putString("text", URLEncoder.encode(text, "UTF-8"))
+                }
+
+                "paste" -> {
+                    val id = tabId(arg ?: error("paste needs a tab id"))
+                    runBlocking { withTimeoutOrNull(SELECT_TIMEOUT_MS) { withContext(Dispatchers.Main) { terminal.debugPaste(id) } } }
+                        ?: error("tab $id wasn't on a screen within $SELECT_TIMEOUT_MS ms")
                 }
 
                 "offers" -> out.putString("offers", encode(vm.features.requireFeature<ForwardFeature>().offers.value.describe()))
@@ -344,6 +366,7 @@ class ControlProvider : ContentProvider() {
         const val TAG = "ControlProvider"
         const val DUMP_LINES = 40
         const val TAB_TIMEOUT_MS = 60_000L
+        const val SELECT_TIMEOUT_MS = 10_000L
         const val OFFER_TIMEOUT_MS = 5_000L
         const val OFFER_POLL_MS = 50L
 

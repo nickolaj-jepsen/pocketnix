@@ -39,6 +39,8 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 | `links --tab <id>` | Prints the tab's Open link… list, one full URL per line, newest first. |
 | `rename --tab <id> <title>` | Gives a terminal tab its own title, which `dump` and the notifications show; `""` goes back to the shell's title. |
 | `reopen --tab <id>` | Starts an ended terminal tab again in a new session, keeping its id, place and title; the old transcript is gone. |
+| `select --tab <id> <r0> <c0> <r1> <c1>` | Shows the tab and selects those cells, inclusive, in its view, as dragging the handles would, then takes the selection's Copy: it prints them, and they're on the phone's clipboard. Rows count from the first on screen, and scrollback's are negative (`select --tab 1 -- -3 0 -3 4`). A row that isn't there is an error, and so is a screen that doesn't show the tab in time, so it doesn't work on a locked phone. |
+| `paste --tab <id>` | Shows the tab and pastes the phone's clipboard into it, as a selection's Paste does. Android lets only the app in the foreground read the clipboard, so otherwise this answers an error. |
 | `offers` | Prints the port forward offers of this guest boot, one `port=<guest> state=<offered\|dismissed\|allowed> phone=<port\|->` line per guest port the agent reported (`forwardOffers` must be on). An allowed port stays listed through the grace period after its listener goes, then drops out. |
 | `offer <port> allow\|dismiss` | Answers an offer as its notification's buttons do. `allow` returns once the phone port listens, and fails with the reason when it couldn't. |
 | `stats` | Prints the GUI link's counters and latency histograms, with the last launch's `guestRam` and `gpu`, as one line of JSON (what `pocketnix bench` samples). |

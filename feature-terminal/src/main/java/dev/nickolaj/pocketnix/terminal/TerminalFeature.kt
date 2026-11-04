@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -164,6 +165,30 @@ class TerminalFeature(
         if (text.isNotEmpty()) tab.model.write(text)
     }
 
+    /**
+     * Debug builds, over adb, on the main thread: shows tab [id], selects its cells
+     * as [TerminalSurface.select] does and returns the text copied. Throws without
+     * such a tab, or for a row that isn't there; waits for a screen to show the tab.
+     */
+    suspend fun debugSelect(id: Int, startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String = shownSurface(id).select(startRow, startColumn, endRow, endColumn) ?: error("tab $id has no row $startRow or $endRow")
+
+    /** Debug builds, over adb, on the main thread: shows tab [id] and takes the selection's Paste; throws as [debugSelect], or when the clipboard can't be read. */
+    suspend fun debugPaste(id: Int) {
+        val model = shownSurface(id).model ?: error("no tab $id")
+        if (!tabs.pasteClipboard(model)) error("the clipboard can't be read, or tab $id has ended")
+    }
+
+    // A locked phone never gets here: nothing lays a view out.
+    private suspend fun shownSurface(id: Int): TerminalSurface {
+        val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
+        tabs.select(id)
+        while (true) {
+            val surface = tabs.surface
+            if (surface != null && surface.model === tab.model && surface.view.isLaidOut) return surface
+            delay(SHOWN_POLL_MS)
+        }
+    }
+
     /** The control dump's line for the terminal's colours. */
     fun themeLine(): String = "theme background=#%06x source=$themeSource".format(background and 0xffffff)
 
@@ -203,5 +228,6 @@ class TerminalFeature(
     private companion object {
         const val TAG = "TerminalFeature"
         const val HISTORY_LIMIT = 1000
+        const val SHOWN_POLL_MS = 20L
     }
 }

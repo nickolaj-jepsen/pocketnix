@@ -100,6 +100,9 @@ func fakeControl(state, line string) (string, int) {
 			b = []byte(fakeOffers(state))
 		}
 		return "Result: Bundle[{offers=" + url.QueryEscape(string(b)) + ", ok=true}]\n", 0
+	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && (w[5] == "select" || w[5] == "paste"):
+		os.WriteFile(filepath.Join(state, "control-"+w[5]), []byte(strings.Join(w[6:], " ")), 0o644)
+		return "Result: Bundle[{ok=true, text=" + url.QueryEscape("a b") + "}]\n", 0
 	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && w[5] == "offer":
 		os.WriteFile(filepath.Join(state, "control-offer"), []byte(strings.Join(w[6:], " ")), 0o644)
 		if model && len(w) == 10 && w[9] == "answer:s:allow" {
@@ -683,6 +686,43 @@ func TestControlOfferSendsPortAndAnswer(t *testing.T) {
 		if err := runControl(args); err != errUsage {
 			t.Errorf("%q: got %v, want a usage error", args, err)
 		}
+	}
+}
+
+func TestControlSelectPrintsTheCellsText(t *testing.T) {
+	_, d := testControl(t)
+	out, err := stdoutOf(t, func() error { return runControl([]string{"select", "--tab", "3", "--", "-2", "0", "1", "4"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out, "a b\n"; got != want {
+		t.Errorf("printed %q, want %q", got, want)
+	}
+	b, _ := os.ReadFile(filepath.Join(d.state, "control-select"))
+	if got, want := string(b), "--arg 3 --extra r0:i:-2 --extra c0:i:0 --extra r1:i:1 --extra c1:i:4"; got != want {
+		t.Errorf("the app got %q, want %q", got, want)
+	}
+	for _, args := range [][]string{{"select", "0", "0", "0", "0"}, {"select", "--tab", "3", "0", "0", "0"}} {
+		if err := runControl(args); err != errUsage {
+			t.Errorf("%q: got %v, want a usage error", args, err)
+		}
+	}
+	if err := runControl([]string{"select", "--tab", "3", "a", "0", "0", "0"}); err == nil || err == errUsage {
+		t.Errorf("a cell that's no number: got %v, want an error before the app is called", err)
+	}
+}
+
+func TestControlPasteNamesItsTab(t *testing.T) {
+	_, d := testControl(t)
+	if err := runControl([]string{"paste", "--tab", "3"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(d.state, "control-paste"))
+	if got, want := string(b), "--arg 3"; got != want {
+		t.Errorf("the app got %q, want %q", got, want)
+	}
+	if err := runControl([]string{"paste"}); err != errUsage {
+		t.Errorf("no tab: got %v, want a usage error", err)
 	}
 }
 
