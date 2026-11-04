@@ -44,7 +44,13 @@ class VsockStreamTest {
             shutdowns++
         }
 
-        override fun wake() = woken.countDown()
+        var outputShut = false
+
+        override fun wakeReader() = woken.countDown()
+
+        override fun shutdown() {
+            outputShut = true
+        }
 
         override fun close() {
             closes++
@@ -95,6 +101,14 @@ class VsockStreamTest {
         stream.output.close()
         assertEquals(1, fd.closes)
         assertThrows(java.io.IOException::class.java) { stream.output.write(1) }
+    }
+
+    @Test
+    fun closingTheInputLeavesTheSocketsWayOutAlone() {
+        stream.input.close()
+        assertTrue("not shut down under the output's feet", !fd.outputShut)
+        stream.output.close()
+        assertTrue(fd.outputShut)
     }
 
     @Test

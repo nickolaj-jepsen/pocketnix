@@ -25,8 +25,11 @@ internal interface StreamDescriptor {
     /** Half-closes the way out, or does nothing where it's denied. */
     fun shutdownOutput()
 
-    /** Ends [awaitReadable] for good, and tries a socket shutdown too, which also ends a blocked write where allowed. */
-    fun wake()
+    /** Ends [awaitReadable] for good. The way out stays as it is. */
+    fun wakeReader()
+
+    /** Tries a socket shutdown both ways, which ends a blocked write where it's allowed. */
+    fun shutdown()
 
     /** Closes the descriptor. Called once, with no call in progress. */
     fun close()
@@ -126,17 +129,19 @@ internal class VsockStream(private val descriptor: StreamDescriptor) : AgentStre
     override fun close() = closeWay(input = true, output = true)
 
     private fun closeWay(input: Boolean, output: Boolean) {
-        val wake: Boolean
+        val wakeReader: Boolean
+        val bothClosed: Boolean
         val release: Boolean
         synchronized(lock) {
-            val wasOpen = inputOpen
+            wakeReader = input && inputOpen
+            val hadOne = inputOpen || outputOpen
             if (input) inputOpen = false
             if (output) outputOpen = false
-            // A shared wake: no read remains to be woken unless the input was open, and a write only stops at a shutdown.
-            wake = (input && wasOpen) || (!inputOpen && !outputOpen)
+            bothClosed = hadOne && !inputOpen && !outputOpen
             release = mayRelease()
         }
-        if (wake) runCatching { descriptor.wake() }
+        if (wakeReader) runCatching { descriptor.wakeReader() }
+        if (bothClosed) runCatching { descriptor.shutdown() }
         if (release) descriptor.close()
     }
 }
@@ -178,9 +183,12 @@ internal class SocketDescriptor(private val socket: ParcelFileDescriptor) : Stre
         }
     }
 
-    override fun wake() {
+    override fun wakeReader() {
         // Closing the write end is what poll sees, and it can't block.
         runCatching { wakePipe[1].close() }
+    }
+
+    override fun shutdown() {
         try {
             Os.shutdown(socket.fileDescriptor, OsConstants.SHUT_RDWR)
         } catch (_: ErrnoException) {
