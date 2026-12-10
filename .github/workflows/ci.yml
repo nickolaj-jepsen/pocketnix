@@ -138,7 +138,7 @@ jobs:
           name: pocketnix
           skipPush: true
       # The JVM tests run against the real agent, compositor and foot; assembleRelease
-      # (unsigned here) runs R8, whose rules only a release build exercises.
+      # (unsigned here) runs R8, whose rules only a release build exercises. nix/check.nix runs the same tasks.
       - run: nix run .#gradle -- assembleDebug assembleRelease testDebugUnitTest lintDebug --console=plain
       # The libraries the gradle app names, once `nix run` has built them all: the cache is keyed
       # by their inputs, so a save never replaces it.

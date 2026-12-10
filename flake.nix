@@ -162,6 +162,11 @@
           meta.description = "Write the files generated from nix/wire.nix";
         };
         # --local finds this system's compositor and pocketnix-gui-bench on PATH.
+        check = {
+          type = "app";
+          program = nixpkgs.lib.getExe (import ./nix/check.nix {inherit pkgs;});
+          meta.description = "Build this system's checks, cheap ones first, and run the app's gradle line";
+        };
         bench = {
           type = "app";
           program = "${pkgs.writeShellScript "bench" ''
@@ -262,11 +267,14 @@
           withTests = true;
           withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
         };
-        avf-boot = pkgs.callPackage ./nix/avf-boot-test.nix {
-          name = "avf-boot";
-          image = own.example-image;
-          prompt = ''@[^ ]+:~\]\$'';
-        };
+        # bootsAGuest: `nix run .#check` runs it with the VM tests, after the cheap checks.
+        avf-boot =
+          pkgs.callPackage ./nix/avf-boot-test.nix {
+            name = "avf-boot";
+            image = own.example-image;
+            prompt = ''@[^ ]+:~\]\$'';
+          }
+          // {bootsAGuest = true;};
         format = (import ./nix/treefmt.nix {inherit pkgs;}).check self;
         module-deps = import ./nix/module-deps.nix {inherit pkgs;};
         provenance = import ./nix/provenance.nix {inherit pkgs;};
@@ -398,18 +406,22 @@
           '';
         # The base image as users download it, assembled on aarch64 as a release's is.
         # Under binfmt that assembly fails (`imageBuiltOn`): it needs an aarch64 builder.
-        aarch64-linux.base-boot = nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/avf-boot-test.nix {
-          name = "base-boot";
-          image = self.packages.aarch64-linux.base-image;
-          # Its autologin is root.
-          prompt = ''@[^ ]+:~\][$#]'';
-        };
+        aarch64-linux.base-boot =
+          nixpkgs.legacyPackages.aarch64-linux.callPackage ./nix/avf-boot-test.nix {
+            name = "base-boot";
+            image = self.packages.aarch64-linux.base-image;
+            # Its autologin is root.
+            prompt = ''@[^ ]+:~\][$#]'';
+          }
+          // {bootsAGuest = true;};
         x86_64-linux.third-party = thirdParty.check self.devShells.x86_64-linux.default;
         # x86_64 only: CI's aarch64 job pushes what it builds, and this builds edk2 from QEMU's tree,
         # which a push would publish without its licences' notices.
-        x86_64-linux.qemu-engine = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {
-          image = self.packages.x86_64-linux.example-image;
-        };
+        x86_64-linux.qemu-engine =
+          nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/qemu-engine-test.nix {
+            image = self.packages.x86_64-linux.example-image;
+          }
+          // {bootsAGuest = true;};
         # x86_64 only, as qemu-engine: a push from CI's aarch64 job would publish the library's build without its notices.
         x86_64-linux.ghostty-fuzz = import ./nix/ghostty-fuzz.nix {
           pkgs = nixpkgs.legacyPackages.x86_64-linux;

@@ -6,9 +6,16 @@ description: Pick and run the checks that cover a change in pocketnix — the fa
 # Checking a change
 
 Iterate with the fast loop, then build the checks CI builds for what you
-touched. The checks are `checks` in `flake.nix`; build one with
-`nix build -L .#checks.<system>.<name>`. `.github/workflows/ci.yml` says which
+touched. The checks are `checks` in `flake.nix`; build them with
+`nix run .#check -- <name>...`, which builds the cheap ones first and queues
+the ones that boot a guest behind a lock other sessions on this machine share
+(`docs/development.md`, "Test"). `.github/workflows/ci.yml` says which
 system runs which.
+
+For a gate over the whole change (a plan's "Done when", say), run
+`nix run .#check` with no names, not `nix flake check`: a format or unit-test
+failure then shows in a minute, not after twenty of VM tests, and it ends with
+CI's gradle line.
 
 ## Fast first
 
@@ -17,7 +24,7 @@ can't see it. Cheapest first:
 
 1. One Go test or `cargo test`, in seconds.
 2. One filtered gradle test, in about 10 s once warm.
-3. One Nix check; VM tests take 1–3 min.
+3. One Nix check (`nix run .#check -- <name>`); VM tests take 1–3 min.
 4. `bench --local`, for speed measured on the desktop's CPU.
 5. An `avf-boot`-style boot, in minutes.
 6. The emulator with `dev-agent`: the real UI against an agent on this
@@ -71,7 +78,7 @@ Fast loops run inside `nix develop`.
 
 Then `nix fmt`.
 
-On x86_64, `nix flake check` skips the aarch64-only checks; `nix flake check
+On x86_64, `nix run .#check` and `nix flake check` skip the aarch64-only checks; `nix flake check
 --no-build --all-systems` (CI's first step) still evaluates them. Building one
 there goes through binfmt or the remote builder ("What it costs"), except
 `base-boot`, which binfmt can't build.
