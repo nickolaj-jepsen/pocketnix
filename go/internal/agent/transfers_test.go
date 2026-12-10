@@ -208,6 +208,28 @@ func TestSave(t *testing.T) {
 	}
 }
 
+// An app that refuses a save before reading it hangs up on the agent's write;
+// the guest still gets the app's reason.
+func TestSaveRefusedUnread(t *testing.T) {
+	h, _, _, sock := startIntegrations(t, nil)
+	ctl := connectApp(t, h)
+	// Far over a socket's buffer, so the agent is still writing when the app hangs up.
+	src := filepath.Join(t.TempDir(), "big.bin")
+	must(t, os.WriteFile(src, make([]byte, 16<<20), 0o600))
+	f, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	done := guestAsync(sock, protocol.GuestRequest{Type: protocol.GuestSave, Name: "big.bin"}, f)
+	ev := eventOf(t, ctl, protocol.TypeSave)
+	h.client.Fetch(ev.Ref, func(string, io.Reader) error { return io.ErrShortWrite })
+	if r := result(t, done); r.err == nil || !strings.Contains(r.err.Error(), "short write") {
+		t.Errorf("refused save = %+v, %v", r.reply, r.err)
+	}
+}
+
 func TestDeferredSave(t *testing.T) {
 	h, _, _, sock := startIntegrations(t, nil)
 	ctl := connectApp(t, h)
