@@ -37,7 +37,7 @@ flowchart TB
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, changed to run over a stream instead of a local subprocess. Each changed file says so ([Provenance](development.md#provenance)). |
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
-| `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't. |
+| `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't, and `pocketnix-touch`, the system service that holds the desktop's touchscreen. |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
 | `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts, and where third-party source in this repository comes from. `nix/third-party` holds the native side and QEMU's source archive. |
 
@@ -321,6 +321,15 @@ ref. With no app connected, a request fails instead of queueing.
 - Paths the root agent opens for the user (history, the share directory, the
   file provider root) go through an `os.Root`: no path or symlink leaves them.
 - Shared-folder mounts admit only the session user, not even root.
+- No user may open `/dev/uinput`, which makes any input device. The video
+  desktop's touchscreen belongs to `pocketnix-touch`, a sandboxed system
+  service: it makes one device with touch capabilities only, never hands
+  out its descriptor, and takes contacts only from the session user, in a
+  fixed format it validates, closing the connection on anything else. The
+  group that opens `/dev/uinput` is the helper's own, never one a user held.
+  The session user may open the device's event node and write there
+  itself: what bounds it is the device's capabilities (touch, nothing else),
+  not the helper's validation, which keeps the bridge's messages well-formed.
 - `provision` pins the release signing certificate and refuses a downloaded
   APK signed by anyone else. A signature change would force an uninstall,
   which deletes the disk.

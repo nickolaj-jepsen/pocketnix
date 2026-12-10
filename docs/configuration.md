@@ -103,8 +103,9 @@ app's `gui.backend` knob ([GUI apps](gui.md#full-desktops); the knobs are
 `KnobRegistry`'s). Their descriptions in [Options](options.md) are the
 source for what each does.
 
-- `video` also grants touch through the `uinput` group; the caveats are in
-  `gui.backends`' description.
+- `video`'s touch goes through `pocketnix-touch`, a system service that
+  alone opens `/dev/uinput`: the session user can touch the desktop, but
+  can't create input devices ([Security boundaries](architecture.md#security-boundaries)).
 - `gui.perWindowVideo` lets the compositor send a busy window as H.264 to an
   app that decodes it (the app's `gui.videoEncoding` knob, debug builds). It
   is off by default, since the encoder links x264, which is GPL
