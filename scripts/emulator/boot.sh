@@ -9,6 +9,8 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 avd=$STATE/emu$api
 # Another run on this machine takes other ports with these.
 port=${POCKETNIX_EMU_PORT:-5694} adb_port=${POCKETNIX_EMU_ADB_PORT:-5098}
+# The emulator wants the partition's size plus about 3 GB free beside the AVD.
+data_size=${POCKETNIX_EMU_DATA_SIZE:-16G}
 mkdir -p "$avd/logs"
 expr='{repo, api}: let
   nixpkgs = (builtins.getFlake "git+file://${repo}").inputs.nixpkgs;
@@ -42,7 +44,7 @@ hw.lcd.density=420
 hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
-disk.dataPartition.size=16G
+disk.dataPartition.size=$data_size
 image.sysdir.1=system-images/android-$api/google_apis/x86_64/
 tag.id=google_apis
 CFG
@@ -54,6 +56,7 @@ echo $! >"$STATE/emulator.pid"
 end=$(($(date +%s) + 240))
 until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
   [ "$(date +%s)" -lt "$end" ] || { echo "not booted: $avd/logs/emulator.log" >&2; exit 1; }
+  kill -0 "$(cat "$STATE/emulator.pid")" 2>/dev/null || { echo "the emulator exited: $avd/logs/emulator.log" >&2; exit 1; }
   sleep 2
 done
 adb shell pm list features >"$avd/logs/features.txt"
