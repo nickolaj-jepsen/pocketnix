@@ -17,6 +17,7 @@ use wayland_client::{Connection, EventQueue};
 use crate::desktop;
 use crate::proto::{self, Hello, Incoming};
 use crate::stream::{Cmd, Cmds, Stream};
+use crate::touch::Touchscreen;
 use crate::wl::Desktop;
 
 /// How long a desktop that started may take to show its output.
@@ -31,13 +32,15 @@ pub struct Bridge {
     next_generation: u64,
     pub(crate) desktop: Option<Desktop>,
     queue: Option<EventQueue<Bridge>>,
+    /// Made before the desktop starts, and held until the run ends.
+    touch: Option<Touchscreen>,
     /// The desktop is gone, or the app ended it: the run is over.
     done: bool,
 }
 
 impl Bridge {
     pub fn new(options: desktop::Options, cmds: Cmds, rx: Receiver<Cmd>, wake: Arc<File>) -> Self {
-        Self { options, cmds, rx, wake, stream: None, next_generation: 1, desktop: None, queue: None, done: false }
+        Self { options, cmds, rx, wake, stream: None, next_generation: 1, desktop: None, queue: None, touch: None, done: false }
     }
 
     /// Serves until the desktop ends. A later stream starts this process again, by its socket.
@@ -111,6 +114,14 @@ impl Bridge {
     }
 
     fn connect_desktop(&mut self) -> Result<()> {
+        // Before sway, whose libinput backend finds the device among those present; a client
+        // started after it has the capability from the start.
+        if self.touch.is_none() {
+            match Touchscreen::create() {
+                Ok(t) => self.touch = Some(t),
+                Err(e) => eprintln!("no touchscreen, so Touch mode is off: {e:#}"),
+            }
+        }
         let running = desktop::start(&self.options)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("no XDG_RUNTIME_DIR")?;
         let socket = std::path::Path::new(&runtime).join(&running.display);
@@ -118,7 +129,8 @@ impl Bridge {
         let conn = Connection::from_socket(stream)?;
         let (globals, mut queue) = registry_queue_init::<Bridge>(&conn).context("the registry")?;
         let qh = queue.handle();
-        let desktop = Desktop::new(conn, qh, running, &globals)?;
+        let mut desktop = Desktop::new(conn, qh, running, &globals)?;
+        desktop.touch = self.touch.is_some();
         // The output manager's heads and serial, and the devices taking effect, before anything is sent.
         desktop.flush()?;
         self.desktop = Some(desktop);
@@ -137,6 +149,12 @@ impl Bridge {
         };
         match message {
             Incoming::Keyframe => d.renew_fresh_capture(),
+            Incoming::Touch(event) => {
+                if let (Some(touch), Some(stream)) = (self.touch.as_mut(), &self.stream) {
+                    let (width, height, _) = stream.announced;
+                    touch.handle(event, (width, height));
+                }
+            }
             Incoming::Input(input) => {
                 if let Some(stream) = &self.stream {
                     d.on_input(input, stream.announced);
@@ -166,6 +184,9 @@ impl Bridge {
             d.release_input();
             let _ = d.flush();
         }
+        if let Some(touch) = self.touch.as_mut() {
+            touch.release();
+        }
         self.desktop = None;
         self.queue = None;
         desktop::stop(&self.options);
@@ -192,6 +213,9 @@ impl Bridge {
     fn end_stream(&mut self) {
         if let Some(stream) = self.stream.take() {
             stream.abort();
+        }
+        if let Some(touch) = self.touch.as_mut() {
+            touch.release();
         }
         if let Some(d) = self.desktop.as_mut() {
             d.release_input();

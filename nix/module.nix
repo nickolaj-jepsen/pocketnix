@@ -1267,6 +1267,17 @@ in {
     })
 
     (mkIf videoBackend {
+      # The bridge's touchscreen (video/src/touch.rs). Membership of `uinput` lets a user make any
+      # input device, and is fixed when the user's manager starts: a switch that adds it takes
+      # effect after a reboot, or `systemctl restart user@<uid>`. Touch is off until then, and the
+      # answer to a Hello says so.
+      hardware.uinput.enable = true;
+      users.users.${cfg.user}.extraGroups = ["uinput"];
+      # The desktop's libinput backend, as the session user, opens the device's node: no one
+      # else may.
+      services.udev.extraRules = ''
+        SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pocketnix touch", GROUP="uinput", MODE="0660"
+      '';
       systemd.user.sockets = videoUnits.sockets;
       systemd.user.services = videoUnits.services;
       system.userActivationScripts.pocketnix-video = {

@@ -55,8 +55,9 @@ pub fn usable_scale(scale: f64) -> f64 {
 }
 
 /// The answer to a Hello, as a JSON line at the version the bridge received.
-pub fn answer_line(version: u32, width: u32, height: u32, scale: f64, instance: &str) -> Vec<u8> {
-    json_line(&json!({
+/// `touch` is whether TOUCH_* reach the desktop's clients; the field is absent otherwise.
+pub fn answer_line(version: u32, width: u32, height: u32, scale: f64, instance: &str, touch: bool) -> Vec<u8> {
+    let mut answer = json!({
         "type": "hello",
         "version": version,
         "agent": concat!("pocketnix-video ", env!("CARGO_PKG_VERSION")),
@@ -65,7 +66,11 @@ pub fn answer_line(version: u32, width: u32, height: u32, scale: f64, instance: 
         "scale": scale,
         "codec": "h264",
         "instance": instance,
-    }))
+    });
+    if touch {
+        answer["touch"] = json!(true);
+    }
+    json_line(&answer)
 }
 
 /// A refusal of a Hello, as a JSON line: `code` one of `wire`'s error codes.
@@ -149,6 +154,16 @@ pub enum Input {
     Modifiers(u8),
 }
 
+/// A TOUCH_* frame's content. `id` is the app's, for as long as the point is down.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum TouchEvent {
+    Down { id: u32, x: f32, y: f32 },
+    Motion { id: u32, x: f32, y: f32 },
+    Up { id: u32 },
+    Cancel,
+    Frame,
+}
+
 /// An `ime`, whose fields docs/gui-protocol.md defines.
 #[derive(Deserialize, Debug, PartialEq, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -168,6 +183,7 @@ pub enum Incoming {
     Keyframe,
     Presented(u64),
     Input(Input),
+    Touch(TouchEvent),
     Output {
         width: u32,
         height: u32,
@@ -218,8 +234,12 @@ pub fn parse(ty: u8, payload: &[u8]) -> Result<Incoming> {
         JSON => return parse_json(payload),
         KEYFRAME => Incoming::Keyframe,
         PRESENTED_UNIT => Incoming::Presented(f.u64()?),
-        POINTER_MOTION | POINTER_BUTTON | POINTER_AXIS | POINTER_LEAVE | KEY | MODIFIERS | TOUCH_DOWN | TOUCH_UP
-        | TOUCH_MOTION | TOUCH_CANCEL | TOUCH_FRAME => {
+        TOUCH_DOWN | TOUCH_UP | TOUCH_MOTION | TOUCH_CANCEL | TOUCH_FRAME => {
+            let window = f.u32()?;
+            let event = parse_touch(ty, &mut f)?;
+            if window == WINDOW { Incoming::Touch(event) } else { Incoming::Skipped }
+        }
+        POINTER_MOTION | POINTER_BUTTON | POINTER_AXIS | POINTER_LEAVE | KEY | MODIFIERS => {
             let window = f.u32()?;
             let input = parse_input(ty, &mut f)?;
             match input {
@@ -231,8 +251,18 @@ pub fn parse(ty: u8, payload: &[u8]) -> Result<Incoming> {
     })
 }
 
+fn parse_touch(ty: u8, f: &mut Fields) -> Result<TouchEvent> {
+    Ok(match ty {
+        TOUCH_DOWN => TouchEvent::Down { id: f.u32()?, x: f.f32()?, y: f.f32()? },
+        TOUCH_MOTION => TouchEvent::Motion { id: f.u32()?, x: f.f32()?, y: f.f32()? },
+        TOUCH_UP => TouchEvent::Up { id: f.u32()? },
+        TOUCH_CANCEL => TouchEvent::Cancel,
+        _ => TouchEvent::Frame,
+    })
+}
+
 /// A frame's input, or None for one that reaches nothing: POINTER_LEAVE, as the virtual pointer has
-/// nowhere to leave to, and touch, as this bridge's answer says there's none.
+/// nowhere to leave to.
 fn parse_input(ty: u8, f: &mut Fields) -> Result<Option<Input>> {
     Ok(Some(match ty {
         POINTER_MOTION => Input::Motion { x: f.f32()?, y: f.f32()? },
@@ -357,13 +387,34 @@ mod tests {
     }
 
     #[test]
-    fn another_window_and_touch_are_skipped() {
+    fn another_window_is_skipped() {
         let mut p = 2u32.to_be_bytes().to_vec();
         p.extend_from_slice(&30u32.to_be_bytes());
         p.push(1);
         assert_eq!(parse(KEY, &p).unwrap(), Incoming::Skipped);
-        assert_eq!(input(TOUCH_FRAME, &[]).unwrap(), Incoming::Skipped);
+        assert_eq!(parse(TOUCH_FRAME, &2u32.to_be_bytes()).unwrap(), Incoming::Skipped);
         assert_eq!(parse(JSON, br#"{"type":"text","window":2,"text":"x"}"#).unwrap(), Incoming::Skipped);
+    }
+
+    #[test]
+    fn touch_frames_are_parsed_into_touch_events() {
+        let mut at = 7u32.to_be_bytes().to_vec();
+        at.extend_from_slice(&12.5f32.to_be_bytes());
+        at.extend_from_slice(&40.0f32.to_be_bytes());
+        let touch = Incoming::Touch;
+        assert_eq!(input(TOUCH_DOWN, &at).unwrap(), touch(TouchEvent::Down { id: 7, x: 12.5, y: 40.0 }));
+        assert_eq!(input(TOUCH_MOTION, &at).unwrap(), touch(TouchEvent::Motion { id: 7, x: 12.5, y: 40.0 }));
+        assert_eq!(input(TOUCH_UP, &7u32.to_be_bytes()).unwrap(), touch(TouchEvent::Up { id: 7 }));
+        assert_eq!(input(TOUCH_CANCEL, &[]).unwrap(), touch(TouchEvent::Cancel));
+        assert_eq!(input(TOUCH_FRAME, &[]).unwrap(), touch(TouchEvent::Frame));
+        assert!(input(TOUCH_DOWN, &7u32.to_be_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_answer_says_touch_only_when_there_is_some() {
+        let said = |touch| serde_json::from_slice::<Value>(&answer_line(1, 640, 480, 1.0, "i", touch)).unwrap();
+        assert_eq!(said(true)["touch"], json!(true));
+        assert!(said(false).get("touch").is_none());
     }
 
     #[test]

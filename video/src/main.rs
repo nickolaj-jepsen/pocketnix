@@ -9,6 +9,7 @@ mod handover;
 mod keyboard;
 mod proto;
 mod stream;
+mod touch;
 mod wl;
 
 use anyhow::{Context, Result, bail};

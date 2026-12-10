@@ -159,6 +159,8 @@ pub struct Desktop {
     v120_rest: (i32, i32),
     /// The stream's last position: POINTER_MOTION is sent only when it changes.
     position: Option<(u32, u32)>,
+    /// Whether a touchscreen is held, which the answer to a Hello says.
+    pub(crate) touch: bool,
 }
 
 /// A capture session and its one frame in flight.
@@ -299,6 +301,7 @@ impl Desktop {
             held_keys: BTreeSet::new(),
             held_buttons: BTreeSet::new(),
             v120_rest: (0, 0),
+            touch: false,
             position: None,
         })
     }
@@ -390,7 +393,7 @@ impl Desktop {
         self.size = Some((ready.width, ready.height, scale));
         if let Some((version, _)) = stream.unanswered_hello.take() {
             stream.announced = now;
-            stream.send(proto::answer_line(version, width, height, scale, &self.running.instance));
+            stream.send(proto::answer_line(version, width, height, scale, &self.running.instance, self.touch));
             self.publish_text_input(stream, true);
         } else if stream.output_pending || stream.announced != now {
             stream.announced = now;

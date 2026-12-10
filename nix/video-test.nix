@@ -8,12 +8,12 @@
   inherit (pkgs) lib;
   wire = import ./wire.nix;
   sockets = wire.values wire.paths.sockets;
-  frames = lib.concatMapStrings (e: "${e.name} = ${toString e.value}\n") (wire.video.frames.entries ++ lib.filter (e: lib.elem e.name ["JSON" "POINTER_MOTION" "POINTER_BUTTON" "POINTER_AXIS" "KEY" "MODIFIERS"]) wire.gui.frames.entries);
+  frames = lib.concatMapStrings (e: "${e.name} = ${toString e.value}\n") (wire.video.frames.entries ++ lib.filter (e: lib.elem e.name ["JSON" "POINTER_MOTION" "POINTER_BUTTON" "POINTER_AXIS" "KEY" "MODIFIERS" "TOUCH_DOWN" "TOUCH_UP" "TOUCH_MOTION" "TOUCH_CANCEL" "TOUCH_FRAME"]) wire.gui.frames.entries);
 
   probe = pkgs.writers.writePython3Bin "video-probe" {flakeIgnore = ["E501" "E741"];} ''
-    import fcntl
     import json
     import os
+    import re
     import select
     import socket
     import struct
@@ -231,6 +231,21 @@
         def key(self, code, pressed):
             self.send(KEY, struct.pack(">IIB", 1, code, pressed))
 
+        def touch_down(self, ident, x, y):
+            self.send(TOUCH_DOWN, struct.pack(">IIff", 1, ident, x, y))
+
+        def touch_motion(self, ident, x, y):
+            self.send(TOUCH_MOTION, struct.pack(">IIff", 1, ident, x, y))
+
+        def touch_up(self, ident):
+            self.send(TOUCH_UP, struct.pack(">II", 1, ident))
+
+        def touch_cancel(self):
+            self.send(TOUCH_CANCEL, struct.pack(">I", 1))
+
+        def touch_frame(self):
+            self.send(TOUCH_FRAME, struct.pack(">I", 1))
+
         def ended(self, timeout=20):
             """Reads to the end of the stream, answering nothing."""
             end = time.monotonic() + timeout
@@ -303,7 +318,7 @@
             fail(f"the answer: {a}")
         if (a["width"], a["height"], a["scale"], a["codec"]) != (1280, 720, 1.0, "h264"):
             fail(f"the answer: {a}")
-        if not a.get("instance") or "touch" in a:
+        if not a.get("instance") or a.get("touch") is not True:
             fail(f"the answer: {a}")
         first = s.unit() or fail("no first unit")
         print(f"Hello to first unit: {(time.monotonic() - t) * 1000:.0f} ms")
@@ -802,64 +817,27 @@
 
 
     class Finger:
-        """A uinput touchscreen, as a bridge's Touch mode would drive one: taps reach clients as wl_touch."""
+        """One finger on a stream, as the app's Touch mode drives it."""
 
-        UI_DEV_CREATE = 0x5501
-        UI_DEV_SETUP = 0x405C5503
-        UI_ABS_SETUP = 0x401C5504
-        UI_SET_EVBIT = 0x40045564
-        UI_SET_KEYBIT = 0x40045565
-        UI_SET_ABSBIT = 0x40045567
-        UI_SET_PROPBIT = 0x4004556E
-        EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
-        BTN_TOUCH = 0x14A
-        ABS_X, ABS_Y, ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TRACKING_ID = 0, 1, 0x2F, 0x35, 0x36, 0x39
-        INPUT_PROP_DIRECT = 1
-        RANGE = 32767
+        def __init__(self, stream):
+            self.stream = stream
+            self.ident = 0
 
-        def __init__(self):
-            self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
-            self.tracking = 0
-            fcntl.ioctl(self.fd, self.UI_SET_PROPBIT, self.INPUT_PROP_DIRECT)
-            fcntl.ioctl(self.fd, self.UI_SET_EVBIT, self.EV_KEY)
-            fcntl.ioctl(self.fd, self.UI_SET_KEYBIT, self.BTN_TOUCH)
-            fcntl.ioctl(self.fd, self.UI_SET_EVBIT, self.EV_ABS)
-            for code, maximum, res in ((self.ABS_X, self.RANGE, 100), (self.ABS_Y, self.RANGE, 100), (self.ABS_MT_SLOT, 9, 0), (self.ABS_MT_POSITION_X, self.RANGE, 100), (self.ABS_MT_POSITION_Y, self.RANGE, 100), (self.ABS_MT_TRACKING_ID, 65535, 0)):
-                fcntl.ioctl(self.fd, self.UI_SET_ABSBIT, code)
-                fcntl.ioctl(self.fd, self.UI_ABS_SETUP, struct.pack("<HxxIiiiii", code, 0, 0, maximum, 0, 0, res))
-            fcntl.ioctl(self.fd, self.UI_DEV_SETUP, struct.pack("<HHHH80sI", 0x06, 0x1209, 0x7070, 1, b"pocketnix touch", 0))
-            fcntl.ioctl(self.fd, self.UI_DEV_CREATE)
-            subprocess.run(["udevadm", "settle"], check=True)
+        def down(self, x, y):
+            self.ident += 1
+            self.stream.touch_down(self.ident, x, y)
+            self.stream.touch_frame()
 
-        def ev(self, typ, code, value):
-            os.write(self.fd, struct.pack("<qqHHi", 0, 0, typ, code, value))
-
-        def at(self, x, y, size):
-            nx, ny = int(x * self.RANGE / size[0]), int(y * self.RANGE / size[1])
-            self.ev(self.EV_ABS, self.ABS_MT_POSITION_X, nx)
-            self.ev(self.EV_ABS, self.ABS_MT_POSITION_Y, ny)
-            self.ev(self.EV_ABS, self.ABS_X, nx)
-            self.ev(self.EV_ABS, self.ABS_Y, ny)
-
-        def down(self, x, y, size):
-            self.tracking += 1
-            self.ev(self.EV_ABS, self.ABS_MT_SLOT, 0)
-            self.ev(self.EV_ABS, self.ABS_MT_TRACKING_ID, self.tracking)
-            self.at(x, y, size)
-            self.ev(self.EV_KEY, self.BTN_TOUCH, 1)
-            self.ev(self.EV_SYN, 0, 0)
-
-        def move(self, x, y, size):
-            self.at(x, y, size)
-            self.ev(self.EV_SYN, 0, 0)
+        def move(self, x, y):
+            self.stream.touch_motion(self.ident, x, y)
+            self.stream.touch_frame()
 
         def up(self):
-            self.ev(self.EV_ABS, self.ABS_MT_TRACKING_ID, -1)
-            self.ev(self.EV_KEY, self.BTN_TOUCH, 0)
-            self.ev(self.EV_SYN, 0, 0)
+            self.stream.touch_up(self.ident)
+            self.stream.touch_frame()
 
-        def tap(self, x, y, size):
-            self.down(x, y, size)
+        def tap(self, x, y):
+            self.down(x, y)
             time.sleep(0.05)
             self.up()
 
@@ -874,7 +852,7 @@
     def find_apps_by_finger(f, s, size, scale):
         # Its three blocks take under 360 desktop pixels, from the right.
         for x in range(max(0, size[0] - int(360 * scale)), size[0], 24):
-            f.tap(x, 28 * scale, size)
+            f.tap(x, 28 * scale)
             if launcher_started():
                 s.settle(quiet=1.5)
                 return x
@@ -882,7 +860,7 @@
 
 
     def open_by_finger(f, s, x, size, scale):
-        f.tap(x, 28 * scale, size)
+        f.tap(x, 28 * scale)
         launcher_started() or fail("a tap on Apps didn't open the launcher")
         s.settle(quiet=1.5)
 
@@ -919,10 +897,10 @@
 
     def step_finger():
         """The launcher, by wl_touch at a phone's half size and a density's scale, both ways round."""
-        f = Finger()
         scale = 1.4
         size = (1122, 504)
         s = Stream(*size, scale=scale)
+        f = Finger(s)
         s.settle(quiet=2)
 
         apps_x = find_apps_by_finger(f, s, size, scale)
@@ -936,7 +914,7 @@
             fail(f"a row of {height / scale} desktop pixels is too small for a finger")
 
         # A tap on the second row starts that app, and closes the list.
-        f.tap(size[0] // 2, top + height + height // 2, size)
+        f.tap(size[0] // 2, top + height + height // 2)
         wait_until("the tapped app", lambda: launched() == ["launched-02"])
         wait_until("the launcher to close after a tap", lambda: not launcher_running())
         s.settle()
@@ -944,9 +922,9 @@
         # A swipe moves through the list and starts nothing; so does Pointer mode's two-finger drag.
         open_by_finger(f, s, apps_x, size, scale)
         first = rgb(s.picture())
-        f.down(size[0] // 2, top + height, size)
+        f.down(size[0] // 2, top + height)
         for step in range(1, 9):
-            f.move(size[0] // 2, top + height - step * 5, size)
+            f.move(size[0] // 2, top + height - step * 5)
             time.sleep(0.02)
         f.up()
         s.settle(quiet=1)
@@ -963,7 +941,7 @@
             fail(f"moving through the list did more: {launched()}, running {launcher_running()}")
 
         # A second tap on Apps closes it.
-        f.tap(apps_x, 28 * scale, size)
+        f.tap(apps_x, 28 * scale)
         wait_until("Apps to close the launcher", lambda: not launcher_running())
         s.settle()
 
@@ -984,6 +962,80 @@
         if height / scale < MIN_TARGET:
             fail(f"a row of {height / scale} desktop pixels is too small for a finger")
         s.close()
+
+
+    def touches(unit):
+        """What a wev unit saw of its wl_touch: (event, id, x, y), the last two None where it has none."""
+        seen = []
+        for line in journal(unit).splitlines():
+            m = re.search(r"wl_touch\] (down|up|motion|cancel)\b(.*)", line)
+            if not m:
+                continue
+            ident = re.search(r"\bid: (\d+)", m.group(2))
+            at = re.search(r"x, y: (-?[\d.]+), (-?[\d.]+)", m.group(2))
+            seen.append((m.group(1), int(ident.group(1)) if ident else None, float(at.group(1)) if at else None, float(at.group(2)) if at else None))
+        return seen
+
+
+    def touched(unit, event, want, slack=1.5):
+        """The last `event` the client saw, if it's at `want`."""
+        last = [t for t in touches(unit) if t[0] == event]
+        return bool(last) and abs(last[-1][2] - want[0]) <= slack and abs(last[-1][3] - want[1]) <= slack
+
+
+    def step_touch():
+        s = Stream(1280, 720)
+        fullscreen("wev")
+        wev = client(WEV)
+        wait_until("wev's window", lambda: "wev" in sway("-t get_tree"))
+        s.settle()
+        s.touch_down(7, 640, 360)
+        s.touch_frame()
+        wait_until("wev's touch down", lambda: touched(wev, "down", (640, 360)))
+        s.touch_motion(7, 320, 180)
+        s.touch_frame()
+        wait_until("wev's touch motion", lambda: touched(wev, "motion", (320, 180)))
+        s.touch_up(7)
+        s.touch_frame()
+        wait_until("wev's touch up", lambda: [t for t in touches(wev) if t[0] == "up"])
+
+        # Positions follow the stream's size as it is now.
+        resize(s, 504, 1122, (504, 1122))
+        s.settle()
+        s.touch_down(7, 252, 900)
+        s.touch_frame()
+        wait_until("wev's touch down after rotating", lambda: touched(wev, "down", (252, 900)))
+        s.touch_up(7)
+        s.touch_frame()
+        wait_until("wev's second touch up", lambda: len([t for t in touches(wev) if t[0] == "up"]) == 2)
+
+        # A cancel lifts every point, and what follows for them reaches nothing.
+        s.touch_down(1, 100, 100)
+        s.touch_down(2, 200, 200)
+        s.touch_frame()
+        wait_until("both points down", lambda: len([t for t in touches(wev) if t[0] == "down"]) == 4)
+        ups = len([t for t in touches(wev) if t[0] == "up"])
+        s.touch_cancel()
+        wait_until("the cancel's lifts", lambda: len([t for t in touches(wev) if t[0] == "up"]) == ups + 2)
+        moves = len([t for t in touches(wev) if t[0] == "motion"])
+        s.touch_motion(1, 300, 300)
+        s.touch_frame()
+        s.touch_down(3, 400, 400)
+        s.touch_frame()
+        wait_until("a point after the cancel", lambda: touched(wev, "down", (400, 400)))
+        if len([t for t in touches(wev) if t[0] == "motion"]) != moves:
+            fail("a cancelled point still moved")
+        s.touch_up(3)
+        s.touch_frame()
+
+        # A point held as the stream ends goes up.
+        s.touch_down(4, 50, 50)
+        s.touch_frame()
+        wait_until("the held point", lambda: touched(wev, "down", (50, 50)))
+        ups = len([t for t in touches(wev) if t[0] == "up"])
+        s.close()
+        wait_until("the held point's lift", lambda: len([t for t in touches(wev) if t[0] == "up"]) > ups)
+        stop_client(wev)
 
 
     def step_ended():
@@ -1074,20 +1126,10 @@ in
     nodes = {
       phone = node ["wayland" "video"];
       videoonly = node ["video"];
-      # Touch reaches this desktop's clients as wl_touch, by the route D40 settles on, which the
-      # module doesn't turn on by itself: what a finger gets of the launcher.
+      # More apps than fit for the finger to scroll through, so the launcher is a list to swipe.
       fingers = {
         imports = [(node ["video"])];
-        hardware.uinput.enable = true;
-        users.users.nixos.extraGroups = ["uinput"];
-        services.udev.extraRules = ''
-          SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pocketnix touch", GROUP="uinput", MODE="0660"
-        '';
-        systemd.user.services.pocketnix-desktop.environment = {
-          WLR_BACKENDS = lib.mkForce "headless,libinput";
-          LIBSEAT_BACKEND = "noop";
-        };
-        # More apps than fit, named so they sort, each leaving a file when it starts.
+        # Named so they sort, each leaving a file when it starts.
         environment.systemPackages = map (n:
           pkgs.makeDesktopItem {
             name = "probe-app-${n}";
@@ -1177,7 +1219,7 @@ in
           phone.copy_from_machine("/tmp/launcher.png")
           assert status == 0, out
 
-      for s in ("pointer", "keyboard", "ime", "resize", "colour", "cursor", "flow", "replace"):
+      for s in ("pointer", "touch", "keyboard", "ime", "resize", "colour", "cursor", "flow", "replace"):
           with subtest(f"step: {s}"):
               print(step(phone, s))
 
@@ -1196,6 +1238,13 @@ in
           assert "isn't root or this user" in bridge_log, bridge_log
           # Root still is admitted: the agent's way in.
           step(phone, "replace")
+
+      with subtest("the touchscreen is the session user's alone, and a third uid is refused (B7)"):
+          event = phone.succeed("grep -lx 'pocketnix touch' /sys/class/input/event*/device/name").split("/")[4]
+          for path in ("/dev/uinput", f"/dev/input/{event}"):
+              phone.succeed(f"stat -c '%a %G' {path} | grep -x '660 uinput'")
+              phone.succeed(f"runuser -u nixos -- sh -c 'exec 3<>{path}'")
+              phone.fail(f"runuser -u third -- sh -c 'exec 3<>{path}'")
 
       with subtest("the clipboard crosses between the two displays"):
           assert unit_state(phone, "pocketnix-desktop-clipboard.service") == "active"

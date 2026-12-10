@@ -296,9 +296,12 @@
         # Apps resolve through the user manager's PATH, as the compositor's do.
         enableDefaultPath = false;
         environment = {
-          WLR_BACKENDS = "headless";
+          # The bridge's uinput touchscreen is the libinput backend's one device, and may be absent;
+          # with no session, libseat's noop backend opens it directly.
+          WLR_BACKENDS = "headless,libinput";
           WLR_RENDERER = "pixman";
           WLR_LIBINPUT_NO_DEVICES = "1";
+          LIBSEAT_BACKEND = "noop";
           SWAYSOCK = "%t/${runtimeDir}/sway.sock";
           XDG_CURRENT_DESKTOP = "sway";
           XDG_SESSION_TYPE = "wayland";
