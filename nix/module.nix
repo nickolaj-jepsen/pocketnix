@@ -4,6 +4,7 @@
 # first-boot setup and a login on the hvc0 console (the app's recovery tab).
 {self}: {
   config,
+  options,
   lib,
   pkgs,
   extendModules,
@@ -1083,11 +1084,23 @@ in {
         algorithm = mkDefault "zstd";
       };
       # Persistent (a failed boot stays readable) but small, and fewer flash
-      # syncs; a config's own extraConfig replaces these.
-      services.journald.extraConfig = mkDefault ''
-        SystemMaxUse=256M
-        SyncIntervalSec=15m
-      '';
+      # syncs. NixOS 26.11 replaced extraConfig with settings, and refuses any
+      # definition of extraConfig, even a default.
+      services.journald =
+        if options.services.journald ? settings
+        then {
+          settings.Journal = {
+            SystemMaxUse = mkDefault "256M";
+            SyncIntervalSec = mkDefault "15m";
+          };
+        }
+        else {
+          # A config's own extraConfig replaces these.
+          extraConfig = mkDefault ''
+            SystemMaxUse=256M
+            SyncIntervalSec=15m
+          '';
+        };
       # coredump's own default is a share of the disk, which is the phone's /data.
       systemd.coredump.settings.Coredump.MaxUse = mkDefault "128M";
       # Generations share most files under new store paths: hard-link them.

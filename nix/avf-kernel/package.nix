@@ -73,6 +73,9 @@ in
         kernelOlder = lib.versionOlder version;
         kernelAtLeast = lib.versionAtLeast version;
         isHardened = false;
+        # The Image carries no device trees (crosvm hands the guest one); NixOS 26.11's
+        # hardware.deviceTree.enable defaults to this.
+        buildDTBs = false;
         isLibre = false;
         isZen = false;
       };
