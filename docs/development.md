@@ -555,7 +555,7 @@ flowchart LR
 - `--knob gui.backend=video` runs a GUI workload on the video backend's desktop:
   the bench opens it itself and starts the client on the desktop's own socket. On an
   emulator, `--serial` and `ANDROID_ADB_SERVER_PORT` pick it (the video harness's
-  `env.sh` sets the second). With `--knob gui.videoEncoding=true` the report adds a
+  `env.sh` sets the second). With `--knob gui.videoEncoding=true` (or `=false`, to compare) the report adds a
   "per-window video" table of the app's and the compositor's counters
   (`bench_report_video.go` names them).
 

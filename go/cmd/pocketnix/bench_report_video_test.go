@@ -5,7 +5,9 @@ import (
 	"testing"
 )
 
-// videoRun is a run that recorded knobs and, when counters is set, the video counters.
+// videoRun is a run that recorded knobs and, when counters >= 0, the counters
+// as the app emits them: a counter exists only once added to, so 0 omits the
+// video ones.
 func videoRun(knobs map[string]any, counters float64) map[string]any {
 	r := map[string]any{
 		"workload": "noise",
@@ -16,9 +18,11 @@ func videoRun(knobs map[string]any, counters float64) map[string]any {
 	}
 	if counters >= 0 {
 		k := counters
-		r["app"] = map[string]any{"counters": map[string]any{
-			"groups": 10.0, "videoCommits": 120 * k, "videoFallbacks": k, "videoCommitsDropped": 2 * k, "videoPictures": 118 * k,
-		}}
+		app := map[string]any{"groups": 10.0}
+		if k > 0 {
+			app["videoCommits"], app["videoFallbacks"], app["videoCommitsDropped"], app["videoPictures"] = 120*k, k, 2*k, 118*k
+		}
+		r["app"] = map[string]any{"counters": app}
 		r["client"].(map[string]any)["sources"].(map[string]any)["compositor"].(map[string]any)["counters"] = map[string]any{
 			"groupsSent": 10.0, "commitsVideo": 120 * k, "commitsVideoFull": 3 * k, "videoEncodeNs": 600e6 * k,
 			"videoEntered": k, "videoLeft": 0.0, "videoWaits": 4 * k, "videoFailures": 0.0,
@@ -58,6 +62,8 @@ func TestReportPrintsVideoCommitsWithAndWithoutVideoEncoding(t *testing.T) {
 	writeRun(t, off, videoRun(map[string]any{"gui.videoEncoding": "false", "gui.backend": "pixels"}, 0))
 	writeRun(t, noApp, videoRun(map[string]any{"gui.videoEncoding": "true"}, -1))
 	writeRun(t, old, videoRun(nil, -1))
+	noKnob := t.TempDir()
+	writeRun(t, noKnob, videoRun(map[string]any{"gui.backend": "video"}, 1))
 	for header, want := range map[string]string{
 		"videoEncoding": "true", "videoCommits": "120.0", "videoFallbacks": "1.0", "videoDropped": "2.0",
 		"videoPictures": "118.0", "commitsVideo": "120.0", "commitsVideoFull": "3.0", "videoEncodeMs": "5.0",
@@ -72,11 +78,15 @@ func TestReportPrintsVideoCommitsWithAndWithoutVideoEncoding(t *testing.T) {
 			t.Errorf("off: %s = %s, want %s", header, got, want)
 		}
 	}
-	// A build that records no video counters shows each as missing.
+	// A build that records no app counters (an older one) shows each as missing.
 	for header, want := range map[string]string{"videoEncoding": "true", "videoCommits": "-", "commitsVideo": "-"} {
 		if got := column(t, mustReport(t, noApp), header, "noise"); got != want {
 			t.Errorf("noApp: %s = %s, want %s", header, got, want)
 		}
+	}
+	// A run without the knob prints no video table, though the compositor's counters are there.
+	if out := mustReport(t, noKnob); strings.Contains(out, "per-window video") {
+		t.Errorf("video table for a run without the knob:\n%s", out)
 	}
 	// An older run file has no video table and still reports.
 	if out := mustReport(t, old); strings.Contains(out, "videoCommits") {

@@ -21,14 +21,22 @@ var videoColumns = []string{
 }
 
 // videoMetrics adds r's per-window video counters to m: the app's from its
-// stats and the compositor's from its source. A counter r lacks stays unset,
-// so it shows as missing.
+// stats and the compositor's from its source. The app creates a counter on its
+// first add, so a run with the app's counters and the knob recorded reads an
+// absent app counter as 0; without the knob, a counter r lacks stays unset (an
+// older build) and shows as missing.
 func videoMetrics(r map[string]any, m map[string]float64) {
+	_, knob := dig(r, "knobs", videoEncodingKnob).(string)
+	_, counters := dig(r, "app", "counters").(map[string]any)
 	for key, name := range map[string]string{
 		"videoCommits": "videoCommits", "videoFallbacks": "videoFallbacks",
 		"videoDropped": "videoCommitsDropped", "videoPictures": "videoPictures",
 	} {
-		m[key] = num(dig(r, "app", "counters", name))
+		v := num(dig(r, "app", "counters", name))
+		if math.IsNaN(v) && knob && counters {
+			v = 0
+		}
+		m[key] = v
 	}
 	comp := func(name string) float64 { return num(dig(r, "client", "sources", "compositor", "counters", name)) }
 	for _, name := range []string{"commitsVideo", "commitsVideoFull", "videoEntered", "videoLeft", "videoWaits", "videoFailures"} {
@@ -37,14 +45,12 @@ func videoMetrics(r map[string]any, m map[string]float64) {
 	m["videoEncodeMs"] = per(comp("videoEncodeNs"), comp("commitsVideo")) / 1e6
 }
 
-// videoTable writes the video counters, if any run recorded the knob or one.
+// videoTable writes the video counters, if any run recorded the knob: the
+// compositor's counters are present on every GUI run.
 func videoTable(sb *strings.Builder, runs []*workloadRuns) {
 	any := false
 	for _, w := range runs {
 		any = any || len(w.videoEncoding) > 0
-		for _, key := range videoColumns {
-			any = any || !math.IsNaN(w.median(key))
-		}
 	}
 	if !any {
 		return
