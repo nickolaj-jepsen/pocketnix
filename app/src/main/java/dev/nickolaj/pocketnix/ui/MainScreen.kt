@@ -360,7 +360,7 @@ private fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPrompt
                 if (step.satisfied) return@Step
                 if (i == firstCommand) {
                     Text(
-                        "Android lets only adb grant this. Run it from a computer with the phone connected; `pocketnix provision` runs it for you.",
+                        "Android lets only adb grant this. Run it from a computer with the phone connected, or let pocketnix provision run it for you.",
                         color = dim,
                         fontSize = 13.sp
                     )
