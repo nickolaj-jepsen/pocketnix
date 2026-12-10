@@ -1116,6 +1116,10 @@
     virtualisation.memorySize = 3072;
     virtualisation.diskSize = 4096;
     virtualisation.cores = 4;
+    # The store is the host's, seen through an overlay, and the guest's Nix database
+    # registers only the system's closure: the collection in the agent's prune after
+    # boot deletes the paths the test script runs. Null skips it.
+    pocketnix.guest.updates.keepGenerations = null;
   };
 in
   pkgs.testers.runNixOSTest {
