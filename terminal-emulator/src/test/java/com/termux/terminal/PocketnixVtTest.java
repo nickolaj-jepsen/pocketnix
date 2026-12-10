@@ -110,8 +110,28 @@ public class PocketnixVtTest extends TerminalTestCase {
         assertSixelThenPrints(ESC + "]0;a title" + ESC + "[0m");
     }
 
-    public void testAnOscCutShortByTwoEscapesEndsAtTheLast() {
-        assertSixelThenPrints(ESC + "]0;a title" + ESC + ESC + "[0m");
+    public void testAnApcCutShortByTwoEscapesEndsAtTheLast() {
+        assertSixelThenPrints(ESC + "_Ga=T,f=100,t=d,m=1;" + b64("png") + ESC + ESC + "[0m");
+    }
+
+    public void testAnApcCutShortByAControlCodeKeepsTheEscape() {
+        assertSixelThenPrints(ESC + "_Ga=T,f=100,t=d,m=1;" + b64("png") + ESC + "\r" + "[0m");
+    }
+
+    public void testADcsCutShortByAControlCodeKeepsTheEscape() {
+        assertSixelThenPrints(ESC + "Pzabc" + ESC + "\r" + "[0m");
+        assertSixelThenPrints(ESC + "Pq#0;2;100;0;0#0~~~" + ESC + "\n" + "[0m");
+    }
+
+    public void testAnOscCutShortLeavesAKittyChainAlone() {
+        String all = b64("a png in two");
+        withTerminalSized(10, 5);
+        placeImagesInMemory();
+        enterString(ESC + "_Ga=T,f=100,t=d,m=1;" + all.substring(0, 6) + ST);
+        enterString(ESC + "]0;a title" + ESC + "[0m");
+        enterString(ESC + "_Gm=0;" + all.substring(6) + ST);
+        assertEquals(1, mPlaced.size());
+        assertEquals("a png in two", new String(mImages.get(0)));
     }
 
     // Kitty graphics.

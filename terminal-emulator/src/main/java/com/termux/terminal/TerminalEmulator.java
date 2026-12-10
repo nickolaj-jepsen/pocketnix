@@ -1225,6 +1225,7 @@ public final class TerminalEmulator {
             mDiscardControlString = false;
             startEscapeSequence();
             processCodePoint(b);
+            mContinueSequence = mEscapeState != ESC_NONE;
             return;
         }
         if (
@@ -2736,12 +2737,21 @@ public final class TerminalEmulator {
     /**
      * Ends an OSC or APC string unfinished at an ESC that isn't ST, and starts the escape sequence that ESC begins with
      * {@code b}. A control string holds no ESC (ECMA-48): without this, a string cut short (an image piped through
-     * `head`) swallows all later output.
+     * `head`) swallows all later output. Only the cut-short protocol's partial state is dropped: a kitty chain survives
+     * a cut OSC, an iTerm multipart transfer a cut APC.
      */
-    private void cancelControlStringAt(final int b) {
-        abortSequence();
+    private void cancelControlStringAt(final int b, final boolean apc) {
+        boolean cutITerm = !apc && mOscType == 1337;
+        finishSequence();
+        clearTerminalControlArgs();
+        clearOscTypeVariables();
+        mDiscardControlString = false;
+        if (apc) mKittyGraphics.reset();
+        if (cutITerm) mITermImage = null;
         startEscapeSequence();
         processCodePoint(b);
+        // The nested call may have left the escape state it began (ESC ESC, ESC then a C0): the caller keeps it.
+        mContinueSequence = mEscapeState != ESC_NONE;
     }
 
     /**
@@ -2754,7 +2764,7 @@ public final class TerminalEmulator {
                 clearApcTypeVariables();
                 break;
             default:
-                cancelControlStringAt(b);
+                cancelControlStringAt(b, true);
                 break;
         }
     }
@@ -2848,7 +2858,7 @@ public final class TerminalEmulator {
                 clearOscTypeVariables();
                 break;
             default:
-                cancelControlStringAt(b);
+                cancelControlStringAt(b, false);
                 break;
         }
     }
