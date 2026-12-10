@@ -3,7 +3,7 @@
 The repository's root `AGENTS.md` has the working rules and the traps
 that cross directories.
 
-## Traps (verified on the desktop)
+## Traps (Android's network model; not re-verified on a device)
 
 - "The default network is validated" overreports: a VPN that never goes away
   (Tailscale) stays the app's validated default network with no underlying

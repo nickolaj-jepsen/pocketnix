@@ -32,5 +32,7 @@ that cross directories.
   it listens for itself (`testListen`).
   The Nix build strips symbols, so `go tool nm` needs a build of your own:
   `go version -m` shows the modules on a stripped binary.
-
+- A port-watcher test listens below the ephemeral range (`listen` in `internal/agent`'s tests):
+  a snapshot keeps only the user's lowest `MaxPortListeners`, so on a desktop holding more listeners
+  than that an ephemeral port falls outside it and the wait for it times out.
 - `go test -race ./cmd/pocketnix` needs `GORACE=atexit_sleep_ms=0`. A race-built binary sleeps about a second at exit, and each fake adb call is one, so without it the package doesn't finish in 45 minutes.
