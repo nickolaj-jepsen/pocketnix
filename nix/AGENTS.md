@@ -117,3 +117,10 @@ that cross directories.
   directory yet, makes systemd link the state directory to the config directory
   (it takes that for systemd 253's layout): a home-manager config file doesn't go
   in a directory named like a unit's state directory.
+- A NixOS test's guest sees the host's store through an overlay, but its Nix
+  database registers only the system's closure: the garbage collection in the
+  agent's prune after boot deletes the paths the test script runs. A test whose
+  guest lives past that prune sets `pocketnix.guest.updates.keepGenerations = null`.
+- udev deprecates `OWNER=` for a user that isn't a system one (it warns, then
+  ignores it): give such a user a device node by an ACL (`RUN+=` `setfacl`), as
+  the touch helper's event node does.

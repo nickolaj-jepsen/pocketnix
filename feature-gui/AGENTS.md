@@ -15,3 +15,7 @@ that cross directories.
   SPS says 170M: the bridge converts sRGB pixels with a matrix alone, and with
   170M the compositor converts the transfer too, which lifts mid-greys. Checked
   by sampling a screenshot of known colours.
+- `GuiSession`'s app constructor asks `GuiNative` for the unpacker at the first
+  commit, and `GuiNative` loads a native library a JVM test doesn't have. A JVM
+  test that sends commits through a `GuiSession` passes its own `unpacker`
+  (the tests' `JavaUnpacker`).
