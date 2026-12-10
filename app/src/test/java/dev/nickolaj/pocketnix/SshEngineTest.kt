@@ -131,7 +131,8 @@ class SshEngineTest {
         pty.start(80, 24, 10, 20, sink)
         val line = "echo pty-\$((6*7))\r".toByteArray()
         pty.write(line, 0, line.size)
-        await("the echo") { sink.text().lines().any { it.trimEnd('\r') == "pty-42" } }
+        // Not a line of its own: a prompt printed after the typed-ahead line's echo shares it (dash).
+        await("the echo") { "pty-42" in sink.text() }
         pty.close()
         assertTrue(sink.done.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }

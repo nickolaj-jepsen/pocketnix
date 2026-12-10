@@ -80,9 +80,9 @@ class SkeletonTest {
         val sink = Recorder()
         val pty = PtyBackend(dialer, null, "pocketnix skeleton")
         pty.start(80, 24, 10, 20, sink)
-        val line = "echo skeleton-ok\r".toByteArray()
+        val line = "echo skeleton-\$((6*7))\r".toByteArray()
         pty.write(line, 0, line.size)
-        sink.awaitLine("skeleton-ok")
+        sink.awaitOutput("skeleton-42")
         pty.close()
         assertTrue(sink.done.await(10, TimeUnit.SECONDS))
         ctl.stop()
@@ -124,7 +124,8 @@ class SkeletonTest {
         h.onHost { terminal.debugType(tab.id, "echo skeleton-$((6*7))", enter = true) }
         await("echo") {
             (tab.model as TermuxModel).drainOutput()
-            "|${tab.id}| skeleton-42" in terminal.tabLines(tab.id, 40)
+            // The prompt may share the output's line: see [Recorder.awaitOutput].
+            terminal.tabLines(tab.id, 40).any { it.startsWith("|${tab.id}| ") && "skeleton-42" in it }
         }
         assertTrue("the agent names its session", tab.agentId.isNotEmpty())
     }
@@ -173,9 +174,9 @@ class SkeletonTest {
             val sink = Recorder()
             val pty = PtyBackend(dialer, null, "pocketnix skeleton")
             pty.start(80, 24, 10, 20, sink)
-            val line = "echo skeleton-ok\r".toByteArray()
+            val line = "echo skeleton-\$((6*7))\r".toByteArray()
             pty.write(line, 0, line.size)
-            sink.awaitLine("skeleton-ok")
+            sink.awaitOutput("skeleton-42")
             pty.close()
             assertTrue(sink.done.await(10, TimeUnit.SECONDS))
             ctl.stop()
@@ -197,11 +198,15 @@ class SkeletonTest {
 
         private fun text() = synchronized(out) { out.toString(Charsets.UTF_8.name()) }
 
-        /** Waits for a line that is exactly [want]: command output, not the echoed command. */
-        fun awaitLine(want: String) {
+        /**
+         * Waits for [want] anywhere in the output, which the typed command must not contain. A line typed before the
+         * shell's prompt is echoed by the tty at once, so a shell without line editing (dash) prints its prompt on the
+         * output's line.
+         */
+        fun awaitOutput(want: String) {
             val deadline = System.currentTimeMillis() + 10_000
-            while (text().lines().none { it.trimEnd('\r') == want }) {
-                check(System.currentTimeMillis() < deadline) { "no line '$want' in '${text()}'" }
+            while (want !in text()) {
+                check(System.currentTimeMillis() < deadline) { "no '$want' in '${text()}'" }
                 Thread.sleep(20)
             }
         }
