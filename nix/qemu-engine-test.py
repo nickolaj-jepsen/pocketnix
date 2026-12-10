@@ -29,6 +29,9 @@ RUN = os.path.abspath("run")
 PROMPT = rb"@[^ ]+:~\]\$"
 KERNEL = re.compile(rb"EFI stub: |Booting Linux|Linux version ")
 BOOT_MENU = rb"Reboot Into Firmware Interface"
+# CSI and two-byte escapes: the prompt's colours, systemd's status lines (`ESC M`, `ESC [K`). A letter
+# ending one touches the next output's first character, which hides word boundaries from a parser.
+ESCAPE = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-_])")
 # What the stub resolver answers, and only it: the sandbox has no other.
 NAME, ADDRESS = "q2.pocketnix.test", "192.0.2.77"
 LONG = 1800
@@ -94,14 +97,23 @@ class Console:
                 self.cv.wait(left)
 
     def run(self, cmd, tag, timeout=LONG):
+        """cmd's exit code, and its output's lines without escapes or blank lines.
+
+        The markers around the output are printed, never typed, so neither the tty's echo nor
+        readline's redraw of the command line matches them. The guest's own console output (systemd's
+        status, the kernel's) can still land between them, but as whole lines of its own.
+        """
+        end = time.monotonic() + timeout
         with self.cv:
             start = len(self.buf)
-        self.send(f"{cmd}; echo {tag}-$?\r".encode())
-        m = self.expect(rf"{tag}-(\d+)".encode(), timeout, start)
+        self.send(f"printf 'BEGIN-%s\\n' {tag}; {cmd}; printf '\\nEND-%s-%d\\n' {tag} $?\r".encode())
+        begin = self.expect(rf"BEGIN-{tag}\r?\n".encode(), timeout, start)
+        m = begin and self.expect(rf"END-{tag}-(\d+)".encode(), end - time.monotonic(), begin.end())
         if not m:
             fail(f"{tag} timed out")
         with self.cv:
-            return int(m.group(1)), bytes(self.buf[start:m.start()]).decode(errors="replace")
+            out = ESCAPE.sub(b"", bytes(self.buf[begin.end():m.start()])).decode(errors="replace")
+        return int(m.group(1)), "\n".join(line for line in re.split(r"[\r\n]+", out) if line.strip())
 
 
 class Qmp:
@@ -230,9 +242,9 @@ def dns_stub():
 
 def timestamp(con, cmd, tag):
     rc, out = con.run(cmd, tag)
-    found = re.findall(r"\b\d{10}\b", out)
+    found = re.findall(r"^\d{10}$", out, re.M)
     if rc or not found:
-        fail(f"{cmd}: rc {rc}: {out}")
+        fail(f"{cmd}: rc {rc}: {out!r}")
     return int(found[-1])
 
 
