@@ -397,8 +397,21 @@ class UdpForwarderTest {
         assertArrayEquals(byteArrayOf(0, 2, 'h'.code.toByte(), 'i'.code.toByte()), Datagrams.encode("xhiy".toByteArray(), 1, 2))
     }
 
+    @Test
+    fun thePortIsFreeAsSoonAsCloseReturns() {
+        val agent = FakeAgent(serve = ::echo).closing()
+        repeat(CLOSE_ROUNDS) { round ->
+            val port = freePort()
+            // The reader is blocked in receive: the JDK defers the socket's close until it leaves.
+            UdpForwarder(Forward("test", 9, port, false, udp = true), agent.dialer, "test").close()
+            val rebound = runCatching { DatagramSocket(InetSocketAddress(loopback, port)).close() }
+            assertTrue("round $round: ${rebound.exceptionOrNull()}", rebound.isSuccess)
+        }
+    }
+
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val CLOSE_ROUNDS = 200
         const val POLL_MS = 5L
     }
 }

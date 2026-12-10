@@ -177,9 +177,15 @@ class UdpForwarder(
         synchronized(lock) { dialing-- }
     }
 
+    /** Stops listening and ends the clients; the port is free to bind again once this returns, unless the reader hangs past [READER_JOIN_MS]. */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         socket.close()
+        // The JDK defers a socket's close past a receive blocked on it: the port stays bound until the reader leaves.
+        if (Thread.currentThread() !== reader) {
+            reader.interrupt()
+            runCatching { reader.join(READER_JOIN_MS) }
+        }
         val all = synchronized(lock) { flows.values.toList().also { flows.clear() } }
         for (flow in all) flow.end("the forward closed")
         uplinkPool.shutdown()
@@ -341,6 +347,7 @@ class UdpForwarder(
         const val MAX_QUEUED_BYTES = 512 * 1024
 
         private const val TAG = "UdpForwarder"
+        private const val READER_JOIN_MS = 2_000L
         private const val INITIAL_DOWN_BUFFER = 2048
         private const val UPLINK_KEEPALIVE_MS = 5_000L
         private const val ERROR_BACKOFF_MS = 50L
