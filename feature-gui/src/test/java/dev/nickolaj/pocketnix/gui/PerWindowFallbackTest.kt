@@ -208,6 +208,8 @@ class PerWindowFallbackTest {
         assertEquals(W, surfaceStats(s, 3).getInt("width"))
         assertFalse(surfaceStats(s, 3).getBoolean("video"))
         assertTrue(surfaceStats(s, 1).getBoolean("video"))
+        // [GuiSession] counts a group after queueing its units, so the count can trail the unit waited on.
+        awaitTrue("five video commits counted") { videoCommits() - before >= 5L }
         assertEquals(5L, videoCommits() - before)
 
         // Leaving video frees a decoder.
@@ -498,12 +500,16 @@ class PerWindowFallbackTest {
 
     /** The [index]th decoder made, once it is. */
     private fun waitForDecoder(decoders: FakeDecoders, index: Int = 0): FakeDecoder {
+        awaitTrue("decoder $index") { decoders.made.size > index }
+        return decoders.made[index]
+    }
+
+    private fun awaitTrue(what: String, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
-        while (decoders.made.size <= index) {
-            check(System.nanoTime() < deadline) { "no decoder $index" }
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "timed out waiting for $what" }
             Thread.sleep(10)
         }
-        return decoders.made[index]
     }
 
     private companion object {
