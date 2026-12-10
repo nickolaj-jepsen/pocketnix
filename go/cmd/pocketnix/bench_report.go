@@ -183,6 +183,7 @@ func runMetrics(r map[string]any) map[string]float64 {
 		m["powerMw"] = math.NaN()
 	}
 	terminalMetrics(r, m)
+	videoMetrics(r, m)
 	return m
 }
 
@@ -193,6 +194,8 @@ type workloadRuns struct {
 	notes map[string]bool
 	// A terminal workload's engines, by id.
 	engines map[string]bool
+	// The gui.videoEncoding values the runs recorded, if any.
+	videoEncoding map[string]bool
 }
 
 func loadRuns(dir string) ([]*workloadRuns, error) {
@@ -215,12 +218,15 @@ func loadRuns(dir string) ([]*workloadRuns, error) {
 		name, _ := r["workload"].(string)
 		w := by[name]
 		if w == nil {
-			w = &workloadRuns{name: name, notes: map[string]bool{}, engines: map[string]bool{}}
+			w = &workloadRuns{name: name, notes: map[string]bool{}, engines: map[string]bool{}, videoEncoding: map[string]bool{}}
 			by[name] = w
 			order = append(order, w)
 		}
 		w.runs = append(w.runs, runMetrics(r))
 		noteTerminal(w, r)
+		if v, ok := dig(r, "knobs", videoEncodingKnob).(string); ok {
+			w.videoEncoding[v] = true
+		}
 		if s := num(dig(r, "android", "after", "thermalStatus")); s > 0 {
 			w.notes[fmt.Sprintf("thermal status %g", s)] = true
 		}
@@ -339,6 +345,7 @@ func guiTables(sb *strings.Builder, runs []*workloadRuns) {
 			f1(w.median("present50")), f1(w.median("appCommit50")), f1(w.median("appInput50")), f2(w.median("mainLock95")))
 	}
 	t.Flush()
+	videoTable(sb, runs)
 	if policies := vmPolicies(runs); len(policies) > 0 {
 		fmt.Fprintf(sb, "\nclocks over the run: MHz the threads ran at, weighted by their CPU time, and the VM's time per cpufreq policy\n\n")
 		t = tabwriter.NewWriter(sb, 0, 0, 2, ' ', tabwriter.AlignRight)
