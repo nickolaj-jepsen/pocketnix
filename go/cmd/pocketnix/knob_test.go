@@ -19,6 +19,7 @@ const fakeKnobList = `[
 	{"id":"memoryMb","type":"int","scope":"beforeBoot","visibility":"always","perGuest":true,"default":"2048","min":512,"max":65536},
 	{"id":"tcpAddress","type":"string","scope":"beforeBoot","visibility":"debugOnly","perGuest":false,"default":"10.0.2.2:9100"},
 	{"id":"guiHashes","type":"bool","scope":"live","visibility":"debugOnly","perGuest":false,"default":"false"},
+	{"id":"gui.backend","type":"enum","scope":"live","visibility":"debugOnly","perGuest":true,"default":"wayland","values":["wayland","video"]},
 	{"id":"terminal.engine","type":"enum","scope":"live","visibility":"debugOnly","perGuest":false,"default":"termux","values":["termux","ghostty"]}
 ]`
 

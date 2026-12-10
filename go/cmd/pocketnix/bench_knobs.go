@@ -85,7 +85,14 @@ func startBenchKnobs(o benchOpts) (*benchKnobs, error) {
 	if err := k.ctl.changeKnobs(o.ctx, k.changes, k.wasUp, true); err != nil {
 		return k, err
 	}
-	if !o.needsClient() || k.wasUp && !slices.ContainsFunc(k.changes, knobChange.beforeBoot) {
+	if !o.needsClient() {
+		return k, nil
+	}
+	// A video guest is ready only once its Desktop is open, whether or not the VM restarted.
+	if k.values[backendKnob] == backendVideo {
+		return k, k.ctl.openDesktop(o.ctx, knobTimes.boot)
+	}
+	if k.wasUp && !slices.ContainsFunc(k.changes, knobChange.beforeBoot) {
 		return k, nil
 	}
 	// A VM that just booted connects its GUI a moment after the agent; startPhone says if it never does.

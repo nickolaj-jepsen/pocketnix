@@ -94,6 +94,15 @@ func fakeControl(state, line string) (string, int) {
 		os.Remove(fakeTabPath(state, id))
 		os.Remove(fakeTabPath(state, id) + ".ended")
 		return "Result: Bundle[{ok=true}]\n", 0
+	case model && len(w) == 8 && w[0] == "content" && w[1] == "call" && w[5] == "main-menu" && w[7] == "label0:s:Desktop":
+		// The Desktop entry is there with the video backend, and opening it connects the GUI.
+		b, _ := os.ReadFile(fakeKnobPath(state, "gui.backend"))
+		if string(b) != "video" {
+			return "Result: Bundle[{error=no entry 'Desktop'}]\n", 0
+		}
+		appendFile(filepath.Join(state, "events"), "open desktop\n")
+		putFile(filepath.Join(state, "control", "gui"), "connected=true ready=true")
+		return "Result: Bundle[{ok=true}]\n", 0
 	case model && len(w) >= 6 && w[0] == "content" && w[1] == "call" && w[5] == "gc":
 		return "Result: Bundle[{ok=true}]\n", 0
 	case len(w) == 6 && w[0] == "content" && w[1] == "call" && w[5] == "offers":

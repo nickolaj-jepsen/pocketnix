@@ -70,7 +70,9 @@ run flags:
                        control knob lists them). A before-boot knob that
                        changes restarts the VM, and a stopped VM is started.
                        The run's end, failure or interrupt restores the values
-                       and the VM's state, and says so if it can't
+                       and the VM's state, and says so if it can't.
+                       gui.backend=video also opens the app's Desktop, and
+                       runs the client on the video desktop's own socket
 `
 
 func runBench(args []string) error {
@@ -108,6 +110,8 @@ type benchOpts struct {
 	compositor, guiBench, sink string
 	workloads                  []string
 	knobs                      knobArgs
+	// video is whether the run's gui.backend is the whole-desktop video one.
+	video bool
 	// ctx ends a run early (an interrupt, with --knob).
 	ctx context.Context
 }
@@ -167,6 +171,7 @@ func benchRun(args []string) error {
 	o.ctx = ctx
 	k, err := startBenchKnobs(o)
 	if err == nil {
+		o.video = k.values[backendKnob] == backendVideo
 		err = benchWorkloads(o, k.values)
 	}
 	if ctx.Err() != nil {
@@ -525,11 +530,7 @@ func (p *phone) run(args []string) (map[string]any, error) {
 	time.Sleep(time.Second)
 	before := p.conditions()
 
-	quoted := make([]string, len(args))
-	for i, a := range args {
-		quoted[i] = adb.ShellQuote(a)
-	}
-	cmd := exec.CommandContext(p.o.ctx, p.ssh[0], append(p.ssh[1:], adb.ShellQuote(p.guestBin)+" "+strings.Join(quoted, " "))...)
+	cmd := exec.CommandContext(p.o.ctx, p.ssh[0], append(p.ssh[1:], guestCommand(p.guestBin, args, p.o.video))...)
 	var mu sync.Mutex
 	var s0, s1 androidSample
 	var app0, app1 map[string]any
