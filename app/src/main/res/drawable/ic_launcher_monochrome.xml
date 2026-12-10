@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [ic_launcher_foreground] in one colour, for themed icons: the launcher tints it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,27L74.69,38.95L54,50.89L33.31,38.95Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M29.72,69.05L50.41,81L50.41,57.11L29.72,45.16Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M78.28,69.05L57.59,81L57.59,57.11L78.28,45.16Z" />
+</vector>

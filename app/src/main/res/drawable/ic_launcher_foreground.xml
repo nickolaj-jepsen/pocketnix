@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An exploded cube on the adaptive-icon canvas; every vertex is inside its 33dp safe-zone radius. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/ic_launcher_accent"
+        android:pathData="M54,27L74.69,38.95L54,50.89L33.31,38.95Z" />
+    <path
+        android:fillColor="@color/ic_launcher_mark"
+        android:pathData="M29.72,69.05L50.41,81L50.41,57.11L29.72,45.16Z" />
+    <path
+        android:fillColor="@color/ic_launcher_mark"
+        android:pathData="M78.28,69.05L57.59,81L57.59,57.11L78.28,45.16Z" />
+</vector>

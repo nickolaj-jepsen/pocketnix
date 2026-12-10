@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The release palette swapped, so the debug install tells apart on the home screen. -->
+<resources>
+    <color name="ic_launcher_background">#CF6A4C</color>
+    <color name="ic_launcher_mark">#1C1B1A</color>
+    <color name="ic_launcher_accent">#F2F0E5</color>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flexoki dark background, cream and coral; the debug source set swaps them. -->
+<resources>
+    <color name="ic_launcher_background">#1C1B1A</color>
+    <color name="ic_launcher_mark">#F2F0E5</color>
+    <color name="ic_launcher_accent">#CF6A4C</color>
+</resources>
