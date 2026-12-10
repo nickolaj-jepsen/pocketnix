@@ -100,8 +100,8 @@ class Console:
         """cmd's exit code, and its output's lines without escapes or blank lines.
 
         The markers around the output are printed, never typed, so neither the tty's echo nor
-        readline's redraw of the command line matches them. The guest's own console output (systemd's
-        status, the kernel's) can still land between them, but as whole lines of its own.
+        readline's redraw of the command line matches them. systemd's status lines, until `shell`
+        quiets them, land between them as whole lines and escapes.
         """
         end = time.monotonic() + timeout
         with self.cv:
@@ -201,6 +201,11 @@ class Vm:
     def shell(self):
         if not self.con.expect(PROMPT, LONG):
             fail("no shell on hvc0")
+        # The kernel's console messages reach hvc0 past the tty's locks, so one can split an output line
+        # anywhere, markers included. SIGRTMIN+21 turns PID 1's status lines off.
+        rc, _ = self.con.run("sudo dmesg --console-off && sudo kill -s RTMIN+21 1", "QUIET")
+        if rc:
+            fail(f"couldn't quiet the console: rc {rc}")
 
     def exits_with(self, reason):
         try:
