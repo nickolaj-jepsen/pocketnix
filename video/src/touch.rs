@@ -89,6 +89,18 @@ impl Touchscreen {
         Ok(Self { conn, contacts: Contacts::default() })
     }
 
+    /// Whether the helper still holds the connection: it reads end-of-file once the helper is gone
+    /// or has dropped this client for another. A write finds that out only when a touch comes.
+    pub fn is_alive(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let mut byte = 0u8;
+        // SAFETY: a one-byte buffer, and a socket the connection owns.
+        let n = unsafe {
+            libc::recv(self.conn.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT)
+        };
+        n != 0 && (n > 0 || std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock)
+    }
+
     /// Applies a TOUCH_* over the stream's current size. An error means the helper is gone.
     pub fn handle(&mut self, ev: TouchEvent, size: (u32, u32)) -> Result<()> {
         let Some(contact) = self.contacts.contact(ev, size) else {
@@ -109,6 +121,25 @@ mod tests {
     use super::*;
 
     const SIZE: (u32, u32) = (1280, 720);
+
+    #[test]
+    fn a_connection_is_alive_until_the_helper_drops_it() {
+        let dir = std::env::temp_dir().join(format!("pocketnix-touch-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("touch.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let helper = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            conn.write_all(&[READY]).unwrap();
+            conn
+        });
+        let touch = Touchscreen::connect(&socket).unwrap();
+        let helper_side = helper.join().unwrap();
+        assert!(touch.is_alive());
+        drop(helper_side);
+        assert!(!touch.is_alive());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_position_is_normalised_over_the_stream_size() {

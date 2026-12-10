@@ -1234,7 +1234,7 @@
       };
       terminal.profiles.env.command = ''printf 'wayland:[%s]\n' "$WAYLAND_DISPLAY"'';
     };
-    # What a guest from before the touch helper has: a `uinput` group, which its users may be in.
+    # A `uinput` group a process may hold: it must not open the node.
     users.groups.uinput = {};
     environment.systemPackages = [probe pkgs.ffmpeg-headless pkgs.wayland-utils pkgs.procps];
     # Neither root nor the session user: the bridge must refuse it.
@@ -1388,7 +1388,8 @@ in
       with subtest("a third uid is refused by the touch helper, past the file modes"):
           touch = phone.succeed("systemctl show -P Listen pocketnix-touch.socket").split()[0]
           phone.succeed(f"stat -c '%a %U' {touch} | grep -x '600 nixos'")
-          phone.fail("runuser -u third -- video-probe touch_stranger")
+          out = phone.fail("runuser -u third -- video-probe touch_stranger 2>&1")
+          assert "Permission denied" in out, out
           phone.succeed(f"chmod 666 {touch}")
           print(phone.succeed("runuser -u third -- video-probe touch_stranger 2>&1"))
           phone.succeed(f"chmod 600 {touch}")
@@ -1401,6 +1402,10 @@ in
           print(step(phone, "malformed"))
           helper_log = phone.succeed("journalctl -u pocketnix-touch.service -o cat --no-pager")
           assert "refused a message" in helper_log, helper_log
+
+      with subtest("a helper that restarted is reconnected: a tap reaches the client again"):
+          phone.succeed("systemctl restart pocketnix-touch.service")
+          print(step(phone, "touch"))
 
       with subtest("the clipboard crosses between the two displays"):
           assert unit_state(phone, "pocketnix-desktop-clipboard.service") == "active"

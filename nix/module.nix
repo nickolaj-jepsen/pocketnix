@@ -872,9 +872,10 @@ in {
           message = "pocketnix.guest.user `${cfg.user}` is not in users.users";
         }
         {
-          # It goes unquoted into a udev rule's RUN string.
-          assertion = builtins.match "[a-z_][a-z0-9_-]*" cfg.user != null;
-          message = "pocketnix.guest.user `${cfg.user}` must match [a-z_][a-z0-9_-]*";
+          # It goes unquoted into the touch device's udev rule, which only the video backend has;
+          # `UserNamePattern` holds no character a RUN string or a shell would read otherwise.
+          assertion = !videoBackend || builtins.match (wire.values wire.agent.selections).UserNamePattern cfg.user != null;
+          message = "pocketnix.guest.user `${cfg.user}` must match ${(wire.values wire.agent.selections).UserNamePattern} with the video backend";
         }
         {
           assertion = lib.allUnique hostPorts;
@@ -1282,8 +1283,8 @@ in {
     (mkIf videoBackend {
       # The touch helper alone opens /dev/uinput, by a group no user is in: whoever can open it can
       # make any input device. It takes contacts from the session user's bridge, and nothing else.
-      # Not `uinput`, which an earlier design put the session user in: a process keeps its groups
-      # across a switch, so that user's running processes would still open the node.
+      # Not `uinput`: a process keeps its supplementary groups across a switch, so a group any user
+      # ever held can't guard the node.
       boot.kernelModules = ["uinput"];
       # Not named as the service: its dynamic user would then collide with the group.
       users.groups.pocketnix-uinput = {};

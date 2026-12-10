@@ -92,6 +92,7 @@ impl Bridge {
             return refuse(fd, proto::CODE_INVALID, "no usable size");
         };
         self.end_stream();
+        self.check_touch();
         if self.desktop.is_none()
             && let Err(e) = self.connect_desktop()
         {
@@ -116,14 +117,7 @@ impl Bridge {
     fn connect_desktop(&mut self) -> Result<()> {
         // Before sway, whose libinput backend finds the device among those present; a client
         // started after it has the capability from the start.
-        if self.touch.is_none()
-            && let Some(socket) = &self.options.touch_socket
-        {
-            match Touchscreen::connect(socket) {
-                Ok(t) => self.touch = Some(t),
-                Err(e) => eprintln!("no touchscreen, so Touch mode is off: {e:#}"),
-            }
-        }
+        self.connect_touch();
         let running = desktop::start(&self.options)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").context("no XDG_RUNTIME_DIR")?;
         let socket = std::path::Path::new(&runtime).join(&running.display);
@@ -143,6 +137,30 @@ impl Bridge {
         File::create(&self.options.input_ready)
             .with_context(|| format!("creating {}", self.options.input_ready.display()))?;
         Ok(())
+    }
+
+    fn connect_touch(&mut self) {
+        if self.touch.is_none()
+            && let Some(socket) = &self.options.touch_socket
+        {
+            match Touchscreen::connect(socket) {
+                Ok(t) => self.touch = Some(t),
+                Err(e) => eprintln!("no touchscreen, so Touch mode is off: {e:#}"),
+            }
+        }
+    }
+
+    /// Before a Hello is answered: a connection the helper dropped is replaced, once, so that
+    /// `touch` in the answer is what a TOUCH_* would meet.
+    fn check_touch(&mut self) {
+        if self.touch.as_ref().is_some_and(|t| !t.is_alive()) {
+            eprintln!("the touch helper dropped the connection");
+            self.touch = None;
+        }
+        self.connect_touch();
+        if let Some(d) = self.desktop.as_mut() {
+            d.touch = self.touch.is_some();
+        }
     }
 
     fn on_message(&mut self, message: Incoming) {
@@ -229,14 +247,12 @@ impl Bridge {
         }
     }
 
-    /// A helper that's gone takes touch with it, and later answers say so.
+    /// A helper that's gone is reconnected once; if that fails, touch is off and later answers say so.
     fn touch_handled(&mut self, result: Result<()>) {
         if let Err(e) = result {
-            eprintln!("touch is off: {e:#}");
+            eprintln!("touch connection lost: {e:#}");
             self.touch = None;
-            if let Some(d) = self.desktop.as_mut() {
-                d.touch = false;
-            }
+            self.check_touch();
         }
     }
 

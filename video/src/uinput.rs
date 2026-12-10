@@ -179,6 +179,7 @@ impl Device {
             }
             ioctl(&file, UI_ABS_SETUP, setup.as_ptr().cast())?;
         }
+        // The vendor and product are the udev rule's (`pocketnix.guest` in nix/module.nix) to match.
         // struct uinput_setup: input_id (bus, vendor, product, version), the name, ff_effects_max.
         let mut setup = [0u8; 92];
         for (at, v) in [(0, 0x06u16), (2, 0x1209), (4, 0x7070), (6, 1)] {
