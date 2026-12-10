@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.gui.H264Forge.unit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** docs/gui-protocol.md's "Checking a unit": what a guest could forge, refused before a decoder sees it. */
@@ -76,6 +77,29 @@ class H264UnitTest {
         )
         for ((name, s) in forged) assertNotNull(name, key(s, PPS, IDR))
     }
+
+    @Test
+    fun onlyTheProfilesX264MakesPass() {
+        for (p in listOf(66, 77, 100)) assertNull("profile $p", key(sps(1122, 504, profile = p), PPS, IDR))
+        for (p in listOf(0, 88, 255)) assertContains("profile $p", "profile_idc", key(sps(1122, 504, profile = p), PPS, IDR))
+    }
+
+    @Test
+    fun aPocCycleIsAtMostH264s() {
+        assertNull(key(sps(1122, 504, pocCycle = 255), PPS, IDR))
+        assertContains("pic_order_cnt", key(sps(1122, 504, pocCycle = 256), PPS, IDR))
+    }
+
+    @Test
+    fun aLongParameterSetIsRefusedUnread() {
+        // Trailing bytes the reader never gets to: only the length can refuse these.
+        assertContains("SPS", key(goodSps + ByteArray(2000) { 0x55 }, PPS, IDR))
+        assertContains("PPS", key(goodSps, PPS + ByteArray(2000) { 0x55 }, IDR))
+    }
+
+    private fun assertContains(token: String, problem: String?) = assertContains(token, token, problem)
+
+    private fun assertContains(what: String, token: String, problem: String?) = assertTrue("$what: $problem", problem?.contains(token) == true)
 
     @Test
     fun aHugeExpGolombIsNoSize() {

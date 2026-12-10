@@ -42,7 +42,9 @@ internal object H264Forge {
         scalingLists: Boolean = false,
         level: Int = 31,
         spsId: Int = 0,
-        direct8x8: Boolean = true
+        direct8x8: Boolean = true,
+        /** pic_order_cnt_type 1 with this many reference frames in its cycle; type 2 when null. */
+        pocCycle: Int? = null
     ): ByteArray {
         val mbsWide = (width + 15) / 16 + extraMbs
         val mbsHigh = (height + 15) / 16 + extraMbs
@@ -65,7 +67,16 @@ internal object H264Forge {
             }
         }
         b.ue(0)
-        b.ue(2)
+        if (pocCycle == null) {
+            b.ue(2)
+        } else {
+            b.ue(1)
+            b.bits(0, 1)
+            b.se(0)
+            b.se(0)
+            b.ue(pocCycle)
+            repeat(pocCycle) { b.se(1) }
+        }
         b.ue(1)
         b.bits(0, 1)
         b.ue(mbsWide - 1)

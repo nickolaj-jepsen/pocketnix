@@ -38,6 +38,7 @@ internal object H264Unit {
                     if (!keyframe) return "an SPS outside a keyframe"
                     if (++sps > 1) return "a second SPS"
                     if (pps > 0 || idr > 0) return "an SPS out of order"
+                    if (n.end - n.start > MAX_PARAMETER_SET) return "an SPS of ${n.end - n.start} bytes"
                     Sps.problem(unit, n.start + 1, n.end, width, height)?.let { return it }
                 }
 
@@ -46,6 +47,7 @@ internal object H264Unit {
                     if (sps == 0) return "a PPS before its SPS"
                     if (++pps > 1) return "a second PPS"
                     if (idr > 0) return "a PPS out of order"
+                    if (n.end - n.start > MAX_PARAMETER_SET) return "a PPS of ${n.end - n.start} bytes"
                 }
 
                 NAL_SEI, NAL_AUD -> {}
@@ -108,6 +110,9 @@ internal object H264Unit {
     private const val NAL_SPS = 7
     private const val NAL_PPS = 8
     private const val NAL_AUD = 9
+
+    // Past any real one, scaling lists included: what's read of an SPS is copied first.
+    private const val MAX_PARAMETER_SET = 1024
 }
 
 /** An SPS's fields the check goes by. H.264 7.3.2.1.1. */
@@ -121,10 +126,11 @@ private object Sps {
 
     private fun check(b: BitReader, width: Int, height: Int): String? {
         val profile = b.bits(8)
+        if (profile !in PROFILES) return "an SPS of profile_idc $profile"
         b.bits(8)
         b.bits(8)
         b.ue()
-        if (profile in HIGH_PROFILES) {
+        if (profile == HIGH) {
             val chroma = b.ue()
             if (chroma != CHROMA_420) return "an SPS with chroma_format_idc $chroma"
             val luma = b.ue()
@@ -142,6 +148,7 @@ private object Sps {
                 b.se()
                 b.se()
                 val cycle = b.ue()
+                if (cycle > MAX_POC_CYCLE) return "an SPS with $cycle frames in its pic_order_cnt cycle"
                 var i = 0L
                 while (i < cycle) {
                     b.se()
@@ -232,8 +239,13 @@ private object Sps {
         }
     }
 
-    // The profiles whose SPS says its chroma format and depth; the rest are 4:2:0 at 8 bits by definition.
-    private val HIGH_PROFILES = setOf(100L, 110L, 122L, 244L, 44L, 83L, 86L, 118L, 128L, 138L, 139L, 134L, 135L)
+    // Baseline, Main and High: what x264 makes of 8-bit 4:2:0, at any preset. High's SPS says its chroma format and
+    // depth; the others are 4:2:0 at 8 bits by definition.
+    private const val HIGH = 100L
+    private val PROFILES = setOf(66L, 77L, HIGH)
+
+    // H.264's own bound on num_ref_frames_in_pic_order_cnt_cycle.
+    private const val MAX_POC_CYCLE = 255L
     private const val CHROMA_420 = 1L
     private const val MB = 16L
 

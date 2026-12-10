@@ -371,7 +371,9 @@ the stream, in the COMMIT and COMMIT_DATA frames. PAGES doesn't apply.
 **Checking a unit.** Guest output reaches a hardware decoder, so before a unit does,
 the app checks it, and any failure is a protocol error. NAL types are only 1, 5, 6, 7,
 8 and 9. A FULL commit holds one SPS, one PPS and IDR slices; any other commit holds no
-SPS, PPS or IDR slice. The SPS says 4:2:0, 8-bit, `frame_mbs_only`, and a cropped size
+SPS, PPS or IDR slice. An SPS or PPS is at most 1024 bytes. The SPS is of `profile_idc`
+66, 77 or 100 (Baseline, Main or High), has at most 255 frames in a `pic_order_cnt_type` 1
+cycle, and says 4:2:0, 8-bit, `frame_mbs_only`, and a cropped size
 matching the commit's as above, with no left or top crop and at most 15 pixels cropped
 from the right or bottom. The app checks a decoder's output against the commit's size as
 above too, and drops an output that differs.
