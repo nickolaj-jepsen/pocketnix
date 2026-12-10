@@ -21,6 +21,7 @@ sdk=$(grep -- '-androidsdk$' <<<"$built")/libexec/android-sdk
 jdk=$(grep -- '-openjdk-' <<<"$built")
 pocketnix=$(nix build --no-link --print-out-paths "$repo#pocketnix-cli" 2>>"$avd/logs/nix-sdk.log")/bin/pocketnix
 cat >"$STATE/env.sh" <<ENV
+unset ADB_SERVER_SOCKET
 export ANDROID_ADB_SERVER_PORT=$adb_port ADB_MDNS_AUTO_CONNECT=none ANDROID_SERIAL=emulator-$port
 export ANDROID_SDK_ROOT=$sdk ANDROID_HOME=$sdk ANDROID_USER_HOME=$avd/android ANDROID_AVD_HOME=$avd/avd
 export PATH=$sdk/platform-tools:$(ls -d "$sdk"/build-tools/* | tail -1):$jdk/bin:\$PATH
@@ -51,7 +52,11 @@ CFG
 fi
 # Only the emulator's: a server left to scan USB would contend for a plugged-in phone.
 adb --one-device "$ANDROID_SERIAL" start-server >/dev/null 2>&1
-(unset LD_LIBRARY_PATH; exec "$sdk/emulator/emulator" -avd "g$api" -port $port -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect) >"$avd/logs/emulator.log" 2>&1 &
+# netsimd's discovery file (netsim.ini) lives in TMPDIR, so a private one keeps another emulator
+# on this machine from attaching to this run's netsimd, which outlives the emulator.
+rm -rf "$avd/tmp"
+mkdir -p "$avd/tmp"
+(unset LD_LIBRARY_PATH; export TMPDIR=$avd/tmp; exec "$sdk/emulator/emulator" -avd "g$api" -port $port -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect) >"$avd/logs/emulator.log" 2>&1 &
 echo $! >"$STATE/emulator.pid"
 end=$(($(date +%s) + 240))
 until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
