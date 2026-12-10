@@ -102,6 +102,18 @@ public class PocketnixVtTest extends TerminalTestCase {
         assertSixelThenPrints(ESC + "Pzabc" + ESC + "[0m");
     }
 
+    public void testAnApcCutShortEndsAtTheNextEscape() {
+        assertSixelThenPrints(ESC + "_Ga=T,f=100,t=d,m=1;" + b64("png") + ESC + "[0m");
+    }
+
+    public void testAnOscTitleCutShortEndsAtTheNextEscape() {
+        assertSixelThenPrints(ESC + "]0;a title" + ESC + "[0m");
+    }
+
+    public void testAnOscCutShortByTwoEscapesEndsAtTheLast() {
+        assertSixelThenPrints(ESC + "]0;a title" + ESC + ESC + "[0m");
+    }
+
     // Kitty graphics.
 
     private final List<int[]> mPlaced = new ArrayList<>();

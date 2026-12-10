@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS ended by any ESC, no throw at any size.
+// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS, OSC or APC ended by any ESC, no throw at any size.
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -90,10 +90,8 @@ public final class TerminalEmulator {
      *   {@link #receiveOscEsc(int)} is called for the next code point.
      *   - If the next code point is a `\` for `ST`, then {@link #doOsc(String)} is
      *     called to process the OSC command.
-     *   - If the next code point is not a `\`, then {@link #mEscapeState} is set back to
-     *     {@link #ESC_OSC} as `ESC` may be part of command data as so it is added to
-     *     {@link #mTerminalControlArgs}, and for later code points {@link #receiveOsc(int)} is called
-     *     instead.
+     *   - If the next code point is not a `\`, the OSC is cancelled, as in xterm, and the `ESC`
+     *     starts an escape sequence with that code point.
      * <p>
      * While an `OSC` is being received, {@link #mOscType} may be set to the command type when it
      * has been fully received by {@link #setOscTypeVariables()}.
@@ -158,10 +156,8 @@ public final class TerminalEmulator {
      *   {@link #receiveApcEsc(int)} is called for the next code point.
      *   - If the next code point is a `\` for `ST`, then {@link #doApc()} is called to
      *     process the APC command.
-     *   - If the next code point is not a `\`, then {@link #mEscapeState} is set back to
-     *     {@link #ESC_APC} as `ESC` may be part of command data as so it is added to
-     *     {@link #mTerminalControlArgs}, and for later code points {@link #receiveApc(int)} is called
-     *     instead.
+     *   - If the next code point is not a `\`, the APC is cancelled, as in xterm, and the `ESC`
+     *     starts an escape sequence with that code point.
      * <p>
      * Currently, APC commands are only parsed, but ignored as none are supported.
      * <p>
@@ -934,6 +930,8 @@ public final class TerminalEmulator {
                     // XXX: Ignore escape when reading device control sequence, since it may be part of string terminator.
                     ESC_DCS__ESC = true;
                     return;
+                } else if (mEscapeState == ESC_OSC__ESC) {
+                    receiveOscEsc(b);
                 } else if (mEscapeState != ESC_OSC) {
                     startEscapeSequence();
                 } else {
@@ -2736,6 +2734,17 @@ public final class TerminalEmulator {
     }
 
     /**
+     * Ends an OSC or APC string unfinished at an ESC that isn't ST, and starts the escape sequence that ESC begins with
+     * {@code b}. A control string holds no ESC (ECMA-48): without this, a string cut short (an image piped through
+     * `head`) swallows all later output.
+     */
+    private void cancelControlStringAt(final int b) {
+        abortSequence();
+        startEscapeSequence();
+        processCodePoint(b);
+    }
+
+    /**
      * Receive {@link #ESC_APC__ESC}. Check its docs for more info.
      */
     private void receiveApcEsc(final int b) {
@@ -2744,17 +2753,8 @@ public final class TerminalEmulator {
                 doApc();
                 clearApcTypeVariables();
                 break;
-            case 27:
-                // One ESC was data, and this one may start the terminator.
-                if (!collectTerminalControlArgs(27)) return;
-                continueSequence(ESC_APC__ESC);
-                break;
             default:
-                // The ESC character was not followed by a \, so insert the ESC and
-                // the current character in arg buffer.
-                if (!collectTerminalControlArgs(27)) return;
-                if (!collectTerminalControlArgs(b)) return;
-                continueSequence(ESC_APC);
+                cancelControlStringAt(b);
                 break;
         }
     }
@@ -2848,11 +2848,7 @@ public final class TerminalEmulator {
                 clearOscTypeVariables();
                 break;
             default:
-                // The ESC character was not followed by a \, so insert the ESC and
-                // the current character in arg buffer.
-                if (!collectTerminalControlArgs(27)) return;
-                if (!collectTerminalControlArgs(b)) return;
-                continueSequence(ESC_OSC);
+                cancelControlStringAt(b);
                 break;
         }
     }
