@@ -30,6 +30,10 @@
             perWindowVideo = true;
           };
         };
+        # The store is the host's, seen through an overlay, and the guest's Nix database
+        # registers only the system's closure: the collection in the agent's prune after boot
+        # leaves a held run's guest without /run/current-system/sw. Null skips it.
+        pocketnix.guest.updates.keepGenerations = null;
         networking.firewall.enable = false;
         services.openssh = {
           authorizedKeysFiles = ["/tmp/shared/authorized_keys"];
