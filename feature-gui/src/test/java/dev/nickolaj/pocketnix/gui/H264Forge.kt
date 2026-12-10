@@ -44,7 +44,8 @@ internal object H264Forge {
         spsId: Int = 0,
         direct8x8: Boolean = true,
         /** pic_order_cnt_type 1 with this many reference frames in its cycle; type 2 when null. */
-        pocCycle: Int? = null
+        pocCycle: Int? = null,
+        refs: Int = 1
     ): ByteArray {
         val mbsWide = (width + 15) / 16 + extraMbs
         val mbsHigh = (height + 15) / 16 + extraMbs
@@ -77,7 +78,7 @@ internal object H264Forge {
             b.ue(pocCycle)
             repeat(pocCycle) { b.se(1) }
         }
-        b.ue(1)
+        b.ue(refs)
         b.bits(0, 1)
         b.ue(mbsWide - 1)
         b.ue(mbsHigh - 1)
@@ -97,6 +98,19 @@ internal object H264Forge {
         b.bits(0, 1)
         b.bits(1, 1)
         return byteArrayOf(0x67) + b.escaped()
+    }
+
+    /** A PPS with [sliceGroups] slice groups, cut to [bytes] bytes if given. */
+    fun pps(sliceGroups: Int = 1, bytes: Int? = null): ByteArray {
+        val b = BitWriter()
+        b.ue(0)
+        b.ue(0)
+        b.bits(0, 2)
+        b.ue(sliceGroups - 1)
+        // A slice-group type, so that a PPS ending after the count is a truncated one.
+        if (sliceGroups > 1) b.ue(2)
+        val all = byteArrayOf(0x68) + b.escaped()
+        return if (bytes == null) all else all.copyOf(bytes)
     }
 
     private class BitWriter {

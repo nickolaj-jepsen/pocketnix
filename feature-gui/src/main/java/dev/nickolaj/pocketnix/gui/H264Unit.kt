@@ -16,7 +16,7 @@ internal object H264Unit {
      * SPS or PPS.
      */
     fun problem(unit: ByteArray, keyframe: Boolean, width: Int, height: Int): String? {
-        val nals = nals(unit) ?: return "not Annex B"
+        val nals = nals(unit) ?: return "not Annex B, or more than $MAX_NALS NAL units"
         if (nals.isEmpty()) return "no NAL units"
         var sps = 0
         var pps = 0
@@ -48,6 +48,7 @@ internal object H264Unit {
                     if (++pps > 1) return "a second PPS"
                     if (idr > 0) return "a PPS out of order"
                     if (n.end - n.start > MAX_PARAMETER_SET) return "a PPS of ${n.end - n.start} bytes"
+                    Pps.problem(unit, n.start + 1, n.end)?.let { return it }
                 }
 
                 NAL_SEI, NAL_AUD -> {}
@@ -74,6 +75,7 @@ internal object H264Unit {
         var start = -1
         var i = 0
         while (i + 2 < unit.size) {
+            if (found.size >= MAX_NALS) return null
             if (unit[i + 2] > 1) {
                 i += 3
             } else if (unit[i] == ZERO && unit[i + 1] == ZERO && unit[i + 2] == ONE) {
@@ -88,7 +90,7 @@ internal object H264Unit {
                 i++
             }
         }
-        if (start < 0) return null
+        if (start < 0 || found.size >= MAX_NALS) return null
         found += Nal(start, trimZeros(unit, start, unit.size))
         return found
     }
@@ -99,6 +101,10 @@ internal object H264Unit {
         while (e > start && unit[e - 1] == ZERO) e--
         return e
     }
+
+    // x264 makes one slice per picture (one thread, no sliced threads: video/shim/encoder.c), so a unit is at most
+    // an SPS, a PPS, an SEI and a slice; the rest is room for its SEIs and sliced threads, if they come on.
+    private const val MAX_NALS = 16
 
     private const val ZERO: Byte = 0
     private const val ONE: Byte = 1
@@ -128,7 +134,8 @@ private object Sps {
         val profile = b.bits(8)
         if (profile !in PROFILES) return "an SPS of profile_idc $profile"
         b.bits(8)
-        b.bits(8)
+        val level = b.bits(8)
+        if (level > MAX_LEVEL) return "an SPS of level_idc $level"
         b.ue()
         if (profile == HIGH) {
             val chroma = b.ue()
@@ -156,7 +163,8 @@ private object Sps {
                 }
             }
         }
-        b.ue()
+        val refs = b.ue()
+        if (refs > MAX_REF_FRAMES) return "an SPS with $refs reference frames"
         b.bits(1)
         val codedWidth = (b.ue() + 1) * MB
         val mapUnits = b.ue() + 1
@@ -194,7 +202,7 @@ private object Sps {
     }
 
     /** The payload without its emulation prevention bytes. */
-    private fun unescaped(data: ByteArray, start: Int, end: Int): ByteArray {
+    fun unescaped(data: ByteArray, start: Int, end: Int): ByteArray {
         val out = ByteArrayOutputStream(end - start)
         var zeros = 0
         for (i in start until end) {
@@ -209,9 +217,9 @@ private object Sps {
         return out.toByteArray()
     }
 
-    private class Truncated : Exception()
+    class Truncated : Exception()
 
-    private class BitReader(private val bytes: ByteArray) {
+    class BitReader(private val bytes: ByteArray) {
         private var at = 0L
 
         fun bits(n: Int): Long {
@@ -244,6 +252,14 @@ private object Sps {
     private const val HIGH = 100L
     private val PROFILES = setOf(66L, 77L, HIGH)
 
+    // The most H.264 defines (6.2, level 6.2): x264 picks the smallest level a picture size and rate need, and the
+    // largest the protocol admits fits it. A decoder sizes its picture buffer by level.
+    private const val MAX_LEVEL = 62L
+
+    // What x264's ultrafast preset makes (one reference frame, no B-frames), as video/shim/encoder.c leaves it; a
+    // decoder's picture buffer grows with it, up to 16.
+    private const val MAX_REF_FRAMES = 1L
+
     // H.264's own bound on num_ref_frames_in_pic_order_cnt_cycle.
     private const val MAX_POC_CYCLE = 255L
     private const val CHROMA_420 = 1L
@@ -255,4 +271,20 @@ private object Sps {
     private const val SCALING_LISTS = 8
     private const val SMALL_SCALING_LISTS = 6
     private const val MAX_UE_ZEROS = 32
+}
+
+/** A PPS's first fields. H.264 7.3.2.2. */
+private object Pps {
+    /** What's wrong with the PPS payload at [start] until [end] of [data], or null if it passes. */
+    fun problem(data: ByteArray, start: Int, end: Int): String? = try {
+        val b = Sps.BitReader(Sps.unescaped(data, start, end))
+        b.ue()
+        b.ue()
+        b.bits(1)
+        b.bits(1)
+        val groups = b.ue()
+        if (groups != 0L) "a PPS with ${groups + 1} slice groups" else null
+    } catch (_: Sps.Truncated) {
+        "a PPS that ends early"
+    }
 }

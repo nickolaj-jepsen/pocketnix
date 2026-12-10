@@ -56,7 +56,7 @@ class H264UnitTest {
         assertNull(key(sps(1122, 504, scalingLists = true), PPS, IDR))
     }
 
-    /** The table B9 asks for. */
+    /** The forged SPSes a decoder must not see. */
     @Test
     fun forgedSpsesAreRefused() {
         val forged = mapOf(
@@ -73,9 +73,25 @@ class H264UnitTest {
             "interlaced" to sps(1122, 504, frameMbsOnly = false),
             "a left crop" to sps(1122, 504, cropLeft = 2),
             "a top crop" to sps(1122, 504, cropTop = 2),
-            "ending early" to goodSps.copyOf(6)
+            "ending early" to goodSps.copyOf(6),
+            "16 reference frames" to sps(1122, 504, refs = 16),
+            "a level above the highest" to sps(1122, 504, level = 63)
         )
         for ((name, s) in forged) assertNotNull(name, key(s, PPS, IDR))
+    }
+
+    @Test
+    fun aPpsWithSliceGroupsOrWithoutItsFieldsIsRefused() {
+        assertNull(key(goodSps, H264Forge.pps(sliceGroups = 1), IDR))
+        assertContains("slice groups", key(goodSps, H264Forge.pps(sliceGroups = 2), IDR))
+        assertContains("PPS", key(goodSps, byteArrayOf(0x68), IDR))
+        assertContains("PPS", key(goodSps, H264Forge.pps(sliceGroups = 1, bytes = 1), IDR))
+    }
+
+    @Test
+    fun aUnitHoldsFewNalUnits() {
+        assertNull(delta(*Array(16) { SLICE }))
+        assertNotNull(delta(*Array(17) { SLICE }))
     }
 
     @Test
