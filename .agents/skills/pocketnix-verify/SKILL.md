@@ -55,6 +55,13 @@ Fast loops run inside `nix develop`.
 | `compositor/` | `cargo test` in `compositor/`; for speed, `bench --local` with and without `--guest-ram` (`docs/development.md`, "Benchmarks") | the `compositor` check, and `gui` when the app-facing behaviour changed |
 | `app/`, `core/`, `core-ui/`, `testing/`, `feature-*/`, `engine-*/` | `nix run .#gradle -- :<module>:testDebugUnitTest --tests '*<Name>*'` (without `:<module>:`, modules without a match fail on the filter) | `nix run .#gradle -- testDebugUnitTest lintDebug` |
 | a `build.gradle.kts`'s `project(":…")` | `nix build -L .#checks.x86_64-linux.module-deps` | the same |
+| `video/` | `cargo test` in `video/` | the `video` check (the stream as the app drives it) |
+| the video bridge, the app's video backend or per-window decode, seen by the app | `scripts/emulator/video.sh`: the debug app on an emulator against a desktop VM, whose README section is the source for its use | the same, once |
+| per-window video in the compositor (`per_window_video` tests in `compositor/tests/gui.rs`) | `cargo test per_window_video` in `compositor/` | the `compositor` check |
+| `engine-remote/`, `nix/remote*.nix`, the Go `remote` tag | the one of `remote`, `remote-hm`, `remote-config`, `go-remote` that covers it (each file under `nix/` opens with what it covers) | all four |
+| `engine-qemu/` | `nix build -L .#checks.x86_64-linux.qemu-engine` | the same |
+| `feature-terminal/`'s libghostty-vt side | `feature-terminal/AGENTS.md` | `ghostty-fuzz` when the `ghostty` input moves |
+| `third-party/`, copied or vendored source, notices | `nix build -L .#checks.x86_64-linux.provenance` | `provenance` and `third-party` |
 | `nix/`, `example/` | build the one VM test that covers it | `agent`, `gui`, and `avf-boot` for boot or image changes |
 | a module option or its description | `nix run .#options-doc` | the `options-doc` check |
 | `nix/managed/`, the module's `managed` options | the `managed` check (evaluation only) | `managed`, `managed-boot` (the base image's first boot, as a VM test), and `managed-all` (aarch64, CI builds it) |
@@ -72,6 +79,12 @@ there goes through binfmt or the remote builder ("What it costs"), except
 Each VM test's file under `nix/` opens with what it covers. They need KVM
 and run on x86_64; `avf-boot` boots the real image under TCG and on x86_64
 needs aarch64 builds.
+
+Per-window video starts only for a surface the compositor counts busy
+(`ENTER_CHANGES` within `ENTER_OVER`, `compositor/src/video.rs`). The emulator's pixel
+path is slow, so a full-size `noise` client never gets there: run it small, with
+`pocketnix-gui-bench client --mode noise --res <small>`, and read `videoCommits` in
+`control stats`.
 
 ## What it costs
 

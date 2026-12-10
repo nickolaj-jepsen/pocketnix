@@ -43,7 +43,7 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 | `paste --tab <id>` | Shows the tab and pastes the phone's clipboard into it, as a selection's Paste does. Android lets only the app in the foreground read the clipboard, so otherwise this answers an error. |
 | `offers` | Prints the port forward offers of this guest boot, one `port=<guest> state=<offered\|dismissed\|allowed> phone=<port\|->` line per guest port the agent reported (`forwardOffers` must be on). An allowed port stays listed through the grace period after its listener goes, then drops out. |
 | `offer <port> allow\|dismiss` | Answers an offer as its notification's buttons do. `allow` returns once the phone port listens, and fails with the reason when it couldn't. |
-| `stats` | Prints the GUI link's counters and latency histograms, with the last launch's `guestRam` and `gpu`, and under `terminal` whether the screen is shown and each tab's engine and counters (`TerminalCounters`), as one line of JSON (what `pocketnix bench` samples). On the video backend, the counter `videoDecoded` and the histogram `videoDecode` are decoded frames and their decode latency. |
+| `stats` | Prints the GUI link's counters and latency histograms, with the last launch's `guestRam` and `gpu`, and under `terminal` whether the screen is shown and each tab's engine and counters (`TerminalCounters`), as one line of JSON (what `pocketnix bench` samples). On the video backend, the counter `videoDecoded` and the histogram `videoDecode` are decoded frames and their decode latency. With `gui.videoEncoding` on, the per-window video counters `videoCommits`, `videoFallbacks`, `videoCommitsDropped` and `videoPictures` count what the app decoded and what it fell back from (`GuiStats` and `WindowVideo` say what each counts). |
 | `knob [<id> [<value>]]` | Without arguments, lists the knobs this build shows as `<id>=<value><TAB><type> <scope> <visibility>`, which the app reports itself (`KnobRegistry.all`). With an id, prints its value. With a value, sets it: a before-boot knob that changes on a running VM stops it, sets the value and starts it; a stopped VM stays stopped, and the same value does nothing. An unknown id or a value the knob doesn't take fails before anything changes. |
 | `logcat [--follow]` | Prints the log (main, system, crash and events buffers) of every process running as the app's uid, so it keeps lines from before a crash or restart, with the other uids' lines that name the app. `--follow` streams it. Works on release builds too (`--package`). |
 | `lift-limit [--restore]` | Takes the app out of Android's memory limit until the phone reboots (`docs/development.md`, "Android's memory limit"). Works on release builds too. |
@@ -94,6 +94,24 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
   later starts go without. `pocketnix control logcat | grep -E 'VM running|GPU'`
   shows each launch and fallback with its `guestRam=`, so a crosvm death
   under the GPU and guest RAM together shows both.
+
+## The video backend and per-window video
+
+- `pocketnix control knob gui.backend video` picks the video backend on a guest that
+  offers both; `menu --main Desktop` opens it. On the desktop's `gui backend=video …`
+  line, `touch=` is the bridge's answer: Touch mode reaches the desktop's clients only
+  when it is true, and otherwise the app uses Pointer. After a switch that adds
+  `video` to a guest, touch comes only after a reboot (`docs/configuration.md`,
+  "Graphical apps").
+- `pocketnix control knob gui.videoEncoding true` (debug builds) offers per-window
+  video to the compositor, which starts it only for a busy surface. Read the effect in
+  `stats` (the app's four counters) and in the compositor's own, which `pocketnix bench`
+  reads beside them.
+- `pocketnix bench run --knob gui.backend=video <workload>` opens the desktop itself, and
+  `bench report` adds a "per-window video" table when a run has the counters
+  (`docs/development.md`, "Benchmarks"). On an emulator pass `--serial`; the video
+  harness (`scripts/emulator/README.md`) sets one up with `pocketnix` ready in its
+  `env.sh`.
 
 ## A managed guest
 
