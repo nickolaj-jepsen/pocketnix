@@ -14,7 +14,8 @@ GUI backends and per-window video, `wev` and `pocketnix-gui-bench`. It builds th
 new ones. `video.sh -h` lists its arguments; its ports are the `console_port` line's variables.
 
 - `video.sh`: opens the Desktop, taps a `wev` window there and prints PASS or FAIL, the
-  decoded frames and `wev`'s press.
+  decoded frames and `wev`'s press. PASS proves a `wl_touch` down reached `wev`: touch is the app's
+  default input mode when the guest has a touchscreen, so a pointer press alone fails the run.
 - `video.sh -- <command>…` or `--keep`: brings it all up, sets `--knob <id>=<value>`s and opens
   the Desktop (`--no-desktop` leaves `gui.backend` as it is), then runs the command, or holds
   until signalled. Its environment is `$POCKETNIX_HARNESS_STATE/env.sh`: `adb` on the
@@ -23,7 +24,7 @@ new ones. `video.sh -h` lists its arguments; its ports are the `console_port` li
   comments say how to use them. `guest-client` names its unit afresh each run: a reused name
   replays the old unit's journal.
 
-One run at a time holds `$XDG_RUNTIME_DIR/pocketnix-video-harness.lock`; another waits, says so
+One run at a time holds `$XDG_RUNTIME_DIR/pocketnix-video-harness.lock` (`video.sh` exits when `XDG_RUNTIME_DIR` is unset); another waits, says so
 and has no timeout, and touches nothing in the state directory until it has the lock. `--keep`
 holds the lock until it is signalled. The emulator runs with its own `TMPDIR`, where `netsimd`
 writes the `netsim.ini` that emulators find it by, so no other emulator attaches to the run's

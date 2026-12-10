@@ -1227,7 +1227,7 @@ in
           with subtest(f"step: {s}"):
               print(step(phone, s))
 
-      with subtest("a third uid is refused by peer credentials, past the file modes (B7, B8)"):
+      with subtest("a third uid is refused by peer credentials, past the file modes"):
           assert phone.succeed("stat -c %a /run/user/1000").strip() == "700"
           phone.succeed("stat -c %a " + SOCKET + " | grep -x 600")
           # With the modes as they are, it doesn't reach any of them.
@@ -1243,7 +1243,7 @@ in
           # Root still is admitted: the agent's way in.
           step(phone, "replace")
 
-      with subtest("the touchscreen is the session user's alone, and a third uid is refused (B7)"):
+      with subtest("the touchscreen is the session user's alone, and a third uid is refused"):
           event = phone.succeed("grep -lx 'pocketnix touch' /sys/class/input/event*/device/name").split("/")[4]
           for path in ("/dev/uinput", f"/dev/input/{event}"):
               phone.succeed(f"stat -c '%a %G' {path} | grep -x '660 uinput'")

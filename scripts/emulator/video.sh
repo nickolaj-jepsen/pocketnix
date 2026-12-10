@@ -53,7 +53,9 @@ until_ok() {
 }
 
 # The lock comes before anything touches $state: a run that waits must leave the live run's files alone.
-lock=${XDG_RUNTIME_DIR:-/tmp}/pocketnix-video-harness.lock
+# No /tmp fallback: another uid could pre-create and hold the lock there.
+[[ ${XDG_RUNTIME_DIR:-} == /* ]] || { echo "video.sh: XDG_RUNTIME_DIR isn't set; a login session sets it" >&2; exit 1; }
+lock=$XDG_RUNTIME_DIR/pocketnix-video-harness.lock
 exec 9>>"$lock"
 if ! flock -n 9; then
   step "wait for the run holding $lock"
@@ -269,10 +271,11 @@ until_ok 30 drawn || fail "no frame after wev mapped: $(decoded) decoded"
 step "tap the middle of the screen"
 read -r w h < <(adb shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
 adb shell input tap $((w / 2)) $((h / 2))
-tapped() { grep -qE 'wl_pointer\] button: .*pressed|wl_touch\] down' <<<"$(guest-journal "$unit")"; }
+# Touch is the default input mode when the bridge's Hello answer says touch, so a pointer press would mean it fell back.
+tapped() { grep -qE 'wl_touch\] down' <<<"$(guest-journal "$unit")"; }
 until_ok 20 tapped || fail "no press in wev: $(guest-journal "$unit" | grep -E 'wl_pointer|wl_touch' | tail -3 | tr '\n' ' ')"
 guest-journal "$unit" >"$log/wev.log"
 frames=$(decoded)
 echo "decoded frames: $frames"
-echo "wev: $(grep -cE 'wl_pointer\]|wl_touch\]' "$log/wev.log") pointer or touch events, $(grep -E 'wl_pointer\] button: .*pressed|wl_touch\] down' "$log/wev.log" | head -1)"
+echo "wev: $(grep -cE 'wl_pointer\]|wl_touch\]' "$log/wev.log") pointer or touch events, $(grep -E 'wl_touch\] down' "$log/wev.log" | head -1)"
 ctl stats >"$log/stats.json"

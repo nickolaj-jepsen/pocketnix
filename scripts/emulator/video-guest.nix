@@ -43,6 +43,8 @@
           diskSize = 4096;
           cores = 4;
           graphics = false;
+          # The agent port hands a shell to whoever reaches it, so the guest gets no outbound network.
+          restrictNetwork = true;
           forwardPorts = [
             {
               from = "host";
