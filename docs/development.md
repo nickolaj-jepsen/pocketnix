@@ -181,6 +181,10 @@ phone with AVF: the local guest takes QEMU, and nothing asks for grants.
 
 Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
 
+`scripts/emulator/video.sh` runs the video desktop the same way, against a desktop VM
+with this checkout's guest side, for a change to the video bridge, the app's video backend
+or per-window decode. Its README section is the source for its use.
+
 ```bash
 scripts/emulator/run.sh --api 34 --debug-apk app/build/outputs/apk/debug/app-debug.apk \
   --release-apk app/build/outputs/apk/release/app-release-unsigned.apk
@@ -548,6 +552,12 @@ flowchart LR
   pty turns each `\n` into `\r\n`, so `yes` appends half as much again as it
   writes. A tab out of sight appends and never draws, so a run refuses to start
   on one and notes one that hid before its end.
+- `--knob gui.backend=video` runs a GUI workload on the video backend's desktop:
+  the bench opens it itself and starts the client on the desktop's own socket. On an
+  emulator, `--serial` and `ANDROID_ADB_SERVER_PORT` pick it (the video harness's
+  `env.sh` sets the second). With `--knob gui.videoEncoding=true` the report adds a
+  "per-window video" table of the app's and the compositor's counters
+  (`bench_report_video.go` names them).
 
 ```bash
 nix run .#bench -- run --ssh "ssh phone-usb" noise gradient scroll "scroll --res 0.5" rect touch

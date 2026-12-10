@@ -71,6 +71,11 @@ The guest compositor (`compositor/`) started from
 (`feature-gui/src/main/cpp/zstd`) is [Zstandard](https://github.com/facebook/zstd)'s,
 under its BSD licence.
 
+Earlier releases (`v0.1.0`'s README says so) carried parts of the AVF engine ported from
+[Podroid](https://github.com/ExTV/Podroid), under GPL-2.0-or-later. The tree no longer holds
+that code (git history: "remove what came from Podroid"), and `docs/development.md`'s
+[Provenance](docs/development.md#provenance) says where the third-party source that remains comes from.
+
 The APK also carries a modified [QEMU](https://www.qemu.org) (GPL-2.0-only, as its
 own program that the app runs) and the libraries inside it. Settings' Licences lists
 everything the APK carries with its licence text, and QEMU's source is published

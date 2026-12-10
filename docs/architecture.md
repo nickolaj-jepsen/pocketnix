@@ -54,7 +54,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage`, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
-| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. |
+| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. `:feature-terminal` holds two terminal engines, Termux's and libghostty-vt's (the `terminal.engine` knob picks), and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
 | `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
@@ -309,7 +309,9 @@ ref. With no app connected, a request fails instead of queueing.
 
 ## Security boundaries
 
-- Agent endpoints never leave the app process. Port forwards bind `127.0.0.1`
+- Only the app reaches an agent endpoint: on the phone, its process and its
+  children, through sockets in app-private storage; on a remote, the user's own
+  0700 runtime directory, reached over SSH. Port forwards bind `127.0.0.1`
   unless a forward sets `lan = true`.
 - Forward offers come only from the session user's listeners, and an allowed
   one binds `127.0.0.1` unless `forwardOffers.lan` is set. The agent splices a
@@ -339,7 +341,7 @@ ref. With no app connected, a request fails instead of queueing.
   compiles there unless the user says yes. Every other guest's updates arrive
   built ([Updates](updates.md)).
 - Setup is either the first-run screen's one form (a managed guest from the
-  release's base image) or `provision` (your own flake). The AVF permissions
+  release's base image) or `provision` (your own flake). An AVF guest's permissions
   need adb once either way, since only the shell user can grant them. A phone
   without AVF runs the same disk under QEMU, whatever the local record names,
   and needs neither: the first-run form alone.

@@ -88,6 +88,32 @@ pocketnix.guest.forwards = {
   listeners are offered, and an allowed one is forgotten when the guest
   reboots. A server on `::1` alone is reached too.
 
+## Graphical apps
+
+```nix
+pocketnix.guest.gui = {
+  enable = true;
+  backends = ["wayland" "video"];  # what to install; the default is wayland alone
+};
+```
+
+`gui.backends` names the GUI backends the guest installs, and the agent
+advertises them. Which one the app uses on a guest that offers both is the
+app's `gui.backend` knob ([GUI apps](gui.md#full-desktops); the knobs are
+`KnobRegistry`'s). Their descriptions in [Options](options.md) are the
+source for what each does.
+
+- `video` puts the session user in the `uinput` group, which lets that
+  user's processes create any input device in the guest, so the desktop can
+  take touch. Membership is fixed when the user's manager starts: a switch
+  that adds `video` gives touch only after a reboot or a restart of the user's
+  manager (`systemctl restart user@<uid>`). Until then the desktop works
+  without touch.
+- `gui.perWindowVideo` lets the compositor send a busy window as H.264 to an
+  app that decodes it (the app's `gui.videoEncoding` knob, debug builds). It
+  is off by default, since the encoder links x264, which is GPL
+  ([GUI protocol](gui-protocol.md#video-commits)).
+
 ## Android integration
 
 All on by default.
