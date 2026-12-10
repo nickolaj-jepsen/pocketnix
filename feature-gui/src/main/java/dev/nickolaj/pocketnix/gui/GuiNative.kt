@@ -25,8 +25,7 @@ object GuiNative : Unpacker {
         }, "gui-unpack").apply { isDaemon = true }
     }
 
-    /** The tids of the threads that decode beside the caller, of those started so far: they belong in its hint session. */
-    fun unpackTids(): IntArray = poolTids.toIntArray().apply { sort() }
+    override fun helpers(): IntArray = poolTids.toIntArray().apply { sort() }
 
     @JvmStatic private external fun zstdDecompress(src: ByteArray, srcOff: Int, srcLen: Int, dst: ByteArray, off: Int, len: Int): Int
 

@@ -43,16 +43,23 @@ import org.json.JSONObject
  * list and the launches. Owned by [GuiFeature], so windows outlive their
  * activities and a reconnect.
  */
-class GuiSession(
+class GuiSession internal constructor(
     private val app: Context,
     appVersion: String,
     /** The active guest, whose app list, icons and app settings these are. */
     private val guest: () -> GuestRecord,
-    overrides: OverrideStore = PrefsOverrideStore(app, guest)
+    overrides: OverrideStore,
+    /** What decodes the surfaces in video. */
+    decoders: SurfaceDecoders,
+    /** What unpacks commits' pixel data; asked for at the first commit, as GuiNative loads its library. */
+    unpacker: () -> Unpacker
 ) : GuiLink.Listener,
     GuiBackend,
     GuiLauncher,
     WindowSession {
+    constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest)) :
+        this(app, appVersion, guest, overrides, MediaCodecDecoders, { GuiNative })
+
     override val launcher: GuiLauncher get() = this
     override val canMoveOut: Boolean get() = true
     override val closeEndsDesktop: Boolean get() = false
@@ -62,6 +69,8 @@ class GuiSession(
     private val lock = Any()
     private val state = GuiState()
     private val link = GuiLink(appVersion, this)
+    private val unpacker by lazy(unpacker)
+    private val video: WindowVideo = WindowVideo(decoders, link::send, ::showVideo)
 
     /** The guest's app list and icons, kept for when the VM is off. */
     override val catalog = AppCatalog(catalogDir())
@@ -195,10 +204,13 @@ class GuiSession(
     /** This guest's RAM is the app's to read, which the next [start] tells the compositor. */
     @Volatile var guestRam = false
 
+    /** The next [start] offers VIDEO commits, for as many surfaces as decoders run at once. */
+    @Volatile var videoEncoding = false
+
     /** Keeps the GUI stream connected through [dialer]; [hashes] has the compositor send content hashes to check. */
     override fun start(dialer: AgentDialer, hashes: Boolean) {
         started = true
-        link.start(dialer, hashes, guestRam)
+        link.start(dialer, hashes, guestRam, if (videoEncoding) video.limit else 0)
     }
 
     /** Drops the stream; with [closeWindows] (the guest stopped, or turned GUI off) every window goes too. */
@@ -206,6 +218,7 @@ class GuiSession(
         if (!started && !closeWindows) return
         started = false
         link.stop()
+        video.reset()
         _ready.value = false
         launches.disconnected()
         synchronized(lock) { forgetAcks() }
@@ -224,6 +237,8 @@ class GuiSession(
 
     override fun connected(hello: GuiMessage.Hello) {
         _ready.value = false
+        // Each connection's encoders start over, and its seqs too.
+        video.reset()
         launches.connected(hello.instance)
         val dropped = synchronized(lock) {
             askedIcons.clear()
@@ -246,9 +261,9 @@ class GuiSession(
             is GuiMessage.Group -> {
                 val start = System.nanoTime()
                 // Decoding is the slow part, and needs no state: keep it out of the lock.
-                val g = GuiMessage.Group(msg.commits.map { c -> c.unpacked(GuiNative) { link.send(Gui.released(it)) } })
+                val g = GuiMessage.Group(msg.commits.map { c -> c.unpacked(unpacker) { link.send(Gui.released(it)) } })
                 val unpacked = System.nanoTime()
-                synchronized(lock) {
+                val epochs = synchronized(lock) {
                     val locked = System.nanoTime()
                     state.apply(g)
                     val applied = System.nanoTime()
@@ -256,16 +271,19 @@ class GuiSession(
                     GuiStats.add("lockWaitNs", locked - unpacked)
                     GuiStats.add("applyNs", applied - locked)
                     GuiStats.add("renderNs", System.nanoTime() - applied)
+                    g.commits.map { state.surfaces[it.surface]?.content?.videoEpoch ?: 0L }
                 }
+                // Once the state has checked them, and outside the lock, which a buffer's release takes.
+                for ((i, c) in g.commits.withIndex()) video.applied(c, epochs[i])
                 val work = System.nanoTime() - start
                 GuiStats.add("groups")
                 GuiStats.add("commits", msg.commits.size.toLong())
                 GuiStats.add("decodeNs", unpacked - start)
                 GuiStats.add("wireBytes", msg.commits.sumOf { it.data.size.toLong() })
-                GuiStats.add("pixelBytes", msg.commits.filter { it.buffer }.sumOf { it.pixelBytes })
+                GuiStats.add("pixelBytes", msg.commits.filter { it.buffer && !it.video }.sumOf { it.pixelBytes })
                 countEncodings(msg.commits)
                 GuiStats.record("groupWork", work)
-                hints.report(work, frameNs, GuiNative.unpackTids())
+                hints.report(work, frameNs, unpacker.helpers())
             }
 
             is GuiMessage.Toplevel -> {
@@ -293,9 +311,10 @@ class GuiSession(
             }
 
             is GuiMessage.ToplevelRemoved -> {
+                var gone: List<GuiState.Surface> = emptyList()
                 val window = synchronized(lock) {
                     val window = msg.id in state.windows
-                    val gone = state.toplevelRemoved(msg.id)
+                    gone = state.toplevelRemoved(msg.id)
                     if (!window && gone.isNotEmpty()) {
                         // A dialog: its layers leave its window, which stays.
                         val t = SurfaceControl.Transaction()
@@ -305,6 +324,7 @@ class GuiSession(
                     if (window) publishTabs()
                     window
                 }
+                video.forget(gone.map { it.id })
                 if (window) closeWindow(msg.id)
             }
 
@@ -323,16 +343,21 @@ class GuiSession(
                 views[moved]?.renderer?.let { r -> SurfaceControl.Transaction().also { r.remove(it, msg.id) }.apply() }
             }
 
-            is GuiMessage.SurfaceRemoved -> synchronized(lock) {
-                val s = state.surfaceRemoved(msg.id) ?: return@synchronized
-                views[s.window]?.renderer?.let { r -> SurfaceControl.Transaction().also { r.remove(it, s.id) }.apply() }
+            is GuiMessage.SurfaceRemoved -> {
+                synchronized(lock) {
+                    val s = state.surfaceRemoved(msg.id) ?: return@synchronized
+                    views[s.window]?.renderer?.let { r -> SurfaceControl.Transaction().also { r.remove(it, s.id) }.apply() }
+                }
+                video.forget(listOf(msg.id))
             }
 
             is GuiMessage.Cursor -> onMain("window ${msg.window.u}: cursor") { views[msg.window]?.host?.cursor(msg.name) }
 
             GuiMessage.Ready -> {
+                var dropped: List<GuiState.Surface> = emptyList()
                 val windows = synchronized(lock) {
                     val (windows, surfaces) = state.ready()
+                    dropped = surfaces
                     val t = SurfaceControl.Transaction()
                     for (s in surfaces) views[s.window]?.renderer?.remove(t, s.id)
                     // The replay sends no commit for a surface without a buffer: hide what it showed before.
@@ -344,6 +369,7 @@ class GuiSession(
                     publishTabs()
                     windows
                 }
+                video.forget(dropped.map { it.id })
                 for (w in windows) closeWindow(w.id)
                 _ready.value = true
                 launches.ready()
@@ -393,9 +419,17 @@ class GuiSession(
         textInput(TextInputState.NONE)
         launches.disconnected()
         hints.close()
-        // Null is a stop, which forgot them already, and may come after the next link's hello.
-        if (error != null) synchronized(lock) { forgetAcks() }
+        // Null is a stop, which forgot them and its decoders already, and may come after the next link's hello.
+        if (error != null) {
+            lastError = error
+            video.reset()
+            synchronized(lock) { forgetAcks() }
+        }
     }
+
+    /** Why the last connection ended: null for a stop. For tests. */
+    @Volatile internal var lastError: Throwable? = null
+        private set
 
     /** The focused text input changed: every shown window hears of it, on the main thread. */
     private fun textInput(s: TextInputState) {
@@ -424,6 +458,23 @@ class GuiSession(
             guard("window ${window.u}: render") { r.render(tx, surfaces, state.windows[window]?.lastSeq ?: 0, receivedNs) }
         }
         t?.apply()
+    }
+
+    /** On a decoder's thread: [p] shows on [surface]'s layer, if it's still the surface's picture at [epoch] from [decoder] and a view shows its window. */
+    private fun showVideo(surface: Int, epoch: Long, decoder: Long, p: Picture) = guard("surface ${surface.u}: picture") {
+        val shown = synchronized(lock) {
+            // The state applies a commit before its decoder changes: the size tells a picture of the one before.
+            val s = state.surfaces[surface]?.takeIf {
+                it.content.video && it.content.videoEpoch == epoch && video.shows(surface, decoder, it.content.width, it.content.height)
+            }
+            val r = s?.let { views[it.window]?.renderer }
+            if (s == null || r == null) return@synchronized false
+            val t = SurfaceControl.Transaction()
+            r.showVideo(t, s, p)
+            t.apply()
+            true
+        }
+        if (!shown) p.release(null)
     }
 
     private fun presented(window: Int, seq: Int) {
@@ -857,7 +908,9 @@ class GuiSession(
         for (w in state.windows.values) {
             val surfaces = JSONArray()
             for (s in state.surfaces.values.filter { it.window == w.id }) {
-                surfaces.put(JSONObject().put("id", s.id.u).put("role", s.role).put("width", s.content.width).put("height", s.content.height))
+                surfaces.put(
+                    JSONObject().put("id", s.id.u).put("role", s.role).put("width", s.content.width).put("height", s.content.height).put("video", s.content.video)
+                )
             }
             windows.put(
                 JSONObject().put("id", w.id.u).put("width", w.toplevel.width).put("height", w.toplevel.height)
@@ -867,14 +920,16 @@ class GuiSession(
         GuiStats.json().put("frameNs", frameNs).put("connected", link.connected).put("windows", windows)
     }
 
-    /** Counts [commits] that carry pixels, one counter per encoding (`pagesCommits`: read from guest RAM). */
+    /** Counts [commits] that carry pixels, one counter per encoding (`pagesCommits`: read from guest RAM; `videoCommits`: H.264). */
     private fun countEncodings(commits: List<Commit>) {
         var raw = 0L
         var zstd = 0L
         var pages = 0L
+        var h264 = 0L
         for (c in commits) {
             if (!c.buffer) continue
             when (c.encoding) {
+                GuiWire.ENCODING_VIDEO -> h264++
                 GuiWire.ENCODING_PAGES -> pages++
                 GuiWire.ENCODING_ZSTD -> zstd++
                 else -> raw++
@@ -883,6 +938,7 @@ class GuiSession(
         if (raw > 0) GuiStats.add("rawCommits", raw)
         if (zstd > 0) GuiStats.add("zstdCommits", zstd)
         if (pages > 0) GuiStats.add("pagesCommits", pages)
+        if (h264 > 0) GuiStats.add("videoCommits", h264)
     }
 
     /** Debug dumps: the connection, every window, the hash checks, the app list and the launches waited on. */

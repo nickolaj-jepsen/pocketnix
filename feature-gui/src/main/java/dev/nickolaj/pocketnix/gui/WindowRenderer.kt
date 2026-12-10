@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.graphics.Rect
 import android.graphics.Region
+import android.hardware.DataSpace
 import android.hardware.HardwareBuffer
 import android.hardware.SyncFence
 import android.util.Log
@@ -12,7 +13,8 @@ import java.util.function.Consumer
 
 /**
  * One window on screen: a root layer under the window's SurfaceView, and a
- * child layer per guest surface, fed from a few HardwareBuffers each.
+ * child layer per guest surface, fed from a few HardwareBuffers each, or a
+ * decoder's pictures while the surface is in video.
  * Exists while the window's surface does. Every method runs under the
  * session's lock; [onReleased] reaches it from SurfaceFlinger's threads.
  */
@@ -49,6 +51,9 @@ internal class WindowRenderer(
 
         /** The content version its current buffer shows; 0 for none. */
         var shown = 0L
+
+        /** Shows a decoder's pictures, in their dataspace, rather than [slots]. */
+        var video = false
     }
 
     private class Slot(val buffer: HardwareBuffer) {
@@ -140,14 +145,47 @@ internal class WindowRenderer(
         root.release()
     }
 
+    /** Puts decoded picture [p] on surface [s]'s layer, placed as [s] is now. */
+    fun showVideo(t: SurfaceControl.Transaction, s: GuiState.Surface, p: Picture) {
+        val l = layer(s)
+        toVideo(l, s)
+        t.setBuffer(l.sc, p.buffer, p.fence) { fence -> p.release(fence) }
+        t.setDataSpace(l.sc, Avc.DATASPACE)
+        t.setOpaque(l.sc, true)
+        place(t, l, s)
+    }
+
+    private fun layer(s: GuiState.Surface): Layer = layers.getOrPut(s.id) { Layer(SurfaceControl.Builder().setName("gui-surface-${s.id.u}").setParent(root).build()) }
+
+    /** [l] shows pictures from here on: the buffers its pixels needed go, the one on screen once its picture replaces it. */
+    private fun toVideo(l: Layer, s: GuiState.Surface) {
+        l.shown = s.damage.serial
+        if (l.video) return
+        l.video = true
+        for (slot in l.slots) slot.discard()
+        l.slots.clear()
+    }
+
     /** False when it couldn't show the surface's newest content for want of a buffer. */
     private fun update(t: SurfaceControl.Transaction, s: GuiState.Surface): Boolean {
         val pixels = s.content.pixels
+        // In video there's no reference copy: what shows is the decoder's.
+        if (s.content.video) {
+            val l = layer(s)
+            toVideo(l, s)
+            place(t, l, s)
+            return true
+        }
         if (pixels == null) {
             layers[s.id]?.let { t.setVisibility(it.sc, false) }
             return true
         }
-        val l = layers.getOrPut(s.id) { Layer(SurfaceControl.Builder().setName("gui-surface-${s.id.u}").setParent(root).build()) }
+        val l = layer(s)
+        if (l.video) {
+            l.video = false
+            l.shown = 0
+            t.setDataSpace(l.sc, DataSpace.DATASPACE_UNKNOWN)
+        }
         val current = s.damage.serial
         if (l.shown != current) {
             val slot = freeSlot(l, s.content) ?: return false.also { GuiStats.add("starved") }
@@ -175,6 +213,12 @@ internal class WindowRenderer(
             t.setOpaque(l.sc, s.content.format == GuiWire.FORMAT_RGBX8888)
             l.shown = current
         }
+        place(t, l, s)
+        return true
+    }
+
+    /** Places [l] as [s]'s last commit says, and shows it. */
+    private fun place(t: SurfaceControl.Transaction, l: Layer, s: GuiState.Surface) {
         val srcW = if (s.srcWidth > 0) s.srcWidth else s.content.width
         val srcH = if (s.srcHeight > 0) s.srcHeight else s.content.height
         val sx = if (s.dstWidth > 0) s.dstWidth.toFloat() / srcW else 1f
@@ -186,7 +230,6 @@ internal class WindowRenderer(
         // The crop doesn't move the layer: place the buffer so the crop's corner lands at (x, y).
         t.setPosition(l.sc, s.x - s.srcX * sx, s.y - s.srcY * sy)
         t.setVisibility(l.sc, true)
-        return true
     }
 
     /** The bytes `copyRects` copies for [rects] (null: the whole buffer). */

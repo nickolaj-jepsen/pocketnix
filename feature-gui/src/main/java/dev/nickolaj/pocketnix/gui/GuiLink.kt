@@ -49,12 +49,13 @@ class GuiLink(
     val connected: Boolean get() = writer != null
 
     /**
-     * (Re)starts the link; [hashes] asks the compositor for content hashes, and
-     * [guestRam] offers it this guest's RAM as the app maps it.
+     * (Re)starts the link; [hashes] asks the compositor for content hashes,
+     * [guestRam] offers it this guest's RAM as the app maps it, and
+     * [videoSurfaces] VIDEO commits for that many surfaces at once (0: none).
      */
-    fun start(dialer: AgentDialer, hashes: Boolean = false, guestRam: Boolean = false) {
+    fun start(dialer: AgentDialer, hashes: Boolean = false, guestRam: Boolean = false, videoSurfaces: Int = 0) {
         stop()
-        val t = Thread({ run(dialer, hashes, guestRam) }, "gui-link").apply { isDaemon = true }
+        val t = Thread({ run(dialer, hashes, guestRam, videoSurfaces) }, "gui-link").apply { isDaemon = true }
         thread = t
         t.start()
     }
@@ -77,7 +78,7 @@ class GuiLink(
         w.send(frame)
     }
 
-    private fun run(dialer: AgentDialer, hashes: Boolean, guestRam: Boolean) {
+    private fun run(dialer: AgentDialer, hashes: Boolean, guestRam: Boolean, videoSurfaces: Int) {
         val me = Thread.currentThread()
         var backoff = MIN_BACKOFF_MS
         var downLogged = false
@@ -98,8 +99,8 @@ class GuiLink(
                 stream = s
                 if (thread !== me) break
                 w = FrameWriter(s, "gui-writer")
-                w.send(Gui.hello(appVersion, hashes, guestRam))
-                val reader = GuiReader(s.input)
+                w.send(Gui.hello(appVersion, hashes, guestRam, videoSurfaces))
+                val reader = GuiReader(s.input, video = videoSurfaces > 0)
                 val hello = when (val first = reader.next() ?: throw EOFException("the compositor closed before its hello")) {
                     is GuiMessage.Hello -> first
                     is GuiMessage.Error -> throw IOException("the compositor refused: ${first.message}")

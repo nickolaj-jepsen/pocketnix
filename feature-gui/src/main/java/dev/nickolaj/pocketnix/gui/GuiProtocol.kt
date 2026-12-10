@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.Frames
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -12,10 +13,16 @@ import org.json.JSONObject
 class GuiProtocolException(message: String) : IOException(message)
 
 object Gui {
-    /** [guestRam]: the app maps guest RAM ([dev.nickolaj.pocketnix.core.GuestRam]), so commits may be PAGES. */
-    fun hello(app: String, hashes: Boolean, guestRam: Boolean = false): ByteArray = json(
+    /**
+     * [guestRam]: the app maps guest RAM ([dev.nickolaj.pocketnix.core.GuestRam]), so commits may be PAGES.
+     * [videoSurfaces]: how many surfaces the app decodes as H.264 at once, 0 for none (gui-protocol.md, Video commits).
+     */
+    fun hello(app: String, hashes: Boolean, guestRam: Boolean = false, videoSurfaces: Int = 0): ByteArray = json(
         JSONObject().put("type", "hello").put("version", GuiWire.VERSION).put("minVersion", GuiWire.MIN_VERSION).put("app", app).put("hashes", hashes)
             .apply { if (guestRam) put("guestRam", true) }
+            .apply {
+                if (videoSurfaces > 0) put(GuiWire.HELLO_VIDEO_CODECS, JSONArray().put(GuiWire.CODEC_H264)).put(GuiWire.HELLO_VIDEO_SURFACES, videoSurfaces)
+            }
     )
 
     /** [refreshMilliHz]: the display's refresh rate in mHz. */
@@ -79,6 +86,14 @@ object Gui {
     fun json(o: JSONObject): ByteArray = Frames.encode(GuiWire.JSON, o.toString().toByteArray(Charsets.UTF_8))
 
     fun presented(window: Int, seq: Int): ByteArray = binary(GuiWire.PRESENTED, 8) { putInt(window).putInt(seq) }
+
+    /** The app needs a keyframe for [surface], which is in video. */
+    fun videoKeyframe(surface: Int): ByteArray = json(JSONObject().put("type", "video-keyframe").put("surface", surface.u))
+
+    /** The app can't decode [surface]: the compositor sends it as pixels until [videoResume]. */
+    fun videoPixels(surface: Int): ByteArray = json(JSONObject().put("type", "video-pixels").put("surface", surface.u))
+
+    fun videoResume(surface: Int): ByteArray = json(JSONObject().put("type", "video-resume").put("surface", surface.u))
 
     /** The app has copied PAGES commit [seq]'s pages. */
     fun released(seq: Int): ByteArray = binary(GuiWire.RELEASED, 4) { putInt(seq) }
@@ -205,6 +220,9 @@ class Commit(
     val hidden: Boolean get() = flags and GuiWire.FLAG_HIDDEN != 0
     val rectCount: Int get() = rects.size / 4
 
+    /** A VIDEO commit: [data] is one H.264 access unit, a keyframe when [full]. */
+    val video: Boolean get() = buffer && encoding == GuiWire.ENCODING_VIDEO
+
     /** The decompressed data's exact length: every rect's rows, packed. */
     val pixelBytes: Long get() = (0 until rectCount).sumOf { rects[it * 4 + 2].toLong() * rects[it * 4 + 3] * 4 }
 }
@@ -266,9 +284,11 @@ sealed interface GuiMessage {
 /**
  * Reads compositor → app frames into [GuiMessage]s. Unknown frame types,
  * JSON types and fields are skipped; any other violation throws
- * [GuiProtocolException]. Not thread-safe: one reader thread.
+ * [GuiProtocolException], a VIDEO commit's unit failing [H264Unit] included,
+ * so none reaches a decoder. [video]: the hello offered VIDEO commits. Not
+ * thread-safe: one reader thread.
  */
-class GuiReader(private val input: InputStream) {
+class GuiReader(private val input: InputStream, private val video: Boolean = false) {
     private var lastSeq = 0L
 
     /** The next message, or null at a clean end of stream. */
@@ -426,7 +446,20 @@ class GuiReader(private val input: InputStream) {
                 throw GuiProtocolException("buffer ${width}x$height")
             }
             if (format != GuiWire.FORMAT_RGBA8888 && format != GuiWire.FORMAT_RGBX8888) throw GuiProtocolException("pixel format $format")
-            if (encoding != GuiWire.ENCODING_RAW && encoding != GuiWire.ENCODING_ZSTD && encoding != GuiWire.ENCODING_PAGES) throw GuiProtocolException("encoding $encoding")
+            when (encoding) {
+                GuiWire.ENCODING_RAW, GuiWire.ENCODING_ZSTD, GuiWire.ENCODING_PAGES -> {}
+
+                GuiWire.ENCODING_VIDEO -> {
+                    if (!video) throw GuiProtocolException("a VIDEO commit on a link that didn't offer it")
+                    if (format != GuiWire.FORMAT_RGBX8888) throw GuiProtocolException("a VIDEO commit of format $format")
+                    if (flags and (GuiWire.FLAG_SCROLL or GuiWire.FLAG_HASH) != 0) throw GuiProtocolException("a VIDEO commit with SCROLL or HASH")
+                    if (rectCount != 1 || rects[0] != 0 || rects[1] != 0 || rects[2] != width || rects[3] != height) {
+                        throw GuiProtocolException("a VIDEO commit whose rect isn't the buffer")
+                    }
+                }
+
+                else -> throw GuiProtocolException("encoding $encoding")
+            }
             if (rectCount == 0) throw GuiProtocolException("BUFFER commit without rects")
             for (i in 0 until rectCount) {
                 val rx = rects[i * 4].toLong()
@@ -447,6 +480,8 @@ class GuiReader(private val input: InputStream) {
         val most = when {
             !buffer -> 0L
 
+            encoding == GuiWire.ENCODING_VIDEO -> GuiWire.MAX_VIDEO_COMMIT.toLong()
+
             encoding == GuiWire.ENCODING_RAW -> pixelBytes
 
             encoding == GuiWire.ENCODING_PAGES -> 4 + 8 * ((pixelBytes + GuiWire.GUEST_PAGE - 1) / GuiWire.GUEST_PAGE)
@@ -454,7 +489,8 @@ class GuiReader(private val input: InputStream) {
             // zstd's worst-case expansion, with room for many small frames.
             else -> pixelBytes + pixelBytes / 128 + (1L shl 20)
         }
-        if ((encoding != GuiWire.ENCODING_ZSTD && dataLength != most) || dataLength > most) {
+        val unit = buffer && encoding == GuiWire.ENCODING_VIDEO
+        if ((encoding != GuiWire.ENCODING_ZSTD && !unit && dataLength != most) || dataLength > most || (unit && dataLength == 0L)) {
             throw GuiProtocolException("commit $seqU has $dataLength data bytes for $pixelBytes pixel bytes")
         }
         val data = if (encoding == GuiWire.ENCODING_RAW) SpareArrays.take(dataLength.toInt()) else ByteArray(dataLength.toInt())
@@ -474,12 +510,20 @@ class GuiReader(private val input: InputStream) {
             have += n
         }
 
+        if (unit) {
+            // The SPS crops to each side rounded up to even; an odd side's last column or row is padding.
+            H264Unit.problem(data, flags and GuiWire.FLAG_FULL != 0, even(width), even(height))?.let { throw GuiProtocolException("VIDEO commit $seqU: $it") }
+        }
+
         return Commit(
             flags, surface, window, seq, z, format, encoding, transform, x, y, dstWidth, dstHeight, width, height,
             srcX, srcY, srcWidth, srcHeight, scroll, rects, data, hash
         )
     }
 }
+
+/** [side] rounded up to even: a VIDEO commit's picture size, as its SPS crops it. */
+internal fun even(side: Int): Int = side + (side and 1)
 
 /** A `text-input` message, the same from the compositor and the video bridge. */
 internal fun textInputOf(o: JSONObject): TextInputState {

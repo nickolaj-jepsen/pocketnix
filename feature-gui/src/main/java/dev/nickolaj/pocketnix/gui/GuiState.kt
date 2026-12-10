@@ -50,8 +50,8 @@ class GuiState {
         var transform = 0
             internal set
 
-        /** Whether it has content to show. */
-        val mapped: Boolean get() = content.pixels != null
+        /** Whether it has content to show: a reference copy, or pictures from a decoder. */
+        val mapped: Boolean get() = content.pixels != null || content.video
     }
 
     /** The compositor process this state belongs to (`hello.instance`). */
@@ -174,6 +174,11 @@ class GuiState {
             when {
                 c.hidden -> {
                     s.content.clear()
+                    s.damage.record(null)
+                }
+
+                c.video -> {
+                    s.content.applyVideo(c)
                     s.damage.record(null)
                 }
 

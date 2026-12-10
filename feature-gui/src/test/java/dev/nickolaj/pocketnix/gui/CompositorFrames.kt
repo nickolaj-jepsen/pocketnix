@@ -56,13 +56,14 @@ class CompositorFrames {
         headerSize: Int = GuiWire.COMMIT_HEADER_SIZE,
         /** The data as sent, when it isn't [pixels] compressed in one go. */
         encoded: ByteArray? = null,
-        encoding: Int = if (zstd) GuiWire.ENCODING_ZSTD else GuiWire.ENCODING_RAW
+        encoding: Int = if (zstd) GuiWire.ENCODING_ZSTD else GuiWire.ENCODING_RAW,
+        format: Int = GuiWire.FORMAT_RGBA8888
     ) = apply {
         val data = encoded ?: if (zstd) compress(pixels) else pixels
         val f = flags or (if (hash != null) GuiWire.FLAG_HASH else 0)
         val head = ByteBuffer.allocate(headerSize + 16 * rects.size)
             .putShort(headerSize.toShort()).putShort(f.toShort()).putInt(surface).putInt(window).putInt(seq)
-            .putShort(z.toShort()).put(GuiWire.FORMAT_RGBA8888.toByte()).put(encoding.toByte()).put(0).put(0).putShort(0)
+            .putShort(z.toShort()).put(format.toByte()).put(encoding.toByte()).put(0).put(0).putShort(0)
             .putInt(x).putInt(y).putInt(width).putInt(height).putInt(width).putInt(height)
             .putInt(0).putInt(0).putInt(width).putInt(height)
             .putInt(scroll).putInt(rects.size).putInt(data.size).putInt(0).putLong(hash ?: 0)
@@ -77,6 +78,12 @@ class CompositorFrames {
             off += n
         }
     }
+
+    /** A VIDEO commit of [unit], an H.264 access unit: a keyframe when [full]. */
+    fun video(surface: Int, window: Int, width: Int, height: Int, unit: ByteArray, full: Boolean) = commit(
+        surface, window, width, height, listOf(intArrayOf(0, 0, width, height)), ByteArray(0),
+        GuiWire.FLAG_BUFFER or (if (full) GuiWire.FLAG_FULL else 0), encoded = unit, encoding = GuiWire.ENCODING_VIDEO, format = GuiWire.FORMAT_RGBX8888
+    )
 
     /** A FULL commit of [content] (width × height × 4 bytes). */
     fun full(surface: Int, window: Int, width: Int, height: Int, content: ByteArray, extra: Int = 0, zstd: Boolean = false) = commit(surface, window, width, height, listOf(intArrayOf(0, 0, width, height)), content, GuiWire.FLAG_BUFFER or GuiWire.FLAG_FULL or extra, zstd)

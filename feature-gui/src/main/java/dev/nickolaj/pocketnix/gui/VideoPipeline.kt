@@ -2,13 +2,11 @@ package dev.nickolaj.pocketnix.gui
 
 import android.graphics.ImageFormat
 import android.graphics.Rect
-import android.hardware.DataSpace
 import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
@@ -229,7 +227,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
                 }
             }
         }
-        t.setDataSpace(l, STREAM_DATASPACE)
+        t.setDataSpace(l, Avc.DATASPACE)
         crop = Rect(image.cropRect)
         place(t, l)
         val e = epoch
@@ -264,8 +262,8 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
 
     /** One MediaCodec and its ImageReader, for one size. A stale callback is told by [decoder]. */
     private inner class Decoder(val width: Int, val height: Int) {
-        private val format = format(width, height)
-        val name: String = pick(format)
+        private val format = Avc.format(width, height)
+        val name: String = Avc.pick(format)
         private val codec: MediaCodec = MediaCodec.createByCodecName(name)
         private val reader = ImageReader.Builder(width, height)
             .setImageFormat(ImageFormat.PRIVATE)
@@ -372,20 +370,5 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         // The buffers the display and the decoder share. SV2's choice, with the display holding a few.
         const val MAX_IMAGES = 6
         val RELEASE_WAIT: Duration = Duration.ofMillis(200)
-
-        // The stream's matrix and range, but sRGB's transfer: the bridge converts a desktop's sRGB pixels with a matrix alone, and
-        // SMPTE 170M's would have the compositor lift mid-greys (128 shows as 141).
-        val STREAM_DATASPACE = DataSpace.pack(DataSpace.STANDARD_BT601_525, DataSpace.TRANSFER_SRGB, DataSpace.RANGE_LIMITED)
-
-        fun format(width: Int, height: Int): MediaFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-            // Realtime; the desktop has no frame rate of its own, and this asks for no less than a display's.
-            setInteger(MediaFormat.KEY_PRIORITY, 0)
-            setInteger(MediaFormat.KEY_OPERATING_RATE, 60)
-            // A keyframe of noise is near the raw size, past what the codec assumes from the format.
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, width * height * 3 / 2)
-        }
-
-        /** The decoder for [format]; a hardware one first, as `findDecoderForFormat` has them. */
-        fun pick(format: MediaFormat): String = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format) ?: error("no decoder for $format")
     }
 }

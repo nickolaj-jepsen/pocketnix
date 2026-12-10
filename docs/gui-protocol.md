@@ -422,7 +422,9 @@ never an error for a surface to stay in pixels. `video-resume` makes no commit.
 may drop a surface's VIDEO commits from when it loses their decoder, as long as it has
 sent `video-keyframe`, `video-pixels` or a `window` with `visible: false`, until the next
 FULL commit it can show. That's no protocol error, as the request crossed them on the way. Dropping
-drops the picture, and placement still applies.
+drops the picture, and placement still applies. After `video-pixels` it shows none: it drops the
+surface's VIDEO commits for as long as the surface lives on that connection, and may answer a FULL
+one with `video-pixels` again.
 
 **Pacing.** PRESENTED keeps its meaning, a commit on screen. A dropped commit counts as
 shown, so its group is acknowledged like any other. A decoder that holds units before its

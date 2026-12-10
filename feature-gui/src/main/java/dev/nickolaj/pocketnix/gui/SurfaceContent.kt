@@ -9,6 +9,9 @@ fun interface Unpacker {
 
     /** Copies the first [len] bytes of the guest pages [src] lists (a PAGES commit's data) into [dst], or throws. */
     fun guestPages(src: ByteArray, dst: ByteArray, len: Int): Unit = throw GuiProtocolException("a PAGES commit without guest RAM")
+
+    /** The tids of the threads that unpack beside the caller, of those started so far: they belong in its hint session. */
+    fun helpers(): IntArray = IntArray(0)
 }
 
 /**
@@ -40,6 +43,8 @@ object SpareArrays {
  * A surface's reference copy (gui-protocol.md, Applying a commit): its
  * content after every commit so far, `width × 4` bytes per row in wire byte
  * order. Buffers are filled from it; content hashes are computed over it.
+ * A surface in [video] has no copy, only its size and format: its pictures
+ * come from a decoder.
  */
 class SurfaceContent {
     var width = 0
@@ -51,11 +56,48 @@ class SurfaceContent {
     var pixels: ByteArray? = null
         private set
 
+    /** In video: from a VIDEO commit until a pixel commit or [clear]. */
+    var video = false
+        private set
+
+    /** Bumped each time the surface leaves video: a picture decoded before then is no one's. */
+    var videoEpoch = 0L
+        private set
+
     fun clear() {
         pixels = null
         width = 0
         height = 0
         format = 0
+        leaveVideo()
+    }
+
+    private fun leaveVideo() {
+        if (!video) return
+        video = false
+        videoEpoch++
+    }
+
+    /**
+     * Applies a VIDEO commit, whose unit has passed [H264Unit]; throws
+     * [GuiProtocolException] for one that doesn't follow a keyframe of its
+     * size. A keyframe drops the reference copy.
+     */
+    fun applyVideo(c: Commit) {
+        require(c.video) { "commit ${c.seq.u} isn't VIDEO" }
+        if (c.full) {
+            pixels?.let(SpareArrays::give)
+            pixels = null
+            video = true
+            width = c.width
+            height = c.height
+            format = c.format
+            return
+        }
+        if (!video) throw GuiProtocolException("VIDEO commit ${c.seq.u} for surface ${c.surface.u} without a keyframe")
+        if (c.width != width || c.height != height || c.format != format) {
+            throw GuiProtocolException("VIDEO commit ${c.seq.u} of ${c.width}x${c.height} format ${c.format} after a keyframe of ${width}x$height format $format")
+        }
     }
 
     /**
@@ -73,8 +115,10 @@ class SurfaceContent {
             width = c.width
             height = c.height
             format = c.format
+            leaveVideo()
             return
         }
+        // Right after VIDEO there's no copy to patch, as for a surface without content.
         val p = pixels ?: throw GuiProtocolException("partial commit ${c.seq.u} for surface ${c.surface.u} without content")
         if (c.width != width || c.height != height || c.format != format) {
             throw GuiProtocolException("partial commit ${c.seq.u} for a ${c.width}x${c.height} format ${c.format} buffer onto ${width}x$height format $format")
@@ -108,14 +152,14 @@ class SurfaceContent {
 }
 
 /**
- * The commit with its pixel data as raw bytes, whatever its encoding: the
- * one place that knows them. Throws [GuiProtocolException] for data that
+ * The commit with its pixel data as raw bytes, whatever its encoding but
+ * VIDEO, which stays a unit for its decoder: the one place that knows them. Throws [GuiProtocolException] for data that
  * doesn't decode. A PAGES commit's slot goes back to the compositor through
  * [released] once its pages are copied out. It reads no surface state, so
  * the slow part of applying a commit can run outside any lock.
  */
 fun Commit.unpacked(unpacker: Unpacker, released: (seq: Int) -> Unit): Commit {
-    if (!buffer || encoding == GuiWire.ENCODING_RAW) return this
+    if (!buffer || encoding == GuiWire.ENCODING_RAW || encoding == GuiWire.ENCODING_VIDEO) return this
     val out = SpareArrays.take(pixelBytes.toInt())
     when (encoding) {
         GuiWire.ENCODING_PAGES -> {
