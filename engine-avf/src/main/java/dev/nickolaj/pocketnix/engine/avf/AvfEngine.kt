@@ -250,12 +250,12 @@ class AvfPhone(
  */
 fun avfRequirements(context: Context, hasAvf: Boolean, whyNot: String? = null): List<Requirement> {
     val pkg = context.packageName
-    fun grant(id: String, permission: String) = Requirement(id, context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED, "adb shell pm grant $pkg $permission")
+    fun grant(id: String, permission: String, title: String) = Requirement(id, context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED, "adb shell pm grant $pkg $permission", title, command = true)
     val feature = whyNot ?: "This phone has no Android Virtualization Framework (AVF), which takes a recent Pixel or similar."
     return listOf(
-        Requirement("avf.feature", hasAvf, feature),
-        grant("avf.grant.manage", "android.permission.MANAGE_VIRTUAL_MACHINE"),
-        grant("avf.grant.custom", "android.permission.USE_CUSTOM_VIRTUAL_MACHINE"),
+        Requirement("avf.feature", hasAvf, feature, "Virtualization on this phone"),
+        grant("avf.grant.manage", "android.permission.MANAGE_VIRTUAL_MACHINE", "Permission to run VMs"),
+        grant("avf.grant.custom", "android.permission.USE_CUSTOM_VIRTUAL_MACHINE", "Permission to boot a custom VM"),
         DiskImage.requirement(context)
     )
 }

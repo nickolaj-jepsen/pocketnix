@@ -121,6 +121,12 @@ internal fun appBanners(
     }
 }
 
+/**
+ * The first screen's numbered steps: all of [requirements], met ones too, for a [local] guest
+ * this phone can run ([runnable]); none otherwise, where the screen offers a machine instead.
+ */
+internal fun setupSteps(requirements: List<Requirement>, local: Boolean, runnable: Boolean): List<Requirement> = if (local && runnable && requirements.any { !it.satisfied }) requirements else emptyList()
+
 /** Whether [engine] boots a guest of its own and gives its agent longer than hardware virtualisation needs. */
 internal fun slowToBoot(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.agentLateMs > VmEngine.AGENT_LATE_MS
 
@@ -178,9 +184,13 @@ class AppUi(
     private val open = OpenDialogs()
     private val _unmet = MutableStateFlow(vm.unmetRequirements())
     private val runnable = MutableStateFlow(localRunnable())
+    private val _setupSteps = MutableStateFlow(setupSteps(vm.requirements(), vm.active.guest.value is GuestRecord.Local, runnable.value))
 
     /** What the active engine still needs from the phone: as of the last [checkRequirements]. */
     val unmet: StateFlow<List<Requirement>> = _unmet.asStateFlow()
+
+    /** The first screen's steps ([setupSteps]), as of the last [checkRequirements]. */
+    val setupSteps: StateFlow<List<Requirement>> = _setupSteps.asStateFlow()
 
     /** When the agent last came up, on [clock]; null while it's down. */
     private var agentUpSince: Long? = null
@@ -297,6 +307,7 @@ class AppUi(
     fun checkRequirements() {
         _unmet.value = vm.unmetRequirements()
         runnable.value = localRunnable()
+        _setupSteps.value = setupSteps(vm.requirements(), vm.active.guest.value is GuestRecord.Local, runnable.value)
     }
 
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */

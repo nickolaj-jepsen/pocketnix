@@ -240,7 +240,10 @@ class Vm internal constructor(
     /** Stops the VM at once (its agent may be what's broken) and boots it into the boot menu. */
     fun restartWithBootMenu() = active.forceStop { start(bootMenu = true) }
 
-    override fun unmetRequirements(): List<Requirement> = active.engine.value.requirements(app).filter { !it.satisfied }
+    override fun unmetRequirements(): List<Requirement> = requirements().filter { !it.satisfied }
+
+    /** Everything the active engine needs of the phone, met or not. */
+    fun requirements(): List<Requirement> = active.engine.value.requirements(app)
 
     /** Whether this phone can run the local guest's engine; one that's up evidently can. */
     fun localRunnable(): Boolean = active.local.let { it.state.value.up() || it.id in runnable() }

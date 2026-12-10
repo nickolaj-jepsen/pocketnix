@@ -22,6 +22,6 @@ fun qemuAvailable(context: Context): Boolean {
 
 /** What the QEMU engine needs from the phone: [qemuAvailable], and a disk image ([DiskImage.requirement]). */
 fun qemuRequirements(context: Context): List<Requirement> = listOf(
-    Requirement("qemu.executables", qemuAvailable(context), "This app has no QEMU for this phone's CPU: it ships for arm64 only."),
+    Requirement("qemu.executables", qemuAvailable(context), "This app has no QEMU for this phone's CPU: it ships for arm64 only.", "An emulator for this CPU"),
     DiskImage.requirement(context)
 )

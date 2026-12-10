@@ -63,5 +63,9 @@ data class Requirement(
     val id: String,
     val satisfied: Boolean,
     /** How the user fixes it, shown when unsatisfied (an adb command, a setting). */
-    val fix: String
+    val fix: String,
+    /** The setup step it is, met or not, in a few words; empty shows [fix] instead. */
+    val title: String = "",
+    /** [fix] is a command to run from a computer over adb, which the first screen offers to copy. */
+    val command: Boolean = false
 )
