@@ -3,6 +3,13 @@ import com.android.build.api.dsl.CompileOptions
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.TestDescriptor
+import org.gradle.api.tasks.testing.TestListener
+import org.gradle.api.tasks.testing.TestOutputEvent
+import org.gradle.api.tasks.testing.TestOutputListener
+import org.gradle.api.tasks.testing.TestResult
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.withType
 
@@ -29,6 +36,43 @@ internal fun Project.configureAndroidDefaults() {
         // The integration tests' opt-ins (nix run .#gradle sets them): inputs, so setting one reruns the tests.
         for (name in listOf("POCKETNIX_AGENT", "POCKETNIX_COMPOSITOR", "POCKETNIX_GUI_CLIENT", "POCKETNIX_SSHD")) {
             inputs.property(name, providers.environmentVariable(name).orElse(""))
+        }
+        // CI's log is all there is of a failure there: its exception in full, and what the test printed.
+        testLogging {
+            events(TestLogEvent.FAILED)
+            exceptionFormat = TestExceptionFormat.FULL
+        }
+        val output = FailedTestOutput()
+        addTestOutputListener(output)
+        addTestListener(output)
+    }
+}
+
+/** Holds each test's stdout and stderr, and logs them only if it fails, so that passing tests stay quiet. */
+private class FailedTestOutput :
+    TestListener,
+    TestOutputListener {
+    private val held = mutableMapOf<String, StringBuilder>()
+
+    private val TestDescriptor.key get() = "$className#$name"
+
+    override fun onOutput(testDescriptor: TestDescriptor, outputEvent: TestOutputEvent) {
+        synchronized(held) { held.getOrPut(testDescriptor.key) { StringBuilder() }.append(outputEvent.message) }
+    }
+
+    override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) = release(testDescriptor, result)
+
+    override fun afterSuite(suite: TestDescriptor, result: TestResult) = release(suite, result)
+
+    override fun beforeTest(testDescriptor: TestDescriptor) {}
+
+    override fun beforeSuite(suite: TestDescriptor) {}
+
+    private fun release(test: TestDescriptor, result: TestResult) {
+        val out = synchronized(held) { held.remove(test.key) } ?: return
+        if (result.resultType == TestResult.ResultType.FAILURE && out.isNotBlank()) {
+            // println: a Gradle logger's lines from a test listener never reach the console.
+            println("${test.key} output:\n${out.toString().trimEnd().prependIndent("    ")}")
         }
     }
 }
