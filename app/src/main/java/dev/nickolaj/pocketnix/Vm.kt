@@ -263,7 +263,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup, ::localRunnable)
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup, ::localRunnable, parts::showConsole)
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)

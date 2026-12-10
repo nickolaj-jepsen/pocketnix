@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.SystemClock
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -31,6 +32,8 @@ import dev.nickolaj.pocketnix.ui.GuestsDialog
 import dev.nickolaj.pocketnix.ui.HostKeyDialog
 import dev.nickolaj.pocketnix.ui.HostKeyPrompt
 import dev.nickolaj.pocketnix.ui.SettingsDialog
+import dev.nickolaj.pocketnix.ui.StatusDialog
+import dev.nickolaj.pocketnix.ui.StatusFacts
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,7 +170,10 @@ class AppUi(
     /** A setup's progress, whose end made the disk. */
     setup: StateFlow<*>,
     /** Whether this phone can run the local guest's engine. */
-    private val localRunnable: () -> Boolean
+    private val localRunnable: () -> Boolean,
+    /** Shows the console tab. */
+    private val showConsole: () -> Unit = {},
+    private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
     private val _unmet = MutableStateFlow(vm.unmetRequirements())
@@ -176,8 +182,34 @@ class AppUi(
     /** What the active engine still needs from the phone: as of the last [checkRequirements]. */
     val unmet: StateFlow<List<Requirement>> = _unmet.asStateFlow()
 
+    /** When the agent last came up, on [clock]; null while it's down. */
+    private var agentUpSince: Long? = null
+
     init {
         scope.launch { combine(vm.engine, vm.state, setup, vm.settings.flow(KnobRegistry.forceNoAvf)) { _, _, _, _ -> }.collect { checkRequirements() } }
+        scope.launch { vm.control.link.collect { agentUpSince = if (it is ControlChannel.Link.Up) agentUpSince ?: clock() else null } }
+    }
+
+    /** What the status sheet shows of the active guest now. */
+    internal fun statusFacts(): StatusFacts {
+        val guest = vm.active.guest.value
+        val engine = vm.engine.value
+        val local = guest is GuestRecord.Local
+        return StatusFacts(
+            guest,
+            vm.phase.value,
+            engine.id,
+            vm.control.link.value,
+            memoryMb = if (local) vm.settings[KnobRegistry.memoryMb] else null,
+            cpus = if (local) vm.settings[KnobRegistry.cpus] else null,
+            launched = engine.launched,
+            agentUpMs = agentUpSince?.let { clock() - it }
+        )
+    }
+
+    /** Opens the active guest's state in full. */
+    fun showStatus() = open.show(DIALOG_STATUS) { dismiss ->
+        ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
     }
 
     /** The active guest's refused host key, and the question about it. */
@@ -282,5 +314,6 @@ class AppUi(
     private companion object {
         const val DIALOG_ADD_MACHINE = "app.add-machine"
         const val DIALOG_HOST_KEY = "app.host-key"
+        const val DIALOG_STATUS = "app.status"
     }
 }

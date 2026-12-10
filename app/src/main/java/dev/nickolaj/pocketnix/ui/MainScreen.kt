@@ -110,6 +110,7 @@ fun MainScreen(vm: Vm) {
             canStart = missing.isEmpty(),
             onStart = { vm.start() },
             onStop = vm.appUi::askStop,
+            onStatus = vm.appUi::showStatus,
             entries = statusEntries,
             onMenu = vm.appUi::checkRequirements
         ) {
@@ -164,6 +165,8 @@ private fun StatusBar(
     canStart: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    /** The status line was tapped: it opens the state in full. */
+    onStatus: () -> Unit,
     /** The buttons left of the ⋮ menu. */
     entries: List<MenuEntry>,
     /** The ⋮ menu is about to open. */
@@ -173,7 +176,16 @@ private fun StatusBar(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+        Text(
+            status,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClickLabel = "Show details", onClick = onStatus)
+                .padding(vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+        )
         for (e in entries) TextButton(onClick = { guard(e.label) { e.run() } }) { Text(e.label) }
         Box {
             // A TextButton tints its text with the accent; the menu glyph stays the text colour.

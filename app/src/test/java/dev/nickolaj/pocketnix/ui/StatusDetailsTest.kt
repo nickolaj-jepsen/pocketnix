@@ -1,0 +1,63 @@
+package dev.nickolaj.pocketnix.ui
+
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.engine.Launched
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class StatusDetailsTest {
+    private val phone = GuestRecord.Local("phone", "avf")
+    private val desktop = GuestRecord.Remote("d1", "desktop", GuestRecord.Transport.SSH, "10.0.0.2", 22, "alice", "", null)
+
+    @Test
+    fun aFailureIsShownWhole() {
+        val message = "crosvm exited: " + "x".repeat(200)
+        val rows = statusDetails(StatusFacts(phone, VmPhase.Failed(message), "avf", ControlChannel.Link.Down)).toMap()
+        assertEquals("Failed: $message", rows["State"])
+        assertEquals("not connected", rows["Agent"])
+    }
+
+    @Test
+    fun aRunningLocalGuestSaysWhatItRunsOn() {
+        val rows = statusDetails(
+            StatusFacts(
+                phone,
+                VmPhase.Running("phone"),
+                "avf",
+                ControlChannel.Link.Up("0.9.0"),
+                memoryMb = 4096,
+                cpus = 0,
+                launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false),
+                agentUpMs = 3_723_000
+            )
+        ).toMap()
+        assertEquals("this phone, under AVF", rows["Where"])
+        assertEquals("connected, version 0.9.0", rows["Agent"])
+        assertEquals("1h 2m", rows["Up for"])
+        assertEquals("4096 MB", rows["Memory"])
+        assertEquals("one per phone core", rows["vCPUs"])
+        assertEquals("gfxstream", rows["GPU"])
+    }
+
+    @Test
+    fun aRemoteSaysWhereAndNotThePhonesKnobs() {
+        val rows = statusDetails(StatusFacts(desktop, VmPhase.Stopped, "remote", ControlChannel.Link.Down, memoryMb = 4096)).toMap()
+        assertEquals("alice@10.0.0.2:22 over ssh", rows["Where"])
+        assertFalse(rows.toString(), "Memory" in rows)
+        assertFalse(rows.toString(), "Up for" in rows)
+    }
+
+    @Test
+    fun underAnHourCountsSeconds() {
+        assertEquals("0m 5s", duration(5_400))
+        assertEquals("12m 0s", duration(720_000))
+    }
+
+    @Test
+    fun theReportIsALinePerRow() {
+        assertEquals("Guest: phone\nState: Stopped", statusReport(listOf("Guest" to "phone", "State" to "Stopped")))
+    }
+}
