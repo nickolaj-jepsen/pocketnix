@@ -208,7 +208,9 @@ class GuiWindowActivity :
                         rows = extraKeyRows(config),
                         modifiers = s.ime.modifiers,
                         revision = modifierRevision,
-                        onKey = s.ime::extraKey
+                        onKey = s.ime::extraKey,
+                        onKeyboard = s.ime::toggleKeyboard,
+                        background = BAR_BACKGROUND
                     )
                 }
             }

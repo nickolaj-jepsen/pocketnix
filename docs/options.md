@@ -1229,7 +1229,7 @@ string
 
 
 
-Rows of keys above the keyboard, in Termux’s extra-keys vocabulary\.
+Pages of keys above the keyboard, one row each, in Termux’s extra-keys vocabulary; ` ARROWS ` is a pad of the four arrow keys\.
 
 
 
@@ -1244,6 +1244,10 @@ list of list of ((submodule) or string convertible to it)
 [
   [
     "ESC"
+    "CTRL"
+    "ALT"
+    "TAB"
+    "ARROWS"
     {
       key = "/";
       popup = "\\";
@@ -1252,19 +1256,15 @@ list of list of ((submodule) or string convertible to it)
       key = "-";
       popup = "|";
     }
-    "HOME"
-    "UP"
-    "END"
-    "PGUP"
   ]
   [
-    "TAB"
-    "CTRL"
-    "ALT"
-    "LEFT"
-    "DOWN"
-    "RIGHT"
+    "HOME"
+    "END"
+    "PGUP"
     "PGDN"
+    "DEL"
+    "~"
+    "_"
   ]
 ]
 ```

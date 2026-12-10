@@ -121,7 +121,14 @@ internal class TerminalTabs(
         val c = controller ?: return
         val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
-        ExtraKeysBar(rows = extraKeyRows(config), modifiers = c.modifiers, revision = modifierRevision, onKey = c::press)
+        ExtraKeysBar(
+            rows = extraKeyRows(config),
+            modifiers = c.modifiers,
+            revision = modifierRevision,
+            onKey = c::press,
+            onKeyboard = c::toggleKeyboard,
+            onCompose = ui::toggleComposer
+        )
         if (composerOpen) Composer(c)
     }
 

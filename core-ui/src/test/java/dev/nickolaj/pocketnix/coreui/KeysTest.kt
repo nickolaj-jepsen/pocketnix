@@ -34,10 +34,17 @@ class KeysTest {
     }
 
     @Test
+    fun arrowsIsThePadInAnyCase() {
+        assertTrue(ExtraKeys.isArrows("arrows"))
+        assertFalse(ExtraKeys.isArrows("UP"))
+    }
+
+    @Test
     fun labels() {
         assertEquals("↑", ExtraKeys.label("UP"))
-        assertEquals("ESC", ExtraKeys.label("escape"))
-        assertEquals("CTRL", ExtraKeys.label("ctrl"))
+        assertEquals("esc", ExtraKeys.label("escape"))
+        assertEquals("ctrl", ExtraKeys.label("CTRL"))
+        assertEquals("pgup", ExtraKeys.label("PGUP"))
         assertEquals("~", ExtraKeys.label("~"))
     }
 

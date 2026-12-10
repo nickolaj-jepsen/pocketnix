@@ -15,8 +15,11 @@ sealed interface KeyAction {
     data class Toggle(val modifier: Modifier) : KeyAction
 }
 
-/** The module's extra-keys vocabulary: Termux's key names, or a literal character. */
+/** The module's extra-keys vocabulary: Termux's key names, [ARROWS], or a literal character. */
 object ExtraKeys {
+    /** Not a key: the bar draws it as a pad of the four arrow keys. */
+    const val ARROWS = "ARROWS"
+
     private val codes = mapOf(
         "ESC" to KeyEvent.KEYCODE_ESCAPE,
         "TAB" to KeyEvent.KEYCODE_TAB,
@@ -60,7 +63,6 @@ object ExtraKeys {
         "RIGHT" to "→",
         "BKSP" to "⌫",
         "ENTER" to "⏎",
-        "TAB" to "⇥",
         "SPACE" to "␣"
     )
 
@@ -74,9 +76,13 @@ object ExtraKeys {
         return KeyAction.Text(name)
     }
 
+    /** Whether [name] is the arrow pad rather than a key. */
+    fun isArrows(name: String): Boolean = canonical(name) == ARROWS
+
+    /** A named key's label is lowercase; a literal one is itself. */
     fun label(name: String): String {
         val n = canonical(name)
-        return labels[n] ?: if (codes.containsKey(n) || Modifier.entries.any { it.name == n }) n else name
+        return labels[n] ?: if (codes.containsKey(n) || Modifier.entries.any { it.name == n }) n.lowercase() else name
     }
 }
 

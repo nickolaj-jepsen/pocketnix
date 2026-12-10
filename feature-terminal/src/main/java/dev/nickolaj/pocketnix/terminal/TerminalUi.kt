@@ -118,6 +118,10 @@ class TerminalUi(
     /** Whether the composer shows under the extra keys. */
     val composerOpen: StateFlow<Boolean> = _composerOpen.asStateFlow()
 
+    fun toggleComposer() {
+        _composerOpen.value = !_composerOpen.value
+    }
+
     /** The screen went away with the composer open. */
     fun closeComposer() {
         _composerOpen.value = false
@@ -135,7 +139,7 @@ class TerminalUi(
             reopenEnded = feature::reopenEndedTabs,
             commands = { open.show("terminal.palette", screen::palette) },
             toggleKeepScreenOn = { settings.keepScreenOn = !settings.keepScreenOn },
-            toggleComposer = { _composerOpen.value = !_composerOpen.value }
+            toggleComposer = ::toggleComposer
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 

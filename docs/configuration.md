@@ -30,10 +30,11 @@ pocketnix.guest = {
     };
     defaultProfile = "shell";
 
-    # Rows above the keyboard, in Termux's extra-keys names. Swipe up for `popup`.
+    # Pages of keys above the keyboard, in Termux's extra-keys names: swipe sideways
+    # between pages, up on a key for its `popup`. ARROWS opens a pad of the arrow keys.
     extraKeys = [
-      ["ESC" {key = "/"; popup = "\\";} "HOME" "UP" "END" "PGUP"]
-      ["TAB" "CTRL" "ALT" "LEFT" "DOWN" "RIGHT" "PGDN"]
+      ["ESC" "CTRL" "ALT" "TAB" "ARROWS" {key = "/"; popup = "\\";}]
+      ["HOME" "END" "PGUP" "PGDN" "F1" "F2" "F3"]
     ];
 
     # Termux color names: foreground, background, cursor, color0..color15.

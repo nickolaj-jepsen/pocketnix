@@ -132,5 +132,5 @@ private fun BarButton(glyph: String, description: String, onClick: () -> Unit) {
 }
 
 const val BAR_HEIGHT = 36
-private val BAR_BACKGROUND = Color(0xff1e1e1e)
+internal val BAR_BACKGROUND = Color(0xff1e1e1e)
 internal val BAR_TEXT = Color(0xffdddddd)

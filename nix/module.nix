@@ -425,9 +425,14 @@ in {
       };
       extraKeys = mkOption {
         type = types.listOf (types.listOf (types.coercedTo types.str (key: {inherit key;}) extraKey));
+        # The app's `defaultExtraKeys` copies this, for before the agent sends it.
         default = [
           [
             "ESC"
+            "CTRL"
+            "ALT"
+            "TAB"
+            "ARROWS"
             {
               key = "/";
               popup = "\\";
@@ -436,14 +441,10 @@ in {
               key = "-";
               popup = "|";
             }
-            "HOME"
-            "UP"
-            "END"
-            "PGUP"
           ]
-          ["TAB" "CTRL" "ALT" "LEFT" "DOWN" "RIGHT" "PGDN"]
+          ["HOME" "END" "PGUP" "PGDN" "DEL" "~" "_"]
         ];
-        description = "Rows of keys above the keyboard, in Termux's extra-keys vocabulary.";
+        description = "Pages of keys above the keyboard, one row each, in Termux's extra-keys vocabulary; `ARROWS` is a pad of the four arrow keys.";
       };
       theme = {
         colors = mkOption {

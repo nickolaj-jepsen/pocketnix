@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.core.guard
@@ -140,6 +141,18 @@ internal class TerminalController(
             is KeyAction.Text -> a.text.codePoints().forEach(s::typeCodePoint)
         }
         onModifiersChanged()
+    }
+
+    /** Opens the phone keyboard on the current tab, or hides it when it's up. */
+    fun toggleKeyboard() {
+        val v = surface?.view ?: return
+        val imm = context.getSystemService(InputMethodManager::class.java) ?: return
+        if (v.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
+            imm.hideSoftInputFromWindow(v.windowToken, 0)
+        } else {
+            v.requestFocus()
+            imm.showSoftInput(v, 0)
+        }
     }
 
     /**

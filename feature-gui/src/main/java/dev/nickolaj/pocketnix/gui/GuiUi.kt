@@ -167,6 +167,6 @@ class GuiUi(
         SideEffect { surface?.keyboardHeight = keyboardHeight }
         LaunchedEffect(imeBottom > 0, surface) { if (imeBottom == 0) surface?.ime?.keyboardHidden() }
         val ime = surface?.ime ?: return
-        ExtraKeysBar(rows = extraKeyRows(config), modifiers = ime.modifiers, revision = revision, onKey = ime::extraKey)
+        ExtraKeysBar(rows = extraKeyRows(config), modifiers = ime.modifiers, revision = revision, onKey = ime::extraKey, onKeyboard = ime::toggleKeyboard)
     }
 }
