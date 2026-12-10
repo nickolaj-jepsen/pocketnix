@@ -76,6 +76,8 @@ in
         # The Image carries no device trees (crosvm hands the guest one); NixOS 26.11's
         # hardware.deviceTree.enable defaults to this.
         buildDTBs = false;
+        # The file under $out that NixOS 26.11 boots (system.boot.loader.kernelFile).
+        target = "Image";
         isLibre = false;
         isZen = false;
       };

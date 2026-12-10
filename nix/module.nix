@@ -206,6 +206,9 @@
     (extendModules {
       modules = [
         (modulesPath + "/image/repart.nix")
+        # NixOS 26.11 builds no repart image without its enable, which 26.05 doesn't have.
+        # Under `config`: a module whose whole shape reads `options` recurses.
+        ({options, ...}: {config = lib.optionalAttrs (options.image.repart ? enable) {image.repart.enable = true;};})
         ({config, ...}: let
           inherit (config.system.build) toplevel;
           kernel = "${config.boot.kernelPackages.kernel}/${config.system.boot.loader.kernelFile}";
