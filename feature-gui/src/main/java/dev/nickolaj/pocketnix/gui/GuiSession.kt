@@ -218,7 +218,7 @@ class GuiSession internal constructor(
         if (!started && !closeWindows) return
         started = false
         link.stop()
-        video.reset()
+        video.close()
         _ready.value = false
         launches.disconnected()
         synchronized(lock) { forgetAcks() }
@@ -238,7 +238,7 @@ class GuiSession internal constructor(
     override fun connected(hello: GuiMessage.Hello) {
         _ready.value = false
         // Each connection's encoders start over, and its seqs too.
-        video.reset()
+        video.open()
         launches.connected(hello.instance)
         val dropped = synchronized(lock) {
             askedIcons.clear()
@@ -462,19 +462,26 @@ class GuiSession internal constructor(
 
     /** On a decoder's thread: [p] shows on [surface]'s layer, if it's still the surface's picture at [epoch] from [decoder] and a view shows its window. */
     private fun showVideo(surface: Int, epoch: Long, decoder: Long, p: Picture) = guard("surface ${surface.u}: picture") {
-        val shown = synchronized(lock) {
-            // The state applies a commit before its decoder changes: the size tells a picture of the one before.
-            val s = state.surfaces[surface]?.takeIf {
-                it.content.video && it.content.videoEpoch == epoch && video.shows(surface, decoder, it.content.width, it.content.height)
-            }
-            val r = s?.let { views[it.window]?.renderer }
-            if (s == null || r == null) return@synchronized false
-            val t = SurfaceControl.Transaction()
-            r.showVideo(t, s, p)
-            t.apply()
-            true
+        var taken = false
+        try {
+            taken = showTaken(surface, epoch, decoder, p)
+        } finally {
+            // A transaction that took the picture gives it back itself.
+            if (!taken) p.release(null)
         }
-        if (!shown) p.release(null)
+    }
+
+    private fun showTaken(surface: Int, epoch: Long, decoder: Long, p: Picture): Boolean = synchronized(lock) {
+        // The state applies a commit before its decoder changes: the size tells a picture of the one before.
+        val s = state.surfaces[surface]?.takeIf {
+            it.content.video && it.content.videoEpoch == epoch && video.shows(surface, decoder, it.content.width, it.content.height)
+        }
+        val r = s?.let { views[it.window]?.renderer }
+        if (s == null || r == null) return@synchronized false
+        val t = SurfaceControl.Transaction()
+        r.showVideo(t, s, p)
+        t.apply()
+        true
     }
 
     private fun presented(window: Int, seq: Int) {

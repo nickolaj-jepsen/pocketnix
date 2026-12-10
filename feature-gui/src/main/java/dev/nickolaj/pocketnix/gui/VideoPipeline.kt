@@ -367,7 +367,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         const val NS_PER_US = 1_000L
         const val MAX_FAILURES = 5
 
-        // The buffers the display and the decoder share. SV2's choice, with the display holding a few.
+        // The buffers the display and the decoder share. Few enough for the hardware's memory, with the display holding a few.
         const val MAX_IMAGES = 6
         val RELEASE_WAIT: Duration = Duration.ofMillis(200)
     }

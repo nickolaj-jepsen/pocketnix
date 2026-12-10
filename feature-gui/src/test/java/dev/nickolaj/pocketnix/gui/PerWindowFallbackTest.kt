@@ -271,7 +271,7 @@ class PerWindowFallbackTest {
         assertEquals(W to H, d.width to d.height)
     }
 
-    /** B9's table: each closes the connection, for the refusal its token names, and no decoder sees it. */
+    /** Each closes the connection, for the refusal its token names, and no decoder sees it. */
     @Test
     fun forgedUnitsNeverReachADecoder() {
         class Forged(val unit: ByteArray, val token: String, val surface: Int = 1)
@@ -344,6 +344,24 @@ class PerWindowFallbackTest {
         v.video.reset()
         v.video.applied(videoCommit(1, W, H, full = false), 0)
         assertEquals(listOf(1L), v.pixelsAsked())
+    }
+
+    @Test
+    fun aClosedVideoMakesNoDecoderUntilItOpens() {
+        val decoders = FakeDecoders(maxInstances = 4)
+        val v = Video(decoders)
+        v.video.applied(videoCommit(1, W, H, full = true), 0)
+        val first = decoders.made.single()
+        v.video.close()
+        assertTrue(first.released)
+        v.video.applied(videoCommit(2, W, H, full = true), 0)
+        assertEquals(1, decoders.made.size)
+        assertEquals(0, v.video.running)
+        assertEquals(emptyList<Long>(), v.pixelsAsked())
+        v.video.open()
+        v.video.applied(videoCommit(2, W, H, full = true), 0)
+        assertEquals(2, decoders.made.size)
+        assertEquals(1, v.video.running)
     }
 
     @Test

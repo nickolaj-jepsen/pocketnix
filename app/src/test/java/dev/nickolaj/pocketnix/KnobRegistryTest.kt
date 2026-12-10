@@ -160,7 +160,7 @@ class KnobRegistryTest {
         assertEquals("termux", release[KnobRegistry.terminalEngine])
     }
 
-    /** U6: guest output reaches a hardware decoder, so only a debug build offers it. */
+    /** Guest output reaches a hardware decoder, so only a debug build offers it. */
     @Test
     fun perWindowVideoIsHiddenInARelease() {
         val all = KnobRegistry.all(listOf(Declares(listOf(KnobRegistry.guiVideoEncoding))))

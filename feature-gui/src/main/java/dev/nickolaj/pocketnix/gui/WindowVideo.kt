@@ -87,7 +87,9 @@ internal interface SurfaceDecoders {
  * `video-resume`. Its VIDEO commits are dropped, as they crossed the request.
  * Takes commits after [GuiState] has applied them: a unit that reaches a
  * decoder is one of a surface the state knows. Call it on the link's thread;
- * [reset] from any. Never holds the session's lock.
+ * [reset], [open] and [close] from any. Closed, it takes nothing and makes no
+ * decoder, as the link's thread may still be inside a message when its
+ * session stops. Never holds the session's lock.
  */
 internal class WindowVideo(
     private val decoders: SurfaceDecoders,
@@ -115,11 +117,14 @@ internal class WindowVideo(
     // Of those, the ones whose pixels haven't come since.
     private val waiting = HashSet<Int>()
 
+    // Under this object's lock.
+    private var open = true
+
     /** Commit [c], applied, which left its surface's content at [epoch]. */
     fun applied(c: Commit, epoch: Long) {
         val stale = ArrayList<Live>(1)
         try {
-            synchronized(this) { take(c, epoch, stale) }
+            synchronized(this) { if (open) take(c, epoch, stale) }
         } finally {
             for (l in stale) l.decoder.release()
         }
@@ -172,7 +177,8 @@ internal class WindowVideo(
         val l = Live(++lastId, width, height)
         l.decoder = try {
             decoders.create(width, height, { picture(surface, epoch, l, it) }, { why -> died(surface, l, why) })
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Whatever it throws, the link's thread must outlive it: an app crash is a hard power-off of the guest.
             Log.w(TAG, "surface ${surface.u}: no decoder", e)
             return null
         }
@@ -222,8 +228,17 @@ internal class WindowVideo(
     }
 
     /** Ends every decoder: the connection ended, or another starts over. */
-    fun reset() {
+    fun reset() = end(null)
+
+    /** Ends every decoder, and takes commits again: a connection starts. */
+    fun open() = end(true)
+
+    /** Ends every decoder, and takes nothing until [open]: its session stopped. */
+    fun close() = end(false)
+
+    private fun end(opens: Boolean?) {
         val stale = synchronized(this) {
+            if (opens != null) open = opens
             refused.clear()
             waiting.clear()
             live.values.toList().also { live.clear() }
@@ -237,7 +252,7 @@ internal class WindowVideo(
     private companion object {
         const val TAG = "WindowVideo"
 
-        // SV2: the Pixel offers 16 instances at about 95 MiB each, beside the VM.
+        // The Pixel offers 16 instances at about 95 MiB each, beside the VM.
         const val MAX_DECODERS = 4
 
         // Four 1080p pictures, in macroblocks: what a decoder's buffers scale with. Two full-screen windows on the Pixel.
