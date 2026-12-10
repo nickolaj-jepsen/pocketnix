@@ -116,8 +116,10 @@ impl Bridge {
     fn connect_desktop(&mut self) -> Result<()> {
         // Before sway, whose libinput backend finds the device among those present; a client
         // started after it has the capability from the start.
-        if self.touch.is_none() {
-            match Touchscreen::create() {
+        if self.touch.is_none()
+            && let Some(socket) = &self.options.touch_socket
+        {
+            match Touchscreen::connect(socket) {
                 Ok(t) => self.touch = Some(t),
                 Err(e) => eprintln!("no touchscreen, so Touch mode is off: {e:#}"),
             }
@@ -152,7 +154,8 @@ impl Bridge {
             Incoming::Touch(event) => {
                 if let (Some(touch), Some(stream)) = (self.touch.as_mut(), &self.stream) {
                     let (width, height, _) = stream.announced;
-                    touch.handle(event, (width, height));
+                    let handled = touch.handle(event, (width, height));
+                    self.touch_handled(handled);
                 }
             }
             Incoming::Input(input) => {
@@ -184,9 +187,7 @@ impl Bridge {
             d.release_input();
             let _ = d.flush();
         }
-        if let Some(touch) = self.touch.as_mut() {
-            touch.release();
-        }
+        self.release_touch();
         self.desktop = None;
         self.queue = None;
         desktop::stop(&self.options);
@@ -214,12 +215,28 @@ impl Bridge {
         if let Some(stream) = self.stream.take() {
             stream.abort();
         }
-        if let Some(touch) = self.touch.as_mut() {
-            touch.release();
-        }
+        self.release_touch();
         if let Some(d) = self.desktop.as_mut() {
             d.release_input();
             d.stop_capture();
+        }
+    }
+
+    fn release_touch(&mut self) {
+        if let Some(touch) = self.touch.as_mut() {
+            let released = touch.release();
+            self.touch_handled(released);
+        }
+    }
+
+    /// A helper that's gone takes touch with it, and later answers say so.
+    fn touch_handled(&mut self, result: Result<()>) {
+        if let Err(e) = result {
+            eprintln!("touch is off: {e:#}");
+            self.touch = None;
+            if let Some(d) = self.desktop.as_mut() {
+                d.touch = false;
+            }
         }
     }
 

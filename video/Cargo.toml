@@ -14,6 +14,10 @@ path = "src/main.rs"
 name = "pocketnix-video-encoder"
 path = "src/encoder_main.rs"
 
+[[bin]]
+name = "pocketnix-touch"
+path = "src/touch_main.rs"
+
 [dependencies]
 anyhow = "1.0.99"
 libc = "0.2.175"

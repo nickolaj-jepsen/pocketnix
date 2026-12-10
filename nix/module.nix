@@ -74,6 +74,8 @@
   waylandDisplay = sockets.WAYLAND_DISPLAY;
   waylandBackend = gui.enable && lib.elem "wayland" gui.backends;
   videoBackend = gui.enable && lib.elem "video" gui.backends;
+  # The touch helper's (`pocketnix-touch`), which the video bridge connects to.
+  touchSocket = "/run/pocketnix-touch.sock";
 
   # The session variables the module sets, by what turns each on. pam_env
   # puts them in the user manager's environment too, and so in user services
@@ -170,7 +172,7 @@
     bridge = gui.video.package;
     inherit (gui.video) swayConfig;
     inherit (pkgs) sway;
-    inherit guestExe;
+    inherit guestExe touchSocket;
     systemd = config.systemd.package;
     # Input and capture are the session user's alone, and so is its manager's copy of these.
     unitConfig.ConditionUser = cfg.user;
@@ -755,13 +757,13 @@ in {
           Android window through the pocketnix compositor. `video` shows the
           whole desktop as one H.264 stream, from a headless compositor on a
           Wayland socket of its own, which starts when the desktop is opened in
-          the app. `video` puts the session user in the `uinput` group, which
-          lets that user's processes create any input device in the guest, so
-          the desktop can take touch; membership is fixed when the user's
-          manager starts, so a switch that adds `video` gives touch only after
-          a reboot or a restart of the user's manager
-          (`systemctl restart user@<uid>`), and the desktop works without
-          touch until then. The agent advertises what's installed, and the
+          the app. Its touch goes through `pocketnix-touch`, a sandboxed
+          system service that alone may open `/dev/uinput` (by a group of its own,
+          which no user is in): it holds one touchscreen, with touch capabilities
+          only, and takes contacts from the session user alone, so that user
+          can touch the desktop but can't create input devices of its own.
+          Nothing depends on group membership, so a switch that adds `video`
+          gives touch at once. The agent advertises what's installed, and the
           app's `gui.backend` setting picks among those.
         '';
       };
@@ -868,6 +870,11 @@ in {
         {
           assertion = cfg.user == "root" || config.users.users ? ${cfg.user};
           message = "pocketnix.guest.user `${cfg.user}` is not in users.users";
+        }
+        {
+          # It goes unquoted into a udev rule's RUN string.
+          assertion = builtins.match "[a-z_][a-z0-9_-]*" cfg.user != null;
+          message = "pocketnix.guest.user `${cfg.user}` must match [a-z_][a-z0-9_-]*";
         }
         {
           assertion = lib.allUnique hostPorts;
@@ -1273,16 +1280,78 @@ in {
     })
 
     (mkIf videoBackend {
-      # The bridge's touchscreen (video/src/touch.rs). Membership of `uinput` lets a user make any
-      # input device, and is fixed when the user's manager starts: a switch that adds it takes
-      # effect after a reboot, or `systemctl restart user@<uid>`. Touch is off until then, and the
-      # answer to a Hello says so.
-      hardware.uinput.enable = true;
-      users.users.${cfg.user}.extraGroups = ["uinput"];
+      # The touch helper alone opens /dev/uinput, by a group no user is in: whoever can open it can
+      # make any input device. It takes contacts from the session user's bridge, and nothing else.
+      # Not `uinput`, which an earlier design put the session user in: a process keeps its groups
+      # across a switch, so that user's running processes would still open the node.
+      boot.kernelModules = ["uinput"];
+      # Not named as the service: its dynamic user would then collide with the group.
+      users.groups.pocketnix-uinput = {};
+      services.udev.packages = [
+        (pkgs.writeTextDir "etc/udev/rules.d/60-pocketnix-touch.rules" ''
+          SUBSYSTEM=="misc", KERNEL=="uinput", GROUP="pocketnix-uinput", MODE="0660", OPTIONS+="static_node=uinput"
+        '')
+      ];
+      systemd.sockets.pocketnix-touch = {
+        description = "pocketnix touch helper socket";
+        wantedBy = ["sockets.target"];
+        listenStreams = [touchSocket];
+        # The helper also checks the peer's uid.
+        socketConfig = {
+          SocketUser = cfg.user;
+          SocketMode = "0600";
+        };
+      };
+      systemd.services.pocketnix-touch = {
+        description = "pocketnix touch helper: the video desktop's touchscreen";
+        requires = ["pocketnix-touch.socket"];
+        after = ["pocketnix-touch.socket"];
+        # A restart remakes the device, which ends a running desktop's touch.
+        restartIfChanged = false;
+        serviceConfig = {
+          # As the udev rule leaves the node, which a switch doesn't apply to one that exists
+          # already (the AVF kernel has uinput built in).
+          ExecStartPre = [
+            "+${pkgs.coreutils}/bin/chgrp pocketnix-uinput /dev/uinput"
+            "+${pkgs.coreutils}/bin/chmod 0660 /dev/uinput"
+          ];
+          ExecStart = lib.escapeShellArgs [(lib.getExe' gui.video.package "pocketnix-touch") "--user" cfg.user];
+          DynamicUser = true;
+          SupplementaryGroups = ["pocketnix-uinput"];
+          DevicePolicy = "closed";
+          DeviceAllow = ["/dev/uinput rw"];
+          CapabilityBoundingSet = "";
+          NoNewPrivileges = true;
+          PrivateNetwork = true;
+          IPAddressDeny = "any";
+          RestrictAddressFamilies = "AF_UNIX";
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          ProtectKernelLogs = true;
+          ProtectControlGroups = true;
+          ProtectClock = true;
+          ProtectHostname = true;
+          ProtectProc = "invisible";
+          ProcSubset = "pid";
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          LockPersonality = true;
+          MemoryDenyWriteExecute = true;
+          SystemCallArchitectures = "native";
+          SystemCallFilter = ["@system-service" "~@privileged @resources"];
+          UMask = "0077";
+        };
+      };
       # The desktop's libinput backend, as the session user, opens the device's node: no one
-      # else may.
+      # else may. The user can write there itself: what bounds it is the device's capabilities,
+      # touch alone, not the helper's validation. By an ACL, since a group would wait for the
+      # user's manager to restart, and udev deprecates OWNER for a user that isn't a system one.
+      # Matches the helper's ids (`Device::create`) on a virtual device, so no HID
+      # device of that name gets the ACL. `cfg.user` is a safe word (the user assertion).
       services.udev.extraRules = ''
-        SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="pocketnix touch", GROUP="uinput", MODE="0660"
+        SUBSYSTEM=="input", KERNEL=="event*", ACTION!="remove", DEVPATH=="/devices/virtual/input/*", ATTRS{name}=="pocketnix touch", ATTRS{id/vendor}=="1209", ATTRS{id/product}=="7070", MODE="0600", RUN+="${pkgs.acl}/bin/setfacl -m u:${cfg.user}:rw $devnode"
       '';
       systemd.user.sockets = videoUnits.sockets;
       systemd.user.services = videoUnits.services;

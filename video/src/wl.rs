@@ -159,7 +159,7 @@ pub struct Desktop {
     v120_rest: (i32, i32),
     /// The stream's last position: POINTER_MOTION is sent only when it changes.
     position: Option<(u32, u32)>,
-    /// Whether a touchscreen is held, which the answer to a Hello says.
+    /// Whether the touch helper is connected, which the answer to a Hello says.
     pub(crate) touch: bool,
 }
 

@@ -243,6 +243,8 @@
     sway,
     guestExe,
     systemd,
+    # The touch helper's socket, or null for a desktop without touch.
+    touchSocket ? null,
     unitConfig ? {},
   }: let
     desktopUnit = "pocketnix-desktop";
@@ -277,17 +279,18 @@
         # Its stream would only redial, but there's nothing a running one needs from a switch.
         restartIfChanged = false;
         inherit unitConfig;
-        serviceConfig.ExecStart = lib.escapeShellArgs [
-          (lib.getExe bridge)
-          "--systemctl"
-          "${systemd}/bin/systemctl"
-          "--desktop-unit"
-          "${desktopUnit}.service"
-          "--desktop-env"
-          envFile
-          "--input-ready"
-          "%t/${runtimeDir}/input-ready"
-        ];
+        serviceConfig.ExecStart = lib.escapeShellArgs ([
+            (lib.getExe bridge)
+            "--systemctl"
+            "${systemd}/bin/systemctl"
+            "--desktop-unit"
+            "${desktopUnit}.service"
+            "--desktop-env"
+            envFile
+            "--input-ready"
+            "%t/${runtimeDir}/input-ready"
+          ]
+          ++ lib.optionals (touchSocket != null) ["--touch-socket" touchSocket]);
       };
       ${desktopUnit} = {
         description = "pocketnix's headless desktop";
@@ -296,7 +299,7 @@
         # Apps resolve through the user manager's PATH, as the compositor's do.
         enableDefaultPath = false;
         environment = {
-          # The bridge's uinput touchscreen is the libinput backend's one device, and may be absent;
+          # The touch helper's touchscreen is the libinput backend's one device, and may be absent;
           # with no session, libseat's noop backend opens it directly.
           WLR_BACKENDS = "headless,libinput";
           WLR_RENDERER = "pixman";

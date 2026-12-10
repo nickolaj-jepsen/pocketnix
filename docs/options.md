@@ -594,13 +594,13 @@ The GUI backends to install\. ` wayland ` shows each guest app as an
 Android window through the pocketnix compositor\. ` video ` shows the
 whole desktop as one H\.264 stream, from a headless compositor on a
 Wayland socket of its own, which starts when the desktop is opened in
-the app\. ` video ` puts the session user in the ` uinput ` group, which
-lets that user’s processes create any input device in the guest, so
-the desktop can take touch; membership is fixed when the user’s
-manager starts, so a switch that adds ` video ` gives touch only after
-a reboot or a restart of the user’s manager
-(` systemctl restart user@<uid> `), and the desktop works without
-touch until then\. The agent advertises what’s installed, and the
+the app\. Its touch goes through ` pocketnix-touch `, a sandboxed
+system service that alone may open ` /dev/uinput ` (by a group of its own,
+which no user is in): it holds one touchscreen, with touch capabilities
+only, and takes contacts from the session user alone, so that user
+can touch the desktop but can’t create input devices of its own\.
+Nothing depends on group membership, so a switch that adds ` video `
+gives touch at once\. The agent advertises what’s installed, and the
 app’s ` gui.backend ` setting picks among those\.
 
 

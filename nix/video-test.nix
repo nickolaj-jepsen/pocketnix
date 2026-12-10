@@ -13,6 +13,7 @@
   probe = pkgs.writers.writePython3Bin "video-probe" {flakeIgnore = ["E501" "E741"];} ''
     import json
     import os
+    import pwd
     import re
     import select
     import socket
@@ -33,6 +34,9 @@
     MOD_SHIFT = 1
     AGENT = ("127.0.0.1", 9100)
     RUNTIME = "/run/user/1000"
+    # The touch helper's format: the video crate's `contact`, its `SLOTS` and `READY`.
+    TOUCH_SLOTS = 10
+    TOUCH_READY = 1
     DESKTOP_DIR = f"{RUNTIME}/pocketnix-desktop"
     SWAY = "${pkgs.sway}/bin/swaymsg"
     # Its stdout is a pipe here, which it would otherwise hold back.
@@ -1087,6 +1091,126 @@
         print("refused")
 
 
+    def touch_socket():
+        listen = subprocess.run(["systemctl", "show", "-P", "Listen", "pocketnix-touch.socket"], capture_output=True, text=True, check=True)
+        return listen.stdout.split()[0]
+
+
+    def touch_helper(c, path=None):
+        """Connects `c` to the touch helper; whether it said it was ready."""
+        c.connect(path or touch_socket())
+        c.settimeout(10)
+        try:
+            return c.recv(1) == bytes([TOUCH_READY])
+        except ConnectionError:
+            return False
+
+
+    def step_touch_stranger():
+        """As a third uid, past the file modes: the touch helper takes nothing from it."""
+        c = socket.socket(socket.AF_UNIX)
+        if touch_helper(c):
+            fail("the touch helper admitted a third uid")
+        print("refused")
+
+
+    def as_session_user(f):
+        """Runs f in a child with the session user's credentials alone."""
+        pw = pwd.getpwnam("nixos")
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.setgroups([])
+                os.setgid(pw.pw_gid)
+                os.setuid(pw.pw_uid)
+                f()
+                code = 0
+            except BaseException as e:
+                print(f"in the session user's child: {e}", flush=True)
+                code = 1
+            os._exit(code)
+        _, status = os.waitpid(pid, 0)
+        if os.waitstatus_to_exitcode(status) != 0:
+            fail("the session user's child failed")
+
+
+    def step_malformed():
+        """Messages the touch helper refuses, each by closing its connection with its own refusal
+        logged, and the helper still the same process, with no event written; a well-formed tap after
+        them shows that one would have been seen."""
+        event = next(e for e in os.listdir("/sys/class/input") if e.startswith("event") and open(f"/sys/class/input/{e}/device/name").read().strip() == "pocketnix touch")
+        node = os.open(f"/dev/input/{event}", os.O_RDONLY | os.O_NONBLOCK)
+
+        def written():
+            n = 0
+            while True:
+                try:
+                    b = os.read(node, 4096)
+                except BlockingIOError:
+                    return n
+                n += len(b)
+
+        # Kinds: 1 down, 2 move, 3 up, 5 frame.
+        def message(kind, slot=0, x=0, y=0):
+            return struct.pack("<BBHH", kind, slot, x, y)
+
+        def helper():
+            out = subprocess.run(["systemctl", "show", "-p", "MainPID,NRestarts", "pocketnix-touch.service"], capture_output=True, text=True, check=True).stdout
+            return sorted(out.split())
+
+        def refusals(token):
+            log = subprocess.run(["journalctl", "-u", "pocketnix-touch.service", "-o", "cat", "--no-pager"], capture_output=True, text=True, check=True).stdout
+            return sum(1 for line in log.splitlines() if "refused a message" in line and (token is None or token in line))
+
+        path = touch_socket()
+        written()
+        # The token is the refusal's own: one a case with the guard removed wouldn't log. A message
+        # cut short is dropped without a refusal.
+        for what, m, token in (
+            ("a slot past the device", message(1, TOUCH_SLOTS, 100, 100), f"slot {TOUCH_SLOTS}"),
+            ("an unknown kind", message(9), "unknown kind 9"),
+            ("a position past the range", message(1, 0, 40000, 100), "position 40000,100"),
+            ("a move on a free slot", message(2, 0, 100, 100), "free slot 0"),
+            ("a short message, then the end", message(1, 0, 100, 100)[:3], None),
+        ):
+            before, refused = helper(), refusals(token)
+            if "MainPID=0" in before:
+                fail("the touch helper wasn't running")
+
+            def send():
+                c = socket.socket(socket.AF_UNIX)
+                if not touch_helper(c, path):
+                    fail("the touch helper didn't say ready")
+                c.sendall(m)
+                if what.endswith("the end"):
+                    c.shutdown(socket.SHUT_WR)
+                if c.recv(1) != b"":
+                    fail("the connection stayed open")
+            as_session_user(send)
+            # A device passes events to readers only at a sync, so an unsynced bad event wouldn't show
+            # in `written`: the closed connection, the helper staying up and its refusal are the proof.
+            if token is not None:
+                wait_until(f"{what}'s refusal in the journal", lambda: refusals(token) > refused)
+            elif refusals(None) != refused:
+                fail(f"{what} was logged as a refusal")
+            if helper() != before:
+                fail(f"{what} restarted the touch helper: {before} then {helper()}")
+            if written():
+                fail(f"{what} wrote an event")
+            print(f"refused: {what}")
+
+        def tap():
+            c = socket.socket(socket.AF_UNIX)
+            if not touch_helper(c, path):
+                fail("the touch helper didn't say ready")
+            c.sendall(message(1, 0, 100, 100) + message(5) + message(3) + message(5))
+            c.shutdown(socket.SHUT_WR)
+            c.recv(1)
+        as_session_user(tap)
+        wait_until("the tap's events", lambda: written() > 0)
+        print("a tap was written")
+
+
     for name in sys.argv[1:]:
         print(f"== {name}", flush=True)
         try:
@@ -1110,6 +1234,8 @@
       };
       terminal.profiles.env.command = ''printf 'wayland:[%s]\n' "$WAYLAND_DISPLAY"'';
     };
+    # What a guest from before the touch helper has: a `uinput` group, which its users may be in.
+    users.groups.uinput = {};
     environment.systemPackages = [probe pkgs.ffmpeg-headless pkgs.wayland-utils pkgs.procps];
     # Neither root nor the session user: the bridge must refuse it.
     users.users.third.isNormalUser = true;
@@ -1131,8 +1257,11 @@ in
       phone = node ["wayland" "video"];
       videoonly = node ["video"];
       # More apps than fit for the finger to scroll through, so the launcher is a list to swipe.
+      # Without video until the test switches it on.
       fingers = {
-        imports = [(node ["video"])];
+        imports = [(node ["wayland"])];
+        specialisation.video.configuration.pocketnix.guest.gui.backends = lib.mkForce ["wayland" "video"];
+        boot.kernelModules = ["uinput"];
         # Named so they sort, each leaving a file when it starts.
         environment.systemPackages = map (n:
           pkgs.makeDesktopItem {
@@ -1243,12 +1372,35 @@ in
           # Root still is admitted: the agent's way in.
           step(phone, "replace")
 
-      with subtest("the touchscreen is the session user's alone, and a third uid is refused"):
+      with subtest("only the touch helper opens /dev/uinput; the session user touches through it"):
+          # A group no user has held: one a user once held lives on in processes started before a switch.
+          phone.succeed("stat -c '%a %G' /dev/uinput | grep -x '660 pocketnix-uinput'")
+          for u in ("nixos", "third"):
+              out = phone.fail(f"runuser -u {u} -- sh -c 'exec 3<>/dev/uinput' 2>&1")
+              assert "Permission denied" in out, out
+          # `id -nG` reads /etc/group, so it can't show a group a process holds: give it one.
+          out = phone.fail("setpriv --reuid=third --regid=$(id -g third) --groups=uinput sh -c 'exec 3<>/dev/uinput' 2>&1")
+          assert "Permission denied" in out, out
           event = phone.succeed("grep -lx 'pocketnix touch' /sys/class/input/event*/device/name").split("/")[4]
-          for path in ("/dev/uinput", f"/dev/input/{event}"):
-              phone.succeed(f"stat -c '%a %G' {path} | grep -x '660 uinput'")
-              phone.succeed(f"runuser -u nixos -- sh -c 'exec 3<>{path}'")
-              phone.fail(f"runuser -u third -- sh -c 'exec 3<>{path}'")
+          phone.succeed(f"runuser -u nixos -- sh -c 'exec 3<>/dev/input/{event}'")
+          phone.fail(f"runuser -u third -- sh -c 'exec 3<>/dev/input/{event}'")
+
+      with subtest("a third uid is refused by the touch helper, past the file modes"):
+          touch = phone.succeed("systemctl show -P Listen pocketnix-touch.socket").split()[0]
+          phone.succeed(f"stat -c '%a %U' {touch} | grep -x '600 nixos'")
+          phone.fail("runuser -u third -- video-probe touch_stranger")
+          phone.succeed(f"chmod 666 {touch}")
+          print(phone.succeed("runuser -u third -- video-probe touch_stranger 2>&1"))
+          phone.succeed(f"chmod 600 {touch}")
+          # Root too: only the session user's bridge has any business there.
+          print(phone.succeed("video-probe touch_stranger 2>&1"))
+          helper_log = phone.succeed("journalctl -u pocketnix-touch.service -o cat --no-pager")
+          assert "isn't the session user's" in helper_log, helper_log
+
+      with subtest("the touch helper refuses a malformed message, which writes no event"):
+          print(step(phone, "malformed"))
+          helper_log = phone.succeed("journalctl -u pocketnix-touch.service -o cat --no-pager")
+          assert "refused a message" in helper_log, helper_log
 
       with subtest("the clipboard crosses between the two displays"):
           assert unit_state(phone, "pocketnix-desktop-clipboard.service") == "active"
@@ -1305,7 +1457,14 @@ in
           print(step(videoonly, "close"))
           videoonly.wait_until_succeeds(user("sh -c '! systemctl --user is-active pocketnix-desktop-clipboard.service'"), timeout=20)
 
-      ready(fingers)
+      with subtest("a switch that adds video gives touch, with no reboot"):
+          fingers.wait_for_unit("multi-user.target")
+          fingers.fail("systemctl cat pocketnix-touch.socket")
+          # As on the AVF kernel, which has uinput built in: the node is there before the switch.
+          fingers.succeed("stat -c '%a %G' /dev/uinput | grep -x '600 root'")
+          fingers.succeed("/run/current-system/specialisation/video/bin/switch-to-configuration test")
+          ready(fingers)
+          print(step(fingers, "handshake"))
 
       with subtest("a finger can use the launcher"):
           status, out = fingers.execute("video-probe finger 2>&1")

@@ -52,7 +52,8 @@ fn uid_allowed(peer: libc::uid_t, own: libc::uid_t) -> bool {
     peer == 0 || peer == own
 }
 
-fn admitted(conn: &UnixStream) -> Result<()> {
+/// The uid of the process at the other end, as it was when it connected.
+pub fn peer_uid(conn: &UnixStream) -> Result<libc::uid_t> {
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: SO_PEERCRED writes a ucred of at most `len` bytes.
@@ -62,9 +63,14 @@ fn admitted(conn: &UnixStream) -> Result<()> {
     if r != 0 {
         return Err(std::io::Error::last_os_error()).context("peer credentials");
     }
+    Ok(cred.uid)
+}
+
+fn admitted(conn: &UnixStream) -> Result<()> {
+    let peer = peer_uid(conn)?;
     // SAFETY: getuid can't fail.
-    if !uid_allowed(cred.uid, unsafe { libc::getuid() }) {
-        bail!("uid {} isn't root or this user", cred.uid);
+    if !uid_allowed(peer, unsafe { libc::getuid() }) {
+        bail!("uid {peer} isn't root or this user");
     }
     Ok(())
 }

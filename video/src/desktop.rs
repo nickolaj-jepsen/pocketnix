@@ -12,6 +12,8 @@ pub struct Options {
     pub env_file: PathBuf,
     /// Created once the input devices exist, for clients the default config starts after them.
     pub input_ready: PathBuf,
+    /// The touch helper's socket; none for no touch.
+    pub touch_socket: Option<PathBuf>,
 }
 
 /// A running desktop: its Wayland socket's name, and what's fixed for its lifetime.
