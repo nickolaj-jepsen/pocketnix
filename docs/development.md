@@ -262,6 +262,14 @@ pocketnix install --debug app/build/outputs/apk/debug/app-debug.apk
 pocketnix install --debug --restore    # back to the build the phone had
 ```
 
+`doctor`, `install` and `provision` take `--package <id>` too, as `control`,
+`bench` and `lab` do, for a build under another application id (a scratch build
+beside the owner's): every adb command they run, `install`'s backup included,
+addresses that id, and the backup is kept per id, so a scratch install never
+replaces or restores another app's. `--debug` can't disagree with it, and
+`provision --package` needs `--apk`. `doctor --smoke` takes any id but
+`releasePackage`: without `--package` it runs against `debugPackage`.
+
 Replacing the app kills its process, and the VM dies with it as if the power
 were cut, which is why `install` stops a running VM first. The START that brings
 it back carries no extras, so the settings saved in the app stay as they were.

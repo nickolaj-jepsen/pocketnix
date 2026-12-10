@@ -25,7 +25,7 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
 )
 
-var doctorUsage = `usage: pocketnix doctor [--serial <s>] [--debug] [--json] [--smoke] [--steps <name>,<name>] [--gpu-apps <id>,<id>] [--record <dir>]
+var doctorUsage = `usage: pocketnix doctor [--serial <s>] [--debug | --package <id>] [--json] [--smoke] [--steps <name>,<name>] [--gpu-apps <id>,<id>] [--record <dir>]
 
 Probes a phone for what pocketnix needs (AVF, its kernel, u-boot, the app,
 Android's memory limit) and prints a verdict: ok, warn or fail. Without --smoke it exits 1 only on
@@ -33,9 +33,12 @@ fail, which means the phone definitely can't run the VM.
 
 flags:
   --json             print the report as JSON, for a device report
-  --debug            look at the debug build (dev.nickolaj.pocketnix.debug)
-  --smoke            also run the end-to-end checks against the debug build's
-                     running VM (implies --debug; the phone unlocked, pocketnix in
+  --debug            look at the debug build (debugPackage)
+  --package <id>     look at the app with this package id instead, in every command
+                     (a scratch build beside the owner's; --debug can't disagree)
+  --smoke            also run the end-to-end checks against the app's running VM
+                     (the debug build, unless --package names another; never the
+                     release build, releasePackage; the phone unlocked, pocketnix in
                      front). They open tabs, a forward, a notification, an
                      inhibitor and apps, end them all, and reboot the guest last.
                      A failing check also exits 1, and so does a run where none
@@ -68,9 +71,9 @@ const (
 )
 
 type doctorOpts struct {
-	serial, record     string
-	debug, json, smoke bool
-	gpuApps            []string
+	serial, record, pkgID string
+	debug, json, smoke    bool
+	gpuApps               []string
 	// steps are the smoke steps --steps named; nil without the flag, never empty with it.
 	steps []string
 }
@@ -81,6 +84,7 @@ func parseDoctor(args []string) (*doctorOpts, error) {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, doctorUsage) }
 	fs.StringVar(&o.serial, "serial", "", "")
 	fs.BoolVar(&o.debug, "debug", false, "")
+	fs.StringVar(&o.pkgID, "package", "", "")
 	fs.BoolVar(&o.json, "json", false, "")
 	fs.BoolVar(&o.smoke, "smoke", false, "")
 	fs.StringVar(&o.record, "record", "", "")
@@ -110,8 +114,14 @@ func parseDoctor(args []string) (*doctorOpts, error) {
 		fs.Usage()
 		return nil, errUsage
 	}
-	if o.smoke {
+	if o.smoke && o.pkgID == "" {
 		o.debug = true
+	}
+	if _, err := targetPackage(o.debug, o.pkgID); err != nil {
+		return nil, fmt.Errorf("doctor: %w", err)
+	}
+	if o.smoke && o.pkg() == releasePackage {
+		return nil, fmt.Errorf("doctor: --smoke would reboot the guest of %s, the release build: use --debug or another --package", releasePackage)
 	}
 	return o, nil
 }
@@ -135,7 +145,10 @@ func parseSmokeSteps(v string) ([]string, error) {
 	return names, nil
 }
 
-func (o *doctorOpts) pkg() string { return appPackage(o.debug) }
+func (o *doctorOpts) pkg() string {
+	pkg, _ := targetPackage(o.debug, o.pkgID)
+	return pkg
+}
 
 // runDoctor prints the report, and returns exitStatus(1) on a fail verdict, a
 // failed smoke step or a smoke run that couldn't start, so that main adds

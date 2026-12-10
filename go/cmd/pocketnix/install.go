@@ -16,8 +16,8 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
 )
 
-const installUsage = `usage: pocketnix install [--serial <s>] [--debug] [--no-start] <apk>
-       pocketnix install [--serial <s>] [--debug] [--no-start] --restore
+const installUsage = `usage: pocketnix install [--serial <s>] [--debug | --package <id>] [--no-start] <apk>
+       pocketnix install [--serial <s>] [--debug | --package <id>] [--no-start] --restore
 
 Swaps the app's build and never touches the VM's disk: stops a running VM,
 backs up the installed APK unless a backup exists, installs the new one over
@@ -27,7 +27,9 @@ build it had before the first swap.
 
 flags:
   --restore          reinstall the backed-up APK and delete the backup; starts the VM
-  --debug            target the debug build (dev.nickolaj.pocketnix.debug)
+  --debug            target the debug build (debugPackage)
+  --package <id>     target the app with this package id instead, in every command
+                     and for its backup, which is kept apart per id (--debug can't disagree)
   --no-start         leave the VM stopped afterwards
   --serial <serial>  adb device to use (default: adb's only device)
 `
@@ -67,7 +69,7 @@ var (
 )
 
 type installOpts struct {
-	apk, serial             string
+	apk, serial, pkgID      string
 	debug, noStart, restore bool
 	log                     io.Writer
 }
@@ -78,6 +80,7 @@ func parseInstall(args []string) (*installOpts, error) {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, installUsage) }
 	fs.StringVar(&o.serial, "serial", "", "")
 	fs.BoolVar(&o.debug, "debug", false, "")
+	fs.StringVar(&o.pkgID, "package", "", "")
 	fs.BoolVar(&o.noStart, "no-start", false, "")
 	fs.BoolVar(&o.restore, "restore", false, "")
 	if err := fs.Parse(args); err != nil {
@@ -92,6 +95,9 @@ func parseInstall(args []string) (*installOpts, error) {
 		fs.Usage()
 		return nil, errUsage
 	}
+	if _, err := targetPackage(o.debug, o.pkgID); err != nil {
+		return nil, fmt.Errorf("install: %w", err)
+	}
 	return o, nil
 }
 
@@ -103,7 +109,10 @@ func runInstall(args []string) error {
 	return o.run()
 }
 
-func (o *installOpts) pkg() string { return appPackage(o.debug) }
+func (o *installOpts) pkg() string {
+	pkg, _ := targetPackage(o.debug, o.pkgID)
+	return pkg
+}
 
 func (o *installOpts) logf(format string, args ...any) {
 	fmt.Fprintf(o.log, "install: "+format+"\n", args...)
@@ -115,7 +124,9 @@ func (o *installOpts) restoreCommand() string {
 	if o.serial != "" {
 		cmd += " --serial " + o.serial
 	}
-	if o.debug {
+	if o.pkgID != "" {
+		cmd += " --package " + o.pkgID
+	} else if o.debug {
 		cmd += " --debug"
 	}
 	return cmd + " --restore"

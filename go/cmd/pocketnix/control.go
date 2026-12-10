@@ -99,6 +99,19 @@ func appPackage(debug bool) string {
 	return releasePackage
 }
 
+// targetPackage is the package doctor, install and provision act on: their
+// --package when given, else what --debug names. It errors on a --package and
+// a --debug that name different apps.
+func targetPackage(debug bool, pkg string) (string, error) {
+	if pkg == "" {
+		return appPackage(debug), nil
+	}
+	if debug && pkg != debugPackage {
+		return "", fmt.Errorf("--package %s and --debug name different apps: --debug is %s", pkg, debugPackage)
+	}
+	return pkg, nil
+}
+
 func runControl(args []string) error {
 	fs := flag.NewFlagSet("control", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, controlUsage) }

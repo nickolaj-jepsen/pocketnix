@@ -68,7 +68,9 @@ func checkAPKPackage(path, pkg string) error {
 	case debugPackage:
 		hint = "; pass --debug to target that build"
 	case releasePackage:
-		hint = "; leave out --debug to target that build"
+		hint = "; leave out --debug and --package to target that build"
+	default:
+		hint = "; pass --package " + got + " to target that build"
 	}
 	return fmt.Errorf("%s is %s, not %s, so not installing it%s", path, got, pkg, hint)
 }

@@ -37,7 +37,9 @@ flags:
                               (e.g. .#nixosConfigurations.phone: this machine's pocketnixImage.<system>);
                               without it, the release's base image, which the app then configures
   --apk <file>                APK to install (default: the release APK of this CLI's version)
-  --debug                     target the debug build (dev.nickolaj.pocketnix.debug)
+  --debug                     target the debug build (debugPackage)
+  --package <id>              target the app with this package id, in every command
+                              (needs --apk; --debug can't disagree)
   --inject <guest>=<file|->   write a file into the image's root filesystem; repeatable
   --mode <octal>              mode of the preceding --inject (default 0600)
   --replace                   replace the phone's existing disk image, destroying the guest's disk
@@ -79,7 +81,7 @@ var avfPermissions = []string{
 }
 
 type provisionOpts struct {
-	image, apk, serial        string
+	image, apk, serial, pkgID string
 	debug, replace, noNetwork bool
 	noStart, force            bool
 	memoryMB                  int
@@ -101,6 +103,7 @@ func parseProvision(args []string) (*provisionOpts, error) {
 	fs.StringVar(&o.apk, "apk", "", "")
 	fs.StringVar(&o.serial, "serial", "", "")
 	fs.BoolVar(&o.debug, "debug", false, "")
+	fs.StringVar(&o.pkgID, "package", "", "")
 	fs.BoolVar(&o.replace, "replace", false, "")
 	fs.BoolVar(&o.noNetwork, "no-network", false, "")
 	fs.BoolVar(&o.noStart, "no-start", false, "")
@@ -133,9 +136,12 @@ func parseProvision(args []string) (*provisionOpts, error) {
 		fs.Usage()
 		return nil, errUsage
 	}
-	if o.debug && o.apk == "" {
-		// Releases are of the release app; granting the debug one would fail after the install.
-		return nil, errors.New("--debug needs --apk with a debug build")
+	if _, err := targetPackage(o.debug, o.pkgID); err != nil {
+		return nil, fmt.Errorf("provision: %w", err)
+	}
+	if o.pkg() != releasePackage && o.apk == "" {
+		// Releases are of the release app; granting another one would fail after the install.
+		return nil, errors.New("--debug and --package need --apk with that app's build")
 	}
 	if o.cpus != "" && o.cpus != "one" && o.cpus != "all" {
 		return nil, fmt.Errorf("--cpus %q: want one or all", o.cpus)
@@ -155,7 +161,10 @@ func parseProvision(args []string) (*provisionOpts, error) {
 	return o, nil
 }
 
-func (o *provisionOpts) pkg() string { return appPackage(o.debug) }
+func (o *provisionOpts) pkg() string {
+	pkg, _ := targetPackage(o.debug, o.pkgID)
+	return pkg
+}
 
 func (o *provisionOpts) logf(format string, args ...any) {
 	fmt.Fprintf(o.log, "provision: "+format+"\n", args...)

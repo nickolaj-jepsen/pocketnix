@@ -68,12 +68,31 @@ const fakeDiskFile = "app/files/disk.img"
 // fakeSerial is what get-serialno answers when no -s is given.
 const fakeSerial = "FAKESERIAL0001"
 
+// fakeArgvLog is the state file holding every adb invocation's arguments, one line each.
+const fakeArgvLog = "argv"
+
+// fakeIsApp is whether pkg is one of pocketnix's apps: the release id and the
+// ids built on it, as the debug and a scratch build's.
+func fakeIsApp(pkg string) bool {
+	return pkg == releasePackage || strings.HasPrefix(pkg, releasePackage+".")
+}
+
+// argv is every adb invocation's arguments, one line each, in order.
+func (d *fakeDevice) argv() []string {
+	b, _ := os.ReadFile(filepath.Join(d.state, fakeArgvLog))
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
 // fakeADBCalled is the state file that marks any adb command having run.
 const fakeADBCalled = "adb-called"
 
 func fakeADB(args []string) int {
 	state := os.Getenv("FAKE_ADB_STATE")
 	os.WriteFile(filepath.Join(state, fakeADBCalled), nil, 0o644)
+	if f, err := os.OpenFile(filepath.Join(state, fakeArgvLog), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+		fmt.Fprintln(f, strings.Join(args, " "))
+		f.Close()
+	}
 	logEvent := func(format string, a ...any) {
 		f, _ := os.OpenFile(filepath.Join(state, "events"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		fmt.Fprintf(f, format+"\n", a...)
@@ -439,7 +458,7 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 			out += fakeAppUID(state) + " crosvm_pocketnix\n"
 		}
 		return out, 0
-	case len(w) == 3 && w[0] == "dumpsys" && w[1] == "package" && (w[2] == releasePackage || w[2] == debugPackage):
+	case len(w) == 3 && w[0] == "dumpsys" && w[1] == "package" && fakeIsApp(w[2]):
 		if out, ok := fakeDumpsysPackage(state, w[2]); ok {
 			return out, 0
 		}
@@ -452,7 +471,7 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 	case len(f) == 4 && f[0] == "pm" && f[1] == "grant":
 		logEvent("grant %s %s", f[2], f[3])
 	case len(w) == 3 && w[0] == "pm" && w[1] == "path":
-		if w[2] == releasePackage || w[2] == debugPackage {
+		if fakeIsApp(w[2]) {
 			if !fakeInstalled(state, w[2]) {
 				return "", 1
 			}
