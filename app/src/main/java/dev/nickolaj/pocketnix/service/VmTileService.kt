@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.StopActivity
+import dev.nickolaj.pocketnix.gui.stopOrAsk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,9 +59,7 @@ class VmTileService : TileService() {
         val s = vm.state.value
         if (s == VmState.Running || s == VmState.Starting) {
             // Open GUI windows close with it: that asks first.
-            if (requireFeature<GuiFeature>().backend.windowTitles().isEmpty()) {
-                vm.stop()
-            } else {
+            stopOrAsk(requireFeature<GuiFeature>().backend.windowTitles(), vm::stop) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))
             }
             return

@@ -20,23 +20,26 @@ class StopActivity :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val windows = requireFeature<GuiFeature>().backend.windowTitles()
-        if (windows.isEmpty()) {
+        stopOrAsk(windows, stop = {
             vm.stop()
             finish()
-            return
+        }) {
+            AlertDialog.Builder(this)
+                .setMessage(stopQuestion(windows, vm.active.capabilities.value.power, vm.active.guest.value.name))
+                .setPositiveButton("Stop") { _, _ -> guard("stop") { vm.stop() } }
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener { finish() }
+                .show()
         }
-        AlertDialog.Builder(this)
-            .setMessage(stopQuestion(windows, vm.active.capabilities.value.power, vm.active.guest.value.name))
-            .setPositiveButton("Stop") { _, _ -> guard("stop") { vm.stop() } }
-            .setNegativeButton(android.R.string.cancel, null)
-            .setOnDismissListener { finish() }
-            .show()
     }
 
     companion object {
         fun intent(context: Context): Intent = Intent(context, StopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
+
+/** Runs [stop] at once with no GUI windows open, since nothing closes with the guest but tabs, else [ask] about the open [titles]. */
+inline fun stopOrAsk(titles: List<String>, stop: () -> Unit, ask: (List<String>) -> Unit) = if (titles.isEmpty()) stop() else ask(titles)
 
 /**
  * The question before stopping guest [name], naming the open windows [titles]:

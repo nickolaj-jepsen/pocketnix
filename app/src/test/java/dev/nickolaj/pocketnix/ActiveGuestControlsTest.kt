@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.provision.diskInUse
 import dev.nickolaj.pocketnix.service.tileLine
@@ -11,6 +12,7 @@ import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,6 +102,18 @@ class ActiveGuestControlsTest {
     fun aStopWithoutPowerAsksAboutDisconnecting() {
         assertTrue(stopQuestion(emptyList(), power = false, name = "Desk").contains("Desk"))
         assertFalse(stopQuestion(emptyList(), power = false, name = "Desk") == stopQuestion(emptyList(), power = true, name = "Desk"))
+    }
+
+    @Test
+    fun aStopWithNoWindowsOpenSkipsItsQuestion() {
+        var stopped = 0
+        var asked: List<String>? = null
+        stopOrAsk(emptyList(), stop = { stopped++ }, ask = { asked = it })
+        assertEquals(1, stopped)
+        assertNull(asked)
+        stopOrAsk(listOf("Firefox"), stop = { stopped++ }, ask = { asked = it })
+        assertEquals("not stopped before it's answered", 1, stopped)
+        assertEquals(listOf("Firefox"), asked)
     }
 
     @Test

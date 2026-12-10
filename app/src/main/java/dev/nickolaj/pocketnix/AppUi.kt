@@ -22,6 +22,7 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
+import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
@@ -264,8 +265,10 @@ class AppUi(
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */
     fun setupNote(): String? = "$EMULATED_GUEST_NOTE The guest then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
 
-    /** Asks whether to stop the VM, then does. */
-    fun askStop() = confirm(stopQuestion(windowTitles(), vm.active.capabilities.value.power, vm.active.guest.value.name), vm::stop)
+    /** Stops the VM, asking first while GUI windows are open ([stopOrAsk]). */
+    fun askStop() = stopOrAsk(windowTitles(), vm::stop) { titles ->
+        confirm(stopQuestion(titles, vm.active.capabilities.value.power, vm.active.guest.value.name), vm::stop)
+    }
 
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
 
