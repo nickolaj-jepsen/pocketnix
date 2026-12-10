@@ -416,6 +416,8 @@ public final class TerminalSession extends TerminalOutput {
     /** Takes one buffer of output in, and the end once output is done; whether there may be more. */
     private boolean drainOnce() {
         if (mFinished) return false;
+        // Looked at before the read, an end means an empty read took all output delivered before it; looked at after, the empty read can predate both.
+        boolean exited = mExitReported.get();
         int read = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
         if (read > 0) {
             long start = System.nanoTime();
@@ -424,7 +426,7 @@ public final class TerminalSession extends TerminalOutput {
             deliverBatch();
             screenMaybeChanged();
         }
-        if (mExitReported.get() && (read <= 0 || ++mReadsAfterExit >= MAX_READS_AFTER_EXIT)) {
+        if (exited && (read <= 0 || ++mReadsAfterExit >= MAX_READS_AFTER_EXIT)) {
             finish();
             return false;
         }
