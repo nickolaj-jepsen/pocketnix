@@ -351,23 +351,55 @@ func (x *files) serveSave(c net.Conn, h protocol.Hello, v int) {
 		t.finish(errors.New("the app's stream closed"))
 		return
 	}
-	if _, err := io.Copy(c, src); err != nil {
-		t.finish(err)
+	in := &sourceReader{r: src}
+	_, writeErr := io.Copy(c, in)
+	if in.err != nil {
+		t.finish(in.err)
 		return
 	}
+	// An app that fails answers and hangs up without taking the rest, so
+	// after a failed write its answer is still queued, and it says why.
+	answer, err := appAnswer(c)
+	switch {
+	case err != nil && writeErr != nil:
+		t.finish(writeErr)
+	case err != nil:
+		t.finish(fmt.Errorf("the app didn't confirm: %w", err))
+	case answer == nil:
+		t.finish(writeErr)
+	default:
+		t.finish(answer)
+	}
+}
+
+// appAnswer reads the app's closing Done (a nil answer) or Error (its message).
+func appAnswer(c net.Conn) (answer error, err error) {
 	line, err := protocol.ReadLine(c)
 	if err != nil {
-		t.finish(fmt.Errorf("the app didn't confirm: %w", err))
-		return
+		return nil, err
 	}
 	var msg protocol.Error
 	if err := json.Unmarshal(line, &msg); err != nil {
-		t.finish(err)
-	} else if msg.Type == protocol.TypeError {
-		t.finish(errors.New(msg.Message))
-	} else {
-		t.finish(nil)
+		return nil, err
 	}
+	if msg.Type == protocol.TypeError {
+		return errors.New(msg.Message), nil
+	}
+	return nil, nil
+}
+
+// sourceReader keeps its reader's failure, telling it from a failed write in an [io.Copy].
+type sourceReader struct {
+	r   io.Reader
+	err error
+}
+
+func (s *sourceReader) Read(b []byte) (int, error) {
+	n, err := s.r.Read(b)
+	if err != nil && err != io.EOF {
+		s.err = err
+	}
+	return n, err
 }
 
 // guestDone ends a transfer as the app says.
