@@ -25,6 +25,11 @@
     url = "github:ghostty-org/ghostty/v1.4.0";
     flake = false;
   };
+  # Only this flake's own x86_64 compositor builds use it (`craneFor`).
+  inputs.crane = {
+    url = "github:ipetkov/crane/v0.24.0";
+    flake = false;
+  };
 
   outputs = {
     self,
@@ -32,6 +37,7 @@
     home-manager,
     zig-overlay,
     ghostty,
+    crane,
   }: let
     systems = ["aarch64-linux" "x86_64-linux"];
     forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
@@ -45,6 +51,11 @@
     };
     qemuAndroid = import ./nix/qemu-android {inherit nixpkgs;};
     thirdParty = import ./nix/third-party {inherit nixpkgs qemuAndroid;};
+    # nix/compositor.nix's `craneLib`, for x86_64's builds alone.
+    craneFor = pkgs:
+      if pkgs.stdenv.hostPlatform.system == "x86_64-linux"
+      then import crane {inherit pkgs;}
+      else null;
     ghosttyFor = pkgs:
       import ./nix/ghostty.nix {
         inherit pkgs nixpkgs zig-overlay;
@@ -65,7 +76,7 @@
         pocketnix-cli = pkgs.callPackage ./nix/cli.nix {};
         default = own.pocketnix-cli;
         # On aarch64 it's the guest's gui.package; from x86_64 it builds under binfmt (slow).
-        pocketnix-compositor = pkgs.callPackage ./nix/compositor.nix {};
+        pocketnix-compositor = pkgs.callPackage ./nix/compositor.nix {craneLib = craneFor pkgs;};
         pocketnix-video = pkgs.callPackage ./nix/video.nix {};
         # The example guest's disk image, assembled by this system's tools.
         example-image = self.nixosConfigurations.example.config.system.build.pocketnixImage.${pkgs.stdenv.hostPlatform.system};
@@ -264,6 +275,7 @@
           tags = ["remote"];
         };
         compositor = pkgs.callPackage ./nix/compositor.nix {
+          craneLib = craneFor pkgs;
           withTests = true;
           withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
         };
