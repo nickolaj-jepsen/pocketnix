@@ -6,7 +6,8 @@ name: release
 # checks.wire fails unless this file's names are those.
 on:
   push:
-    tags: ["v*"]
+    # Not prerelease.yml's v<release>-main.<n>.
+    tags: ["v*", "!v*-*"]
 
 permissions:
   contents: write

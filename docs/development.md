@@ -622,7 +622,15 @@ flowchart LR
 ```
 
 - `VERSION` sets the app's `versionName` and `versionCode` and the CLI's
-  version. `provision` installs the release of its own version.
+  version. `provision` installs the release of its own version, unless the
+  installed app's `versionCode` is as high.
+- Each push to main publishes a prerelease (`prerelease.yml`): the same key, and
+  QEMU's source beside it, as `v<release>-main.<n>`, main `n` commits past the
+  last release's tag. Its `versionCode` is the release's plus `n`, so it sorts
+  between that release and the next, and Obtainium with "Include prereleases"
+  offers each. It uses the release's base image and package index. Only the
+  newest three are kept, each deleted with its source and tag. `n` past 999
+  fails the build: tag a release before then.
 - The workflow refuses a tag that doesn't match `VERSION`.
 - Secrets: `POCKETNIX_RELEASE_KEYSTORE` (base64 keystore),
   `POCKETNIX_RELEASE_STORE_PASSWORD`, `POCKETNIX_RELEASE_KEY_ALIAS`,

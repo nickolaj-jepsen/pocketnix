@@ -426,5 +426,7 @@ in
     ${check} guard ${../.github/workflows/release.yml} ${namesFile assetNames}
     ${check} cache ${../.github/workflows/release.yml} ${lib.escapeShellArg cache.name}
     ${check} cache ${../.github/workflows/ci.yml} ${lib.escapeShellArg cache.name}
+    ${check} guard ${../.github/workflows/prerelease.yml} ${namesFile assetNames}
+    ${check} cache ${../.github/workflows/prerelease.yml} ${lib.escapeShellArg cache.name}
     touch $out
   ''

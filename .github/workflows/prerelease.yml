@@ -1,0 +1,108 @@
+name: prerelease
+
+# Each push to main publishes a signed APK as the GitHub prerelease v<release>-main.<n>: main n
+# commits past its last release's tag. Obtainium with "Include prereleases" tracks these; the
+# versionCode sorts each between its release and the next (app/build.gradle.kts). QEMU's source
+# goes beside it under the same version, which the app's Licences links. The base image and
+# package index stay the release's (Release.kt drops the suffix). Only the newest few are kept.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Queued, not cancelled: a run cut off while publishing would leave half a release.
+concurrency:
+  group: prerelease
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.ver.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Empty on a release's own commit: that release is the build.
+      - name: Prerelease version
+        id: ver
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*')
+          n=$(git rev-list --count "$tag..HEAD")
+          if [ "$n" -gt 0 ]; then echo "ver=${tag#v}-main.$n" >> "$GITHUB_OUTPUT"; fi
+
+  apk:
+    needs: version
+    if: needs.version.outputs.ver != ''
+    runs-on: ubuntu-latest
+    env:
+      ver: ${{ needs.version.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      # `nix develop` needs the QEMU jniLibs, and install-nix-action takes no flake's nixConfig.
+      - uses: cachix/cachix-action@v16
+        with:
+          name: pocketnix
+          skipPush: true
+      - name: Release key
+        env:
+          KEYSTORE: ${{ secrets.POCKETNIX_RELEASE_KEYSTORE }}
+        run: |
+          test -n "$KEYSTORE" || { echo "POCKETNIX_RELEASE_KEYSTORE (base64 keystore) is not set"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+      # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name>.
+      - name: Build and sign
+        env:
+          ORG_GRADLE_PROJECT_POCKETNIX_PRERELEASE: ${{ needs.version.outputs.ver }}
+          ORG_GRADLE_PROJECT_POCKETNIX_RELEASE_STORE_FILE: ${{ runner.temp }}/release.jks
+          ORG_GRADLE_PROJECT_POCKETNIX_RELEASE_STORE_PASSWORD: ${{ secrets.POCKETNIX_RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_POCKETNIX_RELEASE_KEY_ALIAS: ${{ secrets.POCKETNIX_RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_POCKETNIX_RELEASE_KEY_PASSWORD: ${{ secrets.POCKETNIX_RELEASE_KEY_PASSWORD }}
+        run: nix develop --command ./gradlew assembleRelease --console=plain
+      - name: Verify the signature and name the APK
+        run: |
+          mkdir dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/pocketnix-$ver.apk"
+          nix develop --command sh -c "\$ANDROID_HOME/build-tools/*/apksigner verify --print-certs dist/pocketnix-$ver.apk"
+          # The certificate provision pins (releaseCertSHA256): one key for releases and prereleases.
+          POCKETNIX_RELEASE_APK=$PWD/dist/pocketnix-$ver.apk nix develop --command go -C go test -run TestReleaseSignerRealAPK -v ./cmd/pocketnix/ | grep -- '--- PASS'
+          (cd dist && sha256sum "pocketnix-$ver.apk" > "pocketnix-$ver.apk.sha256")
+      # What GPLv2 section 3 asks of a QEMU binary, as in release.yml; the archive is named for VERSION.
+      - name: QEMU's source beside the APK
+        run: |
+          nix build -L .#qemu-android-source --out-link qemu-source
+          cp "qemu-source/pocketnix-qemu-source-$(cat VERSION).tar.gz" "dist/pocketnix-qemu-source-$ver.tar.gz"
+          (cd dist && sha256sum "pocketnix-qemu-source-$ver.tar.gz" > "pocketnix-qemu-source-$ver.tar.gz.sha256")
+      # By each APK's own name, so checks.wire can run it on its own dist/.
+      - name: Refuse QEMU without its source
+        run: |
+          for apk in dist/pocketnix-*.apk; do
+            v=${apk#dist/pocketnix-}
+            v=${v%.apk}
+            if unzip -l "$apk" | grep 'lib/[^/]*/libqemu' >/dev/null; then
+              test -s "dist/pocketnix-qemu-source-$v.tar.gz" || { echo "this APK carries QEMU, and its source isn't beside it: see docs/development.md, Releasing" >&2; exit 1; }
+            fi
+          done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$ver" --target "$GITHUB_SHA" --prerelease --latest=false --title "v$ver" --generate-notes dist/*
+      - run: rm -f "$RUNNER_TEMP/release.jks"
+        if: always()
+
+  # The newest three stay; each APK goes with its QEMU source, in the same release.
+  prune:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete older prereleases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release list --limit 200 --json tagName,isPrerelease,createdAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-main\\.[0-9]+$")))] | sort_by(.createdAt) | reverse | .[3:][].tagName' |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done

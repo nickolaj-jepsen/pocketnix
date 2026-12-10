@@ -3,7 +3,7 @@
 There are three ways in. The first two run a VM on the phone:
 
 - **Without a NixOS flake**: install the app (from the GitHub releases, or
-  through Obtainium), grant it the two AVF permissions once from a computer
+  through Obtainium; its "Include prereleases" follows main), grant it the two AVF permissions once from a computer
   (see [Permissions](#permissions)), open it, and fill in the setup form. It
   downloads a NixOS image and configures it from the app; Configure changes
   it later. On a phone without AVF there's nothing to grant and no computer
@@ -119,7 +119,8 @@ and [Configuration](configuration.md) covers the rest.
 ## 2. Get the app
 
 `provision` installs the release APK matching its own version from this
-repo's GitHub releases. If its version has no release, or to run your own
+repo's GitHub releases, unless the app there is already as new: a prerelease
+from main stays. If its version has no release, or to run your own
 build, build a debug APK and pass it in:
 
 ```bash

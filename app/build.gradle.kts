@@ -7,18 +7,28 @@ plugins {
 // The CLI shares it (nix/go.nix): provision installs the release matching its own version.
 val pocketnixVersion = rootProject.file("VERSION").readText().trim()
 
+// From prerelease.yml: `<release>-main.<n>`, main n commits past that release's tag.
+val prerelease = project.findProperty("POCKETNIX_PRERELEASE") as? String
+
 android {
     namespace = "dev.nickolaj.pocketnix"
 
     defaultConfig {
         applicationId = "dev.nickolaj.pocketnix"
         targetSdk = 36
-        // Android installs only a higher code over an existing app: major.minor.patch, two digits each.
-        versionCode = pocketnixVersion.split(".").map { it.toInt() }.let { (major, minor, patch) ->
-            require(minor < 100 && patch < 100) { "VERSION $pocketnixVersion doesn't fit versionCode" }
-            major * 10000 + minor * 100 + patch
+        // Android installs only a higher code over an existing app: major.minor.patch, two digits
+        // each, then three for the prerelease, so a build of main sorts between its release and the next.
+        val (release, build) = prerelease?.let {
+            val m = requireNotNull(Regex("""(\d+\.\d+\.\d+)-main\.(\d+)""").matchEntire(it)) {
+                "POCKETNIX_PRERELEASE $it isn't <version>-main.<n>"
+            }
+            m.groupValues[1] to m.groupValues[2].toInt()
+        } ?: (pocketnixVersion to 0)
+        versionCode = release.split(".").map { it.toInt() }.let { (major, minor, patch) ->
+            require(minor < 100 && patch < 100 && build < 1000) { "$release, build $build, doesn't fit versionCode" }
+            (major * 10000 + minor * 100 + patch) * 1000 + build
         }
-        versionName = pocketnixVersion
+        versionName = prerelease ?: pocketnixVersion
     }
 
     // Gradle properties from CI's release job. An unsigned build has no `release` config at all (`app/AGENTS.md`).

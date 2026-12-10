@@ -73,7 +73,7 @@ fun LicencesDialog(onDismiss: () -> Unit) {
 @Composable
 private fun NoticeList(notices: List<Notice>, onOpen: (Notice) -> Unit) {
     val uri = LocalUriHandler.current
-    val source = remember { qemuSourceUrl(BuildConfig.VERSION_NAME.substringBefore('-')) }
+    val source = remember { qemuSourceUrl(BuildConfig.VERSION_NAME.removeSuffix("-debug")) }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clickable { uri.openUri(source) }) {
