@@ -93,6 +93,15 @@ public class PocketnixVtTest extends TerminalTestCase {
         assertSixelThenPrints(ESC + "Pzabc" + ST);
     }
 
+    public void testASixelCutShortEndsAtTheNextEscape() {
+        // What `chafa | head -c` leaves: the prompt after it starts with a CSI, and must print.
+        assertSixelThenPrints(ESC + "Pq#0;2;100;0;0#0~~~" + ESC + "[0m");
+    }
+
+    public void testOtherDcsCutShortEndsAtTheNextEscape() {
+        assertSixelThenPrints(ESC + "Pzabc" + ESC + "[0m");
+    }
+
     // Kitty graphics.
 
     private final List<int[]> mPlaced = new ArrayList<>();

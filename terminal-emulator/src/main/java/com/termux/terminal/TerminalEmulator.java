@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, no throw at any size.
+// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS ended by any ESC, no throw at any size.
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -123,8 +123,8 @@ public final class TerminalEmulator {
      * - If an `ESC` is received by {@link #processCodePoint(int)}, then {@link #ESC_DCS__ESC} set
      *   to `true`.
      * - If the next code point is a `\` for `ST`, then {@link #doDcs(int)} processes the DCS command.
-     * - If the next code point is not a `\`, then {@link #ESC_DCS__ESC} is set back to `false` as
-     *   `ESC` may be part of command data as so it is added to {@link #mTerminalControlArgs}.
+     * - If the next code point is not a `\`, the DCS is cancelled, as in xterm, and the `ESC` starts
+     *   an escape sequence with that code point.
      *  - For certain commands like sixel commands, {@link #doDcs(int)} alters the default behaviour.
      * <p>
      * See also {@link #mIsFastPathDcs} for enabling fast path for specific `DCS` commands if required.
@@ -1219,6 +1219,16 @@ public final class TerminalEmulator {
      * Do {@link #ESC_DCS}. Check its docs for more info.
      */
     private void doDcs(final int b) {
+        if (ESC_DCS__ESC && b != '\\') {
+            // A control string holds no ESC (ECMA-48), so one that isn't ST ends it unfinished. Without this, a string cut
+            // short (an image piped through `head`) swallows all later output, the shell's prompts included.
+            clearTerminalControlArgs();
+            clearDcsTypeVariables();
+            mDiscardControlString = false;
+            startEscapeSequence();
+            processCodePoint(b);
+            return;
+        }
         if (
             // End of DCS if string terminator ST `ESC \` received.
             (ESC_DCS__ESC && b == '\\') ||
