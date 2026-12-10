@@ -37,7 +37,7 @@ flags:
                               (e.g. .#nixosConfigurations.phone: this machine's pocketnixImage.<system>);
                               without it, the release's base image, which the app then configures
   --apk <file>                APK to install (default: the release APK of this CLI's version)
-  --debug                     target the debug build (debugPackage)
+  --debug                     target the debug build (dev.nickolaj.pocketnix.debug)
   --package <id>              target the app with this package id, in every command
                               (needs --apk; --debug can't disagree)
   --inject <guest>=<file|->   write a file into the image's root filesystem; repeatable

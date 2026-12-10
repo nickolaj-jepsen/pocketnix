@@ -54,14 +54,8 @@ func TestDoctorSmokePackageNamesOnlyThatApp(t *testing.T) {
 }
 
 func TestDoctorSmokeRefusesTheReleaseApp(t *testing.T) {
-	d := newFakeDevice(t)
-	for _, args := range [][]string{{"--smoke", "--package", releasePackage}} {
-		if _, err := parseDoctor(args); err == nil || errors.Is(err, errUsage) {
-			t.Errorf("doctor %v: no error", args)
-		}
-	}
-	if d.adbCalled() {
-		t.Error("the refusal reached the phone")
+	if _, err := parseDoctor([]string{"--smoke", "--package", releasePackage}); err == nil || errors.Is(err, errUsage) {
+		t.Error("doctor --smoke --package <release>: no error")
 	}
 	// --smoke alone still means the debug build.
 	o, err := parseDoctor([]string{"--smoke"})

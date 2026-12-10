@@ -33,12 +33,12 @@ fail, which means the phone definitely can't run the VM.
 
 flags:
   --json             print the report as JSON, for a device report
-  --debug            look at the debug build (debugPackage)
+  --debug            look at the debug build (dev.nickolaj.pocketnix.debug)
   --package <id>     look at the app with this package id instead, in every command
                      (a scratch build beside the owner's; --debug can't disagree)
   --smoke            also run the end-to-end checks against the app's running VM
                      (the debug build, unless --package names another; never the
-                     release build, releasePackage; the phone unlocked, pocketnix in
+                     release build, dev.nickolaj.pocketnix; the phone unlocked, pocketnix in
                      front). They open tabs, a forward, a notification, an
                      inhibitor and apps, end them all, and reboot the guest last.
                      A failing check also exits 1, and so does a run where none

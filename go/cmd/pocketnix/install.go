@@ -27,7 +27,7 @@ build it had before the first swap.
 
 flags:
   --restore          reinstall the backed-up APK and delete the backup; starts the VM
-  --debug            target the debug build (debugPackage)
+  --debug            target the debug build (dev.nickolaj.pocketnix.debug)
   --package <id>     target the app with this package id instead, in every command
                      and for its backup, which is kept apart per id (--debug can't disagree)
   --no-start         leave the VM stopped afterwards
