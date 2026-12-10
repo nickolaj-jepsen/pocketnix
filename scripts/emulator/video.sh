@@ -40,6 +40,7 @@ current=setup
 step() { current=$1; printf '== [%3ss] %s\n' "$(($(date +%s) - t0))" "$1"; }
 fail() {
   printf 'FAILED at [%ss] step "%s": %s\n' "$(($(date +%s) - t0))" "$current" "$*" >&2
+  [ -z "${unit:-}" ] || evidence
   exit 1
 }
 # until_ok <seconds> <cmd…>: reruns cmd every second until it succeeds; 1 on timeout.
@@ -63,6 +64,11 @@ if ! flock -n 9; then
 fi
 t0=$(date +%s)
 mkdir -p -m 700 "$state"
+# A run that didn't pass keeps its logs, one generation, through the passes after it.
+if [ -d "$log" ] && ! grep -qx PASS "$log/result" 2>/dev/null; then
+  rm -rf "$log.failed"
+  mv "$log" "$log.failed"
+fi
 rm -rf "$log" "$state/ready" "$state/env.sh" "$state/emulator.pid"
 mkdir -p "$log"
 cd "$state" || exit 1
@@ -106,8 +112,10 @@ teardown() {
   [ -z "$left" ] || echo "killed what outlived teardown:$left" >&2
   rm -rf "${state:?}/emu36/avd" "${state:?}/emu36/android" "${state:?}/emu36/tmp" "${state:?}/vm" "$state/ready"
   if [ "$rc" = 0 ]; then
+    echo PASS >"$log/result"
     printf '== [%ss] PASS (logs: %s)\n' "$(($(date +%s) - t0))" "$log"
   else
+    echo FAIL >"$log/result"
     printf '== [%ss] FAIL in step "%s" (logs: %s)\n' "$(($(date +%s) - t0))" "$current" "$log"
   fi
   exit "$rc"
@@ -257,6 +265,22 @@ if [ -n "$keep" ] || [ ${#cmd[@]} -gt 0 ]; then
   "${cmd[@]}" 9>&-
   exit $?
 fi
+
+# What each layer saw of a tap, into the logs: called by fail once wev is started.
+evidence() {
+  guest-journal "$unit" >"$log/wev.log" 2>&1
+  guest "journalctl --user --no-pager -o short-monotonic -u pocketnix-video.service" >"$log/bridge.log" 2>&1
+  guest "journalctl --user --no-pager -o short-monotonic -u pocketnix-desktop.service" >"$log/desktop.log" 2>&1
+  # swaymsg is beside the desktop's sway, which isn't on the session's PATH.
+  local swaymsg='SWAYSOCK=$XDG_RUNTIME_DIR/pocketnix-desktop/sway.sock $(dirname "$(readlink /proc/$(systemctl --user show -p MainPID --value pocketnix-desktop.service)/exe)")/swaymsg -r'
+  guest "$swaymsg -t get_inputs" >"$log/sway-inputs.json" 2>&1
+  guest "$swaymsg -t get_tree" >"$log/sway-tree.json" 2>&1
+  guest-root "cat /proc/bus/input/devices" >"$log/input-devices.txt" 2>&1
+  ctl dump >"$log/control-dump.txt" 2>&1
+  ctl stats >"$log/stats.json" 2>&1
+  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' >"$log/focus.txt" 2>&1
+  echo "evidence saved in $log" >&2
+}
 
 step "start wev on the desktop"
 emu_alive

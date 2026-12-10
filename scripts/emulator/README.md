@@ -30,5 +30,8 @@ holds the lock until it is signalled. The emulator runs with its own `TMPDIR`, w
 writes the `netsim.ini` that emulators find it by, so no other emulator attaches to the run's
 `netsimd`. Every exit stops the emulator, the VM and everything else carrying the run's
 `POCKETNIX_HARNESS_RUN` (`netsimd` included), and deletes the AVD and the VM's disk; logs stay
-in `build/video-harness/logs` (`--state` moves it, to a path without whitespace). An emulator
-that dies mid-run (`bad_function_call`) is no result: run it again.
+in `build/video-harness/logs` (`--state` moves it, to a path without whitespace). A step that
+fails once `wev` is started adds what each layer saw of the tap (`evidence` in `video.sh`), and
+the next run moves the logs of a run that didn't pass to `logs.failed`, where one such run stays
+through the passes after it. An emulator that dies mid-run (`bad_function_call`) is no result:
+run it again.
