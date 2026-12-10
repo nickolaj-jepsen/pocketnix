@@ -84,6 +84,24 @@ object ExtraKeys {
         val n = canonical(name)
         return labels[n] ?: if (codes.containsKey(n) || Modifier.entries.any { it.name == n }) n.lowercase() else name
     }
+
+    private val spokenNames = mapOf(
+        "ESC" to "Escape",
+        "CTRL" to "Control",
+        "FN" to "Function",
+        "PGUP" to "Page up",
+        "PGDN" to "Page down",
+        "INS" to "Insert",
+        "DEL" to "Delete",
+        "BKSP" to "Backspace"
+    )
+
+    /** What a screen reader says for a key: a named key in words, a literal one as itself. */
+    fun spoken(name: String): String {
+        val n = canonical(name)
+        spokenNames[n]?.let { return it }
+        return if (codes.containsKey(n) || Modifier.entries.any { it.name == n }) n.lowercase().replaceFirstChar(Char::uppercase) else name
+    }
 }
 
 /**

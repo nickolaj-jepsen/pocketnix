@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -23,8 +23,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -140,14 +144,22 @@ internal class TerminalTabs(
         val canOpen = link is ControlChannel.Link.Up
         var menu by remember { mutableStateOf(false) }
         Box {
-            Text(
-                " + ",
-                color = LocalContentColor.current.copy(alpha = if (canOpen) 1f else 0.3f),
-                fontSize = 18.sp,
-                modifier = Modifier
-                    .combinedClickable(enabled = canOpen, onLongClick = { menu = profiles.size > 1 }, onClick = { terminal.openTab(null) })
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
+            // A finger-sized target, as the tab chips' close is.
+            Box(
+                Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 40.dp)
+                    .combinedClickable(
+                        enabled = canOpen,
+                        role = Role.Button,
+                        onLongClickLabel = if (profiles.size > 1) "Pick a profile" else null,
+                        onLongClick = { menu = profiles.size > 1 },
+                        onClick = { terminal.openTab(null) }
+                    )
+                    .clearAndSetSemantics { contentDescription = NEW_TAB },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+", color = LocalContentColor.current.copy(alpha = if (canOpen) 1f else 0.3f), fontSize = 20.sp)
+            }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 for (p in profiles) {
                     DropdownMenuItem(text = { Text(p) }, onClick = {

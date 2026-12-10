@@ -118,6 +118,7 @@ class GuiUi(
             ).map { it.toEntry() }
         },
         mark = "▣ ",
+        markDescription = "window",
         selected = selected,
         close = { close(w.id) },
         select = { selectWindow(w.id) }

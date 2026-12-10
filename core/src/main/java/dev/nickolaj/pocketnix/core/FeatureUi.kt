@@ -63,6 +63,8 @@ data class TabEntry(
     val menu: () -> List<MenuEntry> = { emptyList() },
     /** A glyph before [title]; empty for none. */
     val mark: String = "",
+    /** What [mark] means, for a screen reader. */
+    val markDescription: String = "",
     val selected: Boolean = false,
     /** Closes the tab, or asks first; null when it can't be closed. */
     val close: (() -> Unit)? = null,

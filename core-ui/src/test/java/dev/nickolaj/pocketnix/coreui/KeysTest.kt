@@ -49,6 +49,17 @@ class KeysTest {
     }
 
     @Test
+    fun spokenNamesAreWords() {
+        assertEquals("Up", ExtraKeys.spoken("UP"))
+        assertEquals("Escape", ExtraKeys.spoken("esc"))
+        assertEquals("Page down", ExtraKeys.spoken("PAGE_DOWN"))
+        assertEquals("Backspace", ExtraKeys.spoken("BKSP"))
+        assertEquals("F5", ExtraKeys.spoken("F5"))
+        assertEquals("Control", ExtraKeys.spoken("CTRL"))
+        assertEquals("~", ExtraKeys.spoken("~"))
+    }
+
+    @Test
     fun fnCombinationsFollowTermux() {
         assertEquals(KeyAction.Code(KeyEvent.KEYCODE_DPAD_UP), FnKeys.action('w'.code))
         assertEquals(KeyAction.Code(KeyEvent.KEYCODE_DPAD_LEFT), FnKeys.action('A'.code))

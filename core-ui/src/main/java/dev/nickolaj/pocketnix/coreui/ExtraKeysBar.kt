@@ -43,8 +43,14 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -175,6 +181,28 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, revision: Int, onKey: (
         modifier
             .padding(horizontal = 1.dp, vertical = 8.dp)
             .background(fill, RoundedCornerShape(8.dp))
+            // The gestures are raw pointer input, which a screen reader can't trigger.
+            .semantics {
+                role = Role.Button
+                contentDescription = key.label ?: ExtraKeys.spoken(key.key)
+                when (modState) {
+                    Modifiers.State.ONCE -> stateDescription = "On for the next key"
+                    Modifiers.State.LOCKED -> stateDescription = "Locked on"
+                    else -> {}
+                }
+                onClick {
+                    onKey(key.key)
+                    true
+                }
+                key.popup?.let { popup ->
+                    customActions = listOf(
+                        CustomAccessibilityAction(ExtraKeys.spoken(popup)) {
+                            onKey(popup)
+                            true
+                        }
+                    )
+                }
+            }
             .pointerInput(key) {
                 val swipe = 24.dp.toPx()
                 awaitEachGesture {
@@ -268,7 +296,14 @@ private fun ArrowsKey(onKey: (String) -> Unit, colors: BarColors, modifier: Modi
     val geometry = remember { PadGeometry() }
     Box(
         modifier
-            .semantics { contentDescription = "Arrows" }
+            .semantics {
+                role = Role.Button
+                contentDescription = "Arrows"
+                onClick {
+                    pad = Pad.OPEN
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     // Consumed throughout, so the pager doesn't take a slide to the side arrows as a swipe.
@@ -365,7 +400,14 @@ private fun PadKey(key: String, degrees: Float, hot: String?, onKey: (String) ->
             .size(PAD_KEY_WIDTH, PAD_KEY_HEIGHT)
             .background(colors.pill, shape)
             .background(if (pressed || hot == key) colors.pressed else Color.Transparent, shape)
-            .semantics { contentDescription = ExtraKeys.label(key) }
+            .semantics {
+                role = Role.Button
+                contentDescription = ExtraKeys.spoken(key)
+                onClick {
+                    onKey(key)
+                    true
+                }
+            }
             .pointerInput(key) {
                 awaitEachGesture {
                     awaitFirstDown().consume()
@@ -405,16 +447,23 @@ private fun Divider(colors: BarColors) {
 }
 
 @Composable
-private fun ActionButton(description: String, onClick: () -> Unit, glyph: @Composable () -> Unit) {
+private fun ActionButton(description: String, action: () -> Unit, glyph: @Composable () -> Unit) {
     Box(
         Modifier
             .width(44.dp)
             .fillMaxHeight()
-            .semantics { contentDescription = description }
-            .pointerInput(onClick) {
+            .semantics {
+                role = Role.Button
+                contentDescription = description
+                onClick {
+                    guard("key bar: $description") { action() }
+                    true
+                }
+            }
+            .pointerInput(action) {
                 awaitEachGesture {
                     awaitFirstDown()
-                    if (waitForUpOrCancellation() != null) guard("key bar: $description") { onClick() }
+                    if (waitForUpOrCancellation() != null) guard("key bar: $description") { action() }
                 }
             },
         contentAlignment = Alignment.Center

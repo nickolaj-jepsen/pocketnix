@@ -158,6 +158,7 @@ class TerminalUi(
             }
         },
         mark = if (tab.attention) "● " else "",
+        markDescription = if (tab.attention) "needs attention" else "",
         selected = selected,
         close = if (tab.kind != Tab.Kind.Console) ({ close(tab) }) else null,
         select = { tabs.select(tab.id) }

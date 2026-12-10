@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.ui
 
 import android.content.Context
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -37,7 +38,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -160,14 +173,14 @@ private fun StatusBar(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         for (e in entries) TextButton(onClick = { guard(e.label) { e.run() } }) { Text(e.label) }
         Box {
             // A TextButton tints its text with the accent; the menu glyph stays the text colour.
             TextButton(onClick = {
                 onMenu()
                 menuOpen = true
-            }) { Text("⋮", color = MaterialTheme.colorScheme.onBackground) }
+            }) { Text("⋮", color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.semantics { contentDescription = "More options" }) }
             PagedMenu(menuOpen, onDismiss = { menuOpen = false }, items = menu)
         }
         if (running) {
@@ -180,8 +193,9 @@ private fun StatusBar(
 
 @Composable
 private fun TabRow(entries: List<TabEntry>) {
+    val scroll = rememberScrollState()
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+        Modifier.fillMaxWidth().fadingEdges(scroll).horizontalScroll(scroll).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -194,6 +208,7 @@ private fun TabRow(entries: List<TabEntry>) {
             Box {
                 TabChip(
                     mark = e.mark,
+                    markDescription = e.markDescription,
                     title = e.title,
                     selected = e.selected,
                     onSelect = { guard("selecting tab ${e.id}", e.select) },
@@ -209,6 +224,7 @@ private fun TabRow(entries: List<TabEntry>) {
 @Composable
 private fun TabChip(
     mark: String,
+    markDescription: String,
     title: String,
     selected: Boolean,
     onSelect: () -> Unit,
@@ -226,7 +242,11 @@ private fun TabChip(
         Row(
             Modifier
                 .fillMaxHeight()
-                .combinedClickable(onLongClick = onLongPress, onClick = onSelect)
+                .combinedClickable(role = Role.Tab, onLongClickLabel = "Tab menu", onLongClick = onLongPress, onClick = onSelect)
+                .clearAndSetSemantics {
+                    contentDescription = listOf(title, markDescription).filter { it.isNotEmpty() }.joinToString(", ")
+                    this.selected = selected
+                }
                 .padding(start = 10.dp, end = if (onClose != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -235,7 +255,14 @@ private fun TabChip(
         }
         if (onClose != null) {
             // A finger-sized target, not a 13sp glyph.
-            Box(Modifier.fillMaxHeight().clickable(onClick = onClose).padding(start = 6.dp, end = 10.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .clearAndSetSemantics { contentDescription = "Close $title" }
+                    .padding(start = 6.dp, end = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 Text("×", color = foreground.copy(alpha = 0.7f), fontSize = 18.sp)
             }
         }
@@ -246,11 +273,12 @@ private fun TabChip(
 private fun BannerLine(b: Banner) {
     val color = LocalContentColor.current.copy(alpha = 0.8f)
     val overflow = if (b.maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+    val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
     if (b.actions.isEmpty()) {
-        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.padding(horizontal = 8.dp))
+        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = announced.padding(horizontal = 8.dp))
         return
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(announced.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f))
         for (a in b.actions) TextButton(onClick = { guard(a.label) { a.run() } }) { Text(a.label) }
     }
@@ -267,3 +295,19 @@ private fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier = 
         Spacer(Modifier.padding(4.dp))
     }
 }
+
+/** Fades whichever ends of a horizontally scrolled row have more past them, so a cut-off tab reads as one. */
+private fun Modifier.fadingEdges(scroll: ScrollState): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val edge = FADE_EDGE.toPx().coerceAtMost(size.width / 2)
+        if (scroll.canScrollBackward) {
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = edge), blendMode = BlendMode.DstIn)
+        }
+        if (scroll.canScrollForward) {
+            drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - edge, endX = size.width), blendMode = BlendMode.DstIn)
+        }
+    }
+
+private val FADE_EDGE = 24.dp
