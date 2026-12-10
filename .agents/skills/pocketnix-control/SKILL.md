@@ -100,9 +100,8 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
 - `pocketnix control knob gui.backend video` picks the video backend on a guest that
   offers both; `menu --main Desktop` opens it. On the desktop's `gui backend=video …`
   line, `touch=` is the bridge's answer: Touch mode reaches the desktop's clients only
-  when it is true, and otherwise the app uses Pointer. After a switch that adds
-  `video` to a guest, touch comes only after a reboot (`docs/configuration.md`,
-  "Graphical apps").
+  when it is true, and otherwise the app uses Pointer. It is false while the guest's
+  `pocketnix-touch` helper can't be reached (`systemctl status pocketnix-touch`).
 - `pocketnix control knob gui.videoEncoding true` (debug builds) offers per-window
   video to the compositor, which starts it only for a busy surface. Read the effect in
   `stats` (the app's four counters) and in the compositor's own, which `pocketnix bench`
