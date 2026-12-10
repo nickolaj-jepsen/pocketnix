@@ -58,6 +58,9 @@ internal class AppEngines(
     }
 }
 
+/** What the settings call [engineKnob]'s choices. */
+internal val ENGINE_LABELS = mapOf(AvfEngine.ID to "AVF", QemuEngine.ID to "QEMU")
+
 /**
  * Which engine runs the local guest, for a debug build on a phone with a choice; with none there's no
  * knob. It's the local record's engine id, whichever guest is active.

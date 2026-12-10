@@ -61,7 +61,7 @@ that code (git history: "remove what came from Podroid"), and `docs/development.
 [Provenance](docs/development.md#provenance) says where the third-party source that remains comes from.
 
 The APK also carries a modified [QEMU](https://www.qemu.org) (GPL-2.0-only, as its
-own program that the app runs) and the libraries inside it. Settings' Licences lists
+own program that the app runs) and the libraries inside it. About's Licences lists
 everything the APK carries with its licence text, and QEMU's source is published
 beside each release's APK as `pocketnix-qemu-source-<version>.tar.gz`
 ([Releasing](docs/development.md#releasing)).

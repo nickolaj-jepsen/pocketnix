@@ -1,12 +1,24 @@
 package dev.nickolaj.pocketnix.ui
 
+import android.app.ActivityManager
+import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,12 +28,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
@@ -29,6 +48,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.serves
 import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VmState
@@ -38,7 +58,10 @@ import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType
 import dev.nickolaj.pocketnix.shown
 
-/** The visible [Vm.settingsRows]; before-boot changes apply at the next start. */
+/**
+ * The visible [Vm.settingsRows], full screen, in [SettingsSection]s. A valid
+ * change is stored as it's made; before-boot ones apply at the next start.
+ */
 @Composable
 fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
@@ -52,41 +75,130 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val form = remember(guest) { KnobForm(s) }
     val showFolders = remember(local, inputs) { showsHostFolders(local, s.lastFeatures) }
     var sharedFolders by remember { mutableStateOf(false) }
-    var licences by remember { mutableStateOf(false) }
+    var developerOpen by rememberSaveable { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val stopped = state == VmState.Stopped || state is VmState.Failed
-    val valid = form.valid(rows)
+    val context = LocalContext.current
+    // Android's limit is on this process, which holds only a local VM.
+    val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
+    val phoneMib = remember { phoneRamMib(context) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (local) "VM settings" else "${guest.name} settings") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!stopped && local) Text("Changes apply when the VM next starts or the guest reboots.")
-                val context = LocalContext.current
-                // Android's limit is on this process, which holds only a local VM.
-                val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
-                for (row in rows) {
-                    if (row.onlyWith == null || form.isOn(row.onlyWith)) {
-                        val field = form.field(row)
-                        val hint = if (row.knob === KnobRegistry.memoryMb) (field as String).toIntOrNull()?.let { limit?.warning(it, vm.active.local.memoryBesideRamMib) } else null
-                        Field(row, field, hint = hint) { form.edit(row, it) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (local) "VM settings" else "${guest.name} settings",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f).semantics { heading() }
+                    )
+                    TextButton(onClick = onDismiss) { Text("Done") }
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                    for (section in SettingsSection.entries) {
+                        val shown = rows.filter { settingsSection(it) == section && (it.onlyWith == null || form.isOn(it.onlyWith)) }
+                        val folders = section == SettingsSection.GUEST && showFolders
+                        if (shown.isEmpty() && !folders) continue
+                        val folded = section == SettingsSection.DEVELOPER && !developerOpen
+                        SectionHeader(
+                            if (section == SettingsSection.GUEST && !local) guest.name else section.title,
+                            foldable = section == SettingsSection.DEVELOPER,
+                            open = !folded
+                        ) { developerOpen = !developerOpen }
+                        if (folded) continue
+                        if (section == SettingsSection.GUEST && local && !stopped && shown.any { it.knob.scope == KnobScope.BEFORE_BOOT }) {
+                            Text("Changes here apply when the VM next starts or the guest reboots.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        for (row in shown) {
+                            val field = form.field(row)
+                            val change = { v: Any ->
+                                form.edit(row, v)
+                                form.save(listOf(row))
+                            }
+                            if (row.knob === KnobRegistry.memoryMb) {
+                                MemorySlider(row, field as String, phoneMib, limit?.let { l -> { mib: Int -> l.warning(mib, vm.active.local.memoryBesideRamMib) } }, change)
+                            } else {
+                                Field(row, field, change)
+                            }
+                        }
+                        if (folders) TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
                     }
                 }
-                if (showFolders) TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
-                TextButton(onClick = { licences = true }) { Text("Licences…") }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = valid, onClick = {
-                form.save(rows)
-                onDismiss()
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
-    if (licences) LicencesDialog { licences = false }
+}
+
+/** Where the settings show a row, in this order. */
+internal enum class SettingsSection(val title: String) {
+    /** The active guest's own values ([Knob.perGuest]). */
+    GUEST("This VM"),
+    APP("App"),
+    DEVELOPER("Developer")
+}
+
+internal fun settingsSection(row: KnobRow<*>): SettingsSection = when {
+    row.developer -> SettingsSection.DEVELOPER
+    row.knob.perGuest -> SettingsSection.GUEST
+    else -> SettingsSection.APP
+}
+
+/** The memory slider's step; a value set otherwise (`ControlActivity`'s extra) keeps its place between steps. */
+internal const val MEMORY_STEP_MIB = 256
+
+/** The memory slider's bounds: [range]'s start up to the phone's RAM where it's known, never cutting off [current]. */
+internal fun memorySliderRange(range: IntRange, phoneMib: Long?, current: Int?): IntRange {
+    val top = phoneMib?.let { (it / MEMORY_STEP_MIB * MEMORY_STEP_MIB).toInt().coerceIn(range.first, range.last) } ?: range.last
+    return range.first..maxOf(top, (current ?: range.first).coerceIn(range.first, range.last))
+}
+
+/** [raw] on [bounds]' grid of [MEMORY_STEP_MIB] from its start, inside it. */
+internal fun snapMemory(raw: Float, bounds: IntRange): Int {
+    val steps = Math.round((raw - bounds.first) / MEMORY_STEP_MIB)
+    return (bounds.first + steps * MEMORY_STEP_MIB).coerceIn(bounds.first, bounds.last)
+}
+
+private fun phoneRamMib(context: Context): Long? = runCatching {
+    ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20
+}.getOrNull()
+
+@Composable
+private fun SectionHeader(title: String, foldable: Boolean, open: Boolean, onToggle: () -> Unit) {
+    val base = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp)
+    Text(
+        if (foldable) "${if (open) "▾" else "▸"} $title" else title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = (if (foldable) base.clickable(onClickLabel = if (open) "Fold" else "Unfold", onClick = onToggle) else base).semantics {
+            heading()
+            if (foldable) stateDescription = if (open) "Expanded" else "Collapsed"
+        }
+    )
+}
+
+@Composable
+private fun MemorySlider(row: KnobRow<*>, field: String, phoneMib: Long?, warning: ((Int) -> String?)?, onChange: (Any) -> Unit) {
+    val range = row.knob.range ?: return Field(row, field, onChange)
+    val current = field.toIntOrNull()
+    val bounds = remember(range, phoneMib, current) { memorySliderRange(range, phoneMib, current) }
+    val value = (current ?: bounds.first).coerceIn(bounds.first, bounds.last)
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(row.label, Modifier.weight(1f))
+            Text("$value MB", style = MaterialTheme.typography.bodyMedium)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { raw -> snapMemory(raw, bounds).takeIf { it != value }?.let { onChange(it.toString()) } },
+            valueRange = bounds.first.toFloat()..bounds.last.toFloat(),
+            modifier = Modifier.semantics {
+                contentDescription = row.label
+                stateDescription = "$value megabytes"
+            }
+        )
+        warning?.invoke(value)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 /**
@@ -146,23 +258,43 @@ private fun <T : Any> KnobRow<T>.save(values: KnobValues, field: Any) {
 }
 
 @Composable
-private fun Field(row: KnobRow<*>, field: Any, hint: String? = null, onChange: (Any) -> Unit) {
+private fun Field(row: KnobRow<*>, field: Any, onChange: (Any) -> Unit) {
     when {
         field is Boolean -> Toggle(row.label, field, onChange)
-        row.knob.type == KnobType.INT -> NumberField(row.label, field as String, row.value(field) == null, row.knob.range, hint, onChange)
-        else -> OutlinedTextField(field as String, onChange, label = { Text(row.label) }, singleLine = true)
+        row.knob.type == KnobType.ENUM -> Choices(row.label, row.knob.values, field as String, row.choiceLabels, onChange)
+        row.knob.type == KnobType.INT -> NumberField(row.label, field as String, row.value(field) == null, row.knob.range, onChange)
+        else -> OutlinedTextField(field as String, onChange, label = { Text(row.label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** What a choice of an [KnobType.ENUM] says: [labels]' entry, else the id, capitalised. */
+internal fun choiceLabel(id: String, labels: Map<String, String>): String = labels[id] ?: id.replaceFirstChar(Char::uppercase)
+
+@Composable
+private fun Choices(label: String, values: List<String>, selected: String, labels: Map<String, String>, onChange: (Any) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            values.forEachIndexed { i, v ->
+                SegmentedButton(
+                    selected = v == selected,
+                    onClick = { onChange(v) },
+                    shape = SegmentedButtonDefaults.itemShape(i, values.size)
+                ) { Text(choiceLabel(v, labels)) }
+            }
+        }
     }
 }
 
 @Composable
-private fun NumberField(label: String, value: String, invalid: Boolean, range: IntRange?, hint: String?, onChange: (String) -> Unit) {
+private fun NumberField(label: String, value: String, invalid: Boolean, range: IntRange?, onChange: (String) -> Unit) {
     OutlinedTextField(
         value,
         { v -> onChange(v.filter(Char::isDigit).take(9)) },
         label = { Text(label) },
         singleLine = true,
         isError = invalid,
-        supportingText = (if (invalid && range != null) "${range.first}–${range.last}" else hint)?.let { { Text(it) } },
+        supportingText = if (invalid && range != null) ({ Text("${range.first}–${range.last}") }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
     )
 }

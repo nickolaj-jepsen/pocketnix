@@ -641,7 +641,7 @@ flowchart LR
 - An APK carrying QEMU needs three things published with it. GPLv2 asks for all
   three, and the build holds a check to each:
   - The licence texts and notices of everything in the APK, edk2's OpenSSL among them,
-    in its assets, which Settings' Licences shows. `assembleRelease` fails unless they cover the release
+    in its assets, which About's Licences shows. `assembleRelease` fails unless they cover the release
     (`CheckThirdPartyNotices`, in `:build-logic`). A new or bumped dependency needs its
     licence read, then a row in `third-party/maven.tsv`; a new native library or asset
     needs one in `third-party/project.tsv` or `nix/third-party/components.nix`.

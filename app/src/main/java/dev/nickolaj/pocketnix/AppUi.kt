@@ -24,6 +24,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
+import dev.nickolaj.pocketnix.ui.AboutDialog
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
 import dev.nickolaj.pocketnix.ui.GuestsDialog
@@ -46,6 +47,7 @@ const val MENU_REBOOT = "app.reboot"
 const val MENU_RESTART_BOOT_MENU = "app.restart-boot-menu"
 const val MENU_START_BOOT_MENU = "app.start-boot-menu"
 const val MENU_GUESTS = "app.guests"
+const val MENU_ABOUT = "app.about"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
@@ -65,6 +67,7 @@ fun appMenuEntries(
     power: Boolean = true,
     guests: () -> Unit = {},
     settings: () -> Unit = {},
+    about: () -> Unit = {},
     reboot: () -> Unit = {},
     restartBootMenu: () -> Unit = {},
     startBootMenu: () -> Unit = {}
@@ -77,6 +80,7 @@ fun appMenuEntries(
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
     }
+    add(MenuEntry(MENU_ABOUT, "About", run = about))
 }
 
 /** What the app says of the active guest above the tabs, beside a feature's. */
@@ -213,7 +217,8 @@ class AppUi(
             canStart = unmet.isEmpty(),
             power = engine.capabilities.power,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
-            settings = { open.show("app.settings") { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
+            settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
+            about = { open.show(MENU_ABOUT) { dismiss -> ComposeContent { AboutDialog(vm.features.app, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
             startBootMenu = { vm.start(bootMenu = true) }

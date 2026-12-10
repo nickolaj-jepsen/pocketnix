@@ -94,7 +94,7 @@ class Vm internal constructor(
     /** The settings dialog's rows, in order. */
     val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
         KnobRow(clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
-        KnobRow(engineKnob, "Engine of the VM (debug): avf or qemu", localOnly = true)
+        KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(

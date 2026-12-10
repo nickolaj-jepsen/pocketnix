@@ -124,9 +124,9 @@ object KnobRegistry {
         KnobRow(network, "Network", localOnly = true),
         KnobRow(startOnBoot, "Start when the phone boots"),
         KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
-        KnobRow(guiBackend, "GUI backend: wayland or video"),
-        KnobRow(releaseUrl, "Release files URL (debug)"),
-        KnobRow(forceNoAvf, "Act as a phone without AVF (debug)")
+        KnobRow(guiBackend, "GUI backend"),
+        KnobRow(releaseUrl, "Release files URL", developer = true),
+        KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true)
     )
 
     /**
@@ -159,7 +159,11 @@ data class KnobRow<T : Any>(
     val toggle: Pair<T, T>? = null,
     val onlyWith: Knob<Boolean>? = null,
     val localOnly: Boolean = false,
-    val remoteOnly: Boolean = false
+    val remoteOnly: Boolean = false,
+    /** For testing the app rather than using it: the settings put it in a section of its own, folded. */
+    val developer: Boolean = false,
+    /** What an [KnobType.ENUM]'s choices say, by value, where the value capitalised won't do. */
+    val choiceLabels: Map<String, String> = emptyMap()
 )
 
 /** [rows] as the settings dialog shows them for a guest [local] to the phone, whose knobs are [visible]. */
