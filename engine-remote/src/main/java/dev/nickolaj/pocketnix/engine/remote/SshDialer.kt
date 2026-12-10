@@ -30,6 +30,7 @@ import net.schmizz.sshj.connection.channel.OpenFailException
 import net.schmizz.sshj.connection.channel.direct.AbstractDirectChannel
 import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.connection.channel.direct.Signal
+import net.schmizz.sshj.transport.DisconnectListener
 import net.schmizz.sshj.transport.TransportException
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.UserAuthException
@@ -177,6 +178,34 @@ private class PinnedHostKey(private val pinned: String?) : HostKeyVerifier {
 }
 
 /**
+ * Why sshj's reader thread ended [ssh]'s transport. sshj starts its reader before the key
+ * exchange, so the reader can end the transport (on a peer's DISCONNECT, say) while the
+ * connecting thread starts the exchange, which then fails with what that thread met
+ * instead: a closed socket, or "Not connected". [explain] gives such a failure the reader's
+ * reason, so how a connect ends doesn't depend on which thread ran first.
+ */
+private class TransportEnd(private val ssh: SSHClient) : DisconnectListener {
+    @Volatile private var reason: DisconnectReason? = null
+
+    override fun notifyDisconnect(reason: DisconnectReason, message: String?) {
+        // The app's own disconnect is no reason for a failure it interrupts.
+        if (this.reason == null && reason != DisconnectReason.BY_APPLICATION) this.reason = reason
+        // Before sshj delivers the error to the exchange: delivery takes the lock that a KEXINIT
+        // stuck on a full socket holds, and an exchange starting after delivery clears the error
+        // and waits out its timeout unless its write fails. No goodbye goes out.
+        runCatching { ssh.socket?.close() }
+    }
+
+    /** [e], or the reader's reason if it ended the transport first; never the peer's text. */
+    fun explain(e: Exception): Exception {
+        val r = reason
+        if (r == null || r == DisconnectReason.UNKNOWN) return e
+        if (e is SSHException && e.disconnectReason != DisconnectReason.UNKNOWN) return e
+        return TransportException(r, "the transport ended first", e)
+    }
+}
+
+/**
  * One SSH connection to [record]'s machine, made when first needed and again after
  * it drops, every time checked against the record's pinned host key; each [dial] is
  * one channel on it to the agent's socket.
@@ -288,10 +317,16 @@ internal class SshDialer(
         ssh.connection.keepAlive.keepAliveInterval = KEEPALIVE_S
         (ssh.connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = KEEPALIVE_MISSES
         ssh.addHostKeyVerifier(verifier)
+        val end = TransportEnd(ssh)
+        ssh.transport.disconnectListener = end
         latest = ssh
         try {
             val identity = keys.identity()
-            ssh.connect(record.host, record.port)
+            try {
+                ssh.connect(record.host, record.port)
+            } catch (e: Exception) {
+                throw end.explain(e)
+            }
             ssh.socket?.tcpNoDelay = true
             ssh.authPublickey(record.user, KeyPairWrapper(identity.keyPair))
             if (closed) throw IOException("disconnected")
@@ -299,7 +334,8 @@ internal class SshDialer(
         } catch (e: TransportException) {
             disconnect(ssh)
             val offered = verifier.seen
-            if (e.disconnectReason == DisconnectReason.HOST_KEY_NOT_VERIFIABLE && offered != null) {
+            // A peer can send the reason itself, after the pinned key passed: that is no changed key.
+            if (e.disconnectReason == DisconnectReason.HOST_KEY_NOT_VERIFIABLE && offered != null && offered != record.hostKey) {
                 throw HostKeyRefused(HostKeyRefusal(record.id, record.host, record.port, record.hostKey, offered))
             }
             throw e

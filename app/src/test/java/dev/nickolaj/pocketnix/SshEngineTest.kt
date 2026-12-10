@@ -350,7 +350,13 @@ class SshEngineTest {
 
     /** Before any host key check a peer can say anything in a plaintext DISCONNECT; none of it reaches a screen. */
     @Test
-    fun aPeersTextStaysOutOfTheFailure() {
+    fun aPeersTextStaysOutOfTheFailure() = assertPeersDisconnectIsTheFailure(SocketFactory.getDefault())
+
+    /** sshj's reader reads the DISCONNECT while the connecting thread's KEXINIT is stuck in a write, holding the lock that delivering the error takes. */
+    @Test
+    fun aDisconnectReadWhileTheKexinitIsStuckIsStillTheFailure() = assertPeersDisconnectIsTheFailure(KexinitAfterTheSocketCloses())
+
+    private fun assertPeersDisconnectIsTheFailure(factory: SocketFactory) {
         val evil = "\u001B]0;pwn\u0007Host key rotated.\nstate=Running forged line \u202Egnp.exe"
         ServerSocket(0).use { server ->
             thread(isDaemon = true) {
@@ -364,11 +370,37 @@ class SshEngineTest {
                     }
                 }
             }
-            val e = engine(fixture.record.copy(port = server.localPort)).started()
+            val e = engine(fixture.record.copy(port = server.localPort), factory = factory).started()
             val failed = e.state.value as VmState.Failed
-            assertTrue("the packet was read: ${failed.message}", failed.message.contains("protocol error"))
             for (bad in listOf("\u001B", "\u0007", "\n", "\u202E", "forged", "rotated")) assertFalse("'$bad' in ${failed.message}", failed.message.contains(bad))
+            assertTrue("the packet was read: ${failed.message}", failed.message.contains("protocol error"))
         }
+    }
+
+    /** Holds the client's second write, its KEXINIT after its banner, until the socket is closed. */
+    private inner class KexinitAfterTheSocketCloses : SocketFactory() {
+        override fun createSocket(): Socket = object : Socket() {
+            private var writes = 0
+
+            override fun getOutputStream(): OutputStream {
+                val out = super.getOutputStream()
+                return object : OutputStream() {
+                    override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        if (++writes == 2) await("the reader to close the socket") { isClosed }
+                        out.write(b, off, len)
+                    }
+
+                    override fun flush() = out.flush()
+                }
+            }
+        }
+
+        override fun createSocket(host: String, port: Int) = error("unused")
+        override fun createSocket(host: String, port: Int, local: InetAddress, localPort: Int) = error("unused")
+        override fun createSocket(host: InetAddress, port: Int) = error("unused")
+        override fun createSocket(address: InetAddress, port: Int, local: InetAddress, localPort: Int) = error("unused")
     }
 
     /** An SSH packet before keys are agreed: SSH_MSG_DISCONNECT with [text]. */
