@@ -472,21 +472,26 @@ public class TerminalBitmap {
         }
     }
 
+    /**
+     * The size, a whole number of cells and within {@code columns}, that an image painted {@code paintedWidth} by
+     * {@code paintedHeight} is kept at, or null when a bitmap of {@code actualWidth} by {@code actualHeight} is that size already.
+     * The actual size can exceed the painted one (a sixel's working bitmap has spare room), and rows and columns count from this size.
+     */
+    static int[] constrainedSize(int actualWidth, int actualHeight, int paintedWidth, int paintedHeight,
+                                 int cellWidth, int cellHeight, int columns) {
+        int width = Math.min(cellWidth * columns, ((paintedWidth - 1) / cellWidth) * cellWidth + cellWidth);
+        int height = ((paintedHeight - 1) / cellHeight) * cellHeight + cellHeight;
+        return width == actualWidth && height == actualHeight ? null : new int[] {width, height};
+    }
+
     public static Bitmap resizeBitmapConstrained(String logTag, String label, TerminalSessionClient client, Bitmap bitmap,
                                                  int bitmapWidth, int bitmapHeight,
                                                  int cellWidth, int cellHeight, int columns) {
-        // Width and height must be multiples of the cell width and height.
-        // Bitmap should not extend beyond screen width.
-        Bitmap originalBitmap = bitmap;
-        if (bitmapWidth > cellWidth * columns || (bitmapWidth % cellWidth) != 0 || (bitmapHeight % cellHeight) != 0) {
-            int newBitmapWidth = Math.min(cellWidth * columns, ((bitmapWidth - 1) / cellWidth) * cellWidth + cellWidth);
-            int newBitmapHeight = ((bitmapHeight - 1) / cellHeight) * cellHeight + cellHeight;
-            bitmap = resizeBitmap(logTag, label, client, originalBitmap, newBitmapWidth, newBitmapHeight);
-            // Only a minor display glitch if resize failed.
-            return bitmap != null ? bitmap : originalBitmap;
-        } else {
-            return originalBitmap;
-        }
+        int[] size = constrainedSize(bitmap.getWidth(), bitmap.getHeight(), bitmapWidth, bitmapHeight, cellWidth, cellHeight, columns);
+        if (size == null) return bitmap;
+        Bitmap resized = resizeBitmap(logTag, label, client, bitmap, size[0], size[1]);
+        // Only a minor display glitch if resize failed.
+        return resized != null ? resized : bitmap;
     }
 
 }

@@ -857,4 +857,13 @@ public class PocketnixVtTest extends TerminalTestCase {
             }
         }
     }
+
+    public void testASixelKeepsItsPaintedSizeNotItsWorkingBitmaps() {
+        // 272x264 is 16x8 cells of 17x33; the decoder's working bitmap has grown past it on both sides.
+        int[] size = TerminalBitmap.constrainedSize(544, 424, 272, 264, 17, 33, 80);
+        assertEquals(272, size[0]);
+        assertEquals(264, size[1]);
+        assertNull("already that size", TerminalBitmap.constrainedSize(272, 264, 272, 264, 17, 33, 80));
+        assertEquals("cut to the columns left", 17 * 10, TerminalBitmap.constrainedSize(272, 264, 272, 264, 17, 33, 10)[0]);
+    }
 }
