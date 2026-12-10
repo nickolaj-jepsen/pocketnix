@@ -27,6 +27,7 @@ import dev.nickolaj.pocketnix.ENGINE_LABELS
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.Launched
 import kotlinx.coroutines.delay
 
@@ -101,7 +102,8 @@ internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, 
             tick++
         }
     }
-    val rows = remember(tick) { statusDetails(facts()) }
+    // Read during composition: a throw here would kill the app and the VM.
+    val rows = remember(tick) { guard("reading the status", emptyList()) { statusDetails(facts()) } }
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,

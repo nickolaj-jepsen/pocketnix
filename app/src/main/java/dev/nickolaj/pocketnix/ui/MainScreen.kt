@@ -196,7 +196,7 @@ private fun StatusBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .weight(1f)
-                .clickable(onClickLabel = "Show details", onClick = onStatus)
+                .clickable(onClickLabel = "Show details") { guard("opening the status", onStatus) }
                 .padding(vertical = 8.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite }
         )
