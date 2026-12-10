@@ -45,10 +45,10 @@ class GuestAudio(private val appVersion: String, private val output: () -> Audio
     fun start(dialer: AgentDialer) {
         stop()
         status = Status.DIALING
-        thread = Thread({ run(dialer) }, "guest-audio").apply {
-            isDaemon = true
-            start()
-        }
+        // Set before it starts: the thread runs only while it is [thread], and can check that first.
+        val t = Thread({ run(dialer) }, "guest-audio").apply { isDaemon = true }
+        thread = t
+        t.start()
     }
 
     fun stop() {
