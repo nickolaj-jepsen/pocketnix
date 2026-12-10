@@ -303,6 +303,10 @@ in
       virtualisation.qemu.enableSharedMemory = false;
       # Test VMs leave it out unless asked; the switch subtest needs it.
       system.switch.enable = true;
+      # The store is the host's, seen through an overlay, and the guest's Nix database
+      # registers only the system's closure: the collection in the agent's prune after
+      # boot deletes the probes and the CLI under the test script. Null skips it.
+      pocketnix.guest.updates.keepGenerations = null;
     };
 
     testScript = {nodes, ...}: ''
@@ -471,7 +475,9 @@ in
 
       with subtest("big frames cross as pages the agent pins, where the host reads them"):
           phone.succeed(f"${probe}/bin/gui-probe --guest-ram --want-app foot {A} gui >/tmp/pages.json 2>/tmp/pages.err &")
-          phone.wait_until_succeeds("test -s /tmp/pages.json", timeout=60)
+          # Done once it prints, or once it dies, when its stderr says why.
+          phone.wait_until_succeeds("test -s /tmp/pages.json || ! pgrep -f '[g]ui-probe --guest-ram'", timeout=60)
+          phone.succeed("test -s /tmp/pages.json || { cat /tmp/pages.err >&2; false; }")
           paged = json.loads(phone.succeed("cat /tmp/pages.json"))["commits"]
           full = [c for c in paged if "pages" in c and c["flags"] & 0b11 == 0b11]
           assert full, paged
