@@ -5,8 +5,9 @@ Launches as QemuEngine does: guest RAM in a memfd of the launcher's, the two
 children, console and QMP on inherited socketpairs, the agent over CONNECT on
 vhost-device-vsock's socket. In order: guest RAM at the virt board's base, an
 agent Hello, the kernel command line's extra, the guest's clock, a name resolved
-through the supplied resolv.conf, free pages going back to the memfd, a reboot read from
-QMP and a Hello after it with logins held back, the console's login still coming with no
+through the supplied resolv.conf once the DHCP lease has named the guest's
+nameserver, free pages going back to the memfd, a reboot read from QMP and a
+Hello after it with logins held back, the console's login still coming with no
 failed unit, a poweroff, then the boot menu on hvc0.
 """
 import base64
@@ -31,6 +32,9 @@ BOOT_MENU = rb"Reboot Into Firmware Interface"
 # What the stub resolver answers, and only it: the sandbox has no other.
 NAME, ADDRESS = "q2.pocketnix.test", "192.0.2.77"
 LONG = 1800
+# The guest's nameserver comes with dhcpcd's lease, and dhcpcd starts after resolvconf.service, about
+# when the agent says Hello, which doesn't wait for the network: under TCG the lease can take minutes.
+LEASE = 600
 HOLD_LOGINS = base64.b64encode(b"[Service]\nExecStartPre=/run/current-system/sw/bin/sleep 120\n").decode()
 T0 = time.monotonic()
 
@@ -265,6 +269,10 @@ def main():
     activated = timestamp(vm.con, "stat -c %Y /run/current-system", "ACTIVATED")
     if not vm.launched - 5 <= activated <= time.time():
         fail(f"activation's clock read {activated}, launched at {vm.launched}")
+    rc, _ = vm.con.run(f"timeout {LEASE} sh -c 'until grep -q ^nameserver /etc/resolv.conf; do sleep 1; done'", "LEASE")
+    if rc:
+        fail(f"the guest's resolv.conf had no nameserver from the DHCP lease within {LEASE} s: rc {rc}")
+    log("the guest's resolv.conf has the lease's nameserver")
     rc, out = vm.con.run(f"getent ahostsv4 {NAME}", "DNS")
     if rc or ADDRESS not in out:
         fail(f"{NAME} didn't resolve through resolv.conf: rc {rc}: {out}")
