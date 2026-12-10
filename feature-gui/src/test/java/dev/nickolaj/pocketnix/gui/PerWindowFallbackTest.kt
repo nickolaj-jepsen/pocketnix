@@ -21,6 +21,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -362,6 +363,18 @@ class PerWindowFallbackTest {
         v.video.applied(videoCommit(2, W, H, full = true), 0)
         assertEquals(2, decoders.made.size)
         assertEquals(1, v.video.running)
+    }
+
+    /** A stopped link's thread can still be inside a message once the next link has connected. */
+    @Test
+    fun aCommitFromAnotherThreadThanTheOpenersMakesNoDecoder() {
+        val decoders = FakeDecoders(maxInstances = 4)
+        val v = Video(decoders)
+        v.video.open()
+        thread { v.video.applied(videoCommit(1, W, H, full = true), 0) }.join()
+        assertEquals(0, decoders.made.size)
+        v.video.applied(videoCommit(1, W, H, full = true), 0)
+        assertEquals(1, decoders.made.size)
     }
 
     @Test

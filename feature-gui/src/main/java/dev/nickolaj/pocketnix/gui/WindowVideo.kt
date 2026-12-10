@@ -19,6 +19,7 @@ import dev.nickolaj.pocketnix.core.guard
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the H.264 decoders of both backends share. */
 internal object Avc {
@@ -86,10 +87,11 @@ internal interface SurfaceDecoders {
  * there until it's forgotten or the connection ends, as the app sends no
  * `video-resume`. Its VIDEO commits are dropped, as they crossed the request.
  * Takes commits after [GuiState] has applied them: a unit that reaches a
- * decoder is one of a surface the state knows. Call it on the link's thread;
- * [reset], [open] and [close] from any. Closed, it takes nothing and makes no
- * decoder, as the link's thread may still be inside a message when its
- * session stops. Never holds the session's lock.
+ * decoder is one of a surface the state knows. Call it and [open] on the
+ * link's thread; [reset] and [close] from any. Closed, or from another thread
+ * than its opener's, it takes nothing and makes no decoder, as a link's thread
+ * may still be inside a message when its session stops, or after the next
+ * link connected. Never holds the session's lock.
  */
 internal class WindowVideo(
     private val decoders: SurfaceDecoders,
@@ -120,11 +122,15 @@ internal class WindowVideo(
     // Under this object's lock.
     private var open = true
 
+    // Under this object's lock. The thread that opened this, the only one taken from: a link's thread
+    // that a stop found inside a message outlives its connection. Null until a first [open].
+    private var opener: Thread? = null
+
     /** Commit [c], applied, which left its surface's content at [epoch]. */
     fun applied(c: Commit, epoch: Long) {
         val stale = ArrayList<Live>(1)
         try {
-            synchronized(this) { if (open) take(c, epoch, stale) }
+            synchronized(this) { if (open && (opener == null || opener === Thread.currentThread())) take(c, epoch, stale) }
         } finally {
             for (l in stale) l.decoder.release()
         }
@@ -230,7 +236,7 @@ internal class WindowVideo(
     /** Ends every decoder: the connection ended, or another starts over. */
     fun reset() = end(null)
 
-    /** Ends every decoder, and takes commits again: a connection starts. */
+    /** Ends every decoder, and takes commits again, from this thread alone: a connection starts. */
     fun open() = end(true)
 
     /** Ends every decoder, and takes nothing until [open]: its session stopped. */
@@ -239,6 +245,7 @@ internal class WindowVideo(
     private fun end(opens: Boolean?) {
         val stale = synchronized(this) {
             if (opens != null) open = opens
+            if (opens == true) opener = Thread.currentThread()
             refused.clear()
             waiting.clear()
             live.values.toList().also { live.clear() }
@@ -312,7 +319,14 @@ internal object MediaCodecDecoders : SurfaceDecoders {
     override fun create(width: Int, height: Int, show: (Picture) -> Unit, died: (String) -> Unit): SurfaceDecoder = Decoder(width, height, show, died)
 
     private class ImagePicture(private val image: Image, override val buffer: HardwareBuffer, override val fence: SyncFence?) : Picture {
+        private val released = AtomicBoolean()
+
         override fun release(released: SyncFence?) {
+            // A transaction that failed after it took the picture gives it back beside its caller.
+            if (!this.released.compareAndSet(false, true)) {
+                released?.close()
+                return
+            }
             releases.execute {
                 guard("gui video: release") {
                     // The decoder mustn't write into a buffer the display may still be reading.
