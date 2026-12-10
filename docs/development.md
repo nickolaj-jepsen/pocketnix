@@ -44,7 +44,8 @@ for debug builds only; outside them the ghostty engine says it isn't available.
 ## Test
 
 ```bash
-nix flake check                       # every check for this system (avf-boot on x86_64 needs aarch64 builds)
+nix run .#check                       # this system's checks, cheap first, then CI's gradle line
+nix run .#check -- go gui             # just these checks
 (cd go && GOOS= GOARCH= go generate ./internal/portwatch)  # once per checkout: the eBPF objects
 go -C go vet ./... && go -C go test ./...
 nix run .#gradle -- testDebugUnitTest lintDebug
@@ -65,6 +66,15 @@ test.
 
 The checks are `checks` in `flake.nix`; each VM test's file under `nix/`
 opens with what it covers, and the NixOS VM tests run on x86_64 only.
+
+`nix run .#check` (`nix/check.nix`; `--help` for its options) builds what
+`nix flake check` would, but the cheap checks first, so a format or unit-test
+failure shows before the VM tests start. The checks that boot a guest and the
+gradle line wait for a lock shared by every checkout on the machine: sessions
+running checks at once queue there, rather than slowing each other's
+timing-bound tests into flaking. `nix flake check` and a bare `nix build` of a
+check don't take the lock. On x86_64 avf-boot needs aarch64 builds
+(`AGENTS.md`'s working rules on the remote builder).
 
 - `nix run .#gradle` is `./gradlew` with the Android SDK and the real agent,
   compositor and foot, which the JVM integration tests opt into
