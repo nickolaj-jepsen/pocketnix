@@ -80,9 +80,11 @@ open class PortForwards(private val appVersion: String) {
 
         @Volatile private var closed = false
 
+        private val acceptor = Thread(::acceptLoop, "forward-${f.hostPort}").apply { isDaemon = true }
+
         init {
             server.reuseAddress = true
-            Thread(::acceptLoop, "forward-${f.hostPort}").apply { isDaemon = true }.start()
+            acceptor.start()
             Log.i(TAG, "forward ${f.name}: ${server.inetAddress.hostAddress}:${f.hostPort} → guest :${f.guestPort}")
         }
 
@@ -139,10 +141,12 @@ open class PortForwards(private val appVersion: String) {
             }
         }
 
-        /** Stops listening and ends the live connections. */
+        /** Stops listening and ends the live connections; the port is free to bind again once this returns. */
         override fun close() {
             closed = true
             runCatching { server.close() }
+            // The JDK defers a socket's close past an accept blocked on it: the port stays bound until the acceptor runs.
+            acceptor.join()
             for (c in live) runCatching { c.close() }
         }
     }
