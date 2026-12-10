@@ -165,6 +165,75 @@ func TestProvisionWontDowngradeTheApp(t *testing.T) {
 	}
 }
 
+// provisionWithRelease provisions with the release download giving the APK at release.
+func provisionWithRelease(t *testing.T, release string, args ...string) error {
+	t.Helper()
+	o, err := parseProvision(args)
+	if err != nil {
+		return err
+	}
+	o.log = io.Discard
+	o.downloadRelease = func(_, dst string) error {
+		b, err := os.ReadFile(release)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, b, 0o644)
+	}
+	return o.run()
+}
+
+// A prerelease from main is newer than the CLI's release: provision keeps it, and grants.
+func TestProvisionKeepsANewerInstalledApp(t *testing.T) {
+	d := newFakeDevice(t)
+	d.installAPKAs(releasePackage, fakeVersionedAPK(releasePackage, "prerelease", 100037, false))
+	img, _ := testImage(t)
+	release := versionedAPKFile(t, releasePackage, "release", 100000, false)
+	before := len(d.events())
+	if err := provisionWithRelease(t, release, "--image", img, "--no-start"); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(d.installedAPK()); got != "prerelease" {
+		t.Errorf("installed APK = %q, want the prerelease kept", got)
+	}
+	ev := d.events()[before:]
+	if hasEvent(ev, "install ") {
+		t.Errorf("provision installed over a newer app; events:\n%s", ev)
+	}
+	if !strings.Contains(ev, "grant "+releasePackage+" android.permission.MANAGE_VIRTUAL_MACHINE\n") {
+		t.Errorf("provision didn't grant the kept app; events:\n%s", ev)
+	}
+}
+
+// An older installed release is replaced by the CLI's.
+func TestProvisionUpdatesAnOlderInstalledApp(t *testing.T) {
+	d := newFakeDevice(t)
+	d.installAPKAs(releasePackage, fakeVersionedAPK(releasePackage, "old release", 100, false))
+	img, _ := testImage(t)
+	release := versionedAPKFile(t, releasePackage, "release", 100000, false)
+	if err := provisionWithRelease(t, release, "--image", img, "--no-start"); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(d.installedAPK()); got != "release" {
+		t.Errorf("installed APK = %q, want the release", got)
+	}
+}
+
+// --apk is an explicit choice: it installs whatever is there.
+func TestProvisionInstallsAnExplicitAPKOverANewerApp(t *testing.T) {
+	d := newFakeDevice(t)
+	d.installAPKAs(releasePackage, fakeVersionedAPK(releasePackage, "prerelease", 100037, false))
+	img, _ := testImage(t)
+	before := len(d.events())
+	apk := versionedAPKFile(t, releasePackage, "release", 100037, false)
+	if err := provisionFor(t, "--image", img, "--apk", apk, "--no-start"); err != nil {
+		t.Fatal(err)
+	}
+	if ev := d.events()[before:]; !hasEvent(ev, "install ") {
+		t.Errorf("--apk wasn't installed; events:\n%s", ev)
+	}
+}
+
 func TestProvisionRefusesWhileRunning(t *testing.T) {
 	d := newFakeDevice(t)
 	t.Setenv("FAKE_ADB_RUNNING", "1")

@@ -259,9 +259,11 @@ func (o *provisionOpts) run() error {
 			return fmt.Errorf("%w (pass --apk to install a local build)", err)
 		}
 	}
-	o.logf("installing %s", apk)
-	if _, err := dev.Run("install", "-r", "-g", apk); err != nil {
-		return fmt.Errorf("%w\n%s", err, signatureHint)
+	if o.apk != "" || !o.keepInstalled(dev, apk) {
+		o.logf("installing %s", apk)
+		if _, err := dev.Run("install", "-r", "-g", apk); err != nil {
+			return fmt.Errorf("%w\n%s", err, signatureHint)
+		}
 	}
 	for _, p := range avfPermissions {
 		if _, err := dev.Shell("pm grant " + o.pkg() + " " + p); err != nil {
@@ -304,6 +306,24 @@ func (o *provisionOpts) run() error {
 		o.logf("started the VM (network %t)", !o.noNetwork)
 	}
 	return err
+}
+
+// keepInstalled reports whether the installed app is at least as new as the
+// release APK at apk, and says it keeps that one. A prerelease from main
+// (Obtainium's, say) is newer, and Android refuses the release over it as a
+// downgrade; the same build again would only make adb, not its updater, the
+// installer. Anything unreadable leaves it to the install.
+func (o *provisionOpts) keepInstalled(dev adb.Device, apk string) bool {
+	m, err := readAPKManifest(apk)
+	if err != nil || m.versionCode == nil {
+		return false
+	}
+	installed, _ := installedBuild(dev, o.pkg())
+	if installed == nil || *installed < *m.versionCode {
+		return false
+	}
+	o.logf("keeping the installed app (version code %d), not older than the release's (%d)", *installed, *m.versionCode)
+	return true
 }
 
 // checkDevice runs doctor's shell probe and logs its reasons. It refuses a
