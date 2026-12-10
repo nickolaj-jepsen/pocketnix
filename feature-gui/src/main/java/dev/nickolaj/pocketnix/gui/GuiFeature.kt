@@ -67,6 +67,8 @@ class GuiFeature(
     private val hashes: Knob<Boolean>,
     /** The backend the user prefers. */
     private val backendKnob: Knob<String>,
+    /** The `wayland` backend offers VIDEO commits, from its next dial. */
+    private val videoEncoding: Knob<Boolean>,
     /** Outlives the attaches: the windows a detach closes still leave their tabs. */
     scope: CoroutineScope,
     /** Selects a window's tab in the terminal screen. */
@@ -89,7 +91,7 @@ class GuiFeature(
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
-    override val knobs: List<Knob<*>> = listOf(hashes, backendKnob)
+    override val knobs: List<Knob<*>> = listOf(hashes, backendKnob, videoEncoding)
 
     /** The `wayland` backend, which the launcher and the window activities work with. */
     val session: GuiSession get() = backends.wayland
@@ -114,8 +116,13 @@ class GuiFeature(
             combine(
                 config.map { it?.gui?.enable == true },
                 host.link.filterIsInstance<ControlChannel.Link.Up>(),
-                host.knobs.flow(backendKnob)
-            ) { on, link, wanted -> on to GuiBackends.choose(wanted, link.features) }.distinctUntilChanged().collect { (on, id) ->
+                host.knobs.flow(backendKnob),
+                host.knobs.flow(videoEncoding)
+            ) { on, link, wanted, video ->
+                val id = GuiBackends.choose(wanted, link.features)
+                // A change of the knob redials, as the hello offers it.
+                Triple(on, id, video && id == GuiBackends.WAYLAND)
+            }.distinctUntilChanged().collect { (on, id, video) ->
                 val before = backend
                 val now = backends.activate(id)
                 if (before !== now) before.stop(closeWindows = true)
@@ -125,6 +132,7 @@ class GuiFeature(
 
                     dialer != null -> {
                         session.guestRam = guestRamOffered(host.engine.value, GuestRam.mapped)
+                        session.videoEncoding = video
                         now.start(dialer, host.knobs[hashes])
                     }
 

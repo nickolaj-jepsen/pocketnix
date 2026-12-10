@@ -43,6 +43,7 @@ class KnobTableTest {
             "guestRam" to Column(KnobType.BOOL, true, "guestRam", Visibility.DebugOnly, KnobScope.BEFORE_BOOT, true),
             "releaseUrl" to Column(KnobType.STRING, "", "releaseUrl", Visibility.DebugOnly, KnobScope.LIVE, false, action = ControlActivity.ACTION_SETUP),
             "guiHashes" to Column(KnobType.BOOL, false, "guiHashes", Visibility.DebugOnly, KnobScope.LIVE, false),
+            "gui.videoEncoding" to Column(KnobType.BOOL, false, "gui.videoEncoding", Visibility.DebugOnly, KnobScope.LIVE, false),
             "startOnBoot" to Column(KnobType.BOOL, false, null, Visibility.Always, KnobScope.LIVE, false),
             "keepScreenOn" to Column(KnobType.BOOL, false, null, Visibility.Always, KnobScope.LIVE, false),
             "textSize" to Column(KnobType.INT, 0, null, Visibility.Always, KnobScope.LIVE, false),

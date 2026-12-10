@@ -67,6 +67,12 @@ object KnobRegistry {
         values = GuiBackends.IDS
     )
 
+    /**
+     * Busy windows may cross as H.264 (gui-protocol.md, Video commits), decoded per window. Debug builds alone: guest
+     * output reaches a hardware decoder, and taking it out of debug is the owner's call. Read at the GUI link's dial.
+     */
+    val guiVideoEncoding = Knob("gui.videoEncoding", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
     val startOnBoot = Knob("startOnBoot", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
     /** Off by default: the screen is the phone's biggest battery draw. Set from the ⋮ menu. */

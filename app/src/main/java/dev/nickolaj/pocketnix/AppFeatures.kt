@@ -290,6 +290,7 @@ internal class AppFeatures(
         backends,
         KnobRegistry.guiHashes,
         KnobRegistry.guiBackend,
+        KnobRegistry.guiVideoEncoding,
         scope,
         terminal.tabs::selectWindow,
         terminal.tabs::windowsChanged,
