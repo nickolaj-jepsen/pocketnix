@@ -43,7 +43,7 @@ flags:
   --inject <guest>=<file|->   write a file into the image's root filesystem; repeatable
   --mode <octal>              mode of the preceding --inject (default 0600)
   --replace                   replace the phone's existing disk image, destroying the guest's disk
-  --force                     provision a phone that pocketnix doctor says can't run the VM
+  --force                     provision despite a failing AVF verdict from pocketnix doctor
   --no-network                start the VM without networking
   --memory <MiB>              the VM's memory (the app's Settings otherwise)
   --cpus <one|all>            one vCPU, or one per host core
@@ -331,7 +331,7 @@ func (o *provisionOpts) keepInstalled(dev adb.Device, apk string) bool {
 func (o *provisionOpts) checkDevice(dev adb.Device) error {
 	v := shellVerdict(probeDevice(dev), probeAVF(dev))
 	if v.Level == levelFail && !o.force {
-		return fmt.Errorf("this phone can't run the VM (%s); --force provisions it anyway", plainText(strings.Join(v.Reasons, "; ")))
+		return fmt.Errorf("this phone can't run the VM under AVF (%s); for emulation use setup in the app, or --force to continue provisioning", plainText(strings.Join(v.Reasons, "; ")))
 	}
 	for _, reason := range v.Reasons {
 		o.logf("%s", plainText(reason))

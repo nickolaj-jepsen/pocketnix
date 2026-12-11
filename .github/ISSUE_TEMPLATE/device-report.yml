@@ -1,14 +1,15 @@
 name: Device report
-description: Report how pocketnix does on a phone, so it can join the tested devices.
+description: Report a local VM reaching a shell or where the attempt was blocked.
 title: "Device report: "
 body:
   - type: markdown
     attributes:
       value: |
-        Run `pocketnix doctor --json` with the phone on adb and the app installed
-        ([Tested devices](https://github.com/nickolaj-jepsen/pocketnix/blob/main/docs/getting-started.md#tested-devices)
-        has the command). Its report leaves out the adb serial, account names and
-        the phone number; check anything else you paste here for them.
+        Report what happened with this OS and app build, even if the VM didn't
+        start. If you have adb, include `pocketnix doctor --json`
+        ([instructions](https://github.com/nickolaj-jepsen/pocketnix/blob/main/docs/getting-started.md#tested-devices)).
+        It checks the phone's capabilities, not whether the guest reached a shell.
+        Review any output or logs for private information before posting.
   - type: input
     id: phone
     attributes:
@@ -25,23 +26,32 @@ body:
       placeholder: GrapheneOS, Android 17, build <number>
     validations:
       required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Pocketnix app version
+      description: Give the release or prerelease version, or the commit for your own build.
+    validations:
+      required: true
   - type: textarea
     id: doctor-json
     attributes:
       label: doctor --json output
-      description: The whole output of `pocketnix doctor --json`.
+      description: Include the JSON if you have adb. It's OK to report an emulated boot without it.
       render: json
-    validations:
-      required: true
   - type: dropdown
     id: boot
     attributes:
-      label: Did a VM boot?
+      label: Local VM outcome
+      description: Choose QEMU if the app said the guest runs emulated. A remote SSH session isn't a local VM boot.
       options:
-        - Yes, to a shell in the app
-        - It started but never reached a shell
-        - It didn't start
-        - I didn't try
+        - AVF reached a shell
+        - QEMU reached a shell
+        - Reached a shell (engine unknown)
+        - Blocked on the AVF path
+        - Blocked on the QEMU path
+        - Blocked before the engine was known
+        - Boot not attempted
     validations:
       required: true
   - type: textarea
@@ -49,8 +59,8 @@ body:
     attributes:
       label: What you tried
       description: >-
-        Which app build, how you granted the permissions, and the app's setup or
-        `pocketnix provision` with your own flake. Say where it stopped, if it did.
+        Did you use the app's setup or provision your own flake? If blocked,
+        give the last step that worked and the error or screen where it stopped.
     validations:
       required: true
   - type: textarea

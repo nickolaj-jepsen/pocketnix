@@ -29,7 +29,7 @@ var doctorUsage = `usage: pocketnix doctor [--serial <s>] [--debug | --package <
 
 Probes a phone for what pocketnix needs (AVF, its kernel, u-boot, the app,
 Android's memory limit) and prints a verdict: ok, warn or fail. Without --smoke it exits 1 only on
-fail, which means the phone definitely can't run the VM.
+fail. The verdict is for AVF; it doesn't say whether the guest can boot under QEMU.
 
 flags:
   --json             print the report as JSON, for a device report
@@ -375,7 +375,7 @@ func appVerdict(v *doctorVerdict, a doctorApp) {
 	case n == 0:
 		v.warn("the app read capabilities 0: AVF offers no VMs, or the app couldn't ask")
 	case n&capNonProtectedVM == 0:
-		v.warn("the app read capabilities %d, without non-protected VMs: the app refuses to start its VM", n)
+		v.warn("the app read capabilities %d, without non-protected VMs: the guest can't start under AVF", n)
 	}
 }
 
