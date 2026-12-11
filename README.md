@@ -2,9 +2,10 @@
 
 Run NixOS on an Android phone as a real virtual machine, without root.
 
-pocketnix boots a NixOS disk image under the Android Virtualization Framework
-(AVF, pKVM) and gives you a terminal app for it. The guest is an ordinary
-`nixosConfiguration` in your own flake, updated from your desktop or CI.
+pocketnix gives you a terminal into a NixOS guest on your phone. The app can
+set the guest up for you, or you can build it from your own flake. It runs under
+the Android Virtualization Framework (AVF) where supported, or more slowly
+under QEMU. You can also use the app to connect to another Linux machine.
 
 - An Android app that runs the VM in the background, with terminal tabs, extra
   keys, a command palette and a Quick Settings tile.
@@ -18,42 +19,25 @@ pocketnix boots a NixOS disk image under the Android Virtualization Framework
 - Optional Wayland apps shown as Android windows.
 
 > [!WARNING]
-> Early work. It is tested on one phone (Pixel 8 Pro, GrapheneOS, Android 17).
-> Uninstalling the app deletes the VM's disk.
-
-```mermaid
-flowchart LR
-  subgraph desktop[Your machine]
-    flake[your flake] --> image[disk image]
-    cli[pocketnix provision]
-  end
-  subgraph phone[Android phone]
-    app[pocketnix app] -- vsock --> agent
-    subgraph vm[NixOS VM]
-      agent[pocketnix-agent]
-    end
-  end
-  image --> cli -- adb --> app
-```
+> Early work. Check the [reported device outcomes](docs/getting-started.md#tested-devices).
+> Uninstalling the app deletes the VM's disk. [Back up your guest's files first](docs/recovery.md).
 
 ## Quick start
 
-```bash
-nix flake init -t github:nickolaj-jepsen/pocketnix
-nix run github:nickolaj-jepsen/pocketnix#provision -- --image .#nixosConfigurations.phone
-```
-
-The template ([`templates/default`](templates/default)) is a guest named
-`phone` with a user and ssh through a port forward. `provision` installs the release APK of its own version, or one you built
-(`--debug --apk ...`). [Getting started](docs/getting-started.md) covers
-building it, the requirements, ssh access and the first boot.
+- **Run Linux on this phone:** [Install the app and set up a guest](docs/getting-started.md#run-linux-on-this-phone).
+  For AVF you need a computer with adb once. Emulation needs no computer. Neither route needs Nix.
+- **Bring my own NixOS flake:** [Start from the guest template](docs/getting-started.md#1-describe-the-guest),
+  then provision over adb. You'll need an AVF-capable phone and a computer with Nix that can build for `aarch64-linux`.
+- **Connect to a Linux machine:** [Run the remote agent](docs/getting-started.md#a-remote-machine) on a machine
+  with Nix that you can reach over SSH, then add it in the Android app. No AVF or adb needed.
 
 ## Docs
 
 - [Getting started](docs/getting-started.md): requirements, first install, first boot
 - [Configuration](docs/configuration.md): the module, by topic
 - [Options](docs/options.md): every module option, generated from the modules
-- [Updates](docs/updates.md): build host, published path, rollback, recovery
+- [Updates](docs/updates.md): build host, published path, rollback, boot recovery
+- [Backup and restore](docs/recovery.md): move your guest files to a fresh guest
 - [GUI apps](docs/gui.md): Wayland apps as Android windows
 - [Architecture](docs/architecture.md): how the pieces fit, and why
 - [Development](docs/development.md): building, testing, releasing

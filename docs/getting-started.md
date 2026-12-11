@@ -1,19 +1,22 @@
 # Getting started
 
-There are three ways in. The first two run a VM on the phone:
+To provision your own flake, start with the [requirements](#requirements).
+To reach a machine you already have instead of running a VM on the phone, see
+[A remote machine](#a-remote-machine).
 
-- **Without a NixOS flake**: install the app (from the GitHub releases, or
-  through Obtainium; its "Include prereleases" follows main), grant it the two AVF permissions once from a computer
-  (see [Permissions](#permissions)), open it, and fill in the setup form. It
-  downloads a NixOS image and configures it from the app; Configure changes
-  it later. On a phone without AVF there's nothing to grant and no computer
-  involved: the same guest runs emulated, under QEMU, and far slower. A boot takes
-  minutes, and the app says so. The rest of this page is for the other way.
-- **Your own flake**: describe the guest in Nix and provision it from your
-  computer, as below. `pocketnix provision` without `--image` does the first
-  way's setup over adb instead.
-- **Another machine**: a phone needs no AVF, and no adb, to reach a Linux machine
-  over ssh ([A remote machine](#a-remote-machine)).
+## Run Linux on this phone
+
+1. Install the APK from the [latest release](https://github.com/nickolaj-jepsen/pocketnix/releases/latest)
+   and open it. If you use Obtainium instead, leave “Include prereleases” off for
+   tagged releases, or turn it on to follow tested builds from main.
+2. If the app lists missing AVF permissions, [grant them once over adb](#permissions).
+   If it offers emulation instead, there's nothing to grant: the same guest runs
+   under QEMU without a computer. Expect a boot to take minutes.
+3. Fill in the setup form. The app downloads and configures NixOS, then opens a
+   [shell tab](#4-first-boot). Use Configure to change your choices later.
+
+You don't need a Nix installation for this route. If you already have the CLI,
+`pocketnix provision` without `--image` starts this setup over adb instead.
 
 ## Permissions
 
@@ -56,13 +59,11 @@ disk.
 
 ## Requirements
 
-These are for a VM on the phone.
+For provisioning your own flake from a computer:
 
-- A phone whose AVF runs non-protected custom VMs (see [Tested
-  devices](#tested-devices)). The app's first screen lists anything missing,
-  and `pocketnix doctor` checks a phone over adb before anything is installed.
-  On a phone without AVF that screen offers the setup form and a machine to
-  connect to, and asks for no adb.
+- A phone whose AVF runs non-protected custom VMs (see [Tested devices](#tested-devices)).
+  `provision` checks AVF over adb before installing anything. For a phone without
+  AVF, use [setup in the app](#run-linux-on-this-phone) to run under QEMU.
 - USB debugging on the phone, and `adb` on your machine (provisioning needs it
   once).
 - Nix with flakes, on a machine that can build `aarch64-linux`:
@@ -82,25 +83,24 @@ These are for a VM on the phone.
 
 ### Tested devices
 
-A phone is listed here once it has a `pocketnix doctor` report and has booted
-a VM in the app.
+These are observations for particular builds, not promises about every phone of
+that model. Reaching a shell under QEMU doesn't establish that AVF works; an
+AVF doctor verdict isn't a boot test either.
 
-| Phone | OS | Android | Kernel | doctor | Boots |
-|---|---|---|---|---|---|
-| Pixel 8 Pro | GrapheneOS | 17 | android14-6.1 | ok | yes |
+| Phone | OS / Android | App version | Outcome | Report |
+|---|---|---|---|---|
+| Pixel 8 Pro | GrapheneOS / 17 (android14-6.1) | Not recorded | AVF reached a shell | [Original maintainer result](https://github.com/nickolaj-jepsen/pocketnix/commit/9abca7d1d42b059d9376de9b1d0c4dc390aa9c47) |
 
-To add your phone, run the doctor with the phone on adb and the app
-installed:
+To report your phone, try a boot in the app. If you have adb, also run:
 
 ```bash
 nix run github:nickolaj-jepsen/pocketnix -- doctor --json
 ```
 
-`pocketnix doctor -h` explains the verdict and lists the other flags. Then
-try a boot, and file a [device
-report](https://github.com/nickolaj-jepsen/pocketnix/issues/new?template=device-report.yml)
-with the JSON and what happened. A phone that fails is worth a report too,
-though it won't get a row.
+File a [device report](https://github.com/nickolaj-jepsen/pocketnix/issues/new?template=device-report.yml)
+with the app version, OS build, engine and what happened. Blocked attempts
+belong in the table too: include where it stopped. Link each new result to
+its report; if two builds behave differently, keep both observations.
 
 ## 1. Describe the guest
 
@@ -312,11 +312,14 @@ The active guest is where the phone's data goes, so with a machine active it lea
 
 - Android's share sheet sends to the active guest (`~/Inbox`, by default) at once, without
   asking which, and the toast names it. Other apps can use the share sheet too.
-- The clipboard syncs to the connected guest whenever the app gains focus. A clip marked
-  sensitive stays on the phone, as text, types and bytes; pasting it into a tab yourself
-  still works, and a Wayland app on the machine means retyping it. The mark
-  (`EXTRA_IS_SENSITIVE`) is the copying app's choice, so a password manager that doesn't set
-  it is an ordinary clip, and syncs.
+- Your phone's clipboard isn't shared automatically with a remote machine by default.
+  You can still paste into a terminal tab yourself. For automatic sharing on focus,
+  open that machine's Settings, turn on **Send this phone's clipboard to the machine**
+  and save. This applies only to that connection, not your local VM or another
+  remote; changing the endpoint or pinned host key needs fresh consent. Even with sharing on, clips
+  marked sensitive stay on the phone; a secret that its copying app didn't mark
+  sensitive is shared like any other clip. Copying *from* the machine can still set
+  Android's clipboard with sharing off.
 - The phone's network, battery and power-saving state go there as to a VM.
 
 What the machine can do to the phone is less: its config can't open a phone port. Its
@@ -326,9 +329,9 @@ An allowed forward keeps the address the notification named, on any guest.
 
 ## Things to know
 
-- Uninstalling the app, or clearing its data, deletes the VM's disk. Back up
-  state you care about from inside the guest; the system itself rebuilds from
-  your flake.
+- Uninstalling the app, or clearing its data, deletes the VM's disk.
+  [Back up the files you want to keep](recovery.md); rebuilding the system
+  from your flake doesn't restore them.
 - The VM lives in the app's process. If the app crashes, the guest loses power.
 - Only one networked VM can run on a phone at a time, across all apps.
 - Don't build your own flake on the phone. Updates arrive pre-built ([Updates](updates.md)).
