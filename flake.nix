@@ -447,6 +447,11 @@
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # docs/recovery.md's recipe, run on two disposable guests.
+        x86_64-linux.recovery = import ./nix/recovery-test.nix {
+          inherit self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
         x86_64-linux.gui = import ./nix/gui-test.nix {
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;

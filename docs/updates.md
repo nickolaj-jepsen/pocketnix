@@ -92,8 +92,8 @@ image. Its system is the flake in `/etc/nixos`, seeded on first boot:
   `pocketnix.guest.gui.enable`, so with it the guest's windows also bring
   their sound and share the clipboard ([GUI apps](gui.md)).
 - `configuration.nix` is yours, for anything the switches don't cover. The
-  app doesn't keep a copy, so a fresh disk starts from the seed's: back it
-  up like the rest of the guest's state.
+  app doesn't keep a copy, so a fresh disk starts from the seed's. See
+  [Backup and restore](recovery.md) to take it and your home with you.
 - `flake.nix` pins one pocketnix release, whose nixpkgs the guest uses, so
   the cache has what it needs. Update moves the pin to the app's own version.
 
