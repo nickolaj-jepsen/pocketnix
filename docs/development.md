@@ -516,7 +516,7 @@ it offers today.
 
 - Review a bundle before sharing it: it can show notifications and whatever was
   on screen, the guest's terminal included. The tooling never uploads one.
-- A phone that booted can get a row in
+- A phone that booted, or whose attempt was blocked, can get a row in
   [Tested devices](getting-started.md#tested-devices).
 - When the session was an agent's, run `android auth logout`, which also revokes
   the token. The project and its billing stay with the owner.
@@ -624,13 +624,16 @@ flowchart LR
 - `VERSION` sets the app's `versionName` and `versionCode` and the CLI's
   version. `provision` installs the release of its own version, unless the
   installed app's `versionCode` is as high.
-- Each push to main publishes a prerelease (`prerelease.yml`): the same key, and
-  QEMU's source beside it, as `v<release>-main.<n>`, main `n` commits past the
-  last release's tag. Its `versionCode` is the release's plus `n`, so it sorts
-  between that release and the next, and Obtainium with "Include prereleases"
-  offers each. It uses the release's base image and package index. Only the
-  newest three are kept, each deleted with its source and tag. `n` past 999
-  fails the build: tag a release before then.
+- A push to main publishes a prerelease (`prerelease.yml`), once `ci`'s whole
+  run on that commit has passed: the same key, and QEMU's source beside it, as
+  `v<release>-main.<n>`, main `n` commits past the last release's tag. Its
+  `versionCode` is the release's plus `n`, so it sorts between that release and
+  the next, and Obtainium with "Include prereleases" offers each. It uses the
+  release's base image and package index. Only the newest three are kept, each
+  deleted with its source and tag. `n` past 999 fails the build: tag a release
+  before then. A version is published once, on the commit `ci` ran on: a rerun
+  finds the release it would make and leaves it, and a tag left by a publish
+  that stopped midway is reused only if it is that commit's.
 - The workflow refuses a tag that doesn't match `VERSION`.
 - Secrets: `POCKETNIX_RELEASE_KEYSTORE` (base64 keystore),
   `POCKETNIX_RELEASE_STORE_PASSWORD`, `POCKETNIX_RELEASE_KEY_ALIAS`,

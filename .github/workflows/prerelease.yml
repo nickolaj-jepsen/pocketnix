@@ -1,46 +1,71 @@
 name: prerelease
 
-# Each push to main publishes a signed APK as the GitHub prerelease v<release>-main.<n>: main n
-# commits past its last release's tag. Obtainium with "Include prereleases" tracks these; the
-# versionCode sorts each between its release and the next (app/build.gradle.kts). QEMU's source
-# goes beside it under the same version, which the app's Licences links. The base image and
-# package index stay the release's (Release.kt drops the suffix). Only the newest few are kept.
+# A push to main publishes a signed APK as the GitHub prerelease v<release>-main.<n>, once ci's
+# whole run on that same commit has passed: main n commits past its last release's tag. Obtainium
+# with "Include prereleases" tracks these; the versionCode sorts each between its release and the
+# next (app/build.gradle.kts). QEMU's source goes beside it under the same version, which the app's
+# Licences links. The base image and package index stay the release's (Release.kt drops the
+# suffix). Only the newest few are kept.
 on:
-  push:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
     branches: [main]
 
 permissions:
-  contents: write
-
-# Queued, not cancelled: a run cut off while publishing would leave half a release.
-concurrency:
-  group: prerelease
+  contents: read
 
 jobs:
   version:
+    # workflow_run also fires for PRs. Never check out a PR head in this privileged workflow.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    env:
+      sha: ${{ github.event.workflow_run.head_sha }}
+      GH_TOKEN: ${{ github.token }}
     outputs:
       ver: ${{ steps.ver.outputs.ver }}
     steps:
+      # The tags too: the version counts commits from the last release's.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-      # Empty on a release's own commit: that release is the build.
+      - name: The commit ci passed
+        run: test "$(git rev-parse HEAD)" = "$sha" || { echo "checked out $(git rev-parse HEAD), not ci's $sha" >&2; exit 1; }
+      # Empty, so the jobs below skip, on a release's own commit (that release is the build) and on
+      # a version that has a release already (a rerun publishes nothing twice). A tag without one is
+      # a publish that stopped midway, and is built again.
       - name: Prerelease version
         id: ver
         run: |
           tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*')
           n=$(git rev-list --count "$tag..HEAD")
-          if [ "$n" -gt 0 ]; then echo "ver=${tag#v}-main.$n" >> "$GITHUB_OUTPUT"; fi
+          [ "$n" -gt 0 ] || { echo "this is release ${tag#v}: nothing to publish"; exit 0; }
+          ver="${tag#v}-main.$n"
+          if gh release view "v$ver" >/dev/null 2>&1; then echo "v$ver is out already: nothing to publish"; exit 0; fi
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
 
   apk:
     needs: version
     if: needs.version.outputs.ver != ''
+    permissions:
+      contents: write
+    # A skipped run must not displace a publish waiting in this group.
+    concurrency:
+      group: prerelease-publish
     runs-on: ubuntu-latest
     env:
       ver: ${{ needs.version.outputs.ver }}
+      sha: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: cachix/install-nix-action@v31
       # `nix develop` needs the QEMU jniLibs, and install-nix-action takes no flake's nixConfig.
       - uses: cachix/cachix-action@v16
@@ -86,16 +111,29 @@ jobs:
               test -s "dist/pocketnix-qemu-source-$v.tar.gz" || { echo "this APK carries QEMU, and its source isn't beside it: see docs/development.md, Releasing" >&2; exit 1; }
             fi
           done
+      # Idempotent, and no tag moves: a release that's out is left alone, a tag without one keeps its
+      # commit (which must be ci's), and a new tag goes on [sha], not on main's tip.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$ver" --target "$GITHUB_SHA" --prerelease --latest=false --title "v$ver" --generate-notes dist/*
+        run: |
+          tag="v$ver"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "$tag is out already: publishing nothing"
+          elif tagsha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null); then
+            test "$tagsha" = "$sha" || { echo "tag $tag is $tagsha, not ci's $sha: never retag it" >&2; exit 1; }
+            gh release create "$tag" --verify-tag --prerelease --latest=false --generate-notes dist/*
+          else
+            gh release create "$tag" --target "$sha" --prerelease --latest=false --generate-notes dist/*
+          fi
       - run: rm -f "$RUNNER_TEMP/release.jks"
         if: always()
 
   # The newest three stay; each APK goes with its QEMU source, in the same release.
   prune:
     needs: apk
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Delete older prereleases

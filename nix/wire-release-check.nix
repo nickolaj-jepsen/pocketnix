@@ -67,6 +67,9 @@
       # action push: the SDK is unfree, and a filter doesn't stop it going in a closure. And no job on
       # an x86_64 runner that builds the checks (`nix flake check` without `--no-build`) pushes: they hold
       # test closures, the x264-linked video bridge among them. Only aarch64's checks are the guest's.
+      # gate <workflow> <ci workflow file>: a push to main publishes only after ci's whole run on that
+      # same commit, and only that commit's SHA is named: in a run `workflow_run` starts, `github.sha`
+      # is main's tip, so a tag made from it can be another commit's.
       mode=$1 file=$2
       parsed=$(yq -o=json . "$file")
       case "$mode" in
@@ -167,6 +170,20 @@
             | .key' <<<"$parsed")
           [ -z "$checksPushed" ] || { echo "$file: these jobs build x86_64 checks and push: $checksPushed" >&2; exit 1; }
           [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
+          ;;
+        gate)
+          ci=$(yq -r .name "$3")
+          # GITHUB_SHA is main's tip on workflow_run, not necessarily the tested commit.
+          sha=${lib.escapeShellArg "\${{ github.event.workflow_run.head_sha }}"}
+          gate="github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository"
+          jq -e --arg ci "$ci" --arg sha "$sha" --arg gate "$gate" '
+            def refs: [.steps[] | select((.uses // "") | startswith("actions/checkout@")) | .with.ref];
+            .on == {workflow_run: {workflows: [$ci], types: ["completed"], branches: ["main"]}} and
+            (.jobs.version.if | split(" && ") | sort) == ($gate | split(" && ") | sort) and
+            (.jobs.version | refs) == [$sha] and
+            (.jobs.apk | .needs == "version" and refs == [$sha] and .env.sha == $sha and
+              any(.steps[].run // ""; contains("--target \"$sha\"")))' <<<"$parsed" >/dev/null \
+            || { echo "$file: publish must follow successful main push CI and build and tag its head SHA" >&2; exit 1; }
           ;;
         *)
           echo "unknown mode $mode" >&2
@@ -427,6 +444,7 @@ in
     ${check} cache ${../.github/workflows/release.yml} ${lib.escapeShellArg cache.name}
     ${check} cache ${../.github/workflows/ci.yml} ${lib.escapeShellArg cache.name}
     ${check} guard ${../.github/workflows/prerelease.yml} ${namesFile assetNames}
+    ${check} gate ${../.github/workflows/prerelease.yml} ${../.github/workflows/ci.yml}
     ${check} cache ${../.github/workflows/prerelease.yml} ${lib.escapeShellArg cache.name}
     touch $out
   ''
