@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -205,6 +206,8 @@ internal class AppFeatures(
     private val guests: GuestStore,
     private val console: ConsoleLog,
     private val control: ControlChannel,
+    /** The clipboard's opt-in: a machine off the phone takes Android's clipboard only with it. */
+    clipboardOptIn: Knob<Boolean>,
     /** The host of these features, reached by their UI once it's built. */
     private val vm: () -> Vm,
     dialer: () -> AgentDialer?
@@ -253,7 +256,13 @@ internal class AppFeatures(
     private val notify = NotifyFeature(notifications)
     private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), hostname)
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
-    private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion)
+    private val clipboard = ClipboardFeature(
+        AndroidClipboard(app),
+        appVersion,
+        clipboardOptIn,
+        settings,
+        onPhone = { vm().active.capabilities.value.localDisk }
+    )
     private val host = HostFeature(HostMonitor(app))
     private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
@@ -296,6 +305,7 @@ internal class AppFeatures(
         terminal.tabs::windowsChanged,
         { terminal.tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
         { command -> terminal.openTab(command = command) != null },
+        clipboard::wantsClipboard,
         clipboard::clipboardSeen,
         ManagedGuestOf(managed),
         uiOf = { f -> GuiUi(f.backends, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
@@ -309,6 +319,9 @@ internal class AppFeatures(
 
     /** How the main screen orders what the features contribute: see [mainUiOrder]. */
     val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, backends.tabWindows.value) }
+
+    /** The clipboard's consent was written for the active machine: what the app kept for it goes, granted or taken back. */
+    fun clipboardConsentWritten() = clipboard.consentWritten()
 
     /** The guest windows' titles, for a question that ends them. */
     fun windowTitles(): List<String> = gui.backend.windowTitles()

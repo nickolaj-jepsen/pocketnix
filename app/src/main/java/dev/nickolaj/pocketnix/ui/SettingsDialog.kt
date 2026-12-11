@@ -36,6 +36,7 @@ import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType
+import dev.nickolaj.pocketnix.shown
 
 /** The visible [Vm.settingsRows]; before-boot changes apply at the next start. */
 @Composable
@@ -43,11 +44,13 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.settings
     val capabilities by vm.active.capabilities.collectAsState()
     val local = capabilities.localDisk
-    val inputs by s.visibilityChanges.collectAsState()
-    val rows = remember(local, inputs) { vm.settingsRows.filter { s.visible(it.knob) && (local || !it.localOnly) } }
-    val form = remember { KnobForm(s) }
-    val showFolders = remember(local, inputs) { showsHostFolders(local, s.lastFeatures) }
     val guest by vm.active.guest.collectAsState()
+    val inputs by s.visibilityChanges.collectAsState()
+    val rows = remember(local, inputs) { vm.settingsRows.shown(local, s::visible) }
+    // The guest this opened for, by its record: a switch or an edit under it takes the rows and the edits with it, so nothing typed
+    // lands on another guest, and a save still reaches [s], whose flows the rest of the app follows.
+    val form = remember(guest) { KnobForm(s) }
+    val showFolders = remember(local, inputs) { showsHostFolders(local, s.lastFeatures) }
     var sharedFolders by remember { mutableStateOf(false) }
     var licences by remember { mutableStateOf(false) }
     val state by vm.state.collectAsState()

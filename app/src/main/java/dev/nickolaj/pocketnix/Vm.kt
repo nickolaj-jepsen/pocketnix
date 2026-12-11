@@ -70,17 +70,21 @@ class Vm internal constructor(
     private val sshKeys = engines.sshKeys
     private val appInfo = AppInfo(BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
     private val sharedPrefs = SharedKnobPrefs(app.getSharedPreferences(Settings.PREFS, Context.MODE_PRIVATE))
+    private val prefs: (String) -> KnobPrefs = { name -> SharedKnobPrefs(app.getSharedPreferences(name, Context.MODE_PRIVATE)) }
 
     // The preference itself: a knob's value through Settings asks this what's visible.
     private val runnable: () -> Set<String> = { engines.runnable(appInfo.debug && sharedPrefs.read(KnobRegistry.forceNoAvf.id, KnobType.BOOL) == true) }
 
     // Before anything that reads a guest's name of a preference or a file.
     private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(sharedPrefs, appInfo.debug) }
-    val settings = Settings(app, guestStore.active.value, KnobInputs(appInfo, runnable))
+    val settings = Settings(prefs, guestStore.active.value, KnobInputs(appInfo, runnable))
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 
-    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, { this }) { active.engine.value.dialer }
+    /** The clipboard's opt-in, per machine: on the feature that reads it and in the settings dialog's rows. */
+    private val clipboardOptIn = clipboardOptInKnob(prefs, { active.connected }) { parts.clipboardConsentWritten() }
+
+    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, clipboardOptIn, { this }) { active.engine.value.dialer }
 
     private val engineKnob = engineKnob(guestStore)
 
@@ -88,7 +92,9 @@ class Vm internal constructor(
     val knobs: List<Knob<*>> = KnobRegistry.all(parts.list, listOf(engineKnob))
 
     /** The settings dialog's rows, in order. */
-    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows + KnobRow(engineKnob, "Engine of the VM (debug): avf or qemu", localOnly = true)
+    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
+        KnobRow(clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
+        KnobRow(engineKnob, "Engine of the VM (debug): avf or qemu", localOnly = true)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(

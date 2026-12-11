@@ -165,7 +165,7 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, videoKnob, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {}, NoManagedGuest)
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, videoKnob, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, { true }, {}, NoManagedGuest)
 
     private val video = FakeVideo()
     private val backendKnob = Knob("gui.backend", KnobType.ENUM, GuiBackends.WAYLAND, Visibility.Always, KnobScope.LIVE, perGuest = true, values = GuiBackends.IDS)

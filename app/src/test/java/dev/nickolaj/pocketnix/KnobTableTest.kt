@@ -6,7 +6,9 @@ import dev.nickolaj.pocketnix.core.Visibility
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class KnobTableTest {
@@ -47,7 +49,8 @@ class KnobTableTest {
             "startOnBoot" to Column(KnobType.BOOL, false, null, Visibility.Always, KnobScope.LIVE, false),
             "keepScreenOn" to Column(KnobType.BOOL, false, null, Visibility.Always, KnobScope.LIVE, false),
             "textSize" to Column(KnobType.INT, 0, null, Visibility.Always, KnobScope.LIVE, false),
-            "wakeLocks" to Column(KnobType.BOOL, true, null, Visibility.Always, KnobScope.LIVE, true)
+            "wakeLocks" to Column(KnobType.BOOL, true, null, Visibility.Always, KnobScope.LIVE, true),
+            "clipboard.sync" to Column(KnobType.BOOL, false, "clipboard.sync", Visibility.Always, KnobScope.LIVE, true)
         )
         val knobs = rig.vm.knobs.associateBy { it.id }
         for ((id, column) in table) {
@@ -55,5 +58,17 @@ class KnobTableTest {
             assertNotNull("$id is declared", k)
             assertEquals(id, column, Column(k!!.type, k.default, k.extra, k.visibility, k.scope, k.perGuest, k.action, k.range))
         }
+    }
+
+    /** The clipboard's switch is a machine's own: offered as a switch for a guest off the phone, and no other. */
+    @Test
+    fun theClipboardOptInIsASwitchForAMachineOffThePhone() {
+        val row = rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }
+        assertTrue(row.remoteOnly)
+        assertFalse(row.localOnly)
+        assertEquals(true to false, row.toggle)
+        val id = "clipboard.sync"
+        assertTrue(id in rig.vm.settingsRows.shown(local = false) { true }.map { it.knob.id })
+        assertFalse(id in rig.vm.settingsRows.shown(local = true) { true }.map { it.knob.id })
     }
 }

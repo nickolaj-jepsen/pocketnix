@@ -40,11 +40,24 @@ class KnobRegistryTest {
 
     private val files = HashMap<String, MemoryPrefs>()
 
-    private fun settings(debug: Boolean = true) = Settings(
-        { name -> files.getOrPut(name) { MemoryPrefs() } },
-        GuestRecord.Local("phone", "avf"),
+    private fun settings(guest: GuestRecord = GuestRecord.Local("phone", "avf"), debug: Boolean = true) = Settings(
+        ::prefs,
+        guest,
         KnobInputs(AppInfo("1.0", debug), emptySet())
     )
+
+    private fun prefs(name: String): KnobPrefs = files.getOrPut(name) { MemoryPrefs() }
+
+    /** A machine the app keeps: [host], [port], [user] and the pinned key are what it is. */
+    private fun remote(id: String, host: String = "desk.lan", port: Int = 22, user: String = "nick", hostKey: String? = "SHA256:desk") = GuestRecord.Remote(id, id.replaceFirstChar { it.uppercase() }, GuestRecord.Transport.SSH, host, port, user, "", hostKey)
+
+    /** The record the app is connected to, which a consent names: an edit of the saved one reaches it only later. */
+    @Volatile private var live: GuestRecord = GuestRecord.Local("phone", "avf")
+
+    private fun optInKnob() = clipboardOptInKnob(::prefs, { live }) { writes++ }
+
+    /** How many writes of the consent told the feature to forget what it kept for the machine. */
+    private var writes = 0
 
     /** A feature that declares [knobs], as the app's do. */
     private class Declares(override val knobs: List<Knob<*>>) : Feature {
@@ -203,6 +216,115 @@ class KnobRegistryTest {
         assertFalse(s.visible(whenLegacy))
         s.agentSeen(null)
         assertTrue(s.visible(whenLegacy))
+    }
+
+    /** The clipboard's opt-in is the machine's own: another guest doesn't take it, and a switch goes to each one's own. */
+    @Test
+    fun theClipboardOptInIsTheMachinesOwn() {
+        val optIn = optInKnob()
+        val desk = remote("desk")
+        val lab = remote("lab", host = "lab.lan")
+        live = desk
+        val s = settings(desk)
+        assertFalse(s[optIn])
+
+        s[optIn] = true
+        assertTrue(s[optIn])
+        assertFalse("another machine", settings(lab)[optIn])
+        s.switchTo(lab)
+        assertFalse(s[optIn])
+        s.switchTo(desk)
+        assertTrue(s[optIn])
+    }
+
+    /**
+     * A consent names both the record the settings show and the machine the app
+     * is connected to: an edit of the saved record takes it at once, rather than
+     * reaching the machine a stale connection still has.
+     */
+    @Test
+    fun aConsentIsBothTheRecordShownAndTheMachineConnected() {
+        val optIn = optInKnob()
+        val desk = remote("desk")
+        val elsewhere = desk.copy(host = "elsewhere.lan")
+        live = desk
+        settings(desk)[optIn] = true
+
+        assertFalse("a saved record pointed elsewhere", settings(elsewhere)[optIn])
+
+        // Granted while the two differ, it names the record the settings show, and holds once the app connects there.
+        settings(elsewhere)[optIn] = true
+        assertFalse("the machine it is still connected to", settings(elsewhere)[optIn])
+        live = elsewhere
+        assertTrue("the connection the edit makes", settings(elsewhere)[optIn])
+    }
+
+    /** What a consent names is the machine, part by part: a rename is the same one, and any other is another's. */
+    @Test
+    fun aConsentDoesNotFollowTheIdToAnotherMachine() {
+        val optIn = optInKnob()
+        val desk = remote("desk")
+        live = desk
+        settings(desk)[optIn] = true
+
+        live = desk.copy(name = "Workstation")
+        assertTrue("a rename", settings(desk)[optIn])
+        live = desk.copy(host = "elsewhere.lan")
+        assertFalse("another host", settings(desk)[optIn])
+        live = desk.copy(user = "someone")
+        assertFalse("another user", settings(desk)[optIn])
+        live = desk.copy(port = 2222)
+        assertFalse("another port", settings(desk)[optIn])
+        live = desk.copy(socketPath = "/run/user/1000/other.sock")
+        assertFalse("another socket", settings(desk)[optIn])
+        live = desk.copy(hostKey = "SHA256:other")
+        assertFalse("a re-pinned key", settings(desk)[optIn])
+        live = desk.copy(hostKey = null)
+        assertFalse("a key pinned freshly", settings(desk)[optIn])
+    }
+
+    /** Writing the consent tells the feature, whichever way the switch went, so what it kept for the machine goes. */
+    @Test
+    fun aWriteOfTheConsentTellsTheFeature() {
+        val optIn = optInKnob()
+        val desk = remote("desk")
+        live = desk
+        val s = settings(desk)
+
+        s[optIn] = true
+        assertEquals(1, writes)
+        s[optIn] = false
+        assertEquals(2, writes)
+        s[optIn] = false
+        assertEquals("a write that stores nothing new still forgets", 3, writes)
+
+        val local = settings()
+        local[optIn] = true
+        assertEquals("a guest on the phone keeps no consent", 3, writes)
+    }
+
+    /** One stored value, its fields kept apart: two records whose text runs together are still two machines. */
+    @Test
+    fun aConsentKeepsTheMachinesFieldsApart() {
+        val optIn = optInKnob()
+        val any = remote("guest", host = "a@b", port = 22, user = "c")
+        live = any
+        settings(any)[optIn] = true
+
+        assertTrue("the same machine", settings(any)[optIn])
+        val runsTogether = any.copy(host = "b", user = "a@c")
+        live = runsTogether
+        assertFalse("a record whose text runs the other way", settings(runsTogether)[optIn])
+    }
+
+    /** The clipboard's switch is about what leaves the phone, so the dialog offers it for a machine off it only. */
+    @Test
+    fun theClipboardOptInIsOfferedOnlyForAMachineOffThePhone() {
+        val optIn = optInKnob()
+        val rows = listOf(KnobRow(KnobRegistry.memoryMb, "Memory", localOnly = true), KnobRow(optIn, "Clipboard", remoteOnly = true))
+
+        assertEquals(listOf("clipboard.sync"), rows.shown(local = false) { true }.map { it.knob.id })
+        assertEquals(listOf("memoryMb"), rows.shown(local = true) { true }.map { it.knob.id })
     }
 
     private fun listed(s: Settings, from: List<Knob<*>> = knobs): Map<String, JSONObject> {

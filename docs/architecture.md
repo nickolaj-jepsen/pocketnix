@@ -123,8 +123,8 @@ agent and the app each list theirs.
 - Knobs: a knob on `Feature.knobs` joins the app's own in `KnobRegistry.all`,
   which `ControlActivity`'s extras and `pocketnix control knob` go by, so
   declaring it gives it both, unless it declares no extra. The settings dialog works differently:
-  `KnobRegistry.rows` is written by hand, and a knob shows there only with a
-  row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
+  `Vm.settingsRows` combines `KnobRegistry.rows` with rows whose knobs depend
+  on the guest store. A knob shows there only with a row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
   is the last one seen from that guest, which lets a stopped guest's knobs be
   set, and is null when there is none to go by; what null means is the
   predicate's to decide.
@@ -281,8 +281,10 @@ ref. With no app connected, a request fails instead of queueing.
   Actions and dismissals come back over one long-lived `subscribe`
   connection.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the
-  clipboard while focused, so the app sends it when it gains focus; a clip seen
-  before the agent is up waits in memory for it, unless it's marked sensitive.
+  clipboard while focused, so the app sends it on focus for a local guest, and
+  for a remote only if the user opted that machine in. Explicit paste into a tab
+  doesn't require sharing. A clip seen before the agent is up waits in memory
+  for it, unless it's marked sensitive.
   Types other than text are lazy both ways: only the MIME types cross until a
   paste asks for the bytes. Wayland apps' selection is bridged by
   `pocketnix-guest clipboard`, which copies theirs out like any guest copy and
@@ -291,7 +293,8 @@ ref. With no app connected, a request fails instead of queueing.
   `EXTRA_IS_SENSITIVE`, Wayland's `x-kde-passwordManagerHint`), and the
   bridge never offers a guest's back to Wayland. A clip marked sensitive
   doesn't cross to a guest off the phone by itself, as text, types or bytes;
-  the mark is the copying app's choice, so an unmarked secret does. What the app
+  the mark is the copying app's choice, so it won't protect an unmarked secret
+  on a machine opted in to sharing. What the app
   saw of the clipboard ends with a switch of guests, or when it finds it empty.
 - File provider: a `DocumentsProvider` over `files.root`. Reads are ranged
   over one stream per open descriptor. Writes go to a temporary file beside

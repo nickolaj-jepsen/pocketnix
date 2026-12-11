@@ -111,5 +111,6 @@ draws. A keyboard resizes the desktop, unless it would leave too little of it.
 - No X11 apps yet.
 - The clipboard crosses between Wayland apps and Android one MIME type per
   copy, and only the regular selection, not the primary one. Android hands
-  its clipboard over only when a pocketnix window gains focus.
+  its clipboard over on focus; for a [remote machine](getting-started.md#what-crosses-to-the-machine),
+  this sharing is off until you enable it for that machine.
 - External displays and docked use get no special handling yet.

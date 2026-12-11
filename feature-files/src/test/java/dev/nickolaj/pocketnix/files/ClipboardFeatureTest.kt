@@ -11,6 +11,11 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.Visibility
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -20,9 +25,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,6 +42,33 @@ class ClipboardFeatureTest {
     private val agents = mutableListOf<FakeAgent>()
     private val requests = LinkedBlockingQueue<JSONObject>()
     private val controls = LinkedBlockingQueue<FakeConn>()
+
+    /** The machine's opt-in as the settings hold it; a test that crosses the clipboard to a guest off the phone opts in first. */
+    private val optIn = OptIn()
+
+    /** Whether the guest attached next runs on this phone, as the engine's capabilities tell the feature. */
+    @Volatile private var onPhone = true
+
+    /** [ClipboardFeature] over [phone], with [optIn] as the active guest's values. */
+    private fun feature(phone: PhoneClipboard = Clipboard()) = ClipboardFeature(phone, "test", SYNC, optIn, { onPhone })
+
+    /** The switch the settings dialog shows, and the values behind it, for the one knob the feature declares. */
+    private class OptIn(@Volatile var on: Boolean = false) : KnobValues {
+        @Suppress("UNCHECKED_CAST") // the knob's value class is T's by declaration
+        override fun <T : Any> get(knob: Knob<T>): T = (if (knob === SYNC) on else knob.default) as T
+
+        override fun <T : Any> set(knob: Knob<T>, value: T) {
+            if (knob === SYNC) on = value as Boolean
+        }
+
+        override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = MutableStateFlow(get(knob))
+    }
+
+    /** The switch turned, as the dialog's Save or a scripted knob does: the knob is written, and its storage tells the feature. */
+    private fun consent(feature: ClipboardFeature, granted: Boolean) {
+        optIn[SYNC] = granted
+        feature.consentWritten()
+    }
 
     @After
     fun tearDown() {
@@ -140,7 +175,7 @@ class ClipboardFeatureTest {
     @Test
     fun aGuestCopyReachesTheClipboardAndIsNotHandedBack() {
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         harness.start(agent(listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "hello").put("sensitive", true))).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("text hello sensitive=true", clipboard.next())
         // The push's handler has finished once the host's thread is past it.
@@ -157,7 +192,7 @@ class ClipboardFeatureTest {
     fun aClipSeenOnFocusIsOfferedUnlessItIsAGuestCopyComingBack() {
         val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         val marker = Marker()
         harness.start(agent(emptyList()).dialer, listOf(feature, marker), capabilities = ON_PHONE)
         harness.awaitTrue("the feature's attach") { marker.attached }
@@ -173,7 +208,7 @@ class ClipboardFeatureTest {
     @Test
     fun aKeptClipIsNotTheNextGuests() {
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         val marker = Marker()
         clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
         feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("from android")))
@@ -193,7 +228,7 @@ class ClipboardFeatureTest {
             c.output.flush()
             c.readJson()
         }
-        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test")), capabilities = ON_PHONE)
+        harness.start(agent.dialer, listOf(feature(clipboard)), capabilities = ON_PHONE)
         assertEquals("data image/png png!", clipboard.next())
     }
 
@@ -207,7 +242,7 @@ class ClipboardFeatureTest {
             c.send(JSONObject().put("type", Wire.TYPE_DONE))
             shared.put("${c.hello.optString("ref")} ${bytes.decodeToString()}")
         }
-        harness.start(agent.dialer, listOf(ClipboardFeature(Clipboard(pasted = "from android"), "test")), capabilities = ON_PHONE)
+        harness.start(agent.dialer, listOf(feature(Clipboard(pasted = "from android"))), capabilities = ON_PHONE)
         assertEquals("p1 from android", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
@@ -226,7 +261,7 @@ class ClipboardFeatureTest {
             ended.countDown()
         }
         val marker = Marker()
-        harness.start(agent.dialer, listOf(ClipboardFeature(clipboard, "test"), marker), capabilities = ON_PHONE)
+        harness.start(agent.dialer, listOf(feature(clipboard), marker), capabilities = ON_PHONE)
         assertTrue("the copy's stream opened", started.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
 
         // The link goes first, as when the agent exits first in a graceful stop.
@@ -243,6 +278,7 @@ class ClipboardFeatureTest {
 
     /** Attaches [feature] to [guest] and waits until it has. */
     private fun attach(feature: ClipboardFeature, guest: Guest, marker: Marker = Marker(), capabilities: EngineCapabilities = ON_PHONE): Marker {
+        onPhone = capabilities.localDisk
         harness.start(guest.dialer, listOf(feature, marker), capabilities = capabilities)
         harness.awaitTrue("the feature's attach") { marker.attached }
         return marker
@@ -250,7 +286,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aClipSeenBeforeTheAgentIsUpIsOfferedOnAttach() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("seen early"))
         attach(feature, Guest())
         assertEquals("seen early", sentText())
@@ -258,7 +294,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aKeptClipIsOfferedOnce() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("seen early"))
         attach(feature, Guest())
         assertEquals("seen early", sentText())
@@ -272,7 +308,7 @@ class ClipboardFeatureTest {
     @Test
     fun aKeptClipIsNotOfferedAgainOnTheNextAttach() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("seen early"))
         val marker = attach(feature, guest)
         assertEquals("seen early", sentText())
@@ -299,7 +335,7 @@ class ClipboardFeatureTest {
                 c.send(JSONObject().put("type", req.optString("type")).put("id", req.getInt("id")))
             }
         }.also { agents += it }
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("seen early"))
         harness.start(a.dialer, listOf(feature), capabilities = ON_PHONE)
         // Unanswered until [answer]: the clip is on its way.
@@ -313,7 +349,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aNewerClipReplacesTheKeptOne() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("older"))
         feature.offer(text("newer", at = 2))
         attach(feature, Guest())
@@ -322,7 +358,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aSensitiveClipIsNotKeptAndEndsTheOneBefore() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("older"))
         feature.offer(text("hunter2", at = 2, sensitive = true))
         attach(feature, Guest())
@@ -333,7 +369,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aSensitiveClipStillGoesToAnAttachedGuest() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         attach(feature, Guest())
         feature.offer(text("hunter2", sensitive = true))
         val sent = nextRequest()!!
@@ -345,7 +381,7 @@ class ClipboardFeatureTest {
     fun aGuestCopyComingBackEndsTheKeptClip() {
         val clip = ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         feature.offer(text("older"))
         // [Clipboard.snapshot] null: what [PhoneClipboard.seen] says of a guest's own copy.
         feature.clipboardSeen(clip)
@@ -359,7 +395,7 @@ class ClipboardFeatureTest {
     fun aKeptClipThatIsAGuestsCopyIsNotHandedBack() {
         val guest = Guest(pushes = listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "from guest")))
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         val marker = attach(feature, guest)
         assertEquals("text from guest sensitive=false", clipboard.next())
         // The push's handler has finished once the host's thread is past it.
@@ -376,7 +412,7 @@ class ClipboardFeatureTest {
     @Test
     fun aKeptClipSurvivesALinkDrop() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, guest)
         guest.drop(marker)
 
@@ -390,7 +426,7 @@ class ClipboardFeatureTest {
     @Test
     fun aGuestStopForgetsTheKeptClip() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, guest)
         guest.drop(marker)
         feature.offer(text("the old guest's"))
@@ -407,7 +443,7 @@ class ClipboardFeatureTest {
     @Test
     fun aClipSeenWhileTheGuestIsStoppedIsOfferedOnItsNextStart() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, guest)
         harness.running.value = false
         harness.awaitTrue("the stop's detach") { marker.stopped }
@@ -419,7 +455,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun anAgentWithoutTheClipboardFeatureGetsNoClip() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("kept"))
         attach(feature, Guest(features = Protocol.FEATURES - Wire.FEATURE_CLIPBOARD))
         feature.offer(text("attached", at = 2))
@@ -430,7 +466,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aLegacyAgentGetsTheKeptClip() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         feature.offer(text("kept"))
         attach(feature, Guest(features = null))
         assertEquals("kept", sentText())
@@ -459,7 +495,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aClipTheOldGuestHadReachesTheNextOne() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, Guest())
         feature.offer(text("a"))
         assertEquals("a", sentText())
@@ -473,7 +509,7 @@ class ClipboardFeatureTest {
     @Test
     fun aClipTheAgentHadReachesItAfterARestart() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, guest)
         feature.offer(text("a"))
         assertEquals("a", sentText())
@@ -487,7 +523,7 @@ class ClipboardFeatureTest {
     @Test
     fun aKeptClipTheAgentHadReachesItAfterARestart() {
         val guest = Guest()
-        val feature = ClipboardFeature(Clipboard(), "test")
+        val feature = feature()
         val marker = attach(feature, guest)
         feature.offer(text("a"))
         assertEquals("a", sentText())
@@ -503,7 +539,7 @@ class ClipboardFeatureTest {
     fun aGuestsCopyIsNotHandedBackToTheNextGuest() {
         val guest = Guest(pushes = listOf(JSONObject().put("type", Wire.TYPE_GUEST_CLIPBOARD).put("text", "from guest")))
         val clipboard = Clipboard()
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         val marker = attach(feature, guest)
         assertEquals("text from guest sensitive=false", clipboard.next())
         // The push's handler has finished once the host's thread is past it.
@@ -540,7 +576,7 @@ class ClipboardFeatureTest {
     fun aSensitiveClipSeenWhileDetachedAnswersNoPaste() {
         val shared = LinkedBlockingQueue<String>()
         val guest = pastingGuest(shared)
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         val marker = attach(feature, guest)
 
         guest.drop(marker)
@@ -555,7 +591,7 @@ class ClipboardFeatureTest {
     fun aSensitiveClipSeenWhileDetachedAnswersNoPasteFromTheNextGuest() {
         val shared = LinkedBlockingQueue<String>()
         val guest = pastingGuest(shared)
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         val marker = attach(feature, guest)
         guest.drop(marker)
         feature.offer(text("hunter2", sensitive = true))
@@ -570,7 +606,7 @@ class ClipboardFeatureTest {
     @Test
     fun aSensitiveClipOfferedWhileAttachedAnswersItsPaste() {
         val shared = LinkedBlockingQueue<String>()
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         attach(feature, pastingGuest(shared))
 
         feature.offer(text("hunter2", sensitive = true))
@@ -583,7 +619,7 @@ class ClipboardFeatureTest {
     fun aSensitiveClipAnswersItsPasteOnceAFocusOffersIt() {
         val shared = LinkedBlockingQueue<String>()
         val guest = pastingGuest(shared)
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         val marker = attach(feature, guest)
         guest.drop(marker)
         feature.offer(text("hunter2", sensitive = true))
@@ -600,7 +636,7 @@ class ClipboardFeatureTest {
     fun aNewerClipSeenWhileDetachedAnswersThePaste() {
         val shared = LinkedBlockingQueue<String>()
         val guest = pastingGuest(shared)
-        val feature = ClipboardFeature(Clipboard(pasted = "newer"), "test")
+        val feature = feature(Clipboard(pasted = "newer"))
         val marker = attach(feature, guest)
         guest.drop(marker)
         feature.offer(text("hunter2", sensitive = true))
@@ -639,8 +675,9 @@ class ClipboardFeatureTest {
     }
 
     private fun aPasteInTheGap(capabilities: EngineCapabilities, shared: LinkedBlockingQueue<String>) {
+        if (!capabilities.localDisk) optIn.on = true
         val clipboard = ClipboardInAGap(text("hunter2", sensitive = true), "hunter2")
-        val feature = ClipboardFeature(clipboard, "test")
+        val feature = feature(clipboard)
         attach(feature, pastingGuest(shared), capabilities = capabilities)
         val focus = thread { feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))) }
         assertTrue(clipboard.inTheGap.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
@@ -672,7 +709,8 @@ class ClipboardFeatureTest {
     /** Off the phone it doesn't cross by itself: no text, no types. The next plain clip is the next thing the agent hears. */
     @Test
     fun aSensitiveClipStaysOffAGuestOffThePhone() {
-        val feature = ClipboardFeature(Clipboard(), "test")
+        optIn.on = true
+        val feature = feature()
         attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
         feature.offer(text("hunter2", sensitive = true))
         feature.offer(ClipSnapshot("", listOf("application/x-key"), 2, sensitive = true))
@@ -682,8 +720,9 @@ class ClipboardFeatureTest {
 
     @Test
     fun aPasteOffThePhoneIsRefusedForASensitiveClip() {
+        optIn.on = true
         val shared = LinkedBlockingQueue<String>()
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
         feature.offer(text("hunter2", sensitive = true))
         guestPastes()
@@ -692,8 +731,9 @@ class ClipboardFeatureTest {
 
     @Test
     fun aPlainClipStillCrossesOffThePhoneAndAnswersItsPaste() {
+        optIn.on = true
         val shared = LinkedBlockingQueue<String>()
-        val feature = ClipboardFeature(Clipboard(pasted = "plain"), "test")
+        val feature = feature(Clipboard(pasted = "plain"))
         attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
         feature.offer(text("plain"))
         assertEquals("plain", sentText())
@@ -701,11 +741,82 @@ class ClipboardFeatureTest {
         assertEquals("plain", shared.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
+    /** Android says the app looked at the clipboard: a machine that doesn't take the clip isn't worth that. */
+    @Test
+    fun aFocusIsWorthReadingTheClipboardOnlyForAGuestThatTakesIt() {
+        val feature = feature()
+        assertTrue("the phone's own guest", feature.wantsClipboard())
+
+        onPhone = false
+        assertFalse("a machine off the phone, not opted in", feature.wantsClipboard())
+        optIn.on = true
+        assertTrue("a machine off the phone, opted in", feature.wantsClipboard())
+    }
+
+    /** A machine off the phone takes no clip until the user opts it in, and until then its pastes get nothing. */
+    @Test
+    fun aMachineOffThePhoneHasNoClipUntilItIsOptedIn() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = feature(Clipboard(pasted = "plain"))
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+
+        feature.offer(text("plain"))
+        settle()
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    /** A clip seen while off isn't kept for the machine either: a consent given later isn't one for it. */
+    @Test
+    fun aClipSeenWhileOffIsNotKeptForLater() {
+        val feature = feature()
+        onPhone = false
+        feature.offer(text("seen while off"))
+        optIn.on = true
+        attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
+
+        // Nothing kept was sent on the attach: the next request is the one after it.
+        settle()
+    }
+
+    /**
+     * Writing the consent forgets the clip the app kept and what it had waiting, so giving it
+     * again before a new focus answers a paste with nothing: the machine starts over from a focus.
+     */
+    @Test
+    fun aConsentTakenBackAndGivenAgainAnswersNoPaste() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = feature(Clipboard(pasted = "hunter2"))
+        optIn.on = true
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("hunter2"))
+        assertEquals("hunter2", sentText())
+
+        // Off and on again with no focus between, as the switch or a scripted knob does.
+        consent(feature, granted = false)
+        consent(feature, granted = true)
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    /** Opting in reaches the next focus: a clip the app saw while off, and kept to itself, goes then. */
+    @Test
+    fun optingInSendsTheClipFromTheNextFocus() {
+        val feature = feature()
+        attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("plain"))
+        settle()
+
+        consent(feature, granted = true)
+        feature.offer(text("plain"))
+        assertEquals("plain", sentText())
+    }
+
     /** What was seen for one guest answers no other, sensitive or not, with no focus in between. */
     @Test
     fun aSwitchForgetsWhatWasSeen() {
         val shared = LinkedBlockingQueue<String>()
-        val feature = ClipboardFeature(Clipboard(pasted = "plain"), "test")
+        val feature = feature(Clipboard(pasted = "plain"))
         attach(feature, pastingGuest(shared))
         feature.offer(text("plain"))
         assertEquals("plain", sentText())
@@ -718,7 +829,7 @@ class ClipboardFeatureTest {
     @Test
     fun aClipboardFoundEmptyIsForgotten() {
         val shared = LinkedBlockingQueue<String>()
-        val feature = ClipboardFeature(Clipboard(pasted = "hunter2"), "test")
+        val feature = feature(Clipboard(pasted = "hunter2"))
         attach(feature, pastingGuest(shared))
         feature.offer(text("hunter2", sensitive = true))
         assertTrue(nextRequest()!!.getBoolean("sensitive"))
@@ -731,5 +842,8 @@ class ClipboardFeatureTest {
         // A guest on this phone: the same device, so a sensitive clip keeps its mark and crosses.
         val ON_PHONE = EngineCapabilities.REMOTE.copy(power = true, localDisk = true)
         val SERVING = Protocol.FEATURES + (Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION)
+
+        // The knob's declaration, as the app's own (`clipboardOptInKnob`): off until a machine is opted in.
+        val SYNC = Knob("clipboard.sync", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = true)
     }
 }

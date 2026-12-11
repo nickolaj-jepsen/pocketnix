@@ -445,8 +445,8 @@ class GuiWindowActivity :
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Android lets an app read the clipboard only while it has focus.
-        if (hasFocus) feature.clipboardSeen(getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 })
+        // Android lets an app read the clipboard only while it has focus, and tells the user it looked.
+        if (hasFocus && feature.clipboardWanted()) feature.clipboardSeen(getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 })
         // Kept on a splash too: the window it becomes has the focus it had.
         focused = hasFocus
         val s = surface ?: return

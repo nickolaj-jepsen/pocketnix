@@ -90,11 +90,14 @@ class ActiveGuest(
     val guests: StateFlow<List<GuestRecord>> get() = store.guests
 
     // The record the active engine was made for: an edit reaches a remote at its next start.
-    private var engineRecord = store.active.value
+    @Volatile private var engineRecord = store.active.value
     private val _engine = MutableStateFlow(engineOf(engineRecord))
 
     /** The active guest's engine. */
     val engine: StateFlow<VmEngine> = _engine.asStateFlow()
+
+    /** The engine's record, which can differ from a saved edit until the next connection. */
+    val connected: GuestRecord get() = engineRecord
 
     private val _capabilities = MutableStateFlow(_engine.value.capabilities)
 
@@ -339,7 +342,11 @@ class ActiveGuest(
      */
     fun pinHostKey(refusal: HostKeyRefusal): Boolean {
         if (!store.pinHostKey(refusal)) return false
-        if (refusal.guest == guest.value.id) start()
+        if (refusal.guest == guest.value.id) {
+            // The store's record is what the settings show and what a consent names.
+            settings.switchTo(guest.value)
+            start()
+        }
         return true
     }
 

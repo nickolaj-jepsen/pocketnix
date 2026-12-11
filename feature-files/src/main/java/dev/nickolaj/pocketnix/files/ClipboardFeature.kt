@@ -9,6 +9,8 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobValues
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -80,17 +82,35 @@ class SeenClipboard<T : Any> {
  * The guest's clipboard and Android's, kept in step (docs/architecture.md,
  * Integrations): a guest copy lands on [phone]'s clipboard, its typed data
  * fetched on a save stream; Android's clipboard goes to the guest on
- * [offer], its data only when a guest paste asks, on a share stream. A clip marked
- * sensitive doesn't cross by itself to a guest off the phone, neither text nor types nor
- * bytes: it stays on the phone, where a deliberate paste into a tab can still take it.
+ * [offer], its data only when a guest paste asks, on a share stream.
+ *
+ * A guest on the phone always has Android's clipboard. A guest off the phone
+ * has it only once the user opted in for that machine ([optIn], per guest):
+ * until then a focus doesn't read the clipboard ([wantsClipboard]) and the
+ * machine's pastes get nothing. Writing that consent — granting it or taking it
+ * back — forgets what the app kept of Android's clipboard and for the next
+ * attach ([consentWritten]), so giving it again before a new focus hands the
+ * machine nothing of what it had. A clip marked sensitive doesn't cross by
+ * itself to a guest off the phone, neither text nor types nor bytes: it stays
+ * on the phone, where a deliberate paste into a tab can still take it.
  *
  * A stopped guest's transfers still under way are closed; a link drop
  * leaves them be.
  */
-class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion: String) :
-    Feature,
+class ClipboardFeature(
+    private val phone: PhoneClipboard,
+    private val appVersion: String,
+    /** Whether a guest off the phone gets Android's clipboard, which is the user's choice per machine. */
+    private val optIn: Knob<Boolean>,
+    /** The active guest's knob values, so [optIn] is the machine's own and a change reaches the next clip. */
+    private val values: KnobValues,
+    /** Whether the active guest runs on this phone, which [wantsClipboard] decides on while no link is up. */
+    private val onPhone: () -> Boolean
+) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_CLIPBOARD
+
+    override val knobs: List<Knob<*>> = listOf(optIn)
 
     private class Live(val control: ControlChannel, val scope: CoroutineScope, val files: GuestFiles, val hostname: () -> String?, val served: Boolean, val onPhone: Boolean)
 
@@ -156,8 +176,35 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     }
 
     /**
+     * Whether a window gaining focus should read Android's clipboard for the
+     * guest. Android tells the user the app looked, which is worth it only for
+     * a guest that takes the clip: a guest off the phone that hasn't opted in
+     * leaves the clipboard alone. A deliberate paste into a tab reads it
+     * whatever this says ([Tabs.pasteClipboard]).
+     */
+    fun wantsClipboard(): Boolean = syncs(onPhone())
+
+    /** Whether Android's clipboard goes to a guest [onPhone] by itself. */
+    private fun syncs(onPhone: Boolean) = onPhone || values[optIn]
+
+    /**
+     * [optIn] was written for the active machine, by the settings dialog or a
+     * scripted knob: granted or taken back, what the app kept of Android's
+     * clipboard and of a clip for the next attach goes with the old value. Only
+     * a focus gives the machine a clip again.
+     */
+    fun consentWritten() {
+        synchronized(lock) {
+            pending = null
+            withheld = false
+        }
+        phone.forget()
+    }
+
+    /**
      * Hands Android's clipboard, as [clip], to the guest for a paste, unless
-     * the guest has it already or its agent doesn't serve the clipboard.
+     * the guest has it already, its agent doesn't serve the clipboard, or the
+     * guest is off the phone and hasn't opted in ([optIn]).
      *
      * While detached, [clip] is kept for the next attach instead, in place of
      * any clip kept before. A sensitive one isn't kept, and still ends the one
@@ -165,8 +212,15 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
      * a guest's paste is refused rather than answered from it. A guest's stop
      * forgets the kept clip; a link drop doesn't. A sensitive clip goes no further
      * with a guest off the phone attached, and a paste there is refused the same way.
+     *
+     * A guest that wouldn't take [clip] keeps nothing of it either: consent
+     * given later isn't one for a clip seen before it.
      */
     fun offer(clip: ClipSnapshot) {
+        if (!syncs(onPhone())) {
+            synchronized(lock) { pending = null }
+            return
+        }
         val l = synchronized(lock) {
             val here = live
             withheld = clip.sensitive && here?.onPhone != true
@@ -199,7 +253,7 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
     }
 
     private fun send(l: Live, clip: ClipSnapshot) {
-        if (!l.served) return
+        if (!l.served || !syncs(l.onPhone)) return
         val mine = ClipboardSync().sent(clip)
         val before = synchronized(lock) {
             if (!sync.isNew(clip) || !sending.isNew(clip)) return
@@ -207,7 +261,8 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
             sync
         }
         l.scope.launch {
-            val sent = runCatching { l.control.call(clip.request()) }.isSuccess
+            // Checked again here: a consent taken back since the offer hands the machine nothing.
+            val sent = syncs(l.onPhone) && runCatching { l.control.call(clip.request()) }.isSuccess
             synchronized(lock) {
                 if (sending === mine) sending = ClipboardSync()
                 if (sent) sync = sync.afterSend(before, clip)
@@ -233,6 +288,8 @@ class ClipboardFeature(private val phone: PhoneClipboard, private val appVersion
         val ref = ev.optString("ref")
         try {
             if (synchronized(lock) { withheld }) throw IOException("the clipboard holds nothing for this guest")
+            // The last thing before the app reads its clipboard: a consent taken back meanwhile leaves nothing to answer with.
+            if (!syncs(l.onPhone)) throw IOException("this machine's clipboard isn't synced with the phone")
             phone.withData(ev.optString("mime"), l.onPhone) { size, input -> l.files.share("clipboard", size, input, ref) }
         } catch (e: Exception) {
             runCatching { l.control.call(JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref).put("error", e.message ?: e.toString())) }
