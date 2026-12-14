@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong
  * [resize] until the model is collected, and an overlapping native call would
  * crash the process, so each holds [lock] whatever thread it comes from.
  */
-class GhosttyModel internal constructor(private val backend: TerminalBackend, private val scrollback: Int, version: String) : TerminalModel {
+class GhosttyModel internal constructor(private var backend: TerminalBackend, private val scrollback: Int, version: String) : TerminalModel {
     private val version = version.toByteArray()
     private val lock = Any()
     private var handle = 0L
@@ -31,8 +31,11 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
 
     private val output = OutputQueue(OUTPUT_BYTES)
     private val outputBatch = ByteArray(OUTPUT_BYTES)
-    private val input = LinkedBlockingQueue<ByteArray>()
-    private val pendingInput = AtomicLong()
+
+    // Replaced by a resume: the input thread of the run before it writes only to its own backend, ending on the old
+    // queue's end marker, and counts only against its own pending input.
+    private var input = LinkedBlockingQueue<ByteArray>()
+    private var pendingInput = AtomicLong()
     private val handler = Handler(Looper.getMainLooper())
     private val drainScheduled = AtomicBoolean()
     private val drain = Runnable { drainOutput() }
@@ -60,6 +63,7 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
     private inline fun <T> native(none: T, call: (Long) -> T): T = synchronized(lock) { if (handle == 0L) none else call(handle) }
 
     override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
+        size = intArrayOf(columns, rows, cellWidthPixels, cellHeightPixels)
         if (synchronized(lock) { handle != 0L }) {
             if (running) backend.resize(columns, rows, cellWidthPixels, cellHeightPixels)
             native(Unit) { GhosttyNative.resize(it, columns, rows, cellWidthPixels, cellHeightPixels) }
@@ -78,9 +82,19 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         synchronized(lock) { handle = created }
         CLEANER.register(this, Free(created))
         palette?.let(::applyTheme)
-        Thread(::writeInput, "GhosttyInput").apply { isDaemon = true }.start()
+        startInput()
         backend.start(columns, rows, cellWidthPixels, cellHeightPixels, Sink())
     }
+
+    private fun startInput() {
+        val queue = input
+        val pending = pendingInput
+        val to = backend
+        Thread({ writeInput(queue, pending, to) }, "GhosttyInput").apply { isDaemon = true }.start()
+    }
+
+    // The terminal's size last known, for a resumed backend to start at.
+    private var size = intArrayOf(0, 0, 0, 0)
 
     // Holds no model, or the model could never be collected.
     private class Free(private val handle: Long) : Runnable {
@@ -202,12 +216,12 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         title = native(null, GhosttyNative::title)?.let { String(it) }
     }
 
-    private fun writeInput() {
+    private fun writeInput(input: LinkedBlockingQueue<ByteArray>, pending: AtomicLong, backend: TerminalBackend) {
         try {
             while (true) {
                 val chunk = input.take()
                 if (chunk === END_OF_INPUT) return
-                pendingInput.addAndGet(-chunk.size.toLong())
+                pending.addAndGet(-chunk.size.toLong())
                 backend.write(chunk, 0, chunk.size)
             }
         } catch (_: IOException) {
@@ -326,6 +340,20 @@ class GhosttyModel internal constructor(private val backend: TerminalBackend, pr
         takeEvents()
         refreshTitle()
         listener?.screenChanged()
+    }
+
+    override fun resume(backend: TerminalBackend): Boolean {
+        if (running || synchronized(lock) { handle == 0L }) return false
+        this.backend = backend
+        exit = null
+        output.reopen()
+        // Input the ended run left unsent, a "press Enter" among it, isn't for this session.
+        input = LinkedBlockingQueue()
+        pendingInput = AtomicLong()
+        running = true
+        startInput()
+        backend.start(size[0], size[1], size[2], size[3], Sink())
+        return true
     }
 
     override fun finish() {

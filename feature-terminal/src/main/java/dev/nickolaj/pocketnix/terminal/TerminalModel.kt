@@ -75,6 +75,12 @@ interface TerminalModel {
     /** Resets modes and colours, as a program's reset does. */
     fun reset()
 
+    /**
+     * Continues an ended session on [backend], which starts at the terminal's size: the screen and scrollback stay and the
+     * backend's output follows. False, doing nothing, for a model that hasn't started or still runs.
+     */
+    fun resume(backend: TerminalBackend): Boolean
+
     /** Ends the session as a hang-up, through the backend, which still reports its end. */
     fun finish()
 

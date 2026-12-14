@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-12-14: can be opened again after a close.
 package com.termux.terminal;
 
 /** A circular byte buffer allowing one producer and one consumer thread. */
@@ -15,6 +16,13 @@ final class ByteQueue {
     public synchronized void close() {
         mOpen = false;
         notify();
+    }
+
+    /** Opens it again, empty, after a {@link #close()}. */
+    public synchronized void reopen() {
+        mOpen = true;
+        mHead = 0;
+        mStoredBytes = 0;
     }
 
     public synchronized int read(byte[] buffer, boolean block) {

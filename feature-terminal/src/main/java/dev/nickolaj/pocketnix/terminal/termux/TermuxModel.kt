@@ -88,6 +88,8 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
         if (session.emulator != null) session.reset()
     }
 
+    override fun resume(backend: TerminalBackend): Boolean = session.resume(backend.forTermux())
+
     override fun finish() = session.finishIfRunning()
 
     override fun disconnect() = session.disconnect()

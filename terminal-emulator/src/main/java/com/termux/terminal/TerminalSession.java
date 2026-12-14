@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold; tells its client what taking output in cost.
+// Modified by the pocketnix project, 2026-12-14: can continue after its end on another backend, without the earlier run's input; 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold; tells its client what taking output in cost.
 package com.termux.terminal;
 
 import android.annotation.SuppressLint;
@@ -62,6 +62,8 @@ public final class TerminalSession extends TerminalOutput {
     private final ArrayDeque<byte[]> mPendingInput = new ArrayDeque<>();
     private long mPendingInputBytes;
     private boolean mInputClosed;
+    /** Which run's writer may take {@link #mPendingInput}: a resume starts the next, and an earlier writer still in a write stops. */
+    private int mInputGeneration;
     private boolean mInputOverflowLogged;
 
     /** Buffer to write translate code points into utf8 before writing to the backend. */
@@ -70,7 +72,7 @@ public final class TerminalSession extends TerminalOutput {
     /** Callback which gets notified when a session finishes or changes title. */
     TerminalSessionClient mClient;
 
-    private final TerminalBackend mBackend;
+    private TerminalBackend mBackend;
 
     /** Set by the application for user identification of session, not by terminal. */
     public String mSessionName;
@@ -170,9 +172,7 @@ public final class TerminalSession extends TerminalOutput {
         mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
         remember(columns, rows, cellWidthPixels, cellHeightPixels);
 
-        Thread writer = new Thread(this::pumpInput, "TermSessionOutputWriter[" + mHandle + "]");
-        writer.setDaemon(true);
-        writer.start();
+        startInput(mBackend);
 
         try {
             mBackend.start(columns, rows, cellWidthPixels, cellHeightPixels, new BackendSink());
@@ -207,28 +207,40 @@ public final class TerminalSession extends TerminalOutput {
             mDrainPosted.set(false);
     }
 
-    /** Takes input to the backend until the end, on its own thread as a backend's write may block. */
-    private void pumpInput() {
+    private void startInput(TerminalBackend backend) {
+        int generation;
+        synchronized (mPendingInput) {
+            generation = mInputGeneration;
+        }
+        Thread writer = new Thread(() -> pumpInput(backend, generation), "TermSessionOutputWriter[" + mHandle + "]");
+        writer.setDaemon(true);
+        writer.start();
+    }
+
+    /** Takes run {@code generation}'s input to its {@code backend} until the end, on its own thread as a backend's write may block. */
+    private void pumpInput(TerminalBackend backend, int generation) {
         while (true) {
             byte[] chunk;
             synchronized (mPendingInput) {
-                while (mPendingInput.isEmpty() && !mInputClosed) {
+                while (mPendingInput.isEmpty() && !mInputClosed && generation == mInputGeneration) {
                     try {
                         mPendingInput.wait();
                     } catch (InterruptedException e) {
                         // Ignore.
                     }
                 }
-                if (mInputClosed) return;
+                if (mInputClosed || generation != mInputGeneration) return;
                 chunk = mPendingInput.poll();
                 mPendingInputBytes -= chunk.length;
             }
             try {
-                mBackend.write(chunk, 0, chunk.length);
+                backend.write(chunk, 0, chunk.length);
             } catch (Throwable e) {
                 // The session runs until the backend reports its end; what's typed until then has nowhere to go.
                 Logger.logWarn(mClient, LOG_TAG, "The backend's write failed: " + e);
-                closeInput();
+                synchronized (mPendingInput) {
+                    if (generation == mInputGeneration) closeInput();
+                }
                 return;
             }
         }
@@ -318,6 +330,39 @@ public final class TerminalSession extends TerminalOutput {
         mHeldChange = false;
         mHoldDeadline = 0;
         notifyScreenUpdate();
+    }
+
+    /**
+     * Continues a finished session on {@code backend}: its screen and scrollback stay, and the backend's output follows at the
+     * size last known. False, doing nothing, for a session that never started or hasn't ended.
+     */
+    public boolean resume(TerminalBackend backend) {
+        if (mEmulator == null || isRunning()) return false;
+        mBackend = backend;
+        mExitReported.set(false);
+        mExitStatus = null;
+        mExitReason = null;
+        mReadsAfterExit = 0;
+        mProcessToTerminalIOQueue.reopen();
+        synchronized (mPendingInput) {
+            // Input the ended run left unsent, a "press Enter" among it, isn't for this session.
+            mInputGeneration++;
+            mPendingInput.clear();
+            mPendingInputBytes = 0;
+            mInputClosed = false;
+            mPendingInput.notifyAll();
+        }
+        synchronized (this) {
+            mFinished = false;
+        }
+        startInput(mBackend);
+        try {
+            backend.start(mLastColumns, mLastRows, mLastCellWidth, mLastCellHeight, new BackendSink());
+        } catch (RuntimeException e) {
+            Logger.logStackTraceWithMessage(mClient, LOG_TAG, "The backend's start failed", e);
+            new BackendSink().onExit(null, "The session didn't start: " + e.getMessage());
+        }
+        return true;
     }
 
     /** Ask the backend to end this session, which goes on until it reports that it has. */

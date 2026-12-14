@@ -52,12 +52,20 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         var disconnects = 0
         private val typed = ByteArrayOutputStream()
 
+        /** Set, a write waits on it, after telling [writing]. */
+        @Volatile var hold: CountDownLatch? = null
+        val writing = CountDownLatch(1)
+
         override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
             started = listOf(columns, rows, cellWidthPixels, cellHeightPixels)
             this.sink = sink
         }
 
         override fun write(data: ByteArray, offset: Int, count: Int) {
+            hold?.let {
+                writing.countDown()
+                it.await()
+            }
             synchronized(typed) { typed.write(data, offset, count) }
         }
 
@@ -743,6 +751,51 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertTrue(r.model.running)
         r.exit(null)
         assertFalse(r.model.running)
+    }
+
+    @Test
+    fun anEndedSessionContinuesOnAnotherBackendKeepingItsScreen() {
+        val r = rig(columns = 40, rows = 6)
+        r.output("before-end\r\n")
+        assertFalse("a running session doesn't resume", r.model.resume(Backend()))
+        r.exit(null, "link lost")
+        assertFalse(r.model.running)
+
+        val next = Backend()
+        assertTrue(r.model.resume(next))
+        assertEquals("the new backend starts at the terminal's size", listOf(40, 6, 10, 20), next.started)
+        assertTrue(r.model.running)
+        val bytes = "after-resume\r\n".toByteArray()
+        assertTrue(next.sink.onOutput(bytes, 0, bytes.size))
+        fixture.pump(r.model)
+        r.model.write("typed")
+        next.awaitTyped("typed")
+        val text = r.model.transcript(Screen.ACTIVE)
+        assertTrue(text, "before-end" in text && "after-resume" in text)
+
+        next.sink.onExit(0, null)
+        fixture.pump(r.model)
+        assertFalse(r.model.running)
+        assertEquals("each end is told", 2, r.events.finished)
+    }
+
+    @Test
+    fun inputLeftByTheEndedSessionDoesntReachTheResumedOne() {
+        val r = rig()
+        val held = CountDownLatch(1)
+        r.backend.hold = held
+        r.model.write("first")
+        assertTrue("the writer's in the first write", r.backend.writing.await(5, TimeUnit.SECONDS))
+        r.model.write("queued")
+        r.exit(null, "link lost")
+        r.model.write("\r")
+
+        val next = Backend()
+        assertTrue(r.model.resume(next))
+        held.countDown()
+        r.model.write("typed")
+        next.awaitTyped("typed")
+        next.assertTypedStays("typed")
     }
 
     @Test
