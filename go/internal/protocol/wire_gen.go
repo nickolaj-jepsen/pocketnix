@@ -361,6 +361,9 @@ const (
 	// pty stream: the agent keeps its recent output, and a pty Hello naming
 	// its tab and the bytes read reattaches it.
 	TerminalReattachVersion = 2
+	// How many sessions one agent keeps, detached and exited-but-kept ones
+	// included, and so the most tabs the app opens for the sessions it lists.
+	MaxSessions = 32
 )
 
 // Protocol versions. Version is bumped on any incompatible change. Additive

@@ -306,6 +306,9 @@ object Wire {
     /** The terminal feature's version from which a session outlives a dropped pty stream: the agent keeps its recent output, and a pty Hello naming its tab and the bytes read reattaches it. */
     const val TERMINAL_REATTACH_VERSION = 2
 
+    /** How many sessions one agent keeps, detached and exited-but-kept ones included, and so the most tabs the app opens for the sessions it lists. */
+    const val MAX_SESSIONS = 32
+
     /** The theme colors' keys, as a regular expression over the whole key; the app's theme drops any other. */
     const val COLOR_KEY = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])"
 

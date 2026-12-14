@@ -38,9 +38,9 @@ const SessionRing = 1 << 20
 // hangupGrace is how long a hung-up session gets to exit before it's killed.
 const hangupGrace = 10 * time.Second
 
-// MaxSessions is how many sessions one agent keeps, detached and exited-but-kept
-// ones included; a new session past it is refused with [protocol.CodeBusy].
-const MaxSessions = 64
+// MaxSessions is [protocol.MaxSessions]; a new session past it is refused with
+// [protocol.CodeBusy].
+const MaxSessions = protocol.MaxSessions
 
 // terminal is the terminal feature: tabs on a pty, the theme's font and the
 // shell history. A tab's session outlives its stream when the app can

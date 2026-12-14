@@ -536,7 +536,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aSessionsAnswerGetsNoMoreThanTheCapOfTabs() {
-        val ids = (0..TerminalFeature.MAX_RESTORED_TABS).map { "s$it" }
+        val ids = (0..Wire.MAX_SESSIONS).map { "s$it" }
         val listing = JSONArray(ids.map { listed(it) })
         assertEquals(ids.dropLast(1), restoredTabs(listing))
     }

@@ -693,6 +693,14 @@ in rec {
             its tab and the bytes read reattaches it.
           '';
         }
+        {
+          name = "MaxSessions";
+          value = 32;
+          doc = ''
+            How many sessions one agent keeps, detached and exited-but-kept ones
+            included, and so the most tabs the app opens for the sessions it lists.
+          '';
+        }
       ];
     };
     versions = {

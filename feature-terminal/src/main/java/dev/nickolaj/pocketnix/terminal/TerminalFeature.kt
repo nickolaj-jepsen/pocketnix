@@ -130,7 +130,7 @@ class TerminalFeature(
      * On the link's return to an agent that keeps sessions: delivers the closes it missed, then reattaches each dropped tab
      * to its session, continuing its model from the bytes read, or ends it with [PtyBackend.SESSION_GONE] when the agent
      * has none; a live session no tab shows, as after an app restart, gets a tab that replays the session's kept output,
-     * up to [MAX_RESTORED_TABS] of them. A guest with no session at all gets a first tab. Cancelled, it does nothing more.
+     * up to [Wire.MAX_SESSIONS] of them, however many the agent lists. A guest with no session at all gets a first tab. Cancelled, it does nothing more.
      */
     private suspend fun restoreSessions() {
         val dialer = dialer() ?: return
@@ -173,8 +173,8 @@ class TerminalFeature(
         var opened = 0
         for (session in live) {
             if (!taken.add(session.tab)) continue
-            if (opened == MAX_RESTORED_TABS) {
-                Log.w(TAG, "sessions: no tab for ${session.tab} and the rest, past $MAX_RESTORED_TABS")
+            if (opened == Wire.MAX_SESSIONS) {
+                Log.w(TAG, "sessions: no tab for ${session.tab} and the rest, past ${Wire.MAX_SESSIONS}")
                 break
             }
             val kind = Tab.Kind.Pty(session.profile.ifEmpty { "shell" }, session.command.ifEmpty { null })
@@ -402,9 +402,6 @@ class TerminalFeature(
         const val TAG = "TerminalFeature"
         const val HISTORY_LIMIT = 1000
         const val SHOWN_POLL_MS = 20L
-
-        /** The most tabs a restore opens for sessions the agent lists and no tab shows. */
-        const val MAX_RESTORED_TABS = 32
 
         /** The longest session id, profile and command a sessions answer may give: anything longer is no session. */
         const val MAX_TAB_ID_CHARS = 128
