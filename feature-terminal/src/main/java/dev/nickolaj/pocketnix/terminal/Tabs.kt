@@ -17,9 +17,9 @@ class Tab(
     val model: TerminalModel,
     /** What made [model]; it stays for the tab's whole life, across a reopen. */
     val engine: TerminalEngine,
-    private val agentTab: () -> String = { "" },
+    private var agentTab: () -> String = { "" },
     /** What [model] runs on, told when the tab closes. */
-    private val backend: TerminalBackend? = null
+    private var backend: TerminalBackend? = null
 ) {
     sealed interface Kind {
         /** The hvc0 console: always there, never closed, the way in when the agent isn't. */
@@ -41,6 +41,12 @@ class Tab(
             Kind.Console -> "console"
             is Kind.Pty -> tabTitle(userTitle, model.title, kind.name)
         }
+
+    /** [model] continues on [backend], whose session [agentTab] names. */
+    internal fun resumed(agentTab: () -> String, backend: TerminalBackend) {
+        this.agentTab = agentTab
+        this.backend = backend
+    }
 
     /** The tab is closed for good: [backend]'s [TerminalBackend.discard]. */
     internal fun discard() {
@@ -173,6 +179,18 @@ class Tabs(
         val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, agentTab, backend).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
+        return tab
+    }
+
+    /**
+     * Continues ended tab [id]'s model on [backend] ([TerminalModel.resume]): its screen and scrollback stay and the
+     * backend's output follows. Null if [id] isn't an ended tab that can.
+     */
+    fun resume(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
+        val tab = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
+        if (!tab.model.resume(backend)) return null
+        tab.resumed(agentTab, backend)
+        _revision.update { it + 1 }
         return tab
     }
 

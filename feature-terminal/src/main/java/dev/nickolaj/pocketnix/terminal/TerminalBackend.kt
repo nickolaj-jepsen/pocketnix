@@ -30,9 +30,20 @@ interface TerminalBackend {
     /** Its tab is closed, after [close]: a session that outlived the backend's end, kept for a reattach, ends too. */
     fun discard() {}
 
+    companion object {
+        /** A full reset (RIS) and the scrollback's erasure (ED 3), which both engines take. */
+        internal val START_OVER = "\u001bc\u001b[3J".toByteArray()
+    }
+
     interface Sink {
         /** Output to show. Blocks while the terminal is behind; false once the session is gone. */
         fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean
+
+        /**
+         * The output that follows doesn't continue what came before (a replay past bytes the agent dropped): the terminal
+         * starts over, scrollback included, before it. False once the session is gone.
+         */
+        fun onGap(): Boolean = onOutput(START_OVER, 0, START_OVER.size)
 
         /**
          * The session ended. [status] is the exit code, minus the signal number

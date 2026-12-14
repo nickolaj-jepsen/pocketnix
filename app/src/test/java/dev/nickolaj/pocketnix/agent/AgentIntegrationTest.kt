@@ -1,11 +1,23 @@
 package dev.nickolaj.pocketnix.agent
 
+import android.content.ContextWrapper
+import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.files.ClipSnapshot
 import dev.nickolaj.pocketnix.files.GuestCopy
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.UdpForwarder
+import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
+import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
+import dev.nickolaj.pocketnix.terminal.TerminalEngine
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.TerminalModel
+import dev.nickolaj.pocketnix.terminal.backend
+import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
+import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.DatagramPacket
@@ -454,6 +466,169 @@ class AgentIntegrationTest {
             }
         } finally {
             fw.close()
+        }
+    }
+
+    /** What one tab's model was told, in order: "out:<text>" and "exit:<reason>". */
+    private class Events(val list: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())) {
+        /** Takes in what the model's backend delivered, which the stub main looper never does; set once the model exists. */
+        @Volatile var drain: () -> Unit = {}
+
+        fun text() = synchronized(list) { list.filter { it.startsWith("out:") }.joinToString("") { it.removePrefix("out:") } }
+        fun has(event: String) = synchronized(list) { event in list }
+        fun exits() = synchronized(list) { list.filter { it.startsWith("exit:") } }
+    }
+
+    /** Termux's engine, with each model's [Events]. */
+    private class Recording(private val models: MutableList<Events>) : TerminalEngine by TermuxEngine {
+        override fun model(backend: TerminalBackend, scrollbackRows: Int, version: String): TerminalModel {
+            val events = Events().also { synchronized(models) { models += it } }
+            val inner = TermuxEngine.model(tapped(backend, events), scrollbackRows, version)
+            events.drain = { (inner as TermuxModel).drainOutput() }
+            return object : TerminalModel by inner {
+                override fun resume(backend: TerminalBackend) = inner.resume(tapped(backend, events))
+            }
+        }
+
+        private fun tapped(backend: TerminalBackend, events: Events) = object : TerminalBackend by backend {
+            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = backend.start(
+                columns,
+                rows,
+                cellWidthPixels,
+                cellHeightPixels,
+                object : TerminalBackend.Sink {
+                    override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
+                        events.list += "out:" + String(data, offset, count)
+                        return sink.onOutput(data, offset, count)
+                    }
+
+                    override fun onExit(status: Int?, reason: String?) {
+                        events.list += "exit:$reason"
+                        sink.onExit(status, reason)
+                    }
+                }
+            )
+        }
+    }
+
+    /** An app on [agent]: its terminal feature on its own control link, and what each of its tabs' models was told. */
+    private inner class App : AutoCloseable {
+        val harness = FeatureHarness()
+        val models = mutableListOf<Events>()
+        val terminal = TerminalFeature(
+            Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { Recording(models) }),
+            FontCache(File(dir, "fonts").apply { mkdirs() }, "test"),
+            harness.control,
+            { dialer.takeIf { harness.running.value } },
+            "test",
+            { null },
+            {}
+        )
+
+        @Volatile private var closed = false
+
+        fun start() {
+            harness.start(dialer, listOf(terminal))
+            // What the main looper does for a model.
+            Thread {
+                while (!closed) {
+                    runCatching { harness.onHost { synchronized(models) { models.toList() }.forEach { it.drain() } } }
+                    Thread.sleep(10)
+                }
+            }.apply { isDaemon = true }.start()
+        }
+
+        fun ptyTabs(): List<Tab> = harness.onHost { terminal.tabs.all().filter { it.kind is Tab.Kind.Pty } }
+
+        override fun close() {
+            closed = true
+            harness.close()
+        }
+    }
+
+    private fun await(what: String, detail: () -> String = { "" }, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!condition()) {
+            check(System.currentTimeMillis() < deadline) { "timed out waiting for $what: ${detail()}" }
+            Thread.sleep(20)
+        }
+    }
+
+    @Test
+    fun aDroppedTabReattachesByItselfWhenTheLinkReturns() {
+        val goOn = File(dir, "go")
+        App().use { app ->
+            app.start()
+            await("the first tab") { app.ptyTabs().isNotEmpty() }
+            val tab = app.ptyTabs().single()
+            val events = app.models.single()
+            app.harness.onHost { app.terminal.debugType(tab.id, "echo before-$((1+1)); until [ -e $goOn ]; do sleep 0.05; done; echo missed-$((3+4))", true) }
+            await("the output before the drop") { "before-2" in events.text() }
+
+            app.harness.stopGuest()
+            await("the tab's end") { events.exits().isNotEmpty() && app.harness.onHost { !tab.model.running } }
+            assertEquals(listOf("exit:" + PtyBackend.CONNECTION_LOST), events.exits())
+            goOn.createNewFile()
+            app.harness.running.value = true
+
+            await("the missed output") { "missed-7" in events.text() }
+            val text = events.text()
+            assertEquals(text, 1, Regex("missed-7").findAll(text).count())
+            assertEquals(text, 1, Regex("before-2").findAll(text).count())
+            assertEquals("the same tab, not a new one", listOf(tab.id), app.ptyTabs().map { it.id })
+            assertTrue(app.harness.onHost { tab.model.running })
+            assertEquals("no new model", 1, app.models.size)
+        }
+    }
+
+    @Test
+    fun anAppWithNoTabsOpensOneForEachLiveSession() {
+        val oldApp = App()
+        val marker: String
+        val session: String
+        oldApp.use { app ->
+            app.start()
+            await("the first tab") { app.ptyTabs().isNotEmpty() }
+            val tab = app.ptyTabs().single()
+            app.harness.onHost { app.terminal.debugType(tab.id, "echo late-$((20+1))", true) }
+            await("the marker") { "late-21" in app.models.single().text() }
+            marker = "late-21"
+            session = tab.agentId
+            app.harness.onHost { app.terminal.tabs.disconnectAll() }
+            await("the drop") { app.models.single().exits().isNotEmpty() }
+        }
+
+        App().use { app ->
+            app.start()
+            await("a tab for the session") { app.ptyTabs().isNotEmpty() && app.models.isNotEmpty() && marker in app.models.first().text() }
+            val tab = app.ptyTabs().single()
+            assertEquals(session, tab.agentId)
+            assertEquals(1, Regex(marker).findAll(app.models.single().text()).count())
+        }
+    }
+
+    @Test
+    fun aSessionTheAgentNoLongerHasEndsItsTabWithTheReason() {
+        App().use { app ->
+            app.start()
+            await("the first tab") { app.ptyTabs().isNotEmpty() }
+            val tab = app.ptyTabs().single()
+            val events = app.models.single()
+            app.harness.onHost { app.terminal.debugType(tab.id, "echo ready-$((5+5))", true) }
+            await("the shell") { "ready-10" in events.text() }
+            val session = tab.agentId
+
+            app.harness.stopGuest()
+            await("the tab's end") { events.exits().isNotEmpty() && app.harness.onHost { !tab.model.running } }
+            assertTrue(PtyBackend.closeKept(dialer, "test", session, 0))
+            val ctl = app.harness.control
+            await("the session's end in the agent") {
+                runBlocking { ctl.call(JSONObject().put("type", Wire.TYPE_SESSIONS)) }.getJSONArray("sessions").let { a -> (0 until a.length()).none { a.getJSONObject(it).getString("tab") == session } }
+            }
+            app.harness.running.value = true
+
+            await("the reason") { PtyBackend.SESSION_GONE.let { "exit:$it" in events.exits() } }
+            await("the tab's end again") { app.harness.onHost { !tab.model.running } }
         }
     }
 }

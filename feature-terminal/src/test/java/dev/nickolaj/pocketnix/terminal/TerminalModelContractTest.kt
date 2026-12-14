@@ -799,6 +799,24 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun aReplayThatDoesntJoinStartsTheTerminalOver() {
+        val r = rig(columns = 40, rows = 3)
+        r.output((1..8).joinToString("") { "old-$it\r\n" })
+        r.exit(null, "link lost")
+        val next = Backend()
+        assertTrue(r.model.resume(next))
+        assertTrue(next.sink.onGap())
+        val bytes = "new-content".toByteArray()
+        assertTrue(next.sink.onOutput(bytes, 0, bytes.size))
+        fixture.pump(r.model)
+        for (screen in Screen.entries) {
+            val text = r.model.transcript(screen)
+            assertFalse(text, "old-" in text || "link lost" in text)
+            assertTrue(text, "new-content" in text)
+        }
+    }
+
+    @Test
     fun disconnectAsksTheBackendAndTheSessionRunsUntilItReports() {
         val r = rig()
         r.model.disconnect()
