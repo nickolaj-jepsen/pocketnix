@@ -18,6 +18,7 @@
     hostname = config.networking.hostName;
     gui = cfg.gui.enable;
     inherit (cfg) settings;
+    inherit (cfg.terminal) detachedTimeout;
   });
   agentConfigPath = "pocketnix/agent.json";
   units = shared.remoteUnits {

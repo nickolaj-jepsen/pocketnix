@@ -44,6 +44,7 @@
       terminal.defaultProfile = "tmux";
     };
   };
+  timed = remoteAgentConfig {detachedTimeout = "12h";};
   wrong = lib.attrNames (lib.filterAttrs (_: ok: !ok) {
     "a user who doesn't exist isn't refused by name" = namesUser (refusals []);
     "a user who exists is refused" = !namesUser (refusals [{users.users.alice.isNormalUser = true;}]);
@@ -53,6 +54,8 @@
     "settings turn on wake locks" = hostile.power.wakeLocks.enable == false;
     "settings turn on timezone sync" = hostile.host.timeZone == false;
     "settings make the machine managed" = !hostile ? managed;
+    "the detached timeout reaches the config" = timed.detachedTimeout == "12h";
+    "no detached timeout leaves the config without one" = !(remoteAgentConfig {} ? detachedTimeout);
     "settings don't reach the config" = hostile.terminal.defaultProfile == "tmux";
   });
 in

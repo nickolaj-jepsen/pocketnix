@@ -302,8 +302,7 @@
       };
 
   colorKey = (wire.values wire.agent.theme).COLOR_KEY;
-  # time.ParseDuration's syntax without a sign: the agent refuses negative intervals.
-  goDuration = "0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+";
+  inherit (shared) goDuration;
   # TCP and UDP ports are separate spaces: a forward of each may share a number.
   hostPorts = lib.mapAttrsToList (_: f: "${f.protocol}/${toString f.hostPort}") cfg.forwards;
   badColors = lib.filter (k: builtins.match colorKey k == null) (lib.attrNames theme.colors);
@@ -509,6 +508,20 @@ in {
             };
           };
         }));
+      };
+      detachedTimeout = mkOption {
+        type = types.nullOr (types.strMatching goDuration);
+        default = null;
+        example = "12h";
+        description = ''
+          How long a terminal session may stay detached (a Go duration such as
+          `12h`), counted from the moment the app's stream to it ended. The agent
+          then ends it as closing its tab does. It also drops a session whose
+          program has exited and that the app never reattached, which is otherwise
+          kept until a reattach reads its exit. Null or a zero duration (`0`, `0s`)
+          keeps both until the tab is closed in the app. The agent refuses a new session past a fixed number
+          of sessions either way.
+        '';
       };
       historyFile = mkOption {
         type = types.nullOr types.str;

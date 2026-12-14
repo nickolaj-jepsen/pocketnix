@@ -61,6 +61,7 @@
       host = {inherit (cfg.host) timeZone;};
     }
     // lib.optionalAttrs (cfg.terminal.historyFile != null) {history = cfg.terminal.historyFile;}
+    // lib.optionalAttrs (cfg.terminal.detachedTimeout != null) {detachedTimeout = cfg.terminal.detachedTimeout;}
     // lib.optionalAttrs (cfg.files.root != null) {filesRoot = cfg.files.root;}
     // lib.optionalAttrs (cfg.hostFolders.mountPoint != null) {hostFolders = {inherit (cfg.hostFolders) mountPoint;};}
     // lib.optionalAttrs cfg.managed.enable {
@@ -89,6 +90,7 @@
   # the system.
   remoteAgentConfig = {
     hostname ? null,
+    detachedTimeout ? null,
     gui ? true,
     settings ? {},
   }:
@@ -110,6 +112,7 @@
             theme.colors = {};
             snippets = {};
             historyFile = null;
+            inherit detachedTimeout;
           };
           updates = {
             buildHost.host = null;
@@ -411,6 +414,8 @@
   };
 
   remote = wire.paths.remote;
+  # time.ParseDuration's syntax without a sign: the agent refuses negative intervals.
+  goDuration = "0|(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+";
 in {
-  inherit agentConfig remoteAgentConfig guiUnits videoUnits remoteUnits remote;
+  inherit agentConfig remoteAgentConfig guiUnits videoUnits remoteUnits remote goDuration;
 }

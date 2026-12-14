@@ -1227,6 +1227,41 @@ string
 
 
 
+## pocketnix\.guest\.terminal\.detachedTimeout
+
+
+
+How long a terminal session may stay detached (a Go duration such as
+` 12h `), counted from the moment the app’s stream to it ended\. The agent
+then ends it as closing its tab does\. It also drops a session whose
+program has exited and that the app never reattached, which is otherwise
+kept until a reattach reads its exit\. Null or a zero duration (` 0 `, ` 0s `)
+keeps both until the tab is closed in the app\. The agent refuses a new session past a fixed number
+of sessions either way\.
+
+
+
+*Type:*
+null or string matching the pattern 0|((\[0-9]+(\\\.\[0-9]\*)?|\\\.\[0-9]+)(ns|us|µs|μs|ms|s|m|h))+
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+
+
+*Example:*
+
+```nix
+"12h"
+```
+
+
+
 ## pocketnix\.guest\.terminal\.extraKeys
 
 
@@ -1981,6 +2016,39 @@ attribute set of (JSON value)
     ];
   };
 }
+```
+
+
+
+## pocketnix\.remote\.terminal\.detachedTimeout
+
+
+
+How long a terminal session may stay detached (a Go duration such as
+` 12h `), counted from the moment the app’s stream to it ended\. The agent
+then ends it as closing its tab does, and drops a session whose program
+has exited and that the app never reattached\. Null or a zero duration (` 0 `,
+` 0s `) keeps both until the tab is closed in the app, so a remote collects sessions until then\.
+
+
+
+*Type:*
+null or string matching the pattern 0|((\[0-9]+(\\\.\[0-9]\*)?|\\\.\[0-9]+)(ns|us|µs|μs|ms|s|m|h))+
+
+
+
+*Default:*
+
+```nix
+null
+```
+
+
+
+*Example:*
+
+```nix
+"12h"
 ```
 
 

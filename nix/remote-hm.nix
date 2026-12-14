@@ -74,6 +74,7 @@ in {
       xdg.configFile.${agentConfigPath}.source = (pkgs.formats.json {}).generate "pocketnix-agent.json" (shared.remoteAgentConfig {
         gui = cfg.gui.enable;
         inherit (cfg) settings;
+        inherit (cfg.terminal) detachedTimeout;
       });
       home.packages = [units.guestTools];
       # For the user's own shells: WAYLAND_DISPLAY stays their desktop's.

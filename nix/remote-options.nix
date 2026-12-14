@@ -7,6 +7,7 @@
   inherit (lib) mkOption mkEnableOption types;
   own = self.packages.${pkgs.stdenv.hostPlatform.system} or {};
   buildsHere = pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform;
+  inherit (import ./gui-units.nix {inherit lib pkgs;}) goDuration;
 in {
   options.pocketnix.remote = {
     enable = mkEnableOption "the agent for the pocketnix app to reach over ssh";
@@ -42,6 +43,18 @@ in {
         defaultText = lib.literalExpression "pocketnix.packages.\${system}.pocketnix-compositor";
         description = "The package providing `pocketnix-compositor`.";
       };
+    };
+    terminal.detachedTimeout = mkOption {
+      type = types.nullOr (types.strMatching goDuration);
+      default = null;
+      example = "12h";
+      description = ''
+        How long a terminal session may stay detached (a Go duration such as
+        `12h`), counted from the moment the app's stream to it ended. The agent
+        then ends it as closing its tab does, and drops a session whose program
+        has exited and that the app never reattached. Null or a zero duration (`0`,
+        `0s`) keeps both until the tab is closed in the app, so a remote collects sessions until then.
+      '';
     };
     settings = mkOption {
       type = types.attrsOf (pkgs.formats.json {}).type;
