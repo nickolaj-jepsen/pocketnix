@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide; a total on the bitmaps' bytes; paced sweeps and bounds for links and bitmaps.
+// Modified by the pocketnix project, 2026-12-14: OSC 8 links, which follow reflow and scrollback; reads for the app; screens one column wide; a total on the bitmaps' bytes; paced sweeps and bounds for links and bitmaps; copied text has no blank where a wide character wrapped (idea from termux-app #5046).
 package com.termux.terminal;
 
 import java.util.ArrayList;
@@ -223,6 +223,14 @@ public final class TerminalBuffer {
             if (rowLineWrap && x2 == columns) {
                 // If the line was wrapped, we shouldn't lose trailing space:
                 lastPrintingCharIndex = x2Index - 1;
+                // A wide character that didn't fit wrapped and left its column blank: that blank isn't text.
+                if (row + 1 < mScreenRows && lastPrintingCharIndex >= x1Index && line[lastPrintingCharIndex] == ' ') {
+                    TerminalRow next = mLines[externalToInternalRow(row + 1)];
+                    int nextCodePoint = Character.codePointAt(next.mText, 0);
+                    if (WcWidth.width(nextCodePoint) == 2 && lineObject.findStartOfColumn(columns - 1) == lastPrintingCharIndex) {
+                        lastPrintingCharIndex--;
+                    }
+                }
             } else {
                 for (i = x1Index; i < x2Index; ++i) {
                     char c = line[i];

@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-12-14: a test that copied text has no blank where a wide character wrapped.
 package com.termux.terminal;
 
 public class ScreenBufferTest extends TerminalTestCase {
@@ -36,6 +37,15 @@ public class ScreenBufferTest extends TerminalTestCase {
 		assertEquals("ABCDEFG", mTerminal.getSelectedText(0, 0, 1, 1));
 		withTerminalSized(5, 3).enterString("ABCDE\r\nFGHIJ").assertLinesAre("ABCDE", "FGHIJ", "     ");
 		assertEquals("ABCDE\nFG", mTerminal.getSelectedText(0, 0, 1, 1));
+	}
+
+	public void testGetSelectedTextAcrossWrapAddsNoBlankForWideCharacter() {
+		// A wide character that doesn't fit in the last column wraps and leaves that column blank.
+		withTerminalSized(5, 3).enterString("ab\u4f60\u4f60c");
+		assertEquals("ab\u4f60\u4f60c", mTerminal.getSelectedText(0, 0, 4, 1));
+		// A space typed in the last column before a narrow character stays.
+		withTerminalSized(5, 3).enterString("abcd cd");
+		assertEquals("abcd cd", mTerminal.getSelectedText(0, 0, 4, 1));
 	}
 
 	public void testGetSelectedTextJoinFullLines() {
