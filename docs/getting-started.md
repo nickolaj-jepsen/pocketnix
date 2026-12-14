@@ -164,7 +164,8 @@ sequenceDiagram
   authorized keys) into the image without them entering the Nix store.
   Repeatable; `--mode` applies to the one before it.
 - `--memory` and `--cpus one|all` set the VM's hardware, which the
-  app's Settings can change later.
+  app's Settings can change later. A VM that resets while booting on
+  several cores can be started with `--cpus one`.
 - An existing disk is never replaced without `--replace`, which destroys it.
 - `pocketnix provision -h` lists every flag.
 
