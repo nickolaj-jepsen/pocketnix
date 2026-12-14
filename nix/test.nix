@@ -147,6 +147,8 @@ in
       virtualisation.additionalPaths = [next."1" next."2"];
       services.nix-serve = {
         enable = true;
+        # nix-serve (Perl) needs Nix's Perl bindings, which nixpkgs 26.11's Nix no longer has.
+        package = pkgs.nix-serve-ng;
         secretKeyFile = "${cacheSecret}";
       };
       services.nginx = {
