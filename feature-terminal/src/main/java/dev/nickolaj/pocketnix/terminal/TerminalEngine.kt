@@ -22,8 +22,8 @@ interface TerminalEngine {
 /** The engines the `terminal.engine` knob chooses from. */
 val TERMINAL_ENGINES: List<TerminalEngine> = listOf(TermuxEngine, GhosttyEngine)
 
-/** The engine named [id], or Termux for one this build can't run. */
-fun terminalEngine(id: String): TerminalEngine = when {
-    id == GhosttyEngine.id && GhosttyEngine.available -> GhosttyEngine
+/** The engine named [id], or Termux for one this build can't run; [ghosttyAvailable] is whether this build carries the ghostty library. */
+fun terminalEngine(id: String, ghosttyAvailable: Boolean = GhosttyEngine.available): TerminalEngine = when {
+    id == GhosttyEngine.id && ghosttyAvailable -> GhosttyEngine
     else -> TermuxEngine
 }

@@ -6,14 +6,14 @@ plugins {
 val ghosttyVt: String? = providers.environmentVariable("POCKETNIX_GHOSTTY_VT").orNull
 
 android {
-    // The ghostty engine's native half, in debug builds only: its knob is debug-only, so a release would carry it unused.
+    // The ghostty engine's native half, in every build type: it is the default engine.
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = libs.versions.cmake.get()
         }
     }
-    buildTypes.getByName("debug").externalNativeBuild.cmake.arguments += listOfNotNull(ghosttyVt?.let { "-DPOCKETNIX_GHOSTTY_VT=$it" })
+    defaultConfig.externalNativeBuild.cmake.arguments += listOfNotNull(ghosttyVt?.let { "-DPOCKETNIX_GHOSTTY_VT=$it" })
 }
 
 // The contract test's host build of the same library (nix/gradle.nix): without it, the ghostty run skips.

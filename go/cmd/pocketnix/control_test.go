@@ -254,7 +254,7 @@ func fakeNewTab(state string) int {
 	id = max(id, 1)
 	putFile(p, strconv.Itoa(id+1))
 	putFile(fakeTabPath(state, id), "")
-	engine := "termux"
+	engine := "ghostty"
 	if b, err := os.ReadFile(fakeKnobPath(state, engineKnob)); err == nil {
 		engine = string(b)
 	}

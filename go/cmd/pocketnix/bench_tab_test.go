@@ -50,7 +50,7 @@ func readRun(t *testing.T, dir string) map[string]any {
 
 func TestBenchTabRunsItsCommandAndRecordsTheTabsCounters(t *testing.T) {
 	d, args := tabDevice(t, tabEnds)
-	if err := runBench(append(args, "--knob", engineKnob+"=ghostty", tabWorkload)); err != nil {
+	if err := runBench(append(args, "--knob", engineKnob+"=termux", tabWorkload)); err != nil {
 		t.Fatal(err)
 	}
 	typed, _ := os.ReadFile(filepath.Join(d.state, "control", "typed"))
@@ -58,7 +58,7 @@ func TestBenchTabRunsItsCommandAndRecordsTheTabsCounters(t *testing.T) {
 		t.Errorf("typed:\n%s", typed)
 	}
 	r := readRun(t, args[2])
-	if e := dig(r, "terminal", "engine"); e != "ghostty" {
+	if e := dig(r, "terminal", "engine"); e != "termux" {
 		t.Errorf("engine %v", e)
 	}
 	if b := num(dig(r, "terminal", "bytesAppended")); b != 200_000_000 {
@@ -76,8 +76,8 @@ func TestBenchTabRunsItsCommandAndRecordsTheTabsCounters(t *testing.T) {
 	if fakeTabExists(d.state, 1) {
 		t.Error("the run's tab is still open")
 	}
-	if d.knob(engineKnob) != "termux" {
-		t.Errorf("the knob stayed at %q", d.knob(engineKnob))
+	if d.knob(engineKnob) != "ghostty" {
+		t.Errorf("the knob wasn't put back: %q", d.knob(engineKnob))
 	}
 }
 
@@ -104,13 +104,13 @@ func TestBenchTabRefusesATabThatIsntShowing(t *testing.T) {
 
 func TestBenchTabRefusesAnEngineTheBuildFellBackFrom(t *testing.T) {
 	d, args := tabDevice(t, tabEnds)
-	putFile(filepath.Join(d.state, "control", "only-engine"), "termux")
-	err := runBench(append(args, "--knob", engineKnob+"=ghostty", tabWorkload))
+	putFile(filepath.Join(d.state, "control", "only-engine"), "ghostty")
+	err := runBench(append(args, "--knob", engineKnob+"=termux", tabWorkload))
 	if err == nil || !strings.Contains(err.Error(), engineKnob) {
 		t.Errorf("err = %v", err)
 	}
-	if d.knob(engineKnob) != "termux" {
-		t.Errorf("the knob stayed at %q", d.knob(engineKnob))
+	if d.knob(engineKnob) != "ghostty" {
+		t.Errorf("the knob wasn't put back: %q", d.knob(engineKnob))
 	}
 }
 

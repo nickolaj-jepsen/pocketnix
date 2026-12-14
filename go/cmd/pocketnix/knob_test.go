@@ -20,7 +20,7 @@ const fakeKnobList = `[
 	{"id":"tcpAddress","type":"string","scope":"beforeBoot","visibility":"debugOnly","perGuest":false,"default":"10.0.2.2:9100"},
 	{"id":"guiHashes","type":"bool","scope":"live","visibility":"debugOnly","perGuest":false,"default":"false"},
 	{"id":"gui.backend","type":"enum","scope":"live","visibility":"debugOnly","perGuest":true,"default":"wayland","values":["wayland","video"]},
-	{"id":"terminal.engine","type":"enum","scope":"live","visibility":"debugOnly","perGuest":false,"default":"termux","values":["termux","ghostty"]}
+	{"id":"terminal.engine","type":"enum","scope":"live","visibility":"always","perGuest":false,"default":"ghostty","values":["termux","ghostty"]}
 ]`
 
 // fakeKnobs is ControlProvider's knobs and knob methods, over the state's

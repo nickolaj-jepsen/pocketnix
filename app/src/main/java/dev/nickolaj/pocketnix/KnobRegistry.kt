@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.VisibilityContext
 import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.terminal.TERMINAL_ENGINES
+import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import org.json.JSONObject
 
@@ -90,12 +91,12 @@ object KnobRegistry {
     /** Debug builds: behave as on a phone without AVF, for what a local guest asks and runs on. The local record keeps its engine. */
     val forceNoAvf = Knob("forceNoAvf", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = false)
 
-    /** What runs a new terminal tab. */
+    /** What runs a new terminal tab: ghostty, or Termux, the way back and the fallback where the ghostty library is missing. */
     val terminalEngine = Knob(
         "terminal.engine",
         KnobType.ENUM,
-        TermuxEngine.id,
-        Visibility.DebugOnly,
+        GhosttyEngine.id,
+        Visibility.Always,
         KnobScope.LIVE,
         perGuest = false,
         values = TERMINAL_ENGINES.map { it.id }
@@ -125,6 +126,11 @@ object KnobRegistry {
         KnobRow(startOnBoot, "Start when the phone boots"),
         KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
         KnobRow(guiBackend, "GUI backend"),
+        KnobRow(
+            terminalEngine,
+            "Terminal for new tabs",
+            choiceLabels = mapOf(GhosttyEngine.id to "Ghostty (default)", TermuxEngine.id to "Termux (the earlier terminal)")
+        ),
         KnobRow(releaseUrl, "Release files URL", developer = true),
         KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true)
     )

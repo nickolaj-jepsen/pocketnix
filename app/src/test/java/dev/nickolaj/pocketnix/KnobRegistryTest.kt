@@ -166,10 +166,24 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun aReleaseRunsTabsOnTermuxWhateverWasStored() {
-        settings()[KnobRegistry.terminalEngine] = "ghostty"
+    fun tabsRunOnGhosttyUnlessTheKnobSaysOtherwiseInDebugAndRelease() {
         assertEquals("ghostty", settings()[KnobRegistry.terminalEngine])
+        assertEquals("ghostty", settings(debug = false)[KnobRegistry.terminalEngine])
+    }
+
+    @Test
+    fun aReleaseShowsTheTerminalEngineOutsideTheDeveloperSection() {
         val release = settings(debug = false)
+        for (local in listOf(true, false)) {
+            val row = KnobRegistry.rows.shown(local, release::visible).single { it.knob == KnobRegistry.terminalEngine }
+            assertFalse(row.developer)
+        }
+    }
+
+    @Test
+    fun aReleaseKeepsTheEngineTheUserChose() {
+        val release = settings(debug = false)
+        release[KnobRegistry.terminalEngine] = "termux"
         assertEquals("termux", release[KnobRegistry.terminalEngine])
     }
 

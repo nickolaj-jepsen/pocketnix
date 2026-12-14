@@ -86,6 +86,8 @@ class TabsEngineTest {
     fun anEngineIsChosenByItsIdAndAnythingElseIsTermux() {
         assertSame(TermuxEngine, terminalEngine(TermuxEngine.id))
         assertSame(TermuxEngine, terminalEngine("nonsense"))
-        assertSame(if (GhosttyEngine.available) GhosttyEngine else TermuxEngine, terminalEngine(GhosttyEngine.id))
+        assertSame(GhosttyEngine, terminalEngine(GhosttyEngine.id, ghosttyAvailable = true))
+        // Without the ghostty library.
+        assertSame(TermuxEngine, terminalEngine(GhosttyEngine.id, ghosttyAvailable = false))
     }
 }
