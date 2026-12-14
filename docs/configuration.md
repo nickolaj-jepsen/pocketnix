@@ -66,6 +66,9 @@ On the phone:
   newest first; Share selection; Share transcript (the shell's scrollback,
   even from inside a full-screen program); and Reset terminal (modes and
   colours, not the screen).
+- On the ghostty engine that menu and the command palette also offer
+  Previous prompt and Next prompt, which scroll to the prompts a shell
+  marked with OSC 133; without marks they do nothing.
 
 ## Port forwards
 
