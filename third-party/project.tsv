@@ -1,6 +1,12 @@
 # What's in this repository and carried by the APK: name, version, licence, upstream, how it's carried,
 # the native libraries it names, and its licence texts by repository path.
-pocketnix		GPL-3.0-or-later	https://github.com/nickolaj-jepsen/pocketnix	the app and its native libraries	libpocketnix_core.so,libpocketnix_gui.so,libpocketnix_qemu.so	LICENSE
+pocketnix		GPL-3.0-or-later	https://github.com/nickolaj-jepsen/pocketnix	the app and its native libraries	libpocketnix_core.so,libpocketnix_ghostty.so,libpocketnix_gui.so,libpocketnix_qemu.so	LICENSE
 Termux's terminal libraries	8629e632	GPL-3.0-only, with Apache-2.0 parts from Terminal Emulator for Android, unmarked upstream	https://github.com/termux/termux-app	terminal-emulator and terminal-view, modified by this project to run over a stream; each changed file says so, with the date		LICENSE,third-party/texts/Apache-2.0.txt,third-party/texts/termux-LICENSE.md
 wcwidth's tables		MIT	https://github.com/jquast/wcwidth	WcWidth, in the terminal library		third-party/texts/wcwidth-LICENSE.txt
 Zstandard	1.5.7	BSD-3-Clause	https://github.com/facebook/zstd	its decoder, static in libpocketnix_gui.so		feature-gui/src/main/cpp/zstd/LICENSE
+libghostty-vt	1.1.0	MIT	https://github.com/ghostty-org/ghostty	the terminal parser of the ghostty engine, static in libpocketnix_ghostty.so		third-party/texts/ghostty-LICENSE.txt
+uucode	0.2.0	MIT, with Unicode-3.0 data and a UTF-8 decoder under Bjoern Hoehrmann's MIT-style licence	https://github.com/jacobsandlund/uucode	vendored by libghostty-vt, static in libpocketnix_ghostty.so		third-party/texts/uucode-LICENSE.md,third-party/texts/uucode-LICENSE_unicode.txt,third-party/texts/uucode-LICENSE_Bjoern_Hoehrmann.txt
+Highway	1.2.0	BSD-3-Clause (offered as Apache-2.0 OR BSD-3-Clause)	https://github.com/google/highway	vendored by libghostty-vt, static in libpocketnix_ghostty.so		third-party/texts/highway-LICENSE-BSD3.txt
+simdutf	9.0.0	MIT (offered as Apache-2.0 OR MIT)	https://github.com/simdutf/simdutf	vendored by libghostty-vt, static in libpocketnix_ghostty.so		third-party/texts/simdutf-LICENSE-MIT.txt
+Wuffs	0.4.0-alpha.10	MIT (offered as Apache-2.0 OR MIT)	https://github.com/google/wuffs	vendored by libghostty-vt, static in libpocketnix_ghostty.so		third-party/texts/wuffs-LICENSE-MIT.txt
+translate_c	2.0.0	MIT	https://github.com/ziglang/translate-c	vendored by libghostty-vt, static in libpocketnix_ghostty.so		third-party/texts/translate_c-LICENSE.txt

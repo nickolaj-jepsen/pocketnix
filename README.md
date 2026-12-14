@@ -53,7 +53,8 @@ The guest compositor (`compositor/`) started from
 [wprs](https://github.com/wayland-transpositor/wprs) and stays Apache-2.0
 (see `compositor/LICENSE` and `compositor/NOTICE`). The app's zstd decoder
 (`feature-gui/src/main/cpp/zstd`) is [Zstandard](https://github.com/facebook/zstd)'s,
-under its BSD licence.
+under its BSD licence. The ghostty terminal engine is [libghostty-vt](https://github.com/ghostty-org/ghostty)
+(MIT) and the projects it vendors, whose licences are in `third-party/project.tsv` and the app's About.
 
 Earlier releases (`v0.1.0`'s README says so) carried parts of the AVF engine ported from
 [Podroid](https://github.com/ExTV/Podroid), under GPL-2.0-or-later. The tree no longer holds
