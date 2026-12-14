@@ -103,7 +103,11 @@ draws. A keyboard resizes the desktop, unless it would leave too little of it.
   commits a stale frame, an earlier one again (motion jumps back), or one
   torn in one-row spans (seen with vkcube on a Pixel 8 Pro, in about a
   third of its frames): the frames are wrong as the app commits them,
-  before pocketnix sees them.
+  before pocketnix sees them. A likely cause, not confirmed on a phone:
+  gfxstream flushes the host's caches at `vkQueueSubmit` only under its
+  renderer feature `VulkanDisableCoherentMemoryAndEmulate`, which AVF leaves
+  off unless the app asks for it in the VM's GPU config, and pocketnix
+  doesn't ask.
 - Sound is playback only: PipeWire's "Android" output, which the app plays.
   Debug builds can use AVF's virtio-snd instead, turned on from a scripted
   start (see [Development](development.md)), which costs the guest-RAM frames
