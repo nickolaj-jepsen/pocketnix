@@ -52,14 +52,25 @@ class PtyBackendReattachTest {
         val done = CountDownLatch(1)
         val output = CountDownLatch(1)
         private val shown = ByteArrayOutputStream()
+        private val kinds = StringBuilder()
 
         @Volatile var reason: String? = null
 
         /** Every byte delivered, as a string of ISO-8859-1 chars. */
         fun shown(): String = synchronized(shown) { shown.toString(Charsets.ISO_8859_1.name()) }
 
-        override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
-            synchronized(shown) { shown.write(data, offset, count) }
+        /** Per byte of [shown], `r` if it came as replay and `l` if as live output. */
+        fun kinds(): String = synchronized(shown) { kinds.toString() }
+
+        override fun onOutput(data: ByteArray, offset: Int, count: Int) = deliver(data, offset, count, 'l')
+
+        override fun onReplay(data: ByteArray, offset: Int, count: Int) = deliver(data, offset, count, 'r')
+
+        private fun deliver(data: ByteArray, offset: Int, count: Int, kind: Char): Boolean {
+            synchronized(shown) {
+                shown.write(data, offset, count)
+                repeat(count) { kinds.append(kind) }
+            }
             output.countDown()
             return true
         }
@@ -129,7 +140,7 @@ class PtyBackendReattachTest {
     @Test
     fun aReplayFromAnotherOffsetStartsTheTerminalOverOutsideACharacter() {
         // The agent's ring dropped bytes: its replay starts at 100, past what was asked, on an é's continuation byte.
-        val agent = FakeAgent(answer = { mapOf("tab" to "kept", "offset" to 100L) }) { c ->
+        val agent = FakeAgent(answer = { mapOf("tab" to "kept", "offset" to 100L, "end" to 103L) }) { c ->
             Frames.write(c.output, Frames.DATA, byteArrayOf(0xa9.toByte()) + "hello".toByteArray())
             while (Frames.read(c.input) != null) Unit
         }.also { agents += it }
@@ -140,7 +151,38 @@ class PtyBackendReattachTest {
         assertEquals("the offset counts every byte the agent sent", 106L, backend.received)
         // RIS, then ED 3, then the replay from its first whole character.
         assertEquals("\u001bc\u001b[3Jhello", exit.shown())
+        assertEquals("the skipped byte is the replay's too", "llllllrrlll", exit.kinds())
         backend.close()
+    }
+
+    /** A reattach whose agent sends [frames] after a Hello answering with [answer]; its sink, once [output] is all shown. */
+    private fun replayed(answer: Map<String, Any>, frames: List<String>, output: String): Exit {
+        val agent = FakeAgent(answer = { answer }) { c ->
+            for (f in frames) Frames.write(c.output, Frames.DATA, f.toByteArray())
+            while (Frames.read(c.input) != null) Unit
+        }.also { agents += it }
+        val backend = PtyBackend(agent.dialer, "shell", "test", reattach = "kept", offset = 40)
+        val exit = Exit()
+        backend.start(80, 24, 1, 1, exit)
+        awaitUntil("the output $frames") { exit.shown() == output }
+        backend.close()
+        return exit
+    }
+
+    @Test
+    fun theBytesBeforeTheHellosEndAreReplayWhereverTheFramesSplit() {
+        val output = "replay+live"
+        for (split in 0..output.length) {
+            val frames = listOf(output.take(split), output.drop(split)).filter { it.isNotEmpty() }
+            val exit = replayed(mapOf("tab" to "kept", "offset" to 40L, "end" to 47L), frames, output)
+            assertEquals("frames $frames", "rrrrrrrllll", exit.kinds())
+        }
+    }
+
+    @Test
+    fun aHelloWithoutAnEndMarksNothingAsReplay() {
+        val exit = replayed(mapOf("tab" to "kept", "offset" to 40L), listOf("replay", "+live"), "replay+live")
+        assertEquals("lllllllllll", exit.kinds())
     }
 
     @Test

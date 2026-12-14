@@ -94,6 +94,8 @@ class PtyBackend(
             stream = s
             agentTab = tab
             received = hello.optLong("offset")
+            // Sent again, so the terminal mustn't answer it; an agent that doesn't say where it ends sends none as such.
+            var replay = (hello.optLong("end", received) - received).coerceAtLeast(0)
             // The agent's ring dropped bytes, or this tab shows none of the session yet: the replay doesn't join what the
             // model holds. A replay can start inside an escape sequence, which the model then reads as text: a known limit.
             var joining = reattach == null || received == offset
@@ -110,14 +112,18 @@ class PtyBackend(
                 val f = Frames.read(s.input) ?: break
                 when (f.type) {
                     Frames.DATA -> {
-                        received += f.payload.size
+                        val size = f.payload.size
+                        received += size
                         var from = 0
                         if (!joining) {
                             // Not inside a character: its first bytes went with the gap.
-                            while (from < f.payload.size && f.payload[from].toInt() and 0xc0 == 0x80) from++
-                            joining = from < f.payload.size
+                            while (from < size && f.payload[from].toInt() and 0xc0 == 0x80) from++
+                            joining = from < size
                         }
-                        if (from < f.payload.size && !sink.onOutput(f.payload, from, f.payload.size - from)) break
+                        val live = maxOf(from, minOf(replay, size.toLong()).toInt())
+                        replay -= minOf(replay, size.toLong())
+                        if (from < live && !sink.onReplay(f.payload, from, live - from)) break
+                        if (live < size && !sink.onOutput(f.payload, live, size - live)) break
                     }
 
                     Frames.EXIT -> {

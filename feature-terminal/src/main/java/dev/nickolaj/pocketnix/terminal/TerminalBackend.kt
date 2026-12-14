@@ -40,6 +40,12 @@ interface TerminalBackend {
         fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean
 
         /**
+         * Output the session wrote before this backend attached, sent again ahead of the live output: shown as [onOutput]'s
+         * is, but nothing the terminal answers to it reaches the session, whose program asked long ago.
+         */
+        fun onReplay(data: ByteArray, offset: Int, count: Int): Boolean = onOutput(data, offset, count)
+
+        /**
          * The output that follows doesn't continue what came before (a replay past bytes the agent dropped): the terminal
          * starts over, scrollback included, before it. False once the session is gone.
          */
