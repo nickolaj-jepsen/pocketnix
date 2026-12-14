@@ -169,8 +169,11 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
 - A tab needs nothing from the control stream, so a stuck control channel
   doesn't freeze terminals.
 - A tab's session outlives its lost pty stream: the agent keeps it running
-  and keeps its latest output, and reopening the tab reattaches the session
-  into a new terminal that replays that output. Closing a tab says so on the
+  and keeps its latest output. When the control link returns, each dropped tab
+  reattaches by itself and continues its terminal from the bytes it has read,
+  and a live session no tab shows (after an app restart) gets a tab that starts
+  from a reset and replays the output the agent kept; the agent's `sessions`
+  request lists them. Closing a tab says so on the
   stream (`FrameClose`), and the agent hangs the session up. With a peer below
   `TerminalReattachVersion`, any end of the stream hangs it up.
 - The app pings a quiet control stream and drops one that stays silent, so a
