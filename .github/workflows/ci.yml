@@ -74,6 +74,8 @@ jobs:
         run: |
           drv=$(nix eval --raw .#checks.x86_64-linux.ghostty-fuzz.drvPath)
           { nix-store -qR --include-outputs "$drv" 2>/dev/null || true; } | { grep -E -- '-libghostty-vt-[^/]*$' || true; } | { grep -v '\.drv$' || true; } > kept
+          # The daemon, as root, made the store's directories when it read it as a substituter.
+          sudo chown -R "$USER" ~/ci-store
           [ ! -s kept ] || { xargs nix copy --to "file://$HOME/ci-store" < kept && echo kept=true >> "$GITHUB_OUTPUT"; }
       - if: ${{ steps.keep.outputs.kept == 'true' }}
         uses: actions/cache/save@v4
@@ -149,6 +151,8 @@ jobs:
           prog=$(nix eval --raw .#apps.x86_64-linux.gradle.program)
           [ -e "$prog" ] || exit 0
           nix-store -qR "$prog" | { grep -E -- '-(libghostty-vt-[^/]*|pocketnix-ghostty-jni)$' || true; } > kept
+          # The daemon, as root, made the store's directories when it read it as a substituter.
+          sudo chown -R "$USER" ~/ci-store
           [ ! -s kept ] || { xargs nix copy --to "file://$HOME/ci-store" < kept && echo kept=true >> "$GITHUB_OUTPUT"; }
       - if: ${{ steps.keep.outputs.kept == 'true' }}
         uses: actions/cache/save@v4
