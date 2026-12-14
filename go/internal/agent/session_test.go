@@ -55,6 +55,10 @@ func TestPTYReattachReplaysWhatWasMissed(t *testing.T) {
 	if p.Tab != tab || p.Offset != off {
 		t.Errorf("reattached tab %q at %d, want %q at %d", p.Tab, p.Offset, tab, off)
 	}
+	// "started\r\n" and "missed-output\r\n": the replay ends where the session's output did.
+	if p.End != 24 {
+		t.Errorf("the replay ends at %d, want 24", p.End)
+	}
 	p.Write([]byte("live-input\r"))
 	out := readUntil(t, p, "live-input")
 	if n := strings.Count(out, "missed-output"); n != 1 || strings.Contains(out, "started") {
@@ -187,6 +191,10 @@ func TestPTYDetachedFloodNeitherBlocksNorGrows(t *testing.T) {
 	readUntil(t, p, "flood-done\r\n")
 	if end := p.Received(); p.Offset != end-agent.SessionRing {
 		t.Errorf("the replay starts at %d, want the session's end %d less the ring's %d", p.Offset, end, agent.SessionRing)
+	}
+	// "started\r\n", the flood with its "\r\n", and "flood-done\r\n".
+	if p.End != 3_000_023 {
+		t.Errorf("the replay ends at %d, want 3000023", p.End)
 	}
 }
 

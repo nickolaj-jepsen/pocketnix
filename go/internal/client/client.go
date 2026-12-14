@@ -520,6 +520,9 @@ type PTY struct {
 	// Offset is where the session's output this stream reads starts
 	// ([protocol.Hello] Offset): 0 for a new session.
 	Offset int64
+	// End is where the output sent again ends on a reattach ([protocol.Hello]
+	// End): 0 when the agent didn't say.
+	End int64
 
 	conn net.Conn
 	wmu  sync.Mutex
@@ -570,7 +573,7 @@ func (c *Client) OpenPTY(o PTYOptions) (*PTY, error) {
 		return nil, err
 	}
 	reattach = reattach && hello.Features[protocol.FeatureTerminal] >= protocol.TerminalReattachVersion
-	return &PTY{Tab: hello.Tab, Offset: hello.Offset, conn: conn, reattach: reattach}, nil
+	return &PTY{Tab: hello.Tab, Offset: hello.Offset, End: hello.End, conn: conn, reattach: reattach}, nil
 }
 
 // Read returns session output. After the session ends it returns io.EOF and

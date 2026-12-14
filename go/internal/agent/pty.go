@@ -177,6 +177,8 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 		return
 	}
 	replay, from := s.ring.since(hello.Offset)
+	// Output past it goes to a, behind the replay.
+	end := s.ring.end
 	done, status, old := s.done, s.status, s.att
 	// Held until the replay is out: live output waits behind it.
 	a.w.mu.Lock()
@@ -189,7 +191,7 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 		old.c.Close()
 	}
 	h := t.core.hello(v)
-	h.Tab, h.Offset = s.id, from
+	h.Tab, h.Offset, h.End = s.id, from, end
 	err := protocol.WriteJSON(unlocked{a.w}, h)
 	for len(replay) > 0 && err == nil {
 		n := min(len(replay), ptyChunk)

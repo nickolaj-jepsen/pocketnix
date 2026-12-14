@@ -134,6 +134,10 @@ type Hello struct {
 	// starts, past the app's when the agent no longer keeps the bytes between.
 	// An app's past what the session wrote is refused with [CodeInvalid].
 	Offset int64 `json:"offset,omitempty"`
+	// End is the agent's on a reattaching PTY: the session's output count when
+	// the stream attached, so the bytes from Offset to End are output sent
+	// again, and what follows is new. Absent, the app can't tell them apart.
+	End int64 `json:"end,omitempty"`
 	// Forward and udp: the guest port on 127.0.0.1.
 	Port int `json:"port,omitempty"`
 
