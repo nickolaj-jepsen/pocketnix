@@ -267,6 +267,65 @@ class TerminalFeatureTest {
         assertSame(again, harness.onHost { terminal.tabs.all().first { it.id == tab.id } })
     }
 
+    /** Lets [terminal] open its first tab on [guest], loses the tab's stream and returns the tab reopened. */
+    private fun dropAndReopen(guest: Guest, terminal: TerminalFeature): Tab {
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val tab = harness.onHost { terminal.running().single() }
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the tab's end") {
+            tab.drainOutput()
+            tab.ended
+        }
+        return harness.onHost { terminal.reopenTab(tab.id) }!!
+    }
+
+    @Test
+    fun aDroppedTabReattachesItsSession() {
+        val guest = Guest()
+        dropAndReopen(guest, feature(guest))
+        val hello = guest.nextPty()
+        assertEquals("agent-tab", hello.getString("tab"))
+        assertEquals(0L, hello.getLong("offset"))
+    }
+
+    @Test
+    fun aDroppedTabOfAnOlderAgentStartsANewSession() {
+        val guest = Guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1))
+        dropAndReopen(guest, feature(guest))
+        assertFalse(guest.nextPty().has("tab"))
+    }
+
+    @Test
+    fun closingADroppedTabReattachesItsSessionToEndIt() {
+        val guest = Guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val tab = harness.onHost { terminal.running().single() }
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the tab's end") {
+            tab.drainOutput()
+            tab.ended
+        }
+        harness.onHost { terminal.tabs.close(tab.id) }
+        assertEquals("agent-tab", guest.nextPty().getString("tab"))
+    }
+
+    @Test
+    fun aSessionTheAgentNoLongerHasEndsItsTabAndTheNextReopenStartsAgain() {
+        val guest = Guest(refuse = { hello -> Refusal("no session", Wire.CODE_NOT_FOUND).takeIf { hello.has("tab") } })
+        val terminal = feature(guest)
+        val gone = dropAndReopen(guest, terminal)
+        harness.awaitTrue("the reattach's refusal") {
+            gone.drainOutput()
+            gone.ended
+        }
+        assertTrue(harness.onHost { gone.model.transcript(TerminalModel.Screen.ACTIVE) }.contains(PtyBackend.SESSION_GONE))
+        harness.onHost { terminal.reopenTab(gone.id) }!!
+        assertFalse(guest.nextPty().has("tab"))
+    }
+
     @Test
     fun typingReachesTheTabsStream() {
         val guest = Guest()

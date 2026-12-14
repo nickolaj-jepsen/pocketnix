@@ -104,7 +104,7 @@ class SshEngineTest {
         val ctl = ControlChannel(scope, "test")
         ctl.start(running())
         val up = ctl.awaitUp()
-        assertEquals(1, up.features?.get("terminal"))
+        assertEquals(2, up.features?.get("terminal"))
         assertEquals("shell", withTimeout(TIMEOUT_MS) { ctl.config.filterNotNull().first() }.defaultProfile)
         assertTrue(ctl.request("ping"))
         ctl.stop()

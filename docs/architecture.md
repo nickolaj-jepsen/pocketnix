@@ -168,6 +168,11 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
 
 - A tab needs nothing from the control stream, so a stuck control channel
   doesn't freeze terminals.
+- A tab's session outlives its lost pty stream: the agent keeps it running
+  and keeps its latest output, and reopening the tab reattaches the session
+  into a new terminal that replays that output. Closing a tab says so on the
+  stream (`FrameClose`), and the agent hangs the session up. With a peer below
+  `TerminalReattachVersion`, any end of the stream hangs it up.
 - The app pings a quiet control stream and drops one that stays silent, so a
   hung guest shows as "agent absent", never as running.
 - Both Hellos carry a features map, the sender's feature names and the

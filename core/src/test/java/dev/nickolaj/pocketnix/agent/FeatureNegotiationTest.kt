@@ -64,10 +64,10 @@ class FeatureNegotiationTest {
 
         val (s, legacyAppReply) = agent.dialer.open(Protocol.hello(Wire.STREAM_CONTROL, "test").apply { remove("features") })
         s.close()
-        assertEquals(1, Protocol.features(legacyAppReply)?.get("terminal"))
+        assertEquals(2, Protocol.features(legacyAppReply)?.get("terminal"))
 
         val (up, cfg) = control(agent.dialer)
-        assertEquals(1, up.features?.get("terminal"))
+        assertEquals(2, up.features?.get("terminal"))
         assertEquals(1, up.features?.get("hostfs"))
         assertTrue(up.serves("gui"))
         assertFalse(up.serves("teleport"))
@@ -82,7 +82,7 @@ class FeatureNegotiationTest {
         val hello = hellos.poll(5, TimeUnit.SECONDS)
         assertNotNull("the fake got no Hello", hello)
         val features = Protocol.features(hello!!)
-        assertEquals(1, features?.get("terminal"))
+        assertEquals(2, features?.get("terminal"))
         assertEquals(1, features?.get("gui"))
     }
 

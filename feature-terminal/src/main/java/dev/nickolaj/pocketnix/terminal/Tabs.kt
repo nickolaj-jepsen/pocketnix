@@ -17,7 +17,9 @@ class Tab(
     val model: TerminalModel,
     /** What made [model]; it stays for the tab's whole life, across a reopen. */
     val engine: TerminalEngine,
-    private val agentTab: () -> String = { "" }
+    private val agentTab: () -> String = { "" },
+    /** What [model] runs on, told when the tab closes. */
+    private val backend: TerminalBackend? = null
 ) {
     sealed interface Kind {
         /** The hvc0 console: always there, never closed, the way in when the agent isn't. */
@@ -39,6 +41,11 @@ class Tab(
             Kind.Console -> "console"
             is Kind.Pty -> tabTitle(userTitle, model.title, kind.name)
         }
+
+    /** The tab is closed for good: [backend]'s [TerminalBackend.discard]. */
+    internal fun discard() {
+        backend?.discard()
+    }
 
     /** A terminal tab whose session is over; the console never ends. */
     val ended: Boolean get() = kind != Kind.Console && !model.running
@@ -149,7 +156,7 @@ class Tabs(
     /** A tab of [kind] on [backend], selected; [agentTab]: the agent's id for the session once it has one. */
     fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab {
         val engine = tabEngine()
-        val tab = Tab(nextId++, kind, model(engine, backend), engine, agentTab)
+        val tab = Tab(nextId++, kind, model(engine, backend), engine, agentTab, backend)
         _tabs.update { it + tab }
         select(tab.id)
         return tab
@@ -163,7 +170,7 @@ class Tabs(
      */
     fun reopen(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, agentTab).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, agentTab, backend).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -204,6 +211,7 @@ class Tabs(
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (tab.kind == Tab.Kind.Console) return
         tab.model.finish()
+        tab.discard()
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)

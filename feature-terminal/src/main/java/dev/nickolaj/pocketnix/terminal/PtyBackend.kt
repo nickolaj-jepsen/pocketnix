@@ -8,17 +8,24 @@ import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
+import dev.nickolaj.pocketnix.agent.serves
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A terminal tab: one PTY stream to the agent, running [profile] (null for the default), or [command] in its login shell. */
+/**
+ * A terminal tab: one PTY stream to the agent, running [profile] (null for the default), or [command] in its login shell.
+ * With [reattach] it is instead the agent's session of that id, kept through a lost link, whose output it gets from
+ * [offset] on; a session the agent no longer has, or an agent that answers with another, ends it with [SESSION_GONE].
+ */
 class PtyBackend(
     private val dialer: AgentDialer,
     private val profile: String?,
     private val appVersion: String,
-    private val command: String? = null
+    private val command: String? = null,
+    private val reattach: String? = null,
+    private val offset: Long = 0
 ) : TerminalBackend {
     @Volatile private var stream: AgentStream? = null
     private val connected = CountDownLatch(1)
@@ -26,13 +33,29 @@ class PtyBackend(
     private val exited = AtomicBoolean(false)
     private val dropped = AtomicBoolean(false)
 
-    // Resizes come from the main thread, which mustn't block on the socket.
+    // Resizes and the close come from the main thread, which mustn't block on the socket.
     private val sender = Executors.newSingleThreadExecutor { r -> Thread(r, "pty-resize").apply { isDaemon = true } }
     private lateinit var sink: TerminalBackend.Sink
 
-    /** The agent's id for the session (`POCKETNIX_TAB` in its environment), "" until its Hello arrives. */
-    @Volatile var agentTab = ""
+    /** The agent's id for the session (`POCKETNIX_TAB` in its environment): [reattach], or "" until its Hello arrives. */
+    @Volatile var agentTab = reattach ?: ""
         private set
+
+    /** The session's output offset this stream has reached: what a reattach names to get only what follows. */
+    @Volatile var received = 0L
+        private set
+
+    /** Whether the agent keeps the session through a lost link: it serves [Wire.TERMINAL_REATTACH_VERSION]. */
+    @Volatile private var reattachable = false
+
+    /**
+     * The stream ended as a lost link, or a reattach couldn't be made, and the agent keeps the session [agentTab] for a
+     * reattach; set before [TerminalBackend.Sink.onExit].
+     */
+    @Volatile var resumable = false
+        private set
+
+    private val keptEnded = AtomicBoolean(false)
 
     override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
         this.sink = sink
@@ -47,18 +70,25 @@ class PtyBackend(
                 Protocol.hello(Wire.STREAM_PTY, appVersion) {
                     profile?.let { put("profile", it) }
                     command?.let { put("command", it) }
+                    reattach?.let { put("tab", it).put("offset", offset) }
                     put("rows", rows)
                     put("cols", columns)
                 }
             )
-            stream = s
-            agentTab = hello.optString("tab")
-            connected.countDown()
-            // Closed while dialing: close() found no stream to close.
-            if (closed.get()) {
-                runCatching { s.close() }
+            reattachable = Protocol.features(hello).serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION)
+            val tab = hello.optString("tab")
+            if (reattach != null && tab != reattach) {
+                // An agent that doesn't reattach started a new session instead: end it, as no tab shows it.
+                runCatching { s.use { if (reattachable) Frames.write(s.output, Frames.CLOSE, ByteArray(0)) } }
+                reason = SESSION_GONE
                 return
             }
+            stream = s
+            agentTab = tab
+            received = hello.optLong("offset")
+            connected.countDown()
+            // Closed while dialing: close()'s task, waiting for the stream, hangs it up.
+            if (closed.get()) return
             if (dropped.get()) {
                 runCatching { s.close() }
                 reason = CONNECTION_LOST
@@ -67,7 +97,10 @@ class PtyBackend(
             while (true) {
                 val f = Frames.read(s.input) ?: break
                 when (f.type) {
-                    Frames.DATA -> if (!sink.onOutput(f.payload, 0, f.payload.size)) break
+                    Frames.DATA -> {
+                        received += f.payload.size
+                        if (!sink.onOutput(f.payload, 0, f.payload.size)) break
+                    }
 
                     Frames.EXIT -> {
                         status = Frames.exitStatus(f.payload)
@@ -77,7 +110,7 @@ class PtyBackend(
             }
             if (status == null && !closed.get()) reason = CONNECTION_LOST
         } catch (e: AgentException) {
-            reason = "The agent refused the session: ${e.message}"
+            reason = if (reattach != null && e.code == Wire.CODE_NOT_FOUND) SESSION_GONE else "The agent refused the session: ${e.message}"
         } catch (e: IOException) {
             if (!closed.get()) {
                 Log.w(TAG, "pty stream failed", e)
@@ -88,7 +121,18 @@ class PtyBackend(
             reason = "Session failed: ${e.message ?: e.javaClass.simpleName}"
         } finally {
             connected.countDown()
-            close()
+            if (closed.compareAndSet(false, true)) {
+                sender.shutdown()
+                stream?.let { runCatching { it.close() } }
+            }
+            resumable = when {
+                reason == CONNECTION_LOST -> reattachable && agentTab.isNotEmpty()
+
+                // The dial failed, which leaves the session as it was.
+                reattach != null && stream == null -> reason != null && reason != SESSION_GONE
+
+                else -> false
+            }
             if (exited.compareAndSet(false, true)) sink.onExit(status, reason)
         }
     }
@@ -118,21 +162,54 @@ class PtyBackend(
         }
     }
 
+    /** Hangs the session up: an agent that keeps sessions through a lost link is told so before the stream ends. */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        sender.execute {
+            connected.await()
+            val s = stream ?: run {
+                // Closed while a reattach dialed, and the dial failed: the session may be kept still.
+                if (reattach != null && keptEnded.compareAndSet(false, true)) endKept(reattach)
+                return@execute
+            }
+            if (reattachable) runCatching { synchronized(s) { Frames.write(s.output, Frames.CLOSE, ByteArray(0)) } }
+            runCatching { s.close() }
+        }
         sender.shutdown()
-        stream?.let { runCatching { it.close() } }
     }
 
-    /** The guest's streams end, which the session tells as a lost link, not a program's exit. */
+    /** The tab is gone: a session the agent kept for it ([resumable]) is told to close, best effort. */
+    override fun discard() {
+        if (resumable && keptEnded.compareAndSet(false, true)) endKept(agentTab)
+    }
+
+    /** Reattaches session [tab] only to send it [Frames.CLOSE], off the caller's thread; an agent that can't be reached isn't told. */
+    private fun endKept(tab: String) {
+        resumable = false
+        Thread({
+            runCatching {
+                val (s, hello) = dialer.open(Protocol.hello(Wire.STREAM_PTY, appVersion) { put("tab", tab).put("offset", received) })
+                s.use {
+                    if (hello.optString("tab") != tab) return@use
+                    Frames.write(s.output, Frames.CLOSE, ByteArray(0))
+                    // Until the agent ends the stream: one closed sooner can fail the replay ahead of the close, which
+                    // would leave the session detached.
+                    while (Frames.read(s.input) != null) Unit
+                }
+            }
+        }, "pty-close").apply { isDaemon = true }.start()
+    }
+
+    /** The guest's streams end, which the session tells as a lost link, not a program's exit; the agent may keep the session ([resumable]). */
     override fun disconnect() {
         // Before reading the stream: a dial under way sees this once it has one.
         dropped.set(true)
         stream?.let { runCatching { it.close() } }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "PtyBackend"
         const val CONNECTION_LOST = "Connection to the guest lost"
+        const val SESSION_GONE = "The guest no longer has this session"
     }
 }

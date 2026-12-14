@@ -27,6 +27,9 @@ interface TerminalBackend {
     /** The guest's streams are ending under the session: as [close], for a backend that can't tell a hang-up from a lost link. */
     fun disconnect() = close()
 
+    /** Its tab is closed, after [close]: a session that outlived the backend's end, kept for a reattach, ends too. */
+    fun discard() {}
+
     interface Sink {
         /** Output to show. Blocks while the terminal is behind; false once the session is gone. */
         fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean

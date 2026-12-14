@@ -11,6 +11,7 @@ object Frames {
     const val DATA = Wire.FRAME_DATA
     const val RESIZE = Wire.FRAME_RESIZE
     const val EXIT = Wire.FRAME_EXIT
+    const val CLOSE = Wire.FRAME_CLOSE
 
     // FileOpen streams.
     const val FILE_READ = Wire.FILE_FRAME_READ

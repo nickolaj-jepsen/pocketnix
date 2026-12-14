@@ -67,7 +67,7 @@ const (
 // features map. A change to a feature that a peer must know of bumps its
 // version.
 const (
-	FeatureTerminalVersion  = 1
+	FeatureTerminalVersion  = 2
 	FeatureForwardVersion   = 1
 	FeatureGUIVersion       = 1
 	FeatureVideoVersion     = 1
@@ -142,6 +142,11 @@ const (
 	// Agent to app: [status i32], the exit code, or minus the signal number
 	// that killed the process. The agent closes after it.
 	FrameExit byte = 0x02
+	// App to agent, no payload: the user closed the tab, so the agent hangs
+	// the session up. From an app serving TerminalReattachVersion, a pty
+	// stream that ends without it is a lost link, and the session runs on,
+	// detached.
+	FrameClose byte = 0x03
 	// [offset u64][length u32]; the answer's payload is up to length bytes,
 	// fewer only at the end of the file.
 	FileFrameRead byte = 0x10
@@ -345,6 +350,14 @@ const (
 	// carrying its ID, in any order. The app keeps a few open per folder;
 	// while it has none, the mount's operations fail with EIO.
 	StreamHostFS = "hostfs"
+)
+
+// Terminal sessions.
+const (
+	// The terminal feature's version from which a session outlives a dropped
+	// pty stream: the agent keeps its recent output, and a pty Hello naming
+	// its tab and the bytes read reattaches it.
+	TerminalReattachVersion = 2
 )
 
 // Protocol versions. Version is bumped on any incompatible change. Additive

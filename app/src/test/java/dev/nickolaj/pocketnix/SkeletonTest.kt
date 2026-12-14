@@ -94,7 +94,7 @@ class SkeletonTest {
         val ctl = ControlChannel(scope, "pocketnix skeleton")
         ctl.start(dialer)
         val up = withTimeout(10_000) { ctl.link.filterIsInstance<ControlChannel.Link.Up>().first() }
-        assertEquals(1, up.features?.get("terminal"))
+        assertEquals(2, up.features?.get("terminal"))
         assertTrue(up.serves("files"))
         ctl.stop()
     }

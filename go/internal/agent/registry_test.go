@@ -74,7 +74,7 @@ func TestFeaturesFromRegistry(t *testing.T) {
 	ctl, err := h.client.Control()
 	must(t, err)
 	defer ctl.Close()
-	for name, want := range map[string]int{"teleport": 3, "terminal": 1, "clipboard": 1} {
+	for name, want := range map[string]int{"teleport": 3, "terminal": 2, "clipboard": 1} {
 		if ctl.Features[name] != want {
 			t.Errorf("features[%q] = %d, want %d (map %v)", name, ctl.Features[name], want, ctl.Features)
 		}

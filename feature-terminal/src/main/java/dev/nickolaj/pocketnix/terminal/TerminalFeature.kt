@@ -32,7 +32,8 @@ import org.json.JSONObject
  * the config's theme and font. A tab needs nothing from the control link, so
  * tabs open, run and reopen while it's down, and a link's drop leaves them to
  * their own streams. The guest's stop ends their streams, as a stop that only
- * disconnects leaves the agent running: the tabs stay, ended. A switch of guest
+ * disconnects leaves the agent running: the tabs stay, ended, and a tab whose
+ * stream was lost reopens on its session if the agent kept it. A switch of guest
  * closes them, and takes the next guest's saved colours. An agent without the
  * terminal feature gets no tabs and no theme.
  */
@@ -119,14 +120,19 @@ class TerminalFeature(
         val cfg = control.config.value
         val name = profile ?: cfg?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
         val backend = backend(name, command) ?: return null
-        return tabs.open(Tab.Kind.Pty(name, command), backend) { backend.agentTab }
+        return tabs.open(Tab.Kind.Pty(name, command), backend) { backend.agentTab }.also { track(it.id, backend) }
     }
 
-    /** Starts ended tab [id] again in a new session of its profile and command ([Tabs.reopen]); null if it can't. */
+    /**
+     * Starts ended tab [id] again ([Tabs.reopen]): its session, if the agent kept it through a lost link, else a new
+     * session of its profile and command; null if it can't.
+     */
     fun reopenTab(id: Int): Tab? {
         val kind = tabs.all().firstOrNull { it.id == id && it.ended }?.kind as? Tab.Kind.Pty ?: return null
-        val backend = backend(kind.profile, kind.command) ?: return null
-        return tabs.reopen(id, backend) { backend.agentTab }
+        // From offset 0: the reopened tab's model is new, so the session's kept output redraws it.
+        val session = backends[id]?.takeIf { it.resumable }?.agentTab
+        val backend = backend(kind.profile, kind.command, session) ?: return null
+        return tabs.reopen(id, backend) { backend.agentTab }?.also { track(id, backend) }
     }
 
     /** Starts every ended terminal tab again, each in its place. */
@@ -134,9 +140,18 @@ class TerminalFeature(
         for (tab in tabs.all().filter { it.ended }) reopenTab(tab.id)
     }
 
-    private fun backend(profile: String, command: String?): PtyBackend? {
+    private fun backend(profile: String, command: String?, reattach: String? = null): PtyBackend? {
         if (unserved) return null
-        return dialer()?.let { PtyBackend(it, profile, appVersion, command) }
+        return dialer()?.let { PtyBackend(it, profile, appVersion, command, reattach) }
+    }
+
+    /** Each terminal tab's backend, by tab id: whether its session can be reattached. */
+    private val backends = HashMap<Int, PtyBackend>()
+
+    private fun track(id: Int, backend: PtyBackend) {
+        val open = tabs.all().mapTo(HashSet()) { it.id }
+        backends.keys.retainAll(open)
+        backends[id] = backend
     }
 
     /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */

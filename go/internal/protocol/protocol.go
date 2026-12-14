@@ -124,8 +124,16 @@ type Hello struct {
 	// profile's; the app's way to start a fetched program in a tab.
 	Command string `json:"command,omitempty"`
 	// Tab is the agent's on a PTY: the session's id, unique across agent
-	// restarts, which it sees as $POCKETNIX_TAB.
+	// restarts, which it sees as $POCKETNIX_TAB. On the app's, it reattaches
+	// that session ([TerminalReattachVersion]) instead of starting one, and
+	// Profile and Command are ignored; a session the agent doesn't have is
+	// refused with [CodeNotFound].
 	Tab string `json:"tab,omitempty"`
+	// Offset is a reattaching PTY's: on the app's Hello, how many bytes of the
+	// session's output it has; on the agent's, where the output it sends next
+	// starts, past the app's when the agent no longer keeps the bytes between.
+	// An app's past what the session wrote is refused with [CodeInvalid].
+	Offset int64 `json:"offset,omitempty"`
 	// Forward and udp: the guest port on 127.0.0.1.
 	Port int `json:"port,omitempty"`
 

@@ -32,7 +32,9 @@ func (c *Client) open(h protocol.Hello) (net.Conn, protocol.Hello, error) {
 	h.Version = protocol.Version
 	h.MinVersion = protocol.MinVersion
 	h.App = c.App
-	h.Features = protocol.Features()
+	if h.Features == nil {
+		h.Features = protocol.Features()
+	}
 	if err := protocol.WriteJSON(conn, h); err != nil {
 		conn.Close()
 		return nil, protocol.Hello{}, err
@@ -502,13 +504,33 @@ func sendAndAwaitDone(conn net.Conn, r io.Reader, done *protocol.Done) error {
 type PTY struct {
 	// Tab is the session's $POCKETNIX_TAB.
 	Tab string
+	// Offset is where the session's output this stream reads starts
+	// ([protocol.Hello] Offset): 0 for a new session.
+	Offset int64
 
 	conn net.Conn
 	wmu  sync.Mutex
+	// reattach is whether a dropped stream leaves the session running.
+	reattach bool
 
 	pending []byte
+	read    int64
 	exited  bool
 	status  int32
+}
+
+// PTYOptions are a pty stream's [Client.OpenPTY].
+type PTYOptions struct {
+	// Profile ("" for the default) and Command, as [Client.PTYCommand]'s.
+	Profile, Command string
+	Rows, Cols       int
+	// Reattach announces [protocol.TerminalReattachVersion]: a stream that
+	// ends without [PTY.Close] leaves the session running, detached.
+	Reattach bool
+	// Tab, when set, reattaches that session, whose output from Offset on
+	// comes first; it implies Reattach.
+	Tab    string
+	Offset int64
 }
 
 // PTY starts a session running profile ("" for the default) at the given size.
@@ -517,13 +539,25 @@ func (c *Client) PTY(profile string, rows, cols int) (*PTY, error) {
 }
 
 // PTYCommand is [Client.PTY] running command in the login shell instead
-// of the profile's, unless it's empty (protocol.Hello's Command).
+// of the profile's, unless it's empty (protocol.Hello's Command). The
+// session ends with its stream.
 func (c *Client) PTYCommand(profile, command string, rows, cols int) (*PTY, error) {
-	conn, hello, err := c.open(protocol.Hello{Stream: protocol.StreamPTY, Profile: profile, Command: command, Rows: rows, Cols: cols})
+	return c.OpenPTY(PTYOptions{Profile: profile, Command: command, Rows: rows, Cols: cols})
+}
+
+// OpenPTY opens a pty stream as o says.
+func (c *Client) OpenPTY(o PTYOptions) (*PTY, error) {
+	reattach := o.Reattach || o.Tab != ""
+	features := protocol.Features()
+	if !reattach {
+		features[protocol.FeatureTerminal] = protocol.TerminalReattachVersion - 1
+	}
+	conn, hello, err := c.open(protocol.Hello{Stream: protocol.StreamPTY, Features: features, Profile: o.Profile, Command: o.Command, Rows: o.Rows, Cols: o.Cols, Tab: o.Tab, Offset: o.Offset})
 	if err != nil {
 		return nil, err
 	}
-	return &PTY{Tab: hello.Tab, conn: conn}, nil
+	reattach = reattach && hello.Features[protocol.FeatureTerminal] >= protocol.TerminalReattachVersion
+	return &PTY{Tab: hello.Tab, Offset: hello.Offset, conn: conn, reattach: reattach}, nil
 }
 
 // Read returns session output. After the session ends it returns io.EOF and
@@ -550,8 +584,13 @@ func (p *PTY) Read(b []byte) (int, error) {
 	}
 	n := copy(b, p.pending)
 	p.pending = p.pending[n:]
+	p.read += int64(n)
 	return n, nil
 }
+
+// Received is the offset in the session's output that Read has reached: what
+// a reattach names to get only what follows.
+func (p *PTY) Received() int64 { return p.Offset + p.read }
 
 // Exit reports the exit status once Read has returned io.EOF.
 func (p *PTY) Exit() (int32, error) {
@@ -582,7 +621,18 @@ func (p *PTY) Resize(rows, cols int) error {
 }
 
 // Close hangs the session up.
-func (p *PTY) Close() error { return p.conn.Close() }
+func (p *PTY) Close() error {
+	if p.reattach {
+		p.wmu.Lock()
+		protocol.WriteFrame(p.conn, protocol.FrameClose, nil)
+		p.wmu.Unlock()
+	}
+	return p.conn.Close()
+}
+
+// Drop ends the stream as a lost link would: a session opened with
+// [PTYOptions.Reattach] runs on, detached; any other is hung up.
+func (p *PTY) Drop() error { return p.conn.Close() }
 
 // Forward opens a stream to TCP port on the guest's loopback.
 func (c *Client) Forward(port int) (net.Conn, error) {

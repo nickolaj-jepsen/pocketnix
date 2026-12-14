@@ -186,8 +186,8 @@ func TestHelloFeatures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h := <-sent; h.Features["terminal"] != 1 || h.Features["files"] != 1 {
-		t.Errorf("the client's Hello has features %v, want terminal 1 and files 1", h.Features)
+	if h := <-sent; h.Features["terminal"] != 2 || h.Features["files"] != 1 {
+		t.Errorf("the client's Hello has features %v, want terminal 2 and files 1", h.Features)
 	}
 	if ctl.Features != nil {
 		t.Errorf("a legacy agent's Control.Features = %v, want nil", ctl.Features)

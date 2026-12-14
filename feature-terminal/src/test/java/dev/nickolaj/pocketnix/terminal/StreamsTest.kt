@@ -31,7 +31,12 @@ class StreamsTest {
     @Test
     fun aTabClosedWhileDialingHangsUpItsStream() {
         val hungUp = CountDownLatch(1)
-        val agent = FakeAgent { c -> if (c.input.read() < 0) hungUp.countDown() }.also { servers += it }
+        val agent = FakeAgent { c ->
+            while (Frames.read(c.input) != null) {
+                // The close frame, then the stream's end.
+            }
+            hungUp.countDown()
+        }.also { servers += it }
         val dialing = CountDownLatch(1)
         val release = CountDownLatch(1)
         val slow = AgentDialer {

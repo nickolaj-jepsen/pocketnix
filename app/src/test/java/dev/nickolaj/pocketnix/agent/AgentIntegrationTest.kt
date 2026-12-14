@@ -335,6 +335,36 @@ class AgentIntegrationTest {
     }
 
     @Test
+    fun aDroppedPtySessionReattachesWithWhatItMissed() {
+        val goOn = File(dir, "go")
+        val printed = File(dir, "printed")
+        val first = Recorder()
+        val dropped = PtyBackend(dialer, "shell", "test", "echo started; until [ -e $goOn ]; do sleep 0.05; done; echo missed-output; touch $printed; exec cat")
+        dropped.start(80, 24, 10, 20, first)
+        first.awaitText("started")
+        dropped.disconnect()
+        assertTrue(first.done.await(10, TimeUnit.SECONDS))
+        assertTrue(dropped.resumable)
+        goOn.createNewFile()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!printed.exists()) {
+            check(System.currentTimeMillis() < deadline) { "the detached session printed nothing" }
+            Thread.sleep(20)
+        }
+
+        val sink = Recorder()
+        val pty = PtyBackend(dialer, "shell", "test", reattach = dropped.agentTab, offset = dropped.received)
+        pty.start(80, 24, 10, 20, sink)
+        pty.write("live-input\r".toByteArray(), 0, "live-input\r".length)
+        sink.awaitText("live-input")
+        val text = sink.text()
+        assertEquals(text, 1, Regex("missed-output").findAll(text).count())
+        assertTrue(text, "started" !in text)
+        pty.close()
+        assertTrue(sink.done.await(10, TimeUnit.SECONDS))
+    }
+
+    @Test
     fun unknownProfileIsReported() {
         val sink = Recorder()
         PtyBackend(dialer, "nope", "test").start(80, 24, 10, 20, sink)

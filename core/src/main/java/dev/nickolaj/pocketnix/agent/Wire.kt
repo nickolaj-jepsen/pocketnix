@@ -78,7 +78,7 @@ object Wire {
     const val TYPE_DONE = "done"
 
     // The version of each feature this tree serves, the values of a Hello's features map. A change to a feature that a peer must know of bumps its version.
-    const val FEATURE_TERMINAL_VERSION = 1
+    const val FEATURE_TERMINAL_VERSION = 2
     const val FEATURE_FORWARD_VERSION = 1
     const val FEATURE_GUI_VERSION = 1
     const val FEATURE_VIDEO_VERSION = 1
@@ -139,6 +139,9 @@ object Wire {
 
     /** Agent to app: [status i32], the exit code, or minus the signal number that killed the process. The agent closes after it. */
     const val FRAME_EXIT = 0x02
+
+    /** App to agent, no payload: the user closed the tab, so the agent hangs the session up. From an app serving TerminalReattachVersion, a pty stream that ends without it is a lost link, and the session runs on, detached. */
+    const val FRAME_CLOSE = 0x03
 
     /** [offset u64][length u32]; the answer's payload is up to length bytes, fewer only at the end of the file. */
     const val FILE_FRAME_READ = 0x10
@@ -294,6 +297,11 @@ object Wire {
 
     /** Carries one shared Android folder's file operations, Hello.Name naming the folder. The roles flip after the Hellos: the agent sends HostFSRequest frames and the app answers each with a HostFSReply frame carrying its ID, in any order. The app keeps a few open per folder; while it has none, the mount's operations fail with EIO. */
     const val STREAM_HOST_FS = "hostfs"
+
+    // Terminal sessions.
+
+    /** The terminal feature's version from which a session outlives a dropped pty stream: the agent keeps its recent output, and a pty Hello naming its tab and the bytes read reattaches it. */
+    const val TERMINAL_REATTACH_VERSION = 2
 
     /** The theme colors' keys, as a regular expression over the whole key; the app's theme drops any other. */
     const val COLOR_KEY = "foreground|background|cursor|color([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])"

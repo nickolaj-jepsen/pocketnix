@@ -390,6 +390,8 @@ func TestPTYSignalStatus(t *testing.T) {
 	}
 }
 
+// An app without reattach (client.PTY's Hello) hangs the session up by ending
+// its stream.
 func TestPTYHangupEndsSession(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	h := start(t, ptyConfig(`echo $$ > `+pidFile+`; echo started; while :; do sleep 1; done`), unixAddr)

@@ -73,7 +73,10 @@ class RigAgent(features: Map<String, Int>? = Protocol.FEATURES) : Closeable {
                 }
             }
 
-            Wire.STREAM_PTY -> {
+            Wire.STREAM_PTY -> if (c.hello.has("tab")) {
+                // A closed tab whose stream was lost reattaches its session only to end it: no tab of its own.
+                while (true) if ((Frames.read(c.input) ?: break).type == Frames.CLOSE) break
+            } else {
                 tabsOpened.incrementAndGet()
                 try {
                     while (Frames.read(c.input) != null) {

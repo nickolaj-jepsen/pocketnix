@@ -28,7 +28,7 @@ let
     {
       name = "FeatureTerminal";
       value = "terminal";
-      version = 1;
+      version = 2;
       doc = "Terminal tabs: the pty and font streams.";
     }
     {
@@ -675,6 +675,21 @@ in rec {
         }
       ];
     };
+    terminal = {
+      doc = "Terminal sessions.";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "TerminalReattachVersion";
+          value = 2;
+          doc = ''
+            The terminal feature's version from which a session outlives a dropped
+            pty stream: the agent keeps its recent output, and a pty Hello naming
+            its tab and the bytes read reattaches it.
+          '';
+        }
+      ];
+    };
     versions = {
       doc = ''
         Protocol versions. Version is bumped on any incompatible change.
@@ -805,6 +820,15 @@ in rec {
           doc = ''
             Agent to app: [status i32], the exit code, or minus the signal number
             that killed the process. The agent closes after it.
+          '';
+        }
+        {
+          name = "FrameClose";
+          value = 3;
+          doc = ''
+            App to agent, no payload: the user closed the tab, so the agent hangs the
+            session up. From an app serving TerminalReattachVersion, a pty stream that
+            ends without it is a lost link, and the session runs on, detached.
           '';
         }
         {

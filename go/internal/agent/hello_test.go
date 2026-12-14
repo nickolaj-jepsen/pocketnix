@@ -18,7 +18,7 @@ import (
 // or is a legacy app's without.
 func TestHelloFeatures(t *testing.T) {
 	h := start(t, baseConfig(), tcpAddr)
-	served := []string{"terminal", "forward", "gui", "audio", "files", "hostfs", "control", "managed", "host", "notify", "clipboard"}
+	served := map[string]int{"terminal": 2, "forward": 1, "gui": 1, "audio": 1, "files": 1, "hostfs": 1, "control": 1, "managed": 1, "host": 1, "notify": 1, "clipboard": 1}
 	for _, tc := range []struct {
 		name, stream string
 		app          map[string]int
@@ -34,9 +34,9 @@ func TestHelloFeatures(t *testing.T) {
 			must(t, protocol.WriteJSON(c, protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Stream: tc.stream, Features: tc.app}))
 			got, err := protocol.ReadHello(c)
 			must(t, err)
-			for _, f := range served {
-				if got.Features[f] != 1 {
-					t.Errorf("features[%q] = %d, want 1 (map %v)", f, got.Features[f], got.Features)
+			for f, v := range served {
+				if got.Features[f] != v {
+					t.Errorf("features[%q] = %d, want %d (map %v)", f, got.Features[f], v, got.Features)
 				}
 			}
 		})
