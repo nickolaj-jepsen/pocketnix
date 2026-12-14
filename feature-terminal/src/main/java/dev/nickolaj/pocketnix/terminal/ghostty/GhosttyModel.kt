@@ -309,6 +309,8 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
 
     internal fun scrollToBottom() = native(Unit, GhosttyNative::scrollToBottom)
 
+    internal fun scrollToPrompt(delta: Int) = native(Unit) { GhosttyNative.scrollToPrompt(it, delta) }
+
     internal fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): Boolean = native(false) { GhosttyNative.select(it, startRow, startColumn, endRow, endColumn) }
 
     internal fun selectWord(row: Int, column: Int): Boolean = native(false) { GhosttyNative.selectWord(it, row, column) }

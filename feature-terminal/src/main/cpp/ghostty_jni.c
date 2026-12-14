@@ -163,6 +163,12 @@ void FN(scrollToBottom)(JNIEnv *env, jobject self, jlong handle) {
   pn_scroll_to_bottom(term(handle));
 }
 
+void FN(scrollToPrompt)(JNIEnv *env, jobject self, jlong handle, jint delta) {
+  (void)env;
+  (void)self;
+  pn_scroll_to_prompt(term(handle), delta);
+}
+
 jboolean FN(select)(JNIEnv *env, jobject self, jlong handle, jint startRow, jint startColumn, jint endRow, jint endColumn) {
   (void)env;
   (void)self;

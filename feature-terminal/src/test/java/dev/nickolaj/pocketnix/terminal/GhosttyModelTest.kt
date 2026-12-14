@@ -3,11 +3,15 @@ package dev.nickolaj.pocketnix.terminal
 import android.view.KeyEvent
 import dev.nickolaj.pocketnix.terminal.TerminalModel.Screen
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
+import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyGrid
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyModel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -72,6 +76,23 @@ class GhosttyModelTest {
         val bytes = text.toByteArray()
         backend.sink.onOutput(bytes, 0, bytes.size)
         model.drainOutput()
+    }
+
+    // A command run at a prompt a shell marked with OSC 133, printing [lines] numbered lines.
+    private fun marked(prompt: String, command: String, lines: Int) = "$ESC]133;A$BEL$prompt\$ $ESC]133;B$BEL$command\r\n$ESC]133;C$BEL" +
+        (1..lines).joinToString("") { "$command $it\r\n" } + "$ESC]133;D;0$BEL"
+
+    // The text of the viewport's first row.
+    private fun topRow(): String {
+        val frame = ByteBuffer.allocateDirect(1 shl 18).order(ByteOrder.LITTLE_ENDIAN)
+        val grid = GhosttyGrid()
+        var full = true
+        do {
+            frame.clear()
+            frame.limit(model.render(frame, full))
+            full = false
+        } while (grid.apply(frame))
+        return grid.lines[0].text().trimEnd()
     }
 
     private fun palette(vararg colors: Pair<String, String>) = GhosttyEngine.defaultPalette.with(colors.toMap())
@@ -162,5 +183,43 @@ class GhosttyModelTest {
         backend.sink.onExit(null, "the reason given")
         model.drainOutput()
         assertTrue("the reason given" in model.transcript(Screen.ACTIVE))
+    }
+
+    @Test
+    fun aJumpLandsOnTheMarkedPromptsInTurn() {
+        output(marked("one", "ls", 8) + marked("two", "df", 8) + marked("three", "du", 8))
+        model.scrollToPrompt(-1)
+        assertEquals("three$ du", topRow())
+        model.scrollToPrompt(-1)
+        assertEquals("two$ df", topRow())
+        model.scrollToPrompt(1)
+        assertEquals("three$ du", topRow())
+    }
+
+    @Test
+    fun withoutMarksAJumpLeavesTheView() {
+        output((1..20).joinToString("\r\n") { "line $it" })
+        model.scroll(-5)
+        assertEquals("line 10", topRow())
+        model.scrollToPrompt(-1)
+        assertEquals("line 10", topRow())
+        model.scrollToPrompt(1)
+        assertEquals("line 10", topRow())
+    }
+
+    @Test
+    fun aMalformedOrEndlessMarkLeavesLaterMarksWorking() {
+        output("$ESC]133$BEL$ESC]133;$BEL$ESC]133;Zz;k=?;=;;$BEL$ESC]133;D;nan$BEL$ESC]133;A;k=\u00ff\u0000$BEL")
+        // Past the library's cap on one sequence, fed as a guest would send it.
+        val chunk = "x".repeat(1 shl 16)
+        output("$ESC]133;A;aid=")
+        repeat(160) { output(chunk) }
+        output(BEL)
+        output(marked("one", "ls", 8) + marked("two", "df", 8))
+        assertFalse("x".repeat(64) in model.transcript(Screen.MAIN))
+        model.scrollToPrompt(-1)
+        assertEquals("two$ df", topRow())
+        model.scrollToPrompt(-1)
+        assertEquals("one$ ls", topRow())
     }
 }

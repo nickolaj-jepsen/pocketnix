@@ -109,6 +109,10 @@ void pn_end_hold(pn_term *t);
 void pn_scroll(pn_term *t, int32_t rows);
 void pn_scroll_to_bottom(pn_term *t);
 
+// Moves the viewport's top to the prompt [delta] prompts back (negative) or on, of those the shell marked with
+// OSC 133, stopping at the oldest or the active area; nothing without marks.
+void pn_scroll_to_prompt(pn_term *t, int32_t delta);
+
 // Selects from one cell to another, inclusive. Rows count from the first of the active area, scrollback's being negative.
 // False, with the selection as it was, for a row that isn't there; columns are clamped to the row.
 bool pn_select(pn_term *t, int32_t start_row, int32_t start_column, int32_t end_row, int32_t end_column);

@@ -74,6 +74,9 @@ internal object GhosttyNative {
 
     external fun scrollToBottom(handle: Long)
 
+    /** Moves the viewport's top [delta] OSC 133 prompts back (negative) or on; nothing without marks. */
+    external fun scrollToPrompt(handle: Long, delta: Int)
+
     /** Selects between two cells, rows counted from the active area's first; false if a row isn't there. */
     external fun select(handle: Long, startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): Boolean
 

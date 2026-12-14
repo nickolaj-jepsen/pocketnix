@@ -196,6 +196,9 @@ static void app_step(pn_term *t, uint8_t op, const uint8_t *arg, size_t arg_len)
     case 20:
       pn_end_hold(t);
       break;
+    case 21:
+      if (arg_len >= 1) pn_scroll_to_prompt(t, (int8_t)arg[0]);
+      break;
     default:
       break;
   }

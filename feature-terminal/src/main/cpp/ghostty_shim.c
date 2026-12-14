@@ -955,6 +955,12 @@ void pn_scroll_to_bottom(pn_term *t) {
   ghostty_terminal_scroll_viewport(t->term, scroll);
 }
 
+void pn_scroll_to_prompt(pn_term *t, int32_t delta) {
+  GhosttyTerminalScrollViewport scroll = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT};
+  scroll.value.delta_prompt = delta;
+  ghostty_terminal_scroll_viewport(t->term, scroll);
+}
+
 static int32_t clamp_column(pn_term *t, int32_t column) {
   uint16_t columns = 1;
   ghostty_terminal_get(t->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
