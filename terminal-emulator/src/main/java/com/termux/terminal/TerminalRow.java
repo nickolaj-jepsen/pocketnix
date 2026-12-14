@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: OSC 8 links per cell; a cleared row isn't wrapped; growth fits rows one column wide.
+// Modified by the pocketnix project, 2026-12-14: OSC 8 links per cell; a cleared row isn't wrapped; growth fits rows one column wide; a self-copy keeps the cells' styles (termux-app #5424).
 package com.termux.terminal;
 
 import java.util.Arrays;
@@ -71,6 +71,8 @@ public final class TerminalRow {
         boolean startingFromSecondHalfOfWideChar = (sourceX1 > 0 && line.wideDisplayCharacterStartingAt(sourceX1 - 1));
         final char[] sourceChars = (this == line) ? Arrays.copyOf(line.mText, line.mText.length) : line.mText;
         final int[] sourceLinks = (this == line && mLinks != null) ? mLinks.clone() : line.mLinks;
+        // A self-copy writes cells it has yet to read.
+        final long[] sourceStyles = (this == line) ? line.mStyle.clone() : line.mStyle;
         int latestNonCombiningWidth = 0;
         for (int i = x1; i < x2; i++) {
             char sourceChar = sourceChars[i];
@@ -86,7 +88,7 @@ public final class TerminalRow {
                 sourceX1 += latestNonCombiningWidth;
                 latestNonCombiningWidth = w;
             }
-            setChar(destinationX, codePoint, line.getStyle(sourceX1), sourceLinks == null ? 0 : sourceLinks[sourceX1]);
+            setChar(destinationX, codePoint, sourceStyles[sourceX1], sourceLinks == null ? 0 : sourceLinks[sourceX1]);
         }
     }
 
