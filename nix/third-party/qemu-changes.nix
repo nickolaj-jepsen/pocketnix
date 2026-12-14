@@ -27,8 +27,8 @@
   };
   # nix/qemu-android/slirp-resolv-conf.nix's postPatch.
   libslirpPostPatch = {
-    pin = "3721ce069fb33e44f2e91dc0668e6bcd8f026628d7a2964a6425908bd38528d2";
-    date = "2026-11-03";
+    pin = "c5bca89e23e7f779fb19d5a03c2b714957c5ac29238e29fe65c54bb70acf69b4";
+    date = "2026-12-14";
     files = ["src/slirp.c"];
     what = "Reads the host's resolver from $SLIRP_RESOLV_CONF, as Android has no /etc/resolv.conf.";
   };
