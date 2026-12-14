@@ -185,7 +185,12 @@ class ControlProvider : ContentProvider() {
 
                 "menu" -> {
                     val id = tabId(arg ?: error("menu needs a tab id"))
-                    menu(out, extras) { actions().menu(tab(vm, id), null) }
+                    menu(out, extras) {
+                        val tab = tab(vm, id)
+                        // The screen's surface, while it shows this tab, as the menu on the screen offers it.
+                        val surface = terminal.tabs.surface?.takeIf { it.model === tab.model && it.jumpsToPrompts }
+                        actions().menu(tab, null, surface?.let { it::jumpToPrompt })
+                    }
                 }
 
                 "chip-menu" -> {

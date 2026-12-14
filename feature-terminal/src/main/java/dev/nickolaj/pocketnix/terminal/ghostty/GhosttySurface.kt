@@ -35,4 +35,8 @@ internal class GhosttySurface(context: Context, client: TerminalSurface.Client) 
     }
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
+
+    override val jumpsToPrompts: Boolean get() = true
+
+    override fun jumpToPrompt(delta: Int) = terminal.jumpToPrompt(delta)
 }

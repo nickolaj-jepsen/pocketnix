@@ -116,7 +116,7 @@ internal class TerminalTabs(
                     menuAt = null
                     c.clearStoredSelection()
                 }
-            ) { actions.menu(terminal.tabs.current(), c.storedSelection()) }
+            ) { actions.menu(terminal.tabs.current(), c.storedSelection(), c::jumpToPrompt.takeIf { c.jumpsToPrompts }) }
         }
     }
 

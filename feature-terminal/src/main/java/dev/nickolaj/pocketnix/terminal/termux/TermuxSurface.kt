@@ -59,6 +59,11 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
 
+    // New terminal features go on the ghostty engine only; Termux's emulator keeps no OSC 133 marks.
+    override val jumpsToPrompts: Boolean get() = false
+
+    override fun jumpToPrompt(delta: Int) = Unit
+
     private companion object {
         const val BLINK_MS = 500
     }

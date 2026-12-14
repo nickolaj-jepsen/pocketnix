@@ -224,6 +224,12 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         return model?.hyperlinkAt(viewportRowAt(y), columnAt(x))
     }
 
+    fun jumpToPrompt(delta: Int) {
+        val m = model ?: return
+        m.scrollToPrompt(delta)
+        invalidate()
+    }
+
     fun copyCells(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? {
         val m = model ?: return null
         if (!isLaidOut || !m.select(startRow, startColumn, endRow, endColumn)) return null

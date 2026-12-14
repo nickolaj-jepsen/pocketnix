@@ -161,6 +161,14 @@ internal class TerminalController(
      */
     fun paste(text: String, submit: Boolean): Boolean = surface?.model?.paste(text, submit) == true
 
+    /** Whether the current tab's engine offers [jumpToPrompt]. */
+    val jumpsToPrompts: Boolean get() = surface?.jumpsToPrompts == true
+
+    /** See [TerminalSurface.jumpToPrompt]. */
+    fun jumpToPrompt(delta: Int) {
+        surface?.jumpToPrompt(delta)
+    }
+
     private inner class Client : TerminalSurface.Client {
         override fun onScale(scale: Float): Float {
             if (scale < 0.9f || scale > 1.1f) {

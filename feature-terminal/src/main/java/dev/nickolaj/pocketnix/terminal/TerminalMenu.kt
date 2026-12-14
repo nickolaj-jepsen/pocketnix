@@ -16,6 +16,8 @@ import org.json.JSONObject
 const val OPEN_LINK = "Open link…"
 const val SHARE_SELECTION = "Share selection"
 const val RESET_TERMINAL = "Reset terminal"
+const val PREVIOUS_PROMPT = "Previous prompt"
+const val NEXT_PROMPT = "Next prompt"
 
 // Guest output is untrusted: these bound the main-thread work and the menu a tab's text can cause.
 // A longer plain URL isn't offered (browsers stop near this length too).
@@ -186,8 +188,9 @@ fun linkList(links: List<LinkAt>): List<String> = links.filter { it.url.length <
 fun linkLabel(url: String): String = if (url.length <= MAX_LINK_LABEL) url else url.take(MAX_LINK_LABEL / 2) + "…" + url.takeLast(MAX_LINK_LABEL - MAX_LINK_LABEL / 2 - 1)
 
 /**
- * The terminal's context menu: [links] as Open link…'s page, and sharing the
- * [selection] More… stored. Every action runs inside [guard]: a throw on the
+ * The terminal's context menu: [links] as Open link…'s page, sharing the
+ * [selection] More… stored, and, for an engine that offers it, [jumpToPrompt]
+ * by one prompt back or on. Every action runs inside [guard]: a throw on the
  * main thread would kill the app and the VM.
  */
 fun terminalMenu(
@@ -196,13 +199,18 @@ fun terminalMenu(
     open: (String) -> Unit,
     share: (String) -> Unit,
     shareTranscript: () -> Unit,
-    reset: () -> Unit
-): List<MenuAction> = listOf(
-    MenuAction(OPEN_LINK, enabled = links.isNotEmpty(), children = links.map { url -> MenuAction(linkLabel(url)) { guard("opening $url") { open(url) } } }),
-    MenuAction(SHARE_SELECTION, enabled = !selection.isNullOrEmpty()) { guard("sharing the selection") { selection?.let(share) } },
-    MenuAction(SHARE_TRANSCRIPT) { guard("sharing the transcript") { shareTranscript() } },
-    MenuAction(RESET_TERMINAL) { guard("resetting the terminal") { reset() } }
-)
+    reset: () -> Unit,
+    jumpToPrompt: ((Int) -> Unit)? = null
+): List<MenuAction> = buildList {
+    add(MenuAction(OPEN_LINK, enabled = links.isNotEmpty(), children = links.map { url -> MenuAction(linkLabel(url)) { guard("opening $url") { open(url) } } }))
+    if (jumpToPrompt != null) {
+        add(MenuAction(PREVIOUS_PROMPT) { guard("jumping to the previous prompt") { jumpToPrompt(-1) } })
+        add(MenuAction(NEXT_PROMPT) { guard("jumping to the next prompt") { jumpToPrompt(1) } })
+    }
+    add(MenuAction(SHARE_SELECTION, enabled = !selection.isNullOrEmpty()) { guard("sharing the selection") { selection?.let(share) } })
+    add(MenuAction(SHARE_TRANSCRIPT) { guard("sharing the transcript") { shareTranscript() } })
+    add(MenuAction(RESET_TERMINAL) { guard("resetting the terminal") { reset() } })
+}
 
 /** What the terminal's links and shares take from the app's other features. */
 interface TerminalLinks {
@@ -276,14 +284,15 @@ class TerminalActions(
         screens.flatMap { s -> linkList(plainLinks(model.rows(s), -model.scrollbackRows(s)) + model.hyperlinks(s)) }.distinct().take(MAX_LINKS)
     }
 
-    /** [tab]'s context menu, with the [selection] More… stored. */
-    fun menu(tab: Tab, selection: String?): List<MenuAction> = terminalMenu(
+    /** [tab]'s context menu, with the [selection] More… stored; [jumpToPrompt] is null for an engine without it. */
+    fun menu(tab: Tab, selection: String?, jumpToPrompt: ((Int) -> Unit)?): List<MenuAction> = terminalMenu(
         links(tab),
         selection,
         open = ::open,
         share = { links.shareText(it, name = "selection") },
         shareTranscript = { shareTranscript(tab) },
-        reset = { tab.model.reset() }
+        reset = { tab.model.reset() },
+        jumpToPrompt = jumpToPrompt
     )
 
     /** Shares [tab]'s scrollback, the shell's even while a full-screen program shows. */

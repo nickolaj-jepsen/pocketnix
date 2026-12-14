@@ -29,11 +29,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.guard
 
 /**
- * The command palette: the module's snippets and the user's shell history,
- * filtered as you type. Tapping a row types it into the current tab; ⏎ also
- * presses Enter.
+ * The command palette: the current tab's actions, the module's snippets and the
+ * user's shell history, filtered as you type. Tapping an action runs it; tapping
+ * any other row types it into the current tab, and its ⏎ also presses Enter.
  */
 @Composable
 internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, controller: TerminalController, onDismiss: () -> Unit) {
@@ -45,10 +46,18 @@ internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, c
         focus.requestFocus()
         history = terminal.history()
     }
-    val rows = remember(config, history, query) { Palette.entries(config?.snippets.orEmpty(), history, query) }
+    val actions = remember(controller) {
+        if (!controller.jumpsToPrompts) {
+            emptyList()
+        } else {
+            listOf(PaletteAction(PREVIOUS_PROMPT) { controller.jumpToPrompt(-1) }, PaletteAction(NEXT_PROMPT) { controller.jumpToPrompt(1) })
+        }
+    }
+    val rows = remember(config, history, query) { Palette.entries(config?.snippets.orEmpty(), history, query, actions) }
 
     fun pick(e: PaletteEntry, submit: Boolean) {
-        controller.paste(e.command, submit)
+        val action = e.action
+        if (action != null) guard("running ${e.label}", action) else controller.paste(e.command, submit)
         onDismiss()
     }
 
@@ -60,7 +69,7 @@ internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, c
                 OutlinedTextField(
                     query,
                     { query = it },
-                    placeholder = { Text("Filter snippets and history") },
+                    placeholder = { Text("Filter actions, snippets and history") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus)
                 )
@@ -77,6 +86,10 @@ internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, c
 
 @Composable
 private fun PaletteRow(e: PaletteEntry, onPick: () -> Unit, onRun: () -> Unit) {
+    if (e.action != null) {
+        Text(e.label, Modifier.fillMaxWidth().clickable(onClick = onPick).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+        return
+    }
     Row(Modifier.fillMaxWidth().clickable(onClick = onPick).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (e.snippet) Text(e.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

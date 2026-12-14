@@ -51,6 +51,12 @@ interface TerminalSurface {
      */
     fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String?
 
+    /** Whether [jumpToPrompt] can move: the engine keeps the prompts a shell marks with OSC 133. */
+    val jumpsToPrompts: Boolean
+
+    /** Brings the prompt [delta] prompts back (negative) or on to the top of the view; nothing without marks. */
+    fun jumpToPrompt(delta: Int)
+
     /** What the screen answers for the view. */
     interface Client {
         /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */

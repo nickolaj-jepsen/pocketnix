@@ -13,7 +13,13 @@ class TerminalMenuTest {
         assertEquals(TapAction.Keyboard, tapAction(null, mouseTracking = false))
     }
 
-    private fun menu(links: List<String> = emptyList(), selection: String? = null, opened: MutableList<String> = mutableListOf(), reset: () -> Unit = {}) = terminalMenu(links, selection, open = { opened += it }, share = {}, shareTranscript = {}, reset = reset)
+    private fun menu(
+        links: List<String> = emptyList(),
+        selection: String? = null,
+        opened: MutableList<String> = mutableListOf(),
+        reset: () -> Unit = {},
+        jumpToPrompt: ((Int) -> Unit)? = null
+    ) = terminalMenu(links, selection, open = { opened += it }, share = {}, shareTranscript = {}, reset = reset, jumpToPrompt = jumpToPrompt)
 
     private fun List<MenuAction>.entry(label: String) = single { it.label == label }
 
@@ -36,6 +42,16 @@ class TerminalMenuTest {
         page.children.single { it.label == "https://a.example" }.run()
         assertEquals(listOf("https://a.example"), opened)
         assertEquals(true, items.entry("Share selection").enabled)
+    }
+
+    @Test
+    fun promptJumpsShowOnlyForAnEngineWithThem() {
+        val jumps = mutableListOf<Int>()
+        val items = menu(jumpToPrompt = { jumps += it })
+        items.entry("Previous prompt").run()
+        items.entry("Next prompt").run()
+        assertEquals(listOf(-1, 1), jumps)
+        assertEquals(emptyList<MenuAction>(), menu().filter { it.label == "Previous prompt" || it.label == "Next prompt" })
     }
 
     @Test
