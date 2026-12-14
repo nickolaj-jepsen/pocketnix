@@ -111,7 +111,7 @@ func fakeControl(state, line string) (string, int) {
 			b = []byte(fakeOffers(state))
 		}
 		return "Result: Bundle[{offers=" + url.QueryEscape(string(b)) + ", ok=true}]\n", 0
-	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && (w[5] == "select" || w[5] == "paste"):
+	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && (w[5] == "select" || w[5] == "paste" || w[5] == "drop"):
 		os.WriteFile(filepath.Join(state, "control-"+w[5]), []byte(strings.Join(w[6:], " ")), 0o644)
 		return "Result: Bundle[{ok=true, text=" + url.QueryEscape("a b") + "}]\n", 0
 	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && w[5] == "offer":
@@ -798,6 +798,19 @@ func TestControlPasteNamesItsTab(t *testing.T) {
 	}
 	if err := runControl([]string{"paste"}); err != errUsage {
 		t.Errorf("no tab: got %v, want a usage error", err)
+	}
+}
+
+func TestControlDrop(t *testing.T) {
+	_, d := testControl(t)
+	if err := runControl([]string{"drop"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(d.state, "control-drop")); err != nil {
+		t.Errorf("the app got no drop: %v", err)
+	}
+	if err := runControl([]string{"drop", "3"}); err != errUsage {
+		t.Errorf("an argument: got %v, want a usage error", err)
 	}
 }
 

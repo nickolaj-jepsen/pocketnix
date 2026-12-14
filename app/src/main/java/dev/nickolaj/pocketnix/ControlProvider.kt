@@ -125,6 +125,8 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  * - `--method reopen --arg <tab id>`: starts an ended terminal tab again
  * - `--method close --arg <tab id>`: closes a terminal tab as its × does,
  *   hanging up what still runs in it
+ * - `--method drop`: ends every terminal tab's stream as a lost link
+ *   (`Tabs.disconnectAll`), the app and the guest running on
  * - `--method select --arg <tab id> --extra r0:i:<row> --extra c0:i:<column>
  *   --extra r1:i:<row> --extra c1:i:<column>`: shows the tab and selects those
  *   cells in its surface (`TerminalSurface.select`), which copies them to the
@@ -218,6 +220,8 @@ class ControlProvider : ContentProvider() {
                     if (t.kind == Tab.Kind.Console) error("the console can't be closed")
                     onMain { terminal.tabs.close(t.id) }
                 }
+
+                "drop" -> onMain { terminal.tabs.disconnectAll() }
 
                 "links" -> {
                     val id = tabId(arg ?: error("links needs a tab id"))

@@ -39,6 +39,10 @@ commands:
   close --tab <id>
         close a terminal tab, as its × does: what still runs in it gets
         a hangup
+  drop
+        end every terminal tab's stream as a lost link would, leaving the
+        app and the guest running: each tab shows the lost connection, and
+        reopen reattaches its session
   launch [--timeout <dur>] <app>
         open a guest app as the launcher does (<app>: an id from dump's
         apps=), wait for a new window of it (60s; 0 doesn't wait) and
@@ -321,6 +325,12 @@ func runControl(args []string) error {
 			return errUsage
 		}
 		return c.close(*tab)
+	case "drop":
+		if err := parseArgs(sub, rest, 0); err != nil {
+			return err
+		}
+		_, err := c.call("drop", "")
+		return err
 	case "launch":
 		timeout := sub.Duration("timeout", 60*time.Second, "")
 		if err := parseArgs(sub, rest, 1); err != nil {
