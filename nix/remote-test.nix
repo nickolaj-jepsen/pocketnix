@@ -64,6 +64,11 @@ in
       # foot needs one.
       fonts.packages = [pkgs.dejavu_fonts];
       virtualisation.memorySize = 1536;
+      # The shells the hook subtests run, besides bash.
+      programs.zsh.enable = true;
+      programs.fish.enable = true;
+      specialisation.starship.configuration.programs.starship.enable = true;
+      specialisation.hooks-off.configuration.pocketnix.remote.terminal.shellIntegration = false;
     };
 
     nodes.client = {
@@ -121,6 +126,49 @@ in
           for command in (question, "env -u XDG_RUNTIME_DIR " + question):
               answer = client.succeed(f"ssh -n -i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null alice@{IP} {shlex.quote(command)}").strip()
               assert answer + "/${remote.agentSocket}" == "${rt "alice"}/${remote.agentSocket}", answer
+
+      ${builtins.readFile ./shell-hooks-test.py}
+
+
+      def run_shell(command, text):
+          return client.succeed(f"{A_CLI} exec --command {shlex.quote(command)} --input $'{text}'")
+
+
+      A_CLI = "${cli}/bin/pocketnix agent --connect unix:/tmp/a.sock"
+      SHELLS = ["bash", "zsh", "fish"]
+      PACKAGE = "${nodes.remote.pocketnix.remote.package}"
+      remote.succeed(user("alice", "touch /home/alice/.zshrc"))
+
+      with subtest("an interactive bash, zsh and fish report the directory and mark prompts and output"):
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+
+      with subtest("outside the app's sessions, bash and zsh print no OSC 7 or 133: no tab, or a dumb terminal"):
+          for shell in ["bash", "zsh"]:
+              for env in ("-u POCKETNIX_TAB", "TERM=dumb"):
+                  out = shell_bytes(run_shell, shell, env=env)
+                  assert silent(out), (shell, env, out)
+
+      with subtest("with the hooks off, bash and zsh print no OSC 7 or 133, and sourcing the packaged file brings them back"):
+          remote.succeed("${nodes.remote.system.build.toplevel}/specialisation/hooks-off/bin/switch-to-configuration test")
+          for shell in ["bash", "zsh"]:
+              out = shell_bytes(run_shell, shell)
+              assert silent(out), (shell, out)
+              # The line docs/getting-started.md gives, with the package's store path in place of the profile's.
+              # A prompt command that ends its own list is what the bash hook joins onto.
+              before = "PROMPT_COMMAND=true\\;\\r" if shell == "bash" else ""
+              FILE = f"{PACKAGE}/share/pocketnix/shell-integration/pocketnix.{shell}"
+              out = shell_bytes(run_shell, shell, setup=f"{before}[ -r {FILE} ] && source {FILE}\\r")
+              assert reports(out), (shell, out)
+
+      with subtest("a prompt framework keeps its prompt and the hooks still report"):
+          remote.succeed("${nodes.remote.system.build.toplevel}/specialisation/starship/bin/switch-to-configuration test")
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+              assert STARSHIP_PROMPT in out, (shell, out)
+          remote.succeed("${nodes.remote.system.build.toplevel}/bin/switch-to-configuration test")
 
       with subtest("reclaim, power and update requests are refused as disabled"):
           refuses_disabled("/tmp/a.sock")

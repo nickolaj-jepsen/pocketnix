@@ -69,6 +69,8 @@ in
         programs.zsh.enable = true;
         programs.fish.enable = true;
       };
+      specialisation.starship.configuration.home-manager.users.alice.programs.starship.enable = true;
+      specialisation.hooks-off.configuration.home-manager.users.alice.pocketnix.remote.terminal.shellIntegration = false;
       # What a first boot may do: alice's manager looks for units before they're
       # linked, and is still starting when home-manager's reloadSystemd asks.
       systemd.services.home-manager-alice.serviceConfig.ExecStartPre = "${pkgs.coreutils}/bin/sleep 3";
@@ -157,6 +159,41 @@ in
           out = exec_tab("/tmp/a.sock", 'printf "wayland:%s guest:%s\n" "$WAYLAND_DISPLAY" "$POCKETNIX_GUEST_SOCKET"; pocketnix-guest host')
           assert "wayland:${remote.waylandDisplay} guest:${rt "alice"}/${remote.guestSocket}" in out, out
           assert '"connected"' in out, out
+
+      ${builtins.readFile ./shell-hooks-test.py}
+
+
+      def run_shell(command, text):
+          return client.succeed(f"${cli}/bin/pocketnix agent --connect unix:/tmp/a.sock exec --command {shlex.quote(command)} --input $'{text}'")
+
+
+      def switch_to(specialisation):
+          toplevel = "${nodes.remote.system.build.toplevel}"
+          remote.succeed(f"{toplevel}/specialisation/{specialisation}/bin/switch-to-configuration test" if specialisation else f"{toplevel}/bin/switch-to-configuration test")
+          remote.wait_for_unit("home-manager-alice.service")
+          remote.wait_for_unit("pocketnix-agent.service", "alice")
+
+
+      SHELLS = ["bash", "zsh", "fish"]
+
+      with subtest("an interactive bash, zsh and fish report the directory and mark prompts and output"):
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+
+      with subtest("with the hooks off, bash and zsh print no OSC 7 or 133"):
+          switch_to("hooks-off")
+          for shell in ["bash", "zsh"]:
+              out = shell_bytes(run_shell, shell)
+              assert silent(out), (shell, out)
+
+      with subtest("a prompt framework keeps its prompt and the hooks still report"):
+          switch_to("starship")
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+              assert STARSHIP_PROMPT in out, (shell, out)
+          switch_to(None)
 
       with subtest("the user's own login shells find the agent's socket, and keep their own display"):
           for shell in ("bash", "zsh", "fish"):

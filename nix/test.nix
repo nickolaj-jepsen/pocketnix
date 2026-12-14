@@ -108,6 +108,11 @@ in
       # The FileChooser portal is a user service on the session bus.
       xdg.portal.enable = true;
       users.users.nixos.linger = true;
+      # The shells the hook subtests run, besides bash.
+      programs.zsh.enable = true;
+      programs.fish.enable = true;
+      specialisation.starship.configuration.programs.starship.enable = true;
+      specialisation.hooks-off.configuration.pocketnix.guest.terminal.shellIntegration = false;
       specialisation.retheme.configuration.pocketnix.guest.terminal.theme.colors.background = pkgs.lib.mkForce "#123456";
       # The port watcher's /proc poller, which this kernel's eBPF otherwise leaves unused.
       specialisation.poller.configuration.systemd.services.pocketnix-agent.serviceConfig.ExecStart =
@@ -220,6 +225,36 @@ in
       with subtest("a PTY session's exit status reaches the client"):
           status, _ = client.execute(f"{A} exec --profile fail")
           assert status == 3, status
+
+      ${builtins.readFile ./shell-hooks-test.py}
+
+
+      def run_shell(command, text):
+          return client.succeed(f"{A} exec --command {shlex.quote(command)} --input $'{text}'")
+
+
+      # Fish from 4.0 reports by itself, so it has no "off" to assert.
+      SHELLS = ["bash", "zsh", "fish"]
+      phone.succeed("runuser -u ${user} -- touch /home/${user}/.zshrc")
+
+      with subtest("an interactive bash, zsh and fish report the directory and mark prompts and output"):
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+
+      with subtest("with the hooks off, bash and zsh print no OSC 7 or 133"):
+          phone.succeed("${nodes.phone.system.build.toplevel}/specialisation/hooks-off/bin/switch-to-configuration test")
+          for shell in ["bash", "zsh"]:
+              out = shell_bytes(run_shell, shell)
+              assert silent(out), (shell, out)
+
+      with subtest("a prompt framework keeps its prompt and the hooks still report"):
+          phone.succeed("${nodes.phone.system.build.toplevel}/specialisation/starship/bin/switch-to-configuration test")
+          for shell in SHELLS:
+              out = shell_bytes(run_shell, shell)
+              assert reports(out), (shell, out)
+              assert STARSHIP_PROMPT in out, (shell, out)
+          phone.succeed("${nodes.phone.system.build.toplevel}/bin/switch-to-configuration test")
 
       with subtest("a forward reaches the guest's sshd"):
           phone.wait_for_open_port(22)
