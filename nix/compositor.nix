@@ -5,6 +5,7 @@
   rustPlatform,
   pkg-config,
   libxkbcommon,
+  zstd,
   foot,
   makeFontsConf,
   dejavu_fonts,
@@ -36,7 +37,9 @@
       );
 
       nativeBuildInputs = [pkg-config];
-      buildInputs = [libxkbcommon];
+      # zstd: nixpkgs' cargo setup hook sets ZSTD_SYS_USE_PKG_CONFIG, so under rustPlatform
+      # zstd-sys links the system's library instead of building its own.
+      buildInputs = [libxkbcommon zstd];
       doCheck = withTests;
 
       meta = {
