@@ -256,9 +256,12 @@ stateDiagram-v2
   costs the remotes their entries: the store keeps it aside and starts over.
   An older app ignores the list. A stored id goes into file names, so the store
   refuses one that isn't safe as a file name.
-- A switch ends the old guest's tabs and windows. Only the app's streams close,
-  so the local VM keeps running behind another guest, and going back
-  reconnects at once, with new sessions. Only the local VM holds guest RAM,
+- A switch ends the old guest's windows and takes its tabs off the screen, but
+  tells its agent to close none of their sessions. Only the app's streams
+  close, so the local VM keeps running behind another guest, and going back
+  gives each session that guest's agent kept a tab again, under its agent id,
+  replaying the output the agent kept. A close the app owes an agent it couldn't
+  reach waits for that guest's next attach. Only the local VM holds guest RAM,
   takes Android's memory limit and boots with the phone. The foreground service
   stays while it runs, as it dies with the process, and a stop of a remote only
   disconnects.

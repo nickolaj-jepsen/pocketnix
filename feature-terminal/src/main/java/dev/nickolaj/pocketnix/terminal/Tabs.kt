@@ -241,9 +241,16 @@ class Tabs(
         for (tab in _tabs.value) if (tab.kind != Tab.Kind.Console) tab.model.disconnect()
     }
 
-    /** Closes every terminal tab, as another guest's sessions can't reopen here. */
-    fun closeAll() {
-        for (tab in _tabs.value) close(tab.id)
+    /**
+     * Takes every terminal tab off the screen without closing its session: each ends as a lost link, which an agent that
+     * keeps sessions holds for a reattach, and none is told to close (as [close] tells it) or discarded.
+     */
+    fun releaseAll() {
+        val released = _tabs.value.filter { it.kind != Tab.Kind.Console }
+        for (tab in released) tab.model.disconnect()
+        _tabs.value -= released.toSet()
+        for (tab in released) alerts?.seen(tab)
+        if (_tabs.value.none { it.id == _selected.value }) select(_tabs.value.last().id)
     }
 
     private fun seen(tab: Tab) {

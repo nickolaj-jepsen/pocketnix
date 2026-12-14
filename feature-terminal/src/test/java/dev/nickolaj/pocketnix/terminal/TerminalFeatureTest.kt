@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -87,8 +88,12 @@ class TerminalFeatureTest {
         private val output: String = "",
         private val font: ByteArray = ByteArray(0),
         features: Map<String, Int>? = Protocol.FEATURES,
-        refuse: (JSONObject) -> Refusal? = { null }
+        refuse: (JSONObject) -> Refusal? = { null },
+        /** The ids its new sessions get, in order; the last repeats. */
+        private val tabIds: List<String> = listOf("agent-tab")
     ) {
+        private val opened = AtomicInteger()
+
         /** The tab ids its sessions request lists as live. */
         @Volatile var live: List<String> = emptyList()
 
@@ -107,7 +112,7 @@ class TerminalFeatureTest {
             features = features,
             answer = { hello ->
                 when (hello.optString("stream")) {
-                    Wire.STREAM_PTY -> mapOf("tab" to hello.optString("tab").ifEmpty { "agent-tab" })
+                    Wire.STREAM_PTY -> mapOf("tab" to hello.optString("tab").ifEmpty { tabIds[minOf(opened.getAndIncrement(), tabIds.lastIndex)] })
                     Wire.STREAM_FONT -> mapOf("size" to font.size)
                     else -> emptyMap()
                 }
@@ -137,7 +142,11 @@ class TerminalFeatureTest {
                     while (true) {
                         val f = Frames.read(c.input) ?: break
                         if (f.type == Frames.DATA) synchronized(typed) { typed.write(f.payload) }
-                        if (f.type == Frames.CLOSE) closes.put(c.hello.optString("tab"))
+                        if (f.type == Frames.CLOSE) {
+                            // A close ends the session, so a later list leaves it out.
+                            live -= c.hello.optString("tab")
+                            closes.put(c.hello.optString("tab"))
+                        }
                     }
                 }
 
@@ -160,16 +169,48 @@ class TerminalFeatureTest {
         fun nextPty(): JSONObject = checkNotNull(ptys.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no pty stream" }
     }
 
-    private fun feature(guest: Guest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = TerminalFeature(
+    private fun feature(guest: Guest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = featureOn({ guest?.dialer }, savedColors, loadTypeface)
+
+    private fun featureOn(dialer: () -> AgentDialer?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }, guestId: () -> String = { "" }) = TerminalFeature(
         Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"),
         FontCache(cache, "test"),
         harness.control,
-        { guest?.dialer },
+        dialer,
         "test",
         { savedColors },
         { saved.put(it) },
-        loadTypeface = loadTypeface
+        loadTypeface = loadTypeface,
+        guestId = guestId
     )
+
+    /** A terminal feature hosted on [first], which [switchTo] moves to other guests as a guest switch does. */
+    private inner class Switching(first: Pair<String, Guest>) {
+        @Volatile private var current = first
+        val terminal = featureOn({ current.second.dialer }, guestId = { current.first })
+        private val host = harness.start(AgentDialer { current.second.dialer.dial() }, listOf(terminal))
+
+        fun switchTo(next: Pair<String, Guest>) = harness.onHost {
+            host.switchGuest {
+                current = next
+                harness.control.start(next.second.dialer)
+                GuestRecord.Remote(next.first, next.first, GuestRecord.Transport.TCP, "h", 1, "", "", null)
+            }
+        }
+
+        /** The agent tab ids of the terminal tabs, running or not; on the host's thread, as [FeatureHarness.awaitTrue]'s condition is. */
+        fun tabIds(): List<String> = terminal.tabs.all().filter { it.kind is Tab.Kind.Pty }.map { it.agentId }
+
+        /** Ends the stream of the tab with agent id [id] as a lost link and waits for it to show ended. */
+        fun lose(id: String) {
+            harness.awaitTrue("the tab of $id") { id in tabIds() }
+            val tab = harness.onHost { terminal.tabs.all().first { it.agentId == id } }
+            harness.onHost { tab.model.disconnect() }
+            harness.awaitTrue("the end of $id") {
+                tab.drainOutput()
+                tab.ended
+            }
+        }
+    }
 
     private fun themed(colors: Map<String, String> = emptyMap(), font: String? = null, sha: String? = null): JSONObject {
         val theme = JSONObject().put("colors", JSONObject(colors))
@@ -389,6 +430,83 @@ class TerminalFeatureTest {
         }
         harness.onHost { terminal.reopenTab(tab.id) }!!
         assertEquals("hello".length.toLong(), guest.nextPty().getLong("offset"))
+    }
+
+    @Test
+    fun aSwitchAwayAndBackFindsTheSameSessionsAttached() {
+        val a = Guest(tabIds = listOf("a-1", "a-2"))
+        val b = Guest(tabIds = listOf("b-1"))
+        val switching = Switching("A" to a)
+        a.nextPty()
+        harness.onHost { switching.terminal.openTab() }
+        a.nextPty()
+        a.live = listOf("a-1", "a-2")
+        harness.awaitTrue("A's tabs") { switching.tabIds() == listOf("a-1", "a-2") }
+
+        switching.switchTo("B" to b)
+        harness.awaitTrue("B's first tab") { switching.tabIds() == listOf("b-1") }
+        switching.switchTo("A" to a)
+        harness.awaitTrue("A's sessions") { switching.tabIds() == listOf("a-1", "a-2") }
+        assertEquals(setOf("a-1", "a-2"), setOf(a.nextPty().getString("tab"), a.nextPty().getString("tab")))
+    }
+
+    @Test
+    fun aSwitchSendsNoCloseToEitherAgentForALostTabOrALiveOne() {
+        val a = Guest(tabIds = listOf("a-1", "a-2"))
+        val b = Guest(tabIds = listOf("b-1"))
+        val switching = Switching("A" to a)
+        a.nextPty()
+        harness.onHost { switching.terminal.openTab() }
+        a.nextPty()
+        a.live = listOf("a-1", "a-2")
+        harness.awaitTrue("A's tabs") { switching.tabIds() == listOf("a-1", "a-2") }
+        switching.lose("a-2")
+
+        switching.switchTo("B" to b)
+        harness.awaitTrue("B's first tab") { switching.tabIds() == listOf("b-1") }
+        switching.switchTo("A" to a)
+        harness.awaitTrue("A's sessions") { switching.tabIds() == listOf("a-1", "a-2") }
+        assertNull(a.closes.poll())
+        assertNull(b.closes.poll())
+        assertEquals(listOf("a-1", "a-2"), a.live)
+    }
+
+    @Test
+    fun aRemovedGuestsOwedClosesAreDropped() {
+        val a = Guest(refuse = { h -> if (h.has("tab")) Refusal("unreachable", Wire.CODE_DISABLED) else null }, tabIds = listOf("a-1"))
+        val switching = Switching("A" to a)
+        a.nextPty()
+        a.live = listOf("a-1")
+        switching.lose("a-1")
+        harness.onHost { switching.terminal.tabs.close(switching.terminal.tabs.all().first { it.agentId == "a-1" }.id) }
+        harness.awaitTrue("the refused close") { switching.terminal.owedCloses("A").isNotEmpty() }
+
+        switching.switchTo("B" to Guest(tabIds = listOf("b-1")))
+        harness.onHost { switching.terminal.guestRemoved(GuestRecord.Remote("A", "A", GuestRecord.Transport.TCP, "h", 1, "", "", null)) }
+        assertEquals(emptyList<String>(), switching.terminal.owedCloses("A"))
+    }
+
+    @Test
+    fun aCloseOwedToOneGuestIsNotSentToAnotherAndIsDeliveredWhenItIsAttachedAgain() {
+        val down = java.util.concurrent.atomic.AtomicBoolean(true)
+        val a = Guest(refuse = { h -> if (down.get() && h.has("tab")) Refusal("unreachable", Wire.CODE_DISABLED) else null }, tabIds = listOf("a-1"))
+        val b = Guest(tabIds = listOf("b-1"))
+        val switching = Switching("A" to a)
+        a.nextPty()
+        a.live = listOf("a-1")
+        switching.lose("a-1")
+        harness.onHost { switching.terminal.tabs.close(switching.terminal.tabs.all().first { it.agentId == "a-1" }.id) }
+        harness.awaitTrue("the refused close") { switching.terminal.owedCloses("A").isNotEmpty() }
+
+        switching.switchTo("B" to b)
+        harness.awaitTrue("B's first tab") { switching.tabIds() == listOf("b-1") }
+        assertNull(b.closes.poll())
+        assertEquals(listOf("a-1"), switching.terminal.owedCloses("A"))
+
+        down.set(false)
+        switching.switchTo("A" to a)
+        assertEquals("a-1", a.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertNull(b.closes.poll())
     }
 
     /** The tabs [listing] gets an app that has none, by their session ids. */

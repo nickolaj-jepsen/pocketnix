@@ -38,7 +38,8 @@ import org.json.JSONObject
  * their own streams. The guest's stop ends their streams, as a stop that only
  * disconnects leaves the agent running: the tabs stay, ended, and a tab whose
  * stream was lost reopens on its session if the agent kept it. A switch of guest
- * closes them, and takes the next guest's saved colours. An agent without the
+ * takes them off the screen without closing their sessions, which come back as tabs
+ * when that guest is attached again, and takes the next guest's saved colours. An agent without the
  * terminal feature gets no tabs and no theme.
  */
 class TerminalFeature(
@@ -53,6 +54,8 @@ class TerminalFeature(
     private val saveColors: (Map<String, String>) -> Unit,
     override val knobs: List<Knob<*>> = emptyList(),
     private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile,
+    /** The active guest's id: whose agent a close the app owes is for. */
+    private val guestId: () -> String = { "" },
     /** The tabs' links and shares; null without a screen. */
     val actions: TerminalActions? = null,
     /** Builds its part of the main screen; null for none. */
@@ -131,11 +134,12 @@ class TerminalFeature(
      */
     private suspend fun restoreSessions() {
         val dialer = dialer() ?: return
+        val guest = guestId()
         val hadRunning = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
-        for (close in synchronized(undeliveredCloses) { undeliveredCloses.toList() }) {
+        for (close in synchronized(undeliveredCloses) { owed(guest).toList() }) {
             // Kept until known delivered: a cancellation here leaves it for the next restore.
             if (withContext(Dispatchers.IO) { PtyBackend.closeKept(dialer, appVersion, close.first, close.second) }) {
-                synchronized(undeliveredCloses) { undeliveredCloses.remove(close) }
+                synchronized(undeliveredCloses) { owed(guest).remove(close) }
             }
         }
         val live = try {
@@ -203,8 +207,16 @@ class TerminalFeature(
         override fun close() = Unit
     }
 
-    /** Sessions whose tab was closed while the agent couldn't be reached, and the bytes read of each: closed on the next attach. */
-    private val undeliveredCloses = mutableListOf<Pair<String, Long>>()
+    /**
+     * Per guest id, the sessions whose tab was closed while that guest's agent couldn't be reached, and the bytes read of
+     * each: closed on that guest's next attach, and never sent to another guest's agent.
+     */
+    private val undeliveredCloses = HashMap<String, MutableList<Pair<String, Long>>>()
+
+    private fun owed(guest: String): MutableList<Pair<String, Long>> = undeliveredCloses.getOrPut(guest) { mutableListOf() }
+
+    /** The ids of the sessions of [guest] whose close is still owed to its agent. */
+    internal fun owedCloses(guest: String): List<String> = synchronized(undeliveredCloses) { owed(guest).map { it.first } }
 
     override fun detach(closeWindows: Boolean) {
         if (!closeWindows) return
@@ -212,8 +224,14 @@ class TerminalFeature(
         tabs.disconnectAll()
     }
 
+    // Its agent is out of reach for good, so nothing would deliver them.
+    override fun guestRemoved(guest: GuestRecord) {
+        synchronized(undeliveredCloses) { undeliveredCloses.remove(guest.id) }
+    }
+
     override fun guestChanged(guest: GuestRecord) {
-        tabs.closeAll()
+        // The old guest's sessions go on in its agent, and come back as tabs when it is attached again.
+        tabs.releaseAll()
         _typeface.value = null
         val saved = savedColors()
         applyColors(saved.orEmpty(), if (saved != null) "saved" else "default")
@@ -250,8 +268,9 @@ class TerminalFeature(
 
     private fun backend(profile: String, command: String?, reattach: String? = null, offset: Long = 0): PtyBackend? {
         if (unserved) return null
+        val guest = guestId()
         return dialer()?.let {
-            PtyBackend(it, profile, appVersion, command, reattach, offset) { tab, read -> synchronized(undeliveredCloses) { undeliveredCloses += tab to read } }
+            PtyBackend(it, profile, appVersion, command, reattach, offset) { tab, read -> synchronized(undeliveredCloses) { owed(guest) += tab to read } }
         }
     }
 

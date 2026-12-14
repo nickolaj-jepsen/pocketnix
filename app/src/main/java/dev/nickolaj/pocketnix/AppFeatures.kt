@@ -248,6 +248,7 @@ internal class AppFeatures(
         { settings.terminalColors },
         { settings.terminalColors = it },
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
+        guestId = { guests.active.value.id },
         actions = terminalActions,
         uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) }
     )
