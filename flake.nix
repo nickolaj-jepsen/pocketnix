@@ -8,10 +8,10 @@
     extra-trusted-public-keys = ["pocketnix.cachix.org-1:KklXzNwjpGzopowh99lwsL3IeaidLtH+Fw7wniLw9Nw="];
   };
 
-  inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
   # Only checks.remote-hm evaluates it: homeManagerModules.remote takes the consumer's.
   inputs.home-manager = {
-    url = "github:nix-community/home-manager/release-26.05";
+    url = "github:nix-community/home-manager/release-26.11";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
