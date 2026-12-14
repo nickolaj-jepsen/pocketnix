@@ -258,6 +258,9 @@ const (
 	TypeUpdateCancel = "update-cancel"
 	// Asks for the user's shell history, answered with [History].
 	TypeHistory = "history"
+	// Asks for the live terminal sessions a reattach can take, answered with
+	// [Sessions].
+	TypeSessions = "sessions"
 	// Writes a managed guest's [Selections] for its next rebuild, and is
 	// answered with them.
 	TypeSelections = "selections"

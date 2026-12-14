@@ -268,6 +268,11 @@ in rec {
           doc = "Asks for the user's shell history, answered with [History].";
         }
         {
+          name = "TypeSessions";
+          value = "sessions";
+          doc = "Asks for the live terminal sessions a reattach can take, answered with [Sessions].";
+        }
+        {
           name = "TypeSelections";
           value = "selections";
           doc = ''

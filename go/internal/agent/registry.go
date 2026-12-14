@@ -249,7 +249,7 @@ func (s *Server) registerFeatures() {
 	s.Register(Feature{
 		Name: protocol.FeatureTerminal, Version: protocol.FeatureTerminalVersion,
 		Streams: map[string]StreamHandler{protocol.StreamPTY: s.terminal.servePTY, protocol.StreamFont: s.terminal.serveFont},
-		Control: map[string]ControlHandler{protocol.TypeHistory: answer(s.terminal.history)},
+		Control: map[string]ControlHandler{protocol.TypeHistory: answer(s.terminal.history), protocol.TypeSessions: answer(s.terminal.list)},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureGUI, Version: protocol.FeatureGUIVersion,

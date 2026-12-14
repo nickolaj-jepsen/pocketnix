@@ -364,6 +364,19 @@ func (c *Control) History(limit int) ([]string, error) {
 	return h.Entries, nil
 }
 
+// Sessions lists the terminal sessions a reattach can take.
+func (c *Control) Sessions() ([]protocol.SessionInfo, error) {
+	line, err := c.request(protocol.Request{Type: protocol.TypeSessions})
+	if err != nil {
+		return nil, err
+	}
+	var s protocol.Sessions
+	if err := json.Unmarshal(line, &s); err != nil {
+		return nil, err
+	}
+	return s.Sessions, nil
+}
+
 // Events delivers the agent's integration and transfer pushes (the last 64
 // unread); closed when the stream ends.
 func (c *Control) Events() <-chan protocol.Event { return c.events }

@@ -94,3 +94,20 @@ type History struct {
 	Type    string   `json:"type"` // "history"
 	Entries []string `json:"entries"`
 }
+
+// Sessions answers a sessions request: the terminal sessions a reattach can
+// take, which the app shows a tab for.
+type Sessions struct {
+	Type     string        `json:"type"` // "sessions"
+	Sessions []SessionInfo `json:"sessions"`
+}
+
+// SessionInfo is one live terminal session.
+type SessionInfo struct {
+	Tab     string `json:"tab"`
+	Profile string `json:"profile,omitempty"`
+	Command string `json:"command,omitempty"`
+	// End is the bytes of output the session has made: a reattach naming it
+	// as the offset gets only what follows.
+	End int64 `json:"end"`
+}

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -53,10 +54,13 @@ const ptyChunk = 32 * 1024
 
 // session is one tab's program on a pty, with at most one stream attached.
 type session struct {
-	id     string
-	cmd    *exec.Cmd
-	ptmx   *os.File
-	exited chan struct{} // closed once the program is reaped
+	id string
+	// profile and command are what the tab asked for, for a tab the app opens
+	// for the session after a restart.
+	profile, command string
+	cmd              *exec.Cmd
+	ptmx             *os.File
+	exited           chan struct{} // closed once the program is reaped
 
 	mu     sync.Mutex
 	ring   ring
@@ -121,7 +125,7 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 		ptmx.Close()
 		return
 	}
-	s := &session{id: tab, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
+	s := &session{id: tab, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
 	t.add(s)
 	go s.run(t)
 	s.serve(a)
@@ -431,6 +435,27 @@ func (t *terminal) serveFont(c net.Conn, _ protocol.Hello, v int) {
 		return
 	}
 	io.CopyN(c, f, fi.Size())
+}
+
+// list answers a sessions request with the sessions a reattach can take,
+// oldest tab id first.
+func (t *terminal) list(protocol.Request) (any, error) {
+	t.mu.Lock()
+	all := make([]*session, 0, len(t.sessions))
+	for _, s := range t.sessions {
+		all = append(all, s)
+	}
+	t.mu.Unlock()
+	out := protocol.Sessions{Type: protocol.TypeSessions, Sessions: []protocol.SessionInfo{}}
+	for _, s := range all {
+		s.mu.Lock()
+		if !s.legacy && !s.hungUp {
+			out.Sessions = append(out.Sessions, protocol.SessionInfo{Tab: s.id, Profile: s.profile, Command: s.command, End: s.ring.end})
+		}
+		s.mu.Unlock()
+	}
+	sort.Slice(out.Sessions, func(i, j int) bool { return out.Sessions[i].Tab < out.Sessions[j].Tab })
+	return out, nil
 }
 
 // history answers a history request from the session user's shell history.

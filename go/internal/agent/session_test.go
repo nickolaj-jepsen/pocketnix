@@ -213,6 +213,13 @@ func TestPTYExitWhileDetachedIsReported(t *testing.T) {
 	tab, off := detached(t, h)
 	must(t, os.WriteFile(goOn, nil, 0o644))
 	waitFile(t, printed)
+	eventually(t, "the program's exit", func() bool { return h.srv.Exited(tab) })
+	ctl, err := h.client.Control()
+	must(t, err)
+	defer ctl.Close()
+	if !listed(t, ctl, tab) {
+		t.Errorf("session %q, exited while detached, is not listed before a reattach reads its exit", tab)
+	}
 
 	p, err := h.client.OpenPTY(client.PTYOptions{Tab: tab, Offset: off})
 	must(t, err)
@@ -221,5 +228,65 @@ func TestPTYExitWhileDetachedIsReported(t *testing.T) {
 	drain(p)
 	if status, err := p.Exit(); err != nil || status != 5 {
 		t.Errorf("exit = %d, %v; want 5", status, err)
+	}
+	eventually(t, "the read exit's removal from the list", func() bool { return !listed(t, ctl, tab) })
+}
+
+// listed reports whether the sessions request names tab.
+func listed(t *testing.T, ctl *client.Control, tab string) bool {
+	t.Helper()
+	list, err := ctl.Sessions()
+	must(t, err)
+	for _, s := range list {
+		if s.Tab == tab {
+			return true
+		}
+	}
+	return false
+}
+
+// The list names the sessions a reattach can take, with where their output
+// is, and not a legacy peer's or a hung-up one.
+func TestSessionsListsWhatAReattachCanTake(t *testing.T) {
+	h := start(t, ptyConfig(`echo started; exec cat`), unixAddr)
+	tab, off := detached(t, h)
+	legacy, err := h.client.OpenPTY(client.PTYOptions{Rows: 24, Cols: 80})
+	must(t, err)
+	defer legacy.Close()
+	readUntil(t, legacy, "started")
+	closed, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80})
+	must(t, err)
+	readUntil(t, closed, "started")
+	closed.Close()
+
+	ctl, err := h.client.Control()
+	must(t, err)
+	defer ctl.Close()
+	eventually(t, "the closed session's removal", func() bool {
+		list, err := ctl.Sessions()
+		must(t, err)
+		for _, s := range list {
+			if s.Tab == closed.Tab {
+				return false
+			}
+		}
+		return true
+	})
+	list, err := ctl.Sessions()
+	must(t, err)
+	var got *protocol.SessionInfo
+	for i, s := range list {
+		if s.Tab == legacy.Tab {
+			t.Errorf("a legacy peer's session %q is listed", s.Tab)
+		}
+		if s.Tab == tab {
+			got = &list[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("detached session %q not in %v", tab, list)
+	}
+	if got.Profile != "t" || got.End < off {
+		t.Errorf("listed %+v, want profile t and an end of at least %d", *got, off)
 	}
 }

@@ -215,6 +215,9 @@ object Wire {
     /** Asks for the user's shell history, answered with [History]. */
     const val TYPE_HISTORY = "history"
 
+    /** Asks for the live terminal sessions a reattach can take, answered with [Sessions]. */
+    const val TYPE_SESSIONS = "sessions"
+
     /** Writes a managed guest's [Selections] for its next rebuild, and is answered with them. */
     const val TYPE_SELECTIONS = "selections"
 
