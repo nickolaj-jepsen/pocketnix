@@ -11,7 +11,7 @@ on each run. It holds the QEMU binaries the APK carries. A cold `nix develop` do
 them from the `pocketnix` cache when main's CI has pushed this commit's, and otherwise
 cross-builds them with the Android NDK: minutes and a few GB, even for the Go or
 compositor loop. The SDK and NDK themselves always come from Google, as no cache may
-hold them, and the debug build's libghostty-vt still builds with them.
+hold them, and libghostty-vt's native half still builds with them.
 
 The guest is `aarch64-linux`. On x86_64, building the example image needs
 `boot.binfmt.emulatedSystems = ["aarch64-linux"]` or an aarch64 builder.
@@ -39,7 +39,8 @@ their notices from `POCKETNIX_QEMU_NOTICES`, which `nix/android.nix` sets for th
 devshell and `nix run .#gradle`. Outside them a debug build goes without, and a
 release build fails rather than ship none.
 `:feature-terminal` takes libghostty-vt from `POCKETNIX_GHOSTTY_VT` the same way,
-for debug builds only; outside them the ghostty engine says it isn't available.
+for every build type; outside them the ghostty engine says it isn't available and
+tabs open on Termux, which the `terminal.engine` knob also chooses.
 
 ## Test
 
