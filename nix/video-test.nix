@@ -633,7 +633,7 @@
         s = Stream(640, 480)
         for name, colour, want in (("red", "ff0000", (255, 0, 0)), ("green", "00ff00", (0, 255, 0)), ("blue", "0000ff", (0, 0, 255))):
             fullscreen("probe-colour")
-            u = client(f"${pkgs.foot}/bin/foot -a probe-colour -o colors.background={colour} -o cursor.color={colour}\\ {colour} sleep 100")
+            u = client(f"${pkgs.foot}/bin/foot -a probe-colour -o colors-dark.background={colour} -o colors-dark.cursor={colour}\\ {colour} sleep 100")
             wait_until("the colour's window", lambda: "probe-colour" in sway("-t get_tree"))
             s.settle()
             got = pixel(rgb(s.picture()), 320, 300)
@@ -649,7 +649,7 @@
     def step_cursor():
         s = Stream(640, 480)
         fullscreen("probe-cursor")
-        u = client("${pkgs.foot}/bin/foot -a probe-cursor -o colors.background=000000 sleep 100")
+        u = client("${pkgs.foot}/bin/foot -a probe-cursor -o colors-dark.background=000000 sleep 100")
         wait_until("the cursor's window", lambda: "probe-cursor" in sway("-t get_tree"))
         s.settle()
         s.motion(100, 400)
