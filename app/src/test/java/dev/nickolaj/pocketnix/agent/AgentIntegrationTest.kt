@@ -502,6 +502,11 @@ class AgentIntegrationTest {
                         return sink.onOutput(data, offset, count)
                     }
 
+                    override fun onReplay(data: ByteArray, offset: Int, count: Int): Boolean {
+                        events.list += "out:" + String(data, offset, count)
+                        return sink.onReplay(data, offset, count)
+                    }
+
                     override fun onExit(status: Int?, reason: String?) {
                         events.list += "exit:$reason"
                         sink.onExit(status, reason)
@@ -586,14 +591,20 @@ class AgentIntegrationTest {
         val oldApp = App()
         val marker: String
         val session: String
+        // What the session reads after a device-attributes query in its output: the old app's answer, then what's typed.
+        val read = File(dir, "read")
+        val readText = { runCatching { read.readText() }.getOrDefault("") }
+        val answer = "\u001b[?64;1;2;4;6;9;15;18;21;22c"
         oldApp.use { app ->
             app.start()
             await("the first tab") { app.ptyTabs().isNotEmpty() }
             val tab = app.ptyTabs().single()
-            app.harness.onHost { app.terminal.debugType(tab.id, "echo late-$((20+1))", true) }
+            app.harness.onHost { app.terminal.debugType(tab.id, "stty raw -echo; printf '\\033[c'; echo late-$((20+1)); exec cat > $read", true) }
             await("the marker") { "late-21" in app.models.single().text() }
             marker = "late-21"
             session = tab.agentId
+            // Sent on the input thread: dropped before it reaches cat, it would be missing from what the session read.
+            await("the old app's answer", readText) { readText() == answer }
             app.harness.onHost { app.terminal.tabs.disconnectAll() }
             await("the drop") { app.models.single().exits().isNotEmpty() }
         }
@@ -604,6 +615,9 @@ class AgentIntegrationTest {
             val tab = app.ptyTabs().single()
             assertEquals(session, tab.agentId)
             assertEquals(1, Regex(marker).findAll(app.models.single().text()).count())
+            app.harness.onHost { app.terminal.debugType(tab.id, "typed", false) }
+            await("the typed input", readText) { readText().endsWith("typed") }
+            assertEquals("the replayed query is not answered again", "${answer}typed", readText())
         }
     }
 
