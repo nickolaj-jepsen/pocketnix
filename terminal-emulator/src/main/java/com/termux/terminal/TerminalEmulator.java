@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS, OSC or APC ended by any ESC, no throw at any size.
+// Modified by the pocketnix project, 2026-12-14: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS, OSC or APC ended by any ESC, no throw at any size; DEL, CAN and SUB print nothing (termux-app #5357).
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -918,10 +918,9 @@ public final class TerminalEmulator {
                 break;
             case 24: // CAN.
             case 26: // SUB.
+                // Cancels an escape sequence in progress and prints nothing, as in xterm.
                 if (mEscapeState != ESC_NONE) {
-                    // FIXME: What is this??
                     mEscapeState = ESC_NONE;
-                    emitCodePoint(127);
                 }
                 break;
             case 27: // ESC
@@ -942,7 +941,8 @@ public final class TerminalEmulator {
                 mContinueSequence = false;
                 switch (mEscapeState) {
                     case ESC_NONE:
-                        if (b >= 32) emitCodePoint(b);
+                        // DEL is not a graphic character and is ignored, as in xterm.
+                        if (b >= 32 && b != 127) emitCodePoint(b);
                         break;
                     case ESC:
                         doEsc(b);

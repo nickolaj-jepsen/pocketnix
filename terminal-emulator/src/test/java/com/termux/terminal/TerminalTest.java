@@ -1,3 +1,4 @@
+// Modified by the pocketnix project, 2026-12-14: a test that DEL, CAN and SUB print nothing (termux-app #5357).
 package com.termux.terminal;
 
 import java.io.UnsupportedEncodingException;
@@ -333,6 +334,15 @@ public class TerminalTest extends TerminalTestCase {
 		assertEquals(3, mOutput.bellsRung);
 		enterString("hello\07world");
 		assertEquals(4, mOutput.bellsRung);
+	}
+
+	public void testDelAndCancelPrintNothing() {
+		// DEL (0x7f) is not a graphic character. It must not be stored with the cell before it, where it would end up
+		// in copied text:
+		withTerminalSized(4, 2).enterString("ab\u007fc").assertLinesAre("abc ", "    ").assertCursorAt(0, 3);
+		// CAN and SUB cancel an escape sequence without printing anything:
+		withTerminalSized(4, 2).enterString("ab\033[1;2\u0018c").assertLinesAre("abc ", "    ").assertCursorAt(0, 3);
+		withTerminalSized(4, 2).enterString("ab\033[1;2\u001ac").assertLinesAre("abc ", "    ").assertCursorAt(0, 3);
 	}
 
 	public void testAutomargins() throws UnsupportedEncodingException {
