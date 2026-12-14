@@ -26,8 +26,11 @@ private const val BEL = "\u0007"
 /** What any [TerminalModel] promises, on the JVM; this test's thread stands in for the main thread. */
 @RunWith(Parameterized::class)
 class TerminalModelContractTest(private val fixture: Fixture) {
-    /** An [engine], whether this run has it, and how to run on this thread what the real main thread would. */
-    class Fixture(val engine: TerminalEngine, val available: () -> Boolean = { true }, val pump: (TerminalModel) -> Unit) {
+    /**
+     * An [engine], whether this run has it, and how to run on this thread what the real main thread would; [deviceAttributes]
+     * is its answer to `CSI c`.
+     */
+    class Fixture(val engine: TerminalEngine, val deviceAttributes: String, val available: () -> Boolean = { true }, val pump: (TerminalModel) -> Unit) {
         override fun toString() = engine.id
     }
 
@@ -35,8 +38,8 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun engines() = listOf(
-            Fixture(TermuxEngine) { (it as TermuxModel).drainOutput() },
-            Fixture(GhosttyEngine, GhosttyEngine::available) { (it as GhosttyModel).drainOutput() }
+            Fixture(TermuxEngine, "$ESC[?64;1;2;4;6;9;15;18;21;22c") { (it as TermuxModel).drainOutput() },
+            Fixture(GhosttyEngine, "$ESC[?62;22;52c", GhosttyEngine::available) { (it as GhosttyModel).drainOutput() }
         )
     }
 
@@ -154,6 +157,13 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         fun output(output: String) {
             val bytes = output.toByteArray()
             backend.sink.onOutput(bytes, 0, bytes.size)
+            fixture.pump(model)
+        }
+
+        /** The backend delivers [output] as replay; the main thread takes it in. */
+        fun replay(output: String) {
+            val bytes = output.toByteArray()
+            backend.sink.onReplay(bytes, 0, bytes.size)
             fixture.pump(model)
         }
 
@@ -644,6 +654,47 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun aReplayIsShownAndItsQueriesAreNotAnswered() {
+        val r = rig()
+        r.themed(mapOf("background" to "#1e1e2e"))
+        r.replay("replayed$ESC]11;?$BEL$ESC[c")
+        assertEquals("replayed", r.model.transcript(Screen.ACTIVE))
+        // Only the live queries' answers, in the other order: the replay's would come first.
+        r.output("$ESC[c")
+        r.backend.awaitTyped(fixture.deviceAttributes)
+        r.output("$ESC]11;?$BEL")
+        r.backend.awaitTyped("${fixture.deviceAttributes}$ESC]11;rgb:1e1e/1e1e/2e2e$BEL")
+    }
+
+    @Test
+    fun aReplaySetsTheTitleButRingsNotifiesAndCopiesNothing() {
+        val r = rig()
+        val effects = "$BEL$ESC]9;done$BEL$ESC]52;c;aGVsbG8gY2xpcGJvYXJk$BEL"
+        r.replay("$ESC]2;old title$BEL$effects")
+        assertEquals("old title", r.model.title)
+        assertEquals(0, r.events.bells)
+        assertEquals(emptyList<Pair<String?, String>>(), r.events.notifications)
+        assertEquals(emptyList<String>(), r.events.copies)
+        r.output(effects)
+        assertEquals(1, r.events.bells)
+        assertEquals(listOf(null to "done"), r.events.notifications)
+        assertEquals(listOf("hello clipboard"), r.events.copies)
+    }
+
+    @Test
+    fun aReplayTakenInWithLiveOutputAnswersOnlyTheLive() {
+        val r = rig()
+        r.themed(mapOf("background" to "#1e1e2e"))
+        // One delivery split at the replay's end, taken in together.
+        val replay = "$ESC]11;?$BEL".toByteArray()
+        val live = "$ESC[c".toByteArray()
+        r.backend.sink.onReplay(replay, 0, replay.size)
+        r.backend.sink.onOutput(live, 0, live.size)
+        fixture.pump(r.model)
+        r.backend.awaitTyped(fixture.deviceAttributes)
+    }
+
+    @Test
     fun anEndIsToldOnceAfterTheOutputQueuedBeforeIt() {
         val r = rig()
         val late = "late".toByteArray()
@@ -796,6 +847,23 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.model.write("typed")
         next.awaitTyped("typed")
         next.assertTypedStays("typed")
+    }
+
+    @Test
+    fun aResumedSessionAnswersOnlyItsLiveQueries() {
+        val r = rig()
+        r.themed(mapOf("background" to "#1e1e2e"))
+        r.replay("first-replay")
+        r.output("first-live")
+        r.exit(null, "link lost")
+        val next = Backend()
+        assertTrue(r.model.resume(next))
+        val replay = "$ESC]11;?$BEL".toByteArray()
+        val live = "$ESC[c".toByteArray()
+        next.sink.onReplay(replay, 0, replay.size)
+        next.sink.onOutput(live, 0, live.size)
+        fixture.pump(r.model)
+        next.awaitTyped(fixture.deviceAttributes)
     }
 
     @Test

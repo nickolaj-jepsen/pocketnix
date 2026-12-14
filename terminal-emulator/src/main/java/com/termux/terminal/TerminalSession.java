@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-14: can continue after its end on another backend, without the earlier run's input; 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold; tells its client what taking output in cost.
+// Modified by the pocketnix project, 2026-12-14: can continue after its end on another backend, without the earlier run's input, and answers, rings, notifies and touches the clipboard for nothing in a replay; 2026-11-04: runs over a TerminalBackend instead of a local subprocess, with bounded input, coalesced wake-ups and the DECSET 2026 hold; tells its client what taking output in cost.
 package com.termux.terminal;
 
 import android.annotation.SuppressLint;
@@ -94,6 +94,12 @@ public final class TerminalSession extends TerminalOutput {
     /** Whether the session has ended, as told to the client. */
     private boolean mFinished;
 
+    /** The emulator is taking in replayed output, on the main thread: what it writes back answers nothing live. */
+    private boolean mReplaying;
+
+    /** The emulator's way back to the backend, which a replay mutes; the user's input goes through {@link #write} alone. */
+    private final TerminalOutput mEmulatorOutput = new EmulatorOutput();
+
     private int mLastColumns, mLastRows, mLastCellWidth, mLastCellHeight;
 
     /** The screen changed while a program held it. */
@@ -169,7 +175,7 @@ public final class TerminalSession extends TerminalOutput {
      * @param rows    The number of rows in the terminal window.
      */
     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
-        mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
+        mEmulator = new TerminalEmulator(mEmulatorOutput, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
         remember(columns, rows, cellWidthPixels, cellHeightPixels);
 
         startInput(mBackend);
@@ -186,9 +192,18 @@ public final class TerminalSession extends TerminalOutput {
     private final class BackendSink implements TerminalBackend.Sink {
         @Override
         public boolean onOutput(byte[] data, int offset, int count) {
+            return queue(data, offset, count, false);
+        }
+
+        @Override
+        public boolean onReplay(byte[] data, int offset, int count) {
+            return queue(data, offset, count, true);
+        }
+
+        private boolean queue(byte[] data, int offset, int count, boolean replay) {
             if (mExitReported.get()) return false;
             if (count <= 0) return true;
-            if (!mProcessToTerminalIOQueue.write(data, offset, count)) return false;
+            if (!mProcessToTerminalIOQueue.write(data, offset, count, replay)) return false;
             requestDrain();
             return true;
         }
@@ -466,7 +481,12 @@ public final class TerminalSession extends TerminalOutput {
         int read = mProcessToTerminalIOQueue.read(mReceiveBuffer, false);
         if (read > 0) {
             long start = System.nanoTime();
-            feed(mReceiveBuffer, read);
+            mReplaying = mProcessToTerminalIOQueue.replayed();
+            try {
+                feed(mReceiveBuffer, read);
+            } finally {
+                mReplaying = false;
+            }
             mClient.onOutputTaken(read, start, System.nanoTime());
             deliverBatch();
             screenMaybeChanged();
@@ -552,6 +572,44 @@ public final class TerminalSession extends TerminalOutput {
         if (status != null && status > 0) return "Process completed (code " + status + ")";
         if (status != null && status < 0) return "Process completed (signal " + (-status) + ")";
         return "Process completed";
+    }
+
+    /** The session as its emulator sees it: the same, but for writes, bells, notifications and clipboard use while it takes in a replay. */
+    private final class EmulatorOutput extends TerminalOutput {
+        @Override
+        public void write(byte[] data, int offset, int count) {
+            if (!mReplaying) TerminalSession.this.write(data, offset, count);
+        }
+
+        @Override
+        public void titleChanged(String oldTitle, String newTitle) {
+            TerminalSession.this.titleChanged(oldTitle, newTitle);
+        }
+
+        @Override
+        public void onCopyTextToClipboard(String text) {
+            if (!mReplaying) TerminalSession.this.onCopyTextToClipboard(text);
+        }
+
+        @Override
+        public void onPasteTextFromClipboard() {
+            if (!mReplaying) TerminalSession.this.onPasteTextFromClipboard();
+        }
+
+        @Override
+        public void onBell() {
+            if (!mReplaying) TerminalSession.this.onBell();
+        }
+
+        @Override
+        public void onColorsChanged() {
+            TerminalSession.this.onColorsChanged();
+        }
+
+        @Override
+        public void onNotify(String title, String body) {
+            if (!mReplaying) TerminalSession.this.onNotify(title, body);
+        }
     }
 
     @SuppressLint("HandlerLeak")

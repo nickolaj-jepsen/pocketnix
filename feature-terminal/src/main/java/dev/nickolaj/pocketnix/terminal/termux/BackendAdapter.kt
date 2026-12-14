@@ -12,6 +12,7 @@ internal fun TerminalBackend.forTermux(): TermuxBackend = object : TermuxBackend
         cellHeightPixels,
         object : TerminalBackend.Sink {
             override fun onOutput(data: ByteArray, offset: Int, count: Int) = sink.onOutput(data, offset, count)
+            override fun onReplay(data: ByteArray, offset: Int, count: Int) = sink.onReplay(data, offset, count)
             override fun onExit(status: Int?, reason: String?) = sink.onExit(status, reason)
         }
     )

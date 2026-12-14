@@ -104,7 +104,12 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     private inner class Sink : TerminalBackend.Sink {
         override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
             if (count == 0) return running
-            return output.write(data, offset, count, ::scheduleDrain)
+            return output.write(data, offset, count, queued = ::scheduleDrain)
+        }
+
+        override fun onReplay(data: ByteArray, offset: Int, count: Int): Boolean {
+            if (count == 0) return running
+            return output.write(data, offset, count, replay = true, queued = ::scheduleDrain)
         }
 
         override fun onExit(status: Int?, reason: String?) {
@@ -121,9 +126,15 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     @VisibleForTesting
     fun drainOutput() {
         drainScheduled.set(false)
-        val n = output.read(outputBatch)
+        // A replay's end splits a read: what follows it is taken in the same message.
+        var n = 0
+        while (n < OUTPUT_BYTES) {
+            val read = output.read(outputBatch, OUTPUT_BYTES - n)
+            if (read == 0) break
+            feedOutput(read, output.replayed)
+            n += read
+        }
         if (n > 0) {
-            feedOutput(n)
             // Output inside a synchronized update shows when its close arrives, in one piece, or when the program has been too long about it.
             if (native(false, GhosttyNative::synchronizedOutput)) {
                 if (!holdTimed) {
@@ -155,7 +166,7 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
         while (true) {
             val n = output.read(outputBatch)
             if (n == 0) break
-            feedOutput(n)
+            feedOutput(n, output.replayed)
         }
         running = false
         input.offer(END_OF_INPUT)
@@ -178,32 +189,36 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
         }
     }
 
-    private fun feedOutput(count: Int) {
+    private fun feedOutput(count: Int, replay: Boolean) {
         val start = System.nanoTime()
-        feed(outputBatch, count)
+        feed(outputBatch, count, replay)
         counters.appended(count, start, System.nanoTime())
     }
 
-    private fun feed(bytes: ByteArray, count: Int) {
+    /**
+     * Takes [bytes] in; a [replay]'s answers, bell, notifications and clipboard writes are dropped, as its program made
+     * them long ago, while its title and colours apply.
+     */
+    private fun feed(bytes: ByteArray, count: Int, replay: Boolean = false) {
         native(Unit) { GhosttyNative.write(it, bytes, 0, count) }
-        takeEvents()
+        takeEvents(replay)
     }
 
-    private fun takeEvents() {
+    private fun takeEvents(replay: Boolean = false) {
         for (event in GhosttyEvent.decode(native(null, GhosttyNative::takeEvents))) {
             when (event) {
-                is GhosttyEvent.Reply -> send(event.bytes)
+                is GhosttyEvent.Reply -> if (!replay) send(event.bytes)
 
-                GhosttyEvent.Bell -> listener?.bell()
+                GhosttyEvent.Bell -> if (!replay) listener?.bell()
 
                 GhosttyEvent.Title -> {
                     refreshTitle()
                     listener?.titleChanged()
                 }
 
-                is GhosttyEvent.Notify -> listener?.notify(event.title, event.body)
+                is GhosttyEvent.Notify -> if (!replay) listener?.notify(event.title, event.body)
 
-                is GhosttyEvent.Copy -> listener?.copy(event.text)
+                is GhosttyEvent.Copy -> if (!replay) listener?.copy(event.text)
 
                 GhosttyEvent.Colors -> listener?.colorsChanged()
 
