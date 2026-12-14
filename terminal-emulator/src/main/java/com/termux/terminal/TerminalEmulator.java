@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-14: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS, OSC or APC ended by any ESC, no throw at any size; DEL, CAN and SUB print nothing (termux-app #5357).
+// Modified by the pocketnix project, 2026-12-14: DECSET 2026, XTVERSION, a raster size that allocates nothing, OSC 8, 9 and 777, Kitty graphics, chafa-style sixel and sixel without colour runs, DECRC restoring the cursor, RIS re-arming blink, ReportCellSize framing, OSC 52 queries and MIME base64, oversized strings dropped whole, a DCS, OSC or APC ended by any ESC, no throw at any size; DEL, CAN and SUB print nothing (termux-app #5357); CUU, CUD, CNL and CPL stop at the scroll margins (termux-app #5354).
 package com.termux.terminal;
 
 import java.nio.charset.StandardCharsets;
@@ -2286,10 +2286,10 @@ public final class TerminalEmulator {
             }
             break;
             case 'A': // "CSI${n}A" - Cursor up (CUU) ${n} rows.
-                setCursorRow(Math.max(0, mCursorRow - getArg0(1)));
+                setCursorRow(cursorRowUp(getArg0(1)));
                 break;
             case 'B': // "CSI${n}B" - Cursor down (CUD) ${n} rows.
-                setCursorRow(Math.min(mRows - 1, mCursorRow + getArg0(1)));
+                setCursorRow(cursorRowDown(getArg0(1)));
                 break;
             case 'C': // "CSI${n}C" - Cursor forward (CUF).
             case 'a': // "CSI${n}a" - Horizontal position relative (HPR). From ISO-6428/ECMA-48.
@@ -2299,10 +2299,10 @@ public final class TerminalEmulator {
                 setCursorCol(Math.max(mLeftMargin, mCursorCol - getArg0(1)));
                 break;
             case 'E': // "CSI{n}E - Cursor Next Line (CNL). From ISO-6428/ECMA-48.
-                setCursorPosition(0, mCursorRow + getArg0(1));
+                setCursorRowCol(cursorRowDown(getArg0(1)), isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mLeftMargin : 0);
                 break;
             case 'F': // "CSI{n}F - Cursor Previous Line (CPL). From ISO-6428/ECMA-48.
-                setCursorPosition(0, mCursorRow - getArg0(1));
+                setCursorRowCol(cursorRowUp(getArg0(1)), isDecsetInternalBitSet(DECSET_BIT_ORIGIN_MODE) ? mLeftMargin : 0);
                 break;
             case 'G': // "CSI${n}G" - Cursor horizontal absolute (CHA) to column ${n}.
                 setCursorCol(Math.min(Math.max(1, getArg0(1)), mColumns) - 1);
@@ -3265,6 +3265,18 @@ public final class TerminalEmulator {
                 unknownParameter(modeBit);
                 break;
         }
+    }
+
+    /** The row {@code n} above the cursor (CUU, CPL): stops at the top margin from inside the region, else at the first row. */
+    private int cursorRowUp(int n) {
+        int limit = mCursorRow >= mTopMargin ? mTopMargin : 0;
+        return Math.max(limit, mCursorRow - n);
+    }
+
+    /** The row {@code n} below the cursor (CUD, CNL): stops at the bottom margin from inside the region, else at the last row. */
+    private int cursorRowDown(int n) {
+        int limit = mCursorRow < mBottomMargin ? mBottomMargin - 1 : mRows - 1;
+        return Math.min(limit, mCursorRow + n);
     }
 
     /**
