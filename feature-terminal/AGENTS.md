@@ -15,10 +15,12 @@ that cross directories.
   `:app`'s compile classpath, and a test drains a Termux tab through
   `TermuxModel.drainOutput`.
 
-## Traps in libghostty-vt (verified on the desktop, v1.4.0)
+## Traps in libghostty-vt (verified on the desktop, vt-1.1.0)
 
-- Its C API is marked unstable, and `ghostty_shim.c` is all that uses it; a bump
-  of the `ghostty` input takes `checks.ghostty-fuzz` and the contract test.
+- `ghostty_shim.c` is all that uses its C API; a bump of the `ghostty` input
+  takes `checks.ghostty-fuzz` and the contract test. The `_get` and `_set` calls
+  take `void *`, so a value whose type changed between versions still compiles:
+  check each data and option kind the shim passes against the new header.
 - `CONTINUATION_MAX_BYTES` has to be set before any input, or a snapshot taken
   inside a sequence fails. The formatter and grid refs read only the active
   screen, so `Screen.MAIN` under the alternate reads a snapshot's copy.
@@ -27,11 +29,12 @@ that cross directories.
 - New default colours keep a program's overrides, and a full reset keeps its
   foreground, background and cursor: only OSC 104/110/111/112 drop them, which
   must wait for the stream's ground or they cut a half-written sequence.
-- The Kitty image media read files or shared memory the guest names: stay off.
+- The Kitty image media, off by default, read files or shared memory the guest
+  names: keep them off.
 - `checks.ghostty-fuzz` doesn't fuzz under ASan, whose shadow memory grows about
   a quarter MiB per terminal until it passes any limit; ASan reads the corpus once.
-- A render state's default colours stay unset until both foreground and background
-  are, and reverse video swaps them there; `pn_render` swaps them back, as
+- A render state's default colours stay white on black until both foreground and
+  background are set, and reverse video swaps them there; `pn_render` swaps them back, as
   `GhosttyRenderer` swaps each cell's.
 - A selection read from the terminal is only good until the next mutating call; one
   set on it is the terminal's, and follows its text as that scrolls.
