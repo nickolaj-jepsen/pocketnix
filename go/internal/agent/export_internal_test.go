@@ -22,3 +22,14 @@ func (s *Server) Exited(tab string) bool {
 	defer ses.mu.Unlock()
 	return ses.done
 }
+
+// ExpiryArmed reports whether session tab has a detached-time limit counting.
+func (s *Server) ExpiryArmed(tab string) bool {
+	ses := s.terminal.session(tab)
+	if ses == nil {
+		return false
+	}
+	ses.mu.Lock()
+	defer ses.mu.Unlock()
+	return ses.expiry != nil
+}

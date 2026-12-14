@@ -38,6 +38,10 @@ const SessionRing = 1 << 20
 // hangupGrace is how long a hung-up session gets to exit before it's killed.
 const hangupGrace = 10 * time.Second
 
+// MaxSessions is how many sessions one agent keeps, detached and exited-but-kept
+// ones included; a new session past it is refused with [protocol.CodeBusy].
+const MaxSessions = 64
+
 // terminal is the terminal feature: tabs on a pty, the theme's font and the
 // shell history. A tab's session outlives its stream when the app can
 // reattach it ([protocol.TerminalReattachVersion]); otherwise each session is
@@ -47,6 +51,7 @@ type terminal struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	starting int // sessions being started: they count toward MaxSessions
 }
 
 // ptyChunk is the most a pty read or a replay's frame carries.
@@ -55,6 +60,7 @@ const ptyChunk = 32 * 1024
 // session is one tab's program on a pty, with at most one stream attached.
 type session struct {
 	id string
+	t  *terminal
 	// profile and command are what the tab asked for, for a tab the app opens
 	// for the session after a restart.
 	profile, command string
@@ -68,6 +74,12 @@ type session struct {
 	done   bool        // the program exited and its output is all in ring
 	status int32
 	hungUp bool // the tab is gone: nothing reattaches
+	// expiry ends the session when it has been detached for
+	// File.DetachedTimeout; nil while attached or with no limit.
+	expiry *time.Timer
+	// expiries counts the timers armed, so one that fired while a reattach
+	// stopped it doesn't act on a later detach's.
+	expiries uint64
 	// legacy: its stream's app doesn't serve TerminalReattachVersion, so the
 	// session is that stream's alone.
 	legacy bool
@@ -102,8 +114,13 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	if hello.Command != "" {
 		prof.Command = hello.Command
 	}
+	if !t.reserve() {
+		reject(c, protocol.CodeBusy, fmt.Sprintf("the agent keeps at most %d sessions", MaxSessions))
+		return
+	}
 	cmd, err := sessionCommand(cfg, prof)
 	if err != nil {
+		t.release()
 		rejectErr(c, err)
 		return
 	}
@@ -113,6 +130,7 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	ws := &pty.Winsize{Rows: clampSize(hello.Rows, 24), Cols: clampSize(hello.Cols, 80)}
 	ptmx, err := startPTY(cmd, ws)
 	if err != nil {
+		t.release()
 		reject(c, codeOf(err), "start session: "+err.Error())
 		return
 	}
@@ -120,12 +138,13 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	h := t.core.hello(v)
 	h.Tab = tab
 	if protocol.WriteJSON(a.w, h) != nil {
+		t.release()
 		cmd.Process.Kill()
 		cmd.Wait()
 		ptmx.Close()
 		return
 	}
-	s := &session{id: tab, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
+	s := &session{id: tab, t: t, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
 	t.add(s)
 	go s.run(t)
 	s.serve(a)
@@ -163,6 +182,7 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 	a.w.mu.Lock()
 	if !done {
 		s.att = a
+		s.stopExpiry()
 	}
 	s.mu.Unlock()
 	if old != nil {
@@ -193,6 +213,25 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 	s.serve(a)
 }
 
+// reserve takes a place among MaxSessions for a session about to start,
+// which [terminal.add] or, if it doesn't start, [terminal.release] gives back:
+// exactly one of them.
+func (t *terminal) reserve() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.sessions)+t.starting >= MaxSessions {
+		return false
+	}
+	t.starting++
+	return true
+}
+
+func (t *terminal) release() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.starting--
+}
+
 func (t *terminal) add(s *session) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -200,6 +239,7 @@ func (t *terminal) add(s *session) {
 		t.sessions = map[string]*session{}
 	}
 	t.sessions[s.id] = s
+	t.starting--
 }
 
 func (t *terminal) session(id string) *session {
@@ -210,10 +250,50 @@ func (t *terminal) session(id string) *session {
 
 func (t *terminal) remove(s *session) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	if t.sessions[s.id] == s {
 		delete(t.sessions, s.id)
 	}
+	t.mu.Unlock()
+	s.mu.Lock()
+	s.stopExpiry()
+	s.mu.Unlock()
+}
+
+// startExpiry limits a detached session to File.DetachedTimeout, with s.mu
+// held. The limit counts from the detach, and through the program's exit.
+func (s *session) startExpiry() {
+	d := s.t.core.config().detachedTimeout
+	if d <= 0 || s.expiry != nil || s.hungUp {
+		return
+	}
+	s.expiries++
+	n := s.expiries
+	s.expiry = time.AfterFunc(d, func() { s.expire(n) })
+}
+
+// stopExpiry cancels startExpiry's limit, with s.mu held.
+func (s *session) stopExpiry() {
+	if s.expiry != nil {
+		s.expiry.Stop()
+		s.expiry = nil
+	}
+}
+
+// expire ends the session unless a stream has been attached since, or timer n
+// isn't the one armed: the way a closed tab does, so a program still running
+// is hung up.
+func (s *session) expire(n uint64) {
+	s.mu.Lock()
+	if s.att != nil || s.expiry == nil || s.expiries != n {
+		s.mu.Unlock()
+		return
+	}
+	first := s.markHungUp()
+	s.mu.Unlock()
+	if first {
+		s.signalHangup()
+	}
+	s.t.remove(s)
 }
 
 // run forwards the session's output until its program exits, then reports
@@ -238,6 +318,9 @@ func (s *session) run(t *terminal) {
 	s.mu.Lock()
 	s.done, s.status = true, status
 	a, keep := s.att, s.att == nil && !s.hungUp
+	if keep {
+		s.startExpiry()
+	}
 	s.mu.Unlock()
 	if a != nil {
 		if protocol.WriteFrame(a.w, protocol.FrameExit, protocol.EncodeExit(status)) != nil && a.reattach {
@@ -247,6 +330,9 @@ func (s *session) run(t *terminal) {
 				s.att = nil
 			}
 			keep = s.att == nil && !s.hungUp
+			if keep {
+				s.startExpiry()
+			}
 			s.mu.Unlock()
 		}
 		a.c.Close()
@@ -315,6 +401,9 @@ func (s *session) lost(a *attachment) {
 	// Decided under the same hold as the detach, so run never keeps a session
 	// nobody can reattach.
 	first := !a.reattach && s.att == nil && s.markHungUp()
+	if current && a.reattach {
+		s.startExpiry()
+	}
 	s.mu.Unlock()
 	a.c.Close()
 	if first {

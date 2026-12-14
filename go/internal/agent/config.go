@@ -26,8 +26,12 @@ type File struct {
 	Shell string `json:"shell,omitempty"`
 	// History overrides the shell history file the command palette reads;
 	// empty picks the login shell's default.
-	History string        `json:"history,omitempty"`
-	Updates UpdatesConfig `json:"updates"`
+	History string `json:"history,omitempty"`
+	// DetachedTimeout is a Go duration after which a session nobody has
+	// reattached is ended; empty or zero keeps it until its tab is closed.
+	DetachedTimeout string `json:"detachedTimeout,omitempty"`
+	detachedTimeout time.Duration
+	Updates         UpdatesConfig `json:"updates"`
 	// Share is where Android's share sheet delivers to.
 	Share ShareConfig `json:"share"`
 	// FilesRoot is the directory the app's file provider exposes; empty is
@@ -220,6 +224,14 @@ func (f *File) normalize() error {
 		default:
 			return fmt.Errorf("forward %q: protocol %q is neither tcp nor udp", fw.Name, fw.Protocol)
 		}
+	}
+	f.detachedTimeout = 0
+	if f.DetachedTimeout != "" {
+		d, err := time.ParseDuration(f.DetachedTimeout)
+		if err != nil || d < 0 {
+			return fmt.Errorf("detachedTimeout %q: want a duration such as 12h", f.DetachedTimeout)
+		}
+		f.detachedTimeout = d
 	}
 	t := &f.Terminal
 	if len(t.Profiles) == 0 {

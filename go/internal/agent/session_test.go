@@ -290,3 +290,110 @@ func TestSessionsListsWhatAReattachCanTake(t *testing.T) {
 		t.Errorf("listed %+v, want profile t and an end of at least %d", *got, off)
 	}
 }
+
+// sessionGone reports whether the agent's list no longer names session tab;
+// unlike a reattach, asking doesn't cancel a detached session's limit.
+func sessionGone(t *testing.T, h *harness, tab string) func() bool {
+	ctl, err := h.client.Control()
+	must(t, err)
+	t.Cleanup(func() { ctl.Close() })
+	return func() bool { return !listed(t, ctl, tab) }
+}
+
+func timedConfig(command, limit string) map[string]any {
+	cfg := ptyConfig(command)
+	cfg["detachedTimeout"] = limit
+	return cfg
+}
+
+func TestPTYDetachedTimeoutEndsSession(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	h := start(t, timedConfig(`echo $$ > `+pidFile+`; echo started; exec cat`, "300ms"), unixAddr)
+	tab, _ := detached(t, h)
+	eventually(t, "the timed-out session's refusal", sessionGone(t, h, tab))
+	b, err := os.ReadFile(pidFile)
+	must(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	must(t, err)
+	eventually(t, "the timed-out session's process gone", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
+}
+
+func TestPTYDetachedTimeoutCountsFromTheLastDetach(t *testing.T) {
+	const limit = time.Second
+	h := start(t, timedConfig(`echo started; exec cat`, limit.String()), unixAddr)
+	tab, off := detached(t, h)
+	firstDetach := time.Now()
+	gone := sessionGone(t, h, tab)
+	p, err := h.client.OpenPTY(client.PTYOptions{Tab: tab, Offset: off})
+	must(t, err)
+	// The second detach's limit ends at least this much past the first's.
+	time.Sleep(600 * time.Millisecond)
+	p.Drop()
+	eventually(t, "the second detach", func() bool { return !h.srv.Attached(tab) })
+	time.Sleep(time.Until(firstDetach.Add(limit + 300*time.Millisecond)))
+	if gone() {
+		t.Fatal("the session ended at the limit counted from the first detach")
+	}
+	eventually(t, "the session's end at the second detach's limit", gone)
+}
+
+func TestPTYExitedDetachedSessionIsKeptWithoutALimit(t *testing.T) {
+	goOn := filepath.Join(t.TempDir(), "go")
+	h := start(t, ptyConfig(`echo started; until [ -e `+goOn+` ]; do sleep 0.05; done`), unixAddr)
+	tab, _ := detached(t, h)
+	must(t, os.WriteFile(goOn, nil, 0o644))
+	eventually(t, "the program's exit", func() bool { return h.srv.Exited(tab) })
+	// The exit and the decision to keep it are one step, so a limit would be armed now.
+	if h.srv.ExpiryArmed(tab) || sessionGone(t, h, tab)() {
+		t.Error("an exited session has a limit counting with none set")
+	}
+}
+
+func TestPTYExitedDetachedSessionIsDroppedAfterTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	goOn := filepath.Join(dir, "go")
+	h := start(t, timedConfig(`echo started; until [ -e `+goOn+` ]; do sleep 0.05; done`, "300ms"), unixAddr)
+	tab, _ := detached(t, h)
+	must(t, os.WriteFile(goOn, nil, 0o644))
+	eventually(t, "the exited session's refusal", sessionGone(t, h, tab))
+}
+
+func TestPTYDroppedSessionsKeepTheirPlaces(t *testing.T) {
+	h := start(t, ptyConfig(`exec cat`), unixAddr)
+	var tabs []string
+	for i := 0; i < agent.MaxSessions; i++ {
+		p, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80})
+		must(t, err)
+		p.Drop()
+		tabs = append(tabs, p.Tab)
+	}
+	for _, tab := range tabs {
+		eventually(t, "the dropped stream's detach", func() bool { return !h.srv.Attached(tab) })
+	}
+	if _, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80}); !protocol.HasCode(err, protocol.CodeBusy) {
+		t.Fatalf("a session past the cap, the others detached: %v, want %s", err, protocol.CodeBusy)
+	}
+}
+
+func TestPTYRefusesSessionsPastTheCap(t *testing.T) {
+	h := start(t, ptyConfig(`exec cat`), unixAddr)
+	var open []*client.PTY
+	for i := 0; i < agent.MaxSessions; i++ {
+		p, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80})
+		must(t, err)
+		defer p.Close()
+		open = append(open, p)
+	}
+	if _, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80}); !protocol.HasCode(err, protocol.CodeBusy) {
+		t.Fatalf("a session past the cap: %v, want %s", err, protocol.CodeBusy)
+	}
+	// A closed tab frees its place.
+	open[0].Close()
+	eventually(t, "a place after a close", func() bool {
+		p, err := h.client.OpenPTY(client.PTYOptions{Reattach: true, Rows: 24, Cols: 80})
+		if err == nil {
+			defer p.Close()
+		}
+		return err == nil
+	})
+}
