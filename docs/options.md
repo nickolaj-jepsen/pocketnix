@@ -813,7 +813,9 @@ true
 Serve xdg-desktop-portal’s FileChooser with Android’s document
 pickers (` pocketnix-guest pick ` and ` save `), and make it the
 FileChooser in ` xdg.portal.config.common `\. Only GUI and Flatpak
-apps ask the portal\.
+apps ask the portal\. xdg-desktop-portal runs only inside
+` graphical-session.target `, so this starts that target at login,
+and with it any user unit bound to the target\.
 
 
 

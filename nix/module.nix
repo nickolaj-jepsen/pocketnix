@@ -652,7 +652,9 @@ in {
           Serve xdg-desktop-portal's FileChooser with Android's document
           pickers (`pocketnix-guest pick` and `save`), and make it the
           FileChooser in `xdg.portal.config.common`. Only GUI and Flatpak
-          apps ask the portal.
+          apps ask the portal. xdg-desktop-portal runs only inside
+          `graphical-session.target`, so this starts that target at login,
+          and with it any user unit bound to the target.
         '';
       };
     };
@@ -966,6 +968,13 @@ in {
     (mkIf cfg.integrations.portal {
       xdg.portal.extraPortals = [portalPackage];
       xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" = mkDefault "pocketnix";
+      # xdg-desktop-portal 1.22 is Requisite on graphical-session.target (a drop-in does not clear it),
+      # which only a unit that binds to it can start; this is nixos-fake-graphical-session's recipe.
+      systemd.user.targets.pocketnix-graphical-session = {
+        description = "Graphical session for xdg-desktop-portal";
+        bindsTo = ["graphical-session.target"];
+        wantedBy = ["default.target"];
+      };
       systemd.user.services.pocketnix-portal = {
         description = "pocketnix FileChooser portal";
         serviceConfig = {
