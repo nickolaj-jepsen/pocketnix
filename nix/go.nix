@@ -55,15 +55,20 @@ in
       # The --inject tests edit a real ext4 image; notifyd's run a private session bus.
       nativeCheckInputs = [e2fsprogs dbus];
       preCheck = "go vet ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...";
-      # What the tags are for: stop the build if a dependency they leave out comes back.
-      postInstall = lib.optionalString (tags != [] && !withTests) ''
-        for bin in $out/bin/*; do
-          if go version -m "$bin" | grep -E 'cilium/ebpf|hanwen/go-fuse|godbus/dbus'; then
-            echo "$bin links what the tags ${toString tags} leave out" >&2
-            exit 1
-          fi
-        done
-      '';
+      # The shell hooks ride with the agent, so a remote with only the package can source them.
+      # The tags' part stops the build if a dependency they leave out comes back.
+      postInstall =
+        lib.optionalString (!withTests) ''
+          install -Dm644 -t $out/share/pocketnix/shell-integration ${./shell-integration}/pocketnix.{bash,zsh,fish}
+        ''
+        + lib.optionalString (tags != [] && !withTests) ''
+          for bin in $out/bin/*; do
+            if go version -m "$bin" | grep -E 'cilium/ebpf|hanwen/go-fuse|godbus/dbus'; then
+              echo "$bin links what the tags ${toString tags} leave out" >&2
+              exit 1
+            fi
+          done
+        '';
       ldflags = [
         "-s"
         "-X main.version=${finalAttrs.version}"

@@ -257,6 +257,22 @@ It needs `$XDG_RUNTIME_DIR` to be a directory only this user can enter, as a log
 session's is, and refuses to start beside another copy or the services above. Its
 config is a file in the store, with no secrets in it.
 
+Both modules load shell hooks in the user's interactive bash, zsh and fish (turn them off
+with `pocketnix.remote.terminal.shellIntegration`), which report the working directory
+and mark prompts and command output for the app. They act only in the app's own
+sessions, not in your other terminals or logins. On a machine set up by hand, install
+the package once and add the one line for your shell to its startup file, after any
+prompt framework's init (`pocketnix.zsh` for zsh; fish writes it as
+`test -r … ; and source …`, and from version 4 needs no hooks):
+
+```bash
+nix profile install github:nickolaj-jepsen/pocketnix#pocketnix-remote
+```
+
+```bash
+[ -r ~/.nix-profile/share/pocketnix/shell-integration/pocketnix.bash ] && source ~/.nix-profile/share/pocketnix/shell-integration/pocketnix.bash
+```
+
 The app's key needs socket forwards, and one command if the record has no socket path
 (it asks the machine for its runtime directory):
 

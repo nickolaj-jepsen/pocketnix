@@ -69,6 +69,10 @@ in {
       users.users.${cfg.user}.linger = mkDefault true;
       environment.etc.${agentConfigPath}.source = agentConfigFile;
       environment.systemPackages = [units.guestTools];
+      # Bash's /etc/bashrc runs promptInit before this; zsh's runs it after, and its hook re-appends its mark each prompt. Set whether or not the shell's own module is enabled: it reads them only when it is.
+      programs = lib.mkIf cfg.terminal.shellIntegration (lib.genAttrs ["bash" "zsh" "fish"] (shell: {
+        interactiveShellInit = lib.mkAfter "source ${cfg.package}/share/pocketnix/shell-integration/pocketnix.${shell}";
+      }));
       # For the user's own shells: WAYLAND_DISPLAY stays their desktop's.
       environment.extraInit = ''
         if [ "''${USER:-}" = ${lib.escapeShellArg cfg.user} ] && [ -n "''${XDG_RUNTIME_DIR:-}" ]; then

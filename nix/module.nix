@@ -523,6 +523,22 @@ in {
           of sessions either way.
         '';
       };
+      shellIntegration = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Load the pocketnix shell hooks in interactive bash, zsh and fish, through
+          `programs.<shell>.interactiveShellInit`: they report the working
+          directory (OSC 7) and mark prompts and command output (OSC 133) for the
+          app, and only append to the prompt a framework such as starship sets.
+          They act only in the app's own sessions (where `POCKETNIX_TAB` is set)
+          and never on a dumb terminal, so ssh logins and other terminals get no
+          marks. Set it to false to load none; a shell that wants them anyway
+          sources `share/pocketnix/shell-integration/pocketnix.<shell>` from the agent
+          package, after its prompt framework's init. A fish of version 4 or later reports the same by itself, and
+          this option doesn't stop it.
+        '';
+      };
       historyFile = mkOption {
         type = types.nullOr types.str;
         default = null;
@@ -916,6 +932,10 @@ in {
       environment.etc."pocketnix/agent.json".source = agentConfigFile;
       # Above xdg-utils, which a desktop-ish config may pull in.
       environment.systemPackages = [(lib.hiPrio guestTools)];
+      # Bash's /etc/bashrc runs promptInit before this; zsh's runs it after, and its hook re-appends its mark each prompt. Set whether or not the shell's own module is enabled: it reads them only when it is.
+      programs = lib.mkIf cfg.terminal.shellIntegration (lib.genAttrs ["bash" "zsh" "fish"] (shell: {
+        interactiveShellInit = lib.mkAfter "source ${cfg.package}/share/pocketnix/shell-integration/pocketnix.${shell}";
+      }));
       environment.sessionVariables.BROWSER = mkIf cfg.integrations.xdgOpen (mkDefault "xdg-open");
 
       systemd.services.pocketnix-agent = {

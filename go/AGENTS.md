@@ -9,7 +9,7 @@ that cross directories.
   reading it, so the agent moves the PTY master into Go's poller (`pollable`):
   only then does closing it end the read and hang up background children.
 - A change to the guest's Go source (which files that leaves out: `nix/go.nix`)
-  rebuilds the aarch64 agent under binfmt and so the whole example image:
+  or to `nix/shell-integration/` rebuilds the aarch64 agent under binfmt and so the whole example image:
   budget ~15 minutes.
 - The agent is root and touches user-owned paths (history, the share
   directory, the file provider): go through an `os.Root`, which also refuses

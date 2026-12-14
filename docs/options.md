@@ -1446,6 +1446,36 @@ null
 
 
 
+## pocketnix\.guest\.terminal\.shellIntegration
+
+
+
+Load the pocketnix shell hooks in interactive bash, zsh and fish, through
+` programs.<shell>.interactiveShellInit `: they report the working
+directory (OSC 7) and mark prompts and command output (OSC 133) for the
+app, and only append to the prompt a framework such as starship sets\.
+They act only in the app’s own sessions (where ` POCKETNIX_TAB ` is set)
+and never on a dumb terminal, so ssh logins and other terminals get no
+marks\. Set it to false to load none; a shell that wants them anyway
+sources ` share/pocketnix/shell-integration/pocketnix.<shell> ` from the agent
+package, after its prompt framework’s init\. A fish of version 4 or later reports the same by itself, and
+this option doesn’t stop it\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+true
+```
+
+
+
 ## pocketnix\.guest\.terminal\.snippets
 
 
@@ -2049,6 +2079,37 @@ null
 
 ```nix
 "12h"
+```
+
+
+
+## pocketnix\.remote\.terminal\.shellIntegration
+
+
+
+Load the pocketnix shell hooks in the user’s interactive bash, zsh and
+fish, where the module manages that shell’s startup
+(` programs.<shell>.enable `): they report the working directory (OSC 7)
+and mark prompts and command output (OSC 133) for the app, and only
+append to the prompt a framework such as starship sets\. They act only in
+the app’s own sessions (where ` POCKETNIX_TAB ` is set) and never on a dumb
+terminal, so this machine’s other users and terminals get no marks\. Set it
+to false to load none; a shell that wants them anyway sources
+` share/pocketnix/shell-integration/pocketnix.<shell> ` from the package, after its
+prompt framework’s init\. A fish of version 4 or later reports the same by itself, and this
+option doesn’t stop it\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+true
 ```
 
 

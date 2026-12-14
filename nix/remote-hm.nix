@@ -77,6 +77,14 @@ in {
         inherit (cfg.terminal) detachedTimeout;
       });
       home.packages = [units.guestTools];
+      # After a prompt framework's own init: home-manager's modules for those put theirs past `mkAfter`. They take effect where the user has enabled the shell's own module.
+      programs = lib.mkIf cfg.terminal.shellIntegration (let
+        hook = shell: lib.mkOrder 5000 "source ${cfg.package}/share/pocketnix/shell-integration/pocketnix.${shell}";
+      in {
+        bash.initExtra = hook "bash";
+        zsh.initContent = hook "zsh";
+        fish.interactiveShellInit = hook "fish";
+      });
       # For the user's own shells: WAYLAND_DISPLAY stays their desktop's.
       home.sessionVariables.POCKETNIX_GUEST_SOCKET = "\${XDG_RUNTIME_DIR}/${remote.guestSocket}";
 
