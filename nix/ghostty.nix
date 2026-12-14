@@ -6,7 +6,8 @@
   src,
 }: let
   inherit (pkgs) lib;
-  version = "1.4.0";
+  # The tag's own header, so a bump of the input can't leave a stale version behind.
+  version = lib.head (builtins.match ''.*#define GHOSTTY_VT_VERSION "([^"]+)".*'' (builtins.readFile "${src}/include/ghostty/vt/version.h"));
   # The app's minSdk: Zig's Android target takes the API level as its ABI version.
   androidApi = "34";
   androidAbis = {
@@ -17,8 +18,8 @@
     (import zig-overlay {
       inherit pkgs nixpkgs;
       inherit (pkgs.stdenv.hostPlatform) system;
-    })."0.17.0";
-  deps = pkgs.callPackage "${src}/build.zig.zon.nix" {zig_0_17 = zig;};
+    })."0.17.1";
+  deps = pkgs.callPackage "${src}/deps/packages.nix" {zig_0_17 = zig;};
 
   # Safety checks on (a panic aborts where ReleaseFast would run on past undefined behaviour): a native
   # fault powers off the VM either way, but garbage in memory could do worse first.

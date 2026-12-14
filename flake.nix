@@ -18,11 +18,11 @@
   # Not flakes, so a guest locking this flake needn't fetch them: only the app's and checks.ghostty-fuzz's builds use them.
   # ghostty's own pin of zig-overlay, for the Zig it asks for.
   inputs.zig-overlay = {
-    url = "github:mitchellh/zig-overlay/dcffc7a25ed2cbbc7c1c3c448c312abf46ae6cb8";
+    url = "github:mitchellh/zig-overlay/2a2e6c1d56de3dc40626c869df85388e7972b52a";
     flake = false;
   };
   inputs.ghostty = {
-    url = "github:ghostty-org/ghostty/v1.4.0";
+    url = "github:ghostty-org/ghostty/vt-1.1.0";
     flake = false;
   };
   # Only this flake's own x86_64 compositor builds use it (`craneFor`).
