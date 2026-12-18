@@ -80,7 +80,7 @@ const (
 	FeatureControlVersion   = 1
 	FeatureManagedVersion   = 1
 	FeatureHostVersion      = 1
-	FeatureNotifyVersion    = 1
+	FeatureNotifyVersion    = 2
 	FeatureClipboardVersion = 1
 )
 
@@ -129,7 +129,8 @@ const (
 	FeatureManaged = "managed"
 	// The phone's state in the guest, and the guest's wake locks on the phone.
 	FeatureHost = "host"
-	// Guest notifications on Android, and their actions back in the guest.
+	// Guest notifications and questions on Android, and their actions back in
+	// the guest.
 	FeatureNotify = "notify"
 	// The clipboard shared between Android and the guest, text and typed.
 	FeatureClipboard = "clipboard"

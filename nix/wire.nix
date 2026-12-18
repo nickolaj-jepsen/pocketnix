@@ -94,8 +94,8 @@ let
     {
       name = "FeatureNotify";
       value = "notify";
-      version = 1;
-      doc = "Guest notifications on Android, and their actions back in the guest.";
+      version = 2;
+      doc = "Guest notifications and questions on Android, and their actions back in the guest.";
     }
     {
       name = "FeatureClipboard";

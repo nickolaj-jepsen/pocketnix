@@ -63,6 +63,7 @@ type Control struct {
 	events  chan protocol.Event
 	wakes   chan protocol.Wake
 	ports   chan protocol.PortListeners
+	asks    chan protocol.Asks
 	ended   chan struct{}
 	wmu     sync.Mutex
 
@@ -103,6 +104,7 @@ func (c *Client) Control() (*Control, error) {
 		configs: make(chan protocol.Config, 16), uchange: make(chan struct{}),
 		events: make(chan protocol.Event, 64), ended: make(chan struct{}),
 		wakes: make(chan protocol.Wake, 16), ports: make(chan protocol.PortListeners, 1),
+		asks: make(chan protocol.Asks, 1),
 	}
 	go ctl.read()
 	return ctl, nil
@@ -114,6 +116,7 @@ func (c *Control) read() {
 	defer close(c.events)
 	defer close(c.wakes)
 	defer close(c.ports)
+	defer close(c.asks)
 	defer func() {
 		c.umu.Lock()
 		close(c.uchange)
@@ -181,16 +184,12 @@ func (c *Control) read() {
 		case protocol.TypePortListeners:
 			var p protocol.PortListeners
 			if json.Unmarshal(line, &p) == nil {
-				// A snapshot: a reader that fell behind gets the latest one.
-				select {
-				case c.ports <- p:
-				default:
-					select {
-					case <-c.ports:
-					default:
-					}
-					c.ports <- p
-				}
+				latest(c.ports, p)
+			}
+		case protocol.TypeAsks:
+			var a protocol.Asks
+			if json.Unmarshal(line, &a) == nil {
+				latest(c.asks, a)
 			}
 		case protocol.TypeError:
 			// An agent with codes names the request each answer is for: a coded
@@ -202,6 +201,20 @@ func (c *Control) read() {
 		default:
 			c.answer(env.ID, env.Type, reply{typ: env.Type, line: line})
 		}
+	}
+}
+
+// latest puts snapshot v in ch, which holds one: a reader that fell behind
+// gets the latest. Only ch's one writer may call it.
+func latest[T any](ch chan T, v T) {
+	select {
+	case ch <- v:
+	default:
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- v
 	}
 }
 
@@ -405,6 +418,10 @@ func (c *Control) Wakes() <-chan protocol.Wake { return c.wakes }
 // PortListeners delivers the agent's listener snapshots, on connect and on
 // every change, holding only the latest unread one; closed when the stream ends.
 func (c *Control) PortListeners() <-chan protocol.PortListeners { return c.ports }
+
+// Asks delivers the guest's open questions, on connect and on every change,
+// holding only the latest unread set; closed when the stream ends.
+func (c *Control) Asks() <-chan protocol.Asks { return c.asks }
 
 // HostState tells the agent the phone's state, as the app does on connect
 // and on changes. It holds until this stream ends.

@@ -64,9 +64,10 @@ type GuestHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, f
 // A GuestStreamHandler owns the guest connection from the request on.
 type GuestStreamHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest)
 
-// A Snapshot is one connect-time message for a new control stream; v is the
-// stream's negotiated protocol version.
-type Snapshot func(v int) any
+// A Snapshot is one connect-time message for a new control stream, or nil for
+// none; v is the stream's negotiated protocol version, and app the features map
+// of the app's Hello, nil from a legacy app.
+type Snapshot func(v int, app map[string]int) any
 
 // A Handover reaches the guest process serving a stream kind. The agent's
 // listener admits the peer before any read, and the agent negotiates the
@@ -190,7 +191,7 @@ func (r *registry) snapshotList() []Snapshot {
 }
 
 // registerFeatures registers the features every agent serves. Their order is
-// the connect snapshots': Config, Updates, Wake, PortListeners.
+// the connect snapshots': Config, Updates, Wake, PortListeners, Asks.
 func (s *Server) registerFeatures() {
 	s.Register(Feature{
 		Name: protocol.FeatureControl, Version: protocol.FeatureControlVersion,
@@ -203,7 +204,7 @@ func (s *Server) registerFeatures() {
 			protocol.TypePoweroff: acked(func(req protocol.Request) error { return s.power(req.Type) }),
 			protocol.TypeReboot:   acked(func(req protocol.Request) error { return s.power(req.Type) }),
 		},
-		Snapshots: []Snapshot{func(int) any { return configMessage(s.config()) }},
+		Snapshots: []Snapshot{func(int, map[string]int) any { return configMessage(s.config()) }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureManaged, Version: protocol.FeatureManagedVersion,
@@ -228,7 +229,7 @@ func (s *Server) registerFeatures() {
 				return s.Updates.SwitchGeneration(req.Generation)
 			}),
 		},
-		Snapshots: []Snapshot{func(int) any { return s.Updates.State() }},
+		Snapshots: []Snapshot{func(int, map[string]int) any { return s.Updates.State() }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureHost, Version: protocol.FeatureHostVersion,
@@ -239,12 +240,12 @@ func (s *Server) registerFeatures() {
 			},
 		},
 		Guest:     map[string]GuestHandler{protocol.GuestHost: guestText(s.host.guestHost)},
-		Snapshots: []Snapshot{func(int) any { return s.wakes.snapshot() }},
+		Snapshots: []Snapshot{func(int, map[string]int) any { return s.wakes.snapshot() }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureForward, Version: protocol.FeatureForwardVersion,
 		Streams:   map[string]StreamHandler{protocol.StreamForward: s.forward.serveForward, protocol.StreamUDP: s.forward.serveUDP},
-		Snapshots: []Snapshot{func(int) any { return s.forward.snapshot() }},
+		Snapshots: []Snapshot{func(int, map[string]int) any { return s.forward.snapshot() }},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureTerminal, Version: protocol.FeatureTerminalVersion,
@@ -305,8 +306,22 @@ func (s *Server) registerFeatures() {
 			protocol.TypeNotifyAction: acked(s.notes.fromApp),
 			protocol.TypeNotifyClosed: acked(s.notes.fromApp),
 		},
-		Guest:        map[string]GuestHandler{protocol.GuestNotify: notify, protocol.GuestNotifyClose: notify},
+		Guest: map[string]GuestHandler{
+			protocol.GuestNotify:      notify,
+			protocol.GuestNotifyClose: notify,
+			protocol.GuestAsk:         transferHandler(askWait, s.notes.ask),
+			protocol.GuestAskCancel: func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
+				return replied(protocol.GuestReply{}, s.notes.cancelAsks(req.Ref))
+			},
+		},
 		GuestStreams: map[string]GuestStreamHandler{protocol.GuestSubscribe: s.notes.subscribeGuest},
+		Snapshots: []Snapshot{func(_ int, app map[string]int) any {
+			if app[protocol.FeatureNotify] < protocol.NotifyAskVersion {
+				return nil
+			}
+			// An empty set too: it withdraws what a restarted agent left on the phone.
+			return s.notes.asksMessage()
+		}},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureClipboard, Version: protocol.FeatureClipboardVersion,

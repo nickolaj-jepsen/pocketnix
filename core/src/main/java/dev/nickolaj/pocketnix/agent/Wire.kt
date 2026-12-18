@@ -91,7 +91,7 @@ object Wire {
     const val FEATURE_CONTROL_VERSION = 1
     const val FEATURE_MANAGED_VERSION = 1
     const val FEATURE_HOST_VERSION = 1
-    const val FEATURE_NOTIFY_VERSION = 1
+    const val FEATURE_NOTIFY_VERSION = 2
     const val FEATURE_CLIPBOARD_VERSION = 1
 
     // Feature names, the keys of a Hello's features map. A peer that sends the map serves only the features in it.
@@ -126,7 +126,7 @@ object Wire {
     /** The phone's state in the guest, and the guest's wake locks on the phone. */
     const val FEATURE_HOST = "host"
 
-    /** Guest notifications on Android, and their actions back in the guest. */
+    /** Guest notifications and questions on Android, and their actions back in the guest. */
     const val FEATURE_NOTIFY = "notify"
 
     /** The clipboard shared between Android and the guest, text and typed. */

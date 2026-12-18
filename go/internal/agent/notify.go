@@ -3,6 +3,7 @@ package agent
 import (
 	"bufio"
 	"log"
+	"math/rand/v2"
 	"net"
 	"sync"
 	"time"
@@ -18,6 +19,16 @@ type notifications struct {
 	mu   sync.Mutex
 	last uint32
 	subs map[chan protocol.GuestEvent]struct{}
+	// asks are the open questions, oldest first.
+	asks []*ask
+}
+
+// newNotifications starts the ids at a random one: an app may still show a
+// question from before an agent restart, and a new one with its id would take
+// that one's answer. It leaves room below the top of an int32, as which
+// libnotify, and so notify-send's --print-id and --replace-id, holds an id.
+func newNotifications(core agentCore) *notifications {
+	return &notifications{core: core, last: rand.Uint32N(1 << 30)}
 }
 
 const (
@@ -31,6 +42,11 @@ const (
 func (n *notifications) id(replaces uint32) uint32 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return n.idLocked(replaces)
+}
+
+// idLocked is id with n.mu held.
+func (n *notifications) idLocked(replaces uint32) uint32 {
 	if replaces != 0 {
 		// A replaced id handed out before a restart mustn't come round again soon.
 		n.last = max(n.last, replaces)
@@ -95,6 +111,10 @@ func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestRe
 		if a.Key == "" {
 			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an action without a key")
 		}
+		// An older app wouldn't ask for the unlock.
+		if a.Auth {
+			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "only a question's action can need the unlock")
+		}
 	}
 	id := n.id(req.Replaces)
 	err := n.core.event(protocol.Event{
@@ -107,8 +127,8 @@ func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestRe
 	return protocol.GuestReply{ID: id}, nil
 }
 
-// fromApp hands an action or a dismissal to the subscribers; with none
-// (no daemon runs) it goes nowhere.
+// fromApp settles the question an action or a dismissal is for, and hands any
+// other to the subscribers; with none (no daemon runs) it goes nowhere.
 func (n *notifications) fromApp(req protocol.Request) error {
 	if req.Notification == 0 {
 		return protocol.Errorf(protocol.CodeInvalid, "no notification id")
@@ -124,6 +144,9 @@ func (n *notifications) fromApp(req protocol.Request) error {
 		if ev.Reason == 0 {
 			ev.Reason = protocol.ClosedDismissed
 		}
+	}
+	if mine, err := n.answerAsk(req); mine {
+		return err
 	}
 	n.publish(ev)
 	return nil

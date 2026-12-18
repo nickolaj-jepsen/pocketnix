@@ -72,6 +72,9 @@ type agentCore interface {
 	pushLatest(msg func() any)
 	// event pushes ev to every control stream (see [Server.event]).
 	event(ev protocol.Event) error
+	// serves reports whether some control stream's app serves feature at
+	// version or later.
+	serves(feature string, version int) bool
 }
 
 // New loads the config file at path.
@@ -88,7 +91,7 @@ func New(path string) (*Server, error) {
 	s.audio = &audio{core: s}
 	s.files = &files{core: s, stateDir: &s.StateDir}
 	s.hostfs = newHostFolders(s)
-	s.notes = &notifications{core: s}
+	s.notes = newNotifications(s)
 	s.clipboard = &clipboard{core: s, transfers: &s.files.transfers}
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
@@ -157,6 +160,17 @@ func (s *Server) pushLatest(msg func() any) {
 			log.Printf("push: %v", err)
 		}
 	}
+}
+
+func (s *Server) serves(feature string, version int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for w := range s.controls {
+		if w.features[feature] >= version {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) config() *File {
@@ -259,6 +273,8 @@ type lockedWriter struct {
 	w  io.Writer
 	// deadline bounds each write (control streams; PTY output may wait on a busy app).
 	deadline bool
+	// features is a control stream's app's, from its Hello; nil from a legacy app.
+	features map[string]int
 }
 
 func (l *lockedWriter) Write(b []byte) (int, error) {
@@ -289,8 +305,8 @@ type unlocked struct{ l *lockedWriter }
 
 func (u unlocked) Write(b []byte) (int, error) { return u.l.write(b) }
 
-func (s *Server) serveControl(c net.Conn, _ protocol.Hello, v int) {
-	w := &lockedWriter{w: c, deadline: true}
+func (s *Server) serveControl(c net.Conn, hello protocol.Hello, v int) {
+	w := &lockedWriter{w: c, deadline: true, features: hello.Features}
 	// Register before taking the snapshots, so a reload in between can't be
 	// missed, and hold the writer meanwhile: a push waits until after the
 	// Hello and the snapshots, which it then supersedes.
@@ -309,7 +325,7 @@ func (s *Server) serveControl(c net.Conn, _ protocol.Hello, v int) {
 		if err != nil {
 			break
 		}
-		if m := snapshot(v); m != nil {
+		if m := snapshot(v, hello.Features); m != nil {
 			err = protocol.WriteJSON(unlocked{w}, m)
 		}
 	}

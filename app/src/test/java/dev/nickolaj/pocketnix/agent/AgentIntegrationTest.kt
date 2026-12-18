@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.files.ClipSnapshot
 import dev.nickolaj.pocketnix.files.GuestCopy
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.UdpForwarder
+import dev.nickolaj.pocketnix.notify.GuestNotification
 import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.PtyEnd
@@ -38,10 +39,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -215,7 +219,7 @@ class AgentIntegrationTest {
         val ctl = ControlChannel(scope, "test")
         ctl.start(dialer)
         withTimeout(10_000) { ctl.updates.filterNotNull().first() }
-        val event = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.first() } }
+        val event = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.first { it.getString("type") == Wire.TYPE_NOTIFY } } }
         val reply = guest("""{"type":"notify","title":"make","body":"done"}""")
         assertTrue(reply, JSONObject(reply).optInt("id") > 0)
         val ev = event.await()
@@ -231,7 +235,7 @@ class AgentIntegrationTest {
         val ctl = ControlChannel(scope, "test")
         ctl.start(dialer)
         withTimeout(10_000) { ctl.updates.filterNotNull().first() }
-        val events = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.take(2).toList() } }
+        val events = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.filter { it.getString("type") == Wire.TYPE_GUEST_CLIPBOARD }.take(2).toList() } }
         guest("""{"type":"copy","text":"plain"}""")
         guest("""{"type":"copy","text":"hunter2","sensitive":true}""")
         assertEquals(listOf(GuestCopy("plain", false), GuestCopy("hunter2", true)), events.await().map(GuestCopy::parse))
@@ -255,7 +259,7 @@ class AgentIntegrationTest {
         val ctl = ControlChannel(scope, "test")
         ctl.start(dialer)
         withTimeout(10_000) { ctl.updates.filterNotNull().first() }
-        val event = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.first() } }
+        val event = scope.async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { ctl.events.first { it.getString("type") == Wire.TYPE_PICK } } }
         val reply = scope.async { guest("""{"type":"pick","types":["image/*"]}""") }
         val ev = event.await()
         assertEquals("pick", ev.getString("type"))
@@ -268,6 +272,32 @@ class AgentIntegrationTest {
         // Android's clipboard types reach the guest; its bytes stay put until a paste asks.
         ctl.call(JSONObject().put("type", "set-clipboard").put("text", "").put("types", JSONArray(listOf("image/png"))))
         assertEquals("image/png", JSONObject(guest("""{"type":"clipboard-types"}""")).getJSONArray("types").getString(0))
+        ctl.stop()
+    }
+
+    @Test
+    fun aQuestionIsAnsweredThroughTheRealAgent() = runBlocking {
+        val ctl = ControlChannel(scope, "test")
+        // Subscribed first: the open questions come on connect too.
+        val open = Channel<List<GuestNotification>>(Channel.UNLIMITED)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            ctl.events.filter { it.getString("type") == Wire.TYPE_ASKS }.collect { ev ->
+                val asks = ev.getJSONArray("asks")
+                open.send((0 until asks.length()).map { GuestNotification.parse(asks.getJSONObject(it))!! })
+            }
+        }
+        ctl.start(dialer)
+        withTimeout(10_000) {
+            assertEquals("none open on connect", emptyList<GuestNotification>(), open.receive())
+            val reply = scope.async { guest("""{"type":"ask","title":"Deploy?","body":"to prod","actions":[{"key":"yes","label":"Yes","auth":true},{"key":"no","label":"No"}]}""") }
+            val q = open.receive().single()
+            assertEquals(listOf("Deploy?", "to prod", "critical"), listOf(q.title, q.body, q.urgency))
+            assertEquals(listOf("yes" to "Yes", "no" to "No"), q.buttons)
+            assertEquals(setOf("yes"), q.auth)
+            ctl.call(JSONObject().put("type", Wire.TYPE_NOTIFY_ACTION).put("notification", q.id).put("key", "yes"))
+            assertEquals("yes", JSONObject(reply.await()).getString("text"))
+            assertEquals("the answered one is withdrawn", emptyList<GuestNotification>(), open.receive())
+        }
         ctl.stop()
     }
 

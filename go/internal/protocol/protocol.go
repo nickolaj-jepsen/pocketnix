@@ -7,8 +7,8 @@
 // traffic starts: the agent, or the process it hands the stream to ([StreamGUI]):
 //
 //   - control: newline-delimited JSON messages both ways for the app's
-//     lifetime; the agent pushes [Config], [Updates], [Wake] and
-//     [PortListeners] first, then each again whenever it changes.
+//     lifetime; the agent pushes [Config], [Updates], [Wake],
+//     [PortListeners] and [Asks] first, then each again whenever it changes.
 //     Requests are answered in order, with a message of the request's own
 //     type or an [Error].
 //   - pty: binary frames ([WriteFrame]) carrying one terminal session.

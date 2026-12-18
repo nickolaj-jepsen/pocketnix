@@ -89,7 +89,7 @@ func TestNegotiatedVersionReachesHandler(t *testing.T) {
 	h.srv.Register(agent.Feature{
 		Name: "probe", Version: 1,
 		Streams:   map[string]agent.StreamHandler{"probe": func(_ net.Conn, _ protocol.Hello, v int) { streamV <- v }},
-		Snapshots: []agent.Snapshot{func(v int) any { snapshotV <- v; return nil }},
+		Snapshots: []agent.Snapshot{func(v int, _ map[string]int) any { snapshotV <- v; return nil }},
 	})
 	const app = 9
 	// Protocol 1 is the only version this agent speaks.

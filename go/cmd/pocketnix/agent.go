@@ -60,7 +60,7 @@ commands:
                          launcher does; the state's run says what to start
   resolve-path <path>    print the file-provider path of an absolute guest path
   events                 print the guest's notify/open/clipboard/transfer pushes and
-                         port-listeners snapshots, one JSON per line
+                         port-listeners and asks snapshots, one JSON per line
   set-clipboard [--sensitive] [--type <mime>]… <text>
                          hand the agent a clipboard (its text and types), as the app does on focus;
                          --sensitive marks it a password manager's
@@ -158,9 +158,9 @@ func runAgent(args []string) error {
 		switch cmd {
 		case "events":
 			enc := json.NewEncoder(os.Stdout)
-			events, ports := ctl.Events(), ctl.PortListeners()
-			// Until both close, so neither loses what it buffered when the stream ends.
-			for events != nil || ports != nil {
+			events, ports, asks := ctl.Events(), ctl.PortListeners(), ctl.Asks()
+			// Until all close, so none loses what it buffered when the stream ends.
+			for events != nil || ports != nil || asks != nil {
 				var v any
 				select {
 				case ev, ok := <-events:
@@ -175,6 +175,12 @@ func runAgent(args []string) error {
 						continue
 					}
 					v = p
+				case a, ok := <-asks:
+					if !ok {
+						asks = nil
+						continue
+					}
+					v = a
 				}
 				if err := enc.Encode(v); err != nil {
 					return err
