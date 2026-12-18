@@ -71,6 +71,7 @@ Fast loops run inside `nix develop`.
 | `third-party/`, copied or vendored source, notices | `nix build -L .#checks.x86_64-linux.provenance` | `provenance` and `third-party` |
 | `scripts/task-move.sh` | `bash scripts/task-move.sh` between temporary homes, with an `ssh` on `PATH` that runs a local `bash -s` | the `task-move` check, which also runs shellcheck |
 | `nix/`, `example/` | build the one VM test that covers it | `agent`, `gui`, and `avf-boot` for boot or image changes |
+| `go/cmd/pocketnix-sandbox/`, `nix/sandbox*.nix` | `go -C go test ./cmd/pocketnix-sandbox -run <Test>`, which starts no bwrap | the `go` and `sandbox` checks; `sandbox` runs it whole in a VM |
 | a module option or its description | `nix run .#options-doc` | the `options-doc` check |
 | `nix/managed/`, the module's `managed` options | the `managed` check (evaluation only) | `managed`, `managed-boot` (the base image's first boot, as a VM test), and `managed-all` (aarch64, CI builds it) |
 | the base image users download (`nix/managed/`, `nix/module.nix`'s image) | `managed-boot` | `base-boot`, which boots the real image and needs an aarch64 builder, so CI's aarch64 job runs it (`nix/AGENTS.md`) |

@@ -71,6 +71,92 @@ On the phone:
   Previous prompt and Next prompt, which scroll to the prompts a shell
   marked with OSC 133; without marks they do nothing.
 
+## Sandbox
+
+`pocketnix-sandbox` runs a command on a project and lets you review what it
+changed: none of it reaches the real files until you apply it, as a git patch.
+
+```nix
+pocketnix.guest.sandbox = {
+  enable = true;
+  profiles.claude = {
+    network.allowedHosts = ["api.anthropic.com" "registry.npmjs.org"];
+    environment.fromFiles.CLAUDE_CODE_OAUTH_TOKEN = ".config/claude-token";
+    environment.set.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1";
+    home.copy = [".claude/settings.json" ".claude.json"];
+  };
+};
+# A kind of tab that starts in one.
+pocketnix.guest.terminal.profiles.claude.command =
+  "cd ~/dev/app && pocketnix-sandbox run --profile claude -- claude";
+```
+
+`pocketnix-sandbox run` without a command gives a shell, and without
+`--profile` the `default` profile, which has no network and no login. When the
+command ends it lists what changed and asks whether to view, apply, discard or
+keep it. `pocketnix-sandbox --help` has the rest: `list`, `diff`, `apply` and
+`discard` work on sessions you kept, or whose tab was closed.
+
+It guards against mistakes: an agent that deletes the home, pushes a branch or
+installs things. **It is no boundary against hostile code.** The command shares
+the guest's kernel and your user, can read the whole project (`.env` included)
+and any login its profile gives it, and can send both to any host the profile
+allows. That host is all the proxy knows: what else is served behind it passes.
+
+Inside are the project, an empty home with what the profile adds, a `/tmp` of
+its own, and the system's programs with those of your profile and devshell. The
+project is the git work tree you're in, or the directory itself without one. A
+home, a shared Android folder and a project with something mounted inside it are
+refused, as is a profile naming a file that isn't there.
+
+Set Claude Code up once outside before using the profile above: without its
+`.claude.json`, it starts with its setup, which wants to reach more hosts than
+its API. It asks whether to trust the project in each sandbox, unless that file
+says so already.
+
+### Logins
+
+Nothing of yours is inside unless the profile says so. In order of preference:
+
+1. `environment.fromFiles`: a long-lived token in a variable, as above.
+   Nothing of the home is mounted. For Claude Code it is
+   [`claude setup-token`](https://code.claude.com/docs/en/authentication.md)'s,
+   in a file only you can read.
+2. `home.copy` for settings a program may rewrite, and `home.readOnly` for
+   large trees, as a cargo registry. The originals are never written.
+3. `home.writable`, for a login that must refresh in place. It is a hole in the
+   review: a program that can write `~/.claude` can leave hooks there which
+   later run outside.
+
+Don't `copy` a login whose refresh token rotates, as Claude Code's
+`.claude/.credentials.json`: a refresh inside can end the login outside, and the
+new one goes with the sandbox.
+
+### What applying carries
+
+- `apply` writes nothing if any of the files changed in the project since the
+  sandbox started: it names them and keeps the session. Merge by hand from
+  `pocketnix-sandbox diff` and the session's `upper/` directory, then discard.
+- Commits, branches and everything else under `.git` stay behind; what was
+  committed still shows as changes to the files.
+- Also left out: files that the project's or the sandbox's `.gitignore` names
+  (counted, and kept in `upper/` while the session is), empty directories,
+  permissions other than executable, sockets and fifos.
+
+### What doesn't work inside
+
+- `sudo`, `systemctl --user`, `notify-send` and `pocketnix-guest`: there is no
+  setuid program, session bus or agent socket. A bell or an OSC 9 notification
+  still gets out through the tab.
+- Nix builds, as the guest's: there is no daemon, so Nix starts an empty store
+  in the sandbox's home, which goes with it.
+- git over ssh, and any program that ignores `HTTPS_PROXY`: there is no DNS and
+  no way out but the proxy. Push after applying.
+- Programs installed in the home (`~/.cargo/bin`, `~/.local/bin`), unless
+  `home.readOnly` names their directory.
+- 32-bit programs, and renaming a directory the project already had: overlayfs
+  answers EXDEV, which `mv` handles by copying and some tools don't.
+
 ## Port forwards
 
 ```nix

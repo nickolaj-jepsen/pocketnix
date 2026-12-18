@@ -17,6 +17,8 @@ under QEMU. You can also use the app to connect to another Linux machine.
   services, packages), no Nix knowledge needed. Or provision your own flake.
 - Updates and rollbacks from the app. Your own flake's updates arrive built.
 - Optional Wayland apps shown as Android windows.
+- An optional [sandbox](docs/configuration.md#sandbox) for agents and other commands: review what
+  one changed in a project before it reaches your files.
 
 > [!WARNING]
 > Early work. Check the [reported device outcomes](docs/getting-started.md#tested-devices).

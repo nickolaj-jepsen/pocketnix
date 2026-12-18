@@ -35,7 +35,7 @@ flowchart TB
 |---|---|
 | `app/` | The Android app (Kotlin, Compose), with the other modules under "App modules" beside it. |
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, changed to run over a stream instead of a local subprocess. Each changed file says so ([Provenance](development.md#provenance)). |
-| `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`. |
+| `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`; and `pocketnix-sandbox` (guest), which shares nothing with them, so that changing it rebuilds no image. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't, and `pocketnix-touch`, the system service that holds the desktop's touchscreen. |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
@@ -348,6 +348,11 @@ ref. With no app connected, a request fails instead of queueing.
 - `provision` pins the release signing certificate and refuses a downloaded
   APK signed by anyone else. A signature change would force an uninstall,
   which deletes the disk.
+- `pocketnix-sandbox` is no boundary against hostile code: it guards against
+  mistakes, on the guest's kernel and as the session user. The agent admits
+  that user by uid, so what keeps a sandboxed command from the agent is its
+  mount namespace, which has no `guest.sock`, and its seccomp filter, which has
+  no vsock.
 - The build-host user can only build its guest's pinned installable.
 - `gpu.enable` hands the phone's gfxstream decoder and GPU driver, outside
   the VM, the command streams of every guest user that can open the render
