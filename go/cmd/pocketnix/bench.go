@@ -339,7 +339,8 @@ func startLocal(o benchOpts) (benchTarget, error) {
 	if err != nil {
 		return nil, err
 	}
-	compositorArgs := []string{"--gui-socket", l.path("gui.sock"), "--wayland-display", "wl-bench", "--stats-socket", l.path("compositor.sock")}
+	// The pipeline's ceiling is what's measured, not the rate an untouched window is held to.
+	compositorArgs := []string{"--gui-socket", l.path("gui.sock"), "--wayland-display", "wl-bench", "--stats-socket", l.path("compositor.sock"), "--animation-rate", "0"}
 	sinkArgs := []string{"sink", "--socket", l.path("gui.sock"), "--stats-socket", l.path("sink.sock")}
 	if o.guestRAM {
 		compositorArgs = append(compositorArgs, "--guest-socket", l.path("guest.sock"))

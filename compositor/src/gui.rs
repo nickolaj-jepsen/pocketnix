@@ -46,6 +46,7 @@ use tracing::warn;
 
 use crate::emitter::Emitter;
 use crate::emitter::GuiEmitter;
+use crate::keyboard::TextMsg;
 use crate::protocol;
 use crate::protocol::Fields;
 use crate::protocol::FrameReader;
@@ -493,6 +494,9 @@ impl State {
             return self.hello(id, serde_json::from_value(msg).context("malformed hello")?, video_surfaces);
         }
         let mut f = Fields::new(payload);
+        if matches!(ty, protocol::POINTER_MOTION..=protocol::TOUCH_FRAME) {
+            self.touched(Fields::new(payload).u32()?);
+        }
         match ty {
             protocol::JSON => {
                 let msg: Value = serde_json::from_slice(payload).context("malformed JSON")?;
@@ -561,6 +565,14 @@ impl State {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Someone is using `window`: see `Pacer::touched`.
+    fn touched(&mut self, window: u32) {
+        let time = self.time_ms();
+        if let Some(conn) = self.gui.active_conn_mut() {
+            conn.touched(window, time, &mut self.stats);
+        }
     }
 
     fn hello(&mut self, id: u64, hello: HelloMsg, video_surfaces: usize) -> Result<()> {
@@ -638,6 +650,7 @@ impl State {
             }
             "window" => {
                 let m: WindowMsg = serde_json::from_value(msg).context("malformed window")?;
+                self.touched(m.id);
                 self.window_msg(m);
             }
             "close" => {
@@ -660,8 +673,17 @@ impl State {
             "keyboard-layout" => {
                 self.set_keyboard_layout(serde_json::from_value(msg).context("malformed keyboard-layout")?);
             }
-            "text" => self.type_text(serde_json::from_value(msg).context("malformed text")?),
-            "ime" => self.on_ime(serde_json::from_value(msg).context("malformed ime")?),
+            "text" => {
+                let m: TextMsg = serde_json::from_value(msg).context("malformed text")?;
+                self.touched(m.window);
+                self.type_text(m);
+            }
+            "ime" => {
+                if let Some(window) = self.keyboard_window() {
+                    self.touched(window);
+                }
+                self.on_ime(serde_json::from_value(msg).context("malformed ime")?);
+            }
             "move" => self.on_move(serde_json::from_value(msg).context("malformed move")?),
             "icon" => self.on_icon(conn, serde_json::from_value(msg).context("malformed icon")?),
             "launch" => self.on_launch(serde_json::from_value(msg).context("malformed launch")?)?,

@@ -504,6 +504,14 @@ a buffer that's two or three commits behind.
   PRESENTED. The compositor holds that window's callbacks and tells the client
   it's `suspended`, and its dialogs' clients too. With no app connected, all
   callbacks are held.
+- A window nobody is using gets fewer frames than a fast display has: the
+  compositor spaces its callbacks out to `--animation-rate`, in whole display
+  frames, as an animation costs every stage, down to SurfaceFlinger, per
+  frame. Input to the window, and a `window` message for it, fire what waits
+  and lift the limit until a while after the last of it, a key, button or
+  touch point held still included. A client that draws now and then never
+  waits. A display that isn't at least twice that rate has no such limit, and
+  `--animation-rate 0` turns it off.
 - If commits back up for a surface, the compositor may replace that surface's
   unsent commits with one FULL commit from its mirror, which for a surface in
   video may be a keyframe (see Video commits).
@@ -1054,7 +1062,7 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
 
 - Crate `compositor/`, binary `pocketnix-compositor`. wprs's Apache-2.0
   `LICENSE` and `NOTICE` stay in the crate.
-- `pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes] [--video-encoder PATH]`
+- `pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--animation-rate HZ] [--log-hashes] [--video-encoder PATH]`
 - `--video-encoder` names the program that encodes video commits, by `video/src/encoder_main.rs`'s protocol. Without it, the compositor sends no VIDEO. It's a separate program so that x264's GPL stays out of the Apache-2.0 compositor.
 - Sockets: it takes listening `AF_UNIX` stream sockets from systemd socket
   activation (`LISTEN_PID`, `LISTEN_FDS`, `LISTEN_FDNAMES`): the one named

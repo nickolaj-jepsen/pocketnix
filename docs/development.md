@@ -554,6 +554,11 @@ flowchart LR
   `--guest-ram` the sink also stands in for guest RAM and the agent's frame
   buffers, so big frames cross as PAGES; without it they go on the stream,
   as on a guest without app-made RAM. Run both to keep both paths measured.
+- A phone's compositor holds a window nobody touches to `--animation-rate`
+  (`docs/gui-protocol.md`, "Frame pacing"), so there a workload's frame rate and
+  its latency to the frame callback are the limit's, not the pipeline's. To
+  measure the pipeline, run the guest's compositor unit with
+  `--animation-rate 0`, as `--local` does.
 - `--knob <id>=<value>` runs on a phone under a knob's value, so one build
   compares backends, and each run's JSON records it under `knobs`. It uses the
   app's list as `pocketnix control knob` does, and a stopped VM is started. The

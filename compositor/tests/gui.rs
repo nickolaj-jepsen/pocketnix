@@ -1055,6 +1055,97 @@ fn a_frame_callback_held_while_no_app_is_connected_fires_when_one_finds_its_wind
     client.dispatch_until("the frame callback", |s| s.frames == 1);
 }
 
+/// A rate whose frames are further apart than [TIMEOUT]: what it holds back never comes by itself.
+const NEVER: &str = "0.01";
+
+/// A compositor that holds an untouched window to `rate`, and an app on a fast display. The client
+/// has drawn twice, and waits for its second frame callback though the app showed that frame. The
+/// returned time is from before the first one fired.
+fn a_held_back_client(name: &str, rate: &str) -> (Compositor, App, Pattern, u32, Instant) {
+    let stats = test_dir(&format!("{name}-stats")).join("stats.sock");
+    let compositor = Compositor::start_with(name, |c| {
+        c.args(["--animation-rate", rate]).arg("--stats-socket").arg(&stats);
+    });
+    let mut app = App::connect(&compositor);
+    app.wait_json("ready");
+    app.send_json(json!({"type": "output", "width": 1000, "height": 2000, "scale": 2.0, "refresh": 120_000}));
+    app.sync();
+    let (w, h) = (64, 48);
+    let mut client = Pattern::connect(&compositor, w, h);
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], true);
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    let first = app.wait_commit("the first frame", |c| c.surface == window);
+    let start = Instant::now();
+    app.presented(window, first.seq);
+    client.dispatch_until("the first frame callback", |s| s.frames == 1);
+    client.draw(&pattern(w, h, 1), [0, 0, w, h], true);
+    let second = app.wait_commit("the second frame", |c| c.surface == window);
+    app.presented(window, second.seq);
+    wait_for("the second callback to be held back", || stat(&stats, "callbacksDelayed") == 1);
+    client.roundtrip();
+    assert_eq!(client.state.frames, 1);
+    (compositor, app, client, window, start)
+}
+
+#[test]
+fn an_untouched_window_is_held_to_the_animation_rate_until_input() {
+    let (_compositor, mut app, mut client, window, _) = a_held_back_client("animation-input", NEVER);
+    app.send_binary(0x20, &[&window.to_be_bytes(), &f(5.0), &f(5.0)]);
+    client.dispatch_until("the frame callback input lets go", |s| s.frames == 2);
+}
+
+#[test]
+fn a_window_keeps_the_full_rate_while_a_key_is_held() {
+    let (_compositor, mut app, mut client, window, _) = a_held_back_client("animation-key", NEVER);
+    app.show(window, true);
+    client.dispatch_until("the frame callback a window message lets go", |s| s.frames == 2);
+    app.send_binary(0x30, &[&window.to_be_bytes(), &KEY_A.to_be_bytes(), &[1]]);
+    // Longer than one press alone lifts the limit for.
+    let until = Instant::now() + Duration::from_secs(3);
+    let mut frames = 2;
+    while Instant::now() < until {
+        client.draw(&pattern(64, 48, frames), [0, 0, 64, 48], true);
+        let c = app.wait_commit("a frame", |c| c.surface == window);
+        app.presented(window, c.seq);
+        frames += 1;
+        client.dispatch_until("a frame callback with the key held", |s| s.frames == frames);
+    }
+}
+
+#[test]
+fn a_frame_held_back_comes_by_itself() {
+    let (_compositor, _app, mut client, _, start) = a_held_back_client("animation-timer", "0.1");
+    // Nothing wakes the compositor but its own timer: a request would, and it'd fire what's due.
+    let backend = client.conn.backend();
+    let mut fd = libc::pollfd { fd: backend.poll_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: one valid pollfd, whose descriptor `backend` keeps open.
+    assert_eq!(unsafe { libc::poll(&mut fd, 1, TIMEOUT.as_millis() as i32) }, 1, "no frame callback came");
+    assert!(start.elapsed() > Duration::from_secs(9), "the callback came early");
+    client.dispatch_until("the frame callback", |s| s.frames == 2);
+}
+
+#[test]
+fn a_frame_held_back_fires_when_its_window_goes() {
+    let (_compositor, mut app, mut client, window, _) = a_held_back_client("animation-gone", NEVER);
+    client.toplevel.destroy();
+    client.xdg_surface.destroy();
+    client.dispatch_until("the frame callback", |s| s.frames == 2);
+    app.wait_json_where("toplevel-removed", |v| v["id"] == window);
+}
+
+#[test]
+fn a_frame_held_back_waits_for_the_next_connections_replay() {
+    let (compositor, app, mut client, window, _) = a_held_back_client("animation-reconnect", NEVER);
+    drop(app);
+    let mut second = App::connect(&compositor);
+    let replay = second.wait_commit("the replay", |c| c.surface == window);
+    second.wait_json("ready");
+    client.roundtrip();
+    assert_eq!(client.state.frames, 1, "a frame callback fired before the replay was presented");
+    second.presented(window, replay.seq);
+    client.dispatch_until("the frame callback", |s| s.frames == 2);
+}
+
 #[test]
 fn a_buffer_past_the_limits_is_the_clients_protocol_error() {
     let compositor = Compositor::start("too-big");

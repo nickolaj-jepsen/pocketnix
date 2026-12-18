@@ -203,6 +203,10 @@ pub struct State {
     pub unclaimed_callbacks: HashMap<u32, Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>>,
     /// See `protocol::FRAMES_IN_FLIGHT`.
     pub frames_in_flight: usize,
+    /// See `emitter::ANIMATION_RATE`; 0 is the display's rate.
+    pub animation_rate: f64,
+    /// The timer for the frame callbacks due next, and when it fires.
+    pub pace_timer: Option<(Instant, RegistrationToken)>,
     /// A timer is on its way to look for surfaces gone idle in video.
     pub video_check_armed: bool,
     /// Surfaces that committed frame callbacks not yet sent or fired.
@@ -323,6 +327,8 @@ impl State {
             layouts: HashMap::new(),
             unclaimed_callbacks: HashMap::new(),
             frames_in_flight: crate::protocol::FRAMES_IN_FLIGHT,
+            animation_rate: crate::emitter::ANIMATION_RATE,
+            pace_timer: None,
             video_check_armed: false,
             cb_surfaces: Vec::new(),
             client_scales: HashMap::new(),

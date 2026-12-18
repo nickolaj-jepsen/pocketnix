@@ -23,6 +23,7 @@ use smithay::wayland::shell::xdg::SurfaceCachedState;
 use smithay::wayland::shell::xdg::XdgPopupSurfaceData;
 use smithay::wayland::shell::xdg::XdgToplevelSurfaceData;
 
+use crate::emitter::Limit;
 use crate::scene::Layer;
 use crate::scene::SceneView;
 use crate::scene::ToplevelView;
@@ -73,6 +74,7 @@ impl State {
                 }
             }
         }
+        self.pace();
         self.video_idle_check();
         self.windowless_callbacks();
         self.sync_text_input();
@@ -209,6 +211,36 @@ impl State {
             max_size,
             server_side: member.toplevel.current_state().decoration_mode == Some(DecorationMode::ServerSide),
             touch: self.client_has_touch(root),
+        }
+    }
+
+    /// Fires the frame callbacks that are due, and sees to it that a flush comes for the next.
+    fn pace(&mut self) {
+        let limit = Limit::new(self.output_cfg.refresh, self.animation_rate);
+        let time = self.time_ms();
+        // The app reports a key, button or finger held still only once.
+        let mut held: Vec<u32> = self.touch.points.keys().map(|(window, _)| *window).collect();
+        held.extend(self.keyboard_window().filter(|_| !self.pressed_keys.is_empty()));
+        held.extend(self.pointer_window.filter(|_| !self.pressed_buttons.is_empty()));
+        let Some(conn) = self.gui.active_conn_mut() else { return };
+        for window in held {
+            conn.touched(window, time, &mut self.stats);
+        }
+        let Some(next) = conn.pace(limit, time, &mut self.stats) else { return };
+        if let Some((at, token)) = self.pace_timer.take() {
+            if at <= next {
+                self.pace_timer = Some((at, token));
+                return;
+            }
+            self.lh.remove(token);
+        }
+        let timer = self.lh.insert_source(Timer::from_deadline(next), |_, _, state| {
+            state.pace_timer = None;
+            TimeoutAction::Drop
+        });
+        match timer {
+            Ok(token) => self.pace_timer = Some((next, token)),
+            Err(e) => tracing::warn!("frame pacing timer: {e}"),
         }
     }
 

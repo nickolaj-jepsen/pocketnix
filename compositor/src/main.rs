@@ -56,7 +56,7 @@ use crate::state::ClientState;
 use crate::state::State;
 
 const USAGE: &str =
-    "usage: pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--log-hashes] [--video-encoder PATH]";
+    "usage: pocketnix-compositor [--gui-socket PATH] [--wayland-display NAME] [--stats-socket PATH] [--guest-socket PATH] [--frames-in-flight N] [--animation-rate HZ] [--log-hashes] [--video-encoder PATH]";
 
 struct Args {
     gui_socket: Option<PathBuf>,
@@ -65,6 +65,7 @@ struct Args {
     wayland_display: String,
     log_hashes: bool,
     frames_in_flight: usize,
+    animation_rate: f64,
     video_encoder: Option<PathBuf>,
 }
 
@@ -76,6 +77,7 @@ fn parse_args() -> Result<Args> {
         wayland_display: protocol::WAYLAND_DISPLAY.into(),
         log_hashes: std::env::var("POCKETNIX_COMPOSITOR_LOG_HASHES").is_ok_and(|v| v == "1"),
         frames_in_flight: protocol::FRAMES_IN_FLIGHT,
+        animation_rate: emitter::ANIMATION_RATE,
         video_encoder: None,
     };
     let mut it = std::env::args_os().skip(1);
@@ -98,6 +100,13 @@ fn parse_args() -> Result<Args> {
                     .and_then(|v| v.parse().ok())
                     .filter(|n| *n >= 1)
                     .with_context(|| format!("--frames-in-flight must be a whole number from 1\n{USAGE}"))?
+            }
+            Some("--animation-rate") => {
+                args.animation_rate = value("--animation-rate")?
+                    .to_str()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|r: &f64| r.is_finite() && *r >= 0.0)
+                    .with_context(|| format!("--animation-rate must be a rate in Hz, or 0 for the display's\n{USAGE}"))?
             }
             Some("--help" | "-h") => {
                 println!("{USAGE}");
@@ -236,6 +245,7 @@ fn main() -> Result<()> {
     })?;
     let mut state = State::new(&dh, event_loop.handle(), gui, channels)?;
     state.frames_in_flight = args.frames_in_flight;
+    state.animation_rate = args.animation_rate;
 
     insert(&event_loop, Generic::new(sighup, Interest::READ, Mode::Level), |_, fd, state: &mut State| {
         if watch::drain(&**fd) {
