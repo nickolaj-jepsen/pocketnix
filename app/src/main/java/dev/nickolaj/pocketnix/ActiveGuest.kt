@@ -138,7 +138,7 @@ class ActiveGuest(
         scope.launch {
             engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
                 // A switch may overtake its old engine's last state on its way here.
-                if (e === engine.value) control.follow(s, e.dialer) { !e.capabilities.power && appVisible() }
+                if (e === engine.value) control.follow(s, e.dialer, boots = e.capabilities.power) { !e.capabilities.power && appVisible() }
             }
         }
         scope.launch {

@@ -33,6 +33,43 @@ class ControlChannelTest {
         assertEquals(ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(ControlChannel.MAX_BACKOFF_MS, long, quick = true))
     }
 
+    @Test
+    fun aBootingGuestIsAskedOftenUntilItTakesTooLong() {
+        val min = ControlChannel.MIN_BACKOFF_MS
+        assertEquals(min, ControlChannel.nextBackoff(min, ControlChannel.SLOW_AFTER_MS, quick = false, booting = true))
+        assertTrue(ControlChannel.nextBackoff(min, ControlChannel.SLOW_AFTER_MS + 1, quick = false, booting = true) > min)
+        assertTrue("an agent that went away", ControlChannel.nextBackoff(min, 0, quick = false) > min)
+    }
+
+    /** The dials of a guest that never answers, in [ms]. */
+    private fun dialsIn(ms: Long, boots: Boolean): Int {
+        val dials = AtomicInteger()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val channel = ControlChannel(scope, "test")
+            channel.follow(
+                VmState.Running,
+                {
+                    dials.incrementAndGet()
+                    throw IOException("down")
+                },
+                boots
+            )
+            Thread.sleep(ms)
+            channel.stop()
+            return dials.get()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** Doubling waits dial at 0, 0.25, 0.75, 1.75 and 3.75 s. */
+    @Test
+    fun onlyABootingGuestIsDialledWithoutBackingOff() {
+        assertTrue(dialsIn(3_000, boots = true) > 5)
+        assertTrue(dialsIn(3_000, boots = false) <= 4)
+    }
+
     /** A nudge has nowhere to wait during a dial unless it's kept: with a long backoff it would be lost. */
     @Test
     fun aNudgeDuringADialEndsTheWaitAfterIt() {

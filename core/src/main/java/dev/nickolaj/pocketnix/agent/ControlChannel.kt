@@ -123,13 +123,15 @@ class ControlChannel(
     /**
      * Talks to [dialer]'s agent until [stop]. It dials rarely once an agent has
      * been absent for a while, unless [quick], asked between dials, says someone
-     * is waiting on it.
+     * is waiting on it. With [boots], the guest may be booting: until its agent
+     * first answers it's asked often, as the user waits for that answer.
      */
-    fun start(dialer: AgentDialer, quick: () -> Boolean = { false }) {
+    fun start(dialer: AgentDialer, boots: Boolean = false, quick: () -> Boolean = { false }) {
         stop()
         job = scope.launch(Dispatchers.IO) {
             var backoff = minBackoffMs
             var downSince = now()
+            var booting = boots
             while (isActive) {
                 var s: AgentStream? = null
                 try {
@@ -143,6 +145,7 @@ class ControlChannel(
                     _link.value = up
                     Log.i(TAG, "control stream up (agent ${up.agentVersion})")
                     backoff = minBackoffMs
+                    booting = false
                     val keepalive = launch { keepalive(s) }
                     try {
                         readLoop(s, up.features)
@@ -168,7 +171,7 @@ class ControlChannel(
                     }
                 }
                 val nudged = withTimeoutOrNull(backoff) { retry.receive() } != null
-                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, now() - downSince, quick())
+                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, now() - downSince, quick(), booting)
             }
         }
     }
@@ -298,11 +301,11 @@ class ControlChannel(
     /**
      * Talks to [dialer]'s agent while the VM is [VmState.Running]. In any other
      * state, a reboot's Starting included, it stops and forgets what the last
-     * boot's agent said: none of it is the next boot's. See [start] for [quick].
+     * boot's agent said: none of it is the next boot's. See [start] for [boots] and [quick].
      */
-    fun follow(state: VmState, dialer: AgentDialer?, quick: () -> Boolean = { false }) {
+    fun follow(state: VmState, dialer: AgentDialer?, boots: Boolean = false, quick: () -> Boolean = { false }) {
         if (state == VmState.Running) {
-            dialer?.let { start(it, quick) }
+            dialer?.let { start(it, boots, quick) }
         } else {
             stop()
             clear()
@@ -328,10 +331,15 @@ class ControlChannel(
         /**
          * The wait after [backoff] with the agent absent for [downForMs]. An agent
          * that hasn't come in [SLOW_AFTER_MS] isn't about to, so unless [quick] this
-         * stops asking so often: virtmgr's time, or a radio's on a remote.
+         * stops asking so often: virtmgr's time, or a radio's on a remote. Before
+         * that, [booting] keeps the wait at its shortest.
          */
-        internal fun nextBackoff(backoff: Long, downForMs: Long, quick: Boolean): Long {
-            val cap = if (!quick && downForMs > SLOW_AFTER_MS) MAX_SLOW_BACKOFF_MS else MAX_BACKOFF_MS
+        internal fun nextBackoff(backoff: Long, downForMs: Long, quick: Boolean, booting: Boolean = false): Long {
+            val cap = when {
+                downForMs <= SLOW_AFTER_MS -> if (booting) MIN_BACKOFF_MS else MAX_BACKOFF_MS
+                quick -> MAX_BACKOFF_MS
+                else -> MAX_SLOW_BACKOFF_MS
+            }
             return (backoff * 2).coerceAtMost(cap)
         }
     }
