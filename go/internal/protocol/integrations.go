@@ -102,7 +102,9 @@ type GuestRequest struct {
 	Multiple bool     `json:"multiple,omitempty"`
 	Name     string   `json:"name,omitempty"`
 	MIME     string   `json:"mime,omitempty"`
-	Ref      string   `json:"ref,omitempty"`
+	// Ref is a save-data's deferred save; an ask's own name for its question,
+	// which an ask-cancel ends.
+	Ref string `json:"ref,omitempty"`
 	// Sensitive is a copy's: it reaches the app as [Event.Sensitive].
 	Sensitive bool `json:"sensitive,omitempty"`
 

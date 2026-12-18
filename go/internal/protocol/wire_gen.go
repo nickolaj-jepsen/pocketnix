@@ -38,6 +38,9 @@ const (
 	TypeNotify = "notify"
 	// Withdraws notification Event.Notification.
 	TypeNotifyClose = "notify-close"
+	// The push of [Asks]: on connect, to an app that serves the notify feature
+	// at [NotifyAskVersion], and whenever the set changes.
+	TypeAsks = "asks"
 	// Opens URL on Android, or Path: a file under the file provider's root.
 	TypeOpen = "open"
 	// Sets Android's clipboard to Text.
@@ -178,6 +181,13 @@ const (
 	// Withdraws notification ID (CloseNotification, or an expiry); the app
 	// gets a notify-close event.
 	GuestNotifyClose = "notify-close"
+	// Posts a question (Title, Body, AppName, Actions as its choices, Ref) and
+	// is answered when the user chooses: [GuestReply].Text is the choice's
+	// key, or Cancelled. Hanging up withdraws it.
+	GuestAsk = "ask"
+	// Ends, as cancelled, every open question whose Ref is Ref or starts with
+	// Ref + "/". None open is no error.
+	GuestAskCancel = "ask-cancel"
 	// Answered once, then the connection carries [GuestEvent] lines until
 	// either side closes it. No idle deadline applies.
 	GuestSubscribe = "subscribe"
@@ -229,6 +239,15 @@ const (
 	// Caps [PortListeners.Ports], whose lowest ports the agent keeps: each
 	// port is a notification and a bind probe on the phone.
 	MaxPortListeners = 32
+)
+
+// Questions: notifications the guest waits on ([Asks]).
+const (
+	// The notify version with questions: the asks push, and
+	// [NotifyAction].Auth.
+	NotifyAskVersion = 2
+	// Caps a question's choices: Android shows no more buttons.
+	MaxAskChoices = 3
 )
 
 const (

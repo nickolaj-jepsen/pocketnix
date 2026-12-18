@@ -53,6 +53,9 @@ object Wire {
     /** Withdraws notification Event.Notification. */
     const val TYPE_NOTIFY_CLOSE = "notify-close"
 
+    /** The push of [Asks]: on connect, to an app that serves the notify feature at [NotifyAskVersion], and whenever the set changes. */
+    const val TYPE_ASKS = "asks"
+
     /** Opens URL on Android, or Path: a file under the file provider's root. */
     const val TYPE_OPEN = "open"
 
@@ -183,6 +186,14 @@ object Wire {
 
     /** Caps [PortListeners.Ports], whose lowest ports the agent keeps: each port is a notification and a bind probe on the phone. */
     const val MAX_PORT_LISTENERS = 32
+
+    // Questions: notifications the guest waits on ([Asks]).
+
+    /** The notify version with questions: the asks push, and [NotifyAction].Auth. */
+    const val NOTIFY_ASK_VERSION = 2
+
+    /** Caps a question's choices: Android shows no more buttons. */
+    const val MAX_ASK_CHOICES = 3
 
     /** The vsock port the agent listens on for every stream. */
     const val CONTROL_PORT = 9100L

@@ -10,7 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
@@ -38,8 +40,10 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         )
     }
 
-    override fun post(guest: String, n: GuestNotification) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val channel = channel(n.urgency)
+        if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val content = if (n.hasDefault) {
             answer(guest, n.id, GuestNotification.DEFAULT_ACTION)
         } else {
@@ -56,7 +60,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             .setData(uri(guest, n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
-        val b = Notification.Builder(context, channel(n.urgency))
+        val b = Notification.Builder(context, channel)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { hostname() ?: "pocketnix" } })
             .setContentText(n.body)
@@ -67,11 +71,18 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             .setAutoCancel(true)
             // A replacement (a progress update) doesn't ring again.
             .setOnlyAlertOnce(true)
-        for ((key, label) in n.buttons.take(MAX_BUTTONS)) {
-            b.addAction(Notification.Action.Builder(null, label.ifEmpty { key }, answer(guest, n.id, key)).build())
+        if (ask) b.addExtras(Bundle().apply { putBoolean(EXTRA_ASK, true) })
+        for ((key, label) in n.buttons.take(Wire.MAX_ASK_CHOICES)) {
+            b.addAction(Notification.Action.Builder(null, label.ifEmpty { key }, answer(guest, n.id, key)).setAuthenticationRequired(key in n.auth).build())
         }
         manager.notify(tag(guest), n.androidId, b.build())
+        return true
     }
+
+    override fun asks(guest: String): Set<Long> = manager?.activeNotifications.orEmpty()
+        .filter { it.tag == tag(guest) && it.notification.extras.getBoolean(EXTRA_ASK) }
+        .map { it.id.toUInt().toLong() }
+        .toSet()
 
     override fun cancel(guest: String, id: Long) = manager.cancel(tag(guest), id.toInt())
 
@@ -136,7 +147,9 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         const val CHANNEL = GUEST_CHANNEL
         const val CHANNEL_LOW = "guest-low"
         const val CHANNEL_CRITICAL = "guest-critical"
-        private const val MAX_BUTTONS = 3
+
+        // On a posted question, which outlives this process.
+        private const val EXTRA_ASK = "dev.nickolaj.pocketnix.extra.ASK"
 
         // Untagged notices' ids, clear of the VM service's and the tabs' notification ids.
         private const val NOTICE_BASE = 100_000

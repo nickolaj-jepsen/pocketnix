@@ -31,6 +31,15 @@ class GuestNotificationTest {
     }
 
     @Test
+    fun parsesWhichActionsNeedTheUnlock() {
+        val n = GuestNotification.parse(
+            JSONObject("""{"type":"notify","title":"t","notification":7,"actions":[{"key":"allow","label":"Allow","auth":true},{"key":"deny","label":"Deny"}]}""")
+        )!!
+        assertEquals(setOf("allow"), n.auth)
+        assertEquals(listOf("allow", "deny"), n.buttons.map { it.first })
+    }
+
+    @Test
     fun aNotificationWithoutAnIdIsTheOldKind() {
         assertNull(GuestNotification.parse(JSONObject("""{"type":"notify","title":"t","body":"b"}""")))
     }

@@ -431,6 +431,14 @@ in rec {
           doc = "Withdraws notification Event.Notification.";
         }
         {
+          name = "TypeAsks";
+          value = "asks";
+          doc = ''
+            The push of [Asks]: on connect, to an app that serves the notify feature
+            at [NotifyAskVersion], and whenever the set changes.
+          '';
+        }
+        {
           name = "TypeOpen";
           value = "open";
           doc = "Opens URL on Android, or Path: a file under the file provider's root.";
@@ -511,6 +519,23 @@ in rec {
           doc = ''
             Withdraws notification ID (CloseNotification, or an expiry); the app
             gets a notify-close event.
+          '';
+        }
+        {
+          name = "GuestAsk";
+          value = "ask";
+          doc = ''
+            Posts a question (Title, Body, AppName, Actions as its choices, Ref) and
+            is answered when the user chooses: [GuestReply].Text is the choice's key,
+            or Cancelled. Hanging up withdraws it.
+          '';
+        }
+        {
+          name = "GuestAskCancel";
+          value = "ask-cancel";
+          doc = ''
+            Ends, as cancelled, every open question whose Ref is Ref or starts with
+            Ref + "/". None open is no error.
           '';
         }
         {
@@ -700,6 +725,22 @@ in rec {
             How many sessions one agent keeps, detached and exited-but-kept ones
             included, and so the most tabs the app opens for the sessions it lists.
           '';
+        }
+      ];
+    };
+    notifications = {
+      doc = "Questions: notifications the guest waits on ([Asks]).";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "NotifyAskVersion";
+          value = 2;
+          doc = "The notify version with questions: the asks push, and [NotifyAction].Auth.";
+        }
+        {
+          name = "MaxAskChoices";
+          value = 3;
+          doc = "Caps a question's choices: Android shows no more buttons.";
         }
       ];
     };
