@@ -51,7 +51,14 @@ type terminal struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
-	starting int // sessions being started: they count toward MaxSessions
+	places   int // places held, at most MaxSessions
+}
+
+// place is one of the MaxSessions places, held from before a session starts
+// until it's forgotten.
+type place struct {
+	t        *terminal
+	released bool // guarded by t.mu
 }
 
 // ptyChunk is the most a pty read or a replay's frame carries.
@@ -59,8 +66,9 @@ const ptyChunk = 32 * 1024
 
 // session is one tab's program on a pty, with at most one stream attached.
 type session struct {
-	id string
-	t  *terminal
+	id    string
+	t     *terminal
+	place *place
 	// profile and command are what the tab asked for, for a tab the app opens
 	// for the session after a restart.
 	profile, command string
@@ -114,13 +122,14 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	if hello.Command != "" {
 		prof.Command = hello.Command
 	}
-	if !t.reserve() {
+	place := t.reserve()
+	if place == nil {
 		reject(c, protocol.CodeBusy, fmt.Sprintf("the agent keeps at most %d sessions", MaxSessions))
 		return
 	}
 	cmd, err := sessionCommand(cfg, prof)
 	if err != nil {
-		t.release()
+		place.release()
 		rejectErr(c, err)
 		return
 	}
@@ -130,7 +139,7 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	ws := &pty.Winsize{Rows: clampSize(hello.Rows, 24), Cols: clampSize(hello.Cols, 80)}
 	ptmx, err := startPTY(cmd, ws)
 	if err != nil {
-		t.release()
+		place.release()
 		reject(c, codeOf(err), "start session: "+err.Error())
 		return
 	}
@@ -138,13 +147,13 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	h := t.core.hello(v)
 	h.Tab = tab
 	if protocol.WriteJSON(a.w, h) != nil {
-		t.release()
+		place.release()
 		cmd.Process.Kill()
 		cmd.Wait()
 		ptmx.Close()
 		return
 	}
-	s := &session{id: tab, t: t, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
+	s := &session{id: tab, t: t, place: place, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
 	t.add(s)
 	go s.run(t)
 	s.serve(a)
@@ -215,23 +224,32 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 	s.serve(a)
 }
 
-// reserve takes a place among MaxSessions for a session about to start,
-// which [terminal.add] or, if it doesn't start, [terminal.release] gives back:
-// exactly one of them.
-func (t *terminal) reserve() bool {
+// reserve takes a place for a session about to start, or returns nil when
+// none is left. The session holds it until [terminal.remove]; one that doesn't
+// start has its place released instead.
+func (t *terminal) reserve() *place {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.sessions)+t.starting >= MaxSessions {
-		return false
+	if t.places >= MaxSessions {
+		return nil
 	}
-	t.starting++
-	return true
+	t.places++
+	return &place{t: t}
 }
 
-func (t *terminal) release() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.starting--
+// release gives the place back; releasing it again does nothing.
+func (p *place) release() {
+	p.t.mu.Lock()
+	defer p.t.mu.Unlock()
+	p.releaseLocked()
+}
+
+// releaseLocked is release with the terminal's mu held.
+func (p *place) releaseLocked() {
+	if !p.released {
+		p.released = true
+		p.t.places--
+	}
 }
 
 func (t *terminal) add(s *session) {
@@ -241,7 +259,6 @@ func (t *terminal) add(s *session) {
 		t.sessions = map[string]*session{}
 	}
 	t.sessions[s.id] = s
-	t.starting--
 }
 
 func (t *terminal) session(id string) *session {
@@ -250,11 +267,12 @@ func (t *terminal) session(id string) *session {
 	return t.sessions[id]
 }
 
+// remove forgets s and gives its place back in one step, so a session gone
+// from the list has left room for another.
 func (t *terminal) remove(s *session) {
 	t.mu.Lock()
-	if t.sessions[s.id] == s {
-		delete(t.sessions, s.id)
-	}
+	delete(t.sessions, s.id)
+	s.place.releaseLocked()
 	t.mu.Unlock()
 	s.mu.Lock()
 	s.stopExpiry()
