@@ -1,0 +1,418 @@
+# scripts/task-move.sh between two NixOS machines that know nothing of pocketnix, over real
+# ssh: a task goes from `desktop` to `phone`, whose login shell isn't bash, and back, and
+# every refusal leaves the target as it was.
+{pkgs}: let
+  inherit (pkgs) lib;
+  inherit (import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs) snakeOilEd25519PrivateKey snakeOilEd25519PublicKey;
+
+  # Everything a refusal must leave alone, for a worktree that may not be there.
+  snapshot = pkgs.writeShellScript "snapshot" ''
+    set -eu
+    cd "$1" 2>/dev/null || { echo absent; exit 0; }
+    find . -path ./.git -prune -o -printf '%P %y %m %l\n' | sort
+    find . -path ./.git -prune -o -type f -print | sort | xargs -rd '\n' sha256sum
+    git=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+    sha256sum "$git/HEAD" "$git/index"
+    git for-each-ref
+  '';
+  # The source, whole: all of its repository but the one file a move adds to.
+  everything = pkgs.writeShellScript "everything" ''
+    set -eu
+    cd "$1"
+    find . -type f ! -name pocketnix-task-move | sort | xargs -rd '\n' sha256sum
+    find . -printf '%P %y %m %l\n' | grep -v pocketnix-task-move | sort
+  '';
+  # An ssh that loses the connection half way through a payload, which only `unpack` is sent.
+  cutSsh = pkgs.writeShellScriptBin "ssh" ''
+    cat > /tmp/sent
+    size=$(stat -c %s /tmp/sent)
+    if grep -aq '^unpack ' /tmp/sent; then size=$((size - 20000)); fi
+    head -c "$size" /tmp/sent | ${pkgs.openssh}/bin/ssh "$@"
+  '';
+  # An ssh that has the other machine's $RACE written to between the check and the move.
+  raceSsh = pkgs.writeShellScriptBin "ssh" ''
+    cat > /tmp/sent
+    if grep -aq '^unpack ' /tmp/sent; then echo "echo late > '$RACE'" | ${pkgs.openssh}/bin/ssh "$@"; fi
+    ${pkgs.openssh}/bin/ssh "$@" < /tmp/sent
+  '';
+
+  machine = {nodes, ...}: {
+    documentation.nixos.enable = false;
+    environment.systemPackages = [pkgs.git];
+    programs.fish.enable = true;
+    programs.ssh.extraConfig = ''
+      Host desktop
+        HostName ${nodes.desktop.networking.primaryIPAddress}
+      Host phone
+        HostName ${nodes.phone.networking.primaryIPAddress}
+      Host *
+        StrictHostKeyChecking no
+        UserKnownHostsFile /dev/null
+        LogLevel ERROR
+    '';
+    services.openssh = {
+      enable = true;
+      settings.PasswordAuthentication = false;
+    };
+    users.users.alice = {
+      isNormalUser = true;
+      openssh.authorizedKeys.keys = [snakeOilEd25519PublicKey];
+    };
+  };
+in
+  pkgs.testers.runNixOSTest {
+    name = "pocketnix-task-move";
+
+    nodes = {
+      desktop = machine;
+      phone = {
+        imports = [machine];
+        users.users.alice.shell = pkgs.fish;
+      };
+    };
+
+    testScript = ''
+      import shlex
+
+      SCRIPT = "${../scripts/task-move.sh}"
+      DEV = "/home/alice/dev"
+
+
+      def alice(script):
+          return "runuser -u alice -- env HOME=/home/alice USER=alice SHELL=${pkgs.bash}/bin/bash ${pkgs.bash}/bin/bash -euc " + shlex.quote(script)
+
+
+      def run(machine, script):
+          return machine.succeed(alice(script))
+
+
+      def move(machine, args, path="$PATH"):
+          """The script as a user without a terminal runs it: its exit status and all it prints."""
+          return machine.execute(alice(f"PATH={path}; bash {SCRIPT} {args} </dev/null 2>&1"))
+
+
+      def moved(machine, args):
+          status, out = move(machine, args)
+          assert status == 0, out
+          return out
+
+
+      def refused(token, machine, args, target, dir, path="$PATH"):
+          """`args` is refused with `token`, and `target` is as it was."""
+          before = run(target, f"${snapshot} {dir}")
+          status, out = move(machine, args, path)
+          assert status == 1 and f"refused: {token}: " in out, out
+          after = run(target, f"${snapshot} {dir}")
+          assert after == before, f"{before}\nbecame\n{after}"
+
+
+      def task(name):
+          """A repository on the desktop with a commit, and uncommitted changes."""
+          dir = f"{DEV}/{name}"
+          run(desktop, f"""
+              git init -q {dir}
+              cd {dir}
+              printf '.env\\nnode_modules/\\n' > .gitignore
+              echo one > file
+              echo gone > gone
+              git add .
+              git commit -qm first
+              echo two > file
+              echo new > new
+          """)
+          return dir
+
+
+      start_all()
+      for machine in (desktop, phone):
+          machine.wait_for_unit("sshd.service")
+          machine.wait_for_open_port(22)
+          run(machine, """
+              install -d -m 700 ~/.ssh
+              install -m 600 ${snakeOilEd25519PrivateKey} ~/.ssh/id_ed25519
+              git config --global user.name Alice
+              git config --global user.email alice@example.org
+              git config --global init.defaultBranch main
+          """)
+
+      with subtest("the script passes shellcheck"):
+          desktop.succeed(f"${pkgs.shellcheck}/bin/shellcheck {SCRIPT}")
+
+      APP = f"{DEV}/app"
+      run(desktop, f"""
+          git init -q {APP}
+          cd {APP}
+          git remote add origin https://alice:hunter2@example.org/app.git
+          printf '.env\\nnode_modules/\\n' > .gitignore
+          echo one > both
+          echo gone > gone
+          echo kept > uncached
+          echo tool > tool
+          echo file > becomes-dir
+          mkdir becomes-file
+          echo x > becomes-file/x
+          git add .
+          git commit -qm first
+          git switch -qc topic
+          echo more > more
+          git add more
+          git commit -qm second
+          echo staged > both
+          git add both
+          echo working > both
+          rm gone
+          git rm -q --cached uncached
+          chmod +x tool
+          ln -s both link
+          rm becomes-dir
+          mkdir becomes-dir
+          echo y > becomes-dir/y
+          rm -r becomes-file
+          echo z > becomes-file
+          printf 'caf\\303\\251' > "$(printf 'a caf\\303\\251')"
+          echo quote > "it's \\"quoted\\""
+          printf '\\000\\377\\001' > binary
+          echo SECRET=1 > .env
+          chmod 600 .env
+          mkdir node_modules
+          echo dep > node_modules/dep
+      """)
+      whole = run(desktop, f"${everything} {APP}")
+      out = moved(desktop, f"to phone {APP}")
+
+      with subtest("a dirty worktree arrives whole"):
+          status = f"git -C {APP} status --porcelain -z"
+          assert run(phone, status) == run(desktop, status) != ""
+          assert run(phone, f"cd {APP} && git show :both && cat both") == "staged\nworking\n"
+          assert run(phone, f"cd {APP} && git symbolic-ref HEAD && git rev-parse HEAD") == run(
+              desktop, f"cd {APP} && echo refs/heads/topic && git rev-parse HEAD"
+          )
+          run(phone, f"""
+              cd {APP}
+              test ! -e gone
+              test "$(readlink link)" = both
+              test -x tool
+              test "$(cat becomes-dir/y becomes-file uncached)" = "$(printf 'y\\nz\\nkept')"
+              test "$(cat "$(printf 'a caf\\303\\251')")" = "$(printf 'caf\\303\\251')"
+              test "$(cat "it's \\"quoted\\"")" = quote
+              printf '\\000\\377\\001' | cmp - binary
+              git fsck --strict
+          """)
+
+      with subtest("the source is untouched"):
+          assert run(desktop, f"${everything} {APP}") == whole
+
+      with subtest("a password in the remote's address stays behind"):
+          assert run(phone, f"git -C {APP} remote") == ""
+
+      with subtest("ignored files are listed and left behind"):
+          assert ".env" in out and "node_modules/" in out, out
+          run(phone, f"cd {APP} && test ! -e .env && test ! -e node_modules")
+
+      with subtest("the same move twice changes nothing"):
+          before = run(phone, f"${snapshot} {APP}")
+          assert "the same already" in moved(desktop, f"to phone {APP}")
+          assert run(phone, f"${snapshot} {APP}") == before
+
+      with subtest("an ignored file asked for is copied"):
+          assert move(desktop, f"to phone --with file-that-is-not-there {APP}")[0] == 2
+          assert move(desktop, f"to phone --with both {APP}")[0] == 2
+          moved(desktop, f"to phone --with node_modules {APP}")
+          run(phone, f"cd {APP} && grep -q dep node_modules/dep && test ! -e .env")
+          # With a terminal it asks: 1 is .env.
+          run(desktop, f"echo 1 | script -qec 'bash {SCRIPT} to phone {APP}' /dev/null >&2")
+          run(phone, f"cd {APP} && grep -q SECRET=1 .env && test $(stat -c %a .env) = 600")
+
+      with subtest("an existing ignored file is kept"):
+          run(phone, f"echo SECRET=phone > {APP}/.env")
+          out = moved(desktop, f"to phone --with .env {APP}")
+          assert "kept phone's .env, which differs" in out, out
+          run(phone, f"grep -q SECRET=phone {APP}/.env")
+
+      with subtest("the task comes back over the desktop's old uncommitted files"):
+          run(phone, f"""
+              cd {APP}
+              git add -A
+              git commit -qm third
+              echo later > both
+              rm becomes-file
+          """)
+          there = run(phone, f"${everything} {APP}")
+          out = moved(desktop, f"from phone {APP}")
+          assert "Continue here with" in out, out
+          assert run(phone, f"${everything} {APP}") == there
+          run(desktop, f"""
+              cd {APP}
+              test "$(git log -1 --format=%s topic)" = third
+              test "$(cat both)" = later
+              test ! -e becomes-file
+              grep -q SECRET=1 .env
+          """)
+          # docs/task-move.md's way to what was replaced.
+          run(desktop, f"""
+              cd {APP}
+              before=$(git rev-parse refs/worktree/pocketnix/before)
+              git worktree add -q --detach ../app-before "$before^1"
+              cd ../app-before
+              git stash apply -q --index "$before"
+              test "$(git show :both; cat both)" = "$(printf 'staged\\nworking')"
+              test ! -e gone
+              test -e becomes-file
+          """)
+
+      with subtest("bringing it back from the phone's side works too"):
+          run(phone, f"cd {APP} && git add -A && git commit -qm fourth && echo phone > both")
+          moved(phone, f"to desktop {APP}")
+          assert run(desktop, f"cd {APP} && git log -1 --format=%s && cat both") == "fourth\nphone\n"
+          # And from a machine that held the task, as it was when it last did.
+          moved(phone, f"from desktop {APP}")
+
+      with subtest("it lands as a linked worktree where the repository is there"):
+          dir = task("linked")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"test -d {dir}/.git")
+          run(desktop, f"git -C {dir} worktree add -q -b side {DEV}/linked-side && echo side > {DEV}/linked-side/side")
+          out = moved(desktop, f"to phone {DEV}/linked-side")
+          assert f"a worktree of {dir}/.git" in out, out
+          assert run(phone, f"cd {DEV}/linked-side && git rev-parse --git-common-dir && git symbolic-ref HEAD && cat side") == (
+              f"{dir}/.git\nrefs/heads/side\nside\n"
+          )
+          run(phone, f"echo phone > {DEV}/linked-side/side")
+          moved(desktop, f"from phone {DEV}/linked-side")
+          run(desktop, f"grep -q phone {DEV}/linked-side/side")
+
+      with subtest("a linked worktree whose directory is gone stays registered"):
+          run(phone, f"rm -r {DEV}/linked-side")
+          before = run(phone, f"git -C {dir} worktree list --porcelain")
+          status, out = move(desktop, f"to phone {DEV}/linked-side")
+          assert status == 1 and "Nothing was changed" in out, out
+          assert run(phone, f"git -C {dir} worktree list --porcelain") == before
+          run(phone, f"git -C {dir} worktree prune && test ! -e {DEV}/linked-side")
+          moved(desktop, f"to phone {DEV}/linked-side")
+
+      with subtest("and as a separate clone where it isn't"):
+          dir = task("lone")
+          run(desktop, f"git -C {dir} remote add origin git@example.org:lone.git")
+          run(desktop, f"git -C {dir} worktree add -q --detach {DEV}/lone-side")
+          out = moved(desktop, f"to phone {DEV}/lone-side")
+          assert "a separate clone" in out, out
+          run(phone, f"""
+              cd {DEV}/lone-side
+              test -d .git
+              ! git symbolic-ref -q HEAD
+              test "$(git config remote.origin.url)" = git@example.org:lone.git
+          """)
+
+      with subtest("diverged: what the target alone has is never replaced"):
+          # (the name, what happens on the phone after the move)
+          changes = {
+              "edit": "echo phone > file",
+              "staged": "git add file",
+              "untracked": "echo phone > phone",
+              "commit": "git commit -qam phone",
+              "branch": "git switch -qc other",
+          }
+          for name, change in changes.items():
+              dir = task(f"diverged-{name}")
+              moved(desktop, f"to phone {dir}")
+              run(phone, f"cd {dir} && {change}")
+              refused("diverged", desktop, f"to phone {dir}", phone, dir)
+              # The desktop's own later work, on the way back.
+              run(desktop, f"echo desktop > {dir}/desktop")
+              refused("diverged", desktop, f"from phone {dir}", desktop, dir)
+
+      with subtest("diverged and branch-in-use: the target's branch of that name"):
+          dir = task("branches")
+          moved(desktop, f"to phone {dir}")
+          run(desktop, f"git -C {dir} worktree add -q -b side {dir}-side")
+          # Another worktree has it, then none has but it went on by itself, then it is behind.
+          run(phone, f"git -C {dir} worktree add -q -b side {dir}-other && git -C {dir}-other commit -q --allow-empty -m phone")
+          refused("branch-in-use", desktop, f"to phone {dir}-side", phone, f"{dir}-side")
+          run(phone, f"git -C {dir} worktree remove {dir}-other")
+          refused("diverged", desktop, f"to phone {dir}-side", phone, f"{dir}-side")
+          run(phone, f"git -C {dir} branch -f side side^")
+          run(desktop, f"git -C {dir}-side commit -q --allow-empty -m desktop")
+          moved(desktop, f"to phone {dir}-side")
+          assert run(phone, f"git -C {dir}-side log -1 --format=%s side") == "desktop\n"
+
+      with subtest("a clean clone that is behind is replaced"):
+          dir = task("behind")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && git reset -q --hard && git clean -qfd && rm .git/pocketnix-task-move")
+          run(desktop, f"cd {dir} && rm .git/pocketnix-task-move && git commit -qam second && echo three > file")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && test \"$(git log -1 --format=%s)\" = second && grep -q three file")
+
+      with subtest("blocked: an ignored file in the way is named, not overwritten"):
+          dir = task("blocked")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && echo secret > .env && echo dep > node_modules")
+          run(phone, f"cd {dir} && printf 'node_modules\\n' >> .git/info/exclude")
+          run(desktop, f"cd {dir} && echo public > .env && mkdir node_modules && echo dep > node_modules/dep && git add -f .env node_modules")
+          refused("blocked", desktop, f"to phone {dir}", phone, dir)
+          out = move(desktop, f"to phone {dir}")[1]
+          assert ".env" in out and "node_modules" in out, out
+          # A directory with ignored files in it where a file must go.
+          dir = task("blocked-dir")
+          run(desktop, f"cd {dir} && mkdir sub && echo a > sub/a && git add sub && git commit -qm sub")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"echo secret > {dir}/sub/.env")
+          run(desktop, f"cd {dir} && rm -r sub && echo file > sub")
+          refused("blocked", desktop, f"to phone {dir}", phone, dir)
+
+      with subtest("occupied"):
+          dir = task("occupied")
+          run(phone, f"mkdir -p {dir} && echo mine > {dir}/mine")
+          refused("occupied", desktop, f"to phone {dir}", phone, dir)
+          run(phone, f"rm {dir}/mine")
+          moved(desktop, f"to phone {dir}")
+
+      with subtest("unfinished"):
+          dir = task("unfinished")
+          run(desktop, f"cd {dir} && git switch -qc side && git commit -qam side && git switch -q main && echo main > file && git commit -qam main")
+          run(desktop, f"cd {dir} && ! git merge -q side")
+          refused("unfinished", desktop, f"to phone {dir}", phone, dir)
+          # And on the target.
+          run(desktop, f"cd {dir} && git merge --abort")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && git switch -qc side main^ && echo side > file && git commit -qam side && ! git merge -q main")
+          refused("unfinished", desktop, f"to phone {dir}", phone, dir)
+
+      with subtest("unsupported: a repository inside"):
+          dir = task("nested")
+          run(desktop, f"cd {dir} && git init -q inner")
+          refused("unsupported", desktop, f"to phone {dir}", phone, dir)
+          run(desktop, f"cd {dir}/inner && git commit -q --allow-empty -m inner")
+          refused("unsupported", desktop, f"to phone {dir}", phone, dir)
+
+      with subtest("missing-tool"):
+          dir = task("no-git")
+          # All that a side needs, and then without git.
+          needs = "${lib.makeBinPath [pkgs.bash pkgs.coreutils pkgs.gnutar pkgs.openssh]}"
+          refused("missing-tool", desktop, f"to phone {dir}", phone, dir, needs)
+          status, out = move(desktop, f"to phone {dir}", needs + ":${pkgs.git}/bin")
+          assert status == 0, out
+
+      with subtest("a cut connection touches nothing"):
+          dir = task("cut")
+          run(desktop, f"head -c 100000 /dev/urandom > {dir}/large")
+          before = run(phone, f"${snapshot} {dir}")
+          status, out = move(desktop, f"to phone {dir}", "${cutSsh}/bin:$PATH")
+          assert status == 1 and "Nothing was changed" in out, out
+          assert run(phone, f"${snapshot} {dir}") == before
+          moved(desktop, f"to phone {dir}")
+
+      with subtest("changed: the target, between the check and the move"):
+          dir = task("race")
+          moved(desktop, f"to phone {dir}")
+          run(desktop, f"echo three > {dir}/file")
+          path = f"${raceSsh}/bin:$PATH; export RACE={dir}/late"
+          status, out = move(desktop, f"to phone {dir}", path)
+          assert status == 1 and "refused: changed: " in out, out
+          assert run(phone, f"cd {dir} && cat file late") == "two\nlate\n"
+
+      with subtest("nothing is left in the cache"):
+          for machine in (desktop, phone):
+              assert run(machine, "ls -A ~/.cache | grep task-move || true") == ""
+    '';
+  }

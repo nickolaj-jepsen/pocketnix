@@ -452,6 +452,8 @@
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # scripts/task-move.sh between two machines without pocketnix.
+        x86_64-linux.task-move = import ./nix/task-move-test.nix {pkgs = nixpkgs.legacyPackages.x86_64-linux;};
         x86_64-linux.gui = import ./nix/gui-test.nix {
           inherit self;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
