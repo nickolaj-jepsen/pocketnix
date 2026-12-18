@@ -1062,9 +1062,12 @@ const NEVER: &str = "0.01";
 /// has drawn twice, and waits for its second frame callback though the app showed that frame. The
 /// returned time is from before the first one fired.
 fn a_held_back_client(name: &str, rate: &str) -> (Compositor, App, Pattern, u32, Instant) {
-    let stats = test_dir(&format!("{name}-stats")).join("stats.sock");
+    let own = test_dir(&format!("{name}-own"));
+    let stats = own.join("stats.sock");
     let compositor = Compositor::start_with(name, |c| {
         c.args(["--animation-rate", rate]).arg("--stats-socket").arg(&stats);
+        // It watches the app dirs, and a change in this machine's would wake it.
+        c.env("HOME", &own).env("XDG_DATA_HOME", &own).env("XDG_DATA_DIRS", &own);
     });
     let mut app = App::connect(&compositor);
     app.wait_json("ready");
