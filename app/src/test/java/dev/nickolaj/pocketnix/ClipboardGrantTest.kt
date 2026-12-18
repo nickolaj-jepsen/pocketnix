@@ -62,6 +62,11 @@ class ClipboardGrantTest {
             active.edit(lab.copy(name = "Laboratory"))
             assertTrue("back, and renamed", readsOnFocus())
 
+            active.edit(lab.copy(host = "other.lan"))
+            rig.vm.settings[optIn] = true
+            assertFalse("granted to the new machine, and still connected to the old one", readsOnFocus())
+            active.edit(lab)
+
             rig.vm.settings[optIn] = false
             assertFalse(readsOnFocus())
             assertFalse(stored.contains("clipboard.sync"))
