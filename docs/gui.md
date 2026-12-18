@@ -73,6 +73,32 @@ flowchart LR
 - Docked, Android's own caption bar stays as well. Apps that accept
   server-side decorations get none drawn.
 
+## On a monitor
+
+With a monitor attached, a window's menu, or its tab's, has **Show on monitor**.
+The window fills the monitor, and the phone becomes its trackpad and keyboard:
+
+- One finger moves the cursor and a tap clicks. A long press right-clicks, or
+  drags if you move after it. Two fingers scroll, and a two-finger tap
+  right-clicks. The app's input mode doesn't matter here.
+- The bar under the trackpad has the keyboard button and the window menu, and a
+  text field in the app opens the phone keyboard too. Typing doesn't resize the
+  window on the monitor.
+- Back does nothing, as an edge swipe is too easy to make on a trackpad. Home or
+  another app on the phone leaves the window on the monitor, and Recents brings
+  the trackpad back.
+
+Unplugging the monitor, or **Show on phone** in the menu, brings the window back
+to the phone with its app still running. Plugging in again moves nothing by
+itself.
+
+One window at a time shows on a monitor, and a window the app opens meanwhile
+shows on the phone. For several windows there, run a nested desktop (below): it's
+an ordinary window, so it gives a whole desktop on the monitor.
+
+The monitor's resolution sets how large the window draws; its size preset and
+the zoom are for the phone.
+
 ## Full desktops
 
 sway, labwc or Plasma can run nested as an ordinary client, in one window.
@@ -117,4 +143,6 @@ draws. A keyboard resizes the desktop, unless it would leave too little of it.
   copy, and only the regular selection, not the primary one. Android hands
   its clipboard over on focus; for a [remote machine](getting-started.md#what-crosses-to-the-machine),
   this sharing is off until you enable it for that machine.
-- External displays and docked use get no special handling yet.
+- The desktop of the `video` backend can't show on a monitor, nor can a
+  terminal. A monitor past what the compositor takes as one buffer (6K and
+  up) isn't offered.

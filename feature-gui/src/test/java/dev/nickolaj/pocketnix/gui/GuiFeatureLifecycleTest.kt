@@ -548,7 +548,7 @@ class GuiFeatureLifecycleTest {
 }
 
 /** A `video` backend that only counts its starts and stops. */
-private class FakeVideo : GuiBackend {
+internal class FakeVideo : GuiBackend {
     val starts = AtomicInteger()
     val closes = AtomicInteger()
     override val tabWindows: StateFlow<List<WindowTab>> = MutableStateFlow(emptyList())

@@ -113,6 +113,7 @@ class GuiUi(
                 buildList {
                     add(MenuAction("Keyboard") { g.surfaceOf(w.id)?.ime?.toggleKeyboard() })
                     if (g.canMoveOut) add(MenuAction(MOVE_OUT) { g.move(w.id, "") })
+                    if (g.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { g.showOnMonitor(w.id) })
                 },
                 close = { close(w.id) }
             ).map { it.toEntry() }

@@ -27,13 +27,24 @@ import dev.nickolaj.pocketnix.coreui.PagedMenu
 
 const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_OUT = "Move to its own window"
+const val SHOW_ON_MONITOR = "Show on monitor"
+const val SHOW_ON_PHONE = "Show on phone"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
  * zoom, then [extra] and Close, which does [close]. Read when the menu opens;
- * settings apply to every open window of the app at once.
+ * settings apply to every open window of the app at once. [onMonitor] leaves
+ * the settings and zoom out: they're the phone's.
  */
-fun windowMenu(gui: GuiBackend, id: Int, extra: List<MenuAction>, close: () -> Unit = { gui.requestClose(id) }): List<MenuAction> {
+fun windowMenu(
+    gui: GuiBackend,
+    id: Int,
+    extra: List<MenuAction>,
+    onMonitor: Boolean = false,
+    close: () -> Unit = { gui.requestClose(id) }
+): List<MenuAction> = (if (onMonitor) emptyList() else phoneSettings(gui, id)) + extra + MenuAction("Close", run = close)
+
+private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
     val app = gui.appKey(id)
     val choice = gui.appSettings.of(app)
     val surface = gui.surfaceOf(id)
@@ -69,8 +80,6 @@ fun windowMenu(gui: GuiBackend, id: Int, extra: List<MenuAction>, close: () -> U
             )
         }
         if (choice.overridden) add(MenuAction("Reset to config") { gui.appSettings.reset(app) })
-        addAll(extra)
-        add(MenuAction("Close", run = close))
     }
 }
 

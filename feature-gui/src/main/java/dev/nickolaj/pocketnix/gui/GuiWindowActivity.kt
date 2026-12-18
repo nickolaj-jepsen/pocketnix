@@ -365,7 +365,13 @@ class GuiWindowActivity :
     private fun menu(): List<MenuAction> {
         val id = windowId
         val targets = feature.windowTargets()
+        val onMonitor = presentation != null
         val extra = buildList {
+            if (onMonitor) {
+                add(MenuAction(SHOW_ON_PHONE) { undock() })
+            } else if (gui.canShowOnMonitor) {
+                add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
+            }
             if (fullscreen) add(MenuAction("Leave full screen") { fullscreen(false) })
             // Only a running shell tab has an id the guest knows.
             add(
@@ -379,7 +385,7 @@ class GuiWindowActivity :
                 )
             )
         }
-        return windowMenu(gui, id, extra)
+        return windowMenu(gui, id, extra, onMonitor)
     }
 
     private fun menuOpened(open: Boolean) {
