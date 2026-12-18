@@ -30,8 +30,10 @@
           `*.host` (its subdomains, not itself) or an address (IPv6 in
           brackets), with an optional `:port`; without one, ports 80 and 443.
           A name that leads to this machine is refused, unless the entry is
-          `localhost` or an address. A program may send what it read to
-          any of them.
+          `localhost` or an address. Such an entry for this machine's loopback
+          works only with `NO_PROXY` and `no_proxy` emptied in
+          `environment.set`, as they name the sandbox's own. A program may send
+          what it read to any of them.
         '';
       };
       environment = {
