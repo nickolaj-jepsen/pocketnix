@@ -147,13 +147,13 @@ class SkeletonTest {
 
     /** D45: the extra makes the debug TCP agent the active guest's record, and its agent the one the features attach to. */
     @Test
-    fun activeGuestIsTheDebugTcpRecord() = GuestRig(Files.createTempDirectory("skeleton-guests").toFile(), agent.dialer).use { rig ->
-        rig.onHost { rig.active.tcpExtra("127.0.0.1:${agent.port}") }
-        val record = rig.host.guest.value as GuestRecord.Remote
+    fun activeGuestIsTheDebugTcpRecord() = VmRig(Files.createTempDirectory("skeleton-guests").toFile(), agent.dialer).use { rig ->
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${agent.port}") }
+        val record = rig.vm.features.guest.value as GuestRecord.Remote
         assertEquals(GuestRecord.Transport.TCP, record.transport)
         assertEquals("127.0.0.1" to agent.port, record.host to record.port)
-        assertFalse(rig.host.engine.value.power)
-        val up = runBlocking { withTimeout(10_000) { rig.control.link.filterIsInstance<ControlChannel.Link.Up>().first() } }
+        assertFalse(rig.vm.features.engine.value.power)
+        val up = runBlocking { withTimeout(10_000) { rig.vm.control.link.filterIsInstance<ControlChannel.Link.Up>().first() } }
         assertTrue(up.serves("terminal"))
     }
 

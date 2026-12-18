@@ -15,10 +15,13 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -28,6 +31,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * What the app reaches the active guest through: its [engine], and the [record] that was made for, which a saved edit
+ * changes only at the next start.
+ */
+data class Connection(val record: GuestRecord, val engine: VmEngine) {
+    val capabilities: EngineCapabilities = engine.capabilities
+}
 
 /**
  * Which of [store]'s guests the app is on, and starting, stopping, switching
@@ -81,39 +92,37 @@ class ActiveGuest(
     /** The local guest's settings, whichever guest is active. */
     val forLocal: Settings get() = localSettings
 
+    /** The active guest's record, as saved; the settings go by it too. */
     val guest: StateFlow<GuestRecord> get() = store.active
 
     val guests: StateFlow<List<GuestRecord>> get() = store.guests
 
-    // The record the active engine was made for: an edit reaches a remote at its next start.
-    @Volatile private var engineRecord = store.active.value
-    private val _engine = MutableStateFlow(engineOf(engineRecord))
+    private val _connection = MutableStateFlow(connectionTo(guest.value))
 
-    /** The active guest's engine. */
-    val engine: StateFlow<VmEngine> = _engine.asStateFlow()
+    /** What the app reaches [guest] through. */
+    val connection: StateFlow<Connection> = _connection.asStateFlow()
 
-    /** The engine's record, which can differ from a saved edit until the next connection. */
-    val connected: GuestRecord get() = engineRecord
+    /** [connection]'s engine. */
+    val engine: StateFlow<VmEngine> = connection.view { it.engine }
 
-    private val _capabilities = MutableStateFlow(_engine.value.capabilities)
-
-    val capabilities: StateFlow<EngineCapabilities> = _capabilities.asStateFlow()
+    /** [connection]'s capabilities. */
+    val capabilities: StateFlow<EngineCapabilities> = connection.view { it.capabilities }
 
     /** The active engine's state. */
-    val state: StateFlow<VmState> = _engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, _engine.value.state.value)
+    val state: StateFlow<VmState> = engine.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, engine.value.state.value)
 
     /** The active guest's host key awaiting the user's word: [pinHostKey], or leave it refused. */
-    val refusedHostKey: StateFlow<HostKeyRefusal?> = _engine
+    val refusedHostKey: StateFlow<HostKeyRefusal?> = engine
         .flatMapLatest { (it as? HostKeyChecking)?.refusedHostKey ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Why the active guest's last dial failed, where its engine can say. */
-    val dialFailure: StateFlow<String?> = _engine
+    val dialFailure: StateFlow<String?> = engine
         .flatMapLatest { (it as? RemoteLinkStatus)?.dialFailure ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The active guest's machine refused the app's own key. */
-    val keyRefused: StateFlow<Boolean> = _engine
+    val keyRefused: StateFlow<Boolean> = engine
         .flatMapLatest { (it as? RemoteLinkStatus)?.keyRefused ?: flowOf(false) }
         .stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -127,9 +136,9 @@ class ActiveGuest(
 
     init {
         scope.launch {
-            _engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
+            engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
                 // A switch may overtake its old engine's last state on its way here.
-                if (e === _engine.value) control.follow(s, e.dialer) { !e.capabilities.power && appVisible() }
+                if (e === engine.value) control.follow(s, e.dialer) { !e.capabilities.power && appVisible() }
             }
         }
         scope.launch {
@@ -141,26 +150,39 @@ class ActiveGuest(
         }
     }
 
-    private fun engineOf(g: GuestRecord): VmEngine = when (g) {
-        is GuestRecord.Local -> local
-        is GuestRecord.Remote -> remoteEngine(g)
+    private fun connectionTo(g: GuestRecord) = Connection(
+        g,
+        when (g) {
+            is GuestRecord.Local -> local
+            is GuestRecord.Remote -> remoteEngine(g)
+        }
+    )
+
+    private fun reconnect() {
+        _connection.value = connectionTo(guest.value)
     }
 
-    private fun setEngine(g: GuestRecord) {
-        engineRecord = g
-        val e = engineOf(g)
-        _engine.value = e
-        _capabilities.value = e.capabilities
+    /**
+     * The one place the active record changes, by [change]: the settings' flows go by the new one before anything hears of
+     * its connection. The same guest's engine is kept while it's up, until its next start.
+     *
+     * @return [change]'s answer; false is a change refused, after which all is as it was
+     */
+    private fun changeRecord(change: () -> Boolean): Boolean {
+        val old = guest.value.id
+        if (!change()) return false
+        settings.reread()
+        if (guest.value.id != old || !engine.value.state.value.up()) reconnect()
+        return true
     }
 
     /** What the phone can run changed, so the local guest's engine may have: a local guest takes it now, unless its engine is up. */
     fun followLocalEngine() {
-        val g = guest.value
-        if (g is GuestRecord.Local && !_engine.value.state.value.up()) setEngine(g)
+        if (guest.value is GuestRecord.Local && !engine.value.state.value.up()) reconnect()
     }
 
     /** Whether the local VM runs behind another active guest or as the active one. */
-    fun anyUp(): Boolean = local.state.value.up() || _engine.value.state.value.up()
+    fun anyUp(): Boolean = local.state.value.up() || engine.value.state.value.up()
 
     /** Why a switch can't happen now, or null. */
     fun switchBlocked(): String? = blocker()
@@ -191,15 +213,13 @@ class ActiveGuest(
     }
 
     private fun switchTo(to: GuestRecord) {
-        val old = _engine.value
+        val old = engine.value
         // A remote is nothing but the app's link to it; the local VM stays up.
         if (old !== local) old.forceStop()
         features().switchGuest {
             control.stop()
             control.clear()
-            store.activate(to.id)
-            settings.switchTo(to)
-            setEngine(to)
+            changeRecord { store.activate(to.id) }
             to
         }
     }
@@ -248,11 +268,11 @@ class ActiveGuest(
             }
             return
         }
-        val e = _engine.value
+        val e = engine.value
         if (e.state.value.up()) return
         // An edit made while it was connected, or a change to what runs the local guest.
-        if (guest.value != engineRecord || (guest.value is GuestRecord.Local && e !== local)) setEngine(guest.value)
-        val now = _engine.value
+        if (guest.value != connection.value.record || (guest.value is GuestRecord.Local && e !== local)) reconnect()
+        val now = engine.value
         prepare(now)
         boot(now)
     }
@@ -289,7 +309,7 @@ class ActiveGuest(
         _stopping.value = true
         scope.launch {
             try {
-                val e = _engine.value
+                val e = engine.value
                 val asked = e.capabilities.power && control.link.value is ControlChannel.Link.Up && control.request(Wire.TYPE_POWEROFF)
                 if (asked) {
                     val down = withTimeoutOrNull(GRACEFUL_STOP_MS) { e.state.first { !it.up() } }
@@ -310,7 +330,7 @@ class ActiveGuest(
     /** Stops the active guest at once (its agent may be what's broken), then runs [then]. */
     fun forceStop(then: () -> Unit) {
         scope.launch {
-            val e = _engine.value
+            val e = engine.value
             if (e.state.value.up()) {
                 e.forceStop()
                 e.state.first { !it.up() }
@@ -321,11 +341,11 @@ class ActiveGuest(
 
     /** Stores an edit of [record], whose pin stays the store's; a connected remote takes it at its next start. */
     fun edit(record: GuestRecord) {
-        store.edit(record)
-        if (record.id != guest.value.id) return
-        val stored = guest.value
-        settings.switchTo(stored)
-        if (!_engine.value.state.value.up()) setEngine(stored)
+        if (record.id != guest.value.id) return store.edit(record)
+        changeRecord {
+            store.edit(record)
+            true
+        }
     }
 
     /**
@@ -335,12 +355,9 @@ class ActiveGuest(
      * @return false when the guest is gone, or its pin or address isn't what [refusal] was shown against
      */
     fun pinHostKey(refusal: HostKeyRefusal): Boolean {
-        if (!store.pinHostKey(refusal)) return false
-        if (refusal.guest == guest.value.id) {
-            // The store's record is what the settings show and what a consent names.
-            settings.switchTo(guest.value)
-            start()
-        }
+        if (refusal.guest != guest.value.id) return store.pinHostKey(refusal)
+        if (!changeRecord { store.pinHostKey(refusal) }) return false
+        start()
         return true
     }
 
@@ -390,6 +407,21 @@ class ActiveGuest(
 
         // A first connection, with sshj's connect timeout to spare.
         const val TRUST_WAIT_MS = 60_000L
+    }
+}
+
+/** [get] of this state, read through it: a change is there at once, where a collector's copy would come a moment late. */
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+private fun <T, R> StateFlow<T>.view(get: (T) -> R): StateFlow<R> {
+    val of = this
+    return object : StateFlow<R> {
+        override val value: R get() = get(of.value)
+        override val replayCache: List<R> get() = listOf(value)
+
+        override suspend fun collect(collector: FlowCollector<R>): Nothing {
+            of.map(get).distinctUntilChanged().collect(collector)
+            error("a state ended")
+        }
     }
 }
 

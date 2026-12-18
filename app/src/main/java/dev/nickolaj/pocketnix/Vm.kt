@@ -78,12 +78,12 @@ class Vm internal constructor(
 
     // Before anything that reads a guest's name of a preference or a file.
     private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(sharedPrefs, appInfo.debug) }
-    val settings = Settings(prefs, guestStore.active.value, KnobInputs(appInfo, runnable))
+    val settings = Settings(prefs, { guestStore.active.value }, KnobInputs(appInfo, runnable))
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 
     /** The clipboard's opt-in, per machine: on the feature that reads it and in the settings dialog's rows. */
-    private val clipboardOptIn = clipboardOptInKnob(prefs, { active.connected }) { parts.clipboardConsentWritten() }
+    private val clipboardOptIn = clipboardOptInKnob(prefs, { active.connection.value.record }) { parts.clipboardConsentWritten() }
 
     private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, clipboardOptIn, { this }) { active.engine.value.dialer }
 

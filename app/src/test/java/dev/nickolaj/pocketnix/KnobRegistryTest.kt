@@ -42,7 +42,7 @@ class KnobRegistryTest {
 
     private fun settings(guest: GuestRecord = GuestRecord.Local("phone", "avf"), debug: Boolean = true) = Settings(
         ::prefs,
-        guest,
+        { guest },
         KnobInputs(AppInfo("1.0", debug), emptySet())
     )
 
@@ -239,15 +239,16 @@ class KnobRegistryTest {
         val desk = remote("desk")
         val lab = remote("lab", host = "lab.lan")
         live = desk
-        val s = settings(desk)
+        var shown = desk
+        val s = Settings(::prefs, { shown }, KnobInputs(AppInfo("1.0", true), emptySet()))
         assertFalse(s[optIn])
 
         s[optIn] = true
         assertTrue(s[optIn])
         assertFalse("another machine", settings(lab)[optIn])
-        s.switchTo(lab)
+        shown = lab
         assertFalse(s[optIn])
-        s.switchTo(desk)
+        shown = desk
         assertTrue(s[optIn])
     }
 

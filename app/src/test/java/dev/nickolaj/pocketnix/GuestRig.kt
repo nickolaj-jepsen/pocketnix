@@ -172,7 +172,7 @@ class GuestRig(
     val store = GuestStore(filesDir, AvfEngine.ID, seed)
     val settings = Settings(
         { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
-        store.active.value,
+        { store.active.value },
         KnobInputs(AppInfo("1.0", debug), emptySet())
     )
     val local = FakeLocalEngine(localDialer)

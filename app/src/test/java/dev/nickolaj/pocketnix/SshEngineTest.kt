@@ -212,25 +212,25 @@ class SshEngineTest {
 
     /** The app's way through it: the active guest offers the refusal, and pinning exactly that connects; a stale one pins nothing. */
     @Test
-    fun aRefusalIsPinnedThroughTheActiveGuest() = GuestRig(
+    fun aRefusalIsPinnedThroughTheActiveGuest() = VmRig(
         Files.createTempDirectory("ssh-guests").toFile(),
         { error("no local VM") },
         sshKeys = fixture.keys
     ).use { rig ->
         val stale = fixture.record.copy(hostKey = "SHA256:stale")
-        rig.store.put(stale)
-        rig.onHost { rig.active.activate(stale.id) }
-        rig.await("the refusal") { rig.active.refusedHostKey.value != null }
-        val refusal = rig.active.refusedHostKey.value!!
+        rig.onMain { rig.vm.active.add(stale) }
+        rig.onMain { rig.vm.active.activate(stale.id) }
+        rig.await("the refusal") { rig.vm.active.refusedHostKey.value != null }
+        val refusal = rig.vm.active.refusedHostKey.value!!
         assertEquals(HostKeyRefusal(stale.id, stale.host, stale.port, "SHA256:stale", fixture.record.hostKey!!), refusal)
 
-        assertFalse("a pin that changed since confirms nothing", rig.onHost { rig.active.pinHostKey(refusal.copy(pinned = "SHA256:other")) })
-        assertEquals("SHA256:stale", (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
+        assertFalse("a pin that changed since confirms nothing", rig.onMain { rig.vm.active.pinHostKey(refusal.copy(pinned = "SHA256:other")) })
+        assertEquals("SHA256:stale", (rig.vm.guests.value.single { it.id == stale.id } as GuestRecord.Remote).hostKey)
 
-        assertTrue(rig.onHost { rig.active.pinHostKey(refusal) })
-        assertEquals(refusal.offered, (rig.store.find(stale.id) as GuestRecord.Remote).hostKey)
-        rig.await("the link up") { rig.control.link.value is ControlChannel.Link.Up }
-        assertNull(rig.active.refusedHostKey.value)
+        assertTrue(rig.onMain { rig.vm.active.pinHostKey(refusal) })
+        assertEquals(refusal.offered, (rig.vm.guests.value.single { it.id == stale.id } as GuestRecord.Remote).hostKey)
+        rig.await("the link up") { rig.vm.control.link.value is ControlChannel.Link.Up }
+        assertNull(rig.vm.active.refusedHostKey.value)
     }
 
     /** What a dial of a record with no socket path does on a machine whose exec is [forced] instead: hostile, or a login shell gone wrong. */
@@ -282,18 +282,18 @@ class SshEngineTest {
         TestSshd().use { sshd ->
             sshd.authorize("command=\"echo ran >> ${runs.path}; echo not a path\" ${fixture.identity.publicLine}")
             sshd.start()
-            GuestRig(Files.createTempDirectory("socket-once").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
+            VmRig(Files.createTempDirectory("socket-once").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
                 val record = fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint(), socketPath = "")
-                rig.store.put(record)
-                rig.onHost { rig.active.activate(record.id) }
-                rig.await("the failure") { rig.active.engine.value.state.value is VmState.Failed }
-                val message = (rig.active.engine.value.state.value as VmState.Failed).message
+                rig.onMain { rig.vm.active.add(record) }
+                rig.onMain { rig.vm.active.activate(record.id) }
+                rig.await("the failure") { rig.vm.active.engine.value.state.value is VmState.Failed }
+                val message = (rig.vm.active.engine.value.state.value as VmState.Failed).message
                 assertTrue(message, message.contains("agent"))
                 assertEquals(1, runs.readLines().size)
 
-                rig.onHost { rig.active.start() }
+                rig.onMain { rig.vm.active.start() }
                 rig.await("the second run") { runs.readLines().size == 2 }
-                rig.await("the second failure") { rig.active.engine.value.state.value is VmState.Failed }
+                rig.await("the second failure") { rig.vm.active.engine.value.state.value is VmState.Failed }
                 assertEquals(2, runs.readLines().size)
             }
         }

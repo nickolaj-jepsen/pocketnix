@@ -61,37 +61,31 @@ class KnobInputs(private val app: AppInfo, private val engines: () -> Set<String
  */
 class Settings(
     private val prefs: (String) -> KnobPrefs,
-    guest: GuestRecord,
+    /** Whose values these are, asked at every read and write; after a change of it, [reread] is the caller's. */
+    private val guest: () -> GuestRecord,
     private val inputs: KnobInputs
 ) : KnobValues {
     /** [guest]'s, in the app's preferences. */
     constructor(context: Context, guest: GuestRecord, inputs: KnobInputs) : this(
         { name -> SharedKnobPrefs(context.getSharedPreferences(name, Context.MODE_PRIVATE)) },
-        guest,
+        { guest },
         inputs
     )
 
-    @Volatile private var guest = guest
     private val shared = prefs(PREFS)
-
-    @Volatile private var own = prefs(guest.prefsName(PREFS))
+    private val own get() = ownOf(guest())
     private val flows = ConcurrentHashMap<Knob<*>, MutableStateFlow<Any>>()
 
-    /** Reads and writes [to]'s values from here on; each [flow] takes its value. */
-    fun switchTo(to: GuestRecord) {
-        guest = to
-        own = prefs(to.prefsName(PREFS))
-        reread()
-    }
+    private fun ownOf(g: GuestRecord) = prefs(g.prefsName(PREFS))
 
-    /** Each [flow] takes its value again: what [visible] decides on may have changed. */
+    /** Each [flow] takes its value again: whose it is, or what [visible] decides on, may have changed. */
     fun reread() {
         for ((knob, flow) in flows) flow.value = get(knob)
     }
 
     /** This guest's agent came up with [features] (see [KnobInputs.agentSeen]); [reread]s. */
     fun agentSeen(features: Map<String, Int>?) {
-        inputs.agentSeen(guest, features)
+        inputs.agentSeen(guest(), features)
         reread()
     }
 
@@ -99,28 +93,32 @@ class Settings(
     fun forget(gone: GuestRecord) = inputs.forget(gone)
 
     /** This guest's features map as [VisibilityContext.features] has it. */
-    val lastFeatures: Map<String, Int>? get() = inputs.context(guest).features
+    val lastFeatures: Map<String, Int>? get() = inputs.context(guest()).features
 
     /** Changes when [visible]'s answers may have, beside a switch. */
     val visibilityChanges: StateFlow<Any> get() = inputs.changes
 
     /** [to]'s values, whichever guest this follows. */
-    fun of(to: GuestRecord) = Settings(prefs, to, inputs)
+    fun of(to: GuestRecord) = Settings(prefs, { to }, inputs)
 
-    private fun storeOf(knob: Knob<*>) = if (knob.perGuest) own else shared
+    private fun storeOf(knob: Knob<*>, g: GuestRecord) = if (knob.perGuest) ownOf(g) else shared
 
     /** Whether [knob] is shown and takes its extra. */
-    fun visible(knob: Knob<*>): Boolean = knob.visibility.allows(inputs.context(guest))
+    fun visible(knob: Knob<*>): Boolean = visible(knob, guest())
+
+    private fun visible(knob: Knob<*>, g: GuestRecord) = knob.visibility.allows(inputs.context(g))
 
     override fun <T : Any> get(knob: Knob<T>): T {
-        knob.storage?.let { return it.read(guest) ?: knob.default }
-        if (!visible(knob)) return knob.default
-        return storeOf(knob).read(knob.id, knob.type)?.let(knob::ofType) ?: knob.default
+        val g = guest()
+        knob.storage?.let { return it.read(g) ?: knob.default }
+        if (!visible(knob, g)) return knob.default
+        return storeOf(knob, g).read(knob.id, knob.type)?.let(knob::ofType) ?: knob.default
     }
 
     override fun <T : Any> set(knob: Knob<T>, value: T) {
+        val g = guest()
         val s = knob.storage
-        if (s != null) s.write(guest, value) else storeOf(knob).write(knob.id, value)
+        if (s != null) s.write(g, value) else storeOf(knob, g).write(knob.id, value)
         flows[knob]?.value = get(knob)
     }
 

@@ -1,7 +1,7 @@
 package dev.nickolaj.pocketnix.ui
 
-import dev.nickolaj.pocketnix.GuestRig
 import dev.nickolaj.pocketnix.SshFixture
+import dev.nickolaj.pocketnix.VmRig
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.TestSshd
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -117,57 +117,57 @@ class HostKeyPromptTest {
     /** An edit under way when a refusal arrives: its key isn't the new address's to pin. */
     @Test
     fun aRefusalFromBeforeAnEditPinsNothing() = SshFixture().use { fixture ->
-        GuestRig(Files.createTempDirectory("host-key-edit").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
+        VmRig(Files.createTempDirectory("host-key-edit").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
             val record = fixture.record.copy(hostKey = null)
-            rig.store.put(record)
-            rig.onHost { rig.active.activate(record.id) }
-            rig.await("the refusal") { rig.active.refusedHostKey.value != null }
-            val refusal = rig.active.refusedHostKey.value!!
-            rig.onHost { rig.store.edit(record.copy(host = "localhost")) }
-            assertFalse(rig.onHost { rig.active.pinHostKey(refusal) })
-            assertNull((rig.store.find(record.id) as GuestRecord.Remote).hostKey)
+            rig.onMain { rig.vm.active.add(record) }
+            rig.onMain { rig.vm.active.activate(record.id) }
+            rig.await("the refusal") { rig.vm.active.refusedHostKey.value != null }
+            val refusal = rig.vm.active.refusedHostKey.value!!
+            rig.onMain { rig.vm.active.edit(record.copy(host = "localhost")) }
+            assertFalse(rig.onMain { rig.vm.active.pinHostKey(refusal) })
+            assertNull((rig.vm.guests.value.single { it.id == record.id } as GuestRecord.Remote).hostKey)
         }
     }
 
     /** First use over a real sshd, and a machine edited to another address, whose pin survives the edit: re-pinning is the prompt's. */
     @Test
     fun aMachineIsTrustedAndAnEditToAnotherIsAskedAboutAgain() = SshFixture().use { fixture ->
-        GuestRig(Files.createTempDirectory("host-key-prompt").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
-            val realPrompt = HostKeyPrompt(scope, rig.active.refusedHostKey, rig.active::pinHostKey)
+        VmRig(Files.createTempDirectory("host-key-prompt").toFile(), { error("no local VM") }, sshKeys = fixture.keys).use { rig ->
+            val realPrompt = HostKeyPrompt(scope, rig.vm.active.refusedHostKey, rig.vm.active::pinHostKey)
             val record = fixture.record.copy(hostKey = null)
-            rig.store.put(record)
-            fun pin() = (rig.store.find(record.id) as GuestRecord.Remote).hostKey
+            rig.onMain { rig.vm.active.add(record) }
+            fun pin() = (rig.vm.guests.value.single { it.id == record.id } as GuestRecord.Remote).hostKey
 
-            rig.onHost { rig.active.activate(record.id) }
+            rig.onMain { rig.vm.active.activate(record.id) }
             rig.await("the first use's question") { realPrompt.asking.value != null }
             assertEquals(HostKeyRefusal(record.id, record.host, record.port, null, fixture.sshd.fingerprint()), realPrompt.asking.value)
             assertNull("nothing pinned without a yes", pin())
 
-            rig.onHost { realPrompt.confirm(realPrompt.asking.value!!) }
-            rig.await("the link up") { rig.control.link.value is ControlChannel.Link.Up }
+            rig.onMain { realPrompt.confirm(realPrompt.asking.value!!) }
+            rig.await("the link up") { rig.vm.control.link.value is ControlChannel.Link.Up }
             assertEquals(fixture.sshd.fingerprint(), pin())
             assertNull(realPrompt.asking.value)
 
             TestSshd().use { other ->
                 other.authorize(fixture.identity.publicLine)
                 other.start()
-                rig.onHost {
-                    rig.active.edit((rig.store.find(record.id) as GuestRecord.Remote).copy(port = other.port))
-                    rig.active.stop()
+                rig.onMain {
+                    rig.vm.active.edit((rig.vm.guests.value.single { it.id == record.id } as GuestRecord.Remote).copy(port = other.port))
+                    rig.vm.active.stop()
                 }
-                rig.await("the disconnect") { rig.active.engine.value.state.value == VmState.Stopped }
+                rig.await("the disconnect") { rig.vm.active.engine.value.state.value == VmState.Stopped }
                 assertEquals("the edit kept the pin", fixture.sshd.fingerprint(), pin())
 
-                rig.onHost { rig.active.start() }
+                rig.onMain { rig.vm.active.start() }
                 rig.await("the changed key's question") { realPrompt.asking.value != null }
                 assertEquals(HostKeyRefusal(record.id, record.host, other.port, fixture.sshd.fingerprint(), other.fingerprint()), realPrompt.asking.value)
-                assertTrue("it refused", rig.active.engine.value.state.value is VmState.Failed)
+                assertTrue("it refused", rig.vm.active.engine.value.state.value is VmState.Failed)
 
-                rig.onHost { realPrompt.confirm(realPrompt.asking.value!!) }
-                rig.await("the new machine's link") { rig.control.link.value is ControlChannel.Link.Up }
+                rig.onMain { realPrompt.confirm(realPrompt.asking.value!!) }
+                rig.await("the new machine's link") { rig.vm.control.link.value is ControlChannel.Link.Up }
                 assertEquals(other.fingerprint(), pin())
-                rig.onHost { rig.active.stop() }
-                rig.await("the second disconnect") { rig.active.engine.value.state.value == VmState.Stopped }
+                rig.onMain { rig.vm.active.stop() }
+                rig.await("the second disconnect") { rig.vm.active.engine.value.state.value == VmState.Stopped }
             }
         }
     }

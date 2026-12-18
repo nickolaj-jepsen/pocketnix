@@ -17,7 +17,7 @@ class TcpRecordTest {
     private val files = Files.createTempDirectory("tcp-record").toFile()
     private val phone = RigAgent()
     private val desk = RigAgent()
-    private val rig = GuestRig(files, phone.dialer)
+    private val rig = VmRig(files, phone.dialer)
 
     @After
     fun tearDown() {
@@ -27,15 +27,15 @@ class TcpRecordTest {
         files.deleteRecursively()
     }
 
-    private fun extra(raw: Any?) = rig.onHost { rig.active.tcpExtra(raw) }
+    private fun extra(raw: Any?) = rig.onMain { rig.vm.active.tcpExtra(raw) }
 
-    private fun remotes() = rig.store.guests.value.filterIsInstance<GuestRecord.Remote>()
+    private fun remotes() = rig.vm.guests.value.filterIsInstance<GuestRecord.Remote>()
 
     @Test
     fun anAddressCreatesAndActivatesARecordThatConnects() {
         extra("127.0.0.1:${desk.port}")
 
-        val record = rig.store.active.value as GuestRecord.Remote
+        val record = rig.vm.active.guest.value as GuestRecord.Remote
         assertEquals(GuestRecord.Transport.TCP, record.transport)
         assertEquals("127.0.0.1", record.host)
         assertEquals(desk.port, record.port)
@@ -46,19 +46,19 @@ class TcpRecordTest {
     @Test
     fun theSameAddressSelectsItsRecord() {
         extra("127.0.0.1:${desk.port}")
-        val first = rig.store.active.value
+        val first = rig.vm.active.guest.value
         extra("")
         extra("127.0.0.1:${desk.port}")
-        assertEquals(first, rig.store.active.value)
+        assertEquals(first, rig.vm.active.guest.value)
         assertEquals(1, remotes().size)
     }
 
     @Test
     fun anotherAddressIsAnotherRecord() {
         extra("127.0.0.1:${desk.port}")
-        val first = rig.store.active.value
+        val first = rig.vm.active.guest.value
         extra("127.0.0.2:${desk.port}")
-        assertNotEquals(first.id, rig.store.active.value.id)
+        assertNotEquals(first.id, rig.vm.active.guest.value.id)
         assertEquals(2, remotes().size)
     }
 
@@ -66,24 +66,24 @@ class TcpRecordTest {
     fun anEmptyExtraActivatesTheLocalGuest() {
         extra("127.0.0.1:${desk.port}")
         extra("")
-        assertEquals(GuestRecord.LOCAL_ID, rig.store.active.value.id)
+        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
         assertEquals("the record stays for next time", 1, remotes().size)
     }
 
     @Test
     fun anAbsentExtraLeavesTheActiveGuest() {
         extra("127.0.0.1:${desk.port}")
-        val active = rig.store.active.value
+        val active = rig.vm.active.guest.value
         extra(null)
         extra(5)
-        assertEquals(active, rig.store.active.value)
+        assertEquals(active, rig.vm.active.guest.value)
         assertEquals(1, remotes().size)
     }
 
     @Test
     fun anAddressWithoutAHostChangesNothing() {
         extra(":9100")
-        assertEquals(GuestRecord.LOCAL_ID, rig.store.active.value.id)
+        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
         assertTrue(remotes().isEmpty())
     }
 
