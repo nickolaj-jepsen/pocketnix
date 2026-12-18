@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -45,8 +46,8 @@ type mounts struct {
 }
 
 // bwrapArgs builds bwrap's arguments up to the command's. A later mount may sit inside an earlier
-// one, so the project comes last. The command starts in start. No value from the environment may be here: anyone can read a
-// command line.
+// one, so the project comes last. The command starts in start. No value from the environment may be
+// here: anyone can read a command line.
 func bwrapArgs(m mounts, start string, fds ...string) []string {
 	s := m.session
 	args := []string{
@@ -295,6 +296,10 @@ func (e environment) mounts(s *session) (mounts, error) {
 func (e environment) run(profileName, dir string, command []string) (int, error) {
 	if e.uid == 0 {
 		return 0, errors.New("not as root: run it as the user whose project it is")
+	}
+	// bwrap passes on whatever descriptors it has, and one of a directory leads out of the sandbox.
+	if err := unix.CloseRange(3, math.MaxInt32, unix.CLOSE_RANGE_CLOEXEC); err != nil {
+		return 0, os.NewSyscallError("close_range", err)
 	}
 	prof, err := e.cfg.profile(profileName)
 	if err != nil {

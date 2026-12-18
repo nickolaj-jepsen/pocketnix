@@ -208,6 +208,12 @@ in
           outside(f"test -e /proc/{agent}")
           assert "pocketnix-agent" not in sandbox(f"test ! -e /proc/{agent}; cat /proc/[0-9]*/comm")
 
+      with subtest("a directory the caller has open is no way out"):
+          reads = "cat /proc/self/fd/7/.token"
+          assert "s3cret" in outside(f"exec 7<~ && {reads}")
+          out = outside(f"exec 7<~ && pocketnix-sandbox run -- sh -c '{reads} || echo refused' </dev/null 2>&1")
+          assert "s3cret" not in out and "refused" in out, out
+
       with subtest("the network is the allowed hosts"):
           for url, text in (("http://refused.test", "from web"), (f"http://{WEB}", "from web"), ("http://loop.test", "from this machine")):
               assert text in outside(f"curl -sSf {url}"), url
