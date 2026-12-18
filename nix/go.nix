@@ -9,6 +9,7 @@
   llvmPackages,
   e2fsprogs,
   dbus,
+  gitMinimal,
   pname ? "pocketnix",
   subPackages ? ["cmd/pocketnix-agent" "cmd/pocketnix-guest"],
   withTests ? false,
@@ -52,8 +53,9 @@ in
       # The BPF object is git-ignored; GOOS/GOARCH cleared so the generator runs on the build platform.
       preBuild = lib.optionalString needsBPF "GOOS= GOARCH= go generate ./internal/portwatch";
       doCheck = withTests;
-      # The --inject tests edit a real ext4 image; notifyd's run a private session bus.
-      nativeCheckInputs = [e2fsprogs dbus];
+      # The --inject tests edit a real ext4 image; notifyd's run a private session bus; the sandbox's
+      # apply patches.
+      nativeCheckInputs = [e2fsprogs dbus gitMinimal];
       preCheck = "go vet ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...";
       # The shell hooks ride with the agent, so a remote with only the package can source them.
       # The tags' part stops the build if a dependency they leave out comes back.
