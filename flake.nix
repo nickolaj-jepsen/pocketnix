@@ -472,6 +472,10 @@
           inherit self home-manager;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        x86_64-linux.sandbox = import ./nix/sandbox-test.nix {
+          inherit self;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
         # CI's build puts it in the cache: a managed guest that turns the sandbox on compiles nothing.
         aarch64-linux.sandbox-package = self.packages.aarch64-linux.pocketnix-sandbox;
         aarch64-linux.vgpu-relinquish = self.packages.aarch64-linux.vgpu-relinquish;
