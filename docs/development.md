@@ -194,7 +194,8 @@ Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
 
 `scripts/emulator/video.sh` runs the video desktop the same way, against a desktop VM
 with this checkout's guest side, for a change to the video bridge, the app's video backend
-or per-window decode. Its README section is the source for its use.
+or per-window decode. Its README section is the source for its use, and for `monitor.sh`,
+which shows a window on a second display there.
 
 ```bash
 scripts/emulator/run.sh --api 34 --debug-apk app/build/outputs/apk/debug/app-debug.apk \

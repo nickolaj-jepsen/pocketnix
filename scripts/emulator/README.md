@@ -23,6 +23,10 @@ new ones. `video.sh -h` lists its arguments; its ports are the `console_port` li
   and `guest`, `guest-root`, `guest-client` and `guest-journal` for the guest, whose own
   comments say how to use them. `guest-client` names its unit afresh each run: a reused name
   replays the old unit's journal.
+- `video.sh --no-desktop -- scripts/emulator/monitor.sh`: a `wev` window on a monitor, which is one of
+  Android's overlay displays. It checks the window's size there, the phone as its trackpad and
+  keyboard, Home, and the way back when the display goes. An overlay has no refresh rate to choose
+  and shares the phone's screen, so real monitors, mice and frame pacing are left to a phone.
 
 One run at a time holds `$XDG_RUNTIME_DIR/pocketnix-video-harness.lock` (`video.sh` exits when `XDG_RUNTIME_DIR` is unset); another waits, says so
 and has no timeout, and touches nothing in the state directory until it has the lock. `--keep`
