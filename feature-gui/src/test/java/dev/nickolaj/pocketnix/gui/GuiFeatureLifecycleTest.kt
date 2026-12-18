@@ -48,7 +48,8 @@ class GuiFeatureLifecycleTest {
     private val harness = FeatureHarness()
     private val guests = mutableListOf<Guest>()
     private val files = Files.createTempDirectory("gui-feature").toFile()
-    private val session = GuiSession(PhoneContext(files), "test", { GuestRecord.Local("test", "avf") }, NoOverrides)
+    private val monitors = FakeMonitors()
+    private val session = GuiSession(PhoneContext(files), "test", { GuestRecord.Local("test", "avf") }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors)
 
     // What the terminal heard: each list of windows in tabs, and the window to select.
     private val tabs = CopyOnWriteArrayList<List<Int>>()
@@ -60,7 +61,25 @@ class GuiFeatureLifecycleTest {
 
         @Suppress("DEPRECATION")
         override fun getResources(): Resources = object : Resources(null, null, null) {
-            override fun getDisplayMetrics() = DisplayMetrics()
+            override fun getDisplayMetrics() = DisplayMetrics().apply {
+                widthPixels = PHONE_WIDTH
+                heightPixels = 2400
+                densityDpi = 480
+            }
+        }
+    }
+
+    /** At most one [monitor], whose changes the test announces. */
+    private class FakeMonitors : Monitors {
+        @Volatile var monitor: Monitor? = null
+        lateinit var changed: (Int) -> Unit
+        lateinit var removed: (Int) -> Unit
+
+        override fun first() = monitor
+        override fun of(displayId: Int) = monitor?.takeIf { it.displayId == displayId }
+        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) {
+            this.changed = changed
+            this.removed = removed
         }
     }
 
@@ -95,6 +114,10 @@ class GuiFeatureLifecycleTest {
 
         /** The id of each launch sent on a gui stream. */
         val launches = LinkedBlockingQueue<String>()
+
+        /** Each `output` and `move` sent on a gui stream. */
+        val outputs = LinkedBlockingQueue<JSONObject>()
+        val moves = LinkedBlockingQueue<JSONObject>()
         val guiOpen = AtomicInteger()
 
         @Volatile private var drop = CountDownLatch(1)
@@ -102,6 +125,8 @@ class GuiFeatureLifecycleTest {
         @Volatile private var down = CountDownLatch(0)
 
         @Volatile private var control: FakeConn? = null
+
+        @Volatile private var gui: FakeConn? = null
 
         val agent = FakeAgent(
             features = features,
@@ -131,12 +156,17 @@ class GuiFeatureLifecycleTest {
                 guiHellos.put(JSONObject(String(checkNotNull(Frames.read(c.input)).payload)))
                 c.output.write(CompositorFrames().hello("i-1").toplevel(FOOT, "foot").toplevel(TERM, "term", tab = "aaaa").ready().bytes())
                 c.output.flush()
+                gui = c
                 // Until the app hangs up.
                 while (true) {
                     val f = Frames.read(c.input) ?: break
                     if (f.type != GuiWire.JSON) continue
                     val msg = JSONObject(String(f.payload))
-                    if (msg.optString("type") == "launch") launches.put(msg.getString("id"))
+                    when (msg.optString("type")) {
+                        "launch" -> launches.put(msg.getString("id"))
+                        "output" -> outputs.put(msg)
+                        "move" -> moves.put(msg)
+                    }
                 }
             } finally {
                 guiOpen.decrementAndGet()
@@ -145,6 +175,14 @@ class GuiFeatureLifecycleTest {
 
         /** Sends another config over the live control stream. */
         fun push(config: JSONObject) = checkNotNull(control).send(config)
+
+        /** Sends what [build] writes over the live gui stream. */
+        fun compositor(build: CompositorFrames.() -> Unit) = checkNotNull(gui).output.run {
+            write(CompositorFrames().apply(build).bytes())
+            flush()
+        }
+
+        fun nextOutput(): JSONObject = checkNotNull(outputs.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no output" }
 
         /** The agent goes away and stays away until [back]. */
         fun hangUp() {
@@ -353,6 +391,144 @@ class GuiFeatureLifecycleTest {
         harness.awaitTrue("the module's default size") { session.appSettings.of("foot").size == SizePreset.DESKTOP }
     }
 
+    /** The guest's next `output` is for a display [width] pixels wide. */
+    private fun assertNextOutput(guest: Guest, width: Int) = assertEquals(width, guest.nextOutput().getInt("width"))
+
+    /** Shows the windows and puts [window] on [monitor]. */
+    private fun dock(guest: Guest, window: Int, monitor: Monitor = WIDE): Attaches {
+        val attaches = showWindows(guest)
+        assertNextOutput(guest, PHONE_WIDTH)
+        monitors.monitor = monitor
+        session.showOnMonitor(window)
+        return attaches
+    }
+
+    @Test
+    fun withoutAMonitorNothingShowsOnOne() {
+        val guest = Guest()
+        showWindows(guest)
+        assertNextOutput(guest, PHONE_WIDTH)
+        assertFalse(session.canShowOnMonitor)
+        session.showOnMonitor(FOOT)
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aDockedWindowsOutputIsTheMonitors() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        val o = guest.nextOutput()
+        assertEquals(listOf(2560, 1440, 74970), listOf(o.getInt("width"), o.getInt("height"), o.getInt("refresh")))
+        assertEquals(1.0, o.getDouble("scale"), 0.0)
+    }
+
+    @Test
+    fun unpluggingTheMonitorSendsThePhonesOutputAgain() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        monitors.monitor = null
+        monitors.removed(WIDE.displayId)
+        assertNextOutput(guest, PHONE_WIDTH)
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun anotherDisplayGoingLeavesTheWindowOnItsMonitor() {
+        dock(Guest(), FOOT)
+        monitors.removed(WIDE.displayId + 1)
+        assertEquals(WIDE, session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aMonitorsModeChangeSendsItsOutput() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        monitors.monitor = WIDE.copy(width = 3840, height = 2160)
+        monitors.changed(WIDE.displayId)
+        val o = guest.nextOutput()
+        assertEquals(3840, o.getInt("width"))
+        assertEquals(2.0, o.getDouble("scale"), 0.0)
+    }
+
+    @Test
+    fun aMonitorThatChangesPastWhatTheCompositorTakesUndocks() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        monitors.monitor = null
+        monitors.changed(WIDE.displayId)
+        assertNextOutput(guest, PHONE_WIDTH)
+    }
+
+    @Test
+    fun aReconnectWhileDockedSendsTheMonitorsOutput() {
+        val guest = Guest()
+        val attaches = dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        restartAgent(guest, attaches)
+        guest.back()
+        assertNextOutput(guest, 2560)
+    }
+
+    @Test
+    fun dockingATabsWindowMovesItOutOfItsTab() {
+        val guest = Guest()
+        dock(guest, TERM)
+        val move = checkNotNull(guest.moves.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no move" }
+        assertEquals(TERM, move.getInt("id"))
+        assertEquals("", move.getString("tab"))
+        assertEquals("docks as its activity binds", WIDE, session.monitorOf(TERM))
+    }
+
+    @Test
+    fun aTabsWindowWhoseMoveWasLostStaysOffTheMonitor() {
+        val guest = Guest()
+        val attaches = dock(guest, TERM)
+        assertNextOutput(guest, 2560)
+        restartAgent(guest, attaches)
+        guest.back()
+        assertNextOutput(guest, PHONE_WIDTH)
+    }
+
+    @Test
+    fun aDockedWindowThatMovesIntoATabUndocks() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        guest.compositor { toplevel(FOOT, "foot", tab = "aaaa") }
+        assertNextOutput(guest, PHONE_WIDTH)
+    }
+
+    @Test
+    fun aSecondWindowTakesTheMonitorFromTheFirst() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        session.showOnMonitor(TERM)
+        assertNull(session.monitorOf(FOOT))
+        assertEquals(WIDE, session.monitorOf(TERM))
+    }
+
+    @Test
+    fun aDockedWindowThatClosesUndocks() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        guest.compositor { json(JSONObject().put("type", "toplevel-removed").put("id", FOOT)) }
+        assertNextOutput(guest, PHONE_WIDTH)
+    }
+
+    @Test
+    fun aGuestThatStopsUndocks() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        harness.running.value = false
+        harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
+        harness.awaitTrue("the undocking") { session.monitorOf(FOOT) == null }
+    }
+
     @Test
     fun aWindowsTabIsSelectedInTheTerminal() {
         feature()
@@ -363,6 +539,8 @@ class GuiFeatureLifecycleTest {
     private companion object {
         const val FOOT = 4
         const val TERM = 5
+        const val PHONE_WIDTH = 1080
+        val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 74970)
 
         // A dial stays on this machine: one the feature wrongly started shows well within this.
         const val NO_DIAL_MS = 500L

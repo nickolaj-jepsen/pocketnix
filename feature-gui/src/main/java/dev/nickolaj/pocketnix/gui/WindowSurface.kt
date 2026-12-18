@@ -274,9 +274,9 @@ class WindowSurface internal constructor(
         if (s.active && s.window == id) s.cursorRect?.let(::reveal)
     }
 
-    /** Pans a clipped or zoomed window so the text cursor at [r] (window pixels) shows. */
+    /** Pans a clipped or zoomed window on the phone so the text cursor at [r] (window pixels) shows. */
     private fun reveal(r: PixelRect) {
-        if (width <= 0 || height <= 0) return
+        if (remote != null || width <= 0 || height <= 0) return
         val margin = REVEAL_MARGIN_DP * view.resources.displayMetrics.density
         val left = zoom.x + r.x * zoom.scale
         val top = zoom.y + r.y * zoom.scale
@@ -350,8 +350,14 @@ class WindowSurface internal constructor(
         cursorView.moveTo(zoom.x + trackpad.x * zoom.scale, zoom.y + trackpad.y * zoom.scale)
     }
 
-    /** The window's size in window pixels: the view's, or the client's geometry where that's larger. */
+    /**
+     * The window's size in window pixels: the view's, or the client's
+     * geometry where that's larger. On a monitor the view's alone: there's no
+     * panning to the rest, and until the client hears of the monitor its
+     * geometry is the phone's, which would put the cursor out of sight.
+     */
     private fun windowBounds(): Pair<Int, Int> {
+        if (remote != null) return width to height
         val (cw, ch) = session.contentSize(id)
         return max(width, cw) to max(height, ch)
     }

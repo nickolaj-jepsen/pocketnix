@@ -3,20 +3,26 @@ package dev.nickolaj.pocketnix.gui
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.Presentation
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Display
 import android.view.KeyEvent
 import android.view.PointerIcon
+import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -38,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +56,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.WindowCompat
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
@@ -93,6 +102,9 @@ fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows
  * Opened for an app-list entry instead (a launcher tap, a shortcut), it
  * first shows a splash: it boots the VM if needed, launches the app and
  * becomes the window the launch opens.
+ *
+ * On a monitor ([dock]) the window shows in a presentation there, and this
+ * is its trackpad, keyboard and menu on the phone.
  */
 class GuiWindowActivity :
     ComponentActivity(),
@@ -106,6 +118,12 @@ class GuiWindowActivity :
     private val handler = Handler(Looper.getMainLooper())
     private var focused = false
     private var started = false
+
+    /** What shows the window on a monitor; null while it shows here. */
+    private var presentation: Presentation? = null
+
+    // The client's cursor, for the surface a move to or from a monitor makes.
+    private var cursorName = "default"
 
     private var barTitle by mutableStateOf("")
     private var fullscreen by mutableStateOf(false)
@@ -136,7 +154,7 @@ class GuiWindowActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this) { moveTaskToBack(true) }
+        onBackPressedDispatcher.addCallback(this) { minimize() }
         // The window's view is a text editor to Android, which would otherwise show the keyboard on opening it.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         target = intent.data?.let(::parseApp)
@@ -164,34 +182,135 @@ class GuiWindowActivity :
             gui.launches.forget(it.id)
         }
         launch = null
-        val s = WindowSurface(this, gui, this, { bound }) { attached ->
+        showHere()
+        if (gui.fullscreen(id)) fullscreen(true)
+        // It left a tab for the monitor, or Android made this activity anew.
+        gui.monitorOf(id)?.let { m -> guard("window ${id.u}: monitor") { dock(m) } }
+    }
+
+    private fun showHere() = newSurface(this).let { show(it, it.root) }
+
+    private fun newSurface(context: Context, remote: WindowSurface.Remote? = null): WindowSurface {
+        lateinit var s: WindowSurface
+        // A replaced surface is destroyed after its successor is in place, and mustn't take that one's layers along.
+        s = WindowSurface(context, gui, this, { bound && surface === s }, remote) { attached ->
             WindowSurface.Flags(
                 focused = focused && attached,
-                visible = attached && started,
-                maximized = !isInMultiWindowMode,
+                visible = attached && (started || presentation != null),
+                maximized = presentation != null || !isInMultiWindowMode,
                 fullscreen = fullscreen
             )
         }
+        return s
+    }
+
+    /** Makes [s] what shows the window, with [content] on the phone. */
+    private fun show(s: WindowSurface, content: View) {
         surface = s
         keyboardAction = s.ime::toggleKeyboard
         s.ime.onModifiers = { modifierRevision++ }
         setContent {
-            PocketnixTheme { WindowContent(s) }
+            // Keyed, as Compose would keep the last content's view otherwise.
+            PocketnixTheme { key(s) { WindowContent(s, content) } }
         }
+        cursor(cursorName)
         toplevelChanged()
         // The activity started before its window existed.
         if (started) s.pushState()
         if (focused) s.input.focused()
-        if (gui.fullscreen(id)) fullscreen(true)
+    }
+
+    /** Shows the window on [m], and its trackpad here; on a monitor that can't take it, says so and leaves it here. */
+    internal fun dock(m: Monitor) {
+        if (!bound) return
+        // A monitor in another mode keeps its presentation, as a display takes only one.
+        val old = presentation
+        val reused = old?.takeIf { it.display.displayId == m.displayId }
+        val on = getSystemService(DisplayManager::class.java).getDisplay(m.displayId)
+        if (on == null || on.displayId == display?.displayId) return notDocked("The window can't show on this monitor")
+        val p = reused ?: presentationOn(on)
+        val pad = PadView(this)
+        val s = newSurface(p.context, WindowSurface.Remote(pad, m))
+        if (reused == null) {
+            p.setContentView(s.root)
+            try {
+                p.show()
+            } catch (e: WindowManager.InvalidDisplayException) {
+                return refused(p, s, e)
+            } catch (e: WindowManager.BadTokenException) {
+                return refused(p, s, e)
+            }
+        }
+        surface?.release()
+        gui.rehost(this, shown = true)
+        presentation = p
+        show(s, pad)
+        if (reused != null) p.setContentView(s.root)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyFullscreen()
+        if (reused == null) old?.dismiss()
+    }
+
+    private fun refused(p: Presentation, s: WindowSurface, e: Exception) {
+        Log.w(TAG, "window ${windowId.u}: the monitor refused it", e)
+        p.dismiss()
+        s.release()
+        notDocked("The monitor is in use by another app")
+    }
+
+    private fun notDocked(why: String) {
+        Toast.makeText(this, why, Toast.LENGTH_LONG).show()
+        // A monitor it was on before keeps nothing either.
+        undock()
+        gui.undocked(windowId)
+    }
+
+    private fun presentationOn(d: Display) = Presentation(this, d).also { p ->
+        p.window?.apply {
+            // The focus, and the keyboard with it, stays on the phone when a mouse clicks on the monitor.
+            addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            setBackgroundDrawable(android.graphics.Color.BLACK.toDrawable())
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+            // While one animates away its display is still taken, and refuses the next window's.
+            setWindowAnimations(0)
+        }
+        p.setOnDismissListener { guard("window ${windowId.u}: off the monitor") { if (presentation === p) undock() } }
+    }
+
+    /** Brings the window back from its monitor; nothing when it's on none. */
+    internal fun undock() {
+        val p = presentation ?: return
+        presentation = null
+        surface?.release()
+        gui.rehost(this, shown = started)
+        showHere()
+        p.dismiss()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyFullscreen()
+        gui.undocked(windowId)
+    }
+
+    /** Takes the window off its monitor without showing it here: this activity is going. */
+    private fun dropPresentation() {
+        val p = presentation ?: return
+        presentation = null
+        p.dismiss()
+    }
+
+    /** Moved onto its own monitor, as in Android's desktop mode, the activity lost its presentation without hearing of it. */
+    private fun undockIfCovered() = guard("window ${windowId.u}: display") {
+        if (presentation?.display?.displayId == display?.displayId) undock()
     }
 
     /**
-     * The window, and the bar under it; a full-screen window's bar shows over
-     * it only while revealed. While the phone keyboard is up, the extra keys
-     * row sits above it in the bar's place.
+     * The window, or its trackpad while it's on a monitor, and the bar under
+     * it; a full-screen window's bar shows over it only while revealed. While
+     * the phone keyboard is up, the extra keys row sits above it in the bar's
+     * place.
      */
     @Composable
-    private fun WindowContent(s: WindowSurface) {
+    private fun WindowContent(s: WindowSurface, content: View) {
         val density = LocalDensity.current
         val config by featureHost.control.config.collectAsState()
         val imeBottom = WindowInsets.ime.getBottom(density)
@@ -217,10 +336,11 @@ class GuiWindowActivity :
         } else {
             null
         }
+        val covered = fullscreen && !s.onMonitor
         // The fit measures the window as if the keyboard and the row above it weren't there.
-        val barPx = if (fullscreen) 0 else with(density) { BAR_HEIGHT.dp.roundToPx() }
+        val barPx = if (covered) 0 else with(density) { BAR_HEIGHT.dp.roundToPx() }
         val keyboard = if (typing) max(0, imeBottom - barsBottom) + max(0, typingRowHeight - barPx) else 0
-        SideEffect { s.keyboardHeight = keyboard }
+        SideEffect { if (!s.onMonitor) s.keyboardHeight = keyboard }
         LaunchedEffect(typing) { if (!typing) s.ime.keyboardHidden() }
         val bar: @Composable () -> Unit = {
             WindowBar(barTitle, keyboardAction, typingRow, menu = ::menu, onMenu = ::menuOpened)
@@ -233,10 +353,10 @@ class GuiWindowActivity :
                 .windowInsetsPadding(insets.union(WindowInsets.ime))
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(factory = { s.root }, modifier = Modifier.fillMaxSize())
-                if (fullscreen && barRevealed && !typing) Box(Modifier.align(Alignment.BottomCenter)) { bar() }
+                AndroidView(factory = { content }, modifier = Modifier.fillMaxSize())
+                if (covered && barRevealed && !typing) Box(Modifier.align(Alignment.BottomCenter)) { bar() }
             }
-            if (!fullscreen || typing) {
+            if (!covered || typing) {
                 Box(Modifier.onSizeChanged { if (typing) typingRowHeight = it.height }) { bar() }
             }
         }
@@ -437,6 +557,16 @@ class GuiWindowActivity :
         surface?.pushState()
     }
 
+    override fun onResume() {
+        super.onResume()
+        undockIfCovered()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        undockIfCovered()
+    }
+
     override fun onStop() {
         started = false
         surface?.pushState()
@@ -454,7 +584,7 @@ class GuiWindowActivity :
         if (hasFocus) s.input.focused()
     }
 
-    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         surface?.pushState()
     }
@@ -478,25 +608,34 @@ class GuiWindowActivity :
             // Finishing without the guest asking: the user closed it (caption X, a Recents swipe).
             gui.unbind(this, userClosed = isFinishing && !closedByGuest && !isChangingConfigurations)
         }
+        dropPresentation()
         super.onDestroy()
     }
 
     /** The guest unmapped the window, or it moved to a tab: the task goes without the client hearing of it. */
     override fun dismiss() {
         closedByGuest = true
+        dropPresentation()
         finishAndRemoveTask()
     }
 
+    /** To the back, except from a monitor: there the request isn't about this screen, and a Back gesture is a trackpad's slip. */
     override fun minimize() {
-        moveTaskToBack(true)
+        if (presentation == null) moveTaskToBack(true)
     }
 
-    /** Full screen hides the system bars and the window's own, until a swipe up from the bottom edge. */
+    /** Full screen hides the system bars and the window's own, until a swipe up from the bottom edge; on a monitor only the client changes. */
     override fun fullscreen(on: Boolean) {
         if (!bound || fullscreen == on) return
         fullscreen = on
         gui.fullscreenChanged(windowId, on)
         barRevealed = false
+        applyFullscreen()
+        surface?.pushState()
+    }
+
+    private fun applyFullscreen() {
+        val on = fullscreen && presentation == null
         window.insetsController?.let {
             val bars = android.view.WindowInsets.Type.systemBars()
             if (on) {
@@ -507,7 +646,6 @@ class GuiWindowActivity :
             }
         }
         surface?.onEdgeSwipe = if (on) ::revealBar else null
-        surface?.pushState()
     }
 
     override fun toplevelChanged() {
@@ -526,6 +664,7 @@ class GuiWindowActivity :
     }
 
     override fun cursor(name: String) {
+        cursorName = name
         surface?.view?.pointerIcon = PointerIcon.getSystemIcon(this, pointerType(name))
         surface?.cursor(name)
     }

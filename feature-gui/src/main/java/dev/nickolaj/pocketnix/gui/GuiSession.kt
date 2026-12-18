@@ -52,7 +52,8 @@ class GuiSession internal constructor(
     /** What decodes the surfaces in video. */
     decoders: SurfaceDecoders,
     /** What unpacks commits' pixel data; asked for at the first commit, as GuiNative loads its library. */
-    unpacker: () -> Unpacker
+    unpacker: () -> Unpacker,
+    private val monitors: Monitors = AndroidMonitors(app, Handler(Looper.getMainLooper()))
 ) : GuiLink.Listener,
     GuiBackend,
     GuiLauncher,
@@ -62,6 +63,7 @@ class GuiSession internal constructor(
 
     override val launcher: GuiLauncher get() = this
     override val canMoveOut: Boolean get() = true
+    override val canShowOnMonitor: Boolean get() = monitors.first() != null
     override val closeEndsDesktop: Boolean get() = false
     override val drawsCursor: Boolean get() = true
 
@@ -145,6 +147,11 @@ class GuiSession internal constructor(
         var fullscreen = false
     }
 
+    private class Docked(val window: Int, val monitor: Monitor)
+
+    // The window shown on a monitor, under [lock]: windows close on the link's thread.
+    private var docked: Docked? = null
+
     // Concurrent so the main thread can read a window's fields without waiting for a commit to apply.
     private val views = ConcurrentHashMap<Int, View>()
 
@@ -165,7 +172,7 @@ class GuiSession internal constructor(
         app.getSystemService(DisplayManager::class.java)?.registerDisplayListener(
             object : DisplayManager.DisplayListener {
                 override fun onDisplayChanged(displayId: Int) = guard("display change") {
-                    if (displayId == Display.DEFAULT_DISPLAY && link.connected) link.send(output())
+                    if (displayId == Display.DEFAULT_DISPLAY) sendOutput()
                 }
 
                 override fun onDisplayAdded(displayId: Int) {}
@@ -173,6 +180,7 @@ class GuiSession internal constructor(
             },
             main
         )
+        monitors.listen(::monitorChanged, ::monitorGone)
         AppForeground.process.onVisible { launchPending() }
         appSettings.onChange = {
             sendSettings(force = false)
@@ -244,6 +252,8 @@ class GuiSession internal constructor(
             askedIcons.clear()
             state.hello(hello).also {
                 forgetAcks()
+                // A window still in its tab lost its move out of it with the last connection.
+                docked = docked?.takeIf { state.windows[it.window]?.toplevel?.tab.isNullOrEmpty() }
                 publishTabs()
             }
         }
@@ -302,6 +312,7 @@ class GuiSession internal constructor(
                 val retabbed = new || oldTab != msg.tab
                 // Only the echo that moves it ends a move; a title change may come first.
                 val moved = retabbed && moving.remove(msg.id)
+                if (msg.tab.isNotEmpty() && retabbed) undocked(msg.id)
                 when {
                     msg.tab.isNotEmpty() && retabbed -> intoTab(msg.id, new = new, moved = moved)
                     msg.tab.isEmpty() && !oldTab.isNullOrEmpty() -> outOfTab(msg.id)
@@ -573,6 +584,7 @@ class GuiSession internal constructor(
                 it.renderer = null
             }
         }
+        undocked(id)
         onMain("window ${id.u}: close") {
             app.getSystemService(NotificationManager::class.java).cancel(NOTIFY_TAG, id)
             val h = v?.host
@@ -674,8 +686,9 @@ class GuiSession internal constructor(
             v.renderer?.destroy()
             v.renderer = null
         }
-        v.sent = v.sent?.copy(focused = false, visible = false)?.also { link.send(Gui.window(it)) }
+        hide(v)
         if (!userClosed) return@guard
+        undocked(id)
         v.closeAsked = true
         link.send(Gui.close(id))
         // The client may keep it (an unsaved document): bring it back.
@@ -820,6 +833,76 @@ class GuiSession internal constructor(
         (view.tag as? TabWindowView)?.release()
     }
 
+    // --- A window on a monitor ---
+
+    /**
+     * Shows window [id] on the first monitor, and returns the one there to
+     * the phone. A window in a tab leaves it first, and takes the monitor as
+     * its activity binds.
+     */
+    override fun showOnMonitor(id: Int) = guard("window ${id.u}: show on a monitor") {
+        val m = monitors.first() ?: return@guard
+        val tabbed: Boolean
+        val before = synchronized(lock) {
+            val w = state.windows[id] ?: return@guard
+            tabbed = w.toplevel.tab.isNotEmpty()
+            // Nothing would take it out of its tab.
+            if (tabbed && !link.connected) return@guard
+            docked.also { docked = Docked(id, m) }
+        }
+        // A display takes one window: the old one leaves before the new one comes.
+        if (before != null && before.window != id) activity(before.window)?.undock()
+        sendOutput()
+        if (tabbed) move(id, "") else activity(id)?.dock(m)
+    }
+
+    /** The monitor window [id] belongs on, for an activity that binds it; null for the phone. */
+    internal fun monitorOf(id: Int): Monitor? = synchronized(lock) { docked?.takeIf { it.window == id }?.monitor }
+
+    /** Window [id] isn't on a monitor any more; nothing when it wasn't. */
+    internal fun undocked(id: Int) {
+        synchronized(lock) {
+            if (docked?.window != id) return
+            docked = null
+        }
+        sendOutput()
+    }
+
+    /** [h] shows its window in another surface from here on; until that one speaks for it, the client hears it's hidden unless [shown]. */
+    internal fun rehost(h: WindowHost, shown: Boolean) {
+        detach(h)
+        if (!shown) views[h.windowId]?.takeIf { it.host === h }?.let(::hide)
+    }
+
+    private fun hide(v: View) {
+        v.sent = v.sent?.copy(focused = false, visible = false)?.also { link.send(Gui.window(it)) }
+    }
+
+    private fun monitorGone(displayId: Int) {
+        val id = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId }?.window } ?: return
+        undocked(id)
+        activity(id)?.undock()
+    }
+
+    private fun monitorChanged(displayId: Int) {
+        val d = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId } } ?: return
+        val now = monitors.of(displayId) ?: return monitorGone(displayId)
+        if (now == d.monitor) return
+        synchronized(lock) {
+            if (docked !== d) return
+            docked = Docked(d.window, now)
+        }
+        sendOutput()
+        // A new refresh rate alone is the compositor's to know.
+        if (now.copy(refresh = d.monitor.refresh) != d.monitor) activity(d.window)?.dock(now)
+    }
+
+    private fun activity(id: Int): GuiWindowActivity? = views[id]?.host as? GuiWindowActivity
+
+    private fun sendOutput() {
+        if (link.connected) link.send(output())
+    }
+
     // --- Launches, from a splash on the main thread ---
 
     /** [a] shows launch [id]'s splash and binds the window it opens. */
@@ -900,14 +983,21 @@ class GuiSession internal constructor(
 
     private fun title(t: GuiMessage.Toplevel): String = t.title.ifEmpty { t.appId }
 
-    /** The display a new window opens on. */
+    /** The display a new window opens on, or the monitor while a window shows on one. */
     private fun output(): ByteArray {
+        synchronized(lock) { docked?.monitor }?.let { m ->
+            frameNs = frameInterval(m.refresh)
+            return Gui.output(m.width, m.height, m.scale, m.refresh)
+        }
         val dm = app.resources.displayMetrics
         val display = app.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
         val refresh = ((display?.refreshRate ?: 60f) * 1000).roundToInt()
-        frameNs = 1_000_000_000_000L / refresh
+        frameNs = frameInterval(refresh)
         return Gui.output(dm.widthPixels, dm.heightPixels, dm.densityDpi / 160f, refresh)
     }
+
+    /** Nanoseconds a frame at [refresh] mHz; a display that reports none counts as 60 Hz. */
+    private fun frameInterval(refresh: Int) = 1_000_000_000_000L / (refresh.takeIf { it > 0 } ?: 60_000)
 
     /** For `pocketnix control stats`: [GuiStats], the display's frame interval and each window's surfaces. */
     override fun stats(): JSONObject = synchronized(lock) {
@@ -964,7 +1054,7 @@ class GuiSession internal constructor(
                     "host=${v?.host?.javaClass?.simpleName} shown=${v?.renderer != null} " +
                     "settings=${appSettings.of(appKey(w.toplevel))} min=${w.toplevel.minWidth}x${w.toplevel.minHeight}@${w.toplevel.scale} " +
                     "geometry=${w.toplevel.width}x${w.toplevel.height} zoom=${v?.host?.surface?.zoom?.let { "${it.scale}@${it.x},${it.y}" }} " +
-                    "seq=${w.lastSeq.u} sent=${v?.sent} surfaces=[$surfaces]"
+                    "seq=${w.lastSeq.u} sent=${v?.sent} monitor=${monitorOf(w.id)?.displayId ?: "-"} surfaces=[$surfaces]"
             }
     }
 

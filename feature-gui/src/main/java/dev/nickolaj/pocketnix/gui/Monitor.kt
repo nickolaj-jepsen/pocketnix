@@ -1,7 +1,14 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.util.DisplayMetrics
+import android.view.Display
+import dev.nickolaj.pocketnix.core.guard
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** A monitor a window can show on: its size in pixels and its refresh rate in mHz, as `output` has them. */
 internal data class Monitor(val displayId: Int, val width: Int, val height: Int, val refresh: Int) {
@@ -21,6 +28,47 @@ internal data class Monitor(val displayId: Int, val width: Int, val height: Int,
     private companion object {
         // The shorter side of 4K, where a window at scale 1 is too small to read.
         const val LARGE = 2160
+    }
+}
+
+/** The monitors attached to the phone. */
+internal interface Monitors {
+    /** The first usable one; null with none. */
+    fun first(): Monitor?
+
+    /** The one on display [displayId]; null when it's gone, or no longer usable. */
+    fun of(displayId: Int): Monitor?
+
+    /** Calls [changed] and [removed] with a display's id on the main thread, for every display. */
+    fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit)
+}
+
+/** Android's presentation displays, which leave out the phone's own. JVM tests have no display service, and so no monitors. */
+internal class AndroidMonitors(context: Context, private val handler: Handler) : Monitors {
+    private val displays: DisplayManager? = context.getSystemService(DisplayManager::class.java)
+    private val all: List<Monitor>
+        get() = displays?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).orEmpty().map(::monitor).filter { it.usable }
+
+    override fun first(): Monitor? = all.firstOrNull()
+
+    override fun of(displayId: Int): Monitor? = all.firstOrNull { it.displayId == displayId }
+
+    override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) {
+        displays?.registerDisplayListener(
+            object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) {}
+                override fun onDisplayChanged(displayId: Int) = guard("monitor $displayId: change") { changed(displayId) }
+                override fun onDisplayRemoved(displayId: Int) = guard("monitor $displayId: removal") { removed(displayId) }
+            },
+            handler
+        )
+    }
+
+    private fun monitor(d: Display): Monitor {
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION") // WindowMetrics needs a window context on the display.
+        d.getRealMetrics(m)
+        return Monitor(d.displayId, m.widthPixels, m.heightPixels, (d.refreshRate * 1000).roundToInt())
     }
 }
 

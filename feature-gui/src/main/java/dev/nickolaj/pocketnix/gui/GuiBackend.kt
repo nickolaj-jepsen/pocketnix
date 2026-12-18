@@ -27,6 +27,9 @@ interface GuiBackend {
     /** Whether a window can leave its tab for an Android window of its own. */
     val canMoveOut: Boolean
 
+    /** Whether a monitor is attached that [showOnMonitor] can show a window on. */
+    val canShowOnMonitor: Boolean get() = false
+
     /** Whether closing a window ends the guest's desktop and every app in it, so the user is asked first. */
     val closeEndsDesktop: Boolean
 
@@ -66,6 +69,9 @@ interface GuiBackend {
 
     /** Moves window [id] to [tab], or with an empty [tab] to a window of its own where [canMoveOut]. */
     fun move(id: Int, tab: String)
+
+    /** Shows window [id] on the monitor, out of its tab if it's in one, in place of a window already there. */
+    fun showOnMonitor(id: Int) {}
 
     /**
      * Asks window [id] to close. `wayland` asks its app, which decides. `video`
