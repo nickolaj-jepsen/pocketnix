@@ -6,11 +6,13 @@ import android.os.ParcelFileDescriptor
  * The VM's RAM, in shared memory the app makes and maps: the engine runs the
  * guest on it, and PAGES commits (gui-protocol.md) point into it, so frames
  * cross without going over the stream. One at a time: one local VM per app.
+ * The process that runs the VM makes it ([create]) and can [share] it with
+ * one that [adopt]s it.
  */
 object GuestRam {
     /**
-     * Whether the VM runs on the RAM this maps ([backsVm]), so the GUI link
-     * may ask for PAGES commits.
+     * Whether the VM runs on the RAM this maps ([backsVm], [adopt]), so the
+     * GUI link may ask for PAGES commits.
      */
     @Volatile var mapped = false
         private set
@@ -36,6 +38,29 @@ object GuestRam {
     @Synchronized
     fun backsVm() {
         check(fd != null) { "no guest RAM made" }
+        mapped = true
+    }
+
+    /** A descriptor of the RAM the VM runs on, the caller's to close, for another process to [adopt]; null unless [mapped]. */
+    @Synchronized
+    fun share(): ParcelFileDescriptor? = if (mapped) fd?.dup() else null
+
+    /**
+     * Maps the [bytes] of guest RAM at [spec]'s base that another process made
+     * and runs the VM on, from its [share], replacing any mapped before. Takes
+     * [memory] over, or throws with it closed and nothing mapped.
+     */
+    @Synchronized
+    fun adopt(memory: ParcelFileDescriptor, spec: GuestRamSpec, bytes: Long) {
+        release()
+        try {
+            val err = GuestRamNative.adopt(memory.fd, spec.base, bytes)
+            check(err == 0) { "another process's guest RAM: errno ${-err}" }
+        } catch (e: Throwable) {
+            memory.close()
+            throw e
+        }
+        fd = memory
         mapped = true
     }
 
@@ -70,6 +95,12 @@ private object GuestRamNative {
      * before. Returns its fd, or minus errno.
      */
     @JvmStatic external fun create(base: Long, size: Long, memfd: Boolean): Int
+
+    /**
+     * Maps the first [size] bytes of the shared memory [fd] as [create] does
+     * its own, replacing any mapped before. Returns 0, or minus errno.
+     */
+    @JvmStatic external fun adopt(fd: Int, base: Long, size: Long): Int
 
     /** Unmaps guest RAM once no [gather] reads it. */
     @JvmStatic external fun release()

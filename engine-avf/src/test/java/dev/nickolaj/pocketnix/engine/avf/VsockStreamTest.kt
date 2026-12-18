@@ -1,11 +1,16 @@
 package dev.nickolaj.pocketnix.engine.avf
 
+import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +60,10 @@ class VsockStreamTest {
         override fun close() {
             closes++
         }
+
+        val socket = ParcelFileDescriptor(null as ParcelFileDescriptor?)
+
+        override fun give() = socket
     }
 
     private val fd = FakeDescriptor()
@@ -100,7 +109,7 @@ class VsockStreamTest {
         assertEquals(0, fd.closes)
         stream.output.close()
         assertEquals(1, fd.closes)
-        assertThrows(java.io.IOException::class.java) { stream.output.write(1) }
+        assertThrows(IOException::class.java) { stream.output.write(1) }
     }
 
     @Test
@@ -147,6 +156,34 @@ class VsockStreamTest {
         fd.shutdownDenied = true
         stream.shutdownOutput()
         stream.output.write(1)
+    }
+
+    @Test
+    fun aHandedOverDescriptorStaysOpen() {
+        assertSame(fd.socket, stream.handOver())
+        stream.close()
+        stream.input.close()
+        stream.output.close()
+        stream.shutdownOutput()
+        assertEquals(0, fd.closes)
+        assertEquals(0, fd.shutdowns)
+        assertFalse("not shut down under its new owner's feet", fd.outputShut)
+        assertNull("there's only one to give", stream.handOver())
+    }
+
+    @Test
+    fun aHandedOverStreamReadsNothing() {
+        fd.incoming.add("hello".toByteArray())
+        stream.handOver()
+        assertEquals(-1, stream.input.read(ByteArray(8)))
+        assertThrows(IOException::class.java) { stream.output.write(1) }
+        assertEquals("what's there is the new owner's to read", 1, fd.incoming.size)
+    }
+
+    @Test
+    fun aClosedStreamHasNothingToHandOver() {
+        stream.close()
+        assertNull(stream.handOver())
     }
 
     @Test

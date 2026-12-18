@@ -33,6 +33,9 @@ internal interface StreamDescriptor {
 
     /** Closes the descriptor. Called once, with no call in progress. */
     fun close()
+
+    /** In place of [close]: the descriptor, as open and connected as it was. */
+    fun give(): ParcelFileDescriptor
 }
 
 /**
@@ -126,6 +129,16 @@ internal class VsockStream(private val descriptor: StreamDescriptor) : AgentStre
         if (open) runCatching { descriptor.shutdownOutput() }
     }
 
+    override fun handOver(): ParcelFileDescriptor? {
+        synchronized(lock) {
+            if (!inputOpen || !outputOpen || callsInProgress > 0) return null
+            inputOpen = false
+            outputOpen = false
+            released = true
+        }
+        return descriptor.give()
+    }
+
     override fun close() = closeWay(input = true, output = true)
 
     private fun closeWay(input: Boolean, output: Boolean) {
@@ -144,6 +157,19 @@ internal class VsockStream(private val descriptor: StreamDescriptor) : AgentStre
         if (bothClosed) runCatching { descriptor.shutdown() }
         if (release) descriptor.close()
     }
+}
+
+/**
+ * An agent's stream over [socket], which it owns: one of AVF's, or one that another process dialled and handed over
+ * ([AgentStream.handOver]), of any engine's.
+ *
+ * @throws IOException with [socket] closed
+ */
+fun descriptorStream(socket: ParcelFileDescriptor): AgentStream = try {
+    VsockStream(SocketDescriptor(socket))
+} catch (e: IOException) {
+    runCatching { socket.close() }
+    throw e
 }
 
 /** A connected vsock descriptor, which this owns. */
@@ -197,8 +223,14 @@ internal class SocketDescriptor(private val socket: ParcelFileDescriptor) : Stre
     }
 
     override fun close() {
-        runCatching { wakePipe[1].close() }
-        runCatching { wakePipe[0].close() }
+        closeWakePipe()
         runCatching { socket.close() }
     }
+
+    override fun give(): ParcelFileDescriptor {
+        closeWakePipe()
+        return socket
+    }
+
+    private fun closeWakePipe() = wakePipe.reversed().forEach { runCatching { it.close() } }
 }

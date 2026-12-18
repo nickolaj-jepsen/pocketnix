@@ -355,12 +355,7 @@ internal class ReflectivePlatform(
             } catch (e: Exception) {
                 throw IOException("vsock: ${e.message ?: e}", e)
             }
-            return try {
-                VsockStream(SocketDescriptor(pfd))
-            } catch (e: IOException) {
-                runCatching { pfd.close() }
-                throw e
-            }
+            return descriptorStream(pfd)
         }
     }
 

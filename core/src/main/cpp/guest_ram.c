@@ -1,5 +1,5 @@
 // GuestRam's native half: guest RAM, mapped read-only from the shared memory that
-// backs it. The lock keeps it mapped while a copy reads from it.
+// backs it, made here or by another process. The lock keeps it mapped while a copy reads from it.
 #define _GNU_SOURCE
 #include <android/sharedmem.h>
 #include <errno.h>
@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define GUEST_PAGE 4096
@@ -16,6 +17,23 @@ static pthread_rwlock_t guest_ram_lock = PTHREAD_RWLOCK_INITIALIZER;
 static const uint8_t *guest_ram;
 static size_t guest_ram_len;
 static uint64_t guest_ram_base;
+
+// Maps fd's first `size` bytes, read-only, as guest-physical [base, base + size),
+// replacing any mapped before. Returns 0, or -errno with the last still mapped.
+static int map_ram(int fd, uint64_t base, size_t size) {
+	// A read past a short file's end is a SIGBUS. Ashmem, a device, refuses such a mapping itself.
+	struct stat st;
+	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && (uint64_t)st.st_size < size) return -EINVAL;
+	void *m = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+	if (m == MAP_FAILED) return -errno;
+	pthread_rwlock_wrlock(&guest_ram_lock);
+	if (guest_ram) munmap((void *)guest_ram, guest_ram_len);
+	guest_ram = m;
+	guest_ram_len = size;
+	guest_ram_base = base;
+	pthread_rwlock_unlock(&guest_ram_lock);
+	return 0;
+}
 
 // Makes and maps shared memory of `size` bytes standing for guest-physical
 // [base, base + size), replacing any mapped before; base is the engine's
@@ -29,19 +47,17 @@ JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_create(JN
 		close(fd);
 		return -e;
 	}
-	void *m = mmap(NULL, (size_t)size, PROT_READ, MAP_SHARED, fd, 0);
-	if (m == MAP_FAILED) {
-		int e = errno;
+	int err = map_ram(fd, (uint64_t)base, (size_t)size);
+	if (err) {
 		close(fd);
-		return -e;
+		return err;
 	}
-	pthread_rwlock_wrlock(&guest_ram_lock);
-	if (guest_ram) munmap((void *)guest_ram, guest_ram_len);
-	guest_ram = m;
-	guest_ram_len = (size_t)size;
-	guest_ram_base = (uint64_t)base;
-	pthread_rwlock_unlock(&guest_ram_lock);
 	return fd;
+}
+
+// map_ram for the RAM another process made. fd stays the caller's.
+JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_adopt(JNIEnv *env, jclass cls, jint fd, jlong base, jlong size) {
+	return size > 0 ? map_ram(fd, (uint64_t)base, (size_t)size) : -EINVAL;
 }
 
 JNIEXPORT void JNICALL Java_dev_nickolaj_pocketnix_core_GuestRamNative_release(JNIEnv *env, jclass cls) {

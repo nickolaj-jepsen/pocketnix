@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.agent
 
+import android.os.ParcelFileDescriptor
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.FilterInputStream
@@ -20,6 +21,16 @@ interface AgentStream : Closeable {
 
     /** Signals end of input to the agent, keeping [input] readable. */
     fun shutdownOutput()
+
+    /**
+     * Gives up the connection's descriptor, for another process to carry on
+     * with, or null where there's none to give. The connection stays open; this
+     * stream is closed. Only for one freshly dialled: what [input] has read
+     * ahead is lost.
+     *
+     * @throws java.io.IOException when it can't, with the stream as it was
+     */
+    fun handOver(): ParcelFileDescriptor? = null
 }
 
 /** Opens connections to the agent: vsock on the phone, an SSH channel to a remote, or TCP to a desktop agent in debug builds. */

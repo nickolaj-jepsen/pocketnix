@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.engine.qemu
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.ParcelFileDescriptor
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import java.io.IOException
@@ -60,6 +61,13 @@ private class LocalSocketStream(private val socket: LocalSocket) : AgentStream {
 
     override fun shutdownOutput() {
         runCatching { socket.shutdownOutput() }
+    }
+
+    override fun handOver(): ParcelFileDescriptor? {
+        val given = ParcelFileDescriptor.dup(socket.fileDescriptor ?: return null)
+        // Not [close], whose shutdowns would end the connection for the other descriptor too.
+        socket.close()
+        return given
     }
 
     override fun close() {
