@@ -96,8 +96,12 @@ One window at a time shows on a monitor, and a window the app opens meanwhile
 shows on the phone. For several windows there, run a nested desktop (below): it's
 an ordinary window, so it gives a whole desktop on the monitor.
 
-The monitor's resolution sets how large the window draws; its size preset and
-the zoom are for the phone.
+The monitor's resolution sets how large the window draws. The app's size preset
+and the zoom apply on the phone alone.
+
+The compositor knows one display, so while a window is on a 60 Hz monitor, the
+frame rate cap for windows nobody touches (`--animation-rate` in the
+[GUI protocol](gui-protocol.md)) is off for the windows on the phone too.
 
 ## Full desktops
 
@@ -144,5 +148,5 @@ draws. A keyboard resizes the desktop, unless it would leave too little of it.
   its clipboard over on focus; for a [remote machine](getting-started.md#what-crosses-to-the-machine),
   this sharing is off until you enable it for that machine.
 - The desktop of the `video` backend can't show on a monitor, nor can a
-  terminal. A monitor past what the compositor takes as one buffer (6K and
-  up) isn't offered.
+  terminal. A monitor with more pixels than the compositor takes in one buffer
+  isn't offered.
