@@ -98,8 +98,9 @@ private class PhoneBoot(
             launch()
         } catch (e: Throwable) {
             kill()
-            // Nothing left running is what a throw says, and QEMU may have had the disk by now.
-            for (child in listOfNotNull(vsock, qemu)) if (!child.awaitGone(KILL_MS)) Log.w(TAG, "${child.name} outlives its kill")
+            // A throw lets go of the disk, which QEMU may have open. No bound here: the lifecycle gives up on a launch that
+            // stays, and keeps the disk for it.
+            listOfNotNull(vsock, qemu).forEach { it.awaitGone() }
             release()
             throw e
         }
@@ -241,7 +242,6 @@ private class PhoneBoot(
         const val SOCKET_POLL_MS = 20L
         const val QMP_TIMEOUT_MS = 30_000L
         const val READER_JOIN_MS = 2_000L
-        const val KILL_MS = 5_000L
         const val CONSOLE_BUFFER = 16 * 1024
         const val MAX_LOG_LINE = 200
     }
@@ -301,8 +301,8 @@ private class Child(
         if (pid <= 0) throw IOException("$name didn't start: ${Os.strerror(-pid)}")
     }
 
-    /** Whether it has ended, or never started, waiting [ms] at most. */
-    fun awaitGone(ms: Long): Boolean = gone.await(ms, TimeUnit.MILLISECONDS)
+    /** Returns once it has ended, at once if it never started. */
+    fun awaitGone() = gone.await()
 
     // Under the lock, as a reaped pid may be another process's.
     @Synchronized
