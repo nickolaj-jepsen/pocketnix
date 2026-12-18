@@ -73,6 +73,8 @@
           pname = "pocketnix-remote";
           tags = ["remote"];
         };
+        # `pocketnix.guest.sandbox`.
+        pocketnix-sandbox = pkgs.callPackage ./nix/go.nix (import ./nix/sandbox-package.nix);
         pocketnix-cli = pkgs.callPackage ./nix/cli.nix {};
         default = own.pocketnix-cli;
         # On aarch64 it's the guest's gui.package; from x86_64 it builds under binfmt (slow).
@@ -470,6 +472,8 @@
           inherit self home-manager;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
+        # CI's build puts it in the cache: a managed guest that turns the sandbox on compiles nothing.
+        aarch64-linux.sandbox-package = self.packages.aarch64-linux.pocketnix-sandbox;
         aarch64-linux.vgpu-relinquish = self.packages.aarch64-linux.vgpu-relinquish;
       };
 

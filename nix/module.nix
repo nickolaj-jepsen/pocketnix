@@ -308,6 +308,7 @@
   badColors = lib.filter (k: builtins.match colorKey k == null) (lib.attrNames theme.colors);
 in {
   imports = [
+    (import ./sandbox.nix {inherit self;})
     (lib.mkRenamedOptionModule ["pocketnix" "guest" "integrations" "notifySend"] ["pocketnix" "guest" "integrations" "notifications"])
   ];
 

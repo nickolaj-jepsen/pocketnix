@@ -1112,6 +1112,273 @@ list of string
 
 
 
+## pocketnix\.guest\.sandbox\.enable
+
+
+
+Whether to enable ` pocketnix-sandbox `, which runs a command on a project in a sandbox and
+lets you review what it changed before any of it reaches the project\. It
+guards against mistakes, as a confused agent’s\. It is no boundary against
+hostile code, which shares the guest’s kernel and user, can read the whole
+project and the logins its profile gives it, and can send both to any host
+the profile allows\.
+
+
+
+*Type:*
+boolean
+
+
+
+*Default:*
+
+```nix
+false
+```
+
+
+
+*Example:*
+
+```nix
+true
+```
+
+
+
+## pocketnix\.guest\.sandbox\.package
+
+
+
+The package providing ` pocketnix-sandbox `\.
+
+
+
+*Type:*
+package
+
+
+
+*Default:*
+
+```nix
+pocketnix.packages.${system}.pocketnix-sandbox
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles
+
+
+
+What a sandbox may reach, by the name ` pocketnix-sandbox run --profile ` takes\. ` default `, which it takes without one, always exists, and has no network and no login unless you give it some\.
+
+
+
+*Type:*
+attribute set of (submodule)
+
+
+
+*Default:*
+
+```nix
+{ }
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.environment\.fromFiles
+
+
+
+Variables set to a file’s content, less one trailing newline\. The file’s path is absolute or relative to the home, and is read when a sandbox starts\.
+
+
+
+*Type:*
+attribute set of string
+
+
+
+*Default:*
+
+```nix
+{ }
+```
+
+
+
+*Example:*
+
+```nix
+{
+  CLAUDE_CODE_OAUTH_TOKEN = ".config/claude-token";
+}
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.environment\.pass
+
+
+
+Variables kept from the caller, besides the terminal’s and the locale’s\. A trailing ` * ` matches a prefix\.
+
+
+
+*Type:*
+list of string
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+
+
+*Example:*
+
+```nix
+[
+  "GOPRIVATE"
+  "NPM_CONFIG_*"
+]
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.environment\.set
+
+
+
+Variables set inside\. They end up in the store, which every user can read: a secret goes in ` fromFiles `\.
+
+
+
+*Type:*
+attribute set of string
+
+
+
+*Default:*
+
+```nix
+{ }
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.home\.copy
+
+
+
+Files and directories copied into the sandbox’s own home when it
+starts\. The originals are never written, and changes to the copies go
+with the sandbox\. Don’t copy a login whose refresh token rotates: a
+refresh inside can end the login outside\.
+
+
+
+*Type:*
+list of path relative to the home, without \`\.\` or \`\.\.\`
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.home\.readOnly
+
+
+
+Files and directories of the home the sandbox reads in place\.
+
+
+
+*Type:*
+list of path relative to the home, without \`\.\` or \`\.\.\`
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.home\.writable
+
+
+
+Files and directories of the home the sandbox writes in place\. Changes
+there aren’t reviewed, and a program that can write another’s
+settings can have it run things outside later\.
+
+
+
+*Type:*
+list of path relative to the home, without \`\.\` or \`\.\.\`
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+
+
+## pocketnix\.guest\.sandbox\.profiles\.\<name>\.network\.allowedHosts
+
+
+
+What the sandbox reaches, through a proxy its programs find in
+` HTTPS_PROXY ` and the like; nothing without any\. Each is a host,
+` *.host ` (its subdomains, not itself) or an address (IPv6 in
+brackets), with an optional ` :port `; without one, ports 80 and 443\.
+A name that leads to this machine is refused, unless the entry is
+` localhost ` or an address\. A program may send what it read to
+any of them\.
+
+
+
+*Type:*
+list of string
+
+
+
+*Default:*
+
+```nix
+[ ]
+```
+
+
+
+*Example:*
+
+```nix
+[
+  "api.anthropic.com"
+  "*.npmjs.org"
+  "192.0.2.7:8080"
+]
+```
+
+
+
 ## pocketnix\.guest\.share\.command
 
 
