@@ -35,14 +35,17 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             listOf(
                 NotificationChannel(CHANNEL, context.getString(R.string.guest_channel), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_LOW, context.getString(R.string.guest_low_channel), NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel(CHANNEL_CRITICAL, context.getString(R.string.guest_critical_channel), NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(CHANNEL_CRITICAL, context.getString(R.string.guest_critical_channel), NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CHANNEL_PERMISSION, context.getString(R.string.guest_permission_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = context.getString(R.string.guest_permission_channel_description)
+                }
             )
         )
     }
 
     override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        val channel = channel(n.urgency)
+        val channel = channel(n)
         if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val content = if (n.hasDefault) {
             answer(guest, n.id, GuestNotification.DEFAULT_ACTION)
@@ -147,6 +150,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         const val CHANNEL = GUEST_CHANNEL
         const val CHANNEL_LOW = "guest-low"
         const val CHANNEL_CRITICAL = "guest-critical"
+        const val CHANNEL_PERMISSION = "guest-permission"
 
         // On a posted question, which outlives this process.
         private const val EXTRA_ASK = "dev.nickolaj.pocketnix.extra.ASK"
@@ -156,10 +160,14 @@ class GuestNotifications(private val context: Context, private val hostname: () 
         private const val MAX_NOTICES = 50
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
-        /** The channel of a notification of [urgency]. */
-        fun channel(urgency: String): String = when (urgency) {
-            "low" -> CHANNEL_LOW
-            "critical" -> CHANNEL_CRITICAL
+        /**
+         * The channel of [n]. One with an action that needs the unlock never pops up: a pop-up shows the buttons beside
+         * one line of the text, so the action could cover something nobody saw.
+         */
+        fun channel(n: GuestNotification): String = when {
+            n.auth.isNotEmpty() -> CHANNEL_PERMISSION
+            n.urgency == "low" -> CHANNEL_LOW
+            n.urgency == "critical" -> CHANNEL_CRITICAL
             else -> CHANNEL
         }
 

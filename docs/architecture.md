@@ -298,6 +298,7 @@ ref. With no app connected, a request fails instead of queueing.
   long as its program's connection to the agent: only the agent sees a killed
   program, and nobody should answer one that's gone. A choice may need the phone's
   unlock, which an older app wouldn't ask for, so only an app that does is asked.
+  Such a question never pops up: a pop-up has the buttons beside one line of the text.
   Ids are unique across agent restarts: a question still in the shade can't
   answer a newer one.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the

@@ -27,7 +27,7 @@ class GuestNotificationTest {
         assertEquals(7L, n.id)
         assertEquals(listOf("ok" to "OK"), n.buttons)
         assertTrue(n.hasDefault)
-        assertEquals(GuestNotifications.CHANNEL_CRITICAL, GuestNotifications.channel(n.urgency))
+        assertEquals(GuestNotifications.CHANNEL_CRITICAL, GuestNotifications.channel(n))
     }
 
     @Test
@@ -48,11 +48,20 @@ class GuestNotificationTest {
     fun urgencyPicksTheChannel() {
         fun channel(urgency: String?) = GuestNotification.parse(
             JSONObject().put("notification", 1).put("body", "b").apply { if (urgency != null) put("urgency", urgency) }
-        )!!.let { GuestNotifications.channel(it.urgency) }
+        )!!.let(GuestNotifications::channel)
         assertEquals(GuestNotifications.CHANNEL_LOW, channel("low"))
         assertEquals(GuestNotifications.CHANNEL, channel("normal"))
         assertEquals(GuestNotifications.CHANNEL, channel(null))
         assertEquals(GuestNotifications.CHANNEL_CRITICAL, channel("critical"))
+    }
+
+    @Test
+    fun anActionThatNeedsTheUnlockKeepsANotificationFromPoppingUp() {
+        fun channel(auth: Boolean) = GuestNotification.parse(
+            JSONObject("""{"type":"notify","title":"t","body":"b","notification":7,"urgency":"critical","actions":[{"key":"allow","label":"Allow","auth":$auth}]}""")
+        )!!.let(GuestNotifications::channel)
+        assertEquals(GuestNotifications.CHANNEL_PERMISSION, channel(true))
+        assertEquals(GuestNotifications.CHANNEL_CRITICAL, channel(false))
     }
 
     @Test
