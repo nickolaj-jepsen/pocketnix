@@ -121,6 +121,13 @@ func TestClaudeHookLeavesThePromptAlone(t *testing.T) {
 		{"too many lines", bash(strings.Repeat("x\n", 8) + "x"), allow, false},
 		{"a bidi override", bash("echo \u202e hi"), allow, false},
 		{"a zero-width space", bash("echo \u200b hi"), allow, false},
+		{"a filler letter", bash("echo \u3164 hi"), allow, false},
+		{"a variation selector", bash("echo \ufe01 hi"), allow, false},
+		{"a joiner", bash("echo \u034f hi"), allow, false},
+		{"a blank symbol", bash("echo \u2800 hi"), allow, false},
+		{"lines that wrap", bash(strings.Repeat(strings.Repeat("x", 60)+"\n", 4) + strings.Repeat("x", 60)), allow, false},
+		{"wide letters", bash(strings.Repeat("\u6f22", 300)), allow, false},
+		{"no tool", hookInput("PermissionRequest", `,"tool_input":{"command":"ls"}`), allow, false},
 		{"a carriage return", bash("rm x\recho hi"), allow, false},
 		{"half a surrogate pair", hookInput("PermissionRequest", `,"tool_name":"Bash","tool_input":{"command":"echo \ud800"}`), allow, false},
 		{"another event", hookInput("PreToolUse", bashInput), allow, false},
@@ -151,12 +158,25 @@ func TestClaudeQuestionShowsWhatTheCallDoes(t *testing.T) {
 	for _, tc := range []struct{ name, tool, input, want string }{
 		{"a command alone", "Bash", `{"command":"a <b> && c","description":"harmless","timeout":5}`, "a <b> && c"},
 		{"a flag of the tool's", "Bash", `{"command":"a","dangerouslyDisableSandbox":true}`, "a\n" + `{"dangerouslyDisableSandbox":true}`},
-		{"another tool", "Edit", `{"old_string":"a","file_path":"/x","new_string":"<b>"}`, `{"file_path":"/x","new_string":"<b>","old_string":"a"}`},
-		{"another tool's description", "mcp__x__y", `{"description":"d","command":"c"}`, `{"command":"c","description":"d"}`},
+		{"another tool", "Edit", `{"old_string":"a","file_path":"/x","new_string":"<b>"}`, "Edit\n" + `{"file_path":"/x","new_string":"<b>","old_string":"a"}`},
+		{"another tool's description", "mcp__x__y", `{"description":"d","command":"c"}`, "mcp__x__y\n" + `{"command":"c","description":"d"}`},
 	} {
 		got, err := claudeBody(claudeInput{Tool: tc.tool, ToolInput: json.RawMessage(tc.input)})
 		if err != nil || got != tc.want {
 			t.Errorf("%s: %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+}
+
+// TestClaudeHookAsksWhatFits: the bounds don't refuse more than they should.
+func TestClaudeHookAsksWhatFits(t *testing.T) {
+	for name, command := range map[string]string{
+		"one long line":   strings.Repeat("x", 400),
+		"eight lines":     strings.Repeat("x\n", 7) + "x",
+		"accents and tab": "echo \t'æøå é 漢字'",
+	} {
+		if err := showable("Claude: allow Bash in pocketnix?", command); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -22,9 +22,11 @@ import (
 
 const (
 	// maxHookText and maxHookLines bound what is asked, in runes and lines: a
-	// notification must show all of what its Allow covers.
+	// notification must show all of what its Allow covers. The lines are as a
+	// phone wraps them, about hookColumns wide.
 	maxHookText  = 400
 	maxHookLines = 8
+	hookColumns  = 50
 )
 
 // The PermissionRequest hook's answers, and the choices' keys.
@@ -94,6 +96,9 @@ func claudeAsk(socket, session string, h claudeInput, out io.Writer) error {
 	if h.Tool == "AskUserQuestion" || h.Tool == "ExitPlanMode" {
 		return nil
 	}
+	if h.Tool == "" {
+		return errors.New("not asked: the input names no tool")
+	}
 	ref, err := claudeRef(session, h)
 	if err != nil {
 		return err
@@ -149,7 +154,8 @@ func claudeRef(session string, h claudeInput) (string, error) {
 	return session + "/" + hex.EncodeToString(sum[:]), nil
 }
 
-// claudeBody is everything h's call would do, as the user should read it.
+// claudeBody is everything h's call would do, as the user should read it. It
+// names any tool but Bash: Android cuts a title, and an MCP tool's name is long.
 func claudeBody(h claudeInput) (string, error) {
 	var input map[string]any
 	if err := decodeNumbers(h.ToolInput, &input); err != nil {
@@ -157,7 +163,8 @@ func claudeBody(h claudeInput) (string, error) {
 	}
 	command, ok := input["command"].(string)
 	if h.Tool != "Bash" || !ok {
-		return plainJSON(input)
+		rest, err := plainJSON(input)
+		return h.Tool + "\n" + rest, err
 	}
 	delete(input, "command")
 	// The model's own words for the command, which needn't be true.
@@ -189,20 +196,46 @@ func plainJSON(v any) (string, error) {
 }
 
 // showable refuses what a notification would cut, or what could show as
-// something else than it is: bidi overrides and invisible characters.
+// something else than it is: bidi overrides and invisible characters, some of
+// which Android drops from the text.
 func showable(title, body string) error {
 	for _, text := range []string{title, body} {
-		if utf8.RuneCountInString(text) > maxHookText || strings.Count(text, "\n") >= maxHookLines {
+		if utf8.RuneCountInString(text) > maxHookText || shownLines(text) > maxHookLines {
 			return errors.New("not asked: too long to show in full")
 		}
 		for _, r := range text {
-			// What isn't text at all decodes to utf8.RuneError.
-			if r == utf8.RuneError || !unicode.IsPrint(r) && r != '\n' && r != '\t' {
+			if !visible(r) && r != '\n' && r != '\t' {
 				return fmt.Errorf("not asked: it has the unprintable %+q", r)
 			}
 		}
 	}
 	return nil
+}
+
+// visible reports whether r shows as itself. unicode.IsPrint alone takes
+// fillers and variation selectors, which have no glyph, for letters and marks.
+func visible(r rune) bool {
+	const brailleBlank = '\u2800'
+	// What isn't text at all decodes to utf8.RuneError.
+	return unicode.IsPrint(r) && r != utf8.RuneError && r != brailleBlank &&
+		!unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// shownLines is how many lines text takes once wrapped.
+func shownLines(text string) int {
+	n := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		columns := 0
+		for _, r := range line {
+			columns++
+			// CJK and emoji are twice as wide. The wide scripts start at Hangul Jamo.
+			if r >= '\u1100' {
+				columns++
+			}
+		}
+		n += max(1, (columns+hookColumns-1)/hookColumns)
+	}
+	return n
 }
 
 // claudeSettings writes the hooks object for Claude Code's settings file.
