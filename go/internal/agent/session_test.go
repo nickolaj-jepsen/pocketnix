@@ -326,25 +326,6 @@ func TestPTYDetachedTimeoutEndsSession(t *testing.T) {
 	eventually(t, "the timed-out session's process gone", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
 }
 
-func TestPTYDetachedTimeoutCountsFromTheLastDetach(t *testing.T) {
-	const limit = time.Second
-	h := start(t, timedConfig(`echo started; exec cat`, limit.String()), unixAddr)
-	tab, off := detached(t, h)
-	firstDetach := time.Now()
-	gone := sessionGone(t, h, tab)
-	p, err := h.client.OpenPTY(client.PTYOptions{Tab: tab, Offset: off})
-	must(t, err)
-	// The second detach's limit ends at least this much past the first's.
-	time.Sleep(600 * time.Millisecond)
-	p.Drop()
-	eventually(t, "the second detach", func() bool { return !h.srv.Attached(tab) })
-	time.Sleep(time.Until(firstDetach.Add(limit + 300*time.Millisecond)))
-	if gone() {
-		t.Fatal("the session ended at the limit counted from the first detach")
-	}
-	eventually(t, "the session's end at the second detach's limit", gone)
-}
-
 func TestPTYExitedDetachedSessionIsKeptWithoutALimit(t *testing.T) {
 	goOn := filepath.Join(t.TempDir(), "go")
 	h := start(t, ptyConfig(`echo started; until [ -e `+goOn+` ]; do sleep 0.05; done`), unixAddr)

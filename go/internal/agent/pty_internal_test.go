@@ -3,6 +3,7 @@ package agent
 import (
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
@@ -15,35 +16,66 @@ func (*stubCore) hello(int) protocol.Hello   { return protocol.Hello{Type: proto
 func (*stubCore) pushLatest(func() any)      {}
 func (*stubCore) event(protocol.Event) error { return nil }
 
-// A limit that fires while a reattach holds the session, and so finds a later
-// detach's limit armed when it gets the session, leaves that one to count.
-func TestExpiryFiredDuringAReattachLeavesTheNextDetachsLimit(t *testing.T) {
-	core := &stubCore{cfg: &File{detachedTimeout: time.Millisecond}}
-	term := &terminal{core: core}
-	s := &session{id: "tab", t: term, place: term.reserve(), exited: make(chan struct{})}
+// ptyless is a terminal with one session, "tab", that has no program or pty,
+// so it runs on a fake clock; closing the conn drops the session's stream.
+func ptyless(t *testing.T, limit time.Duration) (*terminal, net.Conn) {
+	t.Helper()
+	term := &terminal{core: &stubCore{cfg: &File{detachedTimeout: limit}}}
+	c, app := net.Pipe()
+	a := &attachment{c: c, w: &lockedWriter{w: c}}
+	s := &session{id: "tab", t: term, place: term.reserve(), exited: make(chan struct{}), life: newLifecycle(a, false)}
 	close(s.exited)
-	term.sessions = map[string]*session{s.id: s}
+	term.add(s)
+	go s.serve(a)
+	return term, app
+}
 
-	s.mu.Lock()
-	s.startExpiry()
-	// Long enough for the timer to fire and wait for s.mu.
-	time.Sleep(50 * time.Millisecond)
-	s.stopExpiry() // the reattach
-	core.cfg = &File{detachedTimeout: time.Hour}
-	s.startExpiry() // the next detach
-	s.mu.Unlock()
+func TestDetachedLimitCountsFromTheLastDetach(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		term, app := ptyless(t, time.Hour)
+		lives := func(when string) {
+			t.Helper()
+			synctest.Wait()
+			if term.session("tab") == nil {
+				t.Fatalf("the session is gone %s", when)
+			}
+		}
+		app.Close()
+		time.Sleep(40 * time.Minute)
 
-	// Long enough for the fired timer to take s.mu.
-	time.Sleep(50 * time.Millisecond)
-	s.mu.Lock()
-	hungUp := s.hungUp
-	s.mu.Unlock()
-	if hungUp || term.session(s.id) == nil {
-		t.Error("the limit stopped by the reattach ended the session")
-	}
-	s.mu.Lock()
-	s.stopExpiry()
-	s.mu.Unlock()
+		c, app := net.Pipe()
+		defer app.Close()
+		go term.reattach(c, protocol.Hello{Tab: "tab"}, protocol.Version)
+		if _, err := protocol.ReadHello(app); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(40 * time.Minute)
+		lives("with a stream attached, at the first detach's limit")
+
+		app.Close()
+		time.Sleep(59 * time.Minute)
+		lives("before the second detach's limit")
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if term.session("tab") != nil {
+			t.Error("the session is kept past the second detach's limit")
+		}
+		if term.places != 0 {
+			t.Errorf("%d places held once the session is gone, want 0", term.places)
+		}
+	})
+}
+
+func TestDetachedSessionIsKeptWithoutALimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		term, app := ptyless(t, 0)
+		app.Close()
+		time.Sleep(10_000 * time.Hour)
+		synctest.Wait()
+		if term.session("tab") == nil {
+			t.Error("a detached session ended with no limit set")
+		}
+	})
 }
 
 // freePlaces counts the places left under MaxSessions by taking them.

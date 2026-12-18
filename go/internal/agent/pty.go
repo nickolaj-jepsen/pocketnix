@@ -78,32 +78,21 @@ type session struct {
 
 	mu     sync.Mutex
 	ring   ring
-	att    *attachment // nil while detached
-	done   bool        // the program exited and its output is all in ring
-	status int32
-	hungUp bool // the tab is gone: nothing reattaches
-	// expiry ends the session when it has been detached for
-	// File.DetachedTimeout; nil while attached or with no limit.
-	expiry *time.Timer
-	// expiries counts the timers armed, so one that fired while a reattach
-	// stopped it doesn't act on a later detach's.
-	expiries uint64
-	// legacy: its stream's app doesn't serve TerminalReattachVersion, so the
-	// session is that stream's alone.
-	legacy bool
+	life   lifecycle
+	status int32 // the program's, once it exited
+	// limit is the timer of the lifecycle's detached-time limit; nil while
+	// none counts.
+	limit *time.Timer
 }
 
 // attachment is a pty stream showing a session.
 type attachment struct {
 	c net.Conn
 	w *lockedWriter
-	// reattach: the app serves TerminalReattachVersion, so a stream that ends
-	// without FrameClose is a lost link, not a hang-up.
-	reattach bool
 }
 
-func newAttachment(c net.Conn, hello protocol.Hello) *attachment {
-	return &attachment{c: c, w: &lockedWriter{w: c}, reattach: hello.Tab != "" || hello.Features[protocol.FeatureTerminal] >= protocol.TerminalReattachVersion}
+func newAttachment(c net.Conn) *attachment {
+	return &attachment{c: c, w: &lockedWriter{w: c}}
 }
 
 // servePTY runs a login shell for one tab, or reattaches the session the
@@ -143,7 +132,7 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 		reject(c, codeOf(err), "start session: "+err.Error())
 		return
 	}
-	a := newAttachment(c, hello)
+	a := newAttachment(c)
 	h := t.core.hello(v)
 	h.Tab = tab
 	if protocol.WriteJSON(a.w, h) != nil {
@@ -153,9 +142,11 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 		ptmx.Close()
 		return
 	}
-	s := &session{id: tab, t: t, place: place, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, att: a, legacy: !a.reattach}
+	// Without a reattach to come, the stream's end is its tab's.
+	legacy := hello.Features[protocol.FeatureTerminal] < protocol.TerminalReattachVersion
+	s := &session{id: tab, t: t, place: place, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, life: newLifecycle(a, legacy)}
 	t.add(s)
-	go s.run(t)
+	go s.run()
 	s.serve(a)
 }
 
@@ -167,14 +158,14 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("no session %q", hello.Tab))
 		return
 	}
-	a := newAttachment(c, hello)
+	a := newAttachment(c)
 	s.mu.Lock()
-	if s.hungUp {
+	switch s.life.refusal() {
+	case refusedEnding:
 		s.mu.Unlock()
 		reject(c, protocol.CodeNotFound, fmt.Sprintf("session %q is ending", hello.Tab))
 		return
-	}
-	if s.legacy {
+	case refusedLegacy:
 		s.mu.Unlock()
 		reject(c, protocol.CodeInvalid, fmt.Sprintf("session %q ends with its stream", hello.Tab))
 		return
@@ -188,16 +179,14 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 	replay, from := s.ring.since(hello.Offset)
 	// Output past it goes to a, behind the replay.
 	end := s.ring.end
-	done, status, old := s.done, s.status, s.att
+	status := s.status
 	// Held until the replay is out: live output waits behind it.
 	a.w.mu.Lock()
-	if !done {
-		s.att = a
-		s.stopExpiry()
-	}
+	d := s.life.attach(a)
+	s.setLimit(d)
 	s.mu.Unlock()
-	if old != nil {
-		old.c.Close()
+	if d.end != nil {
+		d.end.c.Close()
 	}
 	h := t.core.hello(v)
 	h.Tab, h.Offset, h.End = s.id, from, end
@@ -208,9 +197,9 @@ func (t *terminal) reattach(c net.Conn, hello protocol.Hello, v int) {
 		replay = replay[n:]
 	}
 	a.w.mu.Unlock()
-	if done {
+	if d.sendExit != nil {
 		if err == nil && protocol.WriteFrame(a.w, protocol.FrameExit, protocol.EncodeExit(status)) == nil {
-			t.remove(s)
+			s.tell(func(l *lifecycle) todo { return l.exitSent(a, true, time.Time{}) })
 		}
 		return
 	}
@@ -271,54 +260,53 @@ func (t *terminal) session(id string) *session {
 // from the list has left room for another.
 func (t *terminal) remove(s *session) {
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	delete(t.sessions, s.id)
 	s.place.releaseLocked()
-	t.mu.Unlock()
+}
+
+// tell takes an event to the session's lifecycle and does what it answers,
+// except for the streams, which are the caller's to write to and close.
+func (s *session) tell(event func(*lifecycle) todo) todo {
 	s.mu.Lock()
-	s.stopExpiry()
+	d := event(&s.life)
+	s.setLimit(d)
 	s.mu.Unlock()
-}
-
-// startExpiry limits a detached session to File.DetachedTimeout, with s.mu
-// held. The limit counts from the detach, and through the program's exit.
-func (s *session) startExpiry() {
-	d := s.t.core.config().detachedTimeout
-	if d <= 0 || s.expiry != nil || s.hungUp {
-		return
-	}
-	s.expiries++
-	n := s.expiries
-	s.expiry = time.AfterFunc(d, func() { s.expire(n) })
-}
-
-// stopExpiry cancels startExpiry's limit, with s.mu held.
-func (s *session) stopExpiry() {
-	if s.expiry != nil {
-		s.expiry.Stop()
-		s.expiry = nil
-	}
-}
-
-// expire ends the session unless a stream has been attached since, or timer n
-// isn't the one armed: the way a closed tab does, so a program still running
-// is hung up.
-func (s *session) expire(n uint64) {
-	s.mu.Lock()
-	if s.att != nil || s.expiry == nil || s.expiries != n {
-		s.mu.Unlock()
-		return
-	}
-	first := s.markHungUp()
-	s.mu.Unlock()
-	if first {
+	if d.hangUp {
 		s.signalHangup()
 	}
-	s.t.remove(s)
+	if d.forget {
+		s.t.remove(s)
+	}
+	return d
+}
+
+// setLimit stops or starts the limit's timer as d says, with s.mu held.
+func (s *session) setLimit(d todo) {
+	if d.disarm {
+		s.limit.Stop()
+		s.limit = nil
+	}
+	if !d.arm.IsZero() {
+		s.limit = time.AfterFunc(time.Until(d.arm), func() {
+			s.tell(func(l *lifecycle) todo { return l.limitReached(time.Now()) })
+		})
+	}
+}
+
+// limitEnd is when File.DetachedTimeout ends for a session detached now, zero
+// with no limit.
+func (s *session) limitEnd() time.Time {
+	d := s.t.core.config().detachedTimeout
+	if d <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(d)
 }
 
 // run forwards the session's output until its program exits, then reports
 // the exit to the stream attached, or keeps it for a reattach.
-func (s *session) run(t *terminal) {
+func (s *session) run() {
 	outDone := make(chan struct{})
 	go func() {
 		defer close(outDone)
@@ -335,30 +323,14 @@ func (s *session) run(t *terminal) {
 		<-outDone
 	}
 	s.ptmx.Close()
-	s.mu.Lock()
-	s.done, s.status = true, status
-	a, keep := s.att, s.att == nil && !s.hungUp
-	if keep {
-		s.startExpiry()
-	}
-	s.mu.Unlock()
-	if a != nil {
-		if protocol.WriteFrame(a.w, protocol.FrameExit, protocol.EncodeExit(status)) != nil && a.reattach {
-			// The exit didn't reach the app: kept, it goes to the reattach.
-			s.mu.Lock()
-			if s.att == a {
-				s.att = nil
-			}
-			keep = s.att == nil && !s.hungUp
-			if keep {
-				s.startExpiry()
-			}
-			s.mu.Unlock()
-		}
+	d := s.tell(func(l *lifecycle) todo {
+		s.status = status
+		return l.exited(s.limitEnd())
+	})
+	if a := d.sendExit; a != nil {
+		err := protocol.WriteFrame(a.w, protocol.FrameExit, protocol.EncodeExit(status))
 		a.c.Close()
-	}
-	if !keep {
-		t.remove(s)
+		s.tell(func(l *lifecycle) todo { return l.exitSent(a, err == nil, s.limitEnd()) })
 	}
 }
 
@@ -371,7 +343,7 @@ func (s *session) pump() {
 		if n > 0 {
 			s.mu.Lock()
 			s.ring.write(buf[:n])
-			a := s.att
+			a := s.life.stream()
 			s.mu.Unlock()
 			if a != nil && protocol.WriteFrame(a.w, protocol.FrameData, buf[:n]) != nil {
 				s.lost(a)
@@ -405,48 +377,15 @@ func (s *session) serve(a *attachment) {
 			}
 			setsize(s.ptmx, &pty.Winsize{Rows: sz.Rows, Cols: sz.Cols, X: sz.X, Y: sz.Y})
 		case protocol.FrameClose:
-			s.hangup()
+			s.tell((*lifecycle).closeAsked)
 		}
 	}
 }
 
-// lost ends a's stream: an app that can reattach leaves the session
-// detached, any other's stream was its tab, so the session is hung up.
+// lost ends a's stream, which ended without a FrameClose.
 func (s *session) lost(a *attachment) {
-	s.mu.Lock()
-	current := s.att == a
-	if current {
-		s.att = nil
-	}
-	// Decided under the same hold as the detach, so run never keeps a session
-	// nobody can reattach.
-	first := !a.reattach && s.att == nil && s.markHungUp()
-	if current && a.reattach {
-		s.startExpiry()
-	}
-	s.mu.Unlock()
+	s.tell(func(l *lifecycle) todo { return l.lost(a, s.limitEnd()) })
 	a.c.Close()
-	if first {
-		s.signalHangup()
-	}
-}
-
-// hangup ends the session as a closed terminal does, once.
-func (s *session) hangup() {
-	s.mu.Lock()
-	first := s.markHungUp()
-	s.mu.Unlock()
-	if first {
-		s.signalHangup()
-	}
-}
-
-// markHungUp marks the session's tab gone, with s.mu held; it reports whether
-// it was the first to.
-func (s *session) markHungUp() bool {
-	first := !s.hungUp
-	s.hungUp = true
-	return first
 }
 
 // signalHangup hangs the program up, then kills it if it lingers.
@@ -558,7 +497,7 @@ func (t *terminal) list(protocol.Request) (any, error) {
 	out := protocol.Sessions{Type: protocol.TypeSessions, Sessions: []protocol.SessionInfo{}}
 	for _, s := range all {
 		s.mu.Lock()
-		if !s.legacy && !s.hungUp {
+		if s.life.refusal() == refusedNot {
 			out.Sessions = append(out.Sessions, protocol.SessionInfo{Tab: s.id, Profile: s.profile, Command: s.command, End: s.ring.end})
 		}
 		s.mu.Unlock()
