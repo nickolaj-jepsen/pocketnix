@@ -66,13 +66,13 @@ class ReadinessTest {
 
     @Test
     fun aCheckAsksTheEngineOnceOnTheMainThread() {
-        val before = rig.onMain { rig.local.askedOn.size }
-        val main = rig.onMain {
+        rig.onMain {
+            // In one turn of the main thread: the verdict's own first reading may still be to come.
+            val before = rig.local.askedOn.size
             rig.vm.readiness.check()
-            Thread.currentThread()
+            assertEquals(1, rig.local.askedOn.size - before)
+            assertEquals(setOf(Thread.currentThread()), rig.local.askedOn.toSet())
         }
-        assertEquals(1, rig.local.askedOn.size - before)
-        assertEquals(setOf(main), rig.local.askedOn.drop(before).toSet())
     }
 
     // --- The call a feature starts the guest with: an app's launch, the setup form ---
