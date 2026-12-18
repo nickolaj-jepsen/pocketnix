@@ -434,6 +434,30 @@ in
           client.succeed(f"{A} pick-answer {await_event('pick')['ref']}")
           assert guest_status("pick2") == 1
 
+      with subtest("a guest program asks and the app answers"):
+          def await_asks(ok):
+              for _ in range(120):
+                  pushes = [json.loads(l) for l in client.succeed("cat /tmp/events").splitlines()]
+                  asks = [p["asks"] for p in pushes if p["type"] == "asks"]
+                  if asks and ok(asks[-1]):
+                      return asks[-1]
+                  time.sleep(0.5)
+              raise Exception("the asks push never came")
+
+          guest_bg("ask", "pocketnix-guest", "ask", "--title", "Deploy?", "--choice", "yes=Yes", "--choice", "no", "to prod")
+          [q] = await_asks(lambda asks: len(asks) == 1)
+          assert q["title"] == "Deploy?" and q["body"] == "to prod", q
+          assert q["actions"] == [{"key": "yes", "label": "Yes"}, {"key": "no", "label": "no"}], q
+          client.succeed(f"{A} notify-action {q['notification']} yes")
+          assert guest_status("ask") == 0
+          assert phone.succeed("cat /tmp/ask.out") == "yes\n"
+          await_asks(lambda asks: asks == [])
+          # A killed ask withdraws its question.
+          guest_bg("ask2", "pocketnix-guest", "ask", "--choice", "yes", "still there?")
+          await_asks(lambda asks: len(asks) == 1)
+          phone.succeed("systemctl kill --signal=KILL ask2.service")
+          await_asks(lambda asks: asks == [])
+
       with subtest("a save sends a file the user can read, from anywhere"):
           phone.succeed("runuser -u nixos -- sh -c 'echo report > /tmp/report.txt'")
           guest_bg("save", "pocketnix-guest", "save", "--name", "r.txt", "/tmp/report.txt")

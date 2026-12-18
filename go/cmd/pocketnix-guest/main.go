@@ -1,6 +1,6 @@
 // Command pocketnix-guest lets guest programs reach Android through the
 // pocketnix agent: notifications, opening URLs and files, the clipboard, the
-// share sheet and file pickers. Installed as xdg-open, it behaves as that.
+// share sheet, file pickers and questions. Installed as xdg-open, it behaves as that.
 package main
 
 import (
@@ -20,6 +20,11 @@ const usage = `usage: pocketnix-guest <command> [args]
 
 commands:
   notify [--title <title>] <body>…  post an Android notification
+  ask [--title <title>] --choice <key>[=<label>]… <question>
+                                    ask on Android, with a button per choice
+                                    (at most 3), and print the chosen key;
+                                    fails when dismissed, or with no app
+                                    connected. Killing it withdraws the question
   open <url|file>                   open a URL, or a file under the app's
                                     file provider root, on Android
   copy [text]                       set Android's clipboard (stdin without text)
@@ -92,6 +97,8 @@ func run(args []string) error {
 		}
 		_, err := send(protocol.GuestRequest{Type: protocol.GuestNotify, Title: title, Body: strings.Join(rest, " ")})
 		return err
+	case "ask":
+		return askCommand(rest)
 	case "notifyd":
 		if len(rest) != 0 {
 			return errUsage
