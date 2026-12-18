@@ -278,7 +278,7 @@ stateDiagram-v2
   - Notification channels are shared. A notification carries its guest: a
     remote's tag names it, so another guest's same id can't replace it, and an
     answer, like a pick or save notice's, is dropped while another guest is
-    active.
+    active. A question leaves with its guest, and returns with it while it's open.
 
 ## Integrations
 
@@ -291,6 +291,15 @@ ref. With no app connected, a request fails instead of queueing.
   Android notification across a notifyd restart. Urgency picks the channel.
   Actions and dismissals come back over one long-lived `subscribe`
   connection.
+- Questions: `pocketnix-guest ask` posts a notification and waits for its answer.
+  The agent owns the open ones and pushes them whole, on connect and on every
+  change, so a question that ended while the link was down leaves the phone when
+  it returns, and one whose answer was lost is posted again. A question lives as
+  long as its program's connection to the agent: only the agent sees a killed
+  program, and nobody should answer one that's gone. A choice may need the phone's
+  unlock, which an older app wouldn't ask for, so only an app that does is asked.
+  Ids are unique across agent restarts: a question still in the shade can't
+  answer a newer one.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the
   clipboard while focused, so the app sends it on focus for a local guest, and
   for a remote only if the user opted that machine in. That consent names the

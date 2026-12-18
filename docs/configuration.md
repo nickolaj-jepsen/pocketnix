@@ -212,6 +212,7 @@ All on by default.
 | In the guest | On Android |
 |---|---|
 | `notify-send`, any libnotify program | notification, with actions |
+| `pocketnix-guest ask` | a notification with a button per choice; prints the chosen one |
 | `xdg-open <url>`, `gio open` | opens in an Android app |
 | `xdg-open <file>` (under `files.root`) | opens through the Files provider |
 | `pocketnix-guest copy` / `paste`, OSC 52, Wayland apps (`gui.enable`) | the clipboard |
@@ -230,6 +231,33 @@ pocketnix.guest = {
 
 From the background, Android won't let an app open an activity, so `open` and
 `share` become a notification to tap.
+
+`ask` waits until someone answers, dismisses the notification or kills it, so
+`timeout 5m pocketnix-guest ask --choice yes --choice no 'Deploy?'` gives up by
+itself. It fails at once with no app connected, and needs an app that knows
+questions.
+
+### Claude Code's permission prompts
+
+Claude Code in a guest or on a remote can ask for permission on the phone too:
+a notification with what it wants to run, Allow and Deny. The terminal's own prompt
+stays, and the first answer wins. Allow needs the phone unlocked.
+
+`pocketnix-guest claude-hook --settings` prints the hooks; merge them into
+`~/.claude/settings.json` yourself, as nothing here edits it. They need Claude Code
+2.1.335 or later.
+
+- Only the terminal asks when the phone isn't connected, for a subagent's requests,
+  for Claude's own questions and plans, and for anything too long for a notification
+  to show in full or with characters that could disguise it.
+- Dismissing or tapping the notification leaves the decision to the terminal.
+  Claude Code stops waiting for the phone after the hook's `timeout`, which you
+  can set beside its `command`.
+- `claude -p` has no prompt of its own: an unanswered question holds the run until
+  that timeout, and the call is then denied as it would have been.
+- Claude has to reach the agent, so on a remote start it from a pocketnix tab.
+- It's for supervising Claude, not containing it: Claude runs as you, and can
+  change its own settings.
 
 ## Shared Android folders
 

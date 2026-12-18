@@ -25,6 +25,9 @@ commands:
                                     (at most 3), and print the chosen key;
                                     fails when dismissed, or with no app
                                     connected. Killing it withdraws the question
+  claude-hook                       be Claude Code's hook: answer its permission
+                                    prompts on Android too
+  claude-hook --settings            print the hooks to add to its settings
   open <url|file>                   open a URL, or a file under the app's
                                     file provider root, on Android
   copy [text]                       set Android's clipboard (stdin without text)
@@ -99,6 +102,19 @@ func run(args []string) error {
 		return err
 	case "ask":
 		return askCommand(rest)
+	case "claude-hook":
+		if len(rest) == 1 && rest[0] == "--settings" {
+			return claudeSettings(os.Stdout)
+		}
+		if len(rest) != 0 {
+			// Not errUsage: Claude Code takes its exit status for a refusal.
+			return errors.New("claude-hook takes only --settings")
+		}
+		// Claude Code reports any other status as a failed hook at every prompt.
+		if err := claudeHook(socket(), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "pocketnix-guest claude-hook:", err)
+		}
+		return nil
 	case "notifyd":
 		if len(rest) != 0 {
 			return errUsage
