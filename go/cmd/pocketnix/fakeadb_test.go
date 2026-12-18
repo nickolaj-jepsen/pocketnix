@@ -606,10 +606,14 @@ func fakeNotifications(state string, w []string) (string, int) {
 	return out.String(), 0
 }
 
-// fakePID is the app's process in a fake phone with a limiter.
-const fakePID = "4242"
+// fakePID is the app's process in a fake phone with a limiter, and fakeVMPID its
+// VM's own where the state has a "vm-process".
+const (
+	fakePID   = "4242"
+	fakeVMPID = "4343"
+)
 
-// fakeLimiter is MemoryLimiter with one running process: ok says it took line.
+// fakeLimiter is MemoryLimiter with the process that holds the VM: ok says it took line.
 // As on a phone, an ignored uid's manual limit is dropped, and `manual none`
 // changes nothing.
 func fakeLimiter(state, line string, w []string) (out string, status int, ok bool) {
@@ -618,10 +622,19 @@ func fakeLimiter(state, line string, w []string) (out string, status int, ok boo
 		return strings.TrimSpace(string(b))
 	}
 	write := func(name, value string) { os.WriteFile(filepath.Join(state, name), []byte(value), 0o644) }
-	if strings.HasPrefix(line, "pidof ") {
-		return fakePID + "\n", 0, true
+	_, err := os.Stat(filepath.Join(state, "vm-process"))
+	holder := fakePID
+	if err == nil {
+		holder = fakeVMPID
 	}
-	if line == "stat -c %u /proc/"+fakePID {
+	if strings.HasPrefix(line, "pidof ") {
+		// A name of the app's alone is the app's process, whatever holds the VM.
+		if !strings.Contains(w[1], ":vm") {
+			return fakePID + "\n", 0, true
+		}
+		return holder + "\n", 0, true
+	}
+	if line == "stat -c %u /proc/"+holder {
 		return fakeAppUID(state) + "\n", 0, true
 	}
 	if strings.HasPrefix(line, "p=$(pidof ") {
@@ -649,6 +662,9 @@ func fakeLimiter(state, line string, w []string) (out string, status int, ok boo
 		write("limiter-ignored", args[1])
 		return "", 0, true
 	case "manual":
+		if args[1] != holder {
+			return "", 0, true
+		}
 		if args[2] == "none" || ignored == fakeAppUID(state) || ignored == "all" {
 			return "", 0, true
 		}

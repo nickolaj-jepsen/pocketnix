@@ -32,6 +32,13 @@ func limiter(dev adb.Device, args ...string) error {
 	return nil
 }
 
+// vmPIDCommand prints the process of pkg's that holds its VM, or would: the one
+// Android's memory limit counts the VM in. That's the VM's own if it has one
+// (the app's vmProcess knob; isVmProcess there knows the name), else the app's.
+func vmPIDCommand(pkg string) string {
+	return "pidof " + adb.ShellQuote(pkg+":vm") + " || pidof " + adb.ShellQuote(pkg)
+}
+
 // liftLimit takes pkg out of MemoryLimiter until the phone reboots, and a process
 // started later gets no limit at all. It removes a protection from the rest of
 // the phone, and the command is the limiter's own test support, which Android may
@@ -48,7 +55,7 @@ func liftLimit(ctx context.Context, dev adb.Device, pkg string, w io.Writer) err
 	if err != nil {
 		return err
 	}
-	pid := shellOK(dev, "pidof "+adb.ShellQuote(pkg))
+	pid := shellOK(dev, vmPIDCommand(pkg))
 	// The app has a uid per Android user, and the limiter ignores one uid: the
 	// running process's, or else the first user's.
 	uid, _, _ := strings.Cut(uids, ",")

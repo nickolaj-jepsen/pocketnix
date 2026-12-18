@@ -33,10 +33,11 @@ var (
 	exitDescription = regexp.MustCompile(`^\s*description=(.*)$`)
 )
 
-// appMemoryCommand prints pkg's running process's proc state and cgroup files,
-// one key=value per line, and exits non-zero when it isn't running.
+// appMemoryCommand prints the proc state and cgroup files of the process that
+// holds pkg's VM (vmPIDCommand), one key=value per line, and exits non-zero when
+// it isn't running.
 func appMemoryCommand(pkg string) string {
-	return "p=$(pidof " + adb.ShellQuote(pkg) + ") && d=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$p/cgroup) && " +
+	return "p=$(" + vmPIDCommand(pkg) + ") && d=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$p/cgroup) && " +
 		`echo "state=$(cmd activity get-uid-state $(stat -c %u /proc/$p))" && ` +
 		`echo "high=$(cat $d/memory.high)" && echo "swapMax=$(cat $d/memory.swap.max)" && ` +
 		`echo "current=$(cat $d/memory.current)" && echo "peak=$(cat $d/memory.peak)" && ` +

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -51,6 +52,41 @@ func TestLiftLimit(t *testing.T) {
 				t.Errorf("the output doesn't name the uid: %s", out.String())
 			}
 		})
+	}
+}
+
+// On a phone's own shell, as far as this machine's goes: the VM's process where
+// it has one, else the app's.
+func TestVMPIDPrefersItsOwnProcess(t *testing.T) {
+	for _, tc := range []struct{ name, running, want string }{
+		{"a VM in its own process", debugPackage + ":vm " + debugPackage, "pid of " + debugPackage + ":vm"},
+		{"a VM in the app's", debugPackage, "pid of " + debugPackage},
+		{"neither", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pidof := `pidof() { case " $RUNNING " in *" $1 "*) echo "pid of $1";; *) return 1;; esac; }; `
+			cmd := exec.Command("sh", "-c", pidof+vmPIDCommand(debugPackage))
+			cmd.Env = append(os.Environ(), "RUNNING="+tc.running)
+			out, err := cmd.Output()
+			if got := strings.TrimSpace(string(out)); got != tc.want || (err != nil) != (tc.want == "") {
+				t.Errorf("got %q and %v, want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestLiftLimitLiftsTheVMProcess(t *testing.T) {
+	d := limitedPhone(t)
+	d.write("vm-process", nil)
+	var out strings.Builder
+	if err := liftLimit(context.Background(), adb.Device{}, debugPackage, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.limiterFile("limiter-high"), strconv.FormatInt(liftedLimitMiB<<20, 10); got != want {
+		t.Errorf("memory.high = %s, want %s", got, want)
+	}
+	if !strings.Contains(out.String(), fakeVMPID) {
+		t.Errorf("the output doesn't name the VM's process: %s", out.String())
 	}
 }
 

@@ -301,7 +301,7 @@ func (r *labRig) run(ctx context.Context) (err error) {
 	case 2*limit < vm.memoryMiB+labKillMargin:
 		return fmt.Errorf("%d MiB is too close to the limiter's kill line, twice the limit, for a %d MiB VM: the VM would die", limit, vm.memoryMiB)
 	}
-	pid := shellOK(r.dev, "pidof "+adb.ShellQuote(r.pkg))
+	pid := shellOK(r.dev, vmPIDCommand(r.pkg))
 	if pid == nil {
 		return fmt.Errorf("%s isn't running", r.pkg)
 	}

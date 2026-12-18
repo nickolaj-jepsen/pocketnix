@@ -605,7 +605,7 @@ const (
 	smokePTYFile = "/tmp/pocketnix-smoke-pty"
 	// smokeToken is what the listener answers.
 	smokeToken = "pocketnix-smoke-forward"
-	// wakeLockTag mirrors VmService's wake lock tag.
+	// wakeLockTag mirrors GuestWakeLock's tag.
 	wakeLockTag = "pocketnix:guest"
 	// wakeLockCommand's grep exits 1 when no line matches.
 	wakeLockCommand = "dumpsys power | grep -F " + wakeLockTag
