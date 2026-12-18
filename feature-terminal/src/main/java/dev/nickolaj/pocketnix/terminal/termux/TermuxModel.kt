@@ -5,11 +5,14 @@ import android.view.KeyEvent
 import androidx.annotation.VisibleForTesting
 import com.termux.terminal.KeyHandler
 import com.termux.terminal.TerminalBuffer
+import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TerminalSessionClient
 import dev.nickolaj.pocketnix.terminal.BufferRow
 import dev.nickolaj.pocketnix.terminal.LinkAt
 import dev.nickolaj.pocketnix.terminal.Paste
+import dev.nickolaj.pocketnix.terminal.RunEngine
+import dev.nickolaj.pocketnix.terminal.SessionRun
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalCounters
 import dev.nickolaj.pocketnix.terminal.TerminalModel
@@ -18,7 +21,7 @@ import java.lang.ref.WeakReference
 
 /** A [TerminalModel] on a vendored [TerminalSession]. */
 class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows: Int, private val version: String) : TerminalModel {
-    internal val session = TerminalSession(backend.forTermux(), scrollbackRows, Client())
+    internal val session = TerminalSession(Host(), Output(), scrollbackRows, Client())
     private var palette: TerminalPalette? = null
 
     /** The view showing this model, told when the emulator's cursor state changes, as its blinker must follow. */
@@ -26,8 +29,9 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
 
     override var listener: TerminalModel.Listener? = null
     override val counters = TerminalCounters()
-    override val running: Boolean get() = session.isRunning
-    override val title: String? get() = session.title
+    private val run = SessionRun(Engine(), backend, counters) { listener }
+    override val running: Boolean get() = run.running
+    override val title: String? get() = session.emulator?.title
     override val mouseTracking: Boolean get() = session.emulator?.isMouseTrackingActive == true
     override val alternateScreen: Boolean get() = session.emulator?.isAlternateBufferActive == true
 
@@ -41,7 +45,7 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
 
     override fun paste(text: String, submit: Boolean): Boolean {
         val emulator = session.emulator ?: return false
-        if (!session.isRunning) return false
+        if (!running) return false
         if (text.isEmpty() && !submit) return true
         session.write(Paste.encode(text, emulator.isBracketedPasteMode, submit))
         return true
@@ -85,50 +89,75 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
     }
 
     override fun reset() {
-        if (session.emulator != null) session.reset()
+        val emulator = session.emulator ?: return
+        emulator.reset()
+        // Shown here: the next hold isn't one begun again.
+        emulator.takeSynchronizedOutputRelease()
+        run.screenShown()
     }
 
-    override fun resume(backend: TerminalBackend): Boolean = session.resume(backend.forTermux())
+    override fun resume(backend: TerminalBackend): Boolean = run.resume(backend)
 
-    override fun finish() = session.finishIfRunning()
+    override fun finish() = run.finish()
 
-    override fun disconnect() = session.disconnect()
+    override fun disconnect() = run.disconnect()
 
-    /** Hands the emulator the output and end its backend delivered, as the main thread's handler does: android.jar's stub `Handler` never runs a message. */
+    /** [SessionRun.drainOutput]. */
     @VisibleForTesting
-    fun drainOutput() = session.drainOutput()
+    fun drainOutput() = run.drainOutput()
+
+    private inner class Engine : RunEngine {
+        // A few bytes of output can cost a screenful of work: what's between two messages, as input, gets its turn. An
+        // app-not-responding kill powers off the VM.
+        override val sliceBytes = 4 * 1024
+        override val messageNs = 0L
+
+        override fun take(bytes: ByteArray, count: Int) = session.emulator.append(bytes, count)
+
+        override fun frame(): RunEngine.Frame {
+            val released = session.emulator.takeSynchronizedOutputRelease()
+            return when {
+                !session.emulator.isSynchronizedOutput -> RunEngine.Frame.SHOWN
+                released -> RunEngine.Frame.HELD_AGAIN
+                else -> RunEngine.Frame.HELD
+            }
+        }
+
+        override fun endHold() {
+            session.emulator.endSynchronizedOutput()
+            session.emulator.takeSynchronizedOutputRelease()
+        }
+
+        override fun abortSequence() = session.emulator.abortSequence()
+    }
+
+    private inner class Host : TerminalSession.Host {
+        override fun write(data: ByteArray, offset: Int, count: Int) = run.send(data.copyOfRange(offset, offset + count))
+
+        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = run.resize(columns, rows, cellWidthPixels, cellHeightPixels)
+    }
+
+    /** What the emulator's output causes. */
+    private inner class Output : TerminalOutput() {
+        override fun write(data: ByteArray, offset: Int, count: Int) = run.reply(data.copyOfRange(offset, offset + count))
+
+        override fun titleChanged(oldTitle: String?, newTitle: String?) = run.titleChanged()
+
+        override fun onCopyTextToClipboard(text: String?) {
+            run.copy(text ?: return)
+        }
+
+        // A guest asking to read the clipboard gets nothing.
+        override fun onPasteTextFromClipboard() = Unit
+
+        override fun onBell() = run.bell()
+
+        override fun onColorsChanged() = run.colorsChanged()
+
+        override fun onNotify(title: String?, body: String) = run.notify(title, body)
+    }
 
     private inner class Client : TerminalSessionClient {
-        override fun onTextChanged(changedSession: TerminalSession) {
-            listener?.screenChanged()
-        }
-
-        override fun onTitleChanged(changedSession: TerminalSession) {
-            listener?.titleChanged()
-        }
-
-        override fun onSessionFinished(finishedSession: TerminalSession) {
-            listener?.finished()
-        }
-
-        override fun onOutputTaken(bytes: Int, startNanos: Long, endNanos: Long) = counters.appended(bytes, startNanos, endNanos)
-
-        override fun onCopyTextToClipboard(session: TerminalSession, text: String?) {
-            listener?.copy(text ?: return)
-        }
-
-        override fun onBell(session: TerminalSession) {
-            listener?.bell()
-        }
-
-        override fun onNotify(session: TerminalSession, title: String?, body: String) {
-            listener?.notify(title, body)
-        }
-
-        override fun onColorsChanged(session: TerminalSession) {
-            listener?.colorsChanged()
-        }
-
         override fun onTerminalCursorStateChange(state: Boolean) {
             cursorBlink?.get()?.invoke(state)
         }

@@ -55,20 +55,12 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         var disconnects = 0
         private val typed = ByteArrayOutputStream()
 
-        /** Set, a write waits on it, after telling [writing]. */
-        @Volatile var hold: CountDownLatch? = null
-        val writing = CountDownLatch(1)
-
         override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
             started = listOf(columns, rows, cellWidthPixels, cellHeightPixels)
             this.sink = sink
         }
 
         override fun write(data: ByteArray, offset: Int, count: Int) {
-            hold?.let {
-                writing.countDown()
-                it.await()
-            }
             synchronized(typed) { typed.write(data, offset, count) }
         }
 
@@ -85,8 +77,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         }
 
         fun typed() = synchronized(typed) { typed.toString(Charsets.UTF_8.name()) }
-
-        fun typedBytes() = synchronized(typed) { typed.size() }
 
         /** Waits until the model's writer thread has handed over [want] exactly. */
         fun awaitTyped(want: String) {
@@ -224,13 +214,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertFalse(model.paste("x", submit = false))
         assertFalse(model.key(KeyEvent.KEYCODE_DPAD_UP))
         model.reset()
-    }
-
-    @Test
-    fun laterResizesTellTheBackendTheCellPixels() {
-        val r = rig(columns = 40, rows = 6)
-        r.model.resize(100, 30, 12, 24)
-        assertEquals(listOf(listOf(100, 30, 12, 24)), r.backend.resizes)
     }
 
     @Test
@@ -448,6 +431,42 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
+    fun aHeldFrameTellsNothingUntilItsReleasedOrTheTerminalIsReset() {
+        for (release in listOf("$ESC[?2026l", "${ESC}c")) {
+            val r = rig()
+            r.output("$ESC[?20")
+            r.output("26h")
+            val before = r.events.screenChanges
+            r.output("a")
+            assertEquals(before, r.events.screenChanges)
+            r.output(release)
+            assertEquals(before + 1, r.events.screenChanges)
+            r.output("b")
+            assertEquals(before + 2, r.events.screenChanges)
+        }
+    }
+
+    @Test
+    fun aFrameReleasedAndHeldAgainInOneBatchIsTold() {
+        val r = rig()
+        r.output("$ESC[?2026h")
+        val before = r.events.screenChanges
+        r.output("a$ESC[?2026l$ESC[?2026hb")
+        assertEquals(before + 1, r.events.screenChanges)
+        r.output("c")
+        assertEquals("held again", before + 1, r.events.screenChanges)
+    }
+
+    @Test
+    fun theSmallestTerminalTakesWideText() {
+        val r = rig(columns = 1, rows = 1)
+        r.output("\u6f22abc\r\n")
+        r.model.resize(2, 1, 1, 1)
+        r.model.resize(1, 1, 1, 1)
+        assertTrue(r.model.running)
+    }
+
+    @Test
     fun aBellAndNotificationsReachTheListener() {
         val r = rig()
         r.output(BEL)
@@ -474,15 +493,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.output("$ESC]52;c;bmV4dA==$BEL")
         assertEquals(listOf("last", "next"), r.events.copies)
         assertEquals(1, r.events.notifications.size)
-    }
-
-    @Test
-    fun aCopyTakenInWithTheEndIsMade() {
-        val r = rig()
-        val copy = "$ESC]52;c;bGFzdA==$BEL".toByteArray()
-        r.backend.sink.onOutput(copy, 0, copy.size)
-        r.exit(0)
-        assertEquals(listOf("last"), r.events.copies)
     }
 
     // A guest asking to read the clipboard gets nothing, and mustn't wipe it either.
@@ -705,19 +715,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
-    fun aReplayTakenInWithLiveOutputAnswersOnlyTheLive() {
-        val r = rig()
-        r.themed(mapOf("background" to "#1e1e2e"))
-        // One delivery split at the replay's end, taken in together.
-        val replay = "$ESC]11;?$BEL".toByteArray()
-        val live = "$ESC[c".toByteArray()
-        r.backend.sink.onReplay(replay, 0, replay.size)
-        r.backend.sink.onOutput(live, 0, live.size)
-        fixture.pump(r.model)
-        r.backend.awaitTyped(fixture.deviceAttributes)
-    }
-
-    @Test
     fun anEndIsToldOnceAfterTheOutputQueuedBeforeIt() {
         val r = rig()
         val late = "late".toByteArray()
@@ -728,23 +725,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertTrue("late" in r.model.transcript(Screen.ACTIVE))
         r.exit(3)
         assertEquals(1, r.events.finished)
-    }
-
-    @Test
-    fun anEndsReasonIsInTheTranscript() {
-        val r = rig()
-        r.exit(null, "the reason given")
-        assertTrue("the reason given" in r.model.transcript(Screen.ACTIVE))
-    }
-
-    @Test
-    fun anEndsStatusIsInTheTranscript() {
-        val coded = rig()
-        coded.exit(3)
-        assertTrue("code 3" in coded.model.transcript(Screen.ACTIVE))
-        val signalled = rig()
-        signalled.exit(-9)
-        assertTrue("signal 9" in signalled.model.transcript(Screen.ACTIVE))
     }
 
     @Test
@@ -790,44 +770,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
     }
 
     @Test
-    fun aBackendBlocksWhileTheTerminalIsBehindAndWakesAtTheEnd() {
-        val r = rig()
-        val returned = CountDownLatch(1)
-        val big = ByteArray(1 shl 20) { 'x'.code.toByte() }
-        val writer = Thread {
-            r.backend.sink.onOutput(big, 0, big.size)
-            returned.countDown()
-        }
-        writer.start()
-        val blocked = setOf(Thread.State.WAITING, Thread.State.TIMED_WAITING, Thread.State.BLOCKED)
-        val deadline = System.currentTimeMillis() + 5_000
-        while (writer.state !in blocked && writer.state != Thread.State.TERMINATED && System.currentTimeMillis() < deadline) Thread.sleep(5)
-        assertTrue("took it all without the main thread: ${writer.state}", writer.state in blocked)
-
-        r.exit(null, "gone")
-        assertTrue("still blocked after the end", returned.await(5, TimeUnit.SECONDS))
-    }
-
-    @Test
-    fun outputAfterTheEndIsRefused() {
-        val r = rig()
-        r.exit(0)
-        val text = "x".toByteArray()
-        assertFalse(r.backend.sink.onOutput(text, 0, text.size))
-    }
-
-    @Test
-    fun finishAsksTheBackendAndTheSessionRunsUntilItReports() {
-        val r = rig()
-        r.model.finish()
-        assertEquals(1, r.backend.closes)
-        assertEquals(0, r.backend.disconnects)
-        assertTrue(r.model.running)
-        r.exit(null)
-        assertFalse(r.model.running)
-    }
-
-    @Test
     fun anEndedSessionContinuesOnAnotherBackendKeepingItsScreen() {
         val r = rig(columns = 40, rows = 6)
         r.output("before-end\r\n")
@@ -851,50 +793,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         fixture.pump(r.model)
         assertFalse(r.model.running)
         assertEquals("each end is told", 2, r.events.finished)
-    }
-
-    @Test
-    fun inputLeftByTheEndedSessionDoesntReachTheResumedOne() {
-        val r = rig()
-        val held = CountDownLatch(1)
-        r.backend.hold = held
-        r.model.write("first")
-        assertTrue("the writer's in the first write", r.backend.writing.await(5, TimeUnit.SECONDS))
-        r.model.write("queued")
-        r.exit(null, "link lost")
-        r.model.write("\r")
-
-        val next = Backend()
-        assertTrue(r.model.resume(next))
-        held.countDown()
-        r.model.write("typed")
-        next.awaitTyped("typed")
-        next.assertTypedStays("typed")
-    }
-
-    @Test
-    fun inputPastTheBoundIsDroppedAndLaterInputArrives() {
-        val r = rig()
-        val held = CountDownLatch(1)
-        r.backend.hold = held
-        r.model.write("x")
-        assertTrue("the writer's in the first write", r.backend.writing.await(5, TimeUnit.SECONDS))
-        val room = 8 * 1024 * 1024
-        r.model.write("y".repeat(room))
-        r.model.write("dropped")
-        held.countDown()
-        val deadline = System.currentTimeMillis() + 10_000
-        while (r.backend.typedBytes() < 1 + room) {
-            check(System.currentTimeMillis() < deadline) { "only ${r.backend.typedBytes()} bytes arrived" }
-            Thread.sleep(5)
-        }
-        r.model.write("later")
-        while (r.backend.typedBytes() < 1 + room + "later".length) {
-            check(System.currentTimeMillis() < deadline) { "only ${r.backend.typedBytes()} bytes arrived" }
-            Thread.sleep(5)
-        }
-        assertEquals("ylater", r.backend.typed().takeLast(6))
-        assertEquals(1 + room + "later".length, r.backend.typedBytes())
     }
 
     @Test
@@ -930,28 +828,6 @@ class TerminalModelContractTest(private val fixture: Fixture) {
             assertFalse(text, "old-" in text || "link lost" in text)
             assertTrue(text, "new-content" in text)
         }
-    }
-
-    @Test
-    fun disconnectAsksTheBackendAndTheSessionRunsUntilItReports() {
-        val r = rig()
-        r.model.disconnect()
-        assertEquals(1, r.backend.disconnects)
-        assertEquals(0, r.backend.closes)
-        assertTrue(r.model.running)
-        r.exit(null, "lost")
-        assertFalse(r.model.running)
-    }
-
-    @Test
-    fun finishingAnEndedSessionAsksNothingMore() {
-        val r = rig()
-        r.exit(0)
-        val closes = r.backend.closes
-        r.model.finish()
-        r.model.disconnect()
-        assertEquals(closes, r.backend.closes)
-        assertEquals(0, r.backend.disconnects)
     }
 
     // A throw here is a throw on the main thread, which powers off the VM.

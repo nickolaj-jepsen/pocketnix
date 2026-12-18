@@ -63,6 +63,12 @@ class SessionRunTest {
         lateinit var sink: TerminalBackend.Sink
         val started = mutableListOf<List<Int>>()
         val resizes = mutableListOf<List<Int>>()
+        var closes = 0
+        var disconnects = 0
+
+        /** Set, a write waits on it, after telling [writing]. */
+        @Volatile var hold: CountDownLatch? = null
+        val writing = CountDownLatch(1)
         private val typed = ByteArrayOutputStream()
 
         override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
@@ -70,19 +76,33 @@ class SessionRunTest {
             this.sink = sink
         }
 
-        override fun write(data: ByteArray, offset: Int, count: Int) = synchronized(typed) { typed.write(data, offset, count) }
+        override fun write(data: ByteArray, offset: Int, count: Int) {
+            hold?.let {
+                writing.countDown()
+                it.await()
+            }
+            synchronized(typed) { typed.write(data, offset, count) }
+        }
 
         override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
             resizes += listOf(columns, rows, cellWidthPixels, cellHeightPixels)
         }
 
-        override fun close() = Unit
+        override fun close() {
+            closes++
+        }
+
+        override fun disconnect() {
+            disconnects++
+        }
 
         fun out(text: String) = text.toByteArray().let { sink.onOutput(it, 0, it.size) }
 
         fun replay(text: String) = text.toByteArray().let { sink.onReplay(it, 0, it.size) }
 
         fun typed() = synchronized(typed) { typed.toString(Charsets.UTF_8.name()) }
+
+        fun typedBytes() = synchronized(typed) { typed.size() }
     }
 
     private inner class Events : TerminalModel.Listener {
@@ -410,6 +430,90 @@ class SessionRunTest {
         assertTrue(run.running)
         run.send("typed".toByteArray())
         await("the input") { next.typed() == "typed" }
+    }
+
+    @Test
+    fun inputTheEndedBackendLeftUnsentDoesntReachTheNext() {
+        val old = Backend()
+        val release = CountDownLatch(1)
+        old.hold = release
+        val run = run(Engine(), old)
+        run.send("first".toByteArray())
+        assertTrue("the writer's in the first write", old.writing.await(5, TimeUnit.SECONDS))
+        run.send("queued".toByteArray())
+        old.sink.onExit(null, "lost")
+        turns.runAll()
+
+        val next = Backend()
+        assertTrue(run.resume(next))
+        release.countDown()
+        await("the old writer's last write") { old.typed() == "first" }
+        run.send("typed".toByteArray())
+        await("the new input") { next.typed() == "typed" }
+    }
+
+    @Test
+    fun inputPastTheBoundIsDroppedAndLaterInputArrives() {
+        val backend = Backend()
+        val release = CountDownLatch(1)
+        backend.hold = release
+        val run = run(Engine(), backend)
+        run.send("x".toByteArray())
+        assertTrue("the writer's in the first write", backend.writing.await(5, TimeUnit.SECONDS))
+        val room = 8 * 1024 * 1024
+        run.send(ByteArray(room))
+        run.send("dropped".toByteArray())
+        release.countDown()
+        await("what fits") { backend.typedBytes() == 1 + room }
+        run.send("later".toByteArray())
+        await("the later input") { backend.typedBytes() == 1 + room + "later".length }
+        assertTrue(backend.typed().endsWith("later"))
+    }
+
+    @Test
+    fun aReplayAndLiveOutputInOneMessageStayApart() {
+        val backend = Backend()
+        val engine = Engine(sliceBytes = 64, messageNs = TimeUnit.MINUTES.toNanos(1))
+        val run = run(engine, backend)
+        engine.causes = { run.copy(it) }
+        backend.out("live")
+        backend.replay("old")
+        turns.runAll()
+        assertEquals(listOf("take:live", "take:old", "copy:live", "screen"), log)
+    }
+
+    @Test
+    fun aBackendAheadOfTheMainThreadBlocksAndTheEndWakesIt() {
+        val backend = Backend()
+        run(Engine(), backend)
+        val returned = CountDownLatch(1)
+        val writer = Thread {
+            backend.sink.onOutput(ByteArray(1 shl 20), 0, 1 shl 20)
+            returned.countDown()
+        }
+        writer.start()
+        await("the writer to block") { writer.state == Thread.State.WAITING }
+        backend.sink.onExit(null, "gone")
+        turns.posted.removeFirst().run()
+        assertTrue("still blocked after the end", returned.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun finishAndDisconnectAskTheBackendWhileTheSessionRuns() {
+        val backend = Backend()
+        val run = run(Engine(), backend)
+        run.disconnect()
+        assertEquals(0 to 1, backend.closes to backend.disconnects)
+        run.finish()
+        assertEquals(1 to 1, backend.closes to backend.disconnects)
+        assertTrue(run.running)
+        backend.sink.onExit(0, null)
+        turns.runAll()
+        assertFalse(run.running)
+        val closes = backend.closes
+        run.finish()
+        run.disconnect()
+        assertEquals(closes to 1, backend.closes to backend.disconnects)
     }
 
     @Test
