@@ -152,6 +152,9 @@ class GuiSession internal constructor(
     // The window shown on a monitor, under [lock]: windows close on the link's thread.
     private var docked: Docked? = null
 
+    // Held from reading [docked] to queueing its `output`, so the last one queued is the last state's. Taken before [lock].
+    private val outputLock = Any()
+
     // Concurrent so the main thread can read a window's fields without waiting for a commit to apply.
     private val views = ConcurrentHashMap<Int, View>()
 
@@ -252,15 +255,15 @@ class GuiSession internal constructor(
             askedIcons.clear()
             state.hello(hello).also {
                 forgetAcks()
-                // A window still in its tab lost its move out of it with the last connection.
-                docked = docked?.takeIf { state.windows[it.window]?.toplevel?.tab.isNullOrEmpty() }
+                // A window still in its tab lost its move out of it with the last connection, and one docked as the guest stopped is gone.
+                docked = docked?.takeIf { state.windows[it.window]?.toplevel?.tab?.isEmpty() == true }
                 publishTabs()
             }
         }
         for (w in dropped) closeWindow(w.id)
         imeSerial.set(0)
         textInput(TextInputState.NONE)
-        link.send(output())
+        sendOutput()
         sendSettings(force = true)
         keyboardLayouts.current.let { link.send(Gui.keyboardLayout(it.layout, it.variant)) }
         for (v in views.values) v.sent?.let { link.send(Gui.window(it)) }
@@ -899,7 +902,7 @@ class GuiSession internal constructor(
 
     private fun activity(id: Int): GuiWindowActivity? = views[id]?.host as? GuiWindowActivity
 
-    private fun sendOutput() {
+    private fun sendOutput() = synchronized(outputLock) {
         if (link.connected) link.send(output())
     }
 

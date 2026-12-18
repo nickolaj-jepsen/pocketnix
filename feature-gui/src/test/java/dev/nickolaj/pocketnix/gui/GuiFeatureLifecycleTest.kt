@@ -27,6 +27,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +51,22 @@ class GuiFeatureLifecycleTest {
     private val guests = mutableListOf<Guest>()
     private val files = Files.createTempDirectory("gui-feature").toFile()
     private val monitors = FakeMonitors()
-    private val session = GuiSession(PhoneContext(files), "test", { GuestRecord.Local("test", "avf") }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors)
+    private val phone = PhoneContext(files)
+
+    // Runs on the link's thread, at its first commit.
+    @Volatile private var firstCommit: () -> Unit = {}
+    private val session = GuiSession(
+        phone,
+        "test",
+        { GuestRecord.Local("test", "avf") },
+        NoOverrides,
+        MediaCodecDecoders,
+        {
+            firstCommit()
+            JavaUnpacker
+        },
+        monitors
+    )
 
     // What the terminal heard: each list of windows in tabs, and the window to select.
     private val tabs = CopyOnWriteArrayList<List<Int>>()
@@ -57,11 +74,15 @@ class GuiFeatureLifecycleTest {
 
     /** What's left of a phone in JVM tests: system services are null there, and a Handler runs nothing. */
     private class PhoneContext(private val files: File) : ContextWrapper(null) {
+        /** Runs once, the next time the screen's size is read, as the phone's `output` is made. */
+        val onMeasure = AtomicReference<(() -> Unit)?>()
+
         override fun getFilesDir(): File = files
 
         @Suppress("DEPRECATION")
         override fun getResources(): Resources = object : Resources(null, null, null) {
             override fun getDisplayMetrics() = DisplayMetrics().apply {
+                onMeasure.getAndSet(null)?.invoke()
                 widthPixels = PHONE_WIDTH
                 heightPixels = 2400
                 densityDpi = 480
@@ -529,6 +550,54 @@ class GuiFeatureLifecycleTest {
         harness.awaitTrue("the undocking") { session.monitorOf(FOOT) == null }
     }
 
+    /** The compositor must hear the monitor's size last, whichever thread made its `output` first. */
+    @Test
+    fun aWindowDockedWhileAnotherClosesKeepsTheMonitorsOutput() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        lateinit var docking: Thread
+        phone.onMeasure.set {
+            docking = thread { session.showOnMonitor(FOOT) }
+            // Done, or waiting for this one.
+            harness.awaitTrue("the docking's output") { docking.state == Thread.State.TERMINATED || docking.state == Thread.State.BLOCKED }
+        }
+        session.undocked(FOOT)
+        docking.join()
+        assertNextOutput(guest, PHONE_WIDTH)
+        assertNextOutput(guest, 2560)
+    }
+
+    @Test
+    fun aWindowDockedAsTheGuestStopsIsForgotten() {
+        val guest = Guest()
+        dock(guest, FOOT)
+        assertNextOutput(guest, 2560)
+        // The link's thread is busy with a commit, so the stopping session still has a link to send on.
+        val link = LinkedBlockingQueue<Thread>()
+        val go = CountDownLatch(1)
+        firstCommit = {
+            link.put(Thread.currentThread())
+            // The stop interrupts it.
+            while (runCatching { go.await() }.isFailure) Thread.yield()
+        }
+        guest.compositor { surface(SURFACE, FOOT).full(SURFACE, FOOT, 1, 1, ByteArray(4)) }
+        val linkThread = checkNotNull(link.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no commit" }
+        // The first window's close measures the phone for its `output`, before the session drops the rest.
+        phone.onMeasure.set { session.showOnMonitor(FOOT) }
+        harness.stopGuest()
+        harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
+        assertEquals("docked again as its guest stopped", WIDE, session.monitorOf(FOOT))
+        go.countDown()
+        linkThread.join()
+        harness.awaitTrue("the gui stream's end") { guest.guiOpen.get() == 0 }
+        guest.outputs.clear()
+
+        harness.running.value = true
+        assertNextOutput(guest, PHONE_WIDTH)
+        assertNull(session.monitorOf(FOOT))
+    }
+
     @Test
     fun aWindowsTabIsSelectedInTheTerminal() {
         feature()
@@ -539,6 +608,7 @@ class GuiFeatureLifecycleTest {
     private companion object {
         const val FOOT = 4
         const val TERM = 5
+        const val SURFACE = 40
         const val PHONE_WIDTH = 1080
         val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 74970)
 
