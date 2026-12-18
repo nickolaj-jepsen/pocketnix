@@ -81,9 +81,14 @@ class PtyBackendReattachTest {
         }
     }
 
+    /** How each stream of [pty] ended, in order; told before its sink is. */
+    private val ends = Collections.synchronizedList(mutableListOf<PtyEnd>())
+
+    private fun pty(dialer: AgentDialer, reattach: String? = null, offset: Long = 0) = PtyBackend(dialer, "shell", "test", reattach = reattach, offset = offset) { ends += it }
+
     private fun started(
         agent: FakeAgent,
-        backend: PtyBackend = PtyBackend(agent.dialer, "shell", "test"),
+        backend: PtyBackend = pty(agent.dialer),
         opened: CountDownLatch = this.opened
     ): Pair<PtyBackend, Exit> {
         val exit = Exit()
@@ -103,7 +108,7 @@ class PtyBackendReattachTest {
         backend.close()
         ended(exit)
         assertTrue("$read", Frames.CLOSE in read)
-        assertFalse(backend.resumable)
+        assertEquals(PtyEnd.HungUp(kept = false), ends.single())
     }
 
     @Test
@@ -119,9 +124,9 @@ class PtyBackendReattachTest {
         val (backend, exit) = started(agent())
         backend.disconnect()
         ended(exit)
-        assertEquals(PtyBackend.CONNECTION_LOST, exit.reason)
+        assertEquals(PtyEnd.LOST_TEXT, exit.reason)
         assertFalse("$read", Frames.CLOSE in read)
-        assertTrue(backend.resumable)
+        assertEquals(PtyEnd.Lost(kept = true), ends.single())
         assertEquals("kept", backend.agentTab)
     }
 
@@ -132,8 +137,8 @@ class PtyBackendReattachTest {
             val (backend, exit) = started(agent(features = features, opened = opened), opened = opened)
             backend.disconnect()
             assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-            assertEquals(PtyBackend.CONNECTION_LOST, exit.reason)
-            assertFalse("features $features", backend.resumable)
+            assertEquals(PtyEnd.LOST_TEXT, exit.reason)
+            assertEquals("features $features", PtyEnd.Lost(kept = false), ends.last())
         }
     }
 
@@ -144,7 +149,7 @@ class PtyBackendReattachTest {
             Frames.write(c.output, Frames.DATA, byteArrayOf(0xa9.toByte()) + "hello".toByteArray())
             while (Frames.read(c.input) != null) Unit
         }.also { agents += it }
-        val backend = PtyBackend(agent.dialer, "shell", "test", reattach = "kept", offset = 40)
+        val backend = pty(agent.dialer, reattach = "kept", offset = 40)
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         awaitUntil("the replay") { exit.shown().endsWith("hello") }
@@ -161,7 +166,7 @@ class PtyBackendReattachTest {
             for (f in frames) Frames.write(c.output, Frames.DATA, f.toByteArray())
             while (Frames.read(c.input) != null) Unit
         }.also { agents += it }
-        val backend = PtyBackend(agent.dialer, "shell", "test", reattach = "kept", offset = 40)
+        val backend = pty(agent.dialer, reattach = "kept", offset = 40)
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         awaitUntil("the output $frames") { exit.shown() == output }
@@ -187,11 +192,11 @@ class PtyBackendReattachTest {
 
     @Test
     fun aReattachWhoseDialFailsKeepsItsOffsetForTheNext() {
-        val backend = PtyBackend(AgentDialer { throw IOException("unreachable") }, "shell", "test", reattach = "kept", offset = 40)
+        val backend = pty(AgentDialer { throw IOException("unreachable") }, reattach = "kept", offset = 40)
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertTrue(backend.resumable)
+        assertTrue("${ends.single()}", ends.single().let { it is PtyEnd.Unreachable && it.kept })
         assertEquals(40L, backend.received)
     }
 
@@ -210,12 +215,12 @@ class PtyBackendReattachTest {
             hellos += hello
             Refusal("no session", Wire.CODE_NOT_FOUND)
         }
-        val backend = PtyBackend(agent.dialer, "shell", "test", reattach = "kept", offset = 40)
+        val backend = pty(agent.dialer, reattach = "kept", offset = 40)
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertEquals(PtyBackend.SESSION_GONE, exit.reason)
-        assertFalse(backend.resumable)
+        assertEquals(PtyEnd.GONE_TEXT, exit.reason)
+        assertEquals(PtyEnd.Gone, ends.single())
         val hello = hellos.single()
         assertEquals("kept", hello.getString("tab"))
         assertEquals(40L, hello.getLong("offset"))
@@ -224,10 +229,10 @@ class PtyBackendReattachTest {
     @Test
     fun anAgentAnsweringAReattachWithAnotherSessionEndsTheTabAndThatSession() {
         val agent = agent(answer = mapOf("tab" to "fresh"))
-        val (backend, exit) = started(agent, PtyBackend(agent.dialer, "shell", "test", reattach = "kept"))
+        val (backend, exit) = started(agent, pty(agent.dialer, reattach = "kept"))
         ended(exit)
-        assertEquals(PtyBackend.SESSION_GONE, exit.reason)
-        assertFalse(backend.resumable)
+        assertEquals(PtyEnd.GONE_TEXT, exit.reason)
+        assertEquals(PtyEnd.Gone, ends.single())
         assertTrue("$read", Frames.CLOSE in read)
     }
 
@@ -235,48 +240,23 @@ class PtyBackendReattachTest {
     fun aReattachThatCantBeMadeKeepsTheSessionsId() {
         val refusing = agent { Refusal("busy", Wire.CODE_BUSY) }
         for (dialer in listOf(AgentDialer { throw IOException("unreachable") }, refusing.dialer)) {
-            val backend = PtyBackend(dialer, "shell", "test", reattach = "kept")
+            val backend = pty(dialer, reattach = "kept")
             val exit = Exit()
             backend.start(80, 24, 1, 1, exit)
             assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-            assertTrue("${exit.reason}", backend.resumable)
+            assertTrue("${ends.last()}", ends.last().kept)
             assertEquals("kept", backend.agentTab)
         }
     }
 
     @Test
-    fun closingALostTabEndsItsKeptSession() {
-        val hellos = Collections.synchronizedList(mutableListOf<JSONObject>())
-        val told = CountDownLatch(1)
-        val agent = FakeAgent(answer = { mapOf("tab" to "kept") }) { c ->
-            hellos += c.hello
-            opened.countDown()
-            while (true) {
-                if ((Frames.read(c.input) ?: break).type == Frames.CLOSE) {
-                    told.countDown()
-                    break
-                }
-            }
-        }.also { agents += it }
-        val (backend, exit) = started(agent)
-        backend.disconnect()
-        assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        // As the model's own end does: the tab stays, to reopen.
-        backend.close()
-        backend.discard()
-        assertTrue(told.await(5, TimeUnit.SECONDS))
-        assertEquals("kept", hellos.single { it.has("tab") }.getString("tab"))
-        assertEquals(2, agent.connections.get())
-    }
-
-    @Test
     fun aReattachTheAgentRefusesAsInvalidLeavesNothingToReattach() {
         val agent = agent { Refusal("offset past the end", Wire.CODE_INVALID) }
-        val backend = PtyBackend(agent.dialer, "shell", "test", reattach = "kept", offset = 40)
+        val backend = pty(agent.dialer, reattach = "kept", offset = 40)
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertFalse(backend.resumable)
+        assertTrue("${ends.single()}", ends.single().let { it is PtyEnd.Refused && !it.kept })
     }
 
     @Test

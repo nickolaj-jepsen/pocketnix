@@ -1,0 +1,332 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.content.ContextWrapper
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.Protocol
+import dev.nickolaj.pocketnix.agent.Refusal
+import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** What [GuestSessions] promises the tabs, over an agent's streams. */
+class GuestSessionsTest {
+    private val harness = FeatureHarness()
+    private val guests = mutableListOf<FakeGuest>()
+    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
+
+    @Volatile private var guestId = "A"
+
+    @Volatile private var dialer: AgentDialer? = null
+    private val sessions = GuestSessions(tabs, harness.control, { dialer }, "test") { guestId }
+
+    @After
+    fun tearDown() {
+        harness.close()
+        guests.forEach { it.close() }
+    }
+
+    private fun guest(
+        output: String = "",
+        features: Map<String, Int>? = Protocol.FEATURES,
+        tabIds: List<String> = listOf("s-1"),
+        refuse: (JSONObject) -> Refusal? = { null }
+    ) = FakeGuest(output = output, features = features, tabIds = tabIds, refuse = refuse).also { guests += it }
+
+    /** Makes [guest] the active one, as guest [id], with its link up. */
+    private fun connect(guest: FakeGuest, id: String = "A") {
+        guestId = id
+        dialer = guest.dialer
+        harness.control.start(guest.dialer)
+        harness.awaitUp()
+    }
+
+    private fun linkUp() = harness.onHost { sessions.linkUp(harness.scope) }
+
+    private fun ptyTabs() = tabs.all().filter { it.kind is Tab.Kind.Pty }
+
+    private fun awaitIds(vararg ids: String) = harness.awaitTrue("the tabs ${ids.toList()}, not ${ptyTabs().map { it.agentId }}") { ptyTabs().map { it.agentId } == ids.toList() }
+
+    /** Opens a tab on [guest] and waits for the agent's id for it. */
+    private fun opened(guest: FakeGuest): Tab {
+        val tab = harness.onHost { sessions.open() }!!
+        guest.nextPty()
+        harness.awaitTrue("the session's id") { tab.agentId.isNotEmpty() }
+        return tab
+    }
+
+    private fun awaitEnd(tab: Tab) = harness.awaitTrue("the tab's end") {
+        tab.drainOutput()
+        tab.ended
+    }
+
+    /** Ends [tab]'s stream as a lost link. */
+    private fun lose(tab: Tab) {
+        harness.onHost { tab.model.disconnect() }
+        awaitEnd(tab)
+    }
+
+    private fun transcript(tab: Tab) = harness.onHost { tab.model.transcript(TerminalModel.Screen.ACTIVE) }
+
+    private fun FakeGuest.nextClose(): String? = closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+
+    private val unreachable = Refusal("unreachable", Wire.CODE_DISABLED)
+
+    @Test
+    fun anOwedCloseIsDeliveredBeforeTheSessionsAreListedSoTheTabStaysClosed() {
+        var down = true
+        val guest = guest(tabIds = listOf("s-1", "s-2")) { h -> unreachable.takeIf { down && h.has("tab") } }
+        connect(guest)
+        val tab = opened(guest)
+        guest.live = listOf("s-1")
+        lose(tab)
+        val before = guest.agent.connections.get()
+        harness.onHost { tabs.close(tab.id) }
+        harness.awaitTrue("the refused close") { guest.agent.connections.get() > before }
+        assertEquals(listOf("s-1"), sessions.owedCloses("A"))
+
+        down = false
+        linkUp()
+        awaitIds("s-2")
+        assertTrue("s-1" in guest.closes)
+        assertEquals(emptyList<String>(), sessions.owedCloses("A"))
+    }
+
+    @Test
+    fun droppedTabsContinueInPlaceAndOnlyUnshownSessionsGetNewTabs() {
+        val guest = guest()
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        guest.live = listOf("other", "s-1")
+        linkUp()
+        awaitIds("s-1", "other")
+        assertSame(tab, harness.onHost { ptyTabs().first() })
+        assertTrue(tab.model.running)
+    }
+
+    @Test
+    fun aCancelledRestoreKeepsTheOwedCloseAndOpensNoTab() {
+        val held = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        var hold = false
+        val guest = guest { h ->
+            if (h.has("tab") && hold) {
+                asked.countDown()
+                held.await()
+            }
+            unreachable.takeIf { h.has("tab") }
+        }
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        val before = guest.agent.connections.get()
+        harness.onHost { tabs.close(tab.id) }
+        harness.awaitTrue("the refused close") { guest.agent.connections.get() > before }
+
+        hold = true
+        val job = Job()
+        harness.onHost { sessions.linkUp(CoroutineScope(harness.scope.coroutineContext + job)) }
+        assertTrue(asked.await(5, TimeUnit.SECONDS))
+        job.cancel()
+        held.countDown()
+        runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { job.join() } }
+        assertEquals(listOf("s-1"), sessions.owedCloses("A"))
+        assertEquals(emptyList<Tab>(), harness.onHost { ptyTabs() })
+    }
+
+    @Test
+    fun aReattachThatCouldNotBeMadeAsksForTheSameOffsetAgain() {
+        var busy = true
+        val guest = guest(output = "hello") { h -> Refusal("busy", Wire.CODE_BUSY).takeIf { h.has("tab") && busy } }
+        connect(guest)
+        val tab = opened(guest)
+        harness.awaitTrue("the output") {
+            tab.drainOutput()
+            "hello" in tab.model.transcript(TerminalModel.Screen.ACTIVE)
+        }
+        lose(tab)
+        assertSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        awaitEnd(tab)
+
+        busy = false
+        assertSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        val hello = guest.nextPty()
+        assertEquals("s-1", hello.getString("tab"))
+        assertEquals("hello".length.toLong(), hello.getLong("offset"))
+    }
+
+    @Test
+    fun aTabClosedWhileItsReattachDialsEndsTheKeptSession() {
+        val guest = guest()
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        val dialing = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var first = true
+        dialer = AgentDialer {
+            if (first) {
+                first = false
+                dialing.countDown()
+                release.await()
+                throw IOException("unreachable")
+            }
+            guest.dialer.dial()
+        }
+        harness.onHost { sessions.reopen(tab.id) }
+        assertTrue(dialing.await(5, TimeUnit.SECONDS))
+        harness.onHost { tabs.close(tab.id) }
+        release.countDown()
+        assertEquals("s-1", guest.nextClose())
+        harness.awaitTrue("nothing owed") { sessions.owedCloses("A").isEmpty() }
+    }
+
+    @Test
+    fun anAgentAnsweringWithAnotherSessionHasThatOneEndedAndTheTabSaysItsSessionIsGone() {
+        val guest = guest()
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        guest.answerWith = "another"
+        harness.onHost { sessions.reopen(tab.id) }
+        awaitEnd(tab)
+        assertEquals("another", guest.nextClose())
+        assertTrue(transcript(tab), PtyEnd.GONE_TEXT in transcript(tab))
+
+        guest.answerWith = null
+        guest.ptys.clear()
+        assertNotSame("a new session gets a new terminal", tab, harness.onHost { sessions.reopen(tab.id) })
+        assertFalse(guest.nextPty().has("tab"))
+    }
+
+    @Test
+    fun aDroppedTabWhoseSessionTheAgentDoesNotListEndsAsGoneAndReopensAnew() {
+        val guest = guest(tabIds = listOf("s-1", "s-2"))
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        linkUp()
+        harness.awaitTrue("the end with the reason") {
+            tab.drainOutput()
+            tab.ended && PtyEnd.GONE_TEXT in tab.model.transcript(TerminalModel.Screen.ACTIVE)
+        }
+        assertEquals("", tab.agentId)
+        assertNotSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        assertFalse(guest.nextPty().has("tab"))
+    }
+
+    @Test
+    fun aSwitchClosesNothingAndAnOwedCloseWaitsForItsOwnGuest() {
+        var down = true
+        val a = guest(tabIds = listOf("a-1", "a-2")) { h -> unreachable.takeIf { down && h.has("tab") } }
+        val b = guest(tabIds = listOf("b-1"))
+        connect(a)
+        val closed = opened(a)
+        opened(a)
+        a.live = listOf("a-1", "a-2")
+        lose(closed)
+        harness.onHost { tabs.close(closed.id) }
+        assertEquals(listOf("a-1"), sessions.owedCloses("A"))
+
+        harness.onHost { tabs.releaseAll() }
+        connect(b, "B")
+        linkUp()
+        awaitIds("b-1")
+        assertEquals(listOf("a-1"), sessions.owedCloses("A"))
+        assertNull(b.closes.poll())
+
+        down = false
+        harness.onHost { tabs.releaseAll() }
+        connect(a, "A")
+        linkUp()
+        awaitIds("a-2")
+        assertEquals(setOf("a-1"), a.closes.toSet())
+        assertNull(b.closes.poll())
+    }
+
+    @Test
+    fun aForgottenGuestIsOwedNothing() {
+        val guest = guest { h -> unreachable.takeIf { h.has("tab") } }
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        harness.onHost { tabs.close(tab.id) }
+        assertEquals(listOf("s-1"), sessions.owedCloses("A"))
+        harness.onHost { sessions.forget("A") }
+        assertEquals(emptyList<String>(), sessions.owedCloses("A"))
+    }
+
+    @Test
+    fun anAgentThatCannotKeepSessionsGetsNewOnesAndIsNotAskedForAList() {
+        val guest = guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1))
+        guest.live = listOf("s-9")
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        val again = harness.onHost { sessions.reopen(tab.id) }!!
+        assertNotSame(tab, again)
+        assertFalse(guest.nextPty().has("tab"))
+
+        lose(again)
+        linkUp()
+        assertFalse("a first tab, not the listed session's", guest.nextPty().has("tab"))
+        assertEquals(2, harness.onHost { ptyTabs() }.size)
+    }
+
+    private fun listed(tab: String, profile: String = "shell", command: String = "") = JSONObject().put("tab", tab).put("profile", profile).put("command", command)
+
+    private fun restored(listing: JSONArray): List<String> {
+        val guest = guest().apply { this.listing = listing }
+        connect(guest)
+        linkUp()
+        harness.awaitTrue("the restore") { ptyTabs().isNotEmpty() }
+        return harness.onHost { ptyTabs().map { it.agentId } }
+    }
+
+    @Test
+    fun eachWellFormedSessionListedGetsOneTab() {
+        val listing = JSONArray()
+            .put(listed("twice"))
+            .put(listed("twice"))
+            .put(listed(""))
+            .put("not a session")
+            .put(listed("long-profile", profile = "p".repeat(GuestSessions.MAX_PROFILE_CHARS + 1)))
+            .put(listed("long-command", command = "c".repeat(GuestSessions.MAX_COMMAND_CHARS + 1)))
+            .put(listed("t".repeat(GuestSessions.MAX_TAB_ID_CHARS + 1)))
+            .put(listed("kept"))
+        assertEquals(listOf("twice", "kept"), restored(listing))
+    }
+
+    @Test
+    fun aRestoreOpensNoMoreTabsThanAnAgentMayHaveSessions() {
+        val ids = (0..Wire.MAX_SESSIONS).map { "s$it" }
+        assertEquals(ids.dropLast(1), restored(JSONArray(ids.map { listed(it) })))
+    }
+
+    @Test
+    fun closingADroppedTabEndsTheSessionTheAgentKept() {
+        val guest = guest()
+        connect(guest)
+        val tab = opened(guest)
+        lose(tab)
+        harness.onHost { tabs.close(tab.id) }
+        assertEquals("s-1", guest.nextClose())
+    }
+}

@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.UdpForwarder
 import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
+import dev.nickolaj.pocketnix.terminal.PtyEnd
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
@@ -351,12 +352,13 @@ class AgentIntegrationTest {
         val goOn = File(dir, "go")
         val printed = File(dir, "printed")
         val first = Recorder()
-        val dropped = PtyBackend(dialer, "shell", "test", "echo started; until [ -e $goOn ]; do sleep 0.05; done; echo missed-output; touch $printed; exec cat")
+        var end: PtyEnd? = null
+        val dropped = PtyBackend(dialer, "shell", "test", "echo started; until [ -e $goOn ]; do sleep 0.05; done; echo missed-output; touch $printed; exec cat") { end = it }
         dropped.start(80, 24, 10, 20, first)
         first.awaitText("started")
         dropped.disconnect()
         assertTrue(first.done.await(10, TimeUnit.SECONDS))
-        assertTrue(dropped.resumable)
+        assertEquals(PtyEnd.Lost(kept = true), end)
         goOn.createNewFile()
         val deadline = System.currentTimeMillis() + 10_000
         while (!printed.exists()) {
@@ -572,7 +574,7 @@ class AgentIntegrationTest {
 
             app.harness.stopGuest()
             await("the tab's end") { events.exits().isNotEmpty() && app.harness.onHost { !tab.model.running } }
-            assertEquals(listOf("exit:" + PtyBackend.CONNECTION_LOST), events.exits())
+            assertEquals(listOf("exit:" + PtyEnd.LOST_TEXT), events.exits())
             goOn.createNewFile()
             app.harness.running.value = true
 
@@ -641,7 +643,7 @@ class AgentIntegrationTest {
             }
             app.harness.running.value = true
 
-            await("the reason") { PtyBackend.SESSION_GONE.let { "exit:$it" in events.exits() } }
+            await("the reason") { PtyEnd.GONE_TEXT.let { "exit:$it" in events.exits() } }
             await("the tab's end again") { app.harness.onHost { !tab.model.running } }
         }
     }

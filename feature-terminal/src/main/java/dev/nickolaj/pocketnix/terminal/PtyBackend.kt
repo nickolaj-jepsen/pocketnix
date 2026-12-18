@@ -15,9 +15,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * A terminal tab: one PTY stream to the agent, running [profile] (null for the default), or [command] in its login shell.
+ * One PTY stream to the agent, from attach to end, running [profile] (null for the default), or [command] in its login shell.
  * With [reattach] it is instead the agent's session of that id, kept through a lost link, whose output it gets from
- * [offset] on; a session the agent no longer has, or an agent that answers with another, ends it with [SESSION_GONE].
+ * [offset] on; a session the agent no longer has, or an agent that answers with another, ends it as [PtyEnd.Gone].
  */
 class PtyBackend(
     private val dialer: AgentDialer,
@@ -26,8 +26,8 @@ class PtyBackend(
     private val command: String? = null,
     private val reattach: String? = null,
     private val offset: Long = 0,
-    /** Told the id of a kept session, and the bytes read of it, whose close the agent couldn't be reached to take: for a later [closeKept]. */
-    private val undelivered: (String, Long) -> Unit = { _, _ -> }
+    /** Told how the stream ended, before [TerminalBackend.Sink.onExit]; on the stream's thread. */
+    private val onEnd: (PtyEnd) -> Unit = {}
 ) : TerminalBackend {
     @Volatile private var stream: AgentStream? = null
     private val connected = CountDownLatch(1)
@@ -53,113 +53,101 @@ class PtyBackend(
     /** Whether the agent keeps the session through a lost link: it serves [Wire.TERMINAL_REATTACH_VERSION]. */
     @Volatile private var reattachable = false
 
-    /**
-     * The stream ended as a lost link, or a reattach couldn't be made, and the agent keeps the session [agentTab] for a
-     * reattach; set before [TerminalBackend.Sink.onExit].
-     */
-    @Volatile var resumable = false
-        private set
-
-    private val keptEnded = AtomicBoolean(false)
-
-    // A refusal that a later attempt won't change.
-    private var refusedForGood = false
-
     override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
         this.sink = sink
         Thread({ run(columns, rows) }, "pty-reader").apply { isDaemon = true }.start()
     }
 
     private fun run(columns: Int, rows: Int) {
-        var status: Int? = null
-        var reason: String? = null
+        var end: PtyEnd = PtyEnd.HungUp(kept = false)
         try {
-            val (s, hello) = dialer.open(
-                Protocol.hello(Wire.STREAM_PTY, appVersion) {
-                    profile?.let { put("profile", it) }
-                    command?.let { put("command", it) }
-                    reattach?.let { put("tab", it).put("offset", offset) }
-                    put("rows", rows)
-                    put("cols", columns)
-                }
-            )
-            reattachable = Protocol.features(hello).serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION)
-            val tab = hello.optString("tab")
-            if (reattach != null && tab != reattach) {
-                // An agent that doesn't reattach started a new session instead: end it, as no tab shows it.
-                runCatching { s.use { if (reattachable) Frames.write(s.output, Frames.CLOSE, ByteArray(0)) } }
-                reason = SESSION_GONE
-                return
-            }
-            stream = s
-            agentTab = tab
-            received = hello.optLong("offset")
-            // Sent again, so the terminal mustn't answer it; an agent that doesn't say where it ends sends none as such.
-            var replay = (hello.optLong("end", received) - received).coerceAtLeast(0)
-            // The agent's ring dropped bytes, or this tab shows none of the session yet: the replay doesn't join what the
-            // model holds. A replay can start inside an escape sequence, which the model then reads as text: a known limit.
-            var joining = reattach == null || received == offset
-            if (!joining) sink.onGap()
-            connected.countDown()
-            // Closed while dialing: close()'s task, waiting for the stream, hangs it up.
-            if (closed.get()) return
-            if (dropped.get()) {
-                runCatching { s.close() }
-                reason = CONNECTION_LOST
-                return
-            }
-            while (true) {
-                val f = Frames.read(s.input) ?: break
-                when (f.type) {
-                    Frames.DATA -> {
-                        val size = f.payload.size
-                        received += size
-                        var from = 0
-                        if (!joining) {
-                            // Not inside a character: its first bytes went with the gap.
-                            while (from < size && f.payload[from].toInt() and 0xc0 == 0x80) from++
-                            joining = from < size
-                        }
-                        val live = maxOf(from, minOf(replay, size.toLong()).toInt())
-                        replay -= minOf(replay, size.toLong())
-                        if (from < live && !sink.onReplay(f.payload, from, live - from)) break
-                        if (live < size && !sink.onOutput(f.payload, live, size - live)) break
-                    }
-
-                    Frames.EXIT -> {
-                        status = Frames.exitStatus(f.payload)
-                        break
-                    }
-                }
-            }
-            if (status == null && !closed.get()) reason = CONNECTION_LOST
+            end = attach(columns, rows)
         } catch (e: AgentException) {
-            refusedForGood = reattach != null && e.code == Wire.CODE_INVALID
-            reason = if (reattach != null && e.code == Wire.CODE_NOT_FOUND) SESSION_GONE else "The agent refused the session: ${e.message}"
+            end = if (reattach != null && e.code == Wire.CODE_NOT_FOUND) PtyEnd.Gone else PtyEnd.Refused(e.message, kept = reattach != null && e.code != Wire.CODE_INVALID)
         } catch (e: IOException) {
-            if (!closed.get()) {
-                Log.w(TAG, "pty stream failed", e)
-                reason = if (stream == null) "Couldn't reach the agent: ${e.message}" else CONNECTION_LOST
+            end = when {
+                closed.get() -> PtyEnd.HungUp(kept = undialed())
+                stream == null -> PtyEnd.Unreachable(e.message, kept = undialed())
+                else -> lost()
             }
+            if (end !is PtyEnd.HungUp) Log.w(TAG, "pty stream failed", e)
         } catch (e: Exception) {
             // A garbled Hello (JSONException), an engine error: end the tab, not the app.
-            reason = "Session failed: ${e.message ?: e.javaClass.simpleName}"
+            end = PtyEnd.Failed(e.message ?: e.javaClass.simpleName, kept = undialed())
         } finally {
             connected.countDown()
             if (closed.compareAndSet(false, true)) {
                 sender.shutdown()
                 stream?.let { runCatching { it.close() } }
             }
-            resumable = when {
-                reason == CONNECTION_LOST -> reattachable && agentTab.isNotEmpty()
-
-                // The dial failed, which leaves the session as it was.
-                reattach != null && stream == null -> reason != null && reason != SESSION_GONE && !refusedForGood
-
-                else -> false
+            if (exited.compareAndSet(false, true)) {
+                onEnd(end)
+                sink.onExit((end as? PtyEnd.Exited)?.status, end.text)
             }
-            if (exited.compareAndSet(false, true)) sink.onExit(status, reason)
         }
+    }
+
+    // A reattach that never got its stream leaves the session as it was.
+    private fun undialed() = reattach != null && stream == null
+
+    private fun lost() = PtyEnd.Lost(kept = reattachable && agentTab.isNotEmpty())
+
+    /** Dials, then delivers the session's output until the stream ends. */
+    private fun attach(columns: Int, rows: Int): PtyEnd {
+        val (s, hello) = dialer.open(
+            Protocol.hello(Wire.STREAM_PTY, appVersion) {
+                profile?.let { put("profile", it) }
+                command?.let { put("command", it) }
+                reattach?.let { put("tab", it).put("offset", offset) }
+                put("rows", rows)
+                put("cols", columns)
+            }
+        )
+        reattachable = Protocol.features(hello).serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION)
+        val tab = hello.optString("tab")
+        if (reattach != null && tab != reattach) {
+            // An agent that doesn't reattach started a new session instead: end it, as no tab shows it.
+            runCatching { s.use { if (reattachable) Frames.write(s.output, Frames.CLOSE, ByteArray(0)) } }
+            return PtyEnd.Gone
+        }
+        stream = s
+        agentTab = tab
+        received = hello.optLong("offset")
+        // Sent again, so the terminal mustn't answer it; an agent that doesn't say where it ends sends none as such.
+        var replay = (hello.optLong("end", received) - received).coerceAtLeast(0)
+        // The agent's ring dropped bytes, or this tab shows none of the session yet: the replay doesn't join what the
+        // model holds. A replay can start inside an escape sequence, which the model then reads as text: a known limit.
+        var joining = reattach == null || received == offset
+        if (!joining) sink.onGap()
+        connected.countDown()
+        // Closed while dialing: close()'s task, waiting for the stream, hangs it up.
+        if (closed.get()) return PtyEnd.HungUp(kept = false)
+        if (dropped.get()) {
+            runCatching { s.close() }
+            return lost()
+        }
+        while (true) {
+            val f = Frames.read(s.input) ?: break
+            when (f.type) {
+                Frames.DATA -> {
+                    val size = f.payload.size
+                    received += size
+                    var from = 0
+                    if (!joining) {
+                        // Not inside a character: its first bytes went with the gap.
+                        while (from < size && f.payload[from].toInt() and 0xc0 == 0x80) from++
+                        joining = from < size
+                    }
+                    val live = maxOf(from, minOf(replay, size.toLong()).toInt())
+                    replay -= minOf(replay, size.toLong())
+                    if (from < live && !sink.onReplay(f.payload, from, live - from)) break
+                    if (live < size && !sink.onOutput(f.payload, live, size - live)) break
+                }
+
+                Frames.EXIT -> return PtyEnd.Exited(Frames.exitStatus(f.payload))
+            }
+        }
+        return if (closed.get()) PtyEnd.HungUp(kept = false) else lost()
     }
 
     override fun write(data: ByteArray, offset: Int, count: Int) {
@@ -192,29 +180,14 @@ class PtyBackend(
         if (!closed.compareAndSet(false, true)) return
         sender.execute {
             connected.await()
-            val s = stream ?: run {
-                // Closed while a reattach dialed, and the dial failed: the session may be kept still.
-                if (reattach != null && keptEnded.compareAndSet(false, true)) endKept(reattach)
-                return@execute
-            }
+            val s = stream ?: return@execute
             if (reattachable) runCatching { synchronized(s) { Frames.write(s.output, Frames.CLOSE, ByteArray(0)) } }
             runCatching { s.close() }
         }
         sender.shutdown()
     }
 
-    /** The tab is gone: a session the agent kept for it ([resumable]) is told to close, best effort. */
-    override fun discard() {
-        if (resumable && keptEnded.compareAndSet(false, true)) endKept(agentTab)
-    }
-
-    /** Sends session [tab] [Frames.CLOSE] as [closeKept] does, off the caller's thread; an agent that can't be reached is told to [undelivered]. */
-    private fun endKept(tab: String) {
-        resumable = false
-        Thread({ if (!closeKept(dialer, appVersion, tab, received)) undelivered(tab, received) }, "pty-close").apply { isDaemon = true }.start()
-    }
-
-    /** The guest's streams end, which the session tells as a lost link, not a program's exit; the agent may keep the session ([resumable]). */
+    /** The guest's streams end, which the session tells as a lost link, not a program's exit; the agent may keep the session ([PtyEnd.kept]). */
     override fun disconnect() {
         // Before reading the stream: a dial under way sees this once it has one.
         dropped.set(true)
@@ -223,8 +196,6 @@ class PtyBackend(
 
     companion object {
         internal const val TAG = "PtyBackend"
-        const val CONNECTION_LOST = "Connection to the guest lost"
-        const val SESSION_GONE = "The guest no longer has this session"
 
         /** How long [closeKept] waits for the agent to end its stream. */
         const val KEPT_CLOSE_MS = 5_000L

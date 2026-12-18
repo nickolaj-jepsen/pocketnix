@@ -17,9 +17,8 @@ class Tab(
     val model: TerminalModel,
     /** What made [model]; it stays for the tab's whole life, across a reopen. */
     val engine: TerminalEngine,
-    private var agentTab: () -> String = { "" },
-    /** What [model] runs on, told when the tab closes. */
-    private var backend: TerminalBackend? = null
+    /** What [model] runs on in the guest, across reattaches; null for the console. */
+    val session: TabSession? = null
 ) {
     sealed interface Kind {
         /** The hvc0 console: always there, never closed, the way in when the agent isn't. */
@@ -42,22 +41,11 @@ class Tab(
             is Kind.Pty -> tabTitle(userTitle, model.title, kind.name)
         }
 
-    /** [model] continues on [backend], whose session [agentTab] names. */
-    internal fun resumed(agentTab: () -> String, backend: TerminalBackend) {
-        this.agentTab = agentTab
-        this.backend = backend
-    }
-
-    /** The tab is closed for good: [backend]'s [TerminalBackend.discard]. */
-    internal fun discard() {
-        backend?.discard()
-    }
-
     /** A terminal tab whose session is over; the console never ends. */
     val ended: Boolean get() = kind != Kind.Console && !model.running
 
-    /** The agent's id for its session (`POCKETNIX_TAB`), "" for the console and until the agent answers. */
-    val agentId: String get() = agentTab()
+    /** [TabSession.agentId], "" for the console. */
+    val agentId: String get() = session?.agentId.orEmpty()
 
     /** Rang or notified while nobody watched it; cleared when it's shown. */
     @Volatile var attention = false
@@ -159,10 +147,10 @@ class Tabs(
     /** The guest window shown in place of the selected terminal, or 0. */
     val selectedWindow: StateFlow<Int> = _selectedWindow.asStateFlow()
 
-    /** A tab of [kind] on [backend], selected; [agentTab]: the agent's id for the session once it has one. */
-    fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab {
+    /** A tab of [kind] on [backend], the first stream of [session], selected. */
+    fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, session: TabSession? = null): Tab {
         val engine = tabEngine()
-        val tab = Tab(nextId++, kind, model(engine, backend), engine, agentTab, backend)
+        val tab = Tab(nextId++, kind, model(engine, backend), engine, session)
         _tabs.update { it + tab }
         select(tab.id)
         return tab
@@ -174,9 +162,9 @@ class Tabs(
      * rather than a changed one: tabs are compared by identity, and an equal
      * list wouldn't reach [tabs]' collectors. Null if [id] isn't an ended tab.
      */
-    fun reopen(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
+    fun reopen(id: Int, backend: TerminalBackend, session: TabSession? = null): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, agentTab, backend).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, session).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -186,10 +174,9 @@ class Tabs(
      * Continues ended tab [id]'s model on [backend] ([TerminalModel.resume]): its screen and scrollback stay and the
      * backend's output follows. Null if [id] isn't an ended tab that can.
      */
-    fun resume(id: Int, backend: TerminalBackend, agentTab: () -> String = { "" }): Tab? {
+    fun resume(id: Int, backend: TerminalBackend): Tab? {
         val tab = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
         if (!tab.model.resume(backend)) return null
-        tab.resumed(agentTab, backend)
         _revision.update { it + 1 }
         return tab
     }
@@ -229,7 +216,7 @@ class Tabs(
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (tab.kind == Tab.Kind.Console) return
         tab.model.finish()
-        tab.discard()
+        tab.session?.closeForGood()
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
@@ -243,7 +230,7 @@ class Tabs(
 
     /**
      * Takes every terminal tab off the screen without closing its session: each ends as a lost link, which an agent that
-     * keeps sessions holds for a reattach, and none is told to close (as [close] tells it) or discarded.
+     * keeps sessions holds for a reattach, and none is closed for good, as [close] does.
      */
     fun releaseAll() {
         val released = _tabs.value.filter { it.kind != Tab.Kind.Console }

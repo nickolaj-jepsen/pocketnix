@@ -1,0 +1,85 @@
+package dev.nickolaj.pocketnix.terminal
+
+import dev.nickolaj.pocketnix.agent.AgentDialer
+
+/**
+ * A terminal tab's session in the guest, for the tab's whole life: the streams that carry it, one after another, and what
+ * the agent holds of it between them.
+ */
+class TabSession internal constructor(
+    private val profile: String,
+    private val command: String?,
+    private val appVersion: String,
+    /** The agent of the session's guest, null while it can't be reached. */
+    private val dialer: () -> AgentDialer?,
+    /** Ends a session the agent holds without a stream, over the dialer given: its id, and the bytes read of it. */
+    private val endHeld: (AgentDialer, String, Long) -> Unit,
+    /** A session the agent already runs, for the tab to show from its kept output's start; null to start one. */
+    existing: String? = null
+) {
+    private class Held(val tab: String, val read: Long)
+
+    // Streams end on their own threads; the rest comes from the main thread.
+    private val lock = Any()
+    private var stream: PtyBackend? = null
+    private var streamDialer: AgentDialer? = null
+    private var held: Held? = existing?.let { Held(it, 0) }
+    private var lastId = existing.orEmpty()
+    private var closed = false
+
+    /** The agent's id for the session (`POCKETNIX_TAB`), "" until it answers and once it no longer has the session. */
+    val agentId: String get() = synchronized(lock) { stream?.agentTab ?: lastId }
+
+    /** Whether no stream carries the session and the agent may still hold it, so the next [attach] continues it. */
+    val canContinue: Boolean get() = synchronized(lock) { held != null && !closed }
+
+    /** The next stream, for the tab's model to run on: the held session's, from the bytes read of it, else a new session's. Null while the agent can't be reached. */
+    internal fun attach(): TerminalBackend? {
+        val dialer = dialer() ?: return null
+        return synchronized(lock) {
+            val from = held
+            held = null
+            streamDialer = dialer
+            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, ::ended).also { stream = it }
+        }
+    }
+
+    private fun ended(end: PtyEnd) {
+        val left = synchronized(lock) {
+            val s = stream ?: return
+            stream = null
+            lastId = if (end == PtyEnd.Gone) "" else s.agentTab
+            held = if (end.kept) Held(s.agentTab, s.received) else null
+            if (closed) takeHeld() else null
+        }
+        left?.invoke()
+    }
+
+    /** The agent is known not to have the held session: what the tab's model runs on to say so. */
+    internal fun gone(): TerminalBackend = synchronized(lock) {
+        held = null
+        lastId = ""
+        object : TerminalBackend {
+            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyEnd.Gone.text)
+            override fun write(data: ByteArray, offset: Int, count: Int) = Unit
+            override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = Unit
+            override fun close() = Unit
+        }
+    }
+
+    /** The tab is closed, after its model's [TerminalModel.finish]: a session the agent holds, or that an attach under way leaves held, ends too. */
+    fun closeForGood() {
+        synchronized(lock) {
+            closed = true
+            takeHeld()
+        }?.invoke()
+    }
+
+    // To run outside the lock.
+    private fun takeHeld(): (() -> Unit)? {
+        val h = held ?: return null
+        val d = streamDialer ?: return null
+        held = null
+        return { endHeld(d, h.tab, h.read) }
+    }
+}

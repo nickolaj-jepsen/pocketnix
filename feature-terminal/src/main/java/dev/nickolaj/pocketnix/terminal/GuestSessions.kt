@@ -1,0 +1,185 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.Wire
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/**
+ * The terminal tabs' sessions in the active guest, on the main thread: which session a tab opens, continues or gets back
+ * when the link returns, and the closes the app still owes an agent it couldn't reach. A tab needs nothing from the
+ * control link, so tabs open and reopen while it's down.
+ */
+class GuestSessions(
+    private val tabs: Tabs,
+    private val control: ControlChannel,
+    /** The active guest's agent, null while none runs. */
+    private val dialer: () -> AgentDialer?,
+    private val appVersion: String,
+    /** The active guest's id: whose agent a close is owed to. */
+    private val guestId: () -> String
+) {
+    private val owed = OwedCloses(appVersion)
+
+    // The restore under way.
+    private var restoring: Job? = null
+
+    private val link: ControlChannel.Link.Up? get() = control.link.value as? ControlChannel.Link.Up
+
+    // An agent known not to serve terminals counts as none.
+    private fun reachable(): AgentDialer? = if (link?.serves(Wire.FEATURE_TERMINAL) == false) null else dialer()
+
+    private fun session(kind: Tab.Kind.Pty, existing: String? = null): TabSession {
+        val guest = guestId()
+        return TabSession(kind.profile, kind.command, appVersion, ::reachable, { dialer, tab, read -> owed.close(guest, dialer, tab, read) }, existing)
+    }
+
+    /** A new tab running [profile], or [command] when set; null while the agent can't be reached. */
+    fun open(profile: String? = null, command: String? = null): Tab? {
+        val name = profile ?: control.config.value?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
+        return open(Tab.Kind.Pty(name, command), null)
+    }
+
+    private fun open(kind: Tab.Kind.Pty, existing: String?): Tab? {
+        val session = session(kind, existing)
+        return tabs.open(kind, session.attach() ?: return null, session)
+    }
+
+    /**
+     * Starts ended tab [id] again: its session, if the agent may still hold it, in the same [Tab], else a new session of
+     * its profile and command in a [Tab] that takes its place. Null if it can't.
+     */
+    fun reopen(id: Int): Tab? {
+        val tab = tabs.all().firstOrNull { it.id == id && it.ended } ?: return null
+        val kind = tab.kind as? Tab.Kind.Pty ?: return null
+        tab.session?.takeIf { it.canContinue }?.let { return tabs.resume(id, it.attach() ?: return null) }
+        val session = session(kind)
+        return tabs.reopen(id, session.attach() ?: return null, session)
+    }
+
+    /**
+     * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], and a guest left with no
+     * running tab gets a first one. Cancelled, it does nothing more.
+     */
+    fun linkUp(scope: CoroutineScope) {
+        if (link?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
+            openFirst()
+            return
+        }
+        // One at a time: two would each give a listed session a tab, or reattach a tab twice.
+        val previous = restoring
+        restoring = scope.launch {
+            previous?.cancelAndJoin()
+            restore()
+        }
+    }
+
+    /** Guest [id] is removed: its agent is out of reach for good, so nothing would deliver the closes owed to it. */
+    fun forget(id: String) = owed.forget(id)
+
+    /** The ids of the sessions of guest [id] whose close is still owed to its agent. */
+    internal fun owedCloses(id: String): List<String> = owed.of(id)
+
+    // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
+    private fun openFirst() {
+        if (!anyRunning()) open()
+    }
+
+    private fun anyRunning() = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
+
+    private suspend fun restore() {
+        val dialer = reachable() ?: return
+        val hadRunning = anyRunning()
+        // Before the list, which would give a closed tab's session a tab again.
+        owed.deliver(guestId(), dialer)
+        val live = try {
+            liveSessions()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "sessions: ${e.message}")
+            openFirst()
+            return
+        }
+        val continued = continueTabs(live)
+        val opened = openUnshown(live)
+        if (!hadRunning && continued + opened == 0) openFirst()
+    }
+
+    /** Continues each dropped tab on its session, or ends it as gone when [live] lacks that; how many continue. */
+    private fun continueTabs(live: List<Live>): Int = tabs.all().count { tab ->
+        val session = tab.session?.takeIf { tab.ended && it.canContinue } ?: return@count false
+        val listed = live.any { it.tab == session.agentId }
+        val stream = (if (listed) session.attach() else session.gone()) ?: return@count false
+        tabs.resume(tab.id, stream) != null && listed
+    }
+
+    /** A tab for each of [live] that none shows, as after an app restart, up to [Wire.MAX_SESSIONS] of them; how many opened. */
+    private fun openUnshown(live: List<Live>): Int {
+        val shown = tabs.all().mapTo(HashSet()) { it.agentId }
+        val unshown = live.filter { shown.add(it.tab) }
+        if (unshown.size > Wire.MAX_SESSIONS) Log.w(TAG, "sessions: no tab for ${unshown[Wire.MAX_SESSIONS].tab} and the rest, past ${Wire.MAX_SESSIONS}")
+        return unshown.take(Wire.MAX_SESSIONS).count { open(Tab.Kind.Pty(it.profile.ifEmpty { "shell" }, it.command.ifEmpty { null }), it.tab) != null }
+    }
+
+    private class Live(val tab: String, val profile: String, val command: String)
+
+    /** The agent's live sessions, in its order; an entry that isn't one, or is out of bounds, is left out. */
+    private suspend fun liveSessions(): List<Live> {
+        val a = control.call(JSONObject().put("type", Wire.TYPE_SESSIONS)).optJSONArray("sessions") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            val s = a.optJSONObject(i) ?: return@mapNotNull null
+            val live = Live(s.optString("tab"), s.optString("profile"), s.optString("command"))
+            live.takeIf { it.tab.isNotEmpty() && it.tab.length <= MAX_TAB_ID_CHARS && it.profile.length <= MAX_PROFILE_CHARS && it.command.length <= MAX_COMMAND_CHARS }
+        }
+    }
+
+    internal companion object {
+        const val TAG = "GuestSessions"
+
+        /** The longest session id, profile and command a sessions answer may give: anything longer is no session. */
+        const val MAX_TAB_ID_CHARS = 128
+        const val MAX_PROFILE_CHARS = 256
+        const val MAX_COMMAND_CHARS = 16 * 1024
+    }
+}
+
+/**
+ * The closes of sessions no stream carries: each is owed to its guest's agent, and never sent to another's, until that
+ * agent took it or has no such session. Any thread.
+ */
+private class OwedCloses(private val appVersion: String) {
+    private class Close(val tab: String, val read: Long)
+
+    private val byGuest = HashMap<String, MutableList<Close>>()
+
+    /** Owes [guest] the close of [tab] and tries to deliver it over [dialer], off the caller's thread. */
+    fun close(guest: String, dialer: AgentDialer, tab: String, read: Long) {
+        val close = Close(tab, read)
+        synchronized(byGuest) { byGuest.getOrPut(guest) { mutableListOf() } += close }
+        Thread({ send(guest, dialer, close) }, "pty-close").apply { isDaemon = true }.start()
+    }
+
+    /** Tries each close owed to [guest] once; one that isn't known delivered, as on a cancellation, stays owed. */
+    suspend fun deliver(guest: String, dialer: AgentDialer) {
+        for (close in synchronized(byGuest) { byGuest[guest].orEmpty().toList() }) withContext(Dispatchers.IO) { send(guest, dialer, close) }
+    }
+
+    private fun send(guest: String, dialer: AgentDialer, close: Close) {
+        if (PtyBackend.closeKept(dialer, appVersion, close.tab, close.read)) synchronized(byGuest) { byGuest[guest]?.remove(close) }
+    }
+
+    fun of(guest: String): List<String> = synchronized(byGuest) { byGuest[guest].orEmpty().map { it.tab } }
+
+    fun forget(guest: String) {
+        synchronized(byGuest) { byGuest.remove(guest) }
+    }
+}

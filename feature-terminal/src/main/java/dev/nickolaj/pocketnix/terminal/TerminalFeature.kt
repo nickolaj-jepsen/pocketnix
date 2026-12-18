@@ -13,12 +13,8 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import java.io.File
-import java.io.IOException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,12 +28,10 @@ import org.json.JSONObject
 /**
  * The terminal tabs and the module's theme, on the main thread.
  *
- * Each attach gives a guest with no running terminal a first tab, and applies
- * the config's theme and font. A tab needs nothing from the control link, so
- * tabs open, run and reopen while it's down, and a link's drop leaves them to
- * their own streams. The guest's stop ends their streams, as a stop that only
- * disconnects leaves the agent running: the tabs stay, ended, and a tab whose
- * stream was lost reopens on its session if the agent kept it. A switch of guest
+ * Each attach gives the tabs their sessions back ([GuestSessions.linkUp]) and applies
+ * the config's theme and font. A link's drop leaves the tabs to
+ * their own streams. The guest's stop ends those, as a stop that only
+ * disconnects leaves the agent running: the tabs stay, ended. A switch of guest
  * takes them off the screen without closing their sessions, which come back as tabs
  * when that guest is attached again, and takes the next guest's saved colours. An agent without the
  * terminal feature gets no tabs and no theme.
@@ -54,8 +48,8 @@ class TerminalFeature(
     private val saveColors: (Map<String, String>) -> Unit,
     override val knobs: List<Knob<*>> = emptyList(),
     private val loadTypeface: (File) -> Typeface? = Typeface::createFromFile,
-    /** The active guest's id: whose agent a close the app owes is for. */
-    private val guestId: () -> String = { "" },
+    /** The active guest's id, for [GuestSessions]. */
+    guestId: () -> String = { "" },
     /** The tabs' links and shares; null without a screen. */
     val actions: TerminalActions? = null,
     /** Builds its part of the main screen; null for none. */
@@ -63,6 +57,9 @@ class TerminalFeature(
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_TERMINAL
+
+    /** The tabs' sessions in the guest. */
+    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId)
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
@@ -105,118 +102,8 @@ class TerminalFeature(
                 loadFont(theme.font, theme.fontSha256)
             }
         }
-        val reattaches = (control.link.value as? ControlChannel.Link.Up)?.serves(id, Wire.TERMINAL_REATTACH_VERSION) == true
-        if (reattaches) {
-            // One at a time: two would each give a listed session a tab, or reattach a tab twice.
-            val previous = restoring
-            restoring = scope.launch {
-                previous?.cancelAndJoin()
-                restoreSessions()
-            }
-        } else {
-            openFirstTab()
-        }
+        sessions.linkUp(scope)
     }
-
-    // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
-    private fun openFirstTab() {
-        if (tabs.all().none { it.kind is Tab.Kind.Pty && it.model.running }) openTab()
-    }
-
-    // The restore under way, on the main thread.
-    private var restoring: Job? = null
-
-    /**
-     * On the link's return to an agent that keeps sessions: delivers the closes it missed, then reattaches each dropped tab
-     * to its session, continuing its model from the bytes read, or ends it with [PtyBackend.SESSION_GONE] when the agent
-     * has none; a live session no tab shows, as after an app restart, gets a tab that replays the session's kept output,
-     * up to [Wire.MAX_SESSIONS] of them, however many the agent lists. A guest with no session at all gets a first tab. Cancelled, it does nothing more.
-     */
-    private suspend fun restoreSessions() {
-        val dialer = dialer() ?: return
-        val guest = guestId()
-        val hadRunning = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
-        for (close in synchronized(undeliveredCloses) { owed(guest).toList() }) {
-            // Kept until known delivered: a cancellation here leaves it for the next restore.
-            if (withContext(Dispatchers.IO) { PtyBackend.closeKept(dialer, appVersion, close.first, close.second) }) {
-                synchronized(undeliveredCloses) { owed(guest).remove(close) }
-            }
-        }
-        val live = try {
-            liveSessions()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "sessions: ${e.message}")
-            null
-        }
-        if (live == null) {
-            openFirstTab()
-            return
-        }
-        var started = 0
-        for (tab in tabs.all()) {
-            val kind = tab.kind as? Tab.Kind.Pty ?: continue
-            val old = backends[tab.id]?.takeIf { tab.ended && it.resumable } ?: continue
-            val next = if (live.any { it.tab == old.agentTab }) backend(kind.profile, kind.command, old.agentTab, old.received) else Gone
-            if (next == null) continue
-            if (tabs.resume(tab.id, next) { (next as? PtyBackend)?.agentTab.orEmpty() } == null) continue
-            if (next is PtyBackend) {
-                track(tab.id, next)
-                started++
-            } else {
-                backends.remove(tab.id)
-            }
-        }
-        // A resumed tab's id is its session's from the resume on, before the agent answers.
-        val taken = tabs.all().mapTo(HashSet()) { it.agentId }
-        var opened = 0
-        for (session in live) {
-            if (!taken.add(session.tab)) continue
-            if (opened == Wire.MAX_SESSIONS) {
-                Log.w(TAG, "sessions: no tab for ${session.tab} and the rest, past ${Wire.MAX_SESSIONS}")
-                break
-            }
-            val kind = Tab.Kind.Pty(session.profile.ifEmpty { "shell" }, session.command.ifEmpty { null })
-            // From the ring's start: a replay that doesn't start there is a gap the backend starts the model over at.
-            val backend = backend(kind.profile, kind.command, session.tab) ?: continue
-            tabs.open(kind, backend) { backend.agentTab }.also { track(it.id, backend) }
-            opened++
-            started++
-        }
-        if (!hadRunning && started == 0) openFirstTab()
-    }
-
-    private class Live(val tab: String, val profile: String, val command: String)
-
-    /** The agent's live sessions, in its order; an entry that isn't one, or is out of bounds, is left out. */
-    private suspend fun liveSessions(): List<Live> {
-        val a = control.call(JSONObject().put("type", Wire.TYPE_SESSIONS)).optJSONArray("sessions") ?: return emptyList()
-        return (0 until a.length()).mapNotNull { i ->
-            val s = a.optJSONObject(i) ?: return@mapNotNull null
-            val live = Live(s.optString("tab"), s.optString("profile"), s.optString("command"))
-            live.takeIf { it.tab.isNotEmpty() && it.tab.length <= MAX_TAB_ID_CHARS && it.profile.length <= MAX_PROFILE_CHARS && it.command.length <= MAX_COMMAND_CHARS }
-        }
-    }
-
-    /** What a tab whose session the agent no longer has continues on: it ends at once with the reason. */
-    private object Gone : TerminalBackend {
-        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyBackend.SESSION_GONE)
-        override fun write(data: ByteArray, offset: Int, count: Int) = throw IOException("the session is gone")
-        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = Unit
-        override fun close() = Unit
-    }
-
-    /**
-     * Per guest id, the sessions whose tab was closed while that guest's agent couldn't be reached, and the bytes read of
-     * each: closed on that guest's next attach, and never sent to another guest's agent.
-     */
-    private val undeliveredCloses = HashMap<String, MutableList<Pair<String, Long>>>()
-
-    private fun owed(guest: String): MutableList<Pair<String, Long>> = undeliveredCloses.getOrPut(guest) { mutableListOf() }
-
-    /** The ids of the sessions of [guest] whose close is still owed to its agent. */
-    internal fun owedCloses(guest: String): List<String> = synchronized(undeliveredCloses) { owed(guest).map { it.first } }
 
     override fun detach(closeWindows: Boolean) {
         if (!closeWindows) return
@@ -224,10 +111,7 @@ class TerminalFeature(
         tabs.disconnectAll()
     }
 
-    // Its agent is out of reach for good, so nothing would deliver them.
-    override fun guestRemoved(guest: GuestRecord) {
-        synchronized(undeliveredCloses) { undeliveredCloses.remove(guest.id) }
-    }
+    override fun guestRemoved(guest: GuestRecord) = sessions.forget(guest.id)
 
     override fun guestChanged(guest: GuestRecord) {
         // The old guest's sessions go on in its agent, and come back as tabs when it is attached again.
@@ -237,50 +121,15 @@ class TerminalFeature(
         applyColors(saved.orEmpty(), if (saved != null) "saved" else "default")
     }
 
-    /** A new terminal tab running [profile], or [command] when set; null while the agent can't be reached. */
-    fun openTab(profile: String? = null, command: String? = null): Tab? {
-        val cfg = control.config.value
-        val name = profile ?: cfg?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
-        val backend = backend(name, command) ?: return null
-        return tabs.open(Tab.Kind.Pty(name, command), backend) { backend.agentTab }.also { track(it.id, backend) }
-    }
+    /** [GuestSessions.open]. */
+    fun openTab(profile: String? = null, command: String? = null): Tab? = sessions.open(profile, command)
 
-    /**
-     * Starts ended tab [id] again ([Tabs.reopen]): its session, if the agent kept it through a lost link, else a new
-     * session of its profile and command; null if it can't.
-     */
-    fun reopenTab(id: Int): Tab? {
-        val kind = tabs.all().firstOrNull { it.id == id && it.ended }?.kind as? Tab.Kind.Pty ?: return null
-        val kept = backends[id]?.takeIf { it.resumable }
-        if (kept != null) {
-            // The model is still there: it continues from the bytes it has read.
-            val backend = backend(kind.profile, kind.command, kept.agentTab, kept.received) ?: return null
-            return tabs.resume(id, backend) { backend.agentTab }?.also { track(id, backend) }
-        }
-        val backend = backend(kind.profile, kind.command) ?: return null
-        return tabs.reopen(id, backend) { backend.agentTab }?.also { track(id, backend) }
-    }
+    /** [GuestSessions.reopen]. */
+    fun reopenTab(id: Int): Tab? = sessions.reopen(id)
 
     /** Starts every ended terminal tab again, each in its place. */
     fun reopenEndedTabs() {
         for (tab in tabs.all().filter { it.ended }) reopenTab(tab.id)
-    }
-
-    private fun backend(profile: String, command: String?, reattach: String? = null, offset: Long = 0): PtyBackend? {
-        if (unserved) return null
-        val guest = guestId()
-        return dialer()?.let {
-            PtyBackend(it, profile, appVersion, command, reattach, offset) { tab, read -> synchronized(undeliveredCloses) { owed(guest) += tab to read } }
-        }
-    }
-
-    /** Each terminal tab's backend, by tab id: whether its session can be reattached. */
-    private val backends = HashMap<Int, PtyBackend>()
-
-    private fun track(id: Int, backend: PtyBackend) {
-        val open = tabs.all().mapTo(HashSet()) { it.id }
-        backends.keys.retainAll(open)
-        backends[id] = backend
     }
 
     /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */
@@ -402,10 +251,5 @@ class TerminalFeature(
         const val TAG = "TerminalFeature"
         const val HISTORY_LIMIT = 1000
         const val SHOWN_POLL_MS = 20L
-
-        /** The longest session id, profile and command a sessions answer may give: anything longer is no session. */
-        const val MAX_TAB_ID_CHARS = 128
-        const val MAX_PROFILE_CHARS = 256
-        const val MAX_COMMAND_CHARS = 16 * 1024
     }
 }

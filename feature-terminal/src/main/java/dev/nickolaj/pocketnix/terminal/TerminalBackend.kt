@@ -27,9 +27,6 @@ interface TerminalBackend {
     /** The guest's streams are ending under the session: as [close], for a backend that can't tell a hang-up from a lost link. */
     fun disconnect() = close()
 
-    /** Its tab is closed, after [close]: a session that outlived the backend's end, kept for a reattach, ends too. */
-    fun discard() {}
-
     companion object {
         /** A full reset (RIS) and the scrollback's erasure (ED 3), which both engines take. */
         internal val START_OVER = "\u001bc\u001b[3J".toByteArray()

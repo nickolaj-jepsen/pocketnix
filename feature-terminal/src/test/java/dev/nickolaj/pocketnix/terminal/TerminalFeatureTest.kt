@@ -45,6 +45,7 @@ import org.junit.Test
 class TerminalFeatureTest {
     private val harness = FeatureHarness()
     private val agents = mutableListOf<FakeAgent>()
+    private val guests = mutableListOf<FakeGuest>()
     private val cache = Files.createTempDirectory("terminal-feature").toFile()
     private val saved = LinkedBlockingQueue<Map<String, String>>()
 
@@ -52,6 +53,7 @@ class TerminalFeatureTest {
     fun tearDown() {
         harness.close()
         agents.forEach { it.close() }
+        guests.forEach { it.close() }
         cache.deleteRecursively()
     }
 
@@ -78,98 +80,16 @@ class TerminalFeatureTest {
         }
     }
 
-    /**
-     * A guest whose control stream pushes [config] and stays until [dropControl]
-     * ends it, whose pty streams are recorded in [ptys] and write [output], and
-     * whose font stream sends [font].
-     */
-    private inner class Guest(
-        private val config: JSONObject = JSONObject().put("type", Wire.TYPE_CONFIG),
-        private val output: String = "",
-        private val font: ByteArray = ByteArray(0),
+    private fun guest(
+        config: JSONObject = JSONObject().put("type", Wire.TYPE_CONFIG),
+        output: String = "",
+        font: ByteArray = ByteArray(0),
         features: Map<String, Int>? = Protocol.FEATURES,
         refuse: (JSONObject) -> Refusal? = { null },
-        /** The ids its new sessions get, in order; the last repeats. */
-        private val tabIds: List<String> = listOf("agent-tab")
-    ) {
-        private val opened = AtomicInteger()
+        tabIds: List<String> = listOf("agent-tab")
+    ) = FakeGuest(config, output, font, features, refuse, tabIds).also { guests += it }
 
-        /** The tab ids its sessions request lists as live. */
-        @Volatile var live: List<String> = emptyList()
-
-        /** The sessions request's whole answer, instead of [live]'s. */
-        @Volatile var listing: JSONArray? = null
-        val ptys = LinkedBlockingQueue<JSONObject>()
-
-        /** The tab ids of the sessions a stream told to close. */
-        val closes = LinkedBlockingQueue<String>()
-        val typed = ByteArrayOutputStream()
-
-        @Volatile private var drop = CountDownLatch(1)
-
-        val agent = FakeAgent(
-            refuse = refuse,
-            features = features,
-            answer = { hello ->
-                when (hello.optString("stream")) {
-                    Wire.STREAM_PTY -> mapOf("tab" to hello.optString("tab").ifEmpty { tabIds[minOf(opened.getAndIncrement(), tabIds.lastIndex)] })
-                    Wire.STREAM_FONT -> mapOf("size" to font.size)
-                    else -> emptyMap()
-                }
-            }
-        ) { c -> serve(c) }.also { agents += it }
-
-        val dialer: AgentDialer get() = agent.dialer
-
-        private fun serve(c: FakeConn) {
-            when (c.hello.optString("stream")) {
-                Wire.STREAM_CONTROL -> {
-                    c.send(config)
-                    Thread {
-                        while (true) {
-                            val req = c.readJson() ?: break
-                            if (req.optString("type") != Wire.TYPE_SESSIONS) continue
-                            val sessions = listing ?: JSONArray(live.map { JSONObject().put("tab", it).put("profile", "shell").put("end", 0) })
-                            c.send(JSONObject().put("type", Wire.TYPE_SESSIONS).put("id", req.getInt("id")).put("sessions", sessions))
-                        }
-                    }.apply { isDaemon = true }.start()
-                    drop.await()
-                }
-
-                Wire.STREAM_PTY -> {
-                    ptys.put(c.hello)
-                    if (output.isNotEmpty()) Frames.write(c.output, Frames.DATA, output.toByteArray())
-                    while (true) {
-                        val f = Frames.read(c.input) ?: break
-                        if (f.type == Frames.DATA) synchronized(typed) { typed.write(f.payload) }
-                        if (f.type == Frames.CLOSE) {
-                            // A close ends the session, so a later list leaves it out.
-                            live -= c.hello.optString("tab")
-                            closes.put(c.hello.optString("tab"))
-                        }
-                    }
-                }
-
-                Wire.STREAM_FONT -> {
-                    c.output.write(font)
-                    c.output.flush()
-                }
-            }
-        }
-
-        /** Ends the control stream, as an agent restart does; the channel dials again. */
-        fun dropControl() {
-            val old = drop
-            drop = CountDownLatch(1)
-            old.countDown()
-        }
-
-        fun typed(): String = synchronized(typed) { typed.toString(Charsets.UTF_8.name()) }
-
-        fun nextPty(): JSONObject = checkNotNull(ptys.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no pty stream" }
-    }
-
-    private fun feature(guest: Guest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = featureOn({ guest?.dialer }, savedColors, loadTypeface)
+    private fun feature(guest: FakeGuest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = featureOn({ guest?.dialer }, savedColors, loadTypeface)
 
     private fun featureOn(dialer: () -> AgentDialer?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }, guestId: () -> String = { "" }) = TerminalFeature(
         Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"),
@@ -184,12 +104,12 @@ class TerminalFeatureTest {
     )
 
     /** A terminal feature hosted on [first], which [switchTo] moves to other guests as a guest switch does. */
-    private inner class Switching(first: Pair<String, Guest>) {
+    private inner class Switching(first: Pair<String, FakeGuest>) {
         @Volatile private var current = first
         val terminal = featureOn({ current.second.dialer }, guestId = { current.first })
         private val host = harness.start(AgentDialer { current.second.dialer.dial() }, listOf(terminal))
 
-        fun switchTo(next: Pair<String, Guest>) = harness.onHost {
+        fun switchTo(next: Pair<String, FakeGuest>) = harness.onHost {
             host.switchGuest {
                 current = next
                 harness.control.start(next.second.dialer)
@@ -238,7 +158,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aBootLandsInAShellAndAReconnectKeepsIt() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         val attaches = Attaches()
         harness.start(guest.dialer, listOf(terminal, attaches))
@@ -254,7 +174,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aReconnectWithNoRunningTabOpensOne() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
         guest.nextPty()
@@ -265,14 +185,14 @@ class TerminalFeatureTest {
 
     @Test
     fun aLegacyAgentGetsATab() {
-        val guest = Guest(features = null)
+        val guest = guest(features = null)
         harness.start(guest.dialer, listOf(feature(guest)))
         guest.nextPty()
     }
 
     @Test
     fun anAgentWithoutTheTerminalFeatureGetsNoTabsAndNoTheme() {
-        val guest = Guest(themed(mapOf("background" to "#1e1e2e")), features = Protocol.FEATURES - Wire.FEATURE_TERMINAL)
+        val guest = guest(themed(mapOf("background" to "#1e1e2e")), features = Protocol.FEATURES - Wire.FEATURE_TERMINAL)
         val terminal = feature(guest)
         val attaches = Attaches()
         harness.start(guest.dialer, listOf(terminal, attaches))
@@ -285,7 +205,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aTabOpensWhileTheLinkIsDown() {
-        val guest = Guest(refuse = { h -> if (h.optString("stream") == Wire.STREAM_CONTROL) Refusal("no", Wire.CODE_DISABLED) else null })
+        val guest = guest(refuse = { h -> if (h.optString("stream") == Wire.STREAM_CONTROL) Refusal("no", Wire.CODE_DISABLED) else null })
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
 
@@ -306,7 +226,7 @@ class TerminalFeatureTest {
 
     @Test
     fun anEndedTabReopensInPlace() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
         guest.nextPty()
@@ -325,31 +245,9 @@ class TerminalFeatureTest {
         assertSame(again, harness.onHost { terminal.tabs.all().first { it.id == tab.id } })
     }
 
-    /** Lets [terminal] open its first tab on [guest], loses the tab's stream and returns the tab reopened. */
-    private fun dropAndReopen(guest: Guest, terminal: TerminalFeature): Tab {
-        harness.start(guest.dialer, listOf(terminal))
-        guest.nextPty()
-        val tab = harness.onHost { terminal.running().single() }
-        harness.onHost { tab.model.disconnect() }
-        harness.awaitTrue("the tab's end") {
-            tab.drainOutput()
-            tab.ended
-        }
-        return harness.onHost { terminal.reopenTab(tab.id) }!!
-    }
-
-    @Test
-    fun aDroppedTabReattachesItsSession() {
-        val guest = Guest()
-        dropAndReopen(guest, feature(guest))
-        val hello = guest.nextPty()
-        assertEquals("agent-tab", hello.getString("tab"))
-        assertEquals(0L, hello.getLong("offset"))
-    }
-
     @Test
     fun aDroppedTabReattachesWhenTheLinkReturnsAndEndsWhenItsSessionIsGone() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         val attaches = Attaches()
         harness.start(guest.dialer, listOf(terminal, attaches))
@@ -378,64 +276,14 @@ class TerminalFeatureTest {
         harness.awaitTrue("the reconnect") { attaches.count.get() == 3 }
         harness.awaitTrue("the end with the reason") {
             tab.drainOutput()
-            tab.ended && tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyBackend.SESSION_GONE)
+            tab.ended && tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyEnd.GONE_TEXT)
         }
-    }
-
-    @Test
-    fun aCloseTheAgentCouldNotTakeIsDeliveredWhenTheLinkReturns() {
-        val down = java.util.concurrent.atomic.AtomicBoolean(true)
-        val guest = Guest(refuse = { h -> if (down.get() && h.has("tab")) Refusal("unreachable", Wire.CODE_DISABLED) else null })
-        val terminal = feature(guest)
-        val attaches = Attaches()
-        harness.start(guest.dialer, listOf(terminal, attaches))
-        guest.nextPty()
-        val tab = harness.onHost { terminal.running().single() }
-        harness.onHost { tab.model.disconnect() }
-        harness.awaitTrue("the tab's end") {
-            tab.drainOutput()
-            tab.ended
-        }
-        harness.onHost { terminal.tabs.close(tab.id) }
-        // The close's dial is refused: nothing reaches the session.
-        harness.awaitTrue("the refused close") { guest.agent.connections.get() >= 3 }
-        assertNull(guest.closes.poll())
-
-        down.set(false)
-        guest.dropControl()
-        assertEquals("agent-tab", guest.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
-    }
-
-    @Test
-    fun aReattachWhoseDialFailedAsksForTheSameOffsetAgain() {
-        val busy = java.util.concurrent.atomic.AtomicBoolean(true)
-        val guest = Guest(output = "hello", refuse = { h -> Refusal("busy", Wire.CODE_BUSY).takeIf { h.has("tab") && busy.getAndSet(false) } })
-        val terminal = feature(guest)
-        harness.start(guest.dialer, listOf(terminal))
-        guest.nextPty()
-        val tab = harness.onHost { terminal.running().single() }
-        harness.awaitTrue("the output") {
-            tab.drainOutput()
-            "hello" in tab.model.transcript(TerminalModel.Screen.ACTIVE)
-        }
-        harness.onHost { tab.model.disconnect() }
-        harness.awaitTrue("the tab's end") {
-            tab.drainOutput()
-            tab.ended
-        }
-        val refused = harness.onHost { terminal.reopenTab(tab.id) }!!
-        harness.awaitTrue("the refused reattach") {
-            refused.drainOutput()
-            refused.ended
-        }
-        harness.onHost { terminal.reopenTab(tab.id) }!!
-        assertEquals("hello".length.toLong(), guest.nextPty().getLong("offset"))
     }
 
     @Test
     fun aSwitchAwayAndBackFindsTheSameSessionsAttached() {
-        val a = Guest(tabIds = listOf("a-1", "a-2"))
-        val b = Guest(tabIds = listOf("b-1"))
+        val a = guest(tabIds = listOf("a-1", "a-2"))
+        val b = guest(tabIds = listOf("b-1"))
         val switching = Switching("A" to a)
         a.nextPty()
         harness.onHost { switching.terminal.openTab() }
@@ -452,8 +300,8 @@ class TerminalFeatureTest {
 
     @Test
     fun aSwitchSendsNoCloseToEitherAgentForALostTabOrALiveOne() {
-        val a = Guest(tabIds = listOf("a-1", "a-2"))
-        val b = Guest(tabIds = listOf("b-1"))
+        val a = guest(tabIds = listOf("a-1", "a-2"))
+        val b = guest(tabIds = listOf("b-1"))
         val switching = Switching("A" to a)
         a.nextPty()
         harness.onHost { switching.terminal.openTab() }
@@ -472,115 +320,8 @@ class TerminalFeatureTest {
     }
 
     @Test
-    fun aRemovedGuestsOwedClosesAreDropped() {
-        val a = Guest(refuse = { h -> if (h.has("tab")) Refusal("unreachable", Wire.CODE_DISABLED) else null }, tabIds = listOf("a-1"))
-        val switching = Switching("A" to a)
-        a.nextPty()
-        a.live = listOf("a-1")
-        switching.lose("a-1")
-        harness.onHost { switching.terminal.tabs.close(switching.terminal.tabs.all().first { it.agentId == "a-1" }.id) }
-        harness.awaitTrue("the refused close") { switching.terminal.owedCloses("A").isNotEmpty() }
-
-        switching.switchTo("B" to Guest(tabIds = listOf("b-1")))
-        harness.onHost { switching.terminal.guestRemoved(GuestRecord.Remote("A", "A", GuestRecord.Transport.TCP, "h", 1, "", "", null)) }
-        assertEquals(emptyList<String>(), switching.terminal.owedCloses("A"))
-    }
-
-    @Test
-    fun aCloseOwedToOneGuestIsNotSentToAnotherAndIsDeliveredWhenItIsAttachedAgain() {
-        val down = java.util.concurrent.atomic.AtomicBoolean(true)
-        val a = Guest(refuse = { h -> if (down.get() && h.has("tab")) Refusal("unreachable", Wire.CODE_DISABLED) else null }, tabIds = listOf("a-1"))
-        val b = Guest(tabIds = listOf("b-1"))
-        val switching = Switching("A" to a)
-        a.nextPty()
-        a.live = listOf("a-1")
-        switching.lose("a-1")
-        harness.onHost { switching.terminal.tabs.close(switching.terminal.tabs.all().first { it.agentId == "a-1" }.id) }
-        harness.awaitTrue("the refused close") { switching.terminal.owedCloses("A").isNotEmpty() }
-
-        switching.switchTo("B" to b)
-        harness.awaitTrue("B's first tab") { switching.tabIds() == listOf("b-1") }
-        assertNull(b.closes.poll())
-        assertEquals(listOf("a-1"), switching.terminal.owedCloses("A"))
-
-        down.set(false)
-        switching.switchTo("A" to a)
-        assertEquals("a-1", a.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
-        assertNull(b.closes.poll())
-    }
-
-    /** The tabs [listing] gets an app that has none, by their session ids. */
-    private fun restoredTabs(listing: JSONArray): List<String> {
-        val guest = Guest().apply { this.listing = listing }
-        val terminal = feature(guest)
-        harness.start(guest.dialer, listOf(terminal))
-        harness.awaitTrue("the restore") { terminal.tabs.all().any { it.kind is Tab.Kind.Pty } }
-        return harness.onHost { terminal.tabs.all().filter { it.kind is Tab.Kind.Pty }.map { it.agentId } }
-    }
-
-    private fun listed(tab: String, profile: String = "shell", command: String = "") = JSONObject().put("tab", tab).put("profile", profile).put("command", command)
-
-    @Test
-    fun aSessionsAnswerGetsATabForEachWellFormedSessionOnce() {
-        val listing = JSONArray()
-            .put(listed("twice"))
-            .put(listed("twice"))
-            .put(listed(""))
-            .put("not a session")
-            .put(listed("long-profile", profile = "p".repeat(TerminalFeature.MAX_PROFILE_CHARS + 1)))
-            .put(listed("long-command", command = "c".repeat(TerminalFeature.MAX_COMMAND_CHARS + 1)))
-            .put(listed("t".repeat(TerminalFeature.MAX_TAB_ID_CHARS + 1)))
-            .put(listed("kept"))
-        assertEquals(listOf("twice", "kept"), restoredTabs(listing))
-    }
-
-    @Test
-    fun aSessionsAnswerGetsNoMoreThanTheCapOfTabs() {
-        val ids = (0..Wire.MAX_SESSIONS).map { "s$it" }
-        val listing = JSONArray(ids.map { listed(it) })
-        assertEquals(ids.dropLast(1), restoredTabs(listing))
-    }
-
-    @Test
-    fun aDroppedTabOfAnOlderAgentStartsANewSession() {
-        val guest = Guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1))
-        dropAndReopen(guest, feature(guest))
-        assertFalse(guest.nextPty().has("tab"))
-    }
-
-    @Test
-    fun closingADroppedTabReattachesItsSessionToEndIt() {
-        val guest = Guest()
-        val terminal = feature(guest)
-        harness.start(guest.dialer, listOf(terminal))
-        guest.nextPty()
-        val tab = harness.onHost { terminal.running().single() }
-        harness.onHost { tab.model.disconnect() }
-        harness.awaitTrue("the tab's end") {
-            tab.drainOutput()
-            tab.ended
-        }
-        harness.onHost { terminal.tabs.close(tab.id) }
-        assertEquals("agent-tab", guest.nextPty().getString("tab"))
-    }
-
-    @Test
-    fun aSessionTheAgentNoLongerHasEndsItsTabAndTheNextReopenStartsAgain() {
-        val guest = Guest(refuse = { hello -> Refusal("no session", Wire.CODE_NOT_FOUND).takeIf { hello.has("tab") } })
-        val terminal = feature(guest)
-        val gone = dropAndReopen(guest, terminal)
-        harness.awaitTrue("the reattach's refusal") {
-            gone.drainOutput()
-            gone.ended
-        }
-        assertTrue(harness.onHost { gone.model.transcript(TerminalModel.Screen.ACTIVE) }.contains(PtyBackend.SESSION_GONE))
-        harness.onHost { terminal.reopenTab(gone.id) }!!
-        assertFalse(guest.nextPty().has("tab"))
-    }
-
-    @Test
     fun typingReachesTheTabsStream() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
         guest.nextPty()
@@ -592,7 +333,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aDebugTabOpensOnceTheAgentIsUpAndGetsItsInput() {
-        val guest = Guest()
+        val guest = guest()
         val terminal = feature(guest)
         val pending = harness.scope.async { terminal.debugOpenTab("", "ls", enter = true) }
         assertFalse("waits for the agent", pending.isCompleted)
@@ -632,7 +373,7 @@ class TerminalFeatureTest {
 
     @Test
     fun tabLinesKeepTheFormThatControlWaitParses() {
-        val guest = Guest(output = "hello\r\nworld\r\n")
+        val guest = guest(output = "hello\r\nworld\r\n")
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
         guest.nextPty()
@@ -660,7 +401,7 @@ class TerminalFeatureTest {
 
     @Test
     fun aNewTabTakesTheThemeInForce() {
-        val guest = Guest(themed(mapOf("background" to "#102030")), output = "\u001b]11;?\u0007")
+        val guest = guest(themed(mapOf("background" to "#102030")), output = "\u001b]11;?\u0007")
         val terminal = feature(guest)
         harness.start(guest.dialer, listOf(terminal))
         harness.awaitTrue("the theme") { terminal.themeRevision.value == 1 }
@@ -674,7 +415,7 @@ class TerminalFeatureTest {
     @Test
     fun theModulesThemeAppliesAndIsSaved() {
         val colors = mapOf("background" to "#1e1e2e")
-        val guest = Guest(themed(colors))
+        val guest = guest(themed(colors))
         val terminal = feature(guest)
         assertEquals("default", terminal.themeLine().substringAfter("source="))
         harness.start(guest.dialer, listOf(terminal))
@@ -685,7 +426,7 @@ class TerminalFeatureTest {
 
     @Test
     fun anAgentRestartKeepsTheThemeAndAGuestStopForgetsIt() {
-        val guest = Guest(themed(mapOf("background" to "#1e1e2e")))
+        val guest = guest(themed(mapOf("background" to "#1e1e2e")))
         val terminal = feature(guest)
         val attaches = Attaches()
         harness.start(guest.dialer, listOf(terminal, attaches))
@@ -707,7 +448,7 @@ class TerminalFeatureTest {
         val font = "not really a font".toByteArray()
         val sha = MessageDigest.getInstance("SHA-256").digest(font).joinToString("") { "%02x".format(it) }
         val loaded = LinkedBlockingQueue<File>()
-        val guest = Guest(themed(font = "/etc/font.ttf", sha = sha), font = font)
+        val guest = guest(themed(font = "/etc/font.ttf", sha = sha), font = font)
         harness.start(
             guest.dialer,
             listOf(
