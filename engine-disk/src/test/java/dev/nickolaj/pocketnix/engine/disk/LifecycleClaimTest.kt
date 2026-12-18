@@ -26,6 +26,8 @@ class LifecycleClaimTest {
         override val dialer = AgentDialer { throw IOException("no agent") }
         override val launched = Launched(gpu = "none", gpuAsked = false, gpuRefused = false, guestRam = false, virtioSnd = false)
         var quits = true
+        var dies = true
+        val stopped = CountDownLatch(1)
         val killed = CountDownLatch(1)
         var outcome: BootOutcome = BootOutcome.Stopped
 
@@ -37,12 +39,13 @@ class LifecycleClaimTest {
         }
 
         override fun stop() {
+            stopped.countDown()
             if (quits) end()
         }
 
         override fun kill() {
             killed.countDown()
-            end()
+            if (dies) end()
         }
 
         override fun outcome(stopRequested: Boolean) = if (stopRequested) BootOutcome.Stopped else outcome
@@ -116,6 +119,34 @@ class LifecycleClaimTest {
         gate.countDown()
         // Nobody else would end a VM that ignores its stop.
         assertTrue(boots.single().killed.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        awaitFree()
+    }
+
+    /** A slow tab holds up the line a stop writes as it gives up, and the launch returns meanwhile. */
+    @Test
+    fun aLaunchReturningBeforeItsEndShowsKeepsTheDiskUntilItsVmEnds() {
+        val launched = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        onLaunch = {
+            it.quits = false
+            it.dies = false
+            launched.countDown()
+            gate.await()
+        }
+        val launching = LocalVmLifecycle("test", launcher, timings.copy(launchMs = TIMEOUT_MS, noteWaitMs = TIMEOUT_MS), claim)
+        val console = ConsoleLog()
+        console.listen { _, _, _ ->
+            gate.countDown()
+            boots.single().stopped.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }
+        launching.start({ VmSettings(memoryMb = 512, cpus = 1, network = false) }, console)
+        assertTrue(launched.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        launching.forceStop()
+        launching.awaitState { it == VmState.Stopped }
+        val boot = boots.single()
+        assertTrue("a stop it ignores is followed up", boot.killed.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertTrue("its VM is still there", claim.held)
+        boot.end()
         awaitFree()
     }
 
