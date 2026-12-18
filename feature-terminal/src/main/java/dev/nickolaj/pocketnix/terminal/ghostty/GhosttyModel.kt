@@ -7,56 +7,35 @@ import androidx.annotation.VisibleForTesting
 import dev.nickolaj.pocketnix.terminal.BufferRow
 import dev.nickolaj.pocketnix.terminal.LinkAt
 import dev.nickolaj.pocketnix.terminal.Paste
+import dev.nickolaj.pocketnix.terminal.RunEngine
+import dev.nickolaj.pocketnix.terminal.SessionRun
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalCounters
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalPalette
-import java.io.IOException
 import java.lang.ref.Cleaner
 import java.nio.ByteBuffer
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * A [TerminalModel] on libghostty-vt. The native terminal lives from the first
  * [resize] until the model is collected, and an overlapping native call would
  * crash the process, so each holds [lock] whatever thread it comes from.
  */
-class GhosttyModel internal constructor(private var backend: TerminalBackend, private val scrollback: Int, version: String) : TerminalModel {
+class GhosttyModel internal constructor(backend: TerminalBackend, private val scrollback: Int, version: String) : TerminalModel {
     private val version = version.toByteArray()
     private val lock = Any()
     private var handle = 0L
     private var palette: TerminalPalette? = null
 
-    private val output = OutputQueue(OUTPUT_BYTES)
-    private val outputBatch = ByteArray(SLICE_BYTES)
-
-    // Replaced by a resume: the input thread of the run before it writes only to its own backend, ending on the old
-    // queue's end marker, and counts only against its own pending input.
-    private var input = LinkedBlockingQueue<ByteArray>()
-    private var pendingInput = AtomicLong()
     private val handler = Handler(Looper.getMainLooper())
-    private val drainScheduled = AtomicBoolean()
-    private val drain = Runnable { drainMessage() }
     private val dropCopy = Runnable { synchronized(lock) { GhosttyNative.dropCopy(handle) } }
-    private val endHold = Runnable { endHeldFrame() }
-    private var holdTimed = false
-
-    // The last of each in a batch: each is a call into Android a few bytes can ask for, and the later one replaces the earlier.
-    private var copyInBatch: GhosttyEvent.Copy? = null
-    private var notifyInBatch: GhosttyEvent.Notify? = null
-
-    /** What the backend reported, for the main thread to act on. */
-    @Volatile private var exit: Exit? = null
-
-    private class Exit(val status: Int?, val reason: String?)
 
     override var listener: TerminalModel.Listener? = null
     override val counters = TerminalCounters()
 
-    @Volatile override var running = true
-        private set
+    private val engine = Engine()
+    private val run = SessionRun(engine, backend, counters) { listener }
+    override val running: Boolean get() = run.running
 
     @Volatile override var title: String? = null
         private set
@@ -67,211 +46,101 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     private inline fun <T> native(none: T, call: (Long) -> T): T = synchronized(lock) { if (handle == 0L) none else call(handle) }
 
     override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
-        size = intArrayOf(columns, rows, cellWidthPixels, cellHeightPixels)
-        if (synchronized(lock) { handle != 0L }) {
-            if (running) backend.resize(columns, rows, cellWidthPixels, cellHeightPixels)
+        val started = synchronized(lock) { handle != 0L }
+        if (!started && !create(columns, rows, cellWidthPixels, cellHeightPixels)) return
+        run.resize(columns, rows, cellWidthPixels, cellHeightPixels)
+        if (started) {
             native(Unit) { GhosttyNative.resize(it, columns, rows, cellWidthPixels, cellHeightPixels) }
             takeEvents()
-        } else {
-            start(columns, rows, cellWidthPixels, cellHeightPixels)
         }
     }
 
-    private fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) {
+    private fun create(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int): Boolean {
         val created = GhosttyNative.create(columns, rows, cellWidthPixels, cellHeightPixels, scrollback, version)
         if (created == 0L) {
             Log.e(TAG, "no memory for a terminal")
-            return
+            return false
         }
         synchronized(lock) { handle = created }
         CLEANER.register(this, Free(created))
         palette?.let(::applyTheme)
-        startInput()
-        backend.start(columns, rows, cellWidthPixels, cellHeightPixels, Sink())
+        return true
     }
-
-    private fun startInput() {
-        val queue = input
-        val pending = pendingInput
-        val to = backend
-        Thread({ writeInput(queue, pending, to) }, "GhosttyInput").apply { isDaemon = true }.start()
-    }
-
-    // The terminal's size last known, for a resumed backend to start at.
-    private var size = intArrayOf(0, 0, 0, 0)
 
     // Holds no model, or the model could never be collected.
     private class Free(private val handle: Long) : Runnable {
         override fun run() = GhosttyNative.free(handle)
     }
 
-    private inner class Sink : TerminalBackend.Sink {
-        override fun onOutput(data: ByteArray, offset: Int, count: Int): Boolean {
-            if (count == 0) return running
-            return output.write(data, offset, count, queued = ::scheduleDrain)
+    private inner class Engine : RunEngine {
+        // Bytes don't bound the time: two can clear the scrollback or reflow it. A message takes slices this small until its
+        // time is up, so input gets its turn: an app-not-responding kill powers off the VM.
+        override val sliceBytes = 256
+        override val messageNs = 8_000_000L
+
+        // A hold ended since the last [frame].
+        var released = false
+
+        override fun take(bytes: ByteArray, count: Int) {
+            native(Unit) { GhosttyNative.write(it, bytes, 0, count) }
+            takeEvents()
         }
 
-        override fun onReplay(data: ByteArray, offset: Int, count: Int): Boolean {
-            if (count == 0) return running
-            return output.write(data, offset, count, replay = true, queued = ::scheduleDrain)
-        }
-
-        override fun onExit(status: Int?, reason: String?) {
-            exit = Exit(status, reason)
-            scheduleDrain()
-        }
-    }
-
-    private fun scheduleDrain() {
-        if (drainScheduled.compareAndSet(false, true)) handler.post(drain)
-    }
-
-    /** Takes in all the backend delivered, and the end if it was reported, as the main thread's messages do: android.jar's stub `Handler` never runs one. */
-    @VisibleForTesting
-    fun drainOutput() {
-        do drainMessage() while (drainScheduled.get())
-    }
-
-    /** One message on the main thread: what's queued, for as long as [DRAIN_NS] lasts, and the end once nothing is left. */
-    @VisibleForTesting
-    internal fun drainMessage() {
-        drainScheduled.set(false)
-        if (!running) return
-        val ended = exit
-        // A backend still delivering past its end can't put that off.
-        if (ended != null) output.close()
-        val start = System.nanoTime()
-        var n = 0
-        do {
-            val read = output.read(outputBatch)
-            if (read == 0) break
-            feed(outputBatch, read, output.replayed)
-            n += read
-        } while (System.nanoTime() - start < DRAIN_NS)
-        if (n > 0) {
-            counters.appended(n, start, System.nanoTime())
-            deliverBatch()
-            // Output inside a synchronized update shows when its close arrives, in one piece, or when the program has been too long about it.
-            if (native(false, GhosttyNative::synchronizedOutput)) {
-                if (!holdTimed) {
-                    holdTimed = true
-                    handler.postDelayed(endHold, MAX_HOLD_MS)
-                }
-            } else {
-                handler.removeCallbacks(endHold)
-                holdTimed = false
-                listener?.screenChanged()
+        override fun frame(): RunEngine.Frame {
+            val shown = released
+            released = false
+            return when {
+                !native(false, GhosttyNative::synchronizedOutput) -> RunEngine.Frame.SHOWN
+                shown -> RunEngine.Frame.HELD_AGAIN
+                else -> RunEngine.Frame.HELD
             }
         }
-        if (!output.isEmpty) {
-            scheduleDrain()
-        } else if (ended != null) {
-            end(ended)
-        }
+
+        override fun endHold() = native(Unit, GhosttyNative::endHold)
+
+        override fun abortSequence() = take(CAN, CAN.size)
     }
 
-    /** Lets go of a program's hold on the screen. As [drainOutput], for a test: the stub `Handler` runs no timer. */
+    /** [SessionRun.drainOutput]. */
     @VisibleForTesting
-    fun endHeldFrame() {
-        holdTimed = false
-        native(Unit, GhosttyNative::endHold)
-        listener?.screenChanged()
-    }
+    fun drainOutput() = run.drainOutput()
 
-    private fun end(exit: Exit) {
-        running = false
-        input.offer(END_OF_INPUT)
-        backend.close()
-        // CAN: the output can have stopped inside a sequence, which would swallow this.
-        val banner = "\u0018\r\n[${describeExit(exit)} - press Enter]".toByteArray()
-        feed(banner, banner.size)
-        listener?.screenChanged()
-        listener?.finished()
-    }
+    /** [SessionRun.drainMessage]. */
+    @VisibleForTesting
+    internal fun drainMessage() = run.drainMessage()
 
-    // TerminalSession.describeExit's words, for a tab to end the same on either engine.
-    private fun describeExit(exit: Exit): String {
-        exit.reason?.let { return it }
-        val status = exit.status ?: return "Process completed"
-        return when {
-            status > 0 -> "Process completed (code $status)"
-            status < 0 -> "Process completed (signal ${-status})"
-            else -> "Process completed"
-        }
-    }
+    /** [SessionRun.endHeldFrame]. */
+    @VisibleForTesting
+    fun endHeldFrame() = run.endHeldFrame()
 
-    /**
-     * Takes [bytes] in; a [replay]'s answers, bell, notifications and clipboard writes are dropped, as its program made
-     * them long ago, while its title and colours apply.
-     */
-    private fun feed(bytes: ByteArray, count: Int, replay: Boolean = false) {
-        native(Unit) { GhosttyNative.write(it, bytes, 0, count) }
-        takeEvents(replay)
-    }
-
-    private fun takeEvents(replay: Boolean = false) {
+    private fun takeEvents() {
         for (event in GhosttyEvent.decode(native(null, GhosttyNative::takeEvents))) {
             when (event) {
-                is GhosttyEvent.Reply -> if (!replay) send(event.bytes)
+                is GhosttyEvent.Reply -> run.reply(event.bytes)
 
-                GhosttyEvent.Bell -> if (!replay) listener?.bell()
+                GhosttyEvent.Bell -> run.bell()
 
                 GhosttyEvent.Title -> {
                     refreshTitle()
-                    listener?.titleChanged()
+                    run.titleChanged()
                 }
 
-                is GhosttyEvent.Notify -> if (!replay) notifyInBatch = event
+                is GhosttyEvent.Notify -> run.notify(event.title, event.body)
 
-                is GhosttyEvent.Copy -> if (!replay) copyInBatch = event
+                is GhosttyEvent.Copy -> run.copy(event.text)
 
-                GhosttyEvent.Colors -> listener?.colorsChanged()
+                GhosttyEvent.Colors -> run.colorsChanged()
 
-                GhosttyEvent.Frame -> listener?.screenChanged()
+                GhosttyEvent.Frame -> engine.released = true
             }
         }
-    }
-
-    private fun deliverBatch() {
-        val copy = copyInBatch
-        val notify = notifyInBatch
-        copyInBatch = null
-        notifyInBatch = null
-        copy?.let { listener?.copy(it.text) }
-        notify?.let { listener?.notify(it.title, it.body) }
     }
 
     private fun refreshTitle() {
         title = native(null, GhosttyNative::title)?.let { String(it) }
     }
 
-    private fun writeInput(input: LinkedBlockingQueue<ByteArray>, pending: AtomicLong, backend: TerminalBackend) {
-        try {
-            while (true) {
-                val chunk = input.take()
-                if (chunk === END_OF_INPUT) return
-                pending.addAndGet(-chunk.size.toLong())
-                backend.write(chunk, 0, chunk.size)
-            }
-        } catch (_: IOException) {
-            // The backend reports the end through onExit.
-        } catch (_: InterruptedException) {
-            // As above.
-        }
-    }
-
-    // Never blocks the main thread on a backend that isn't reading, as a console before the guest's tty is up.
-    private fun send(bytes: ByteArray) {
-        if (bytes.isEmpty() || !running) return
-        if (pendingInput.addAndGet(bytes.size.toLong()) > MAX_PENDING_INPUT) {
-            pendingInput.addAndGet(-bytes.size.toLong())
-            Log.w(TAG, "dropping ${bytes.size} bytes of input: the session isn't reading")
-            return
-        }
-        input.offer(bytes)
-    }
-
-    override fun write(text: String) = send(text.toByteArray())
+    override fun write(text: String) = run.send(text.toByteArray())
 
     override fun paste(text: String, submit: Boolean): Boolean {
         val bracketed = synchronized(lock) {
@@ -286,7 +155,7 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
 
     override fun key(keyCode: Int, metaState: Int): Boolean {
         val code = native(null) { GhosttyNative.key(it, keyCode, metaState) } ?: return false
-        send(code)
+        run.send(code)
         return true
     }
 
@@ -331,7 +200,7 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
 
     /** Sends the program a mouse event, as its modes encode it: `ghostty_shim.h`'s `pn_mouse`. */
     internal fun mouse(action: Int, button: Int, x: Float, y: Float, metaState: Int) {
-        native(null) { GhosttyNative.mouse(it, action, button, x, y, metaState) }?.let(::send)
+        native(null) { GhosttyNative.mouse(it, action, button, x, y, metaState) }?.let(run::send)
     }
 
     internal fun scroll(rows: Int) = native(Unit) { GhosttyNative.scroll(it, rows) }
@@ -369,47 +238,22 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
             GhosttyNative.reset(handle)
         }
         takeEvents()
+        // Shown here: the next hold isn't one begun again.
+        engine.released = false
         refreshTitle()
-        listener?.screenChanged()
+        run.screenShown()
     }
 
-    override fun resume(backend: TerminalBackend): Boolean {
-        if (running || synchronized(lock) { handle == 0L }) return false
-        this.backend = backend
-        exit = null
-        output.reopen()
-        // Input the ended run left unsent, a "press Enter" among it, isn't for this session.
-        input = LinkedBlockingQueue()
-        pendingInput = AtomicLong()
-        running = true
-        startInput()
-        backend.start(size[0], size[1], size[2], size[3], Sink())
-        return true
-    }
+    override fun resume(backend: TerminalBackend): Boolean = run.resume(backend)
 
-    override fun finish() {
-        if (running) backend.close()
-    }
+    override fun finish() = run.finish()
 
-    override fun disconnect() {
-        if (running) backend.disconnect()
-    }
+    override fun disconnect() = run.disconnect()
 
     private companion object {
         const val TAG = "GhosttyModel"
 
-        // TerminalSession's bounds on a tab's output and input.
-        const val OUTPUT_BYTES = 64 * 1024
-        const val MAX_PENDING_INPUT = 8L shl 20
-
-        // Bytes don't bound the time: two can clear the scrollback or reflow it. A message takes slices this small until its
-        // time is up, so input gets its turn: an app-not-responding kill powers off the VM.
-        const val SLICE_BYTES = 256
-        const val DRAIN_NS = 8_000_000L
-
-        // The library's docs' figure: a program can hold the screen no longer, and can't push this back.
-        const val MAX_HOLD_MS = 1000L
-        val END_OF_INPUT = ByteArray(0)
+        val CAN = byteArrayOf(0x18)
         val CLEANER: Cleaner = Cleaner.create()
     }
 }

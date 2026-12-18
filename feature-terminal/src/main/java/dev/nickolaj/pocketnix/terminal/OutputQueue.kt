@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.terminal.ghostty
+package dev.nickolaj.pocketnix.terminal
 
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -78,9 +78,6 @@ internal class OutputQueue(private val capacity: Int) {
     }
 
     val isEmpty: Boolean get() = lock.withLock { stored == 0 }
-
-    /** Accepts writes again, after a [close] whose output has been read. */
-    fun reopen() = lock.withLock { open = true }
 
     /** Refuses writes from now on, and wakes those blocked. */
     fun close() = lock.withLock {
