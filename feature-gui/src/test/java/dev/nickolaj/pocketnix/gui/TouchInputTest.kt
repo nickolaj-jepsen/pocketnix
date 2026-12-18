@@ -233,12 +233,12 @@ class TouchInputTest {
         assertEquals(listOf("motion 100,200", "right down 100,200", "right up 100,200"), frames)
     }
 
-    private fun trackpad(moved: () -> Unit = {}) = TrackpadGestures(window, send, zoom, {}, timer, slop, { 1000 to 2000 }, moved)
+    private fun trackpad(feel: TrackpadFeel = TrackpadFeel(), moved: () -> Unit = {}) = TrackpadGestures(window, send, zoom, {}, timer, slop, { 1000 to 2000 }, feel, moved)
 
     @Test
     fun theTrackpadMovesTheCursorByTheFingersMotionAndClicksThere() {
         var moves = 0
-        val g = trackpad { moves++ }
+        val g = trackpad(moved = { moves++ })
         g.on(ev(MotionEvent.ACTION_DOWN, p(0, 100, 100)))
         g.on(ev(MotionEvent.ACTION_MOVE, p(0, 120, 100)))
         g.on(ev(MotionEvent.ACTION_MOVE, p(0, 140, 110)))
@@ -268,5 +268,44 @@ class TouchInputTest {
         g.on(ev(MotionEvent.ACTION_MOVE, p(0, 140, 100)))
         g.on(ev(MotionEvent.ACTION_UP, p(0, 140, 100)))
         assertEquals(listOf("motion 500,1000", "left down 500,1000", "motion 560,1000", "left up 560,1000"), frames)
+    }
+
+    @Test
+    fun aDragCutShortLetsGoOfTheButton() {
+        val g = trackpad()
+        g.on(ev(MotionEvent.ACTION_DOWN, p(0, 100, 100)))
+        timer.advance(400)
+        g.on(ev(MotionEvent.ACTION_MOVE, p(0, 140, 100)))
+        g.on(Touches.CANCEL)
+        assertEquals("left up 560,1000", frames.last())
+    }
+
+    @Test
+    fun theFeelSetsTheCursorsSpeed() {
+        val g = trackpad(TrackpadFeel(speed = 3f))
+        g.on(ev(MotionEvent.ACTION_DOWN, p(0, 100, 100)))
+        g.on(ev(MotionEvent.ACTION_MOVE, p(0, 120, 110)))
+        assertEquals(listOf("motion 500,1000", "motion 560,1030"), frames)
+    }
+
+    @Test
+    fun theFeelScalesTheScroll() {
+        val g = trackpad(TrackpadFeel(scroll = 0.5f))
+        g.on(ev(MotionEvent.ACTION_DOWN, p(0, 100, 500)))
+        g.on(ev(MotionEvent.ACTION_POINTER_DOWN, p(0, 100, 500), p(1, 200, 500), index = 1))
+        g.on(ev(MotionEvent.ACTION_MOVE, p(0, 80, 440), p(1, 180, 440)))
+        assertEquals(listOf("motion 500,1000", "axis 1 500,1000 10.0,30.0"), frames)
+    }
+
+    @Test
+    fun withoutPinchSpreadingFingersScrolls() {
+        val g = trackpad(TrackpadFeel(pinch = false))
+        g.on(ev(MotionEvent.ACTION_DOWN, p(0, 400, 1000)))
+        g.on(ev(MotionEvent.ACTION_POINTER_DOWN, p(0, 400, 1000), p(1, 600, 1000), index = 1))
+        // One finger stays, so their centre moves by half the other's way.
+        g.on(ev(MotionEvent.ACTION_MOVE, p(0, 400, 1000), p(1, 600, 900)))
+        g.on(ev(MotionEvent.ACTION_MOVE, p(0, 400, 1000), p(1, 600, 800)))
+        assertEquals(listOf("motion 500,1000", "axis 1 500,1000 0.0,50.0", "axis 1 500,1000 0.0,50.0"), frames)
+        assertEquals(1f, zoom.scale, 0f)
     }
 }

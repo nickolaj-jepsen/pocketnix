@@ -31,16 +31,26 @@ class WindowSurface internal constructor(
     private val host: WindowHost,
     /** Whether [host] still shows the window: a dismissed host's surface tells the session nothing. */
     private val bound: () -> Boolean,
+    /** Set when [root] goes on a monitor, with the phone as its trackpad and keyboard. */
+    private val remote: Remote? = null,
     /** The host's part of the `window` message, given whether the surface exists. */
     private val flags: (attached: Boolean) -> Flags
 ) {
+    /** Where a window on [monitor] takes its touches and phone keyboard from, whatever the app's input mode. */
+    internal class Remote(val pad: PadView, val monitor: Monitor) {
+        val feel get() = TrackpadFeel.on(monitor, pad.resources.displayMetrics.density)
+    }
+
     data class Flags(val focused: Boolean, val visible: Boolean, val maximized: Boolean, val fullscreen: Boolean = false)
 
     private val id = host.windowId
     private val main = Handler(Looper.getMainLooper())
     private val push = Runnable { pushState() }
     val view: SurfaceView = GuiView(context)
-    private val cursorView = TrackpadCursor(context).apply { visibility = View.GONE }
+    private val cursorView = (remote?.let { TrackpadCursor(context, it.monitor.scale) } ?: TrackpadCursor(context)).apply { visibility = View.GONE }
+
+    /** Whether the window shows on a monitor. */
+    internal val onMonitor: Boolean get() = remote != null
 
     /** What a host puts on screen: the window's view, with Trackpad mode's cursor over it. */
     val root: FrameLayout = FrameLayout(context).apply {
@@ -51,10 +61,10 @@ class WindowSurface internal constructor(
     private val gestures = ZoomGestures(zoom) { place() }
 
     /** The window's scale as last sent: pixels per logical pixel. */
-    var scale = density
+    var scale = remote?.monitor?.scale ?: density
         private set
     internal val input = WindowInput(id, session::send, { scale }, zoom)
-    internal val ime = WindowIme(view, id, session, input, zoom)
+    internal val ime = WindowIme(remote?.pad ?: view, id, session, input, zoom, anchored = remote == null)
 
     /** The view's size in pixels: the window's, before zoom. */
     var width = 0
@@ -68,7 +78,7 @@ class WindowSurface internal constructor(
     /** Touch mode's zoom toggle: touches pan and pinch the view instead of reaching the app. */
     var zooming = false
 
-    /** Pixels the phone keyboard (and the row above it) takes off the view's height: the fit measures the window without it. */
+    /** Pixels the phone keyboard (and the row above it) takes off the view's height: the fit measures the window without it. A monitor's window has no fit. */
     var keyboardHeight = 0
         set(v) {
             if (field == v) return
@@ -104,12 +114,15 @@ class WindowSurface internal constructor(
         }
     }
     private val timers = HashMap<Runnable, Runnable>()
-    private val slop = ViewConfiguration.get(context).let {
+    private val slop = ViewConfiguration.get(remote?.pad?.context ?: context).let {
         TouchSlop(it.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong(), TAP_MS)
     }
     private val touchPoints = TouchPoints(id, session::send, zoom)
     private val pointer = PointerGestures(id, session::send, zoom, { place() }, timer, slop)
-    private val trackpad = TrackpadGestures(id, session::send, zoom, { place() }, timer, slop, ::windowBounds) { placeCursor() }
+    private val trackpad = TrackpadGestures(id, session::send, zoom, { place() }, timer, slop, ::windowBounds, remote?.feel ?: TrackpadFeel()) { placeCursor() }
+
+    // On a monitor, a mouse moved there last: Android draws that one's cursor itself.
+    private var mouse = false
     private var gesture: ((MotionEvent) -> Boolean)? = null
 
     private val callback = object : SurfaceHolder.Callback {
@@ -156,14 +169,22 @@ class WindowSurface internal constructor(
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
                 guard("window ${id.u}: touch", false) { bound() && touch(e) }
             }
-            setOnGenericMotionListener { _, e -> guard("window ${id.u}: motion", false) { bound() && input.motion(e) } }
+            setOnGenericMotionListener { _, e -> guard("window ${id.u}: motion", false) { bound() && motion(e) } }
+        }
+        remote?.pad?.let { pad ->
+            pad.connect = { out -> guard("window ${id.u}: input connection", null) { ime.connect(out) } }
+            pad.setOnTouchListener { v, e ->
+                if (!v.isFocused) v.requestFocus()
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
+                guard("window ${id.u}: trackpad", false) { bound() && padTouch(e) }
+            }
         }
         main.post { guard("window ${id.u}: text input") { if (bound()) textInput(session.currentTextInput) } }
     }
 
     private fun touch(e: MotionEvent): Boolean {
         // A mouse or touchpad reaches the app in every mode.
-        if (!e.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return input.motion(e)
+        if (!finger(e)) return motion(e)
         if (edgeSwipe(e)) return true
         // A gesture keeps the mode it started in.
         if (e.actionMasked == MotionEvent.ACTION_DOWN || gesture == null) gesture = pick()
@@ -171,6 +192,28 @@ class WindowSurface internal constructor(
         val r = g(e)
         if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) gesture = null
         return r
+    }
+
+    private fun finger(e: MotionEvent) = e.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
+
+    /** A mouse or touchpad event on the window's view. */
+    private fun motion(e: MotionEvent): Boolean {
+        if (remote != null) mouse(true)
+        return input.motion(e)
+    }
+
+    /** A touch on the phone, for a window on a monitor. A mouse's place on the phone means nothing there. */
+    private fun padTouch(e: MotionEvent): Boolean {
+        if (!finger(e)) return false
+        mouse(false)
+        trackpad.on(Touches.of(e))
+        return true
+    }
+
+    private fun mouse(on: Boolean) {
+        if (mouse == on) return
+        mouse = on
+        settingsChanged()
     }
 
     private fun pick(): (MotionEvent) -> Boolean {
@@ -260,11 +303,11 @@ class WindowSurface internal constructor(
         pushState()
     }
 
-    /** The input mode may have changed: Trackpad mode's cursor shows or goes. */
+    /** The input mode may have changed: Trackpad mode's cursor, which a monitor's window always has, shows or goes. */
     private fun settingsChanged() {
-        val trackpadMode = session.inputMode(id) == InputMode.TRACKPAD
+        val trackpadMode = remote != null || session.inputMode(id) == InputMode.TRACKPAD
         if (trackpadMode && width > 0) trackpad.place()
-        cursorView.visibility = if (trackpadMode && session.drawsCursor) View.VISIBLE else View.GONE
+        cursorView.visibility = if (trackpadMode && !mouse && session.drawsCursor) View.VISIBLE else View.GONE
         placeCursor()
     }
 
@@ -279,7 +322,7 @@ class WindowSurface internal constructor(
         // compositor accepts (GTK's natural size at the output's integer scale): wait for the first.
         if (!bound() || width <= 0 || height <= 0) return
         val f = flags(attached)
-        scale = session.fitScale(id, width, height + keyboardHeight, density)
+        scale = remote?.monitor?.scale ?: session.fitScale(id, width, height + keyboardHeight, density)
         session.windowState(
             host,
             // Hidden, the window keeps its last size: the client needn't redraw at another for nobody.
@@ -316,17 +359,19 @@ class WindowSurface internal constructor(
     /** The host stops showing the window. */
     fun release() {
         main.removeCallbacks(push)
+        // The pad goes mid-touch when the monitor is unplugged: a drag's button mustn't stay down.
+        if (remote != null) trackpad.on(Touches.CANCEL)
         for (r in timers.values) main.removeCallbacks(r)
         timers.clear()
         input.release()
         ime.release()
     }
 
-    /** The window's view: a text editor to Android, whose keyboard input goes through [ime]. */
+    /** The window's view: a text editor to Android, whose keyboard input goes through [ime], unless the pad of [remote] is. */
     private inner class GuiView(context: Context) : SurfaceView(context) {
-        override fun onCheckIsTextEditor(): Boolean = true
+        override fun onCheckIsTextEditor(): Boolean = remote == null
 
-        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = guard("window ${id.u}: input connection", null) { ime.connect(outAttrs) }
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = if (remote != null) null else guard("window ${id.u}: input connection", null) { ime.connect(outAttrs) }
     }
 
     /**

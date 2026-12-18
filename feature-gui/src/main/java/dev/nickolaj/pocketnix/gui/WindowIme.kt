@@ -41,7 +41,9 @@ internal class WindowIme(
     private val window: Int,
     private val session: WindowSession,
     private val input: WindowInput,
-    private val zoom: Zoom
+    private val zoom: Zoom,
+    /** Whether the window shows in [view], so the IME can place things at its text cursor. */
+    private val anchored: Boolean = true
 ) {
     private val imm = view.context.getSystemService(InputMethodManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -317,7 +319,7 @@ internal class WindowIme(
 
     // --- The InputConnection ---
 
-    /** For the window view's onCreateInputConnection. */
+    /** For [view]'s onCreateInputConnection. */
     fun connect(out: EditorInfo): InputConnection {
         val s = state
         if (s.active) {
@@ -544,7 +546,7 @@ internal class WindowIme(
         }
 
         override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
-            if (!live) return false
+            if (!live || !anchored) return false
             monitorCursor = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR != 0
             if (cursorUpdateMode and InputConnection.CURSOR_UPDATE_IMMEDIATE != 0) {
                 val was = monitorCursor

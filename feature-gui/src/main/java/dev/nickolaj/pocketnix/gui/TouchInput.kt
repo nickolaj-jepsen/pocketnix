@@ -29,6 +29,9 @@ internal class Touches(
                 e.eventTime
             )
         }
+
+        /** A system gesture took the touch, as ACTION_CANCEL says, without an event of its own. */
+        val CANCEL = Touches(MotionEvent.ACTION_CANCEL, 0, IntArray(0), FloatArray(0), FloatArray(0), 0)
     }
 }
 
@@ -99,14 +102,16 @@ internal class TouchPoints(private val window: Int, private val send: (ByteArray
 /**
  * Two or more fingers in Pointer and Trackpad modes: a drag scrolls the
  * window at [scrollAt], a pinch zooms and pans the view (docs/gui.md,
- * Input). Which one is settled by the first movement past the slop.
+ * Input). Which one is settled by the first movement past the slop;
+ * without [TrackpadFeel.pinch] it's always a scroll.
  */
 internal class TwoFingers(
     private val window: Int,
     private val send: (ByteArray) -> Unit,
     private val zoom: Zoom,
     private val zoomed: () -> Unit,
-    private val slop: Float
+    private val slop: Float,
+    private val feel: TrackpadFeel = TrackpadFeel()
 ) {
     private enum class Kind { UNDECIDED, SCROLL, PINCH }
 
@@ -135,7 +140,7 @@ internal class TwoFingers(
         val now = Spread.of(t)
         if (kind == Kind.UNDECIDED) {
             kind = when {
-                abs(now.span - start.span) > slop -> Kind.PINCH
+                abs(now.span - start.span) > slop -> if (feel.pinch) Kind.PINCH else Kind.SCROLL
                 hypot(now.x - start.x, now.y - start.y) > slop -> Kind.SCROLL
                 else -> return
             }
@@ -143,8 +148,8 @@ internal class TwoFingers(
         when (kind) {
             Kind.SCROLL -> {
                 // The content follows the fingers: up scrolls down.
-                val dx = (last.x - now.x) / zoom.scale
-                val dy = (last.y - now.y) / zoom.scale
+                val dx = (last.x - now.x) / zoom.scale * feel.scroll
+                val dy = (last.y - now.y) / zoom.scale * feel.scroll
                 if (dx != 0f || dy != 0f) send(Gui.pointerAxis(window, at.first, at.second, GuiWire.AXIS_FINGER, 0, dx, dy, 0, 0))
             }
 
@@ -336,6 +341,7 @@ internal class TrackpadGestures(
     private val config: TouchSlop,
     /** The window's size in window pixels, which the cursor stays within. */
     private val bounds: () -> Pair<Int, Int>,
+    private val feel: TrackpadFeel = TrackpadFeel(),
     /** The cursor moved, or appeared. */
     private val cursorMoved: () -> Unit
 ) : TouchMode {
@@ -347,7 +353,7 @@ internal class TrackpadGestures(
     private var lastX = 0f
     private var lastY = 0f
     private var twoAt = 0L
-    private val two = TwoFingers(window, send, zoom, zoomed, config.slop)
+    private val two = TwoFingers(window, send, zoom, zoomed, config.slop, feel)
 
     /** The cursor in window pixels; NaN until first placed. */
     var x = Float.NaN
@@ -446,8 +452,8 @@ internal class TrackpadGestures(
 
     /** Moves the cursor by the finger's motion since the last event. */
     private fun follow(t: Touches) {
-        val dx = (t.xs[0] - lastX) / zoom.scale * SPEED
-        val dy = (t.ys[0] - lastY) / zoom.scale * SPEED
+        val dx = (t.xs[0] - lastX) / zoom.scale * feel.speed
+        val dy = (t.ys[0] - lastY) / zoom.scale * feel.speed
         lastX = t.xs[0]
         lastY = t.ys[0]
         val (w, h) = bounds()
@@ -463,10 +469,5 @@ internal class TrackpadGestures(
     private fun click(button: Int) {
         send(Gui.pointerButton(window, x, y, button, true))
         send(Gui.pointerButton(window, x, y, button, false))
-    }
-
-    private companion object {
-        // Window pixels per finger pixel at 1:1 zoom: a phone's screen is a small pad.
-        const val SPEED = 1.5f
     }
 }

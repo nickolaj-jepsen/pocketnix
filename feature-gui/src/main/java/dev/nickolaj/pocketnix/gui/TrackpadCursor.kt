@@ -7,12 +7,11 @@ import android.graphics.Path
 import android.view.View
 
 /**
- * Trackpad mode's cursor, which Android doesn't draw for a touchscreen:
+ * Trackpad mode's cursor, drawn at [dp] pixels per logical pixel, which Android doesn't draw for a touchscreen:
  * an arrow, an I-beam for text, or nothing for `hidden` (gui-protocol.md,
  * Pointer and Trackpad modes). Place its hotspot with [moveTo].
  */
-internal class TrackpadCursor(context: Context) : View(context) {
-    private val dp = context.resources.displayMetrics.density
+internal class TrackpadCursor @JvmOverloads constructor(context: Context, private val dp: Float = context.resources.displayMetrics.density) : View(context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xffffffff.toInt()
         style = Paint.Style.FILL
