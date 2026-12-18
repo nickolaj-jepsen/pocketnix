@@ -58,7 +58,8 @@ class LocalEngineChoiceTest {
     @Test
     fun aPhoneThatCanRunNoneGetsTheNamedEngineWhoseRequirementsSayWhy() = rig().use { rig ->
         assertEquals("avf", rig.vm.engine.value.id)
-        assertFalse(rig.vm.localRunnable())
+        rig.local.unmet = listOf("avf.feature")
+        assertEquals(listOf("avf.feature"), (rig.onMain { rig.vm.readiness.check() } as Verdict.CantRunHere).unmet.map { it.id })
     }
 
     @Test
@@ -71,7 +72,7 @@ class LocalEngineChoiceTest {
     fun forceNoAvfHidesAvfAndComesBack() = rig("avf", "qemu").use { rig ->
         rig.local.unmet = listOf("avf.grant.manage", DiskImage.REQUIREMENT)
         rig.other.unmet = listOf(DiskImage.REQUIREMENT)
-        rig.onMain { rig.vm.appUi.checkRequirements() }
+        rig.onMain { rig.vm.readiness.check() }
         rig.await("AVF's grants") { rig.vm.ui.requirements.value.any { it.requirement.id == "avf.grant.manage" } }
 
         rig.onMain { setKnob(rig.vm.settings, rig.vm.knobs, "forceNoAvf", "true") }
@@ -104,7 +105,7 @@ class LocalEngineChoiceTest {
         rig.await("the knob seen") { rig.vm.settings[KnobRegistry.forceNoAvf] }
         assertEquals("avf", rig.onMain { rig.vm.engine.value.id })
         assertEquals("avf", rig.onMain { rig.vm.active.local.id })
-        assertTrue("its tile can stop it", rig.onMain { rig.vm.localStartable() })
+        assertEquals("its tile can stop it", Verdict.Ready, rig.onMain { rig.vm.readiness.check() })
 
         rig.onMain { rig.local.forceStop() }
         rig.onMain { rig.vm.start() }
@@ -119,11 +120,11 @@ class LocalEngineChoiceTest {
     }
 
     @Test
-    fun theTileStartsOnlyWhatHasNothingLeftToSetUp() = rig("qemu").use { rig ->
+    fun onlyWhatHasNothingLeftToSetUpIsReady() = rig("qemu").use { rig ->
         rig.other.unmet = listOf(DiskImage.REQUIREMENT)
-        assertFalse("no disk yet: the app's first screen sets it up", rig.onMain { rig.vm.localStartable() })
+        assertTrue("no disk yet: the app's first screen sets it up", rig.onMain { rig.vm.readiness.check() } is Verdict.NeedsSetup)
         rig.other.unmet = emptyList()
-        assertTrue(rig.onMain { rig.vm.localStartable() })
+        assertEquals(Verdict.Ready, rig.onMain { rig.vm.readiness.check() })
     }
 
     @Test

@@ -122,33 +122,18 @@ class ActiveGuestControlsTest {
     }
 
     @Test
-    fun startOnBootStartsOnlyTheLocalVm() {
+    fun thePhonesBootStartsOnlyTheLocalVm() {
         rig.store.put(deskRecord)
         rig.onHost { rig.active.activate(deskRecord.id) }
         rig.onHost { rig.active.stop() }
         rig.await("the remote stopped") { rig.active.engine.value.state.value == VmState.Stopped }
-        rig.settings.startOnBoot = true
 
-        assertTrue(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
+        assertTrue(rig.onHost { rig.active.startLocal() })
 
         assertEquals(VmState.Running, rig.local.state.value)
         assertEquals("the active guest stays", deskRecord.id, rig.store.active.value.id)
         assertEquals("and isn't connected", VmState.Stopped, rig.active.engine.value.state.value)
         assertTrue("what keeps the VM alive started", rig.keptAlive > 0)
-    }
-
-    @Test
-    fun startOnBootOffStartsNothing() {
-        assertFalse(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
-        assertEquals(VmState.Stopped, rig.local.state.value)
-    }
-
-    @Test
-    fun startOnBootWaitsForTheUserWhenThePhoneLacksSomething() {
-        rig.settings.startOnBoot = true
-        rig.local.unmet = listOf("disk.image")
-        assertFalse(rig.onHost { rig.active.startOnPhoneBoot(rig.context) })
-        assertEquals(VmState.Stopped, rig.local.state.value)
     }
 
     /** Provision looks at the disk's own VM, which may run behind a remote that has no disk. */

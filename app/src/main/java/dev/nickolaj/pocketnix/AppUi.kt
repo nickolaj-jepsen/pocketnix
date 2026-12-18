@@ -7,6 +7,7 @@ import android.os.SystemClock
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
@@ -20,7 +21,6 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
-import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
@@ -35,10 +35,8 @@ import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -120,12 +118,6 @@ internal fun appBanners(
     }
 }
 
-/**
- * The first screen's numbered steps: all of [requirements], met ones too, for a [local] guest
- * this phone can run ([runnable]); none otherwise, where the screen offers a machine instead.
- */
-internal fun setupSteps(requirements: List<Requirement>, local: Boolean, runnable: Boolean): List<Requirement> = if (local && runnable && requirements.any { !it.satisfied }) requirements else emptyList()
-
 /** Whether [engine] boots a guest of its own and gives its agent longer than hardware virtualisation needs. */
 internal fun slowToBoot(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.agentLateMs > VmEngine.AGENT_LATE_MS
 
@@ -139,63 +131,27 @@ internal data class RemoteSignals(
     val dialFailure: String? = null
 )
 
-/** What the first screen offers for [unmet], what the active guest's engine still needs. */
-internal data class SetupOptions(
-    /** To list, each with its fix. */
-    val listed: List<Requirement> = emptyList(),
-    /** What can't be met on this phone: it keeps Start off, and nothing asks for it. */
-    val moot: List<Requirement> = emptyList(),
-    /** The disk, for the form that makes one. */
-    val disk: Requirement? = null,
-    /** Offer a machine instead. */
-    val remote: Boolean = false
-)
-
-/**
- * [SetupOptions] for [unmet], on a [local] guest or a remote; a local guest's engine
- * that isn't [runnable] on this phone asks for nothing, as no grant or disk would help (D7).
- */
-internal fun setupOptions(unmet: List<Requirement>, local: Boolean, runnable: Boolean): SetupOptions = when {
-    unmet.isEmpty() -> SetupOptions()
-    !local -> SetupOptions(listed = unmet)
-    !runnable -> SetupOptions(moot = unmet, remote = true)
-    else -> SetupOptions(listed = unmet.filter { it.id != DiskImage.REQUIREMENT }, disk = unmet.firstOrNull { it.id == DiskImage.REQUIREMENT }, remote = true)
-}
-
 /**
  * The main screen's part that's the VM's and no feature's: its entries and
- * banners, its questions, and what the engine needs from the phone, which a
- * feature may prompt for itself ([DiskImage.REQUIREMENT]: the managed setup).
+ * banners, its questions, and the [Readiness.verdict] as cards, the disk's
+ * apart ([disk]): the managed setup makes it.
  */
 class AppUi(
     private val vm: Vm,
     private val app: Context,
     private val scope: CoroutineScope,
     private val windowTitles: () -> List<String>,
-    /** A setup's progress, whose end made the disk. */
-    setup: StateFlow<*>,
-    /** Whether this phone can run the local guest's engine. */
-    private val localRunnable: () -> Boolean,
     /** Shows the console tab. */
     private val showConsole: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
-    private val _unmet = MutableStateFlow(vm.unmetRequirements())
-    private val runnable = MutableStateFlow(localRunnable())
-    private val _setupSteps = MutableStateFlow(setupSteps(vm.requirements(), vm.active.guest.value is GuestRecord.Local, runnable.value))
-
-    /** What the active engine still needs from the phone: as of the last [checkRequirements]. */
-    val unmet: StateFlow<List<Requirement>> = _unmet.asStateFlow()
-
-    /** The first screen's steps ([setupSteps]), as of the last [checkRequirements]. */
-    val setupSteps: StateFlow<List<Requirement>> = _setupSteps.asStateFlow()
+    private val verdict = vm.readiness.verdict
 
     /** When the agent last came up, on [clock]; null while it's down. */
     private var agentUpSince: Long? = null
 
     init {
-        scope.launch { combine(vm.engine, vm.state, setup, vm.settings.flow(KnobRegistry.forceNoAvf)) { _, _, _, _ -> }.collect { checkRequirements() } }
         scope.launch { vm.control.link.collect { agentUpSince = if (it is ControlChannel.Link.Up) agentUpSince ?: clock() else null } }
     }
 
@@ -250,12 +206,12 @@ class AppUi(
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet) { link, state, engine, unmet ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, verdict) { link, state, engine, verdict ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = state.up(),
             bootMenu = engine.capabilities.bootMenu,
-            canStart = unmet.isEmpty(),
+            canStart = verdict.unmet.isEmpty(),
             power = engine.capabilities.power,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
@@ -274,22 +230,26 @@ class AppUi(
     /** The same beside what's still missing for the local guest. */
     internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
 
-    private val options: StateFlow<SetupOptions> = combine(unmet, vm.active.guest, runnable) { unmet, guest, runnable -> setupOptions(unmet, guest is GuestRecord.Local, runnable) }
-        .stateIn(scope, SharingStarted.Eagerly, SetupOptions())
-
     /** The disk this phone can use, for the form that makes it; its form offers a machine itself. */
-    val diskNeeded: StateFlow<List<Requirement>> = options.map { listOfNotNull(it.disk) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val disk: StateFlow<List<Requirement>> = verdict.map { listOfNotNull((it as? Verdict.NeedsSetup)?.disk) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val requirements: StateFlow<List<RequirementPrompt>> = options.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
+    override val requirements: StateFlow<List<RequirementPrompt>> = verdict.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    private fun prompts(o: SetupOptions): List<RequirementPrompt> {
-        val shown = o.listed.map { RequirementPrompt(it, it.fix, null) }
-        // No text of its own on a phone that can't: the card says it all.
-        val moot = o.moot.map { RequirementPrompt(it, "", null) }
-        val all = shown + moot
-        if (!o.remote || o.disk != null || all.isEmpty()) return all
-        return all.dropLast(1) + all.last().copy(content = if (o.moot.isNotEmpty()) noVmCard else orConnectCard)
+    private fun prompts(v: Verdict): List<RequirementPrompt> {
+        fun listed(unmet: List<Requirement>) = unmet.map { RequirementPrompt(it, it.fix, null) }
+        return when (v) {
+            Verdict.Ready -> emptyList()
+
+            is Verdict.Unreachable -> listed(v.unmet)
+
+            is Verdict.NeedsSetup -> listed(v.grants).let { if (v.disk == null) it.endingIn(orConnectCard) else it }
+
+            // No text of its own: the card says it all.
+            is Verdict.CantRunHere -> v.unmet.map { RequirementPrompt(it, "", null) }.endingIn(noVmCard)
+        }
     }
+
+    private fun List<RequirementPrompt>.endingIn(card: FeatureContent): List<RequirementPrompt> = dropLast(1) + last().copy(content = card)
 
     /** Opens the form that adds a machine and goes to it. */
     fun addMachine() = open.show(DIALOG_ADD_MACHINE) { dismiss -> ComposeContent { AddMachineDialog(vm, dismiss) } }
@@ -300,13 +260,6 @@ class AppUi(
             val line = vm.sshAuthorizedLine() ?: return@launch
             app.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix ssh key", line))
         }
-    }
-
-    /** Reads [unmet] again: `pocketnix provision` grants and pushes while the app is open, so a screen asks as it resumes. */
-    fun checkRequirements() {
-        _unmet.value = vm.unmetRequirements()
-        runnable.value = localRunnable()
-        _setupSteps.value = setupSteps(vm.requirements(), vm.active.guest.value is GuestRecord.Local, runnable.value)
     }
 
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */

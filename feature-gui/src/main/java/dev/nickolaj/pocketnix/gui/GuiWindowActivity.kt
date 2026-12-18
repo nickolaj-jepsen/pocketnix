@@ -333,7 +333,7 @@ class GuiWindowActivity :
                 return
             }
         }
-        val missing = guestLifecycle.startUnlessUnmet()
+        val missing = guestLifecycle.startIfReady()
         if (missing.isNotEmpty()) {
             splash?.show(SplashStatus("The VM can't start yet (${missing.joinToString { it.id }}): pocketnix shows what's missing.", failed = true))
             return

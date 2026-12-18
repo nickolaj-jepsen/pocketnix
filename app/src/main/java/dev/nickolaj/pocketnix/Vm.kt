@@ -196,11 +196,12 @@ class Vm internal constructor(
     }
 
     /**
-     * Boots the active guest. With [bootMenu], systemd-boot shows its menu in
+     * Boots the active guest without asking what's missing: an engine that can't
+     * start fails with its reason. With [bootMenu], systemd-boot shows its menu in
      * the console tab (see [BootMenu]), the way back from a generation that
      * won't boot.
      */
-    override fun start(bootMenu: Boolean) = active.start { e ->
+    fun start(bootMenu: Boolean = false) = active.start { e ->
         if (bootMenu && e.capabilities.bootMenu) {
             parts.showConsole()
             BootMenu(console, scope).tap()
@@ -246,16 +247,18 @@ class Vm internal constructor(
     /** Stops the VM at once (its agent may be what's broken) and boots it into the boot menu. */
     fun restartWithBootMenu() = active.forceStop { start(bootMenu = true) }
 
-    override fun unmetRequirements(): List<Requirement> = requirements().filter { !it.satisfied }
+    /** Whether the guests can start: what every way of starting one but a scripted [start] goes by. */
+    val readiness = Readiness(app, active, runnable, scope, combine(parts.setup, settings.flow(KnobRegistry.forceNoAvf)) { _, _ -> })
 
-    /** Everything the active engine needs of the phone, met or not. */
-    fun requirements(): List<Requirement> = active.engine.value.requirements(app)
+    override fun startIfReady(): List<Requirement> = readiness.check().unmet.also { if (it.isEmpty()) start() }
 
-    /** Whether this phone can run the local guest's engine; one that's up evidently can. */
-    fun localRunnable(): Boolean = active.local.let { it.state.value.up() || it.id in runnable() }
-
-    /** Whether the local guest could start right now, or runs already: [localRunnable], with nothing left to set up. */
-    fun localStartable(): Boolean = localRunnable() && active.local.let { e -> e.state.value.up() || e.requirements(app).all { it.satisfied } }
+    /**
+     * The phone just booted: the local VM starts if the user asked for that and
+     * it can, and nothing else does, whichever guest is active.
+     *
+     * @return whether it started
+     */
+    fun startOnPhoneBoot(): Boolean = settings.startOnBoot && readiness.local().unmet.isEmpty() && active.startLocal()
 
     /** The first screen's setup form, a disk's prompt. */
     internal val setupForm get() = parts.setupForm
@@ -272,7 +275,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts.setup, ::localRunnable, parts::showConsole)
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts::showConsole)
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)

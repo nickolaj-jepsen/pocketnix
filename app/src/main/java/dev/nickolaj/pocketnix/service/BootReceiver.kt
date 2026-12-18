@@ -15,6 +15,6 @@ import dev.nickolaj.pocketnix.PocketnixApp
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
-        if ((context.applicationContext as PocketnixApp).vm.active.startOnPhoneBoot(context)) Log.i("BootReceiver", "starting the VM on boot")
+        if ((context.applicationContext as PocketnixApp).vm.startOnPhoneBoot()) Log.i("BootReceiver", "starting the VM on boot")
     }
 }

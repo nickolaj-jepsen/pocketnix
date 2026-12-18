@@ -271,7 +271,7 @@ internal class AppFeatures(
             f,
             control,
             scope,
-            vm().appUi.diskNeeded,
+            vm().appUi.disk,
             DiskImage.REQUIREMENT,
             vm().active.capabilities,
             ManagedScreens(

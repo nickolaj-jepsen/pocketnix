@@ -108,7 +108,13 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
     /** Reads the settings a launch would, as a guest's reboot does. */
     lateinit var lastSettings: () -> VmSettings
 
-    override fun requirements(context: Context) = unmet.map { Requirement(it, false, "fix $it") }
+    /** The thread of each reading of [requirements]. */
+    val askedOn = CopyOnWriteArrayList<Thread>()
+
+    override fun requirements(context: Context): List<Requirement> {
+        askedOn += Thread.currentThread()
+        return unmet.map { Requirement(it, false, "fix $it") }
+    }
 
     override fun start(settings: () -> VmSettings, console: ConsoleLog) {
         lastSettings = settings

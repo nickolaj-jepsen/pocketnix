@@ -95,7 +95,7 @@ fun SetupCard(onConnect: () -> Unit, modifier: Modifier = Modifier, emulatedNote
             enabled = !working && user.isNotEmpty() && userError == null && !noRoom,
             onClick = {
                 // Asked when the download ends: the permissions may have come meanwhile.
-                managed.install(Selections(user, services)) { if (guest.unmetRequirements().isEmpty()) guest.start() }
+                managed.install(Selections(user, services)) { guest.startIfReady() }
             }
         ) { Text(if (setup is ManagedFeature.Setup.Failed) "Try again" else "Download and set up") }
         // `provision` is adb and AVF's grants, which a phone without AVF needn't have.

@@ -3,9 +3,7 @@ package dev.nickolaj.pocketnix.gui
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
-import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.peerText
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,19 +150,6 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
         l.sentTo = instance
         send(Gui.launch(l.id, l.app, l.action, l.tab))
     }
-}
-
-/**
- * Boots the active guest for a launch, unless it's off and the phone still
- * lacks what it needs; returns that, or nothing once started. A guest already
- * up stays up, and [GuestLifecycle.state] may lag a switch just made, so only
- * the requirements go by it.
- */
-internal fun GuestLifecycle.startUnlessUnmet(): List<Requirement> {
-    val s = state.value
-    if (s == VmState.Stopped || s is VmState.Failed) unmetRequirements().let { if (it.isNotEmpty()) return it }
-    start()
-    return emptyList()
 }
 
 /**

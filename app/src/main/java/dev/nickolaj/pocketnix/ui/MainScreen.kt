@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -92,13 +93,14 @@ fun MainScreen(vm: Vm) {
     val tabs by ui.tabEntries.collectAsState()
     val dialogs by ui.dialogs.collectAsState()
     val prompts by ui.requirements.collectAsState()
-    val steps by vm.appUi.setupSteps.collectAsState()
-    val missing = prompts.map { it.requirement }
+    val verdict by vm.readiness.verdict.collectAsState()
+    val missing = verdict.unmet
+    val steps = (verdict as? Verdict.NeedsSetup)?.steps.orEmpty()
 
     // A dialog lasts as long as the screen it opened on.
     DisposableEffect(ui) { onDispose { ui.dialogs.value.forEach { it.dismiss() } } }
     LifecycleResumeEffect(Unit) {
-        vm.appUi.checkRequirements()
+        vm.readiness.check()
         onPauseOrDispose {}
     }
 
@@ -122,7 +124,7 @@ fun MainScreen(vm: Vm) {
             onStop = vm.appUi::askStop,
             onStatus = vm.appUi::showStatus,
             entries = statusEntries,
-            onMenu = vm.appUi::checkRequirements
+            onMenu = { vm.readiness.check() }
         ) {
             // Built during composition: a throw here would kill the app and the VM.
             guard("building the ⋮ menu", emptyList()) { ui.menu() }

@@ -46,9 +46,7 @@ class PocketnixApp :
     override val state: StateFlow<VmState> get() = vm.state
     override val status: StateFlow<GuestStatus> get() = vm.status
 
-    override fun start(bootMenu: Boolean) = vm.start(bootMenu)
-
-    override fun unmetRequirements(): List<Requirement> = vm.unmetRequirements()
+    override fun startIfReady(): List<Requirement> = vm.startIfReady()
 
     override val guests: StateFlow<List<GuestRecord>> get() = vm.guests
 

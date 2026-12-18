@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix
 
-import android.content.Context
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
@@ -270,14 +269,12 @@ class ActiveGuest(
     }
 
     /**
-     * The phone just booted: the local VM starts if the user asked for that and
-     * it can, and nothing else does, whichever guest is active.
+     * Starts the local VM and nothing else, whichever guest is active.
      *
-     * @return whether it started
+     * @return false when it's up already
      */
-    fun startOnPhoneBoot(context: Context): Boolean {
-        if (!settings.startOnBoot) return false
-        if (!local.capabilities.power || local.requirements(context).any { !it.satisfied } || local.state.value.up()) return false
+    fun startLocal(): Boolean {
+        if (!local.capabilities.power || local.state.value.up()) return false
         boot(local)
         return true
     }

@@ -13,7 +13,6 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
-import dev.nickolaj.pocketnix.service.tileOpensApp
 import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
@@ -102,14 +101,6 @@ class RemoteUiTest {
     fun aRemoteNotConnectedSaysSoOverItsEmptyScreen() {
         assertEquals(listOf(BANNER_NOT_CONNECTED), banners(VmPhase.Stopped, remote).map { it.id })
         assertTrue("the phone's VM has its Start", banners(VmPhase.Stopped, local).isEmpty())
-    }
-
-    @Test
-    fun aPhoneThatCantRunItsVmOpensTheAppFromTheTile() {
-        val phone = GuestRecord.Local("Phone", "avf")
-        assertTrue(tileOpensApp(phone, localStartable = false))
-        assertFalse(tileOpensApp(phone, localStartable = true))
-        assertFalse("a remote doesn't care", tileOpensApp(GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null), localStartable = false))
     }
 
     @Test

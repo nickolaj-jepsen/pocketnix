@@ -14,11 +14,14 @@ interface GuestLifecycle {
 
     val status: StateFlow<GuestStatus>
 
-    /** Boots the active guest, into the boot menu if [bootMenu]; a stop in progress finishes first, and a running guest is left alone. */
-    fun start(bootMenu: Boolean = false)
-
-    /** What the active engine still needs from the phone, read now. */
-    fun unmetRequirements(): List<Requirement>
+    /**
+     * Boots or connects the active guest if nothing is missing, on the main
+     * thread; a stop in progress finishes first, and a guest that's up is left
+     * alone.
+     *
+     * @return what the guest's engine still needs, read now: empty for one that's up or starting
+     */
+    fun startIfReady(): List<Requirement>
 
     /** Every guest; [FeatureHost.guest] is the active one. */
     val guests: StateFlow<List<GuestRecord>>
