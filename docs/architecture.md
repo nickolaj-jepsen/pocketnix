@@ -49,13 +49,13 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | Module | Holds |
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults, and the APK's third-party notices. |
-| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules both foreground services keep. |
+| `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules every foreground service keeps. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
-| `:engine-disk` | `DiskImage`, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
+| `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
-| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules
@@ -234,11 +234,25 @@ stateDiagram-v2
   Running --> Stopping: Stop (agent runs poweroff)
   Stopping --> Stopped: guest down, or hard stop after a timeout
   Running --> Booting: guest reboot
-  Running --> Stopped: guest poweroff, or the app's process dies
+  Running --> Stopped: guest poweroff, or the process that started the VM dies
 ```
 
-- A foreground service keeps the app, and so the VM, alive. virtmgr ties the
-  VM to the app's process.
+- The local VM is tied to the process that started it: virtmgr ends a VM when
+  its client's socket closes, QEMU is that process's child, and either shares
+  its cgroup, so Android's memory limit on the process counts the guest's RAM. A
+  foreground service keeps the process alive.
+- That process is the app's own, unless the debug-only knob `vmProcess` is on:
+  then each VM starts in a process of its own (`:vm`), and a crash of the app
+  isn't the guest's power-off. Android starts the app's process again, which
+  takes the running VM up and gets its tabs back as after any lost link.
+  `VmHost` runs the engine there, and `HostedEngine` stands in for it here, so
+  nothing else knows which it is. The agent's streams and the guest RAM cross as
+  descriptors, so neither costs a copy. The process ends after each VM.
+- `DiskLock` decides who may use the disk, not the knob. A VM holds it until
+  it's known to have ended, which can be after Stopped shows. An app process that
+  finds another holding it for an engine takes that one's VM up, whatever the
+  knob says, and shows Starting until it has answered. A holder it can't
+  name is neither taken up nor taken for none: a start fails.
 - No wake lock unless the guest holds a logind inhibitor.
 - The app reports the phone's state (`HostState` in `go/internal/protocol`)
   on connect and on changes, debounced. It belongs to the stream that
@@ -263,8 +277,8 @@ stateDiagram-v2
   replaying the output the agent kept. A close the app owes an agent it couldn't
   reach waits for that guest's next attach. Only the local VM holds guest RAM,
   takes Android's memory limit and boots with the phone. The foreground service
-  stays while it runs, as it dies with the process, and a stop of a remote only
-  disconnects.
+  stays while it runs, as it dies with the process, or leaves it to its own
+  process's service where it has one, and a stop of a remote only disconnects.
 - What Android keeps for the app has to fit several guests:
   - Shortcuts: a pin is its guest's for good. A remote's id and intent name it,
     and the local guest's are as they were, so an old pin means the local guest.

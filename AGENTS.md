@@ -93,8 +93,9 @@ Copies of code in docs and tests have drifted here repeatedly; keep one source.
   An uncompressed `adb exec-in` drops it even at 64 MiB (`UsbFfs: Error while
   reading USB block`), and a reconnect loses every `adb forward`.
 - The `pm grant`s are per Android user and lost on uninstall.
-- The VM dies with the app's process (virtmgr ties it to the app): an app crash
-  is a hard power-off of the guest.
+- The VM dies with the process that started it (virtmgr ties it to that): a crash
+  there is a hard power-off of the guest. That's the app's process, or `:vm` with the
+  `vmProcess` knob on.
 - Restoring a task relaunches it from its base intent: an adb `am start` with an
   action, sent to the main activity, gets replayed (it booted the VM after an
   app update). Scripted actions go to `ControlActivity`, which has no history.

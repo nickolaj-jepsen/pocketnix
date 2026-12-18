@@ -232,8 +232,9 @@ nothing.
 
 ## Android's memory limit
 
-Android 17 limits the memory of each app's process, and crosvm counts as the
-app's ([the trap](../engine-avf/AGENTS.md)). `pocketnix doctor` shows a phone's limits
+Android 17 limits the memory of each app's process, and crosvm counts as that of
+the process that started it ([the trap](../engine-avf/AGENTS.md)): the app's, or
+`:vm` with the `vmProcess` knob on. The commands here find which. `pocketnix doctor` shows a phone's limits
 and where the app stands against them. To test without the limit, or until a
 VM's size fits it:
 
@@ -262,6 +263,41 @@ it before a soak. A breaker over adb raises the limit when the guest stalls, and
 that ends a freeze in seconds. On guest RAM the VM restarts between the arms,
 which ends what runs in the guest. A limit lower than the phone's own hasn't
 been compared with a real one, so check a surprise at the phone's limit.
+
+## The VM in a process of its own
+
+The debug-only knob `vmProcess` starts the local VM in the process `:vm` instead
+of the app's ([VM lifecycle](architecture.md#vm-lifecycle)):
+
+```bash
+pocketnix control knob vmProcess true   # restarts a running VM
+pocketnix control dump                  # its `vm process=` line says where the VM is
+adb shell 'run-as dev.nickolaj.pocketnix.debug kill -9 $(pidof dev.nickolaj.pocketnix.debug)'
+```
+
+The last line ends the app's process alone: the VM goes on, the notification says
+to open the app, and the app comes back to the same tabs. GUI windows close.
+
+JVM tests cover both ends with no binder between them, and an emulator can show
+QEMU's side as far as the console. It has run on no phone with AVF. Before it
+can be the default, a phone has to settle these, each with the owner's go:
+
+- A vsock descriptor dialled in `:vm` carries a Hello and bulk data in the app's
+  process, at today's speed and with no `avc: denied`.
+- The app's process maps the guest RAM, so `control stats` says `guestRam` true
+  and a window renders from it. Failing that, frames cross as pixels.
+- `memory.high` of `:vm` is the visible limit with the app in front and the
+  lower one without, and what the app and crosvm take beside the guest's RAM still
+  fits `MemoryLimit.OVERHEAD_MIB`.
+- Boot time and crosvm's cpuset match those of a VM in the app's process.
+- After ten minutes hidden with the screen off, the app's process isn't cached
+  or frozen, and a forward answers.
+- After one crash of the app's process it returns by itself. After two within two
+  minutes Android may leave it, but `:vm` and its service stay, and opening the app
+  takes the VM up.
+- AVF's memory balloon trims a VM on crosvm's own RAM when the app is hidden,
+  which `:vm` doesn't hear of.
+- A kill by the memory limiter leaves an exit record with `:vm`'s process name.
 
 ## Swapping an app build
 
