@@ -24,12 +24,17 @@ internal data class LaunchPlan(val spec: VmSpec, val guestRam: Boolean, val why:
 /**
  * What to ask AVF for: [settings] less what this process has seen refused and what this phone doesn't have.
  * A guest's sound device can't run on app-made RAM (`engine-avf/AGENTS.md`), so audio wins; nor can the balloon's
- * free-page reporting, so the balloon follows the RAM.
+ * free-page reporting, so the balloon follows the RAM: a guest without a GUI, which has no frames to carry, is better off with the balloon.
  */
 internal fun planLaunch(settings: VmSettings, refusals: Refusals, phone: AvfInspection, disk: String): LaunchPlan {
     val why = ArrayList<String>()
     val guestRam = when {
         !settings.guestRam -> false
+
+        !settings.gui -> {
+            why += "guest RAM off: the guest has no GUI, so its free memory can go back"
+            false
+        }
 
         settings.audio -> {
             why += "guest RAM off: the sound device can't run on it"

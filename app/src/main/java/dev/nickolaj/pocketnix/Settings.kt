@@ -148,6 +148,17 @@ class Settings(
         get() = own.read("guestGpu", KnobType.BOOL) as Boolean? ?: false
         set(v) = own.write("guestGpu", v)
 
+    /** The guest's last config had a GUI (`pocketnix.guest.gui.enable`); true before the first. Read at each VM start. */
+    var guestGui: Boolean
+        get() = own.read("guestGui", KnobType.BOOL) as Boolean? ?: true
+        set(v) = own.write("guestGui", v)
+
+    /** This guest's disk is another one: what the last one's config said isn't its. */
+    fun forgetConfig() {
+        own.remove("guestGpu")
+        own.remove("guestGui")
+    }
+
     /** The module's last terminal colours, so a cold start draws them before the agent sends them; null before the first. */
     var terminalColors: Map<String, String>?
         get() = (own.read("terminalColors", KnobType.STRING) as String?)?.let { s ->
@@ -155,7 +166,7 @@ class Settings(
         }
         set(v) = if (v == null) own.remove("terminalColors") else own.write("terminalColors", JSONObject(v).toString())
 
-    fun vm() = VmSettings(memoryMb = memoryMb, cpus = cpus, network = network, gpu = guestGpu, audio = audio, guestRam = guestRam)
+    fun vm() = VmSettings(memoryMb = memoryMb, cpus = cpus, network = network, gpu = guestGpu, audio = audio, guestRam = guestRam, gui = guestGui)
 
     companion object {
         /** The preference file of the local guest's knobs and the app-wide ones. */

@@ -5,7 +5,7 @@ import dev.nickolaj.pocketnix.core.EngineInfo
 import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.StateFlow
 
-/** The set-once hardware the app UI owns (docs/configuration.md), but for [gpu], the guest's last config's. */
+/** The set-once hardware the app UI owns (docs/configuration.md), but for [gpu] and [gui], the guest's last config's. */
 data class VmSettings(
     val memoryMb: Int,
     /** 1, or 0 for one vCPU per host core. */
@@ -19,7 +19,9 @@ data class VmSettings(
      * Guest RAM in the app's memory ([dev.nickolaj.pocketnix.core.GuestRam]), where the engine has it.
      * AVF's sound device can't run on it, so [audio] wins.
      */
-    val guestRam: Boolean = true
+    val guestRam: Boolean = true,
+    /** The guest's last config had a GUI, which is what [guestRam] is for; true before the first config. */
+    val gui: Boolean = true
 )
 
 /** What a launch gave the VM, which may be less than its [VmSettings] asked for. */

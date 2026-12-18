@@ -660,6 +660,16 @@ class AvfLifecycleTest {
     }
 
     @Test
+    fun aGuestWithoutAGuiRunsOnCrosvmsRamWithTheBalloon() {
+        settings = settings.copy(guestRam = true, gui = false)
+        val vm = running()
+        assertNull(vm.ramOnRun)
+        assertEquals(0, ram.created)
+        assertFalse(engine.launched!!.guestRam)
+        assertTrue(vm.spec.balloon)
+    }
+
+    @Test
     fun whatALaunchGotStaysToldAfterItEnds() {
         settings = settings.copy(guestRam = true)
         running()

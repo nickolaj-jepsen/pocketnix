@@ -75,7 +75,10 @@ class ProvisionProvider : ContentProvider() {
 
                 "begin" -> image.begin(arg)
 
-                "commit" -> image.commit(replace = arg == "replace", sha256 = extras?.getString("sha256"))
+                "commit" -> {
+                    image.commit(replace = arg == "replace", sha256 = extras?.getString("sha256"))
+                    (context!!.applicationContext as PocketnixApp).vm.active.forLocal.forgetConfig()
+                }
 
                 "caps" -> for ((k, v) in capsAnswer(caps())) out.putString(k, v)
 

@@ -190,6 +190,10 @@ class Vm internal constructor(
             // Kept for the next start: the GPU is fixed while the VM runs.
             control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
         }
+        scope.launch {
+            // Kept for the next start: so is the RAM.
+            control.config.map { c -> c?.let(parts::hasGui) }.distinctUntilChanged().collect { if (it != null) settings.guestGui = it }
+        }
     }
 
     /**

@@ -5,6 +5,8 @@ import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
+import dev.nickolaj.pocketnix.agent.GuestConfig
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.audio.AudioFeature
 import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
@@ -337,6 +339,10 @@ internal class AppFeatures(
 
     /** The guest windows' titles, for a question that ends them. */
     fun windowTitles(): List<String> = gui.backend.windowTitles()
+
+    /** Whether the active guest, whose config is [config], has a GUI, or gets one from a rebuild its selections still wait for. */
+    fun hasGui(config: GuestConfig): Boolean = config.gui?.enable == true ||
+        (config.managedFlake != null && managed.store.rebuildPending && managed.store.selections?.services.orEmpty().contains(Wire.ServiceId.GUI.id))
 
     /** What a guest keeps outside its files. */
     fun guestData(): GuestData = AndroidGuestData(app, folders)

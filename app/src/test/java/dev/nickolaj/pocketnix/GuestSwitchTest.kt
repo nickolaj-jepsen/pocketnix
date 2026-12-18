@@ -125,13 +125,26 @@ class GuestSwitchTest {
     fun theLocalVmReadsItsOwnSettingsBehindARemote() {
         rig.settings.memoryMb = 4096
         rig.settings.guestGpu = true
+        rig.settings.guestGui = false
         bootLocal()
         toDesk()
         rig.settings.memoryMb = 1024
         rig.settings.guestGpu = false
+        rig.settings.guestGui = true
 
         assertEquals(4096, rig.local.lastSettings().memoryMb)
         assertTrue(rig.local.lastSettings().gpu)
+        assertFalse(rig.local.lastSettings().gui)
+    }
+
+    /** Until a config says otherwise the guest may have windows, which are slow without the app's RAM. */
+    @Test
+    fun aGuestNotSeenYetCountsAsHavingAGui() {
+        assertTrue(rig.settings.vm().gui)
+        rig.settings.guestGui = false
+        assertFalse(rig.settings.vm().gui)
+        rig.settings.forgetConfig()
+        assertTrue("another disk's guest isn't seen yet", rig.settings.vm().gui)
     }
 
     @Test

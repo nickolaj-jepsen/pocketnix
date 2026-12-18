@@ -6,8 +6,9 @@ Two places hold configuration:
   The agent sends it to the app on connect, and a `switch` applies it live.
 - The app's Settings own what must be known before boot (the VM's hardware
   and network) and what only the phone can name (which Android folders to
-  share). The GPU is the exception: `pocketnix.guest.gpu.enable` asks for
-  it, and the VM's next start gives it ([Design rules](architecture.md#design-rules)).
+  share). The exceptions are `pocketnix.guest.gpu.enable`, which asks for the
+  GPU, and `pocketnix.guest.gui.enable`, which decides the kind of RAM ([Power](#power)):
+  the VM's next start goes by them ([Design rules](architecture.md#design-rules)).
 
 A guest the app sets up (`nixosModules.managed`) is configured from the app;
 its `/etc/nixos/configuration.nix` takes the options below for anything
@@ -201,11 +202,13 @@ The app tells the guest about the phone:
   --what=sleep ...`) makes the app hold a wake lock, named in its notification.
   `power.wakeLocks.ignore` lists daemons to disregard; the app has a setting
   to refuse wake locks altogether.
-- Memory the guest touches stays the app's until the VM stops: the guest
+- Memory a guest with a GUI touches stays the app's until the VM stops: it
   runs on RAM the app maps ([Guest RAM](gui-protocol.md#guest-ram)), which
   AVF's memory balloon can't hand back to Android. Size the VM's memory for the
-  most the guest will use. Where the app can't map guest RAM, free guest
-  memory goes back through the balloon.
+  most the guest will use. Without a GUI, or where the app can't map guest
+  RAM, free guest memory goes back through the balloon.
+- The app goes by the guest's last config, so after turning `gui.enable` on or
+  off, restart the VM. Until then a new GUI's frames cross the slower stream.
 - Android 17 limits each app's memory by the phone's RAM
   ([App memory limits](https://developer.android.com/about/versions/17/behavior-changes-all)),
   and the VM counts as the app's on either kind of RAM. The limit is lower while
