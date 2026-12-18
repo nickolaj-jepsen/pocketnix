@@ -3,7 +3,9 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
+import dev.nickolaj.pocketnix.gui.cantStart
 import dev.nickolaj.pocketnix.gui.launcherStatus
+import dev.nickolaj.pocketnix.gui.noAppsHint
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
@@ -69,5 +71,6 @@ class GuestStatusTest {
         for (row in table) {
             for ((surface, text) in surfaces(GuestStatus(row.phase, boots = false))) assertFalse("$surface in ${row.phase}: $text", phonesOwn.containsMatchIn(text))
         }
+        for (text in listOf(noAppsHint(boots = false, "gui.enable"), cantStart(boots = false, listOf("remote.tcp")).text)) assertFalse(text, phonesOwn.containsMatchIn(text))
     }
 }

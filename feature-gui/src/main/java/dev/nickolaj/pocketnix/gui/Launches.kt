@@ -175,6 +175,9 @@ fun guiOffHint(guiSwitch: String): String = "GUI apps are off in this guest ($gu
 /** Why app-list entry [name] can't launch any more. */
 fun appGone(name: String): String = "$name is no longer installed in the guest."
 
+/** The splash when the guest, which this phone [boots] or only connects to, still needs [missing] (requirement ids). */
+fun cantStart(boots: Boolean, missing: List<String>): SplashStatus = SplashStatus("${if (boots) "The VM can't start" else "Can't connect"} yet (${missing.joinToString()}): pocketnix shows what's missing.", failed = true)
+
 /**
  * The splash's line for launching [name]: [guest] booting or connecting, the GUI stream
  * connecting, the app starting, or why none of it worked. [guiEnabled] is

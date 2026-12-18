@@ -143,8 +143,7 @@ private fun Launcher(
         )
         if (gui.catalog.apps.isEmpty()) {
             Text(
-                "No apps yet. With $guiSwitch on, start the VM once: pocketnix keeps the guest's " +
-                    "app list for when it's off.",
+                noAppsHint(status.boots, guiSwitch),
                 modifier = Modifier.padding(vertical = 24.dp)
             )
         }
@@ -313,4 +312,11 @@ fun launcherStatus(status: GuestStatus, guiEnabled: Boolean?, guiSwitch: String 
     }
 
     VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping, is VmPhase.Refused -> status.long
+}
+
+/** The launcher's words while it knows no apps of a guest this phone [boots] or only connects to; [guiSwitch] as in [launcherStatus]. */
+fun noAppsHint(boots: Boolean, guiSwitch: String): String = if (boots) {
+    "No apps yet. With $guiSwitch on, start the VM once: pocketnix keeps the guest's app list for when it's off."
+} else {
+    "No apps yet. With $guiSwitch on, connect once: pocketnix keeps the machine's app list for when you're not connected."
 }
