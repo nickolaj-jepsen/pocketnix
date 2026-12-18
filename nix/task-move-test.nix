@@ -1,6 +1,7 @@
 # scripts/task-move.sh between two NixOS machines that know nothing of pocketnix, over real
 # ssh: a task goes from `desktop` to `phone`, whose login shell isn't bash, and back, and
-# every refusal leaves the target as it was.
+# every refusal leaves the target as it was. Claude Code isn't here: its files are literal
+# ones, so that it resumes a moved conversation is for a person to check (docs/task-move.md).
 {pkgs}: let
   inherit (pkgs) lib;
   inherit (import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs) snakeOilEd25519PrivateKey snakeOilEd25519PublicKey;
@@ -8,6 +9,7 @@
   # Everything a refusal must leave alone, for a worktree that may not be there.
   snapshot = pkgs.writeShellScript "snapshot" ''
     set -eu
+    find ~/.claude -type f 2>/dev/null | sort | xargs -rd '\n' sha256sum
     cd "$1" 2>/dev/null || { echo absent; exit 0; }
     find . -path ./.git -prune -o -printf '%P %y %m %l\n' | sort
     find . -path ./.git -prune -o -type f -print | sort | xargs -rd '\n' sha256sum
@@ -106,9 +108,19 @@ in
           assert after == before, f"{before}\nbecame\n{after}"
 
 
+      def transcript(dir, id):
+          return f"/home/alice/.claude/projects/{dir.replace('/', '-')}/{id}.jsonl"
+
+
+      tasks = 0
+
+
       def task(name):
-          """A repository on the desktop with a commit, and uncommitted changes."""
+          """A repository on the desktop with a commit, uncommitted changes and a conversation."""
+          global tasks
+          tasks += 1
           dir = f"{DEV}/{name}"
+          id = f"{tasks:08d}-c59b-4a48-a5fd-45d437c18c78"
           run(desktop, f"""
               git init -q {dir}
               cd {dir}
@@ -119,8 +131,10 @@ in
               git commit -qm first
               echo two > file
               echo new > new
+              mkdir -p $(dirname {transcript(dir, id)})
+              printf '%s\\n' '{{"type":"user"}}' '{{"type":"assistant"}}' > {transcript(dir, id)}
           """)
-          return dir
+          return dir, id
 
 
       start_all()
@@ -139,6 +153,7 @@ in
           desktop.succeed(f"${pkgs.shellcheck}/bin/shellcheck {SCRIPT}")
 
       APP = f"{DEV}/app"
+      ID = "1495f425-c59b-4a48-a5fd-45d437c18c78"
       run(desktop, f"""
           git init -q {APP}
           cd {APP}
@@ -176,6 +191,13 @@ in
           chmod 600 .env
           mkdir node_modules
           echo dep > node_modules/dep
+          projects=~/.claude/projects/-home-alice-dev-app
+          mkdir -p $projects/{ID}/subagents
+          echo '{{"type":"user"}}' > $projects/{ID}.jsonl
+          echo '{{"type":"subagent"}}' > $projects/{ID}/subagents/agent-1.jsonl
+          chmod -R go+r ~/.claude
+          echo '{{"type":"old"}}' > $projects/00000000-c59b-4a48-a5fd-45d437c18c78.jsonl
+          touch -d '2020-01-01' $projects/00000000-c59b-4a48-a5fd-45d437c18c78.jsonl
       """)
       whole = run(desktop, f"${everything} {APP}")
       out = moved(desktop, f"to phone {APP}")
@@ -204,6 +226,16 @@ in
 
       with subtest("a password in the remote's address stays behind"):
           assert run(phone, f"git -C {APP} remote") == ""
+
+      with subtest("the conversation arrives at the same project directory, readable only by its user"):
+          there = run(phone, "cd ~/.claude/projects && find . -type f -printf '%P %m\\n' | sort")
+          assert there.splitlines() == [
+              f"-home-alice-dev-app/{ID}.jsonl 600",
+              f"-home-alice-dev-app/{ID}/subagents/agent-1.jsonl 600",
+          ], there
+          assert run(phone, "stat -c %a ~/.claude/projects ~/.claude/projects/-home-alice-dev-app").split() == ["700", "700"]
+          run(phone, f"grep -q user {transcript(APP, ID)}")
+          assert f"cd '{APP}' && claude --resume {ID}" in out, out
 
       with subtest("ignored files are listed and left behind"):
           assert ".env" in out and "node_modules/" in out, out
@@ -236,6 +268,7 @@ in
               git commit -qm third
               echo later > both
               rm becomes-file
+              echo '{{"type":"assistant"}}' >> {transcript(APP, ID)}
           """)
           there = run(phone, f"${everything} {APP}")
           out = moved(desktop, f"from phone {APP}")
@@ -246,6 +279,7 @@ in
               test "$(git log -1 --format=%s topic)" = third
               test "$(cat both)" = later
               test ! -e becomes-file
+              grep -q assistant {transcript(APP, ID)}
               grep -q SECRET=1 .env
           """)
           # docs/task-move.md's way to what was replaced.
@@ -267,34 +301,42 @@ in
           # And from a machine that held the task, as it was when it last did.
           moved(phone, f"from desktop {APP}")
 
+      with subtest("only the conversation grew"):
+          run(desktop, f"echo '{{\"type\":\"user\"}}' >> {transcript(APP, ID)}")
+          before = run(phone, f"git -C {APP} rev-parse refs/worktree/pocketnix/before || true")
+          moved(desktop, f"to phone {APP}")
+          assert run(phone, f"wc -l < {transcript(APP, ID)}") == "3\n"
+          assert run(phone, f"git -C {APP} rev-parse refs/worktree/pocketnix/before || true") == before
+
       with subtest("it lands as a linked worktree where the repository is there"):
-          dir = task("linked")
-          moved(desktop, f"to phone {dir}")
+          dir, id = task("linked")
+          moved(desktop, f"to phone --no-session {dir}")
           run(phone, f"test -d {dir}/.git")
           run(desktop, f"git -C {dir} worktree add -q -b side {DEV}/linked-side && echo side > {DEV}/linked-side/side")
-          out = moved(desktop, f"to phone {DEV}/linked-side")
+          out = moved(desktop, f"to phone --no-session {DEV}/linked-side")
           assert f"a worktree of {dir}/.git" in out, out
+          assert "claude" not in out, out
           assert run(phone, f"cd {DEV}/linked-side && git rev-parse --git-common-dir && git symbolic-ref HEAD && cat side") == (
               f"{dir}/.git\nrefs/heads/side\nside\n"
           )
           run(phone, f"echo phone > {DEV}/linked-side/side")
-          moved(desktop, f"from phone {DEV}/linked-side")
+          moved(desktop, f"from phone --no-session {DEV}/linked-side")
           run(desktop, f"grep -q phone {DEV}/linked-side/side")
 
       with subtest("a linked worktree whose directory is gone stays registered"):
           run(phone, f"rm -r {DEV}/linked-side")
           before = run(phone, f"git -C {dir} worktree list --porcelain")
-          status, out = move(desktop, f"to phone {DEV}/linked-side")
+          status, out = move(desktop, f"to phone --no-session {DEV}/linked-side")
           assert status == 1 and "Nothing was changed" in out, out
           assert run(phone, f"git -C {dir} worktree list --porcelain") == before
           run(phone, f"git -C {dir} worktree prune && test ! -e {DEV}/linked-side")
-          moved(desktop, f"to phone {DEV}/linked-side")
+          moved(desktop, f"to phone --no-session {DEV}/linked-side")
 
       with subtest("and as a separate clone where it isn't"):
-          dir = task("lone")
+          dir, id = task("lone")
           run(desktop, f"git -C {dir} remote add origin git@example.org:lone.git")
           run(desktop, f"git -C {dir} worktree add -q --detach {DEV}/lone-side")
-          out = moved(desktop, f"to phone {DEV}/lone-side")
+          out = moved(desktop, f"to phone --no-session {DEV}/lone-side")
           assert "a separate clone" in out, out
           run(phone, f"""
               cd {DEV}/lone-side
@@ -313,7 +355,7 @@ in
               "branch": "git switch -qc other",
           }
           for name, change in changes.items():
-              dir = task(f"diverged-{name}")
+              dir, id = task(f"diverged-{name}")
               moved(desktop, f"to phone {dir}")
               run(phone, f"cd {dir} && {change}")
               refused("diverged", desktop, f"to phone {dir}", phone, dir)
@@ -322,29 +364,46 @@ in
               refused("diverged", desktop, f"from phone {dir}", desktop, dir)
 
       with subtest("diverged and branch-in-use: the target's branch of that name"):
-          dir = task("branches")
-          moved(desktop, f"to phone {dir}")
+          dir, id = task("branches")
+          moved(desktop, f"to phone --no-session {dir}")
           run(desktop, f"git -C {dir} worktree add -q -b side {dir}-side")
           # Another worktree has it, then none has but it went on by itself, then it is behind.
           run(phone, f"git -C {dir} worktree add -q -b side {dir}-other && git -C {dir}-other commit -q --allow-empty -m phone")
-          refused("branch-in-use", desktop, f"to phone {dir}-side", phone, f"{dir}-side")
+          refused("branch-in-use", desktop, f"to phone --no-session {dir}-side", phone, f"{dir}-side")
           run(phone, f"git -C {dir} worktree remove {dir}-other")
-          refused("diverged", desktop, f"to phone {dir}-side", phone, f"{dir}-side")
+          refused("diverged", desktop, f"to phone --no-session {dir}-side", phone, f"{dir}-side")
           run(phone, f"git -C {dir} branch -f side side^")
           run(desktop, f"git -C {dir}-side commit -q --allow-empty -m desktop")
-          moved(desktop, f"to phone {dir}-side")
+          moved(desktop, f"to phone --no-session {dir}-side")
           assert run(phone, f"git -C {dir}-side log -1 --format=%s side") == "desktop\n"
 
       with subtest("a clean clone that is behind is replaced"):
-          dir = task("behind")
+          dir, id = task("behind")
           moved(desktop, f"to phone {dir}")
           run(phone, f"cd {dir} && git reset -q --hard && git clean -qfd && rm .git/pocketnix-task-move")
           run(desktop, f"cd {dir} && rm .git/pocketnix-task-move && git commit -qam second && echo three > file")
           moved(desktop, f"to phone {dir}")
           run(phone, f"cd {dir} && test \"$(git log -1 --format=%s)\" = second && grep -q three file")
 
+      with subtest("diverged-conversation"):
+          dir, id = task("conversation")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"echo phone >> {transcript(dir, id)}")
+          run(desktop, f"echo desktop >> {transcript(dir, id)}")
+          refused("diverged-conversation", desktop, f"to phone {dir}", phone, dir)
+          run(phone, f"rm {transcript(dir, id)} && mkdir ~/.claude/projects/elsewhere && echo > ~/.claude/projects/elsewhere/{id}.jsonl")
+          refused("diverged-conversation", desktop, f"to phone {dir}", phone, dir)
+
+      with subtest("no-conversation"):
+          dir, id = task("silent")
+          run(desktop, f"rm {transcript(dir, id)}")
+          refused("no-conversation", desktop, f"to phone {dir}", phone, dir)
+          refused("no-conversation", desktop, f"to phone --session {id} {dir}", phone, dir)
+          # Named, it may be another directory's, and lands under that one's name.
+          moved(desktop, f"to phone --session {ID} {dir}")
+
       with subtest("blocked: an ignored file in the way is named, not overwritten"):
-          dir = task("blocked")
+          dir, id = task("blocked")
           moved(desktop, f"to phone {dir}")
           run(phone, f"cd {dir} && echo secret > .env && echo dep > node_modules")
           run(phone, f"cd {dir} && printf 'node_modules\\n' >> .git/info/exclude")
@@ -353,7 +412,7 @@ in
           out = move(desktop, f"to phone {dir}")[1]
           assert ".env" in out and "node_modules" in out, out
           # A directory with ignored files in it where a file must go.
-          dir = task("blocked-dir")
+          dir, id = task("blocked-dir")
           run(desktop, f"cd {dir} && mkdir sub && echo a > sub/a && git add sub && git commit -qm sub")
           moved(desktop, f"to phone {dir}")
           run(phone, f"echo secret > {dir}/sub/.env")
@@ -361,14 +420,14 @@ in
           refused("blocked", desktop, f"to phone {dir}", phone, dir)
 
       with subtest("occupied"):
-          dir = task("occupied")
+          dir, id = task("occupied")
           run(phone, f"mkdir -p {dir} && echo mine > {dir}/mine")
           refused("occupied", desktop, f"to phone {dir}", phone, dir)
           run(phone, f"rm {dir}/mine")
           moved(desktop, f"to phone {dir}")
 
       with subtest("unfinished"):
-          dir = task("unfinished")
+          dir, id = task("unfinished")
           run(desktop, f"cd {dir} && git switch -qc side && git commit -qam side && git switch -q main && echo main > file && git commit -qam main")
           run(desktop, f"cd {dir} && ! git merge -q side")
           refused("unfinished", desktop, f"to phone {dir}", phone, dir)
@@ -379,14 +438,35 @@ in
           refused("unfinished", desktop, f"to phone {dir}", phone, dir)
 
       with subtest("unsupported: a repository inside"):
-          dir = task("nested")
+          dir, id = task("nested")
           run(desktop, f"cd {dir} && git init -q inner")
           refused("unsupported", desktop, f"to phone {dir}", phone, dir)
           run(desktop, f"cd {dir}/inner && git commit -q --allow-empty -m inner")
           refused("unsupported", desktop, f"to phone {dir}", phone, dir)
 
+      with subtest("running: a live Claude on either side, but not a dead one"):
+          dir, id = task("running")
+          moved(desktop, f"to phone {dir}")
+          for machine in (desktop, phone):
+              pid = run(machine, "sleep 1000 >/dev/null 2>&1 & echo $!").strip()
+              start = run(machine, f"cut -d' ' -f22 /proc/{pid}/stat").strip()
+              sessions = "/home/alice/.claude/sessions"
+              for who in (f'"sessionId":"{id}","cwd":"/"', f'"sessionId":"x","cwd":"{dir}/sub"'):
+                  live = f'{{"pid":{pid},{who},"procStart":"{start}"}}'
+                  run(machine, f"mkdir -p {sessions} && echo {shlex.quote(live)} > {sessions}/{pid}.json")
+                  refused("running", desktop, f"to phone {dir}", phone, dir)
+              # The pid is another process's by now, and then nobody's.
+              reused = f'{{"pid":{pid},"sessionId":"{id}","cwd":"{dir}","procStart":"1"}}'
+              run(machine, f"echo {shlex.quote(reused)} > {sessions}/{pid}.json")
+              moved(desktop, f"to phone {dir}")
+              dead = f'{{"pid":{pid},"sessionId":"{id}","cwd":"{dir}"}}'
+              run(machine, f"echo {shlex.quote(dead)} > {sessions}/{pid}.json; kill {pid}")
+              machine.wait_until_fails(f"test -e /proc/{pid}")
+              moved(desktop, f"to phone {dir}")
+              run(machine, f"rm -r {sessions}")
+
       with subtest("missing-tool"):
-          dir = task("no-git")
+          dir, id = task("no-git")
           # All that a side needs, and then without git.
           needs = "${lib.makeBinPath [pkgs.bash pkgs.coreutils pkgs.gnutar pkgs.openssh]}"
           refused("missing-tool", desktop, f"to phone {dir}", phone, dir, needs)
@@ -394,7 +474,7 @@ in
           assert status == 0, out
 
       with subtest("a cut connection touches nothing"):
-          dir = task("cut")
+          dir, id = task("cut")
           run(desktop, f"head -c 100000 /dev/urandom > {dir}/large")
           before = run(phone, f"${snapshot} {dir}")
           status, out = move(desktop, f"to phone {dir}", "${cutSsh}/bin:$PATH")
@@ -403,7 +483,7 @@ in
           moved(desktop, f"to phone {dir}")
 
       with subtest("changed: the target, between the check and the move"):
-          dir = task("race")
+          dir, id = task("race")
           moved(desktop, f"to phone {dir}")
           run(desktop, f"echo three > {dir}/file")
           path = f"${raceSsh}/bin:$PATH; export RACE={dir}/late"

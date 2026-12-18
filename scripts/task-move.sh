@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Experimental. Moves a git worktree, with its staged, unstaged and untracked changes, to
-# another machine at the same path over ssh, and back. Both ends need bash, git, GNU tar and coreutils, and
+# Experimental. Moves a git worktree, with its staged, unstaged and untracked changes, and
+# one Claude Code conversation to another machine at the same path over ssh, and back.
+# docs/task-move.md is the guide. Both ends need bash, git, GNU tar and coreutils, and
 # nothing else: this file runs its functions on either side by sending itself to a bash.
 set -euo pipefail
 shopt -s nullglob dotglob
@@ -16,6 +17,8 @@ usage() {
   say 'usage: task-move.sh to   <host> [options] [<dir>]    send this worktree to <host>
        task-move.sh from <host> [options] [<dir>]    bring it from <host> to here
 
+  --session <id>   the conversation to move (default: the newest one of <dir>)
+  --no-session     move the worktree alone
   --with <path>    also copy this ignored file or directory (repeatable)'
   exit 2
 }
@@ -69,6 +72,38 @@ tools() {
 }
 
 put() { printf '%s\0' "$@"; }
+
+# The store is sent relative to the home if it's in it, since the homes may differ.
+store_dir() { if [[ $1 == /* ]]; then echo "$1"; else echo "$HOME/$1"; fi; }
+
+# field <json> <name>: a string or number of it into $field. Not a JSON parser.
+field() {
+  local re="\"$2\"[[:space:]]*:[[:space:]]*(\"([^\"]*)\"|([0-9]+))"
+  field=
+  if [[ $1 =~ $re ]]; then field=${BASH_REMATCH[2]}${BASH_REMATCH[3]}; fi
+}
+
+# running <store> <session> <dir>: refuses if a live Claude has the conversation or the worktree open.
+running() {
+  local file json pid cwd stat fields
+  for file in "$1"/sessions/*.json; do
+    json=$(cat -- "$file" 2>/dev/null) || continue
+    field "$json" cwd; cwd=$field
+    field "$json" sessionId
+    [[ ( -n $2 && $field == "$2" ) || $cwd == "$3" || $cwd == "$3"/* ]] || continue
+    field "$json" pid; pid=$field
+    [[ $pid =~ ^[0-9]+$ && -e /proc/$pid ]] || continue
+    # The pid may be another process's by now: compare the start time, counted after the
+    # command's name, which may hold spaces.
+    field "$json" procStart
+    if [[ $field =~ ^[0-9]+$ ]]; then
+      stat=$(cat "/proc/$pid/stat" 2>/dev/null) || continue
+      read -ra fields <<<"${stat##*) }"
+      [[ ${fields[19]-} == "$field" ]] || continue
+    fi
+    refuse running "Claude Code is running on $me (pid $pid) in $cwd. Exit it there first"
+  done
+}
 
 # whole <git arguments that name a repository>: refuses one without all its objects.
 whole() {
@@ -133,10 +168,10 @@ inspect() {
   done
 }
 
-# describe <dir>: what the source would send,
+# describe <dir> <store> <session, "-" for none, or "" for the newest>: what the source would send,
 # then its ignored files as `du` prints them.
 describe() {
-  local dir=$1 top at common='' files file last=/
+  local dir=$1 store session=$3 project='' size='' time='' top at common='' files file last=/
   tools
   [[ -d $dir ]] || { say "there is no directory $dir on $me"; exit 3; }
   top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=
@@ -144,6 +179,9 @@ describe() {
   [[ $dir != *[\'\"\\[:cntrl:]]* ]] ||
     refuse unsupported "the path $dir has a quote, backslash or control character"
   scratch
+  store=$(store_dir "$2")
+  conversation
+  running "$store" "$session" "$dir"
   inspect "$dir"
   at=(-C "$dir")
   if [[ $(git "${at[@]}" rev-parse --absolute-git-dir) != $(git "${at[@]}" rev-parse --path-format=absolute --git-common-dir) ]]; then
@@ -154,7 +192,7 @@ describe() {
     { git "${at[@]}" diff-tree -r -z --no-renames --name-only "$head" "$staged"
       git "${at[@]}" diff-tree -r -z --no-renames --name-only "$head" "$work"; } | sort -zu | tr -dc '\0' | wc -c
   )
-  put task-move "$ref" "$head" "$staged" "$work" "$common" "$files"
+  put task-move "$ref" "$head" "$staged" "$work" "$common" "$files" "$project" "$session" "$size" "$time"
   cd -- "$dir"
   # git names a directory and then, in some cases, what is in it.
   git ls-files -z -o -i --exclude-standard --directory |
@@ -166,15 +204,44 @@ describe() {
   [[ ! -s $tmp/ignored ]] || du -shl0 --files0-from="$tmp/ignored" 2>/dev/null || true
 }
 
-# probe <dir> <the source's common dir if it's a linked worktree> <ref>:
+# The conversation `describe` was asked for, into its $project, $session, $size and $time.
+conversation() {
+  local found=() file newest=
+  [[ $session != - ]] || { session=; return 0; }
+  project=${dir//[^a-zA-Z0-9]/-}
+  if [[ -z $session ]]; then
+    for file in "$store/projects/$project"/????????-????-????-????-????????????.jsonl; do
+      if [[ -z $newest || $file -nt $newest ]]; then newest=$file; fi
+    done
+    [[ -n $newest ]] || refuse no-conversation \
+      "no Claude Code conversation of $dir on $me. Name one with --session <id>, or move the worktree alone with --no-session"
+    session=${newest##*/}
+    session=${session%.jsonl}
+  elif [[ ! -f $store/projects/$project/$session.jsonl ]]; then
+    found=("$store"/projects/*/"$session.jsonl")
+    [[ ${#found[@]} == 1 ]] || refuse no-conversation \
+      "${#found[@]} project directories on $me have the conversation $session. Name another with --session <id>, or move the worktree alone with --no-session"
+    project=${found[0]%/*}
+    project=${project##*/}
+  fi
+  found=("$store/projects/$project/$session.jsonl")
+  if [[ -d ${found[0]%.jsonl} ]]; then found+=("${found[0]%.jsonl}"); fi
+  size=$(du -shc -- "${found[@]}" | tail -n 1 | cut -f 1)
+  time=$(stat -c %Y -- "${found[0]}")
+}
+
+# probe <dir> <the source's common dir if it's a linked worktree> <ref> <store> <project> <session>:
 # what the target has.
 probe() {
-  local dir=$1 common=$2 want=$3 kind=absent at=() line path='' holder='' tip='' entries
+  local dir=$1 common=$2 store project=$5 session=$6 kind=absent at=() line path='' holder='' tip='' file
+  local elsewhere='' size='' hash='' entries want=$3
   tools
   scratch
+  store=$(store_dir "$4")
+  running "$store" "$session" "$dir"
   ref='' head='' staged='' work=''
   [[ $(realpath -m -- "$dir") == "$dir" ]] ||
-    refuse unsupported "$dir on $me is really $(realpath -m -- "$dir"). Name it by its real path"
+    refuse unsupported "$dir on $me is really $(realpath -m -- "$dir"), and a conversation is found by its directory's real path"
   if [[ -e $dir || -L $dir ]]; then
     [[ -d $dir ]] || refuse occupied "$dir on $me isn't a directory"
     entries=("$dir"/*)
@@ -202,7 +269,18 @@ probe() {
       esac
     done <"$tmp/worktrees"
   fi
-  put task-move "$kind" "$ref" "$head" "$staged" "$work" "$tip" "$holder"
+  if [[ -n $session ]]; then
+    for file in "$store"/projects/*/"$session.jsonl"; do
+      [[ $file == "$store/projects/$project/$session.jsonl" ]] || elsewhere=$file
+    done
+    file=$store/projects/$project/$session.jsonl
+    if [[ -e $file ]]; then
+      size=$(stat -c %s -- "$file")
+      hash=$(sha256sum <"$file")
+      hash=${hash%% *}
+    fi
+  fi
+  put task-move "$kind" "$ref" "$head" "$staged" "$work" "$tip" "$holder" "$elsewhere" "$size" "$hash"
   [[ $kind == absent ]] || git "${at[@]}" rev-list --no-walk --all | tr '\n' '\0'
 }
 
@@ -226,15 +304,15 @@ common_commits() {
     done
 }
 
-# judge <dir> <ref> <head> <staged> <work>, with `probe`'s output on stdin: refuses a target that would lose
-# something. Prints the number of commits the target lacks, and whether the worktree is new,
-# older or the same there.
+# judge <dir> <ref> <head> <staged> <work> <store> <project> <session>, with `probe`'s output on
+# stdin: refuses a target that would lose something. Prints the number of commits the target
+# lacks, and whether the worktree and the conversation are new, older or the same there.
 judge() {
-  local dir=$1 p log worktree=older hash clean
+  local dir=$1 p log worktree=older conversation=new file hash clean
   scratch
   mapfile -d '' -t p
   local kind=${p[1]} there_ref=${p[2]} there_head=${p[3]} there_staged=${p[4]} there_work=${p[5]}
-  local tip=${p[6]} holder=${p[7]}
+  local tip=${p[6]} holder=${p[7]} elsewhere=${p[8]} size=${p[9]} there_hash=${p[10]}
   log=$(git -C "$dir" rev-parse --absolute-git-dir)/pocketnix-task-move
 
   if [[ $kind != worktree ]]; then
@@ -256,9 +334,22 @@ judge() {
     fi
   fi
 
-  common_commits "$dir" < <(put "${p[@]:8}") >"$tmp/common"
+  if [[ -n $8 ]]; then
+    file=$(store_dir "$6")/projects/$7/$8.jsonl
+    [[ -z $elsewhere ]] || refuse diverged-conversation \
+      "the conversation is on $them under another directory, $elsewhere. Move that file aside there"
+    if [[ -n $size ]]; then
+      conversation=older
+      hash=$(head -c "$size" -- "$file" | sha256sum)
+      [[ $(stat -c %s -- "$file") -ge $size && ${hash%% *} == "$there_hash" ]] || refuse diverged-conversation \
+        "$them's conversation $8 went on after the two were the same. Rename the one you don't want to keep, $8.jsonl in projects/$7 of Claude's directory on $them or on $me"
+      [[ $(stat -c %s -- "$file") != "$size" ]] || conversation=same
+    fi
+  fi
+
+  common_commits "$dir" < <(put "${p[@]:11}") >"$tmp/common"
   { echo "$3"; while read -r hash; do echo "^$hash"; done <"$tmp/common"; } >"$tmp/range"
-  put task-move "$(git -C "$dir" rev-list --count --stdin <"$tmp/range")" "$worktree"
+  put task-move "$(git -C "$dir" rev-list --count --stdin <"$tmp/range")" "$worktree" "$conversation"
 }
 
 # stash_commit <git arguments> -- <head> <staged> <work>: a commit in the shape of a stash, that
@@ -272,21 +363,23 @@ stash_commit() {
   git "${at[@]}" commit-tree -p "$2" -p "$index" -m 'task-move: worktree' "$4"
 }
 
-# pack <dir> <ref> <head> <staged> <work> <ignored path>..., with
+# pack <dir> <ref> <head> <staged> <work> <store> <project> <session> <ignored path>..., with
 # `probe`'s output on stdin: the payload, from the state `judge` saw.
 pack() {
-  local dir=$1 was="$2 $3 $4 $5" p out log url commit
-  shift 5
+  local dir=$1 was="$2 $3 $4 $5" store project=$7 session=$8 p out log url commit
+  store=$(store_dir "$6")
+  shift 8
   scratch
   mapfile -d '' -t p
   out=$tmp/payload
   mkdir -- "$out"
+  running "$store" "$session" "$dir"
   inspect "$dir"
   [[ "$ref $head $staged $work" == "$was" ]] || fail "$dir on $me changed meanwhile. Run the command again"
 
   commit=$(stash_commit --git-dir="$objects" -- "$head" "$staged" "$work")
   git --git-dir="$objects" update-ref refs/task-move "$commit"
-  common_commits "$dir" < <(put "${p[@]:8}") >"$tmp/common"
+  common_commits "$dir" < <(put "${p[@]:11}") >"$tmp/common"
   { echo refs/task-move; while read -r commit; do echo "^$commit"; done <"$tmp/common"; } |
     git --git-dir="$objects" bundle create -q "$out/task.bundle" --stdin
   put "$ref" "$head" "$staged" "$work" >"$out/state"
@@ -302,8 +395,16 @@ pack() {
   if [[ $url =~ ^[a-zA-Z0-9+.-]+://[^/@]*:[^/]*@ || $url =~ ^https?://[^/]*@ ]]; then url=; fi
   printf %s "$url" >"$out/origin"
 
+  if [[ -n $session ]]; then
+    mkdir -p -- "$out/session/$project"
+    cp -r --preserve=timestamps -- "$store/projects/$project/$session.jsonl" "$out/session/$project/"
+    if [[ -d $store/projects/$project/$session ]]; then
+      cp -r --preserve=timestamps -- "$store/projects/$project/$session" "$out/session/$project/"
+    fi
+  fi
   [[ $# == 0 ]] || tar -C "$dir" -cf "$out/extra.tar" -- "$@"
 
+  running "$store" "$session" "$dir"
   state "$dir" "$tmp/index" "$objects/objects"
   [[ "$ref $head $staged $work" == "$was" ]] || fail "$dir on $me changed while it was packed. Run the command again"
   : >"$out/end"
@@ -378,9 +479,10 @@ create() {
 
 # unpack <sha256 of probe's output> <probe's arguments>, with the payload on stdin.
 unpack() {
-  local hash=$1 p new gitdir before='' line count=0
+  local hash=$1 store project=$6 session=$7 p new gitdir before='' line count=0
   dir=$2 common=$3
   shift
+  store=$(store_dir "$4")
   tools
   scratch
   mkdir -- "$tmp/in"
@@ -391,7 +493,7 @@ unpack() {
 
   probe "$@" >"$tmp/probe"
   [[ $(sha256sum <"$tmp/probe") == "$hash "* ]] ||
-    refuse changed "$dir or its repository on $me changed meanwhile. Run the command again"
+    refuse changed "$dir, its repository or the conversation on $me changed meanwhile. Run the command again"
   mapfile -d '' -t p <"$tmp/probe"
   local old="${p[2]} ${p[3]} ${p[4]} ${p[5]}"
   kind=${p[1]} tip=${p[6]}
@@ -477,6 +579,18 @@ unpack() {
     [[ $count -le 20 ]] || say "kept $((count - 20)) more of $me's files, which differ"
   fi
 
+  if [[ -d $tmp/in/session ]]; then
+    umask 077
+    local from=$tmp/in/session/$project to=$store/projects/$project
+    mkdir -p -- "$to"
+    # The transcript last, under a name Claude doesn't read until it's whole.
+    if [[ -d $from/$session ]]; then
+      mkdir -p -- "$to/$session"
+      cp -r --no-preserve=mode --preserve=timestamps -- "$from/$session/." "$to/$session/"
+    fi
+    cp --no-preserve=mode --preserve=timestamps -- "$from/$session.jsonl" "$to/.task-move.$$"
+    mv -f -- "$to/.task-move.$$" "$to/$session.jsonl"
+  fi
   stage=
 }
 
@@ -534,8 +648,8 @@ ask() {
 }
 
 main() {
-  local self here='this machine' there='' src=here tgt=there dir='' with=() asked='' d p j
-  local ignored=() sizes=() i w hash where args
+  local self here='this machine' there='' src=here tgt=there dir='' session='' store with=() asked='' d p j
+  local ignored=() sizes=() i w hash where resume args
   self=$(realpath -- "${BASH_SOURCE[0]:-/nonexistent}" 2>/dev/null) || self=
   [[ -f $self && -r $self ]] || fail "save this script to a file and run that: it sends itself to the other machine"
 
@@ -547,6 +661,8 @@ main() {
   shift
   while [[ $# -gt 0 ]]; do
     case $1 in
+      --session) [[ ${2-} =~ ^[A-Za-z0-9_-]+$ && $2 != - ]] || usage '--session needs an id'; session=$2; shift ;;
+      --no-session) session=- ;;
       --with) [[ -n ${2-} ]] || usage '--with needs a path'; with+=("$2"); asked=1; shift ;;
       -*) usage "unknown option $1" ;;
       *) if [[ -z $there ]]; then there=$1; elif [[ -z $dir ]]; then dir=$1; else usage "one directory at a time"; fi ;;
@@ -557,14 +673,23 @@ main() {
   # Resolved here also for `from`, where it may not exist yet.
   dir=$(realpath -m -- "${dir:-.}")
 
+  store=$(realpath -ms -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")
+  [[ $store != *[\'\"\\\$\`[:cntrl:]]* ]] || fail "the path $store has a quote, backslash, dollar sign or control character"
+  store=${store#"$(realpath -ms -- "$HOME")"/}
+  resume=
+  if [[ $store == /* ]]; then resume="CLAUDE_CONFIG_DIR=\"$store\" "
+  elif [[ $store != .claude ]]; then resume="CLAUDE_CONFIG_DIR=\"\$HOME/$store\" "; fi
+
   scratch
   echo 'task-move is experimental. Nothing here is deleted.'
-  at "$src" describe "$dir" </dev/null >"$tmp/describe" || ended $?
+  at "$src" describe "$dir" "$store" "$session" </dev/null >"$tmp/describe" || ended $?
   mapfile -d '' -t d <"$tmp/describe"
   if [[ $src == here ]]; then where=$there; else where=$here; fi
   noise "$src" "${d[0]-}"
-  local ref=${d[1]} head=${d[2]} staged=${d[3]} work=${d[4]} common=${d[5]}
-  for i in "${d[@]:7}"; do sizes+=("${i%%$'\t'*}"); ignored+=("${i#*$'\t'}"); done
+  local ref=${d[1]} head=${d[2]} staged=${d[3]} work=${d[4]} common=${d[5]} project=${d[7]}
+  session=${d[8]}
+  [[ $project$session != */* ]] || fail "$there sent a conversation's name with a slash in it"
+  for i in "${d[@]:11}"; do sizes+=("${i%%$'\t'*}"); ignored+=("${i#*$'\t'}"); done
   for i in "${!with[@]}"; do
     w=${with[i]#"$dir"/}
     w=${w#./}
@@ -573,16 +698,17 @@ main() {
     [[ -n ${with[i]} ]] || usage "$w isn't one of the ignored files of $dir:$(printf '\n  %q' "${ignored[@]}")"
   done
 
-  args=("$dir" "$common" "$ref")
+  args=("$dir" "$common" "$ref" "$store" "$project" "$session")
   at "$tgt" probe "${args[@]}" </dev/null >"$tmp/probe" || ended $?
   mapfile -d '' -t p <"$tmp/probe"
   noise "$tgt" "${p[0]-}"
-  at "$src" judge "$dir" "$ref" "$head" "$staged" "$work" <"$tmp/probe" >"$tmp/judge" || ended $?
+  at "$src" judge "$dir" "$ref" "$head" "$staged" "$work" "$store" "$project" "$session" <"$tmp/probe" >"$tmp/judge" || ended $?
   mapfile -d '' -t j <"$tmp/judge"
 
   i="on ${ref#refs/heads/}"
   [[ $ref != - ]] || i="at ${head:0:12}"
   echo "worktree      $dir $i, $(plural "${j[1]}" commit) $where doesn't have, $(plural "${d[6]}" 'changed file')"
+  [[ -z $session ]] || echo "conversation  $session, last used $(date -d "@${d[10]}" '+%F %R'), ${d[9]}"
   case ${p[1]} in
     absent) echo "There is no repository for it on $where, so it becomes a separate clone." ;;
     linkable) echo "It becomes a worktree of $common on $where." ;;
@@ -600,14 +726,16 @@ main() {
     fi
   fi
 
+  # The same conversation needn't go again.
+  [[ ${j[3]} != same ]] || local sent=
   hash=$(sha256sum <"$tmp/probe")
-  at "$src" pack "$dir" "$ref" "$head" "$staged" "$work" "${with[@]}" <"$tmp/probe" |
+  at "$src" pack "$dir" "$ref" "$head" "$staged" "$work" "$store" "${sent-$project}" "${sent-$session}" "${with[@]}" <"$tmp/probe" |
     at "$tgt" unpack "${hash%% *}" "${args[@]}" || ended $?
 
   i=moved
-  [[ ${j[2]} != same || ${#with[@]} -gt 0 ]] || i="$where has the same already"
+  [[ ${j[2]} != same || -n $session && ${j[3]} != same || ${#with[@]} -gt 0 ]] || i="$where has the same already"
   if [[ $tgt == here ]]; then echo "$i. Continue here with:"; else echo "$i. Continue on $there with:"; fi
-  echo "  cd '$dir'"
+  if [[ -n $session ]]; then echo "  cd '$dir' && ${resume}claude --resume $session"; else echo "  cd '$dir'"; fi
   if [[ $tgt == here ]]; then
     echo "Leave $there's copy alone until you send the task back: work in both is refused as diverged."
   else
