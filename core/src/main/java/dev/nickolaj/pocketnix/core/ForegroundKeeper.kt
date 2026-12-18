@@ -16,13 +16,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 /**
- * What both of the app's foreground services are: one that keeps the process while something outlives the screen, tells
+ * What the app's foreground services are: one that keeps the process while something outlives the screen, tells
  * of it on a notification, and ends itself when it's done. A service's other rules are the contract here.
  *
  * - Android kills an app whose foreground-service start doesn't reach `startForeground`, so every [onStartCommand] does,
  *   also for a service already running, and with what's true now.
  * - The service ends only by [finish], which uses the start id of the most recent start, as a newer start may be on its way.
- * - `START_NOT_STICKY` and no binding; a throw here would cost the process, and with it any VM.
+ * - `START_NOT_STICKY`, and a service that binds says so in its own doc; a throw here would cost the process, and with it any
+ *   VM it holds.
  */
 abstract class ForegroundKeeper : Service() {
     /** The scope of what [observe] runs, which ends with the service. */
@@ -48,7 +49,7 @@ abstract class ForegroundKeeper : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // Before any startForeground, which would be a crash without its channel. Both services' channel, as either can come first.
+        // Before any startForeground, which would be a crash without its channel. All services' channel, as any can come first.
         guard("the channel") {
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(NotificationChannel(VM_CHANNEL, getString(R.string.notification_channel), NotificationManager.IMPORTANCE_LOW))
         }

@@ -39,6 +39,10 @@ internal class HostedEngine(
     /** A VM's time here, from a start or an [adopt] until its end is published. Set under [lock]. */
     @Volatile private var session: Session? = null
 
+    /** A VM was started or adopted here: this process knows of it, whatever became of it. */
+    @Volatile var used = false
+        private set
+
     private val _state = MutableStateFlow<VmState>(VmState.Stopped)
     override val state: StateFlow<VmState> = _state.asStateFlow()
 
@@ -102,6 +106,7 @@ internal class HostedEngine(
         synchronized(lock) {
             if (session != null) return
             session = s
+            used = true
             dialer = null
             _state.value = VmState.Starting
         }

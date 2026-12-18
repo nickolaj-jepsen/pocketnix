@@ -1,0 +1,95 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.service.VmHostService
+import dev.nickolaj.pocketnix.service.VmService
+import dev.nickolaj.pocketnix.vmproc.HostedVm
+import java.io.IOException
+import java.nio.file.Files
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Which foreground service keeps what's up. [VmService] ends on a notice that's off, so wherever it's needed the notice
+ * mustn't be, or the service goes from under what needs it.
+ */
+class KeepersTest {
+    private val root = Files.createTempDirectory("keepers").toFile()
+    private val desk = RigAgent()
+    private val avf = HostedVm("avf")
+    private val rig = VmRig(root, AgentDialer { throw IOException("no agent") }, hosted = listOf(avf.hosted))
+
+    @After
+    fun tearDown() {
+        rig.close()
+        desk.close()
+        root.deleteRecursively()
+    }
+
+    private fun awaitOff(off: Boolean) = rig.await("a notice that's off: $off") { rig.vm.notice.value.off == off }
+
+    private fun startInItsOwn() {
+        rig.onMain {
+            setKnob(rig.vm.settings, rig.vm.knobs, "vmProcess", "true")
+            rig.vm.start()
+        }
+        rig.await("the VM") { rig.vm.active.localState.value == VmState.Running }
+    }
+
+    private fun connect() {
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        rig.await("the remote") { rig.vm.state.value == VmState.Running && rig.vm.engine.value.id != "avf" }
+    }
+
+    @Test
+    fun aVmInTheAppsProcessIsThatOnesToKeep() {
+        rig.onMain { rig.vm.start() }
+        assertEquals(listOf(VmService::class.java), rig.keepers.toList())
+        awaitOff(false)
+        rig.onMain { rig.local.forceStop() }
+        awaitOff(true)
+    }
+
+    @Test
+    fun aVmInItsOwnProcessHasItsOwnService() {
+        startInItsOwn()
+        assertEquals(listOf(VmHostService::class.java), rig.keepers.toList())
+        awaitOff(true)
+        assertFalse(rig.vm.serviceRefused.value)
+    }
+
+    @Test
+    fun aRemoteInFrontOfItIsTheAppsToKeep() {
+        startInItsOwn()
+        rig.keepers.clear()
+        connect()
+        assertEquals(setOf(VmHostService::class.java, VmService::class.java), rig.keepers.toSet())
+        awaitOff(false)
+        rig.await("the VM's own word of it") { avf.host.notice.value?.run { !stoppable && "still running" in text } == true }
+        rig.onMain { rig.vm.stop() }
+        awaitOff(true)
+        assertEquals("the VM runs on", VmState.Running, avf.engine.state.value)
+    }
+
+    /** Then the app's service, and its binding, are all that keeps the VM's process. */
+    @Test
+    fun aRefusalOfItsServiceLeavesItToTheApps() {
+        rig.refused += VmHostService::class.java
+        startInItsOwn()
+        assertEquals(listOf(VmService::class.java), rig.keepers.toList())
+        awaitOff(false)
+        assertTrue(rig.vm.serviceRefused.value)
+        rig.onMain { rig.vm.serviceStarted() }
+        assertTrue("the other one's word changes nothing", rig.vm.serviceRefused.value)
+
+        rig.refused.clear()
+        rig.onMain { rig.vm.retryService() }
+        assertTrue(VmHostService::class.java in rig.keepers)
+        assertFalse(rig.vm.serviceRefused.value)
+        awaitOff(true)
+    }
+}

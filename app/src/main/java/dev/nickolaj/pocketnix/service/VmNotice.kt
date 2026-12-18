@@ -4,11 +4,12 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.vmproc.HostNoticeParcel
 
 /** What the foreground notification says of the active guest, and whether the service stays for it. */
 data class VmNotice(
     val text: String,
-    /** The active guest can be stopped from the notification. */
+    /** The active guest is up and this service's to keep, so its notification can stop it. */
     val stoppable: Boolean,
     /** Nothing is left to keep the process for, so the service ends. */
     val off: Boolean,
@@ -18,12 +19,13 @@ data class VmNotice(
 
 /**
  * The notice for [guest] in [status]. A local VM counts as behind [guest] if that's a remote and [local] is up, as such a VM
- * dies with the process, so the service stays for it; [localName] names it.
+ * dies with the process, so the service stays for it; [localName] names it. With [localKeepsItself] the VM's own process
+ * keeps it and has a notice of its own ([hostNotice]), and this one leaves it out.
  */
-fun vmNotice(guest: GuestRecord, status: GuestStatus, local: VmState, localName: String): VmNotice {
+fun vmNotice(guest: GuestRecord, status: GuestStatus, local: VmState, localName: String, localKeepsItself: Boolean = false): VmNotice {
     val remote = guest is GuestRecord.Remote
-    val localBehind = remote && local.up()
-    val off = status.phase.off
+    val localBehind = remote && local.up() && !localKeepsItself
+    val off = status.phase.off || (!remote && localKeepsItself)
     val text = buildString {
         append(guest.name)
         append(": ")
@@ -31,6 +33,23 @@ fun vmNotice(guest: GuestRecord, status: GuestStatus, local: VmState, localName:
         if (localBehind) append(". $localName is still running")
     }
     return VmNotice(text, stoppable = !off, off = off && !localBehind, stopLabel = if (remote) "Disconnect" else "Stop")
+}
+
+/**
+ * The notice of a local VM in its own process: [status]'s words while [local] is the [active] guest, and else only that it
+ * runs, as [status] and Stop are the active guest's. [wake] is the line on what keeps the phone awake for it.
+ */
+internal fun hostNotice(local: GuestRecord, status: GuestStatus, active: Boolean, wake: String? = null) = HostNoticeParcel().also {
+    it.text = "${local.name}: ${if (active) notificationText(status) else "still running"}"
+    it.name = local.name
+    it.stoppable = active && !status.phase.off
+    it.wake = wake
+}
+
+/** What the VM's own process shows: the app's [notice] or, without the app to give one, what's still true of the guest [name]. */
+internal fun hostText(notice: HostNoticeParcel?, name: String?, wake: String?): String {
+    val text = notice?.text ?: name?.let { "$it: running. Open pocketnix to reconnect" } ?: "The VM is starting"
+    return if (wake == null) text else "$text\n$wake"
 }
 
 /** [status] in the notification's words. */

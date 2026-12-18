@@ -88,6 +88,12 @@ object KnobRegistry {
     /** Debug builds: behave as on a phone without AVF, for what a local guest asks and runs on. The local record keeps its engine. */
     val forceNoAvf = Knob("forceNoAvf", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = false)
 
+    /**
+     * The local VM runs in a process of its own, which outlives the app's. Debug builds alone, until it has run on a phone.
+     * A VM that runs already stays where it is, whatever this says.
+     */
+    val vmProcess = Knob("vmProcess", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = false)
+
     /** What runs a new terminal tab: ghostty, or Termux, the way back and the fallback where the ghostty library is missing. */
     val terminalEngine = Knob(
         "terminal.engine",
@@ -100,7 +106,7 @@ object KnobRegistry {
     )
 
     // The knobs that are the app's own, not a feature's.
-    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, startOnBoot, wakeLocks)
+    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks)
 
     /**
      * Every knob of a build with [features], and [more] of the app's that it
@@ -129,7 +135,8 @@ object KnobRegistry {
             choiceLabels = mapOf(GhosttyEngine.id to "Ghostty (default)", TermuxEngine.id to "Termux (the earlier terminal)")
         ),
         KnobRow(releaseUrl, "Release files URL", developer = true),
-        KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true)
+        KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
+        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
     )
 
     /**

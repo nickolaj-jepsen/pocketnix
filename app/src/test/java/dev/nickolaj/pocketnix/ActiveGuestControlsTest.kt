@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -7,8 +8,11 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.provision.diskInUse
+import dev.nickolaj.pocketnix.service.hostNotice
+import dev.nickolaj.pocketnix.service.hostText
 import dev.nickolaj.pocketnix.service.tileLine
 import dev.nickolaj.pocketnix.service.vmNotice
+import java.io.IOException
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +98,63 @@ class ActiveGuestControlsTest {
         assertFalse(vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Starting, "Pixel").off)
         assertTrue("nothing left to keep alive", vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
         assertTrue(vmNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
+    }
+
+    /** It has its own service, so the one here neither stays for it nor speaks of it. */
+    @Test
+    fun aVmInItsOwnProcessNeedsNoServiceHere() {
+        val pixel = GuestRecord.Local("Pixel", "avf")
+        val alone = vmNotice(pixel, local(VmPhase.Running("box")), VmState.Running, "Pixel", localKeepsItself = true)
+        assertTrue(alone.off)
+        assertFalse("its own notification has the button", alone.stoppable)
+
+        val behind = vmNotice(deskRecord, remote(VmPhase.Running("box")), VmState.Running, "Pixel", localKeepsItself = true)
+        assertFalse("for the remote", behind.off)
+        assertTrue(behind.stoppable)
+        assertFalse(behind.text, "Pixel" in behind.text)
+        assertTrue(vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Running, "Pixel", localKeepsItself = true).off)
+    }
+
+    @Test
+    fun theHostsNoticeOffersStopOnlyForTheActiveGuest() {
+        val pixel = GuestRecord.Local("Pixel", "avf")
+        val active = hostNotice(pixel, local(VmPhase.Running("box")), active = true, wake = "awake for a build")
+        assertTrue(active.stoppable)
+        assertTrue(active.text, "Pixel" in active.text && "box" in active.text)
+        assertEquals("awake for a build", active.wake)
+        assertFalse(hostNotice(pixel, local(VmPhase.Stopped), active = true).stoppable)
+
+        val behind = hostNotice(pixel, remote(VmPhase.Running("desk")), active = false)
+        assertFalse("Stop is the remote's", behind.stoppable)
+        assertTrue(behind.text, "Pixel" in behind.text && "still running" in behind.text && "desk" !in behind.text)
+    }
+
+    @Test
+    fun theHostNamesItsGuestWithoutTheApp() {
+        val notice = hostNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Running("box")), active = true)
+        assertEquals(notice.text, hostText(notice, "Pixel", null))
+        assertEquals("Pixel: running. Open pocketnix to reconnect\nawake", hostText(null, "Pixel", "awake"))
+        assertFalse("before the app has said anything", "reconnect" in hostText(null, null, null))
+    }
+
+    /** The app's process has just found the VM running, and its agent isn't reached yet. */
+    @Test
+    fun aStopRightAfterAdoptingWaitsForTheAgent() {
+        var reachable = false
+        val dialer = AgentDialer { if (reachable) phone.dialer.dial() else throw IOException("not yet") }
+        GuestRig(Files.createTempDirectory("guest-adopted").toFile(), dialer).use { found ->
+            found.local.ownProcess = true
+            found.onHost {
+                found.active.start()
+                found.active.stop()
+            }
+            assertEquals("not stopped hard yet", 0, found.local.forceStops)
+            reachable = true
+            found.await("the ask") { "poweroff" in phone.asked }
+            found.local.state.value = VmState.Stopped
+            found.await("the stop's end") { !found.active.stopping.value }
+            assertEquals("no hard stop", 0, found.local.forceStops)
+        }
     }
 
     @Test

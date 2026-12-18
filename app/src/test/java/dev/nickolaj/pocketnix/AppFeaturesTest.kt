@@ -64,6 +64,7 @@ class AppFeaturesTest {
         val running = dump()
         assertEquals("Running", Regex("^state=(\\w+)").find(running.first())?.groupValues?.get(1))
         assertTrue(running.first(), Regex("^state=\\S+ phase=Running").containsMatchIn(running.first()))
+        assertTrue(running.toString(), "vm process=app" in running)
         assertTrue(running.toString(), running.any { Regex("^gui connected=(true|false) ready=(true|false)").containsMatchIn(it) })
     }
 }

@@ -43,6 +43,7 @@ class KnobTableTest {
             "network" to Column(KnobType.BOOL, true, "network", Visibility.Always, KnobScope.BEFORE_BOOT, true),
             "audio" to Column(KnobType.BOOL, false, "audio", Visibility.DebugOnly, KnobScope.BEFORE_BOOT, true),
             "guestRam" to Column(KnobType.BOOL, true, "guestRam", Visibility.DebugOnly, KnobScope.BEFORE_BOOT, true),
+            "vmProcess" to Column(KnobType.BOOL, false, "vmProcess", Visibility.DebugOnly, KnobScope.BEFORE_BOOT, false),
             "releaseUrl" to Column(KnobType.STRING, "", "releaseUrl", Visibility.DebugOnly, KnobScope.LIVE, false, action = ControlActivity.ACTION_SETUP),
             "guiHashes" to Column(KnobType.BOOL, false, "guiHashes", Visibility.DebugOnly, KnobScope.LIVE, false),
             "gui.videoEncoding" to Column(KnobType.BOOL, false, "gui.videoEncoding", Visibility.DebugOnly, KnobScope.LIVE, false),

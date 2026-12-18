@@ -105,6 +105,8 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
     var unmet: List<String> = emptyList()
     var forceStops = 0
 
+    @Volatile override var ownProcess = false
+
     /** Reads the settings a launch would, as a guest's reboot does. */
     lateinit var lastSettings: () -> VmSettings
 

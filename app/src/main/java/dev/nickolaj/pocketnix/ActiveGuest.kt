@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
@@ -64,7 +65,7 @@ class ActiveGuest(
     /** The host of the features: built on these flows, so reached late. */
     private val features: () -> Features,
     private val data: GuestData,
-    /** Starts what keeps the app's process, and with it a local VM, alive. */
+    /** Starts what keeps the guests that are up alive: the app's process, or the local VM's own. */
     private val keepAlive: () -> Unit,
     /** Why a switch must wait now, or null. */
     private val blocker: () -> String? = { null },
@@ -88,6 +89,9 @@ class ActiveGuest(
 
     /** [local]'s state. */
     val localState: StateFlow<VmState> = _local.flatMapLatest { it.state }.stateIn(scope, SharingStarted.Eagerly, _local.value.state.value)
+
+    /** [local] runs in a process of its own ([VmEngine.ownProcess]). */
+    val localOwnProcess: StateFlow<Boolean> = _local.view { it.ownProcess }
 
     /** The local guest's settings, whichever guest is active. */
     val forLocal: Settings get() = localSettings
@@ -295,6 +299,8 @@ class ActiveGuest(
      */
     fun startLocal(): Boolean {
         if (!local.capabilities.power || local.state.value.up()) return false
+        // What runs it may be another since, and the app follows the engine it's connected to.
+        if (engine.value !== local) followLocalEngine()
         boot(local)
         return true
     }
@@ -310,21 +316,38 @@ class ActiveGuest(
         scope.launch {
             try {
                 val e = engine.value
-                val asked = e.capabilities.power && control.link.value is ControlChannel.Link.Up && control.request(Wire.TYPE_POWEROFF)
-                if (asked) {
-                    val down = withTimeoutOrNull(GRACEFUL_STOP_MS) { e.state.first { !it.up() } }
-                    if (down == null) {
-                        Log.w(TAG, "guest still running ${GRACEFUL_STOP_MS / 1000}s after poweroff; stopping it hard")
-                        e.forceStop()
-                    }
-                } else if (e.state.value.up()) {
-                    // A guest gone before its answer arrived fails the request, and needs nothing more.
-                    e.forceStop()
-                }
+                powerDown(e) { askPoweroff(e) }
             } finally {
                 _stopping.value = false
             }
         }
+    }
+
+    /**
+     * Ends [e]'s guest: [ask] has its agent power it off, or says with false that it can't, and what isn't down in time is
+     * stopped hard. A remote's has no poweroff to ask for, so it just disconnects. Returns with the guest down, or told to be.
+     */
+    private suspend fun powerDown(e: VmEngine, ask: suspend () -> Boolean) {
+        if (ask()) {
+            val down = withTimeoutOrNull(GRACEFUL_STOP_MS) { e.state.first { !it.up() } }
+            if (down == null) {
+                Log.w(TAG, "guest still running ${GRACEFUL_STOP_MS / 1000}s after poweroff; stopping it hard")
+                e.forceStop()
+            }
+        } else if (e.state.value.up()) {
+            // A guest gone before its answer arrived fails the request, and needs nothing more.
+            e.forceStop()
+        }
+    }
+
+    /** [powerDown]'s ask of the active guest, which runs on [e]. */
+    private suspend fun askPoweroff(e: VmEngine): Boolean {
+        if (!e.capabilities.power) return false
+        if (e.ownProcess) {
+            // Its VM may be one this process has only just found running, and its agent about to be reached.
+            withTimeoutOrNull(REACH_MS) { combine(control.link, e.state) { link, s -> link != ControlChannel.Link.Down || !s.up() }.first { it } }
+        }
+        return control.link.value is ControlChannel.Link.Up && control.request(Wire.TYPE_POWEROFF)
     }
 
     /** Stops the active guest at once (its agent may be what's broken), then runs [then]. */
@@ -404,6 +427,9 @@ class ActiveGuest(
     private companion object {
         const val TAG = "ActiveGuest"
         const val GRACEFUL_STOP_MS = 30_000L
+
+        /** How long a stop waits for the agent of a VM that was found running. */
+        const val REACH_MS = 5_000L
 
         // A first connection, with sshj's connect timeout to spare.
         const val TRUST_WAIT_MS = 60_000L

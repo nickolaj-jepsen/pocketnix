@@ -9,24 +9,36 @@ class LimiterKillsTest {
     private val kill = Exit(100, "MemoryLimiter:AnonSwap")
     private val update = Exit(200, "stop dev.nickolaj.pocketnix due to killDueToPackageUpdate")
 
+    private fun newest(exits: List<Exit>, seenUntil: Long) = LimiterKills.newest(exits, seenUntil) { true }
+
     @Test
     fun aKillIsFoundAmongOtherExits() {
-        assertEquals(kill, LimiterKills.newest(listOf(update, kill, Exit(50, null)), 0))
+        assertEquals(kill, newest(listOf(update, kill, Exit(50, null)), 0))
     }
 
     @Test
     fun aSeenKillIsntToldAgain() {
-        assertNull(LimiterKills.newest(listOf(kill), 100))
+        assertNull(newest(listOf(kill), 100))
     }
 
     @Test
     fun theNewestOfSeveralIsTold() {
         val later = Exit(300, "MemoryLimiter:AnonSwap")
-        assertEquals(later, LimiterKills.newest(listOf(kill, later), 0))
+        assertEquals(later, newest(listOf(kill, later), 0))
     }
 
     @Test
     fun otherExitsArentKills() {
-        assertNull(LimiterKills.newest(listOf(update, Exit(1, null)), 0))
+        assertNull(newest(listOf(update, Exit(1, null)), 0))
+    }
+
+    /** With the VM in a process of its own, the app's end isn't the VM's. */
+    @Test
+    fun aKillOfTheAppAloneIsntTheVms() {
+        val app = kill.copy(timestamp = 300, process = "dev.nickolaj.pocketnix.debug")
+        val vm = kill.copy(process = "dev.nickolaj.pocketnix.debug:vm")
+        assertEquals(vm, LimiterKills.newest(listOf(app, vm), 0, ::isVmProcess))
+        assertNull(LimiterKills.newest(listOf(app, kill), 0, ::isVmProcess))
+        assertEquals(app, newest(listOf(app, vm), 0))
     }
 }

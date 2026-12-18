@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -16,7 +17,6 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
-import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -27,10 +27,13 @@ import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.BootMenu
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
+import dev.nickolaj.pocketnix.service.hostNotice
 import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
+import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.ui.MainUi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -45,7 +48,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,15 +59,17 @@ import kotlinx.coroutines.withContext
 
 /**
  * The app's guests ([active]), the agent's control link, and the features
- * ([features]) that run on the active one. Owned by [PocketnixApp]; the
- * foreground service keeps the process (and so a local VM) alive while any
- * guest is up.
+ * ([features]) that run on the active one. Owned by [PocketnixApp]; a
+ * foreground service keeps the process alive while a guest that lives in it is
+ * up ([VmService]), and another a local VM in its own process ([VmHostService]).
  */
 class Vm internal constructor(
     private val app: Context,
     /** Where everything of the VM's runs: the main thread in the app. */
     main: CoroutineDispatcher = Dispatchers.Main.immediate,
-    engines: AppEngines = AppEngines(app, BuildConfig.DEBUG)
+    engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
+    /** Starts a foreground service; throws where Android refuses it. */
+    private val startKeeper: (Class<out Service>) -> Unit = { app.startForegroundService(Intent(app, it)) }
 ) : GuestLifecycle {
     // A failed coroutine logs instead of crashing the app, and with it the VM.
     private val scope = CoroutineScope(
@@ -74,7 +81,7 @@ class Vm internal constructor(
     private val prefs: (String) -> KnobPrefs = { name -> SharedKnobPrefs(app.getSharedPreferences(name, Context.MODE_PRIVATE)) }
 
     // The preference itself: a knob's value through Settings asks this what's visible.
-    private val runnable: () -> Set<String> = { engines.runnable(appInfo.debug && sharedPrefs.read(KnobRegistry.forceNoAvf.id, KnobType.BOOL) == true) }
+    private val runnable: () -> Set<String> = { engines.runnable(sharedPrefs.debugSwitch(KnobRegistry.forceNoAvf, appInfo.debug)) }
 
     // Before anything that reads a guest's name of a preference or a file.
     private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(sharedPrefs, appInfo.debug) }
@@ -97,7 +104,7 @@ class Vm internal constructor(
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(
         guestStore,
-        { id -> engines.local(id, runnable()) },
+        { id -> engines.local(id, runnable()) { running -> running.adopt(settings.of(guestStore.local)::vm, console) } },
         engines::remote,
         settings,
         console,
@@ -131,16 +138,28 @@ class Vm internal constructor(
             ::statusOf
         ).stateIn(scope, SharingStarted.Eagerly, statusOf(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), active.guest.value))
 
-    /** What the foreground notification says, which [VmService] follows. */
+    /** Android refused the service of the local VM's own process, so only this one keeps that. */
+    private val hostRefused = MutableStateFlow(false)
+
+    /** The local VM has no need of this process, or of its service. */
+    private val localKeepsItself: StateFlow<Boolean> =
+        combine(active.localOwnProcess, hostRefused) { own, refused -> own && !refused }.stateIn(scope, SharingStarted.Eagerly, active.localOwnProcess.value)
+
+    /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests) { guest, status, local, guests -> vmNotice(guest, status, local, guests.first().name) }
-            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name))
+        combine(active.guest, status, active.localState, active.guests, localKeepsItself) { guest, status, local, guests, itself -> vmNotice(guest, status, local, guests.first().name, itself) }
+            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name, localKeepsItself.value))
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
         combine(control.wake, control.link, state, settings.flow(KnobRegistry.wakeLocks)) { wake, link, s, allowed ->
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** [wakeHolders] that this process keeps the phone awake for: not those of a local VM that keeps itself. */
+    val wakeHoldersHere: StateFlow<List<WakeHolder>?> =
+        combine(wakeHolders, active.guest, localKeepsItself) { holders, guest, itself -> holders.takeUnless { itself && guest is GuestRecord.Local } }
+            .stateIn(scope, SharingStarted.Eagerly, null)
 
     /** The features, attached while the agent is connected. */
     val features: Features = Features(
@@ -164,6 +183,13 @@ class Vm internal constructor(
         }
         // Told only on the local guest, to whom it happened: it waits for a process that starts there.
         if (active.guest.value is GuestRecord.Local) parts.tellLimiterKill(scope)
+        scope.launch { engines.deaths.filter { it > 0 }.collect { parts.tellLimiterKill(scope, justNow = true) } }
+        scope.launch {
+            combine(active.localOwnProcess, active.guests, active.guest, status, wakeHolders) { own, guests, guest, status, holders ->
+                val local = guest is GuestRecord.Local
+                if (own) hostNotice(guests.first(), status, local, holders?.takeIf { local }?.let(::wakeText)) else null
+            }.filterNotNull().distinctUntilChanged().collect(engines::tellHosts)
+        }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                 if (active.capabilities.value.localDisk) {
@@ -229,20 +255,41 @@ class Vm internal constructor(
 
     private val _serviceRefused = MutableStateFlow(false)
 
-    /** The VM runs without its foreground service, so Android may kill it with the app at any time. */
+    /** A guest runs without its foreground service, so Android may kill a VM with the app at any time. */
     val serviceRefused: StateFlow<Boolean> = _serviceRefused.asStateFlow()
 
-    /** (Re)starts the foreground service while the VM runs; Android refuses it from the background. */
-    fun startService() {
-        if (!active.anyUp()) return
-        _serviceRefused.value = runCatching { app.startForegroundService(Intent(app, VmService::class.java)) }
-            .onFailure { Log.w(TAG, "foreground service refused: ${it.message}") }
-            .isFailure
+    /**
+     * Something up needs this process and so [VmService]: a remote's connection, or a local VM that lives in it or that has
+     * only this process to keep its own.
+     */
+    private fun mainKeeps(): Boolean {
+        val local = active.local
+        val remoteUp = active.engine.value.let { it !== local && it.state.value.up() }
+        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value))
     }
 
-    /** The service reports that it runs in the foreground. */
+    /** (Re)starts the foreground services that keep what's up; Android refuses them from the background. */
+    fun startService() {
+        if (!active.anyUp()) return
+        val hosted = active.local.let { it.ownProcess && it.state.value.up() }
+        hostRefused.value = hosted && !started(VmHostService::class.java)
+        val mainRefused = mainKeeps() && !started(VmService::class.java)
+        _serviceRefused.value = hostRefused.value || mainRefused
+    }
+
+    private fun started(service: Class<out Service>): Boolean = runCatching { startKeeper(service) }
+        .onFailure { Log.w(TAG, "${service.simpleName} refused: ${it.message}") }
+        .isSuccess
+
+    /** The app is in front, where Android refuses no service: one it refused starts now. */
+    fun retryService() {
+        // Whether a VM found running has its service, nothing here can tell; to start it again changes nothing.
+        if (serviceRefused.value || active.localOwnProcess.value) startService()
+    }
+
+    /** [VmService] reports that it runs in the foreground. */
     fun serviceStarted() {
-        _serviceRefused.value = false
+        _serviceRefused.value = hostRefused.value
     }
 
     /** Stops the VM at once (its agent may be what's broken) and boots it into the boot menu. */

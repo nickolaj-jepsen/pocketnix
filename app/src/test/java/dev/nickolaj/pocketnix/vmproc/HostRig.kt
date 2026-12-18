@@ -178,6 +178,20 @@ internal class FakePort(private val host: () -> IVmHost) : HostPort {
     }
 }
 
+/** One engine [id] whose VM has a process of its own, with both ends of that and nothing in between. */
+internal class HostedVm(id: String) {
+    private val nobody = AgentDialer { throw IOException("no agent") }
+
+    /** The engine in the VM's process. */
+    val engine = HostEngine(nobody, FakeLocalEngine(nobody, id))
+    private val crossing = JvmCrossing()
+    val host = VmHost(listOf(engine), crossing, FakeLater(), pid = 4242)
+    val port = FakePort { host }
+
+    /** The engine in the app's. */
+    val hosted = HostedEngine(FakeLocalEngine(nobody, id), port, crossing, FakeLater()) {}
+}
+
 /** The app's main process, as a [VmHost] sees it. */
 internal class FakeClient(@Volatile var settings: VmSettings = VmSettings(memoryMb = 1024, cpus = 1, network = true)) : IVmClient.Stub() {
     val states = CopyOnWriteArrayList<VmStatusParcel>()

@@ -32,6 +32,9 @@ interface KnobPrefs {
     fun remove(key: String)
 }
 
+/** [knob]'s stored value, for what [Settings] itself goes by, and so can't ask it; false in a release build, as [Settings] would say. */
+internal fun KnobPrefs.debugSwitch(knob: Knob<Boolean>, debug: Boolean): Boolean = debug && read(knob.id, KnobType.BOOL) == true
+
 /**
  * What [Visibility.When] predicates decide on, for every guest; the contract
  * is [VisibilityContext]'s. Safe from any thread.

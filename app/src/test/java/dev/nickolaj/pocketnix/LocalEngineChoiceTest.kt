@@ -7,8 +7,12 @@ import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.qemu.QemuEngine
+import dev.nickolaj.pocketnix.vmproc.HostedVm
+import dev.nickolaj.pocketnix.vmproc.await
+import dev.nickolaj.pocketnix.vmproc.parcel
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -117,6 +121,106 @@ class LocalEngineChoiceTest {
         val settings = Settings(FakeContext(root), GuestStore(root, "avf").active.value, KnobInputs(AppInfo("1.0", false), setOf("avf", "qemu")))
         assertFalse(settings.visible(KnobRegistry.forceNoAvf))
         assertFalse(settings[KnobRegistry.forceNoAvf])
+    }
+
+    private val avf = HostedVm("avf")
+    private val qemu = HostedVm("qemu")
+
+    /** The disk's holder in another process, as its lock says. */
+    @Volatile private var holder: String? = null
+
+    /** A phone whose local VMs can have a process of their own. */
+    private fun hostingRig() = VmRig(root, NO_AGENT, setOf("avf", "qemu"), hosted = listOf(avf.hosted, qemu.hosted), diskHeldElsewhere = { holder })
+
+    private fun VmRig.vmProcess(on: Boolean) = onMain { setKnob(vm.settings, vm.knobs, "vmProcess", "$on") }
+
+    /** Whether [VmRig]'s dump says the VM has its own process. */
+    private fun VmRig.saysOwnProcess() = "vm process=own" in onMain { vm.debugDump(null, 1) }
+
+    @Test
+    fun theKnobOffRunsInTheAppsProcess() = hostingRig().use { rig ->
+        rig.onMain { rig.vm.start() }
+        rig.await("the VM") { rig.local.state.value == VmState.Running }
+        assertEquals(0, avf.port.binds.get())
+        assertFalse(rig.saysOwnProcess())
+    }
+
+    @Test
+    fun theKnobOnRunsInItsOwn() = hostingRig().use { rig ->
+        rig.vmProcess(true)
+        rig.onMain { rig.vm.start() }
+        rig.await("the VM") { rig.vm.state.value == VmState.Running }
+        assertEquals(VmState.Running, avf.engine.state.value)
+        assertEquals("never in the app's", VmState.Stopped, rig.local.state.value)
+        assertTrue(rig.saysOwnProcess())
+    }
+
+    @Test
+    fun theKnobWaitsForTheNextStart() = hostingRig().use { rig ->
+        rig.onMain { rig.vm.start() }
+        rig.await("the VM") { rig.vm.state.value == VmState.Running }
+        rig.vmProcess(true)
+        assertFalse(rig.saysOwnProcess())
+        rig.onMain { rig.local.forceStop() }
+        rig.onMain { rig.vm.start() }
+        rig.await("the VM in its own process") { avf.engine.state.value == VmState.Running }
+
+        rig.vmProcess(false)
+        assertTrue("until it stops", rig.saysOwnProcess())
+        rig.await("the app to know it runs") { rig.vm.state.value == VmState.Running }
+        rig.onMain { avf.hosted.forceStop() }
+        rig.await("its stop") { avf.hosted.state.value == VmState.Stopped }
+        rig.onMain { rig.vm.start() }
+        rig.await("the VM back in the app's") { rig.local.state.value == VmState.Running }
+        assertEquals(1, avf.engine.starts)
+    }
+
+    /** The app's process starts while the VM's runs on, with a knob, a record and a phone that all say otherwise. */
+    @Test
+    fun aDiskHeldElsewhereIsAdoptedWhateverTheKnobSays() {
+        qemu.host.start("qemu", VmSettings(memoryMb = 1024, cpus = 1, network = true).parcel())
+        qemu.port.connects = false
+        holder = "qemu"
+        hostingRig().use { rig ->
+            assertEquals("not known yet, so not Stopped", VmState.Starting, rig.vm.state.value)
+            assertEquals("qemu", rig.vm.engine.value.id)
+            await("the binding") { qemu.port.binds.get() == 1 }
+            qemu.port.connect()
+            rig.await("the VM there was") { rig.vm.state.value == VmState.Running }
+            assertEquals(1, qemu.engine.starts)
+
+            rig.onMain { qemu.hosted.forceStop() }
+            rig.await("its stop") { rig.vm.state.value == VmState.Stopped }
+            assertEquals("the disk's holder is the engine, until it lets go", "qemu", rig.onMain { rig.vm.active.local.id })
+            assertEquals("and isn't adopted again", VmState.Stopped, rig.onMain { rig.vm.active.local.state.value })
+            holder = null
+            rig.onMain { rig.vm.start() }
+            rig.await("AVF in the app's process") { rig.local.state.value == VmState.Running }
+        }
+    }
+
+    @Test
+    fun aHolderThatIsNoEngineIsNeverAdopted() {
+        for (other in listOf("", "checkpoint")) {
+            holder = other
+            hostingRig().use { rig ->
+                assertEquals(VmState.Stopped, rig.vm.state.value)
+                assertFalse("'$other'", rig.saysOwnProcess())
+            }
+        }
+        assertEquals(0, avf.port.binds.get() + qemu.port.binds.get())
+    }
+
+    @Test
+    fun vmProcessIsOnlyADebugKnob() {
+        val context = FakeContext(root)
+        val settings = Settings(context, GuestStore(root, "avf").active.value, KnobInputs(AppInfo("1.0", false), setOf("avf")))
+        // As a debug build may have left it.
+        settings[KnobRegistry.vmProcess] = true
+        assertFalse(settings.visible(KnobRegistry.vmProcess))
+        assertFalse(settings[KnobRegistry.vmProcess])
+        assertFalse(vmProcessKnob(context, debug = false)())
+        assertTrue(vmProcessKnob(context, debug = true)())
     }
 
     @Test

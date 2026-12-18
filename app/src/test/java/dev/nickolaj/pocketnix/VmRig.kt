@@ -5,8 +5,11 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
+import dev.nickolaj.pocketnix.vmproc.HostedEngine
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -14,7 +17,17 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /** The app's real [Vm], features and all, with [localDialer]'s agent as the local VM's guest. */
-internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String> = setOf("avf"), localLateMs: Long = VmEngine.AGENT_LATE_MS, otherLateMs: Long = VmEngine.AGENT_LATE_MS, sshKeys: SshKeys = SshKeys { error("this rig has no SSH key") }) : Closeable {
+internal class VmRig(
+    files: File,
+    localDialer: AgentDialer,
+    engines: Set<String> = setOf("avf"),
+    localLateMs: Long = VmEngine.AGENT_LATE_MS,
+    otherLateMs: Long = VmEngine.AGENT_LATE_MS,
+    sshKeys: SshKeys = SshKeys { error("this rig has no SSH key") },
+    /** The local engines with a process of their own, which the app's own knob chooses. */
+    hosted: List<HostedEngine> = emptyList(),
+    diskHeldElsewhere: () -> String? = { null }
+) : Closeable {
     /** [local] and the phone's other local engine, whichever the local record names. */
     val other = FakeLocalEngine(localDialer, "qemu", otherLateMs)
 
@@ -22,7 +35,18 @@ internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String>
     private val main = thread.asCoroutineDispatcher()
     val local = FakeLocalEngine(localDialer, agentLateMs = localLateMs)
     val context = FakeContext(files)
-    val vm = runBlocking(main) { Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, sshKeys)) }
+
+    /** The foreground services asked for, in order. */
+    val keepers = CopyOnWriteArrayList<Class<*>>()
+
+    /** The ones Android refuses. */
+    val refused = CopyOnWriteArraySet<Class<*>>()
+    val vm = runBlocking(main) {
+        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys)) {
+            check(it !in refused) { "not from the background" }
+            keepers += it
+        }
+    }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
 

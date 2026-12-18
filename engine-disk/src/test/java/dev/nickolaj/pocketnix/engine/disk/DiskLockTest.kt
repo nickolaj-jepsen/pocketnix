@@ -7,6 +7,7 @@ import java.io.IOException
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -45,6 +46,7 @@ class DiskLockTest {
         assertNull("never taken", DiskLock.heldElsewhere(context))
         heldBy("qemu").use {
             assertEquals("qemu", DiskLock.heldElsewhere(context))
+            assertFalse(DiskLock.heldHere(context))
             // The same holder's name in another process is another holder.
             for (holder in listOf("avf", "qemu")) {
                 val busy = assertThrows(DiskBusy::class.java) { DiskLock.take(context, holder) }
@@ -66,9 +68,11 @@ class DiskLockTest {
     fun askingWhileHoldingKeepsTheLock() {
         DiskLock.take(context, "avf")
         assertNull("it's held here", DiskLock.heldElsewhere(context))
+        assertTrue(DiskLock.heldHere(context))
         DiskLock.take(context, "avf")
         OtherProcess(OtherAsker::class.java, dir.path).use { assertEquals("avf", it.ask()) }
         DiskLock.letGo(context, "avf")
+        assertFalse(DiskLock.heldHere(context))
         OtherProcess(OtherAsker::class.java, dir.path).use { assertEquals("null", it.ask()) }
     }
 

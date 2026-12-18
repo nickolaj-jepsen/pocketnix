@@ -30,18 +30,19 @@ object LimiterKills {
     /** How many of Android's exit records to look through: it keeps few per app. */
     private const val EXITS = 16
 
-    data class Exit(val timestamp: Long, val description: String?)
+    /** [process] is the name of the one that ended. */
+    data class Exit(val timestamp: Long, val description: String?, val process: String? = null)
 
-    /** The newest limiter kill in [exits] after [seenUntil], or null. */
-    fun newest(exits: List<Exit>, seenUntil: Long): Exit? = exits
-        .filter { it.timestamp > seenUntil && it.description?.contains(MARK) == true }
+    /** The newest limiter kill in [exits] after [seenUntil] of a process that held the VM, as [vmProcess] tells by its name, or null. */
+    fun newest(exits: List<Exit>, seenUntil: Long, vmProcess: (String?) -> Boolean): Exit? = exits
+        .filter { it.timestamp > seenUntil && it.description?.contains(MARK) == true && vmProcess(it.process) }
         .maxByOrNull { it.timestamp }
 
     /** Android's exit records for this app, oldest or newest first; empty when it won't say. */
     fun read(context: Context): List<Exit> = runCatching {
         context.getSystemService(ActivityManager::class.java)
             .getHistoricalProcessExitReasons(null, 0, EXITS)
-            .map { Exit(it.timestamp, it.description) }
+            .map { Exit(it.timestamp, it.description, it.processName) }
     }.onFailure { Log.w(TAG, "reading exit reasons", it) }.getOrDefault(emptyList())
 
     /** Posts [MESSAGE], when the user allows notifications. */

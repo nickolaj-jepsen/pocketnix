@@ -176,8 +176,13 @@ internal class VmHost(
     private fun tell() {
         val e = engine
         val now = e.state.value
+        client?.let { tell(it, e, now) }
+        // Last, as whoever sees the VM's end here may end the process, which the client must have heard before that.
         _state.value = now
-        val to = client ?: return
+    }
+
+    // Under [telling].
+    private fun tell(to: IVmClient, e: VmEngine, now: VmState) {
         val status = VmStatusParcel().also {
             it.state = when (now) {
                 VmState.Stopped -> VmStatusParcel.STOPPED
@@ -295,22 +300,25 @@ internal class VmHost(
         /** How long a process whose VM may still write to the disk is kept once the VM is reported down. */
         const val CLAIM_GRACE_MS = 60_000L
 
-        /** How long a process waits for its first start. */
+        /** How long a process waits for a start. */
         const val NO_START_MS = 30_000L
+
+        /** How long a client has to unbind once its VM is down, which says that it has heard. */
+        const val TELL_MS = 2_000L
 
         /**
          * Whether the process is done, as its service asks of itself. Ending it lets go of the disk and ends whatever it still has running.
          *
          * @param up the VM is up, or on its way
          * @param diskHeld the disk is still claimed, for a VM that isn't known to have ended
-         * @param hadVm a VM was started here
+         * @param hadVm a VM has run since the service was last started
          * @param abandoned the last client unbound
-         * @param downMs since the last VM was up, or since the process began
+         * @param downMs since the last VM was up, or since the service was last started
          */
         fun done(up: Boolean, diskHeld: Boolean, hadVm: Boolean, abandoned: Boolean, downMs: Long): Boolean = when {
             up -> false
             diskHeld -> downMs >= CLAIM_GRACE_MS
-            else -> hadVm || abandoned || downMs >= NO_START_MS
+            else -> abandoned || downMs >= if (hadVm) TELL_MS else NO_START_MS
         }
     }
 }

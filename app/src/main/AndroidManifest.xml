@@ -67,6 +67,22 @@
                 android:value="Runs a user-started virtual machine until the user stops it" />
         </service>
 
+        <!-- The local VM in a process of its own, which outlives the app's. -->
+        <service
+            android:name=".service.VmHostService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":vm">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs the user's virtual machine until it is stopped" />
+        </service>
+
+        <!-- Bound by VmHostService while its VM is up, so that Android starts the app's process again if it ends. -->
+        <service
+            android:name=".service.MainKeepService"
+            android:exported="false" />
+
         <!-- A guest notification's actions and dismissal; only its own PendingIntents reach it. -->
         <receiver
             android:name=".GuestNotificationReceiver"

@@ -120,6 +120,9 @@ object DiskLock {
         }
     }
 
+    /** Whether this process has the disk, for any holder. Never touches the file. */
+    fun heldHere(context: Context): Boolean = file(context).path.let { path -> synchronized(this) { path in held } }
+
     /**
      * Another process's holder, as it named itself, else null: also while this process has the disk. Empty for one that can't
      * be told, where there may be none.

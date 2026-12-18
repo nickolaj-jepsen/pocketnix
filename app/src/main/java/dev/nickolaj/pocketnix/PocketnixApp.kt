@@ -20,17 +20,33 @@ import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
+import dev.nickolaj.pocketnix.vmproc.VmHost
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.StateFlow
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
-/** The process's one [Vm], and through it the [FeatureHost] that activities, services and providers reach. */
+/**
+ * The process's one [Vm], and through it the [FeatureHost] that activities, services and providers reach. In the local VM's
+ * own process there's none of that, and only [vmHost].
+ */
 class PocketnixApp :
     Application(),
     FeatureHost,
     GuestLifecycle {
     // Lazy: the provision provider can be called before onCreate runs.
-    val vm: Vm by lazy { Vm(this) }
+    val vm: Vm by lazy {
+        check(!inVmProcess) { "The app's guests aren't this process's to run." }
+        Vm(this)
+    }
+
+    /** This is the process that holds the local VM and nothing else of the app's. */
+    private val inVmProcess: Boolean by lazy { isVmProcess(getProcessName()) }
+
+    /** The local VM, in the process of its own. It outlives the service that keeps it. */
+    internal val vmHost: VmHost by lazy {
+        check(inVmProcess) { "The app's own process hosts no VM." }
+        VmHost(AppEngines.localEngines(this))
+    }
 
     override val dialer: AgentDialer? get() = vm.features.dialer
     override val control: ControlChannel get() = vm.features.control
@@ -62,18 +78,22 @@ class PocketnixApp :
 
     override fun onCreate() {
         super.onCreate()
-        // The VM dies with this process: a worker thread's stray exception is logged, not fatal;
+        // A VM dies with the process that started it: a worker thread's stray exception is logged, not fatal;
         // only the main thread's crashes, as the UI is gone by then anyway.
         val crash = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             if (t === mainLooper.thread) crash?.uncaughtException(t, e) else Log.e("PocketnixApp", "uncaught in ${t.name}; the thread ends, the app stays", e)
         }
+        if (inVmProcess) return
         registerActivityLifecycleCallbacks(AppForeground.process)
         // Every entry point runs this, so a stale guest window's card never shows a window that's gone.
         GuiSession.sweep(this)
         DiskImage.sweepParts(this)
     }
 }
+
+/** Whether [name] is the process that holds the local VM, as the manifest names `VmHostService`'s. */
+internal fun isVmProcess(name: String?): Boolean = name?.endsWith(":vm") == true
 
 /**
  * The process's hidden-API exemptions: every module's prefixes in one list,
