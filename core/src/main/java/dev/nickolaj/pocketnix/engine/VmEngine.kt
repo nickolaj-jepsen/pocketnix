@@ -60,6 +60,9 @@ interface VmEngine : EngineInfo {
     /** The last launch's, null before one. */
     val launched: Launched? get() = null
 
+    /** The VM runs in a process of its own, which keeps itself alive and outlives this one. */
+    val ownProcess: Boolean get() = false
+
     /** How many guest reboots this engine booted again, in this process; a stop and a later start count none. */
     val guestReboots: Int get() = 0
 

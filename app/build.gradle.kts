@@ -61,6 +61,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     // The QEMU engine execs its binaries from nativeLibraryDir, which needs them extracted at install.
