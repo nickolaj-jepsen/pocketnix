@@ -69,6 +69,7 @@ Fast loops run inside `nix develop`.
 | `engine-qemu/` | `nix build -L .#checks.x86_64-linux.qemu-engine` | the same |
 | `feature-terminal/`'s libghostty-vt side | `feature-terminal/AGENTS.md` | `ghostty-fuzz` when the `ghostty` input moves |
 | `third-party/`, copied or vendored source, notices | `nix build -L .#checks.x86_64-linux.provenance` | `provenance` and `third-party` |
+| `scripts/task-move.sh` | `bash scripts/task-move.sh` between temporary homes, with an `ssh` on `PATH` that runs a local `bash -s` | the `task-move` check, which also runs shellcheck |
 | `nix/`, `example/` | build the one VM test that covers it | `agent`, `gui`, and `avf-boot` for boot or image changes |
 | a module option or its description | `nix run .#options-doc` | the `options-doc` check |
 | `nix/managed/`, the module's `managed` options | the `managed` check (evaluation only) | `managed`, `managed-boot` (the base image's first boot, as a VM test), and `managed-all` (aarch64, CI builds it) |

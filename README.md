@@ -38,6 +38,7 @@ under QEMU. You can also use the app to connect to another Linux machine.
 - [Options](docs/options.md): every module option, generated from the modules
 - [Updates](docs/updates.md): build host, published path, rollback, boot recovery
 - [Backup and restore](docs/recovery.md): move your guest files to a fresh guest
+- [Move a task](docs/task-move.md) (experimental): a worktree and its Claude Code conversation, to another machine and back
 - [GUI apps](docs/gui.md): Wayland apps as Android windows
 - [Architecture](docs/architecture.md): how the pieces fit, and why
 - [Development](docs/development.md): building, testing, releasing
