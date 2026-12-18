@@ -19,7 +19,7 @@ func TestRemoteBuildReportsWhatItLeavesOut(t *testing.T) {
 	if _, ok := ctl.Features["hostfs"]; ok {
 		t.Errorf("features = %v, want no hostfs", ctl.Features)
 	}
-	for _, f := range []string{"control", "terminal", "gui", "forward", "files", "host", "managed", "notify", "clipboard"} {
+	for _, f := range []string{"control", "terminal", "gui", "forward", "files", "host", "managed", "notify", "clipboard", "watch"} {
 		if ctl.Features[f] == 0 {
 			t.Errorf("features = %v, want %s", ctl.Features, f)
 		}

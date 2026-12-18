@@ -18,7 +18,7 @@ import (
 // or is a legacy app's without.
 func TestHelloFeatures(t *testing.T) {
 	h := start(t, baseConfig(), tcpAddr)
-	served := map[string]int{"terminal": 2, "forward": 1, "gui": 1, "audio": 1, "files": 1, "hostfs": 1, "control": 1, "managed": 1, "host": 1, "notify": 2, "clipboard": 1}
+	served := map[string]int{"terminal": 2, "forward": 1, "gui": 1, "audio": 1, "files": 1, "hostfs": 1, "control": 1, "managed": 1, "host": 1, "notify": 2, "clipboard": 1, "watch": 1}
 	for _, tc := range []struct {
 		name, stream string
 		app          map[string]int

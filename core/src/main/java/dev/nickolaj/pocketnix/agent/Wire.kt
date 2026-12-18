@@ -53,7 +53,7 @@ object Wire {
     /** Withdraws notification Event.Notification. */
     const val TYPE_NOTIFY_CLOSE = "notify-close"
 
-    /** The push of [Asks]: on connect, to an app that serves the notify feature at [NotifyAskVersion], and whenever the set changes. */
+    /** The push of [Asks]: on connect, to an app that serves the notify feature at [NotifyAskVersion], and whenever the set changes. A watch stream gets it too. */
     const val TYPE_ASKS = "asks"
 
     /** Opens URL on Android, or Path: a file under the file provider's root. */
@@ -93,6 +93,7 @@ object Wire {
     const val FEATURE_HOST_VERSION = 1
     const val FEATURE_NOTIFY_VERSION = 2
     const val FEATURE_CLIPBOARD_VERSION = 1
+    const val FEATURE_WATCH_VERSION = 1
 
     // Feature names, the keys of a Hello's features map. A peer that sends the map serves only the features in it.
 
@@ -131,6 +132,9 @@ object Wire {
 
     /** The clipboard shared between Android and the guest, text and typed. */
     const val FEATURE_CLIPBOARD = "clipboard"
+
+    /** A light link to a guest the app isn't on: the watch stream. */
+    const val FEATURE_WATCH = "watch"
 
     // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty streams, on file streams opened with FileOpen, and on hostfs streams.
 
@@ -311,6 +315,9 @@ object Wire {
 
     /** Carries one shared Android folder's file operations, Hello.Name naming the folder. The roles flip after the Hellos: the agent sends HostFSRequest frames and the app answers each with a HostFSReply frame carrying its ID, in any order. The app keeps a few open per folder; while it has none, the mount's operations fail with EIO. */
     const val STREAM_HOST_FS = "hostfs"
+
+    /** A control stream for an app on another guest: notifications and their answers, and the sessions request. It doesn't count as a connected app. A kind of its own, so an older agent refuses it rather than sending everything. */
+    const val STREAM_WATCH = "watch"
 
     // Terminal sessions.
 

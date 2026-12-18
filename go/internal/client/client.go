@@ -51,7 +51,7 @@ func (c *Client) open(h protocol.Hello) (net.Conn, protocol.Hello, error) {
 	return conn, reply, nil
 }
 
-// Control is an open control stream.
+// Control is an open control or watch stream.
 type Control struct {
 	conn  net.Conn
 	Agent string // the agent's build version
@@ -94,8 +94,14 @@ type reply struct {
 var replyTimeout = 30 * time.Second
 
 // Control opens the control stream.
-func (c *Client) Control() (*Control, error) {
-	conn, hello, err := c.open(protocol.Hello{Stream: protocol.StreamControl})
+func (c *Client) Control() (*Control, error) { return c.json(protocol.StreamControl) }
+
+// Watch opens the watch stream ([protocol.StreamWatch]): of what a [Control]
+// delivers, only notifications and questions come on it.
+func (c *Client) Watch() (*Control, error) { return c.json(protocol.StreamWatch) }
+
+func (c *Client) json(stream string) (*Control, error) {
+	conn, hello, err := c.open(protocol.Hello{Stream: stream})
 	if err != nil {
 		return nil, err
 	}

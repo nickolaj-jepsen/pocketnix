@@ -140,11 +140,11 @@ func (n *notifications) cancelAsks(ref string) error {
 	return nil
 }
 
-// pushAsks sends every app the open questions. An app too old for them
+// pushAsks sends every app, a watching one too, the open questions. An app too old for them
 // ignores the push. Called without n.mu: the message takes it while a
 // stream's writer is held.
 func (n *notifications) pushAsks() {
-	n.core.pushLatest(func() any { return n.asksMessage() })
+	n.core.noticeLatest(func() any { return n.asksMessage() })
 }
 
 // asksMessage is the open questions as the app gets them.

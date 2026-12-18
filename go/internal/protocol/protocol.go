@@ -11,6 +11,10 @@
 //     [PortListeners] and [Asks] first, then each again whenever it changes.
 //     Requests are answered in order, with a message of the request's own
 //     type or an [Error].
+//   - watch: what control is, for an app on another guest ([StreamWatch]): the
+//     agent pushes only notifications and [Asks], and answers only their
+//     requests, sessions and ping; any other is refused with
+//     [CodeUnknownRequest].
 //   - pty: binary frames ([WriteFrame]) carrying one terminal session.
 //   - forward: raw bytes spliced to a TCP port on the guest's loopback.
 //   - udp: datagrams ([WriteDatagram]) relayed to a UDP port on the guest's
@@ -43,7 +47,7 @@ type Storage struct {
 	Available int64  `json:"available"`
 }
 
-// Request is an app request on the control stream; fields past Type belong
+// Request is an app request on the control or watch stream; fields past Type belong
 // to particular types. Long operations are acknowledged once started; their
 // progress and outcome arrive as [Updates].
 type Request struct {

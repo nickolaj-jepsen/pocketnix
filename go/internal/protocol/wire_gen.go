@@ -39,7 +39,8 @@ const (
 	// Withdraws notification Event.Notification.
 	TypeNotifyClose = "notify-close"
 	// The push of [Asks]: on connect, to an app that serves the notify feature
-	// at [NotifyAskVersion], and whenever the set changes.
+	// at [NotifyAskVersion], and whenever the set changes. A watch stream gets
+	// it too.
 	TypeAsks = "asks"
 	// Opens URL on Android, or Path: a file under the file provider's root.
 	TypeOpen = "open"
@@ -82,6 +83,7 @@ const (
 	FeatureHostVersion      = 1
 	FeatureNotifyVersion    = 2
 	FeatureClipboardVersion = 1
+	FeatureWatchVersion     = 1
 )
 
 // Features is the features map of a peer that serves every feature this tree
@@ -100,6 +102,7 @@ func Features() map[string]int {
 		FeatureHost:      FeatureHostVersion,
 		FeatureNotify:    FeatureNotifyVersion,
 		FeatureClipboard: FeatureClipboardVersion,
+		FeatureWatch:     FeatureWatchVersion,
 	}
 }
 
@@ -134,6 +137,8 @@ const (
 	FeatureNotify = "notify"
 	// The clipboard shared between Android and the guest, text and typed.
 	FeatureClipboard = "clipboard"
+	// A light link to a guest the app isn't on: the watch stream.
+	FeatureWatch = "watch"
 )
 
 // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty
@@ -373,6 +378,11 @@ const (
 	// carrying its ID, in any order. The app keeps a few open per folder;
 	// while it has none, the mount's operations fail with EIO.
 	StreamHostFS = "hostfs"
+	// A control stream for an app on another guest: notifications and their
+	// answers, and the sessions request. It doesn't count as a connected app.
+	// A kind of its own, so an older agent refuses it rather than sending
+	// everything.
+	StreamWatch = "watch"
 )
 
 // Terminal sessions.

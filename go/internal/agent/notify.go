@@ -94,7 +94,7 @@ func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestRe
 		if req.ID == 0 {
 			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "no notification id")
 		}
-		return protocol.GuestReply{}, n.core.event(protocol.Event{Type: protocol.TypeNotifyClose, Notification: req.ID})
+		return protocol.GuestReply{}, n.core.notice(protocol.Event{Type: protocol.TypeNotifyClose, Notification: req.ID})
 	}
 	if req.Title == "" && req.Body == "" {
 		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "an empty notification")
@@ -117,7 +117,7 @@ func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestRe
 		}
 	}
 	id := n.id(req.Replaces)
-	err := n.core.event(protocol.Event{
+	err := n.core.notice(protocol.Event{
 		Type: protocol.TypeNotify, Title: req.Title, Body: req.Body,
 		Notification: id, AppName: req.AppName, Urgency: req.Urgency, Actions: req.Actions,
 	})

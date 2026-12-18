@@ -33,3 +33,15 @@ func (s *Server) ExpiryArmed(tab string) bool {
 	defer ses.mu.Unlock()
 	return ses.limit != nil
 }
+
+// Watchers is how many watch streams are open.
+func (s *Server) Watchers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.watchers)
+}
+
+// Inhibited has the agent take who for the guest's only sleep inhibitor.
+func (s *Server) Inhibited(who string) {
+	s.wakes.setInhibitors([]inhibitor{{What: "sleep", Who: who, Mode: "block"}})
+}

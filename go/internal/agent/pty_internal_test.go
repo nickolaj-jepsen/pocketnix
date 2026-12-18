@@ -11,11 +11,13 @@ import (
 
 type stubCore struct{ cfg *File }
 
-func (c *stubCore) config() *File            { return c.cfg }
-func (*stubCore) hello(int) protocol.Hello   { return protocol.Hello{Type: protocol.TypeHello} }
-func (*stubCore) pushLatest(func() any)      {}
-func (*stubCore) event(protocol.Event) error { return nil }
-func (*stubCore) serves(string, int) bool    { return false }
+func (c *stubCore) config() *File             { return c.cfg }
+func (*stubCore) hello(int) protocol.Hello    { return protocol.Hello{Type: protocol.TypeHello} }
+func (*stubCore) pushLatest(func() any)       {}
+func (*stubCore) event(protocol.Event) error  { return nil }
+func (*stubCore) noticeLatest(func() any)     {}
+func (*stubCore) notice(protocol.Event) error { return nil }
+func (*stubCore) serves(string, int) bool     { return false }
 
 // ptyless is a terminal with one session, "tab", that has no program or pty,
 // so it runs on a fake clock; closing the conn drops the session's stream.

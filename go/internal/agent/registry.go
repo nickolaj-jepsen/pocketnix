@@ -36,6 +36,9 @@ type Feature struct {
 	OutOfProcess map[string]Handover
 	// Control answers control requests by type.
 	Control map[string]ControlHandler
+	// Watch names the requests of Control that a watch stream serves too. One
+	// that isn't in Control panics at registration.
+	Watch []string
 	// Guest answers guest-socket requests by type with one reply.
 	Guest map[string]GuestHandler
 	// GuestStreams keep the guest connection after the request, with no
@@ -44,6 +47,8 @@ type Feature struct {
 	// Snapshots are written to every new control stream after the Hello,
 	// under the writer's lock, in registration order across features.
 	Snapshots []Snapshot
+	// WatchSnapshots are Snapshots for a new watch stream.
+	WatchSnapshots []Snapshot
 }
 
 // A StreamHandler serves one accepted stream after its Hello. v is the
@@ -51,7 +56,7 @@ type Feature struct {
 type StreamHandler func(c net.Conn, hello protocol.Hello, v int)
 
 // A ControlHandler answers one control request. w is the requesting control
-// stream (host-state belongs to it); raw is the request's line, for fields
+// or watch stream (host-state belongs to it); raw is the request's line, for fields
 // the flat [protocol.Request] lacks. An error may carry a code
 // ([protocol.Error] "code").
 type ControlHandler func(w *lockedWriter, req protocol.Request, raw []byte, v int) (any, error)
@@ -64,7 +69,7 @@ type GuestHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest, f
 // A GuestStreamHandler owns the guest connection from the request on.
 type GuestStreamHandler func(c net.Conn, r *bufio.Reader, req protocol.GuestRequest)
 
-// A Snapshot is one connect-time message for a new control stream, or nil for
+// A Snapshot is one connect-time message for a new control or watch stream, or nil for
 // none; v is the stream's negotiated protocol version, and app the features map
 // of the app's Hello, nil from a legacy app.
 type Snapshot func(v int, app map[string]int) any
@@ -94,6 +99,9 @@ type registry struct {
 	guest        map[string]GuestHandler
 	guestStreams map[string]GuestStreamHandler
 	snapshots    []Snapshot
+	// watch is the types in control that a watch stream serves.
+	watch          map[string]struct{}
+	watchSnapshots []Snapshot
 }
 
 // Register adds f to the agent's features. It panics, registering nothing of
@@ -112,6 +120,13 @@ func (r *registry) register(f Feature) {
 	unique(f.Name, "stream", slices.Concat(keys(r.streams), keys(r.outOfProcess)), keys(f.Streams), keys(f.OutOfProcess))
 	unique(f.Name, "control request", keys(r.control), keys(f.Control))
 	unique(f.Name, "guest request", slices.Concat(keys(r.guest), keys(r.guestStreams)), keys(f.Guest), keys(f.GuestStreams))
+	watch := map[string]struct{}{}
+	for _, typ := range f.Watch {
+		if _, ok := f.Control[typ]; !ok {
+			panic(fmt.Sprintf("agent: feature %q has no control request %q for a watch stream", f.Name, typ))
+		}
+		watch[typ] = struct{}{}
+	}
 
 	r.versions = add(r.versions, map[string]int{f.Name: f.Version})
 	r.streams = add(r.streams, f.Streams)
@@ -120,6 +135,8 @@ func (r *registry) register(f Feature) {
 	r.guest = add(r.guest, f.Guest)
 	r.guestStreams = add(r.guestStreams, f.GuestStreams)
 	r.snapshots = append(r.snapshots, f.Snapshots...)
+	r.watch = add(r.watch, watch)
+	r.watchSnapshots = append(r.watchSnapshots, f.WatchSnapshots...)
 }
 
 // unique panics when a key in adds is in have or repeats across adds: the
@@ -164,6 +181,17 @@ func (r *registry) controlHandler(typ string) ControlHandler {
 	return r.control[typ]
 }
 
+// watchHandler is the handler of a control request that a watch stream serves
+// too, nil for any other.
+func (r *registry) watchHandler(typ string) ControlHandler {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, ok := r.watch[typ]; !ok {
+		return nil
+	}
+	return r.control[typ]
+}
+
 func (r *registry) guestHandler(typ string) GuestHandler {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -190,6 +218,12 @@ func (r *registry) snapshotList() []Snapshot {
 	return slices.Clone(r.snapshots)
 }
 
+func (r *registry) watchSnapshotList() []Snapshot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Clone(r.watchSnapshots)
+}
+
 // registerFeatures registers the features every agent serves. Their order is
 // the connect snapshots': Config, Updates, Wake, PortListeners, Asks.
 func (s *Server) registerFeatures() {
@@ -204,6 +238,7 @@ func (s *Server) registerFeatures() {
 			protocol.TypePoweroff: acked(func(req protocol.Request) error { return s.power(req.Type) }),
 			protocol.TypeReboot:   acked(func(req protocol.Request) error { return s.power(req.Type) }),
 		},
+		Watch:     []string{protocol.TypePing},
 		Snapshots: []Snapshot{func(int, map[string]int) any { return configMessage(s.config()) }},
 	})
 	s.Register(Feature{
@@ -251,6 +286,7 @@ func (s *Server) registerFeatures() {
 		Name: protocol.FeatureTerminal, Version: protocol.FeatureTerminalVersion,
 		Streams: map[string]StreamHandler{protocol.StreamPTY: s.terminal.servePTY, protocol.StreamFont: s.terminal.serveFont},
 		Control: map[string]ControlHandler{protocol.TypeHistory: answer(s.terminal.history), protocol.TypeSessions: answer(s.terminal.list)},
+		Watch:   []string{protocol.TypeSessions},
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureGUI, Version: protocol.FeatureGUIVersion,
@@ -300,12 +336,20 @@ func (s *Server) registerFeatures() {
 	notify := func(_ net.Conn, _ *bufio.Reader, req protocol.GuestRequest, _ []*os.File) protocol.GuestReply {
 		return replied(s.notes.guestNotify(req))
 	}
+	asks := []Snapshot{func(_ int, app map[string]int) any {
+		if app[protocol.FeatureNotify] < protocol.NotifyAskVersion {
+			return nil
+		}
+		// An empty set too: it withdraws what a restarted agent left on the phone.
+		return s.notes.asksMessage()
+	}}
 	s.Register(Feature{
 		Name: protocol.FeatureNotify, Version: protocol.FeatureNotifyVersion,
 		Control: map[string]ControlHandler{
 			protocol.TypeNotifyAction: acked(s.notes.fromApp),
 			protocol.TypeNotifyClosed: acked(s.notes.fromApp),
 		},
+		Watch: []string{protocol.TypeNotifyAction, protocol.TypeNotifyClosed},
 		Guest: map[string]GuestHandler{
 			protocol.GuestNotify:      notify,
 			protocol.GuestNotifyClose: notify,
@@ -314,14 +358,9 @@ func (s *Server) registerFeatures() {
 				return replied(protocol.GuestReply{}, s.notes.cancelAsks(req.Ref))
 			},
 		},
-		GuestStreams: map[string]GuestStreamHandler{protocol.GuestSubscribe: s.notes.subscribeGuest},
-		Snapshots: []Snapshot{func(_ int, app map[string]int) any {
-			if app[protocol.FeatureNotify] < protocol.NotifyAskVersion {
-				return nil
-			}
-			// An empty set too: it withdraws what a restarted agent left on the phone.
-			return s.notes.asksMessage()
-		}},
+		GuestStreams:   map[string]GuestStreamHandler{protocol.GuestSubscribe: s.notes.subscribeGuest},
+		Snapshots:      asks,
+		WatchSnapshots: asks,
 	})
 	s.Register(Feature{
 		Name: protocol.FeatureClipboard, Version: protocol.FeatureClipboardVersion,
@@ -332,6 +371,10 @@ func (s *Server) registerFeatures() {
 			protocol.GuestClipboardTypes: transferHandler(0, s.clipboard.clipboardTypes),
 		},
 		GuestStreams: map[string]GuestStreamHandler{protocol.GuestSubscribeClipboard: s.clipboard.subscribeClipboard},
+	})
+	s.Register(Feature{
+		Name: protocol.FeatureWatch, Version: protocol.FeatureWatchVersion,
+		Streams: map[string]StreamHandler{protocol.StreamWatch: s.serveWatch},
 	})
 }
 

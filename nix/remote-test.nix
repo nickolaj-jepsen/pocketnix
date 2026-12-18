@@ -103,7 +103,7 @@ in
           out = control("/tmp/a.sock")
           print("features:", out["hello"]["features"])
           assert W["FeatureHostFS"] not in out["hello"]["features"], out["hello"]
-          for feature in ("control", "terminal", "gui", "forward", "files", "host", "managed", "notify", "clipboard"):
+          for feature in ("control", "terminal", "gui", "forward", "files", "host", "managed", "notify", "clipboard", "watch"):
               assert feature in out["hello"]["features"], out["hello"]
 
       with subtest("a pty runs as the user and echoes"):
@@ -184,6 +184,18 @@ in
           zone = remote.succeed("timedatectl show -p Timezone --value").strip()
           assert zone == "Europe/Copenhagen", zone
           client.succeed("systemctl stop host-state")
+
+      with subtest("a watching phone gets notifications and isn't an app"):
+          guest = lambda cmd: user("alice", f"pocketnix-guest {cmd}", POCKETNIX_GUEST_SOCKET="${rt "alice"}/${remote.guestSocket}")
+          # The agent may still hold the last control stream.
+          remote.wait_until_fails(guest("notify 'nobody there'"), timeout=30)
+          client.succeed(f"systemd-run --unit=watching sh -c '{A_CLI} events --watch > /tmp/watched'")
+          # Refused until the watch stream is connected.
+          remote.wait_until_succeeds(guest("notify --title build 'all done'"), timeout=30)
+          client.wait_until_succeeds("grep '\"title\":\"build\"' /tmp/watched | grep '\"body\":\"all done\"' >/dev/null", timeout=30)
+          remote.fail(guest("open https://nixos.org"))
+          assert json.loads(remote.succeed(guest("host")))["connected"] is False
+          client.succeed("systemctl stop watching")
 
       with subtest("an inhibitor on the machine doesn't keep the phone awake"):
           remote.succeed("systemd-run --unit=inhibit systemd-inhibit --what=sleep --who=remote-test --why=test --mode=block ${pkgs.coreutils}/bin/sleep infinity")

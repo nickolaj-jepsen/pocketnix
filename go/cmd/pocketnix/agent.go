@@ -59,8 +59,9 @@ commands:
   run [--allow-builds] <attr>            fetch a nixpkgs package to run, as the
                          launcher does; the state's run says what to start
   resolve-path <path>    print the file-provider path of an absolute guest path
-  events                 print the guest's notify/open/clipboard/transfer pushes and
+  events [--watch]       print the guest's notify/open/clipboard/transfer pushes and
                          port-listeners and asks snapshots, one JSON per line
+      --watch              as an app on another guest, which gets only notifications
   set-clipboard [--sensitive] [--type <mime>]… <text>
                          hand the agent a clipboard (its text and types), as the app does on focus;
                          --sensitive marks it a password manager's
@@ -149,44 +150,15 @@ func runAgent(args []string) error {
 		}
 		defer ctl.Close()
 		return agentHost(ctl, cmd, rest)
-	case "events", "set-clipboard", "share-text":
+	case "events":
+		return agentEvents(c, rest)
+	case "set-clipboard", "share-text":
 		ctl, err := c.Control()
 		if err != nil {
 			return err
 		}
 		defer ctl.Close()
 		switch cmd {
-		case "events":
-			enc := json.NewEncoder(os.Stdout)
-			events, ports, asks := ctl.Events(), ctl.PortListeners(), ctl.Asks()
-			// Until all close, so none loses what it buffered when the stream ends.
-			for events != nil || ports != nil || asks != nil {
-				var v any
-				select {
-				case ev, ok := <-events:
-					if !ok {
-						events = nil
-						continue
-					}
-					v = ev
-				case p, ok := <-ports:
-					if !ok {
-						ports = nil
-						continue
-					}
-					v = p
-				case a, ok := <-asks:
-					if !ok {
-						asks = nil
-						continue
-					}
-					v = a
-				}
-				if err := enc.Encode(v); err != nil {
-					return err
-				}
-			}
-			return errors.New("control stream closed")
 		case "set-clipboard":
 			var types []string
 			sensitive := false
@@ -330,6 +302,57 @@ func runAgent(args []string) error {
 		fs.Usage()
 		return errUsage
 	}
+}
+
+// agentEvents prints the agent's pushes until the stream ends.
+func agentEvents(c *client.Client, args []string) error {
+	fs := flag.NewFlagSet("events", flag.ContinueOnError)
+	watch := fs.Bool("watch", false, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return errUsage
+	}
+	open := c.Control
+	if *watch {
+		open = c.Watch
+	}
+	ctl, err := open()
+	if err != nil {
+		return err
+	}
+	defer ctl.Close()
+	enc := json.NewEncoder(os.Stdout)
+	events, ports, asks := ctl.Events(), ctl.PortListeners(), ctl.Asks()
+	// Until all close, so none loses what it buffered when the stream ends.
+	for events != nil || ports != nil || asks != nil {
+		var v any
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			v = ev
+		case p, ok := <-ports:
+			if !ok {
+				ports = nil
+				continue
+			}
+			v = p
+		case a, ok := <-asks:
+			if !ok {
+				asks = nil
+				continue
+			}
+			v = a
+		}
+		if err := enc.Encode(v); err != nil {
+			return err
+		}
+	}
+	return errors.New("control stream closed")
 }
 
 // agentNotify answers a guest notification as the app does when the user acts on it.

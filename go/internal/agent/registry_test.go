@@ -47,6 +47,24 @@ func TestRegistryDuplicatePanics(t *testing.T) {
 	h.srv.Register(agent.Feature{Name: "probe", Version: 1, Streams: probe})
 }
 
+// TestWatchNamesAControlRequest: a watch request the feature has no handler
+// of its own for panics, and registers none of the feature.
+func TestWatchNamesAControlRequest(t *testing.T) {
+	h := start(t, baseConfig(), tcpAddr)
+	// "ping" is a control request, but another feature's.
+	for _, typ := range []string{"teleport", "ping"} {
+		t.Run(typ, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("Register didn't panic")
+				}
+			}()
+			h.srv.Register(agent.Feature{Name: "probe", Watch: []string{typ}})
+		})
+	}
+	h.srv.Register(agent.Feature{Name: "probe", Version: 1})
+}
+
 // TestSnapshotOrder: a new control stream gets the Hello, then Config,
 // Updates, Wake and PortListeners, in that order.
 func TestSnapshotOrder(t *testing.T) {

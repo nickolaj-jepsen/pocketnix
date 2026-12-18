@@ -134,10 +134,27 @@ func (s *Server) event(ev protocol.Event) error {
 	n := len(s.controls)
 	s.mu.Unlock()
 	if n == 0 {
-		return protocol.Errorf(protocol.CodeUnavailable, "the pocketnix app isn't connected")
+		return errNoApp()
 	}
 	s.push(ev)
 	return nil
+}
+
+// notice pushes ev to every control and watch stream, failing when there is
+// neither.
+func (s *Server) notice(ev protocol.Event) error {
+	s.mu.Lock()
+	n := len(s.controls) + len(s.watchers)
+	s.mu.Unlock()
+	if n == 0 {
+		return errNoApp()
+	}
+	s.noticeLatest(func() any { return ev })
+	return nil
+}
+
+func errNoApp() error {
+	return protocol.Errorf(protocol.CodeUnavailable, "the pocketnix app isn't connected")
 }
 
 // userHome is the session user's home, or "" when there's none to find.

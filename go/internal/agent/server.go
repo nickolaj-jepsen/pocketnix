@@ -14,6 +14,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -40,6 +41,9 @@ type Server struct {
 	path     string
 	cfg      *File
 	controls map[*lockedWriter]struct{}
+	// watchers are the watch streams: apps on another guest, which count as
+	// connected nowhere but for notifications.
+	watchers map[*lockedWriter]struct{}
 
 	// HostStateConfig tunes the host feature.
 	HostStateConfig
@@ -72,8 +76,12 @@ type agentCore interface {
 	pushLatest(msg func() any)
 	// event pushes ev to every control stream (see [Server.event]).
 	event(ev protocol.Event) error
-	// serves reports whether some control stream's app serves feature at
-	// version or later.
+	// noticeLatest is pushLatest to the watch streams too.
+	noticeLatest(msg func() any)
+	// notice is event to the watch streams too: it fails only with neither.
+	notice(ev protocol.Event) error
+	// serves reports whether some control or watch stream's app serves feature
+	// at version or later.
 	serves(feature string, version int) bool
 }
 
@@ -83,7 +91,7 @@ func New(path string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Version: "dev", path: path, cfg: cfg, controls: map[*lockedWriter]struct{}{}, Updates: NewUpdater()}
+	s := &Server{Version: "dev", path: path, cfg: cfg, controls: map[*lockedWriter]struct{}{}, watchers: map[*lockedWriter]struct{}{}, Updates: NewUpdater()}
 	s.terminal = &terminal{core: s}
 	s.forward = &forward{core: s, tune: &s.PortWatchConfig}
 	s.host = &hostTracker{core: s, tune: &s.HostStateConfig, targets: moduleTargets()}
@@ -144,12 +152,22 @@ func (s *Server) push(msg any) {
 // what follows it is never older. A nil msg() sends nothing.
 func (s *Server) pushLatest(msg func() any) {
 	s.mu.Lock()
-	controls := make([]*lockedWriter, 0, len(s.controls))
-	for w := range s.controls {
-		controls = append(controls, w)
-	}
+	controls := slices.Collect(maps.Keys(s.controls))
 	s.mu.Unlock()
-	for _, w := range controls {
+	pushTo(controls, msg)
+}
+
+// noticeLatest is [Server.pushLatest] to every control and watch stream.
+func (s *Server) noticeLatest(msg func() any) {
+	s.mu.Lock()
+	both := slices.AppendSeq(slices.Collect(maps.Keys(s.controls)), maps.Keys(s.watchers))
+	s.mu.Unlock()
+	pushTo(both, msg)
+}
+
+// pushTo is [Server.pushLatest]'s send, to writers.
+func pushTo(writers []*lockedWriter, msg func() any) {
+	for _, w := range writers {
 		w.mu.Lock()
 		var err error
 		if m := msg(); m != nil {
@@ -165,9 +183,11 @@ func (s *Server) pushLatest(msg func() any) {
 func (s *Server) serves(feature string, version int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for w := range s.controls {
-		if w.features[feature] >= version {
-			return true
+	for _, set := range []map[*lockedWriter]struct{}{s.controls, s.watchers} {
+		for w := range set {
+			if w.features[feature] >= version {
+				return true
+			}
 		}
 	}
 	return false
@@ -271,9 +291,9 @@ func codeOf(err error) string {
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
-	// deadline bounds each write (control streams; PTY output may wait on a busy app).
+	// deadline bounds each write (control and watch streams; PTY output may wait on a busy app).
 	deadline bool
-	// features is a control stream's app's, from its Hello; nil from a legacy app.
+	// features is a control or watch stream's app's, from its Hello; nil from a legacy app.
 	features map[string]int
 }
 
@@ -307,25 +327,46 @@ func (u unlocked) Write(b []byte) (int, error) { return u.l.write(b) }
 
 func (s *Server) serveControl(c net.Conn, hello protocol.Hello, v int) {
 	w := &lockedWriter{w: c, deadline: true, features: hello.Features}
+	defer s.host.hostLost(w)
+	s.serveJSON(c, w, v, jsonLink{s.controls, s.features.snapshotList(), s.features.controlHandler})
+}
+
+// serveWatch serves an app that's on another guest ([protocol.StreamWatch]).
+func (s *Server) serveWatch(c net.Conn, hello protocol.Hello, v int) {
+	w := &lockedWriter{w: c, deadline: true, features: hello.Features}
+	s.serveJSON(c, w, v, jsonLink{s.watchers, s.features.watchSnapshotList(), s.features.watchHandler})
+}
+
+// A jsonLink is what tells a control stream from a watch stream.
+type jsonLink struct {
+	// streams is the set that pushes go by, guarded by [Server]'s mu.
+	streams   map[*lockedWriter]struct{}
+	snapshots []Snapshot
+	// handler is the request type's, or nil for one the stream doesn't serve.
+	handler func(typ string) ControlHandler
+}
+
+// serveJSON serves a stream of JSON lines on c, whose writer is w: the Hello,
+// link's snapshots, then pushes and the answers to link's requests.
+func (s *Server) serveJSON(c net.Conn, w *lockedWriter, v int, link jsonLink) {
 	// Register before taking the snapshots, so a reload in between can't be
 	// missed, and hold the writer meanwhile: a push waits until after the
 	// Hello and the snapshots, which it then supersedes.
 	w.mu.Lock()
 	s.mu.Lock()
-	s.controls[w] = struct{}{}
+	link.streams[w] = struct{}{}
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		delete(s.controls, w)
+		delete(link.streams, w)
 		s.mu.Unlock()
-		s.host.hostLost(w)
 	}()
 	err := protocol.WriteJSON(unlocked{w}, s.hello(v))
-	for _, snapshot := range s.features.snapshotList() {
+	for _, snapshot := range link.snapshots {
 		if err != nil {
 			break
 		}
-		if m := snapshot(v, hello.Features); m != nil {
+		if m := snapshot(v, w.features); m != nil {
 			err = protocol.WriteJSON(unlocked{w}, m)
 		}
 	}
@@ -339,7 +380,7 @@ func (s *Server) serveControl(c net.Conn, hello protocol.Hello, v int) {
 		line, err := protocol.ReadLine(r)
 		if err != nil {
 			if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
-				log.Printf("control: %v", err)
+				log.Printf("control or watch: %v", err)
 			}
 			return
 		}
@@ -348,7 +389,7 @@ func (s *Server) serveControl(c net.Conn, hello protocol.Hello, v int) {
 			reject(w, protocol.CodeInvalid, "bad message: "+err.Error())
 			continue
 		}
-		if reply, err := s.controlRequest(w, req, line, v); err != nil {
+		if reply, err := controlRequest(link.handler(req.Type), w, req, line, v); err != nil {
 			protocol.WriteJSON(w, protocol.Error{Type: protocol.TypeError, Message: err.Error(), Code: codeOf(err), ID: req.ID})
 		} else {
 			protocol.WriteJSON(w, withID(reply, req.ID))
@@ -356,10 +397,10 @@ func (s *Server) serveControl(c net.Conn, hello protocol.Hello, v int) {
 	}
 }
 
-// controlRequest runs one control request that came on w and returns its
-// answer.
-func (s *Server) controlRequest(w *lockedWriter, req protocol.Request, raw []byte, v int) (any, error) {
-	if h := s.features.controlHandler(req.Type); h != nil {
+// controlRequest runs one request that came on w with its handler h, nil for
+// none, and returns its answer.
+func controlRequest(h ControlHandler, w *lockedWriter, req protocol.Request, raw []byte, v int) (any, error) {
+	if h != nil {
 		return h(w, req, raw, v)
 	}
 	// Answered, so a newer app's later requests still pair with their replies.

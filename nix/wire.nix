@@ -103,6 +103,12 @@ let
       version = 1;
       doc = "The clipboard shared between Android and the guest, text and typed.";
     }
+    {
+      name = "FeatureWatch";
+      value = "watch";
+      version = 1;
+      doc = "A light link to a guest the app isn't on: the watch stream.";
+    }
   ];
 in rec {
   # A group's entries by name, as Nix consumers read them.
@@ -205,6 +211,15 @@ in rec {
             HostFSRequest frames and the app answers each with a HostFSReply frame
             carrying its ID, in any order. The app keeps a few open per folder;
             while it has none, the mount's operations fail with EIO.
+          '';
+        }
+        {
+          name = "StreamWatch";
+          value = "watch";
+          doc = ''
+            A control stream for an app on another guest: notifications and their
+            answers, and the sessions request. It doesn't count as a connected app. A
+            kind of its own, so an older agent refuses it rather than sending everything.
           '';
         }
       ];
@@ -435,7 +450,7 @@ in rec {
           value = "asks";
           doc = ''
             The push of [Asks]: on connect, to an app that serves the notify feature
-            at [NotifyAskVersion], and whenever the set changes.
+            at [NotifyAskVersion], and whenever the set changes. A watch stream gets it too.
           '';
         }
         {
