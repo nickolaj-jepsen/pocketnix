@@ -10,7 +10,6 @@ import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
-import dev.nickolaj.pocketnix.core.KnobValues
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -86,10 +85,10 @@ class SeenClipboard<T : Any> {
  *
  * A guest on the phone always has Android's clipboard. A guest off the phone
  * has it only once the user opted in for that machine ([optIn], per guest):
- * until then a focus doesn't read the clipboard ([wantsClipboard]) and the
+ * until then a focus doesn't read the clipboard ([focused]) and the
  * machine's pastes get nothing. Writing that consent — granting it or taking it
  * back — forgets what the app kept of Android's clipboard and for the next
- * attach ([consentWritten]), so giving it again before a new focus hands the
+ * attach, so giving it again before a new focus hands the
  * machine nothing of what it had. A clip marked sensitive doesn't cross by
  * itself to a guest off the phone, neither text nor types nor bytes: it stays
  * on the phone, where a deliberate paste into a tab can still take it.
@@ -100,15 +99,15 @@ class SeenClipboard<T : Any> {
 class ClipboardFeature(
     private val phone: PhoneClipboard,
     private val appVersion: String,
-    /** Whether a guest off the phone gets Android's clipboard, which is the user's choice per machine. */
-    private val optIn: Knob<Boolean>,
-    /** The active guest's knob values, so [optIn] is the machine's own and a change reaches the next clip. */
-    private val values: KnobValues,
-    /** Whether the active guest runs on this phone, which [wantsClipboard] decides on while no link is up. */
-    private val onPhone: () -> Boolean
+    private val guests: ClipboardGuests
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_CLIPBOARD
+
+    private val consent = ClipboardConsent(guests, ::forgetSeen)
+
+    /** Whether a guest off the phone gets Android's clipboard, which is the user's choice per machine. */
+    val optIn: Knob<Boolean> get() = consent.knob
 
     override val knobs: List<Knob<*>> = listOf(optIn)
 
@@ -176,29 +175,30 @@ class ClipboardFeature(
     }
 
     /**
-     * Whether a window gaining focus should read Android's clipboard for the
-     * guest. Android tells the user the app looked, which is worth it only for
-     * a guest that takes the clip: a guest off the phone that hasn't opted in
-     * leaves the clipboard alone. A deliberate paste into a tab reads it
-     * whatever this says ([Tabs.pasteClipboard]).
+     * A window of the app gained focus, the only time Android lets it [read] the
+     * clipboard, null where it's empty. Android tells the user the app looked,
+     * which is worth it only for a guest that takes the clip: a guest off the
+     * phone that hasn't opted in leaves the clipboard alone. A deliberate paste
+     * into a tab reads it whatever this decides ([Tabs.pasteClipboard]).
      */
-    fun wantsClipboard(): Boolean = syncs(onPhone())
+    fun focused(read: () -> ClipData?) {
+        if (syncs(onPhone())) clipboardSeen(read())
+    }
+
+    // Asked of the engine, as no link may be up to say.
+    private fun onPhone() = guests.engine.localDisk
 
     /** Whether Android's clipboard goes to a guest [onPhone] by itself. */
-    private fun syncs(onPhone: Boolean) = onPhone || values[optIn]
+    private fun syncs(onPhone: Boolean) = onPhone || consent.granted()
 
-    /**
-     * [optIn] was written for the active machine, by the settings dialog or a
-     * scripted knob: granted or taken back, what the app kept of Android's
-     * clipboard and of a clip for the next attach goes with the old value. Only
-     * a focus gives the machine a clip again.
-     */
-    fun consentWritten() {
+    /** Drops what the app kept of Android's clipboard and of a clip for the next attach: only a focus gives a guest a clip again. */
+    private fun forgetSeen() {
+        // Before [withheld] ends: a paste meanwhile finds either the refusal or nothing.
+        phone.forget()
         synchronized(lock) {
             pending = null
             withheld = false
         }
-        phone.forget()
     }
 
     /**
@@ -239,15 +239,8 @@ class ClipboardFeature(
      * clip does. Null is a clipboard found empty, as after a password manager's
      * clear: nothing of it stays here to paste, on any guest.
      */
-    fun clipboardSeen(clip: ClipData?) {
-        if (clip == null) {
-            phone.forget()
-            synchronized(lock) {
-                pending = null
-                withheld = false
-            }
-            return
-        }
+    private fun clipboardSeen(clip: ClipData?) {
+        if (clip == null) return forgetSeen()
         val seen = phone.seen(clip)
         if (seen != null) offer(seen) else synchronized(lock) { pending = null }
     }

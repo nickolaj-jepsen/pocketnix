@@ -82,10 +82,7 @@ class Vm internal constructor(
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 
-    /** The clipboard's opt-in, per machine: on the feature that reads it and in the settings dialog's rows. */
-    private val clipboardOptIn = clipboardOptInKnob(prefs, { active.connection.value.record }) { parts.clipboardConsentWritten() }
-
-    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, clipboardOptIn, { this }) { active.engine.value.dialer }
+    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, prefs, { this }) { active.engine.value.dialer }
 
     private val engineKnob = engineKnob(guestStore)
 
@@ -94,7 +91,7 @@ class Vm internal constructor(
 
     /** The settings dialog's rows, in order. */
     val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
-        KnobRow(clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
+        KnobRow(parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
         KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */

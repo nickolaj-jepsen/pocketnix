@@ -1,10 +1,8 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.Feature
-import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
-import dev.nickolaj.pocketnix.core.KnobStorage
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Visibility
@@ -13,7 +11,6 @@ import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.terminal.TERMINAL_ENGINES
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
-import org.json.JSONObject
 
 /**
  * The app's knobs, each declared once: [Settings] stores them under their ids,
@@ -175,51 +172,6 @@ data class KnobRow<T : Any>(
 /** [rows] as the settings dialog shows them for a guest [local] to the phone, whose knobs are [visible]. */
 fun List<KnobRow<*>>.shown(local: Boolean, visible: (Knob<*>) -> Boolean): List<KnobRow<*>> = filter {
     visible(it.knob) && (local || !it.localOnly) && (!local || !it.remoteOnly)
-}
-
-/**
- * Consent names an endpoint, not just a guest ID: an edit can point the saved record
- * at a new machine while the old connection is still live. Both must match.
- * [written] discards cached clipboard data before another paste.
- */
-fun clipboardOptInKnob(prefs: (String) -> KnobPrefs, live: () -> GuestRecord, written: () -> Unit): Knob<Boolean> = Knob(
-    CLIPBOARD_OPT_IN,
-    KnobType.BOOL,
-    false,
-    Visibility.Always,
-    KnobScope.LIVE,
-    perGuest = true,
-    storage = object : KnobStorage<Boolean> {
-        override fun read(guest: GuestRecord): Boolean? {
-            if (guest !is GuestRecord.Remote) return null
-            val granted = prefs(guest.prefsName(Settings.PREFS)).read(CLIPBOARD_OPT_IN, KnobType.STRING) ?: return false
-            return granted == machineOf(guest) && granted == machineOf(live())
-        }
-
-        override fun write(guest: GuestRecord, value: Boolean) {
-            if (guest !is GuestRecord.Remote) return
-            val file = prefs(guest.prefsName(Settings.PREFS))
-            if (value) file.write(CLIPBOARD_OPT_IN, machineOf(guest)) else file.remove(CLIPBOARD_OPT_IN)
-            written()
-        }
-    }
-)
-
-private const val CLIPBOARD_OPT_IN = "clipboard.sync"
-
-/**
- * The remote endpoint and its pin, encoded without delimiter ambiguities. A display-name edit preserves consent.
- */
-internal fun machineOf(record: GuestRecord): String {
-    if (record !is GuestRecord.Remote) return ""
-    return JSONObject()
-        .put("transport", record.transport.name)
-        .put("host", record.host)
-        .put("port", record.port)
-        .put("user", record.user)
-        .put("socket", record.socketPath)
-        .put("key", record.hostKey ?: JSONObject.NULL)
-        .toString()
 }
 
 fun Visibility.allows(ctx: VisibilityContext): Boolean = when (this) {

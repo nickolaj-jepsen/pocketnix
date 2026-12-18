@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -27,6 +28,7 @@ import dev.nickolaj.pocketnix.files.AndroidClipboard
 import dev.nickolaj.pocketnix.files.AndroidFiles
 import dev.nickolaj.pocketnix.files.AndroidStarter
 import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.files.ClipboardGuests
 import dev.nickolaj.pocketnix.files.FilesFeature
 import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.forward.ForwardFeature
@@ -161,6 +163,21 @@ internal class AndroidGuestData(private val context: Context, private val folder
     }
 }
 
+/** [ClipboardGuests] over the guest list, [connection] and each guest's file of [Settings.PREFS]. */
+private class AppClipboardGuests(private val prefs: (String) -> KnobPrefs, private val active: () -> GuestRecord, private val connection: () -> Connection) : ClipboardGuests {
+    override val saved get() = active()
+    override val connected get() = connection().record
+    override val engine get() = connection().capabilities
+
+    override fun read(guest: GuestRecord, key: String) = of(guest).read(key, KnobType.STRING) as String?
+
+    override fun write(guest: GuestRecord, key: String, value: String) = of(guest).write(key, value)
+
+    override fun remove(guest: GuestRecord, key: String) = of(guest).remove(key)
+
+    private fun of(guest: GuestRecord) = prefs(guest.prefsName(Settings.PREFS))
+}
+
 /** [ManagedPhone] on the app's [context]; [startKeeper] starts what keeps the process alive. */
 private class AndroidManaged(private val context: Context, private val startKeeper: () -> Unit) : ManagedPhone {
     override val disk: File get() = DiskImage.file(context)
@@ -207,8 +224,8 @@ internal class AppFeatures(
     private val guests: GuestStore,
     private val console: ConsoleLog,
     private val control: ControlChannel,
-    /** The clipboard's opt-in: a machine off the phone takes Android's clipboard only with it. */
-    clipboardOptIn: Knob<Boolean>,
+    /** A preference file by its name. */
+    prefs: (String) -> KnobPrefs,
     /** The host of these features, reached by their UI once it's built. */
     private val vm: () -> Vm,
     dialer: () -> AgentDialer?
@@ -258,13 +275,7 @@ internal class AppFeatures(
     private val notify = NotifyFeature(notifications)
     private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), hostname)
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
-    private val clipboard = ClipboardFeature(
-        AndroidClipboard(app),
-        appVersion,
-        clipboardOptIn,
-        settings,
-        onPhone = { vm().active.capabilities.value.localDisk }
-    )
+    private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, { guests.active.value }) { vm().active.connection.value })
     private val host = HostFeature(HostMonitor(app))
     private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
@@ -307,8 +318,7 @@ internal class AppFeatures(
         terminal.tabs::windowsChanged,
         { terminal.tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
         { command -> terminal.openTab(command = command) != null },
-        clipboard::wantsClipboard,
-        clipboard::clipboardSeen,
+        clipboard::focused,
         ManagedGuestOf(managed),
         uiOf = { f -> GuiUi(f.backends, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
     )
@@ -322,8 +332,8 @@ internal class AppFeatures(
     /** How the main screen orders what the features contribute: see [mainUiOrder]. */
     val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, backends.tabWindows.value) }
 
-    /** The clipboard's consent was written for the active machine: what the app kept for it goes, granted or taken back. */
-    fun clipboardConsentWritten() = clipboard.consentWritten()
+    /** The clipboard's consent, for its row in the settings. */
+    val clipboardOptIn: Knob<Boolean> get() = clipboard.optIn
 
     /** The guest windows' titles, for a question that ends them. */
     fun windowTitles(): List<String> = gui.backend.windowTitles()

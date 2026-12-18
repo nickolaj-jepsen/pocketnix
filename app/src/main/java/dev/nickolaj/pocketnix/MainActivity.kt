@@ -70,14 +70,10 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
-    // Android lets an app read the clipboard only while it has focus, and tells the user it looked.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
-        val clipboard = requireFeature<ClipboardFeature>()
-        // A machine that doesn't take the phone's clipboard isn't worth that notice.
-        if (!clipboard.wantsClipboard()) return
-        clipboard.clipboardSeen(getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 })
+        requireFeature<ClipboardFeature>().focused { getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 } }
     }
 
     /** Edge to edge, with bar icons that read on a [dark] or light terminal background. */

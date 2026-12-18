@@ -54,7 +54,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage`, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
-| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's. `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
+| `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
 | `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
@@ -123,8 +123,8 @@ agent and the app each list theirs.
 - Knobs: a knob on `Feature.knobs` joins the app's own in `KnobRegistry.all`,
   which `ControlActivity`'s extras and `pocketnix control knob` go by, so
   declaring it gives it both, unless it declares no extra. The settings dialog works differently:
-  `Vm.settingsRows` combines `KnobRegistry.rows` with rows whose knobs depend
-  on the guest store. A knob shows there only with a row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
+  `Vm.settingsRows` combines `KnobRegistry.rows` with rows whose knobs are made
+  at run time. A knob shows there only with a row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
   is the last one seen from that guest, which lets a stopped guest's knobs be
   set, and is null when there is none to go by; what null means is the
   predicate's to decide.
@@ -293,8 +293,9 @@ ref. With no app connected, a request fails instead of queueing.
   connection.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the
   clipboard while focused, so the app sends it on focus for a local guest, and
-  for a remote only if the user opted that machine in. Explicit paste into a tab
-  doesn't require sharing. A clip seen before the agent is up waits in memory
+  for a remote only if the user opted that machine in. That consent names the
+  machine's address, user and host key, so a change of any needs a new one. Explicit
+  paste into a tab doesn't require sharing. A clip seen before the agent is up waits in memory
   for it, unless it's marked sensitive.
   Types other than text are lazy both ways: only the MIME types cross until a
   paste asks for the bytes. Wayland apps' selection is bridged by

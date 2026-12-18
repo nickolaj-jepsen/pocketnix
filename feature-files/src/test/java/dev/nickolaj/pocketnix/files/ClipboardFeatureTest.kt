@@ -11,22 +11,16 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.Knob
-import dev.nickolaj.pocketnix.core.KnobScope
-import dev.nickolaj.pocketnix.core.KnobType
-import dev.nickolaj.pocketnix.core.KnobValues
-import dev.nickolaj.pocketnix.core.Visibility
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,31 +37,55 @@ class ClipboardFeatureTest {
     private val requests = LinkedBlockingQueue<JSONObject>()
     private val controls = LinkedBlockingQueue<FakeConn>()
 
-    /** The machine's opt-in as the settings hold it; a test that crosses the clipboard to a guest off the phone opts in first. */
-    private val optIn = OptIn()
+    private val guests = Guests()
 
-    /** Whether the guest attached next runs on this phone, as the engine's capabilities tell the feature. */
-    @Volatile private var onPhone = true
+    /** [ClipboardFeature] over [phone], for the active one of [guests]. */
+    private fun feature(phone: PhoneClipboard = Clipboard()) = ClipboardFeature(phone, "test", guests)
 
-    /** [ClipboardFeature] over [phone], with [optIn] as the active guest's values. */
-    private fun feature(phone: PhoneClipboard = Clipboard()) = ClipboardFeature(phone, "test", SYNC, optIn, { onPhone })
+    /** The app's guests: the phone's own is active until [activate]. */
+    private class Guests : ClipboardGuests {
+        /** What each guest's preferences hold, by its id and the key. */
+        val stored = ConcurrentHashMap<Pair<String, String>, String>()
 
-    /** The switch the settings dialog shows, and the values behind it, for the one knob the feature declares. */
-    private class OptIn(@Volatile var on: Boolean = false) : KnobValues {
-        @Suppress("UNCHECKED_CAST") // the knob's value class is T's by declaration
-        override fun <T : Any> get(knob: Knob<T>): T = (if (knob === SYNC) on else knob.default) as T
+        @Volatile override var saved: GuestRecord = PHONE
 
-        override fun <T : Any> set(knob: Knob<T>, value: T) {
-            if (knob === SYNC) on = value as Boolean
+        @Volatile override var connected: GuestRecord = PHONE
+
+        @Volatile override var engine: EngineCapabilities = ON_PHONE
+
+        override fun read(guest: GuestRecord, key: String) = stored[guest.id to key]
+
+        override fun write(guest: GuestRecord, key: String, value: String) {
+            stored[guest.id to key] = value
         }
 
-        override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = MutableStateFlow(get(knob))
+        override fun remove(guest: GuestRecord, key: String) {
+            stored.remove(guest.id to key)
+        }
+
+        fun activate(guest: GuestRecord) {
+            saved = guest
+            connected = guest
+            engine = if (guest is GuestRecord.Local) ON_PHONE else EngineCapabilities.REMOTE
+        }
+
+        /** [DESK] has the user's consent from an earlier run. */
+        fun grantDesk() {
+            stored[DESK.id to SYNC] = DESK_GRANT
+        }
     }
 
-    /** The switch turned, as the dialog's Save or a scripted knob does: the knob is written, and its storage tells the feature. */
-    private fun consent(feature: ClipboardFeature, granted: Boolean) {
-        optIn[SYNC] = granted
-        feature.consentWritten()
+    /** The switch turned for [guest], as the settings dialog or a scripted knob does. */
+    private fun consent(feature: ClipboardFeature, granted: Boolean, guest: GuestRecord = guests.saved) = feature.optIn.storage!!.write(guest, granted)
+
+    /** Whether a focus has [feature] read Android's clipboard, which it finds empty. */
+    private fun readsOnFocus(feature: ClipboardFeature): Boolean {
+        var read = false
+        feature.focused {
+            read = true
+            null
+        }
+        return read
     }
 
     @After
@@ -197,9 +215,9 @@ class ClipboardFeatureTest {
         harness.start(agent(emptyList()).dialer, listOf(feature, marker), capabilities = ON_PHONE)
         harness.awaitTrue("the feature's attach") { marker.attached }
 
-        feature.clipboardSeen(clip)
+        feature.focused { clip }
         clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
-        feature.clipboardSeen(clip)
+        feature.focused { clip }
         assertEquals("from android", nextRequest()!!.getString("text"))
         assertNull(requests.poll())
     }
@@ -211,7 +229,7 @@ class ClipboardFeatureTest {
         val feature = feature(clipboard)
         val marker = Marker()
         clipboard.snapshot = ClipSnapshot("from android", listOf("text/plain"), 1)
-        feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("from android")))
+        feature.focused { ClipData(null, arrayOf("text/plain"), ClipData.Item("from android")) }
         feature.guestChanged(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null))
 
         harness.start(agent(emptyList()).dialer, listOf(feature, marker), capabilities = ON_PHONE)
@@ -278,7 +296,7 @@ class ClipboardFeatureTest {
 
     /** Attaches [feature] to [guest] and waits until it has. */
     private fun attach(feature: ClipboardFeature, guest: Guest, marker: Marker = Marker(), capabilities: EngineCapabilities = ON_PHONE): Marker {
-        onPhone = capabilities.localDisk
+        guests.activate(if (capabilities.localDisk) PHONE else DESK)
         harness.start(guest.dialer, listOf(feature, marker), capabilities = capabilities)
         harness.awaitTrue("the feature's attach") { marker.attached }
         return marker
@@ -384,7 +402,7 @@ class ClipboardFeatureTest {
         val feature = feature(clipboard)
         feature.offer(text("older"))
         // [Clipboard.snapshot] null: what [PhoneClipboard.seen] says of a guest's own copy.
-        feature.clipboardSeen(clip)
+        feature.focused { clip }
         attach(feature, Guest())
 
         feature.offer(text("after", at = 2))
@@ -675,11 +693,11 @@ class ClipboardFeatureTest {
     }
 
     private fun aPasteInTheGap(capabilities: EngineCapabilities, shared: LinkedBlockingQueue<String>) {
-        if (!capabilities.localDisk) optIn.on = true
+        if (!capabilities.localDisk) guests.grantDesk()
         val clipboard = ClipboardInAGap(text("hunter2", sensitive = true), "hunter2")
         val feature = feature(clipboard)
         attach(feature, pastingGuest(shared), capabilities = capabilities)
-        val focus = thread { feature.clipboardSeen(ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored"))) }
+        val focus = thread { feature.focused { ClipData(null, arrayOf("text/plain"), ClipData.Item("ignored")) } }
         assertTrue(clipboard.inTheGap.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
         guestPastes()
         gapDone = {
@@ -709,7 +727,7 @@ class ClipboardFeatureTest {
     /** Off the phone it doesn't cross by itself: no text, no types. The next plain clip is the next thing the agent hears. */
     @Test
     fun aSensitiveClipStaysOffAGuestOffThePhone() {
-        optIn.on = true
+        guests.grantDesk()
         val feature = feature()
         attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
         feature.offer(text("hunter2", sensitive = true))
@@ -720,7 +738,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aPasteOffThePhoneIsRefusedForASensitiveClip() {
-        optIn.on = true
+        guests.grantDesk()
         val shared = LinkedBlockingQueue<String>()
         val feature = feature(Clipboard(pasted = "hunter2"))
         attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
@@ -731,7 +749,7 @@ class ClipboardFeatureTest {
 
     @Test
     fun aPlainClipStillCrossesOffThePhoneAndAnswersItsPaste() {
-        optIn.on = true
+        guests.grantDesk()
         val shared = LinkedBlockingQueue<String>()
         val feature = feature(Clipboard(pasted = "plain"))
         attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
@@ -743,14 +761,202 @@ class ClipboardFeatureTest {
 
     /** Android says the app looked at the clipboard: a machine that doesn't take the clip isn't worth that. */
     @Test
-    fun aFocusIsWorthReadingTheClipboardOnlyForAGuestThatTakesIt() {
+    fun aFocusReadsTheClipboardOnlyForAGuestThatTakesIt() {
         val feature = feature()
-        assertTrue("the phone's own guest", feature.wantsClipboard())
+        assertTrue("the phone's own guest, which needs no grant", readsOnFocus(feature))
 
-        onPhone = false
-        assertFalse("a machine off the phone, not opted in", feature.wantsClipboard())
-        optIn.on = true
-        assertTrue("a machine off the phone, opted in", feature.wantsClipboard())
+        guests.activate(DESK)
+        assertFalse("a machine off the phone, not opted in", readsOnFocus(feature))
+        consent(feature, granted = true)
+        assertTrue("a machine off the phone, opted in", readsOnFocus(feature))
+        consent(feature, granted = false)
+        assertFalse("taken back", readsOnFocus(feature))
+    }
+
+    /** What the engine can do says where the guest is, not the record's kind. */
+    @Test
+    fun theEnginesDiskSaysTheGuestIsOnThePhone() {
+        guests.engine = EngineCapabilities.REMOTE
+        assertFalse(readsOnFocus(feature()))
+    }
+
+    /** A grant is compared as it was stored: one a user gave an earlier version has to stay the string this one makes. */
+    @Test
+    fun aStoredGrantStaysValid() {
+        val feature = feature()
+        guests.activate(DESK)
+        guests.grantDesk()
+        assertTrue(readsOnFocus(feature))
+
+        guests.stored.clear()
+        consent(feature, granted = true)
+        assertEquals(mapOf((DESK.id to SYNC) to DESK_GRANT), guests.stored.toMap())
+    }
+
+    @Test
+    fun aGrantIsTheMachinesOwn() {
+        val feature = feature()
+        guests.activate(DESK)
+        consent(feature, granted = true)
+        guests.activate(LAB)
+        assertFalse(readsOnFocus(feature))
+        guests.activate(DESK)
+        assertTrue(readsOnFocus(feature))
+    }
+
+    /** An edit or a new pin of the saved record takes the grant at once, though the app still talks to the old machine. */
+    @Test
+    fun aGrantEndsWithWhatItNames() {
+        val feature = feature()
+        guests.activate(DESK)
+        guests.grantDesk()
+        val others = mapOf(
+            "another host" to DESK.copy(host = "elsewhere.lan"),
+            "another port" to DESK.copy(port = 2222),
+            "another user" to DESK.copy(user = "someone"),
+            "another socket" to DESK.copy(socketPath = "/run/user/1000/other.sock"),
+            "another transport" to DESK.copy(transport = GuestRecord.Transport.TCP),
+            "a new pin" to DESK.copy(hostKey = "SHA256:other"),
+            "no pin" to DESK.copy(hostKey = null)
+        )
+        for ((what, other) in others) {
+            guests.saved = other
+            guests.connected = DESK
+            assertFalse("$what saved", readsOnFocus(feature))
+            guests.saved = DESK
+            guests.connected = other
+            assertFalse("$what connected", readsOnFocus(feature))
+            guests.saved = other
+            assertFalse("$what on both", readsOnFocus(feature))
+        }
+        guests.activate(DESK.copy(name = "Workstation"))
+        assertTrue("a rename", readsOnFocus(feature))
+    }
+
+    /** Given after an edit, a grant is the new machine's: the one still connected doesn't get it. */
+    @Test
+    fun aGrantGivenAfterAnEditWaitsForItsConnection() {
+        val feature = feature()
+        val elsewhere = DESK.copy(host = "elsewhere.lan")
+        guests.activate(DESK)
+        guests.saved = elsewhere
+        consent(feature, granted = true)
+        assertFalse("the machine it is still connected to", readsOnFocus(feature))
+        guests.connected = elsewhere
+        assertTrue("the connection the edit makes", readsOnFocus(feature))
+    }
+
+    /** Two records whose text runs together are still two machines. */
+    @Test
+    fun aGrantKeepsTheMachinesFieldsApart() {
+        val feature = feature()
+        val any = DESK.copy(host = "a@b", user = "c")
+        guests.activate(any)
+        consent(feature, granted = true)
+        assertTrue("the same machine", readsOnFocus(feature))
+        guests.activate(any.copy(host = "b", user = "a@c"))
+        assertFalse("a record whose text runs the other way", readsOnFocus(feature))
+    }
+
+    @Test
+    fun anEditedMachineGetsNoClipAndNoPaste() {
+        for (edited in listOf(DESK.copy(host = "elsewhere.lan"), DESK.copy(hostKey = "SHA256:other"))) {
+            val feature = feature()
+            guests.activate(DESK)
+            guests.grantDesk()
+            feature.offer(text("plain"))
+            guests.saved = edited
+            assertFalse(readsOnFocus(feature))
+        }
+        val shared = LinkedBlockingQueue<String>()
+        val feature = feature(Clipboard(pasted = "plain"))
+        guests.grantDesk()
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+        feature.offer(text("plain"))
+        assertEquals("plain", sentText())
+
+        guests.saved = DESK.copy(host = "elsewhere.lan")
+        feature.offer(text("newer", at = 2))
+        settle()
+        guestPastes()
+        assertPasteRefused(shared)
+    }
+
+    /** The host's thread is held while the paste arrives, so the consent goes before the paste is taken up. */
+    @Test
+    fun aConsentTakenBackWhileAPasteWaitsRefusesIt() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = feature(Clipboard(pasted = "plain"))
+        guests.grantDesk()
+        attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
+        harness.onHost {
+            guestPastes()
+            consent(feature, granted = false)
+        }
+        assertPasteRefused(shared)
+    }
+
+    @Test
+    fun aConsentTakenBackBeforeAClipLeavesSendsNothing() {
+        val feature = feature()
+        guests.grantDesk()
+        attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
+        // The send is launched on the host's thread, which this holds.
+        harness.onHost {
+            feature.offer(text("plain"))
+            consent(feature, granted = false)
+        }
+        settle()
+    }
+
+    /** Either way the switch goes, and when it stores nothing new, what was kept for the machine ends. */
+    @Test
+    fun anyWriteOfTheConsentForgetsTheKeptClip() {
+        for (granted in listOf(true, false)) {
+            val feature = feature()
+            guests.activate(DESK)
+            guests.grantDesk()
+            feature.offer(text("kept"))
+            consent(feature, granted)
+            guests.grantDesk()
+            val marker = attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
+            settle()
+            harness.control.stop()
+            harness.awaitTrue("the drop's detach") { !marker.attached }
+        }
+    }
+
+    /** A guest on the phone has nothing to consent to: a write stores nothing and forgets nothing. */
+    @Test
+    fun aWriteForAGuestOnThePhoneDoesNothing() {
+        val feature = feature()
+        feature.offer(text("kept"))
+        consent(feature, granted = false)
+        consent(feature, granted = true)
+        assertTrue(guests.stored.isEmpty())
+        attach(feature, Guest())
+        assertEquals("kept", sentText())
+    }
+
+    /** Both opted in, and still neither hears what was seen for the other. */
+    @Test
+    fun aSwitchBetweenMachinesTakesNothingOfTheOldClip() {
+        val shared = LinkedBlockingQueue<String>()
+        val feature = feature(Clipboard(pasted = "the desk's"))
+        for (machine in listOf(LAB, DESK)) {
+            guests.activate(machine)
+            consent(feature, granted = true)
+        }
+        feature.offer(text("the desk's"))
+        guests.activate(LAB)
+        feature.guestChanged(LAB)
+
+        val marker = Marker()
+        harness.start(pastingGuest(shared).dialer, listOf(feature, marker), capabilities = EngineCapabilities.REMOTE)
+        harness.awaitTrue("the feature's attach") { marker.attached }
+        settle()
+        guestPastes()
+        assertPasteRefused(shared)
     }
 
     /** A machine off the phone takes no clip until the user opts it in, and until then its pastes get nothing. */
@@ -770,9 +976,9 @@ class ClipboardFeatureTest {
     @Test
     fun aClipSeenWhileOffIsNotKeptForLater() {
         val feature = feature()
-        onPhone = false
+        guests.activate(DESK)
         feature.offer(text("seen while off"))
-        optIn.on = true
+        guests.grantDesk()
         attach(feature, Guest(), capabilities = EngineCapabilities.REMOTE)
 
         // Nothing kept was sent on the attach: the next request is the one after it.
@@ -787,7 +993,7 @@ class ClipboardFeatureTest {
     fun aConsentTakenBackAndGivenAgainAnswersNoPaste() {
         val shared = LinkedBlockingQueue<String>()
         val feature = feature(Clipboard(pasted = "hunter2"))
-        optIn.on = true
+        guests.grantDesk()
         attach(feature, pastingGuest(shared), capabilities = EngineCapabilities.REMOTE)
         feature.offer(text("hunter2"))
         assertEquals("hunter2", sentText())
@@ -833,7 +1039,7 @@ class ClipboardFeatureTest {
         attach(feature, pastingGuest(shared))
         feature.offer(text("hunter2", sensitive = true))
         assertTrue(nextRequest()!!.getBoolean("sensitive"))
-        feature.clipboardSeen(null)
+        feature.focused { null }
         guestPastes()
         assertPasteRefused(shared)
     }
@@ -843,7 +1049,13 @@ class ClipboardFeatureTest {
         val ON_PHONE = EngineCapabilities.REMOTE.copy(power = true, localDisk = true)
         val SERVING = Protocol.FEATURES + (Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION)
 
-        // The knob's declaration, as the app's own (`clipboardOptInKnob`): off until a machine is opted in.
-        val SYNC = Knob("clipboard.sync", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = true)
+        val PHONE = GuestRecord.Local("Phone", "avf")
+        val DESK = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "nick", "", "SHA256:desk")
+        val LAB = GuestRecord.Remote("lab", "Lab", GuestRecord.Transport.SSH, "lab.lan", 22, "nick", "", "SHA256:lab")
+
+        const val SYNC = "clipboard.sync"
+
+        /** [DESK]'s grant as stored. */
+        const val DESK_GRANT = """{"port":22,"host":"desk.lan","transport":"SSH","socket":"","user":"nick","key":"SHA256:desk"}"""
     }
 }

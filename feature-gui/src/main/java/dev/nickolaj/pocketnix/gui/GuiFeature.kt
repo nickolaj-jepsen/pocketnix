@@ -79,10 +79,8 @@ class GuiFeature(
     val windowTargets: () -> List<WindowTarget>,
     /** Runs a command in a new terminal tab; false while the agent can't be reached. */
     val runInTab: (String) -> Boolean,
-    /** Whether a window gaining focus should read Android's clipboard at all (the read shows Android's notice). */
-    val clipboardWanted: () -> Boolean,
-    /** A window with focus read Android's clipboard, null when it found it empty. */
-    val clipboardSeen: (ClipData?) -> Unit,
+    /** A window gained focus and can read Android's clipboard, null where it's empty. The read shows Android's notice, so only who wants the clip calls it. */
+    val windowFocused: (readClipboard: () -> ClipData?) -> Unit,
     /** The launcher's packages, for a guest the app manages. */
     val managedGuest: ManagedGuest,
     /** Builds its part of the main screen; null for none. */

@@ -21,7 +21,8 @@ internal class VmRig(files: File, localDialer: AgentDialer, engines: Set<String>
     private val thread = Executors.newSingleThreadExecutor()
     private val main = thread.asCoroutineDispatcher()
     val local = FakeLocalEngine(localDialer, agentLateMs = localLateMs)
-    val vm = runBlocking(main) { Vm(FakeContext(files), main, AppEngines(listOf(local, other), engines, debug = true, sshKeys)) }
+    val context = FakeContext(files)
+    val vm = runBlocking(main) { Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, sshKeys)) }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
 
