@@ -23,7 +23,8 @@ documented format. That a conversation goes on well after a move isn't proven.
 - **The same user name and home** on both. The worktree lands at the same absolute path,
   and the conversation names files by it.
 - **The same git settings** for what is ignored, line endings and filters (`git-lfs`, say).
-  Where they differ the script says which files came out differently.
+  Where they differ the script says which files came out differently, and puts back what
+  the other machine had.
 
 ## Move it there and back
 
@@ -60,7 +61,9 @@ task comes back, but if both have gone on, the script refuses.
 Files git ignores, such as `.env` or `node_modules`, don't move by themselves. The script
 lists them, and you pick by number, or with `--with .env` when there is no terminal to ask
 on. One that is already on the other machine is kept, never overwritten, and the script
-says so if it differs.
+says so if it differs. One that only this machine ignores, by `.git/info/exclude` or your
+own git configuration, is an untracked file on the other: the script says so, and you add it
+to the ignored files there before it is committed or moved on.
 
 ## What isn't carried
 
@@ -79,7 +82,8 @@ need a decision from you:
 - **`diverged`**: the other machine has changes or commits this one never had. Look at
   `git status` and `git log` on both, and commit, stash or remove what one of them has.
 - **`diverged-conversation`**: the conversation went on in both places. Opening the old
-  copy on the desktop is enough for that. Rename the `.jsonl` file you don't want to keep.
+  copy on the desktop is enough for that. Rename the `.jsonl` file you don't want to keep;
+  the directory beside it is then set aside by the script.
 
 `running` goes by files Claude Code keeps about its open sessions, which a new version may
 change. So exit it yourself, and don't count on the script to notice.
@@ -96,3 +100,6 @@ git worktree add --detach ../app-before "$before^1"
 cd ../app-before
 git stash apply --index "$before"
 ```
+
+Do the same when a move says that the worktree may be half updated, which happens if files
+can't be written (a full disk, a read-only directory). The copy it came from is whole.

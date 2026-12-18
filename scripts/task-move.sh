@@ -40,7 +40,7 @@ export GIT_OPTIONAL_LOCKS=0
 tmp=
 # What `finish` has to undo or explain, by how far `unpack` came, and what `unpack` tells it.
 # Global, since bash drops a function's locals before the trap when `set -e` ends it.
-stage='' dir='' common='' kind='' tip='' ref='' head='' added='' moved='' repo=() made=()
+stage='' dir='' common='' kind='' tip='' ref='' head='' added='' moved='' repo=() made=() undo=() new=()
 scratch() {
   [[ -z $tmp ]] || return 0
   # Not /tmp, which may be memory.
@@ -56,14 +56,17 @@ finish() {
   set +e
   case $stage in
     made) unmake; say "Nothing was changed on $me." ;;
-    writing)
-      say "$dir on $me may be half updated. What it held is kept there as refs/worktree/pocketnix/before
-(git stash apply --index refs/worktree/pocketnix/before), and the copy on $them is whole."
-      ;;
+    replaced) if (restore) >&2; then say "Nothing was changed on $me."; else halfway; fi ;;
+    writing) halfway ;;
     worktree) say "The worktree is on $me, but not everything else: run the same command again to finish." ;;
   esac
   rm -rf -- "$tmp"
   exit "$status"
+}
+
+halfway() {
+  say "$dir on $me may be half updated. What it held is kept there as refs/worktree/pocketnix/before
+(git stash apply --index refs/worktree/pocketnix/before), and the copy on $them is whole."
 }
 
 tools() {
@@ -105,12 +108,15 @@ running() {
   done
 }
 
-# whole <git arguments that name a repository>: refuses one without all its objects.
+# whole <git arguments that name a repository>: refuses one without all its objects or files.
 whole() {
   [[ $(git "$@" rev-parse --is-shallow-repository) == false ]] ||
     refuse unsupported "the repository on $me is a shallow clone (git fetch --unshallow)"
   [[ -z $(git "$@" config --get-regexp '^(extensions\.partialclone|remote\..*\.promisor)$' || true) ]] ||
     refuse unsupported "the repository on $me is a partial clone"
+  # `git worktree add` hands it on to the new worktree.
+  [[ $(git "$@" config --type=bool --get core.sparseCheckout || true) != true ]] ||
+    refuse unsupported "the repository on $me has a sparse checkout (git sparse-checkout disable)"
 }
 
 # state <dir> <index> [<object directory>]: the worktree's state into $ref $head $staged $work,
@@ -149,8 +155,6 @@ inspect() {
   git "${at[@]}" rev-parse -q --verify 'HEAD^{commit}' >/dev/null ||
     refuse unsupported "$1 on $me has no commit yet"
   whole "${at[@]}"
-  [[ $(git "${at[@]}" config --type=bool --get core.sparseCheckout || true) != true ]] ||
-    refuse unsupported "$1 on $me is a sparse checkout"
   for mark in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply sequencer; do
     [[ ! -e $dir_git/$mark ]] ||
       refuse unfinished "$1 on $me is in the middle of a merge, rebase, cherry-pick, revert or bisect ($mark)"
@@ -366,7 +370,7 @@ stash_commit() {
 # pack <dir> <ref> <head> <staged> <work> <store> <project> <session> <ignored path>..., with
 # `probe`'s output on stdin: the payload, from the state `judge` saw.
 pack() {
-  local dir=$1 was="$2 $3 $4 $5" store project=$7 session=$8 p out log url commit
+  local dir=$1 was="$2 $3 $4 $5" store project=$7 session=$8 p out log url commit have
   store=$(store_dir "$6")
   shift 8
   scratch
@@ -380,7 +384,8 @@ pack() {
   commit=$(stash_commit --git-dir="$objects" -- "$head" "$staged" "$work")
   git --git-dir="$objects" update-ref refs/task-move "$commit"
   common_commits "$dir" < <(put "${p[@]:11}") >"$tmp/common"
-  { echo refs/task-move; while read -r commit; do echo "^$commit"; done <"$tmp/common"; } |
+  # The target has this very commit if it held this state before, and git makes no empty bundle.
+  { echo refs/task-move; while read -r have; do [[ $have == "$commit" ]] || echo "^$have"; done <"$tmp/common"; } |
     git --git-dir="$objects" bundle create -q "$out/task.bundle" --stdin
   put "$ref" "$head" "$staged" "$work" >"$out/state"
 
@@ -402,7 +407,10 @@ pack() {
       cp -r --preserve=timestamps -- "$store/projects/$project/$session" "$out/session/$project/"
     fi
   fi
-  [[ $# == 0 ]] || tar -C "$dir" -cf "$out/extra.tar" -- "$@"
+  if [[ $# -gt 0 ]]; then
+    put "$@" >"$out/extra"
+    tar -C "$dir" -cf "$out/extra.tar" -- "$@"
+  fi
 
   running "$store" "$session" "$dir"
   state "$dir" "$tmp/index" "$objects/objects"
@@ -441,15 +449,43 @@ unblocked() {
     "these ignored files in $dir on $me are where the task has files of its own. Move them aside:$(printf '\n  %q' "${blocked[@]}" | sort -u)"
 }
 
+# Puts back the branch that `unpack` moved.
+unmove() {
+  [[ -n $moved ]] || return 0
+  if [[ -n $tip ]]; then git "${repo[@]}" update-ref "$1" "$tip" "$2"; else git "${repo[@]}" update-ref -d "$1" "$2"; fi
+}
+
+# Puts back the state that `unpack` replaced, which is in $undo. Fails if the worktree isn't in it then.
+restore() {
+  GIT_INDEX_FILE=$tmp/old.index git -C "$dir" read-tree -m -u "${new[3]}" "${undo[3]}" || return
+  git -C "$dir" read-tree "${undo[2]}" || return
+  git -C "$dir" update-index -q --refresh >/dev/null
+  if [[ ${undo[0]} == - ]]; then
+    git -C "$dir" update-ref --no-deref HEAD "${undo[1]}" || return
+  else
+    git -C "$dir" symbolic-ref HEAD "${undo[0]}" || return
+  fi
+  unmove "${new[0]}" "${new[1]}" || return
+  state "$dir" "$tmp/index" "$objects/objects"
+  [[ "$ref $head $staged $work" == "${undo[*]:0:4}" ]] || return
+  restore_before
+}
+
+restore_before() {
+  if [[ -n ${undo[4]} ]]; then
+    git -C "$dir" update-ref refs/worktree/pocketnix/before "${undo[4]}"
+  else
+    git -C "$dir" update-ref -d refs/worktree/pocketnix/before
+  fi
+}
+
 # Undoes what `create` did to have a worktree at $dir.
 unmake() {
   local parent
   if [[ $kind == linkable ]]; then
     # Not one that was registered here before, which is why `git worktree add` refused.
     [[ -z $added ]] || git --git-dir="$common" worktree remove --force "$dir"
-    if [[ -n $moved ]]; then
-      if [[ -n $tip ]]; then git "${repo[@]}" update-ref "$ref" "$tip" "$head"; else git "${repo[@]}" update-ref -d "$ref" "$head"; fi
-    fi
+    unmove "${new[0]}" "${new[1]}"
   else
     rm -rf -- "${dir:?}"/*
   fi
@@ -479,7 +515,7 @@ create() {
 
 # unpack <sha256 of probe's output> <probe's arguments>, with the payload on stdin.
 unpack() {
-  local hash=$1 store project=$6 session=$7 p new gitdir before='' line count=0
+  local hash=$1 store project=$6 session=$7 p gitdir before='' line count=0
   dir=$2 common=$3
   shift
   store=$(store_dir "$4")
@@ -510,7 +546,8 @@ unpack() {
       [[ "$ref $head $staged $work" == "$old" ]] || refuse changed "$dir on $me changed meanwhile. Run the command again"
       unblocked "$work" "${new[3]}"
       before=$(stash_commit "${repo[@]}" -- "$head" "$staged" "$work")
-      local old_work=$work old_clean
+      undo=("$ref" "$head" "$staged" "$work" "$(git "${repo[@]}" rev-parse -q --verify refs/worktree/pocketnix/before || true)")
+      local old_clean
       old_clean=$(git "${repo[@]}" rev-parse "$head^{tree}")
       [[ $staged$work != "$old_clean$old_clean" ]] || old_clean=1
     fi
@@ -528,12 +565,14 @@ unpack() {
     if [[ $kind == worktree ]]; then
       git "${repo[@]}" update-ref refs/worktree/pocketnix/before "$before"
       stage=writing
-      if ! GIT_INDEX_FILE=$tmp/old.index git -C "$dir" read-tree -m -u "$old_work" "$work"; then
+      if ! GIT_INDEX_FILE=$tmp/old.index git -C "$dir" read-tree -m -u "${undo[3]}" "$work"; then
         state "$dir" "$tmp/index"
         [[ "$ref $head $staged $work" != "$old" ]] || stage=
+        [[ -n $stage ]] || restore_before
         [[ -n $stage ]] || refuse changed "git on $me couldn't replace the files in $dir, and left them as they were"
         exit 1
       fi
+      stage=replaced
     else
       GIT_INDEX_FILE=$tmp/new.index git -C "$dir" read-tree -m -u "$work"
     fi
@@ -549,7 +588,7 @@ unpack() {
     objects "$dir"
     state "$dir" "$tmp/index" "$objects/objects"
     if [[ "$ref $head $staged $work" != "${new[*]}" ]]; then
-      say "git on $me doesn't see what $them has: these differ, by a filter, line-ending, file mode or ignore setting that isn't the same on both."
+      say "git on $me doesn't see what $them has: these differ, by a filter, line-ending, file mode or ignore setting that isn't the same on both, or are files on $me that the task doesn't ignore any more. Make the settings the same, or move those files aside."
       GIT_OBJECT_DIRECTORY=$objects/objects git -C "$dir" diff-tree -r --name-only "${new[3]}" "$work" | head -n 20 >&2 || true
       exit 1
     fi
@@ -564,8 +603,18 @@ unpack() {
     say "The uncommitted changes it replaced are kept on $me as refs/worktree/pocketnix/before."
   fi
 
-  if [[ -e $tmp/in/extra.tar ]]; then
-    tar -x --skip-old-files --no-same-owner --no-same-permissions -C "$dir" -f "$tmp/in/extra.tar"
+  if [[ -e $tmp/in/extra ]]; then
+    local extra
+    mapfile -d '' -t extra <"$tmp/in/extra"
+    # A link that is there already is kept, and tar would write through it, out of the worktree.
+    shopt -s globstar
+    for p in "${extra[@]%/}"; do
+      for line in "$dir/$p" "$dir/$p"/**; do
+        [[ ! -L $line ]] || printf '%s\n' "${line#"$dir/"}"
+      done
+    done >"$tmp/links"
+    tar -x --skip-old-files --no-same-owner --no-same-permissions --anchored --no-wildcards -X "$tmp/links" \
+      -C "$dir" -f "$tmp/in/extra.tar"
     # What was there and kept is all that can differ. LC_ALL for tar's wording.
     LC_ALL=C tar -d --quoting-style=literal -C "$dir" -f "$tmp/in/extra.tar" >"$tmp/differs" 2>/dev/null || true
     while IFS= read -r line; do
@@ -577,6 +626,10 @@ unpack() {
       [[ $count -gt 20 ]] || say "kept $me's $(shown "${line%: *}"), which differs"
     done <"$tmp/differs"
     [[ $count -le 20 ]] || say "kept $((count - 20)) more of $me's files, which differ"
+    git -C "$dir" --literal-pathspecs ls-files -z -o --exclude-standard --directory -- "${extra[@]%/}" >"$tmp/unignored"
+    while IFS= read -rd '' line; do
+      say "git on $me doesn't ignore $(shown "$line"), so it would be committed there and go along with the next move. Add it to $(git -C "$dir" rev-parse --path-format=absolute --git-path info/exclude) there"
+    done <"$tmp/unignored"
   fi
 
   if [[ -d $tmp/in/session ]]; then
@@ -584,6 +637,12 @@ unpack() {
     local from=$tmp/in/session/$project to=$store/projects/$project
     mkdir -p -- "$to"
     # The transcript last, under a name Claude doesn't read until it's whole.
+    if [[ -d $to/$session && ! -e $to/$session.jsonl ]]; then
+      # What belongs to a transcript that was set aside, as `judge` asks for.
+      p=$to/$session.before-$(date +%s)
+      mv -T -- "$to/$session" "$p"
+      say "Kept $me's older files of the conversation as $p"
+    fi
     if [[ -d $from/$session ]]; then
       mkdir -p -- "$to/$session"
       cp -r --no-preserve=mode --preserve=timestamps -- "$from/$session/." "$to/$session/"
@@ -687,8 +746,11 @@ main() {
   if [[ $src == here ]]; then where=$there; else where=$here; fi
   noise "$src" "${d[0]-}"
   local ref=${d[1]} head=${d[2]} staged=${d[3]} work=${d[4]} common=${d[5]} project=${d[7]}
+  # They name files in Claude's directory, and may come from the other machine.
+  [[ ${d[8]} =~ ^[A-Za-z0-9_-]*$ && $project != */* && $project != . && $project != .. ]] ||
+    fail "the conversation has an impossible name: $(printf '%q/%q' "$project" "${d[8]}")"
+  [[ -z $session || ${session#-} == "${d[8]}" ]] || fail "$there sent another conversation than was asked for"
   session=${d[8]}
-  [[ $project$session != */* ]] || fail "$there sent a conversation's name with a slash in it"
   for i in "${d[@]:11}"; do sizes+=("${i%%$'\t'*}"); ignored+=("${i#*$'\t'}"); done
   for i in "${!with[@]}"; do
     w=${with[i]#"$dir"/}

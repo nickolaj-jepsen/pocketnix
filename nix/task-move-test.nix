@@ -37,6 +37,10 @@
     if grep -aq '^unpack ' /tmp/sent; then echo "echo late > '$RACE'" | ${pkgs.openssh}/bin/ssh "$@"; fi
     ${pkgs.openssh}/bin/ssh "$@" < /tmp/sent
   '';
+  # An ssh to a machine that says the conversation is one directory up.
+  lyingSsh = pkgs.writeShellScriptBin "ssh" ''
+    sed 's/"$files" "$project" "$session"/"$files" .. skills/' | ${pkgs.openssh}/bin/ssh "$@"
+  '';
 
   machine = {nodes, ...}: {
     documentation.nixos.enable = false;
@@ -490,6 +494,83 @@ in
           status, out = move(desktop, f"to phone {dir}", path)
           assert status == 1 and "refused: changed: " in out, out
           assert run(phone, f"cd {dir} && cat file late") == "two\nlate\n"
+
+      with subtest("a worktree that git sees otherwise after the move is put back"):
+          # (the name, what the phone has meanwhile: another branch, no branch, changes)
+          for name, change in {
+              "same": "true",
+              "detached": "git switch -q --detach",
+          }.items():
+              dir, id = task(f"unignored-{name}")
+              run(desktop, f"cd {dir} && git add file && echo three > file && {change}")
+              moved(desktop, f"to phone {dir}")
+              run(phone, f"echo SECRET=phone > {dir}/.env")
+              run(desktop, f"cd {dir} && git switch -qc topic && git commit -qm topic && echo node_modules/ > .gitignore && rm gone && mkdir deep && echo 1 > deep/1")
+              state = f"cd {dir} && git status --porcelain=2 --branch && git for-each-ref && git diff HEAD && git diff --cached && cat .env && ls -A"
+              before = run(phone, state)
+              for _ in range(2):
+                  status, out = move(desktop, f"to phone {dir}")
+                  assert status == 1 and "\n.env\nNothing was changed on phone" in out, out
+                  assert run(phone, state) == before
+              run(phone, f"cd {dir} && ! git rev-parse -q --verify refs/worktree/pocketnix/before && mv .env ~/")
+              moved(desktop, f"to phone {dir}")
+              assert run(phone, f"cd {dir} && git symbolic-ref HEAD && cat deep/1 file") == "refs/heads/topic\n1\nthree\n"
+
+      with subtest("a state the target held before goes there again"):
+          dir, id = task("again")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"echo three > {dir}/file")
+          moved(desktop, f"from phone {dir}")
+          run(phone, f"echo two > {dir}/file")
+          moved(desktop, f"from phone {dir}")
+          run(desktop, f"grep -q two {dir}/file")
+
+      with subtest("a transcript set aside keeps the files beside it"):
+          dir, id = task("aside")
+          beside = transcript(dir, id).removesuffix(".jsonl")
+          run(desktop, f"mkdir {beside} && echo old > {beside}/agent-1.jsonl")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"echo phone | tee -a {beside}.jsonl > {beside}/agent-1.jsonl")
+          run(desktop, f"echo desktop >> {beside}.jsonl")
+          refused("diverged-conversation", desktop, f"to phone {dir}", phone, dir)
+          run(phone, f"mv {beside}.jsonl {beside}.aside")
+          moved(desktop, f"to phone {dir}")
+          assert run(phone, f"cat {beside}/agent-1.jsonl {beside}.before-*/agent-1.jsonl") == "old\nphone\n"
+
+      with subtest("an ignored directory isn't copied through a link out of the worktree"):
+          dir, id = task("links")
+          run(desktop, f"mkdir -p {dir}/node_modules/mine {dir}/node_modules/other && touch {dir}/node_modules/mine/new {dir}/node_modules/other/new")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"mkdir ~/mine {dir}/node_modules && ln -s ~/mine {dir}/node_modules/mine")
+          out = moved(desktop, f"to phone --with node_modules {dir}")
+          assert "kept phone's node_modules/mine, which differs" in out, out
+          run(phone, f"test -z \"$(ls -A ~/mine)\" && test -L {dir}/node_modules/mine && test -e {dir}/node_modules/other/new")
+
+      with subtest("a copied file that the target doesn't ignore is pointed out"):
+          dir, id = task("exclude")
+          run(desktop, f"cd {dir} && echo '*.key' > .git/info/exclude && echo SECRET=1 > prod.key")
+          assert "doesn't ignore" not in moved(desktop, f"to phone {dir}")
+          run(phone, f"test ! -e {dir}/prod.key")
+          assert "git on phone doesn't ignore prod.key" in moved(desktop, f"to phone --with prod.key {dir}")
+          run(phone, f"echo prod.key >> {dir}/.git/info/exclude && echo three > {dir}/file")
+          moved(desktop, f"from phone {dir}")
+
+      with subtest("unsupported: a sparse checkout, also of the repository a linked worktree would join"):
+          dir, id = task("sparse")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && git sparse-checkout set sub")
+          refused("unsupported", desktop, f"to phone {dir}", phone, dir)
+          run(desktop, f"git -C {dir} worktree add -q {dir}-side")
+          refused("unsupported", desktop, f"to phone --no-session {dir}-side", phone, f"{dir}-side")
+
+      with subtest("the other machine can't name a place outside the conversations"):
+          dir, id = task("names")
+          moved(desktop, f"to phone {dir}")
+          before = run(desktop, f"${snapshot} {dir}")
+          for session in ("", "--no-session"):
+              status, out = move(desktop, f"from phone {session} {dir}", "${lyingSsh}/bin:$PATH")
+              assert status == 1 and "impossible name" in out, out
+          assert run(desktop, f"${snapshot} {dir}") == before
 
       with subtest("nothing is left in the cache"):
           for machine in (desktop, phone):
