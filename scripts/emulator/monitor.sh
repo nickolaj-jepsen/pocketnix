@@ -22,11 +22,13 @@ until_ok() {
   done
 }
 pass() { echo "PASS $1"; }
+# What screencap calls the overlay; nothing without one.
+overlay_id() { sed -nE 's/^Display ([0-9]+) .*displayName="Overlay.*/\1/p' <<<"$(adb shell dumpsys SurfaceFlinger --display-id)"; }
 # The phone's screen, which the overlay covers a part of, and while there is one the overlay's own.
 shot() {
   local display
   adb exec-out screencap -p >"$log/monitor-$1.png"
-  display=$(sed -nE 's/^Display ([0-9]+) .*displayName="Overlay.*/\1/p' <<<"$(adb shell dumpsys SurfaceFlinger --display-id)")
+  display=$(overlay_id)
   [ -z "$display" ] || adb exec-out screencap -p -d "$display" >"$log/monitor-$1-overlay.png"
 }
 fail() {
@@ -57,9 +59,28 @@ since_mark() { wev_log | tail -n "+$((marked + 1))"; }
 seen() { grep -qE "$1" <<<"$(since_mark)"; }
 tap_text() { python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import ui; ui.tap(sys.argv[2])' "$here" "$1"; }
 
+# The trackpad's cursor shows on the overlay at wev's last pointer position: white edged with black,
+# neither of which wev draws.
+cursor_drawn() {
+  local at
+  at=$(since_mark | sed -nE 's/.*wl_pointer\] motion.* x, y: ([0-9]+)\.[0-9]+, ([0-9]+)\..*/\1 \2/p' | tail -1)
+  adb exec-out screencap -d "$(overlay_id)" >"$log/monitor-cursor.raw"
+  # shellcheck disable=SC2086 # Two numbers.
+  python3 -I -B "$here/cursor_at.py" "$log/monitor-cursor.raw" $at
+}
+
+keyboard_up() { grep -q mInputShown=true <<<"$(adb shell dumpsys input_method)"; }
+keyboard_down() { grep -q mInputShown=false <<<"$(adb shell dumpsys input_method)"; }
+
 unit=$(guest-client wev wev) || fail "guest-client wev"
 shown() { grep -qvE '(width|height)=0,' <<<"$(size)"; }
 until_ok 60 shown || fail "wev has no window"
+# The terminal's keyboard may still be closing, which resizes the window in steps.
+settled() {
+  local was
+  keyboard_down && was=$(size) && sleep 2 && [ "$(size)" = "$was" ]
+}
+until_ok 30 settled || fail "the window's size doesn't settle"
 window_id=$(id) before=$(size)
 task() { sed -nE 's/.*GuiWindowActivity[^ ]* t([0-9]+).*/\1/p' <<<"$(adb shell dumpsys activity activities)" | sort -u; }
 task_id=$(task)
@@ -90,11 +111,12 @@ events=$(since_mark)
 grep -qF 'wl_pointer] button' <<<"$events" || fail "trackpad: wev's log is gone"
 ! grep -qF 'wl_touch] down' <<<"$events" || fail "trackpad: wev got a touch"
 shot trackpad
+until_ok 10 cursor_drawn || fail "trackpad: no cursor on the monitor where wev has the pointer"
+rm "$log/monitor-cursor.raw"
 pass trackpad
 
 mark
 tap_text Keyboard || fail "keyboard: no button"
-keyboard_up() { grep -q mInputShown=true <<<"$(adb shell dumpsys input_method)"; }
 until_ok 20 keyboard_up || fail "keyboard: it didn't open"
 adb shell input text a
 until_ok 20 seen "sym: a " || fail "keyboard: wev got no key"
@@ -102,7 +124,6 @@ on_monitor || fail "keyboard: it resized the window"
 shot keyboard
 # Closed again, as an open one takes its part of the window the unplugging brings back.
 tap_text Keyboard || fail "keyboard: no button to close it"
-keyboard_down() { grep -q mInputShown=false <<<"$(adb shell dumpsys input_method)"; }
 until_ok 20 keyboard_down || fail "keyboard: it didn't close"
 on_monitor || fail "keyboard: closing it resized the window"
 pass keyboard
