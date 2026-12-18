@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
@@ -53,7 +54,7 @@ class WindowSurface internal constructor(
     internal val onMonitor: Boolean get() = remote != null
 
     /** What a host puts on screen: the window's view, with Trackpad mode's cursor over it. */
-    val root: FrameLayout = FrameLayout(context).apply {
+    val root: FrameLayout = Root(context).apply {
         addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(cursorView)
     }
@@ -378,6 +379,20 @@ class WindowSurface internal constructor(
         override fun onCheckIsTextEditor(): Boolean = remote == null
 
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? = if (remote != null) null else guard("window ${id.u}: input connection", null) { ime.connect(outAttrs) }
+    }
+
+    /**
+     * Counts as opaque to Android, which otherwise leaves what's over the
+     * surface out of the picture, but for where the last layout had the
+     * cursor: moving it is no layout. Compose's AndroidView does this for
+     * the views in it, and a monitor's window isn't in one.
+     */
+    private class Root(context: Context) : FrameLayout(context) {
+        override fun gatherTransparentRegion(region: Region?): Boolean {
+            val at = IntArray(2).also(::getLocationInWindow)
+            region?.op(at[0], at[1], at[0] + width, at[1] + height, Region.Op.DIFFERENCE)
+            return true
+        }
     }
 
     /**
