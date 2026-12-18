@@ -198,29 +198,52 @@ func quotePath(p string) string {
 	return b.String()
 }
 
-// tree writes a tree of the entries that are there.
-func (r scratch) tree(entries map[string]side) (string, error) {
+// withIndex calls fn with git on an empty index of its own.
+func (r scratch) withIndex(fn func(git gitFunc) error) error {
 	index := filepath.Join(r.dir, "sandbox-index")
 	defer os.Remove(index)
 	if err := os.RemoveAll(index); err != nil {
-		return "", err
+		return err
 	}
-	git := gitFunc(func(args ...string) *exec.Cmd {
+	return fn(func(args ...string) *exec.Cmd {
 		cmd := r.git(args...)
 		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+index)
 		return cmd
 	})
+}
+
+// checkOut writes a tree's files to dir.
+func (r scratch) checkOut(tree, dir string) error {
+	return r.withIndex(func(git gitFunc) error {
+		if _, err := git.run(nil, "read-tree", tree); err != nil {
+			return err
+		}
+		_, err := gitFunc(func(args ...string) *exec.Cmd {
+			cmd := git(args...)
+			cmd.Dir, cmd.Env = dir, append(cmd.Env, "GIT_WORK_TREE="+dir)
+			return cmd
+		}).run(nil, "checkout-index", "-a")
+		return err
+	})
+}
+
+// tree writes a tree of the entries that are there.
+func (r scratch) tree(entries map[string]side) (string, error) {
 	var list bytes.Buffer
 	for p, e := range entries {
 		if e != (side{}) {
 			fmt.Fprintf(&list, "%s %s\t%s\x00", e.mode, e.sha, p)
 		}
 	}
-	if _, err := git.run(list.Bytes(), "update-index", "-z", "--index-info"); err != nil {
-		return "", err
-	}
-	b, err := git.run(nil, "write-tree")
-	return strings.TrimSpace(string(b)), err
+	var out []byte
+	err := r.withIndex(func(git gitFunc) error {
+		_, err := git.run(list.Bytes(), "update-index", "-z", "--index-info")
+		if err == nil {
+			out, err = git.run(nil, "write-tree")
+		}
+		return err
+	})
+	return strings.TrimSpace(string(out)), err
 }
 
 // change is one path that differs between two trees.
@@ -253,7 +276,7 @@ func (r scratch) diff(from, to string) ([]change, error) {
 	return out, nil
 }
 
-// patchArgs print the changes as `git apply` takes them.
+// patchArgs print the changes as a patch `git apply` takes.
 func patchArgs(from, to string) []string {
 	return []string{"diff-tree", "-r", "-p", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", from, to}
 }

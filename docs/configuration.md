@@ -74,7 +74,7 @@ On the phone:
 ## Sandbox
 
 `pocketnix-sandbox` runs a command on a project and lets you review what it
-changed: none of it reaches the real files until you apply it, as a git patch.
+changed, as a git patch: none of it reaches the real files until you apply it.
 
 ```nix
 pocketnix.guest.sandbox = {
@@ -137,6 +137,9 @@ new one goes with the sandbox.
 - `apply` writes nothing if any of the files changed in the project since the
   sandbox started: it names them and keeps the session. Merge by hand from
   `pocketnix-sandbox diff` and the session's `upper/` directory, then discard.
+- An apply that is cut short, as by a closed tab or a guest losing power, leaves
+  each file as it was or as it should be. Apply again to finish it: discarding
+  then would leave the project with part of the changes.
 - Commits, branches and everything else under `.git` stay behind; what was
   committed still shows as changes to the files.
 - Also left out: files that the project's or the sandbox's `.gitignore` names

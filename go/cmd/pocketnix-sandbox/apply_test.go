@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -99,10 +100,10 @@ func TestApplyFinishesACutShortOne(t *testing.T) {
 	files{"done": "2", "open": "2", "new": "2", "dir": "2"}.write(t, s.path("upper"))
 	whiteOut(t, s, "going")
 	c := collected(t, s)
-	// git deletes first, then writes.
 	must(t, os.Remove(filepath.Join(dir, "going")))
 	must(t, os.RemoveAll(filepath.Join(dir, "dir")))
 	files{"done": "2"}.write(t, dir)
+	files{"open": "half"}.write(t, s.staging())
 	_, err := apply(s, gitExe(t), c)
 	must(t, err)
 	want := files{"done": "2", "open": "2", "new": "2", "dir": "2"}
@@ -111,6 +112,64 @@ func TestApplyFinishesACutShortOne(t *testing.T) {
 	}
 	if n, err := apply(s, gitExe(t), c); err != nil || n == 0 {
 		t.Errorf("applying it again: %d, %v", n, err)
+	}
+}
+
+// fullDisk is git that can't write a file past a few kilobytes.
+func fullDisk(t *testing.T) string {
+	t.Helper()
+	at := filepath.Join(tempDir(t), "git")
+	must(t, os.WriteFile(at, []byte("#!/bin/sh\ntrap '' XFSZ\nulimit -f 64\nexec "+gitExe(t)+" \"$@\"\n"), 0o755))
+	return at
+}
+
+// A guest's disk fills up and its power goes: what a discard would then delete must not be the only copy.
+func TestApplyOnFullDiskTouchesNothing(t *testing.T) {
+	dir := tempDir(t)
+	before := files{"a": "1", "big": "1", "z": "1", "dir/b": "1"}
+	before.write(t, dir)
+	s := startSession(t, dir)
+	want := files{"a": "2", "big": strings.Repeat("\x00", 1<<20), "z": "2", "dir/b": "2", "new": "2"}
+	want.write(t, s.path("upper"))
+	c := collected(t, s)
+	if _, err := apply(s, fullDisk(t), c); err == nil {
+		t.Fatal("applied on a full disk")
+	}
+	if got := readFiles(t, dir); !maps.Equal(got, before) {
+		t.Errorf("left %d of %d files, or changed some", len(got), len(before))
+	}
+	_, err := apply(s, gitExe(t), c)
+	must(t, err)
+	if got := readFiles(t, dir); !maps.Equal(got, want) {
+		t.Error("applying it again didn't finish it")
+	}
+}
+
+func TestApplyThatFailsHalfwayKeepsEveryFile(t *testing.T) {
+	dir := tempDir(t)
+	before := files{"a": "1", "locked/b": "1", "z": "1"}
+	before.write(t, dir)
+	s := startSession(t, dir)
+	want := files{"a": "2", "locked/b": "2", "z": "2"}
+	want.write(t, s.path("upper"))
+	c := collected(t, s)
+	locked := filepath.Join(dir, "locked")
+	must(t, os.Chmod(locked, 0o555))
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	if _, err := apply(s, gitExe(t), c); err == nil {
+		t.Skip("nothing is unwritable to this user")
+	}
+	got := readFiles(t, dir)
+	for p := range before {
+		if got[p] != before[p] && got[p] != want[p] {
+			t.Errorf("%s is %q, neither as it was nor as it should be", p, got[p])
+		}
+	}
+	must(t, os.Chmod(locked, 0o755))
+	_, err := apply(s, gitExe(t), c)
+	must(t, err)
+	if got := readFiles(t, dir); !maps.Equal(got, want) {
+		t.Errorf("applying it again left %q", got)
 	}
 }
 
@@ -172,6 +231,17 @@ func TestConflictCreatedOutside(t *testing.T) {
 		conflict(t, files{"mine": "1"}, files{"mine": "2", "yours": "2", "dir/new": "2"}, first, func(dir string) {
 			files{"yours": "3", "dir": "a file"}.write(t, dir)
 		}, map[bool][]string{true: {"dir/new", "yours"}, false: {"dir", "yours"}}[first]...)
+	}
+}
+
+func TestConflictDirectoryBecameLinkOutside(t *testing.T) {
+	elsewhere := tempDir(t)
+	conflict(t, files{"mine": "1", "dir/old": "1"}, files{"mine": "2", "dir/new": "2"}, true, func(dir string) {
+		must(t, os.RemoveAll(filepath.Join(dir, "dir")))
+		must(t, os.Symlink(elsewhere, filepath.Join(dir, "dir")))
+	}, "dir/new")
+	if got := readFiles(t, elsewhere); len(got) > 0 {
+		t.Errorf("wrote %q outside the project", got)
 	}
 }
 

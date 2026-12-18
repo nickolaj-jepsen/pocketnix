@@ -1,13 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // conflictError names the paths that changed in the project since the sandbox started.
@@ -62,7 +63,7 @@ func conflicts(s *session, r scratch, all []change, stale map[string]bool) (path
 		if c.new == (side{}) {
 			continue
 		}
-		// git finds these only when half the patch is written.
+		// Nothing may be found in the way once the first file is written.
 		for d := filepath.Dir(c.path); d != "."; d = filepath.Dir(d) {
 			if r, err := lstatRecord(s.inProject(d)); err == nil && !r.dir() && !going[d] {
 				bad[c.path] = true
@@ -98,7 +99,9 @@ func walkAll(dir string, fn func(path string)) error {
 }
 
 // apply writes the changes to the project, or fails with a conflictError and writes nothing. It
-// returns how many paths there were.
+// returns how many paths there were. Not by `git apply`, which deletes every file it changes before
+// it writes the first: cut short at any point, this leaves each file as it was or as it should be,
+// and applying again finishes it.
 func apply(s *session, exe string, c changes) (int, error) {
 	r := openScratch(exe, s)
 	all, err := r.diff(c.Base, c.New)
@@ -109,54 +112,127 @@ func apply(s *session, exe string, c changes) (int, error) {
 	for _, p := range c.Stale {
 		stale[string(p)] = true
 	}
-	paths, done, err := conflicts(s, r, all, stale)
-	if err != nil {
-		return 0, err
+	check := func() (map[string]bool, error) {
+		paths, done, err := conflicts(s, r, all, stale)
+		if err == nil && len(paths) > 0 {
+			err = &conflictError{paths}
+		}
+		return done, err
 	}
-	if len(paths) > 0 {
-		return 0, &conflictError{paths}
-	}
-	if len(done) == len(all) {
-		return len(all), nil
+	done, err := check()
+	if err != nil || len(done) == len(all) {
+		return len(all), err
 	}
 
-	base := map[string]side{}
-	modes := map[string]fs.FileMode{}
+	if err := removeTree(s.staging()); err != nil {
+		return 0, err
+	}
+	defer removeTree(s.staging())
+	if err := os.Mkdir(s.staging(), 0o700); err != nil {
+		return 0, err
+	}
+	if err := r.checkOut(c.New, s.staging()); err != nil {
+		return 0, err
+	}
+	// A rename may reach the disk before what the file holds, and a guest can lose its power any time.
+	if err := syncDisk(s.staging()); err != nil {
+		return 0, err
+	}
+	// The project may have changed while the files were written.
+	if done, err = check(); err != nil {
+		return 0, err
+	}
+	if err := moveIn(s, all, done); err != nil {
+		return 0, err
+	}
+	return len(all), syncDisk(s.Project)
+}
+
+// moveIn brings the changes that aren't done from the staging directory into the project.
+func moveIn(s *session, all []change, done map[string]bool) error {
+	root, err := os.OpenRoot(s.Project)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var deleted []string
+	written, holds := map[string]bool{}, map[string]bool{}
 	for _, c := range all {
-		base[c.path] = c.old
-		if done[c.path] {
-			base[c.path] = c.new
+		if c.new == (side{}) {
+			deleted = append(deleted, c.path)
 			continue
 		}
-		rec, err := recordIn(s.Project, c.path)
-		switch {
-		case err != nil || c.new == (side{}):
+		written[c.path] = true
+		for d := filepath.Dir(c.path); d != "."; d = filepath.Dir(d) {
+			holds[d] = true
+		}
+	}
+	inTheWay := func(p string) bool {
+		for d := filepath.Dir(p); d != "."; d = filepath.Dir(d) {
+			if written[d] {
+				return true
+			}
+		}
+		return holds[p]
+	}
+	// The others go last: one may be the old name of a file that isn't there yet.
+	remove := func(now bool) error {
+		for _, p := range deleted {
+			if !done[p] && inTheWay(p) == now {
+				if err := root.Remove(p); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := remove(true); err != nil {
+		return err
+	}
+	for _, c := range all {
+		if !written[c.path] || done[c.path] {
+			continue
+		}
+		staged := filepath.Join(filepath.Base(s.staging()), c.path)
+		switch rec, err := recordIn(s.Project, c.path); {
+		case err != nil:
+			if err := root.MkdirAll(filepath.Dir(c.path), 0o777); err != nil {
+				return err
+			}
 		case rec.dir():
 			removeEmptyDirs(s.inProject(c.path))
 		case rec.regular() && !c.new.link():
-			modes[c.path] = withExecutable(fs.FileMode(rec.mode&0o777), c.new.mode == "100755")
+			// A private file stays private.
+			if err := root.Chmod(staged, withExecutable(fs.FileMode(rec.mode&0o777), c.new.mode == "100755")); err != nil {
+				return err
+			}
+		}
+		if err := root.Rename(staged, c.path); err != nil {
+			return err
 		}
 	}
-	from, err := r.tree(base)
+	if err := remove(false); err != nil {
+		return err
+	}
+	// git has no empty directories. Also for what an apply that was cut short deleted.
+	for _, p := range deleted {
+		for d := filepath.Dir(p); d != "."; d = filepath.Dir(d) {
+			if fi, err := root.Lstat(d); err != nil || !fi.IsDir() || root.Remove(d) != nil {
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// syncDisk writes out the filesystem that holds dir.
+func syncDisk(dir string) error {
+	f, err := os.Open(dir)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	// Whole before git reads it: the start of a patch is a valid patch.
-	patch := s.path("patch")
-	defer os.Remove(patch)
-	if err := writePatch(r, patch, from, c.New); err != nil {
-		return 0, err
-	}
-	if _, err := r.git.run(nil, "apply", "--whitespace=nowarn", patch); err != nil {
-		return 0, err
-	}
-	// git writes a file anew, with the umask's mode: a private one stays private.
-	for p, mode := range modes {
-		if err := os.Chmod(s.inProject(p), mode); err != nil {
-			return 0, err
-		}
-	}
-	return len(all), nil
+	defer f.Close()
+	return os.NewSyscallError("syncfs", unix.Syncfs(int(f.Fd())))
 }
 
 // withExecutable sets or clears the executable bits beside a mode's read bits.
@@ -170,27 +246,11 @@ func withExecutable(mode fs.FileMode, on bool) fs.FileMode {
 	return mode | mode&0o444>>2
 }
 
-func writePatch(r scratch, path, from, to string) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	cmd := r.git(patchArgs(from, to)...)
-	var said strings.Builder
-	cmd.Stdout, cmd.Stderr = f, &said
-	if err := cmd.Run(); err != nil {
-		err = &gitError{cmd.Args[1:], err, said.String()}
-		return errors.Join(err, f.Close())
-	}
-	return f.Close()
-}
-
-// removeEmptyDirs removes the empty directories below dir, deepest first: git clears the place of a
-// new file only of what its patch deletes.
+// removeEmptyDirs removes dir and the directories below it, as far as they are empty.
 func removeEmptyDirs(dir string) {
 	var dirs []string
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() && path != dir {
+		if err == nil && d.IsDir() {
 			dirs = append(dirs, path)
 		}
 		return nil

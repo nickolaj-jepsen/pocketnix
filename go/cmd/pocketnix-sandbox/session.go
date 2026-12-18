@@ -40,6 +40,9 @@ func (s *session) path(name string) string   { return filepath.Join(s.dir, name)
 func (s *session) outsideGitDir() string     { return outside(s.Project, s.GitDir) }
 func (s *session) inProject(p string) string { return filepath.Join(s.Project, p) }
 
+// staging is where apply writes new files, in the project so that a rename brings them in place.
+func (s *session) staging() string { return s.inProject(".pocketnix-sandbox-" + s.id()) }
+
 var errRunning = errors.New("still running")
 
 // stateDir makes the directory of the sessions, on disk: a phone's RAM is scarcer than its storage.
@@ -133,6 +136,10 @@ func (s *session) running() bool {
 // remove deletes the session. Its directory is renamed first, so that a removal cut short leaves
 // no session with part of its files.
 func (s *session) remove() error {
+	// An apply that was cut short leaves it.
+	if err := removeTree(s.staging()); err != nil {
+		return err
+	}
 	gone := filepath.Join(filepath.Dir(s.dir), "."+s.id())
 	if err := os.Rename(s.dir, gone); err != nil {
 		return err
