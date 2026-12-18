@@ -141,7 +141,8 @@ other than frame callbacks pausing while no app is connected.
 
 - A window's `scale` (from `window`) is the display's density times the
   app's size factor for it, which the app lowers when the window's minimum
-  size doesn't fit ([GUI apps](gui.md#size)). Every surface drawn in the window
+  size doesn't fit ([GUI apps](gui.md#size)); on a monitor it's
+  `output.scale` alone. Every surface drawn in the window
   renders at it, whichever toplevel or client it belongs to: the compositor
   gives each the window's preferred fractional scale and `ceil` of it as
   `wl_surface.preferred_buffer_scale`.
@@ -187,7 +188,7 @@ other than frame callbacks pausing while no app is connected.
 
 | message | fields | meaning |
 |---|---|---|
-| `output` | `width`, `height`, `scale`, `refresh` | The display a new window opens on, or the monitor while a window shows on one: the size in pixels a new window would get, the density (`densityDpi / 160`, a float) and the refresh rate in mHz. Sent after the hello and whenever it changes. The compositor's `wl_output` and the initial configure of new toplevels follow it (see Scale). |
+| `output` | `width`, `height`, `scale`, `refresh` | The display a new window opens on, or the monitor while a window shows on one: the size in pixels a new window would get, the density (`densityDpi / 160`, a float; for a monitor, a whole number the app picks by its resolution) and the refresh rate in mHz. Sent after the hello and whenever it changes. The compositor's `wl_output` and the initial configure of new toplevels follow it (see Scale). |
 | `settings` | `size`, `apps` | The size factor each app's new windows open at (see Scale): `size` for any entry, and `apps`, an object keyed by entry id, `{"<id>": {"size": <factor>}}`, for those that differ. Factors are positive floats, 1 for Phone; the app sends the factors that apply on the display `output` describes. Sent after `output` on every connection and whenever a factor changes. Absent, every factor is 1. The input mode is the app's alone and isn't sent. |
 | `keyboard-layout` | `layout`, `variant` | The guest's keymap (see Keyboard layout). |
 | `window` | `id`, `width`, `height`, `scale`, `focused`, `visible`, `maximized`, `fullscreen` | The Android window's state for a window. `width`/`height` in pixels (0: let the client choose): the area the window's layers show in, without pocketnix's own controls. `scale`: pixels per logical pixel for this window (density times its size factor, lowered to fit; see Scale); the compositor gives the client this as its preferred fractional scale (and `ceil` of it as the integer buffer scale) and configures it at `round(width / scale)` × `round(height / scale)`. `focused` maps to the `activated` state and keyboard focus, `visible: false` to `suspended`, and the other two to the xdg states of the same names. Debounce while a resize is in progress. Ignored for a dialog's id. |
