@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.ControlChannel.Link
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -26,6 +27,8 @@ class VmPhaseTest {
         late: Boolean = false,
         hostname: String? = "box"
     ) = vmPhase(state, link, stopping, late, hostname)
+
+    private fun local(phase: VmPhase) = GuestStatus(phase, boots = true)
 
     @Test
     fun stoppingWinsOverRunning() {
@@ -58,21 +61,21 @@ class VmPhaseTest {
 
     @Test
     fun theNotificationAndTileSayRefusedAndLate() {
-        val refused = VmPhase.Refused("too old")
+        val refused = local(VmPhase.Refused("too old"))
         assertTrue(notificationText(refused).contains("too old"))
         assertTrue(tileSubtitle(refused).contains("too old"))
-        assertNotEquals(notificationText(VmPhase.Booting), notificationText(VmPhase.AgentLate))
-        assertNotEquals(tileSubtitle(VmPhase.Booting), tileSubtitle(VmPhase.AgentLate))
+        assertNotEquals(notificationText(local(VmPhase.Booting)), notificationText(local(VmPhase.AgentLate)))
+        assertNotEquals(tileSubtitle(local(VmPhase.Booting)), tileSubtitle(local(VmPhase.AgentLate)))
     }
 
     @Test
     fun theTileNamesTheHost() {
-        assertTrue(tileSubtitle(VmPhase.Running("box")).contains("box"))
+        assertTrue(tileSubtitle(local(VmPhase.Running("box"))).contains("box"))
     }
 
     @Test
     fun everySurfaceSaysWhyTheAgentRefused() {
-        val refused = VmPhase.Refused("too old")
+        val refused = local(VmPhase.Refused("too old"))
         assertTrue(statusText(refused).contains("too old"))
         assertTrue(launcherStatus(refused, guiEnabled = true).contains("too old"))
         assertTrue(splashStatus("Foot", refused, true, true, LaunchState.Pending).text.contains("too old"))
@@ -89,7 +92,7 @@ class VmPhaseTest {
 
     @Test
     fun aManagedGuestsGuiOffHintNamesAnotherSwitch() {
-        val running = VmPhase.Running("box")
+        val running = local(VmPhase.Running("box"))
         assertNotEquals(launcherStatus(running, guiEnabled = false), launcherStatus(running, guiEnabled = false, guiSwitch = MANAGED_GUI_SWITCH))
         val unmanaged = splashStatus("Foot", running, false, true, LaunchState.Pending)
         val managed = splashStatus("Foot", running, false, true, LaunchState.Pending, guiSwitch = MANAGED_GUI_SWITCH)

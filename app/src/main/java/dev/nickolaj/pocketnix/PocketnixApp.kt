@@ -12,9 +12,9 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Requirement
-import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
@@ -44,7 +44,7 @@ class PocketnixApp :
     override fun <T : Feature> feature(type: KClass<T>): T? = vm.features.feature(type)
 
     override val state: StateFlow<VmState> get() = vm.state
-    override val phase: StateFlow<VmPhase> get() = vm.phase
+    override val status: StateFlow<GuestStatus> get() = vm.status
 
     override fun start(bootMenu: Boolean) = vm.start(bootMenu)
 

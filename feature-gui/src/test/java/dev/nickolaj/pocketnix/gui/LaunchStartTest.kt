@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -25,7 +26,7 @@ class LaunchStartTest {
     private class Guest(shown: VmState, private val missing: List<Requirement> = emptyList(), private val activates: Boolean = true) : GuestLifecycle {
         var booted = false
         override val state: StateFlow<VmState> = MutableStateFlow(shown)
-        override val phase: StateFlow<VmPhase> = MutableStateFlow(VmPhase.Stopped)
+        override val status: StateFlow<GuestStatus> = MutableStateFlow(GuestStatus(VmPhase.Stopped, boots = true))
         override val guests: StateFlow<List<GuestRecord>> = MutableStateFlow(emptyList())
         override fun start(bootMenu: Boolean) {
             booted = true

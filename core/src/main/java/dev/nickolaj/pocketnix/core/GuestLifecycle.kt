@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface GuestLifecycle {
     val state: StateFlow<VmState>
 
-    val phase: StateFlow<VmPhase>
+    val status: StateFlow<GuestStatus>
 
     /** Boots the active guest, into the boot menu if [bootMenu]; a stop in progress finishes first, and a running guest is left alone. */
     fun start(bootMenu: Boolean = false)

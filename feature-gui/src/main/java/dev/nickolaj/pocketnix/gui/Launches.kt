@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -190,7 +191,7 @@ fun guiOffHint(guiSwitch: String): String = "GUI apps are off in this guest ($gu
 fun appGone(name: String): String = "$name is no longer installed in the guest."
 
 /**
- * The splash's line for launching [name]: the VM booting, the GUI stream
+ * The splash's line for launching [name]: [guest] booting or connecting, the GUI stream
  * connecting, the app starting, or why none of it worked. [guiEnabled] is
  * the guest config's `gui.enable`, null before the agent sent one;
  * [guiReady] that the GUI stream finished a replay; [guiSwitch] is what turns
@@ -198,7 +199,7 @@ fun appGone(name: String): String = "$name is no longer installed in the guest."
  */
 fun splashStatus(
     name: String,
-    vm: VmPhase,
+    guest: GuestStatus,
     guiEnabled: Boolean?,
     guiReady: Boolean,
     launch: LaunchState,
@@ -214,17 +215,13 @@ fun splashStatus(
 
     launch.ended -> SplashStatus("Opening $name…")
 
-    vm is VmPhase.Failed -> SplashStatus("The VM failed: ${vm.message}", failed = true, canRetry = true)
+    guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true)
 
-    vm == VmPhase.Stopped -> SplashStatus("The VM is stopped.", failed = true, canRetry = true)
+    guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true)
 
-    vm == VmPhase.Stopping -> SplashStatus("The VM is stopping.")
+    guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
 
-    vm is VmPhase.Refused -> SplashStatus("The guest's agent refused pocketnix: ${vm.reason}", failed = true)
-
-    vm == VmPhase.AgentLate -> SplashStatus("The guest's agent hasn't answered. pocketnix's console tab shows the boot.")
-
-    vm !is VmPhase.Running -> SplashStatus("Starting the VM…")
+    guest.phase !is VmPhase.Running -> SplashStatus(guest.long)
 
     guiEnabled == false -> SplashStatus(guiOffHint(guiSwitch), failed = true)
 

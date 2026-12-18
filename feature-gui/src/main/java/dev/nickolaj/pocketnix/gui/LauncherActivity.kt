@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.agent.GuestConfig
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
@@ -81,7 +82,7 @@ class LauncherActivity : ComponentActivity() {
         setContent {
             PocketnixTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    Launcher(guestLifecycle.phase, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature<GuiFeature>().managedGuest, ::open, ::pin, ::runInTab)
+                    Launcher(guestLifecycle.status, featureHost.control.config, requireFeature<GuiFeature>().session, requireFeature<GuiFeature>().managedGuest, ::open, ::pin, ::runInTab)
                 }
             }
         }
@@ -108,7 +109,7 @@ class LauncherActivity : ComponentActivity() {
 
 @Composable
 private fun Launcher(
-    phases: StateFlow<VmPhase>,
+    statuses: StateFlow<GuestStatus>,
     configs: StateFlow<GuestConfig?>,
     gui: GuiSession,
     guest: ManagedGuest,
@@ -117,7 +118,7 @@ private fun Launcher(
     runInTab: (String) -> Unit
 ) {
     val revision by gui.catalog.revision.collectAsState()
-    val phase by phases.collectAsState()
+    val status by statuses.collectAsState()
     val config by configs.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     val apps = remember(revision, query) {
@@ -129,7 +130,7 @@ private fun Launcher(
     val guiSwitch = guest.switchFor(managedGuest)
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
         Text(
-            launcherStatus(phase, config?.gui?.enable, guiSwitch),
+            launcherStatus(status, config?.gui?.enable, guiSwitch),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 8.dp)
         )
@@ -147,7 +148,7 @@ private fun Launcher(
                 modifier = Modifier.padding(vertical = 24.dp)
             )
         }
-        val managed = config?.managedFlake != null && phase is VmPhase.Running
+        val managed = config?.managedFlake != null && status.phase is VmPhase.Running
         val runner = remember { NixpkgsRunner(gui, guest, open, runInTab) }
         PlanAskDialog(runner.ask)
         LazyVerticalGrid(
@@ -300,22 +301,16 @@ private fun NixpkgsResults(guest: ManagedGuest, runner: NixpkgsRunner, query: St
  * `gui.enable`, null before one arrived, and [guiSwitch] what turns GUI apps
  * on in this guest.
  */
-fun launcherStatus(phase: VmPhase, guiEnabled: Boolean?, guiSwitch: String = MODULE_GUI_SWITCH): String = when (phase) {
-    VmPhase.Stopped -> "The VM is off. Tapping an app starts it."
+fun launcherStatus(status: GuestStatus, guiEnabled: Boolean?, guiSwitch: String = MODULE_GUI_SWITCH): String = when (val phase = status.phase) {
+    VmPhase.Stopped -> if (status.boots) "The VM is off. Tapping an app starts it." else "Not connected. Tapping an app connects."
 
-    is VmPhase.Failed -> "The VM failed: ${phase.message}. Tapping an app starts it again."
-
-    VmPhase.Stopping -> "The VM is stopping."
-
-    VmPhase.Starting, VmPhase.Booting -> "The VM is starting."
-
-    VmPhase.AgentLate -> "The guest's agent hasn't answered. pocketnix's console tab shows the boot."
-
-    is VmPhase.Refused -> "The guest's agent refused pocketnix: ${phase.reason}"
+    is VmPhase.Failed -> "${status.long}. Tapping an app ${if (status.boots) "starts it" else "connects"} again."
 
     is VmPhase.Running -> if (guiEnabled == false) {
         guiOffHint(guiSwitch)
     } else {
         "Apps of ${phase.host ?: "the guest"}"
     }
+
+    VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping, is VmPhase.Refused -> status.long
 }

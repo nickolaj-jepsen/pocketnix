@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
@@ -123,15 +124,20 @@ class Vm internal constructor(
     /** The guest runs but its agent hasn't answered in its engine's [VmEngine.agentLateMs]: maybe a generation that won't boot. */
     val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
 
+    private fun statusOf(phase: VmPhase, guest: GuestRecord) = GuestStatus(phase, boots = guest is GuestRecord.Local)
+
     /** What every status surface shows (see [vmPhase]). */
-    override val phase: StateFlow<VmPhase> =
-        combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) }
-            .stateIn(scope, SharingStarted.Eagerly, vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname))
+    override val status: StateFlow<GuestStatus> =
+        combine(
+            combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) },
+            active.guest,
+            ::statusOf
+        ).stateIn(scope, SharingStarted.Eagerly, statusOf(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), active.guest.value))
 
     /** What the foreground notification says, which [VmService] follows. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, phase, active.localState, active.guests) { guest, phase, local, guests -> vmNotice(guest, phase, local, guests.first().name) }
-            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, phase.value, active.localState.value, active.guests.value.first().name))
+        combine(active.guest, status, active.localState, active.guests) { guest, status, local, guests -> vmNotice(guest, status, local, guests.first().name) }
+            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name))
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
@@ -275,7 +281,7 @@ class Vm internal constructor(
     val debugScope: CoroutineScope get() = scope
 
     /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
-    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, phase.value, active, sshKeyLine(sshKeys), features.dump(), only, lines)
+    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, status.value.phase, active, sshKeyLine(sshKeys), features.dump(), only, lines)
 
     /** Debug builds, over adb: see [AppFeatures.debugStats]. */
     fun debugStats(): String = parts.debugStats(active.engine.value.launched)

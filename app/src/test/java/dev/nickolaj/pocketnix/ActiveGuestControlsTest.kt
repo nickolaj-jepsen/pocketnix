@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.gui.stopOrAsk
@@ -23,6 +24,10 @@ class ActiveGuestControlsTest {
     private val desk = RigAgent()
     private val rig = GuestRig(files, phone.dialer)
     private val deskRecord = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "desk.lan", 9100, "", "", null)
+
+    private fun local(phase: VmPhase) = GuestStatus(phase, boots = true)
+
+    private fun remote(phase: VmPhase) = GuestStatus(phase, boots = false)
 
     @After
     fun tearDown() {
@@ -72,30 +77,30 @@ class ActiveGuestControlsTest {
     @Test
     fun theNotificationNamesTheActiveGuest() {
         val up = VmPhase.Running("box")
-        val onRemote = vmNotice(deskRecord, up, VmState.Stopped, "This phone")
+        val onRemote = vmNotice(deskRecord, remote(up), VmState.Stopped, "This phone")
         assertTrue(onRemote.text, onRemote.text.contains("Desk"))
         assertTrue(onRemote.stoppable)
         val local = GuestRecord.Local("Pixel", "avf")
-        assertTrue(vmNotice(local, up, VmState.Running, "Pixel").text.contains("Pixel"))
+        assertTrue(vmNotice(local, local(up), VmState.Running, "Pixel").text.contains("Pixel"))
     }
 
     /** The VM dies with the process: the service stays for it after the active guest's stop, and Stop doesn't reach it. */
     @Test
     fun theNotificationStaysForTheLocalVmBehindAStoppedRemote() {
-        val stopped = vmNotice(deskRecord, VmPhase.Stopped, VmState.Running, "Pixel")
+        val stopped = vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Running, "Pixel")
         assertFalse("the service keeps the process", stopped.off)
         assertFalse("nothing of the active guest to stop", stopped.stoppable)
         assertTrue(stopped.text, stopped.text.contains("Desk") && stopped.text.contains("Pixel"))
-        assertFalse(vmNotice(deskRecord, VmPhase.Stopped, VmState.Starting, "Pixel").off)
-        assertTrue("nothing left to keep alive", vmNotice(deskRecord, VmPhase.Stopped, VmState.Stopped, "Pixel").off)
-        assertTrue(vmNotice(GuestRecord.Local("Pixel", "avf"), VmPhase.Stopped, VmState.Stopped, "Pixel").off)
+        assertFalse(vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Starting, "Pixel").off)
+        assertTrue("nothing left to keep alive", vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
+        assertTrue(vmNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
     }
 
     @Test
     fun theTileNamesTheActiveGuest() {
-        assertTrue(tileLine(deskRecord, VmPhase.Stopped).contains("Desk"))
-        assertTrue(tileLine(deskRecord, VmPhase.Running("box")).contains("box"))
-        assertTrue(tileLine(GuestRecord.Local("Pixel", "avf"), VmPhase.Stopped).contains("Pixel"))
+        assertTrue(tileLine(deskRecord, remote(VmPhase.Stopped)).contains("Desk"))
+        assertTrue(tileLine(deskRecord, remote(VmPhase.Running("box"))).contains("box"))
+        assertTrue(tileLine(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped)).contains("Pixel"))
     }
 
     @Test

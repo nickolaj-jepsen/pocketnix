@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.ENGINE_LABELS
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.Launched
 import kotlinx.coroutines.delay
@@ -34,7 +34,7 @@ import kotlinx.coroutines.delay
 /** What the status sheet says of the active guest, gathered so [statusDetails] needs no Android. */
 internal data class StatusFacts(
     val guest: GuestRecord,
-    val phase: VmPhase,
+    val status: GuestStatus,
     val engineId: String,
     val link: ControlChannel.Link,
     /** A local guest's memory and vCPU knobs; null for a remote. */
@@ -51,7 +51,7 @@ internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildLi
     val local = f.guest is GuestRecord.Local
     add("Guest" to f.guest.name)
     add("Where" to where(f.guest, f.engineId))
-    add("State" to statusText(f.phase, local))
+    add("State" to statusText(f.status))
     add(
         "Agent" to when (val link = f.link) {
             is ControlChannel.Link.Up -> "connected, version ${link.agentVersion}"

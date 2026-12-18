@@ -9,8 +9,7 @@ import dev.nickolaj.pocketnix.MainActivity
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.StopActivity
@@ -31,10 +30,10 @@ class VmTileService : TileService() {
 
     override fun onStartListening() {
         watch = scope.launch {
-            combine(vm.active.guest, vm.phase) { guest, phase -> guest to phase }.collect { (guest, phase) ->
+            combine(vm.active.guest, vm.status) { guest, status -> guest to status }.collect { (guest, status) ->
                 val tile = qsTile ?: return@collect
-                tile.state = if (phase.off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-                tile.subtitle = tileLine(guest, phase)
+                tile.state = if (status.phase.off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+                tile.subtitle = tileLine(guest, status)
                 tile.updateTile()
             }
         }
@@ -56,8 +55,7 @@ class VmTileService : TileService() {
             startActivityAndCollapse(PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE))
             return
         }
-        val s = vm.state.value
-        if (s == VmState.Running || s == VmState.Starting) {
+        if (vm.state.value.up()) {
             // Open GUI windows close with it: that asks first.
             stopOrAsk(requireFeature<GuiFeature>().backend.windowTitles(), vm::stop) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))
@@ -81,17 +79,8 @@ class VmTileService : TileService() {
 /** Whether a tap can only open the app, whose first screen says what's next: the local [guest] can't start yet ([Vm.localStartable]). */
 internal fun tileOpensApp(guest: GuestRecord, localStartable: Boolean): Boolean = guest is GuestRecord.Local && !localStartable
 
-/** The tile's subtitle: one short line under the label, for active [guest] in [phase]. */
-internal fun tileLine(guest: GuestRecord, phase: VmPhase): String = "${guest.name} · ${tileSubtitle(phase, guest is GuestRecord.Local)}"
+/** The tile's subtitle: one short line under the label, for active [guest] in [status]. */
+internal fun tileLine(guest: GuestRecord, status: GuestStatus): String = "${guest.name} · ${tileSubtitle(status)}"
 
-/** [tileLine]'s part for [phase], of a guest the phone [boots] or only connects to. */
-internal fun tileSubtitle(phase: VmPhase, boots: Boolean = true): String = when (phase) {
-    VmPhase.Stopped -> "Stopped"
-    is VmPhase.Failed -> "Failed"
-    VmPhase.Starting -> if (boots) "Starting" else "Connecting"
-    VmPhase.Booting -> if (boots) "Booting" else "Waiting for the agent"
-    VmPhase.AgentLate -> "No agent yet"
-    is VmPhase.Running -> phase.host ?: "Running"
-    is VmPhase.Refused -> "Refused: ${phase.reason}"
-    VmPhase.Stopping -> "Stopping"
-}
+/** [tileLine]'s part for [status]. */
+internal fun tileSubtitle(status: GuestStatus): String = status.short

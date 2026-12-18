@@ -12,7 +12,6 @@ import android.system.Os
 import android.system.OsConstants
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.PocketnixApp
-import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
@@ -155,10 +154,7 @@ internal class ProvisionedImage(private val disk: File, val running: () -> Boole
  * Whether [engine] runs a guest on the disk image, which provision must then
  * leave alone; an engine without a local disk never does.
  */
-fun diskInUse(engine: VmEngine): Boolean {
-    val s = engine.state.value
-    return engine.capabilities.localDisk && (s == VmState.Running || s == VmState.Starting)
-}
+fun diskInUse(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.state.value.up()
 
 /** Throws unless the binder call in progress comes from the adb shell (or root); [what] names the refused action. */
 fun requireAdbCaller(what: String) {

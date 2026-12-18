@@ -30,9 +30,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Whether an engine in this state runs a guest or is about to. */
-internal fun VmState.up(): Boolean = this == VmState.Running || this == VmState.Starting
-
 /**
  * Which of [store]'s guests the app is on, and starting, stopping, switching
  * and removing them. Every member but the flows runs on [scope]'s dispatcher,

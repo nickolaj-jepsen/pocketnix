@@ -59,7 +59,7 @@ class AppFeaturesTest {
         assertEquals("Stopped", Regex("^state=(\\w+)").find(dump().first())?.groupValues?.get(1))
 
         rig.boot()
-        rig.await("the phase") { rig.vm.phase.value is VmPhase.Running }
+        rig.await("the phase") { rig.vm.status.value.phase is VmPhase.Running }
 
         val running = dump()
         assertEquals("Running", Regex("^state=(\\w+)").find(running.first())?.groupValues?.get(1))

@@ -40,7 +40,7 @@ class AgentLateTest {
         rig(localLateMs = SHORT_MS).use { rig ->
             rig.bootSilently()
             rig.awaitLate()
-            rig.await("the phase") { rig.vm.phase.value == VmPhase.AgentLate }
+            rig.await("the phase") { rig.vm.status.value.phase == VmPhase.AgentLate }
         }
     }
 
@@ -49,7 +49,7 @@ class AgentLateTest {
         rig(localLateMs = HOUR_MS).use { rig ->
             rig.bootSilently()
             rig.staysOnTime()
-            assertEquals(VmPhase.Booting, rig.onMain { rig.vm.phase.value })
+            assertEquals(VmPhase.Booting, rig.onMain { rig.vm.status.value.phase })
         }
     }
 

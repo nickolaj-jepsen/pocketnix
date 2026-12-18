@@ -67,12 +67,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Draw
 import dev.nickolaj.pocketnix.coreui.MenuAction
@@ -84,7 +84,7 @@ import dev.nickolaj.pocketnix.coreui.toAction
 fun MainScreen(vm: Vm) {
     val ui = vm.ui
     val state by vm.state.collectAsState()
-    val phase by vm.phase.collectAsState()
+    val status by vm.status.collectAsState()
     val guest by vm.active.guest.collectAsState()
     val guests by vm.guests.collectAsState()
     val banners by ui.banners.collectAsState()
@@ -104,7 +104,7 @@ fun MainScreen(vm: Vm) {
 
     for (d in dialogs) key(d.id) { d.content.Draw() }
 
-    val running = state == VmState.Running || state == VmState.Starting
+    val running = state.up()
     Column(
         Modifier
             .fillMaxSize()
@@ -114,7 +114,7 @@ fun MainScreen(vm: Vm) {
             .imePadding()
     ) {
         StatusBar(
-            status = statusText(phase, guest is GuestRecord.Local).let { if (guests.size > 1) "${guest.name} · $it" else it },
+            status = statusText(status).let { if (guests.size > 1) "${guest.name} · $it" else it },
             running = running,
             connects = guest !is GuestRecord.Local,
             canStart = missing.isEmpty(),
@@ -128,7 +128,7 @@ fun MainScreen(vm: Vm) {
             guard("building the ⋮ menu", emptyList()) { ui.menu() }
         }
         for (b in banners) BannerLine(b)
-        val requirementsShow = showsRequirements(phase, missing)
+        val requirementsShow = showsRequirements(status.phase, missing)
         if (requirementsShow) {
             val listed = prompts.filter { it.text.isNotEmpty() }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -158,16 +158,15 @@ fun MainScreen(vm: Vm) {
 /** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
 internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
 
-/** The status bar's line for [phase], of a guest the phone [boots] or only connects to. */
-internal fun statusText(phase: VmPhase, boots: Boolean = true): String = when (phase) {
-    VmPhase.Stopping -> "Stopping…"
-    VmPhase.Stopped -> "Stopped"
+/** The status bar's line for [status]. */
+internal fun statusText(status: GuestStatus): String = when (val phase = status.phase) {
+    VmPhase.Stopped -> status.short
+    VmPhase.Stopping, VmPhase.Starting -> "${status.short}…"
     is VmPhase.Failed -> "Failed: ${phase.message}"
-    VmPhase.Starting -> if (boots) "Starting…" else "Connecting…"
     is VmPhase.Running -> "Running · ${phase.host ?: "guest"}"
     is VmPhase.Refused -> "Agent refused: ${phase.reason}"
-    VmPhase.AgentLate -> if (boots) "Booting (no agent yet)" else "Can't reach the agent"
-    VmPhase.Booting -> if (boots) "Booting (waiting for the agent)" else "Waiting for the agent"
+    VmPhase.AgentLate -> if (status.boots) "Booting (no agent yet)" else "Can't reach the agent"
+    VmPhase.Booting -> if (status.boots) "Booting (waiting for the agent)" else status.short
 }
 
 @Composable

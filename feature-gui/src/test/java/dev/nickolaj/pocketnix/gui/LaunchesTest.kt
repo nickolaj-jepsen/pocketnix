@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -172,7 +173,7 @@ class LaunchesTest {
         gui: Boolean? = true,
         ready: Boolean = true,
         launch: LaunchState = LaunchState.Pending
-    ) = splashStatus("Foot", vm, gui, ready, launch)
+    ) = splashStatus("Foot", GuestStatus(vm, boots = true), gui, ready, launch)
 
     @Test
     fun theSplashFollowsTheBootThenTheLaunch() {

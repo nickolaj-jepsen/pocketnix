@@ -17,7 +17,6 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -207,7 +206,7 @@ class AppUi(
         val local = guest is GuestRecord.Local
         return StatusFacts(
             guest,
-            vm.phase.value,
+            vm.status.value,
             engine.id,
             vm.control.link.value,
             memoryMb = if (local) vm.settings[KnobRegistry.memoryMb] else null,
@@ -237,11 +236,11 @@ class AppUi(
 
     private val remoteSignals = combine(hostKey.pending, vm.active.keyRefused, vm.active.dialFailure, ::RemoteSignals)
 
-    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.phase, vm.engine, remoteSignals) { refused, state, phase, engine, signals ->
+    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, remoteSignals) { refused, state, status, engine, signals ->
         appBanners(
             refused,
-            running(state),
-            phase,
+            state.up(),
+            status.phase,
             engine.capabilities,
             signals,
             slowBoot = slowToBoot(engine),
@@ -254,7 +253,7 @@ class AppUi(
     override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, unmet) { link, state, engine, unmet ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
-            running = running(state),
+            running = state.up(),
             bootMenu = engine.capabilities.bootMenu,
             canStart = unmet.isEmpty(),
             power = engine.capabilities.power,
@@ -319,8 +318,6 @@ class AppUi(
     }
 
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
-
-    private fun running(state: VmState) = state == VmState.Running || state == VmState.Starting
 
     private companion object {
         const val DIALOG_ADD_MACHINE = "app.add-machine"

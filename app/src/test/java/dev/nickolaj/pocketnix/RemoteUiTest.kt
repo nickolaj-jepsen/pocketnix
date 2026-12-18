@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -12,8 +13,6 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
-import dev.nickolaj.pocketnix.service.notificationText
-import dev.nickolaj.pocketnix.service.tileLine
 import dev.nickolaj.pocketnix.service.tileOpensApp
 import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
@@ -22,7 +21,6 @@ import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
 import dev.nickolaj.pocketnix.terminal.terminalMenuEntries
 import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.showsHostFolders
-import dev.nickolaj.pocketnix.ui.statusText
 import java.nio.file.Files
 import org.json.JSONObject
 import org.junit.After
@@ -117,8 +115,8 @@ class RemoteUiTest {
     @Test
     fun theNotificationsActionSaysDisconnectOnARemote() {
         val desk = GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null)
-        assertEquals("Disconnect", vmNotice(desk, VmPhase.Running("box"), VmState.Stopped, "Phone").stopLabel)
-        assertEquals("Stop", vmNotice(GuestRecord.Local("Phone", "avf"), VmPhase.Running("box"), VmState.Running, "Phone").stopLabel)
+        assertEquals("Disconnect", vmNotice(desk, GuestStatus(VmPhase.Running("box"), boots = false), VmState.Stopped, "Phone").stopLabel)
+        assertEquals("Stop", vmNotice(GuestRecord.Local("Phone", "avf"), GuestStatus(VmPhase.Running("box"), boots = true), VmState.Running, "Phone").stopLabel)
     }
 
     @Test
@@ -132,15 +130,14 @@ class RemoteUiTest {
         assertEquals("box]0;pwnstate=Running", cfg.hostname)
     }
 
+    /** [GuestStatusTest] has what each surface makes of this. */
     @Test
-    fun theSurfacesSayConnectingNotBootingOnARemote() {
-        assertFalse(notificationText(VmPhase.AgentLate, boots = false).contains("console"))
-        assertTrue(notificationText(VmPhase.AgentLate, boots = true).contains("console"))
-        for (phase in listOf(VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate)) {
-            assertFalse(statusText(phase, boots = false).contains("Boot"))
-            assertFalse(notificationText(phase, boots = false).contains("Boot"))
-        }
-        assertFalse(tileLine(GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null), VmPhase.Booting).contains("Boot"))
+    fun theStatusSaysWhetherThePhoneBootsTheGuest() {
+        assertTrue(rig.vm.status.value.boots)
+        toDesk()
+        rig.await("a remote's status") { !rig.vm.status.value.boots }
+        rig.onMain { rig.vm.activate(GuestRecord.LOCAL_ID) }
+        rig.await("the phone's again") { rig.vm.status.value.boots }
     }
 
     @Test

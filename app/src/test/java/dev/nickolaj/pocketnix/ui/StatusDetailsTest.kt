@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.ui
 
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.Launched
 import org.junit.Assert.assertEquals
@@ -15,7 +16,7 @@ class StatusDetailsTest {
     @Test
     fun aFailureIsShownWhole() {
         val message = "crosvm exited: " + "x".repeat(200)
-        val rows = statusDetails(StatusFacts(phone, VmPhase.Failed(message), "avf", ControlChannel.Link.Down)).toMap()
+        val rows = statusDetails(StatusFacts(phone, GuestStatus(VmPhase.Failed(message), boots = true), "avf", ControlChannel.Link.Down)).toMap()
         assertEquals("Failed: $message", rows["State"])
         assertEquals("not connected", rows["Agent"])
     }
@@ -25,7 +26,7 @@ class StatusDetailsTest {
         val rows = statusDetails(
             StatusFacts(
                 phone,
-                VmPhase.Running("phone"),
+                GuestStatus(VmPhase.Running("phone"), boots = true),
                 "avf",
                 ControlChannel.Link.Up("0.9.0"),
                 memoryMb = 4096,
@@ -44,7 +45,7 @@ class StatusDetailsTest {
 
     @Test
     fun aRemoteSaysWhereAndNotThePhonesKnobs() {
-        val rows = statusDetails(StatusFacts(desktop, VmPhase.Stopped, "remote", ControlChannel.Link.Down, memoryMb = 4096)).toMap()
+        val rows = statusDetails(StatusFacts(desktop, GuestStatus(VmPhase.Stopped, boots = false), "remote", ControlChannel.Link.Down, memoryMb = 4096)).toMap()
         assertEquals("alice@10.0.0.2:22 over ssh", rows["Where"])
         assertFalse(rows.toString(), "Memory" in rows)
         assertFalse(rows.toString(), "Up for" in rows)
