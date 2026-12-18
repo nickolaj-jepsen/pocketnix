@@ -5,6 +5,9 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.disk.DiskBusy
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
+import dev.nickolaj.pocketnix.engine.disk.LifecycleTimings
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -16,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,7 +44,7 @@ class QemuEngineTest {
 
         override fun kill() {
             kills++
-            onExit(QemuExit(null, "QEMU stopped: signal 9"))
+            if (exitOnKill) onExit(QemuExit(null, "QEMU stopped: signal 9"))
         }
 
         override fun release() {
@@ -49,6 +53,7 @@ class QemuEngineTest {
     }
 
     private var exitOnQuit = true
+    private var exitOnKill = true
     private var refuse: String? = null
     private val boots = CopyOnWriteArrayList<FakeBoot>()
     private var memoryMb = 1024
@@ -59,7 +64,8 @@ class QemuEngineTest {
         QemuBooter { settings, _, onExit ->
             refuse?.let { throw IOException(it) }
             FakeBoot(settings, onExit).also { boots += it }
-        }
+        },
+        LifecycleTimings(killAfterMs = 100, stopGiveUpMs = 300)
     )
 
     private fun awaitState(wanted: (VmState) -> Boolean) = runBlocking { withTimeout(TIMEOUT_MS) { engine.state.first(wanted) } }
@@ -143,6 +149,25 @@ class QemuEngineTest {
         engine.forceStop()
         awaitState { it == VmState.Stopped }
         assertEquals(1, boot.kills)
+    }
+
+    @Test
+    fun aQemuThatOutlivesItsKillKeepsTheDiskTaken() {
+        exitOnQuit = false
+        exitOnKill = false
+        val boot = started()
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        assertEquals(1, boot.kills)
+        assertThrows(DiskBusy::class.java) { DiskLock.take(phone, "checkpoint") }
+
+        engine.start({ VmSettings(memoryMb = memoryMb, cpus = 1, network = false) }, console)
+        awaitState { it is VmState.Failed }
+        assertEquals("no second QEMU on the disk", 1, boots.size)
+
+        boot.onExit(QemuExit(null, "QEMU stopped: signal 9"))
+        started()
+        assertEquals(2, boots.size)
     }
 
     @Test

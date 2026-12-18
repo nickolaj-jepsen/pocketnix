@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.provision
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -15,6 +16,7 @@ import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import java.io.File
 import java.io.FileNotFoundException
@@ -26,7 +28,7 @@ import java.io.RandomAccessFile
  * builds, where `run-as` doesn't. The image is written to a part file:
  *
  * - call `status`: disk=<bool>, running=<bool> (the local VM runs on the disk,
- *   maybe behind another active guest: [diskInUse])
+ *   maybe behind another active guest: [diskTaken])
  * - call `begin`, arg <bytes>: a fresh sparse part file of that size
  * - write `content://<authority>/disk?offset=<n>`: bytes at that offset
  * - call `commit`, arg `replace` to overwrite: the part file becomes the disk
@@ -43,7 +45,7 @@ class ProvisionProvider : ContentProvider() {
     override fun onCreate() = true
 
     private val disk: File get() = DiskImage.file(context!!)
-    private val image: ProvisionedImage get() = ProvisionedImage(disk) { diskInUse((context!!.applicationContext as PocketnixApp).vm.active.local) }
+    private val image: ProvisionedImage get() = ProvisionedImage(disk) { diskTaken(context!!, (context!!.applicationContext as PocketnixApp).vm.active.local) }
 
     private fun caps(): Caps {
         val ctx = context!!
@@ -158,6 +160,9 @@ internal class ProvisionedImage(private val disk: File, val running: () -> Boole
  * leave alone; an engine without a local disk never does.
  */
 fun diskInUse(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.state.value.up()
+
+/** [diskInUse], or another process of the app has the disk, whatever [engine] knows of it. */
+internal fun diskTaken(context: Context, engine: VmEngine): Boolean = diskInUse(engine) || DiskLock.heldElsewhere(context) != null
 
 /** Throws unless the binder call in progress comes from the adb shell (or root); [what] names the refused action. */
 fun requireAdbCaller(what: String) {

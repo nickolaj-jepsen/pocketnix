@@ -18,6 +18,7 @@ import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.BootOutcome
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.disk.LaunchContext
 import dev.nickolaj.pocketnix.engine.disk.LifecycleTimings
 import dev.nickolaj.pocketnix.engine.disk.LocalBoot
@@ -66,7 +67,7 @@ class AvfEngine internal constructor(
     // Lazy: building an engine touches nothing, on a phone or a JVM.
     private val platform by lazy { platformFor(context) }
     private val refusals = Refusals()
-    private val lifecycle = LocalVmLifecycle(TAG, Launcher(), timings)
+    private val lifecycle = LocalVmLifecycle(TAG, Launcher(), timings, DiskLock.claim(context, ID))
 
     override val id = ID
 

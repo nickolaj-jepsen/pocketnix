@@ -98,6 +98,8 @@ private class PhoneBoot(
             launch()
         } catch (e: Throwable) {
             kill()
+            // Nothing left running is what a throw says, and QEMU may have had the disk by now.
+            for (child in listOfNotNull(vsock, qemu)) if (!child.awaitGone(KILL_MS)) Log.w(TAG, "${child.name} outlives its kill")
             release()
             throw e
         }
@@ -239,6 +241,7 @@ private class PhoneBoot(
         const val SOCKET_POLL_MS = 20L
         const val QMP_TIMEOUT_MS = 30_000L
         const val READER_JOIN_MS = 2_000L
+        const val KILL_MS = 5_000L
         const val CONSOLE_BUFFER = 16 * 1024
         const val MAX_LOG_LINE = 200
     }
@@ -259,6 +262,7 @@ private class Child(
     onGone: (Child, String) -> Unit
 ) {
     private val spawned = CountDownLatch(1)
+    private val gone = CountDownLatch(1)
 
     @Volatile private var pid = 0
 
@@ -276,6 +280,7 @@ private class Child(
                     Log.i(TAG, "$name is pid $pid")
                     val status = QemuNative.waitFor(pid)
                     synchronized(this) { alive = false }
+                    gone.countDown()
                     onGone(this, describe(status))
                 }
             } catch (e: Throwable) {
@@ -283,6 +288,7 @@ private class Child(
                 if (pid == 0) pid = -OsConstants.ENOSYS
                 spawned.countDown()
             }
+            gone.countDown()
         }, "qemu-child-$name").apply {
             isDaemon = true
             start()
@@ -294,6 +300,9 @@ private class Child(
         spawned.await()
         if (pid <= 0) throw IOException("$name didn't start: ${Os.strerror(-pid)}")
     }
+
+    /** Whether it has ended, or never started, waiting [ms] at most. */
+    fun awaitGone(ms: Long): Boolean = gone.await(ms, TimeUnit.MILLISECONDS)
 
     // Under the lock, as a reaped pid may be another process's.
     @Synchronized

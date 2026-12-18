@@ -2,12 +2,15 @@ package dev.nickolaj.pocketnix.provision
 
 import android.content.Context
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.core.FakeContext
+import dev.nickolaj.pocketnix.core.OtherProcess
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.TcpEngine
 import java.io.File
 import java.nio.file.Files
@@ -18,6 +21,15 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** Another process of the app's, with the disk. */
+object DiskHolder {
+    @JvmStatic
+    fun main(args: Array<String>) {
+        DiskLock.take(FakeContext(File(args[0])), AvfEngine.ID)
+        OtherProcess.serve()
+    }
+}
 
 class ProvisionGuardTest {
     /** An engine with a disk image, in [state]. */
@@ -53,7 +65,7 @@ class ProvisionGuardTest {
     }
 
     /** The image over [engine], as the provider has it. */
-    private fun image(engine: VmEngine) = ProvisionedImage(disk) { diskInUse(engine) }
+    private fun image(engine: VmEngine) = ProvisionedImage(disk) { diskTaken(FakeContext(dir), engine) }
 
     /** A running VM's disk is what these guards keep whole: no step may touch it or the part file. */
     @Test
@@ -68,6 +80,25 @@ class ProvisionGuardTest {
 
         assertEquals("the guest's disk", disk.readText())
         assertEquals("an earlier part", part.readText())
+    }
+
+    /** The app's process may have started afresh, knowing of no VM, while the one that runs it goes on. */
+    @Test
+    fun everyStepIsRefusedWhileAnotherProcessHoldsTheDisk() {
+        disk.writeText("the guest's disk")
+        part.writeText("an earlier part")
+        val image = image(LocalDisk(MutableStateFlow(VmState.Stopped)))
+
+        OtherProcess(DiskHolder::class.java, dir.path).use {
+            assertTrue(image.running())
+            assertThrows(IllegalStateException::class.java) { image.begin("10") }
+            assertThrows(IllegalStateException::class.java) { image.partToWrite() }
+            assertThrows(IllegalStateException::class.java) { image.commit(replace = true, sha256 = null) }
+        }
+
+        assertEquals("the guest's disk", disk.readText())
+        assertEquals("an earlier part", part.readText())
+        assertFalse("gone with its process", image.running())
     }
 
     @Test

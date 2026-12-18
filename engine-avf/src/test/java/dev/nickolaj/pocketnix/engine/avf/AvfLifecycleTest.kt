@@ -5,12 +5,15 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
+import dev.nickolaj.pocketnix.engine.disk.DiskBusy
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.disk.LifecycleTimings
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -643,6 +646,113 @@ class AvfLifecycleTest {
         assertEquals(1, platform.vms.size)
         gate.countDown()
         await("the late VM is stopped") { platform.vms.single().stopCalls == 1 }
+    }
+
+    // The claim on the disk.
+
+    private fun assertDiskTaken(why: String) {
+        assertThrows(why, DiskBusy::class.java) { DiskLock.take(phone, "checkpoint") }
+    }
+
+    private fun takeFreeDisk() {
+        DiskLock.take(phone, "checkpoint")
+        DiskLock.letGo(phone, "checkpoint")
+    }
+
+    private fun awaitFreeDisk() = await("the disk is free") { runCatching { takeFreeDisk() }.isSuccess }
+
+    @Test
+    fun theDiskIsClaimedThroughAGuestReboot() {
+        val taken = CopyOnWriteArrayList<Boolean>()
+        platform.onOpen = { taken += runCatching { DiskLock.take(phone, "checkpoint") }.exceptionOrNull() is DiskBusy }
+        val first = running()
+        assertDiskTaken("running")
+        val rebootSaid = CountDownLatch(1)
+        console.listen { data, offset, count ->
+            if ("rebooted" in String(data, offset, count)) {
+                taken += runCatching { DiskLock.take(phone, "checkpoint") }.exceptionOrNull() is DiskBusy
+                rebootSaid.countDown()
+            }
+            true
+        }
+        first.callbacks.onStopped(StopReasons.REBOOT)
+        assertTrue(rebootSaid.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        awaitVms(2)
+        awaitState { it == VmState.Running }
+        assertDiskTaken("running again")
+        assertEquals("at each launch, and between them", listOf(true, true, true), taken.toList())
+    }
+
+    @Test
+    fun theClaimGoesBeforeStoppedShows() {
+        running()
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        takeFreeDisk()
+        platform.onRun = { _, _ -> throw IOException("no") }
+        start()
+        awaitFailed()
+        takeFreeDisk()
+    }
+
+    @Test
+    fun anUnconfirmedStopKeepsTheClaim() {
+        running().onStop = {}
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        assertDiskTaken("nobody heard the VM end")
+        start()
+        awaitFailed()
+        assertDiskTaken("a start that found it there changes nothing")
+    }
+
+    @Test
+    fun aLateEndFreesTheDisk() {
+        val vm = running()
+        vm.onStop = {}
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        vm.callbacks.onStopped(1)
+        awaitFreeDisk()
+    }
+
+    @Test
+    fun aDiskHeldElsewhereFailsTheLaunch() {
+        DiskLock.take(phone, "checkpoint")
+        start()
+        assertTrue(awaitFailed().message.contains("checkpoint"))
+        assertEquals(0, platform.vms.size)
+        assertDiskStaysWithTheOther()
+        DiskLock.letGo(phone, "checkpoint")
+        running()
+    }
+
+    private fun assertDiskStaysWithTheOther() {
+        assertThrows("the failed launch let go of nothing but its own", DiskBusy::class.java) { DiskLock.take(phone, "avf") }
+    }
+
+    @Test
+    fun aGivenUpLaunchKeepsTheDiskTakenUntilItsVmEnds() {
+        val gate = CountDownLatch(1)
+        platform.onRun = { vm, _ ->
+            vm.onStop = {}
+            gate.await()
+        }
+        start()
+        awaitFailed()
+        assertDiskTaken("stuck in the platform")
+        gate.countDown()
+        val vm = platform.vms.single()
+        assertTrue(vm.stops.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        // Its thread ends soon after, which says nothing of the VM.
+        await("the launch's thread is done") {
+            start()
+            (awaitFailed().message).contains("still shutting down")
+        }
+        assertDiskTaken("stopped, as far as anyone asked")
+        assertEquals(1, platform.vms.size)
+        vm.callbacks.onStopped(1)
+        awaitFreeDisk()
     }
 
     // Guest RAM.

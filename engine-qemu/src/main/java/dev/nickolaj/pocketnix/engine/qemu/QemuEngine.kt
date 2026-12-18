@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.BootOutcome
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.disk.LaunchContext
 import dev.nickolaj.pocketnix.engine.disk.LifecycleTimings
 import dev.nickolaj.pocketnix.engine.disk.LocalBoot
@@ -26,10 +27,10 @@ import kotlinx.coroutines.flow.StateFlow
  * The guest under QEMU's TCG, on the same disk image as AVF, for a phone without AVF or to compare with it.
  * Reachable with a [QemuBooter] of a test's, in place of [PhoneBooter].
  */
-class QemuEngine internal constructor(private val context: Context, private val diskReserve: Long, booter: QemuBooter) : VmEngine {
+class QemuEngine internal constructor(private val context: Context, private val diskReserve: Long, booter: QemuBooter, timings: LifecycleTimings = TIMINGS) : VmEngine {
     constructor(context: Context, diskReserve: Long) : this(context, diskReserve, PhoneBooter(context))
 
-    private val lifecycle = LocalVmLifecycle(TAG, Launcher(booter), LifecycleTimings(killAfterMs = QUIT_GRACE_MS, silentBootMs = AGENT_LATE_MS))
+    private val lifecycle = LocalVmLifecycle(TAG, Launcher(booter), timings, DiskLock.claim(context, ID))
 
     override val id = ID
     override val capabilities = CAPABILITIES
@@ -79,6 +80,9 @@ class QemuEngine internal constructor(private val context: Context, private val 
 
         override fun kill() = running.kill()
 
+        // Both children are reaped by then, and until then QEMU may write to the disk.
+        override fun stillAlive(): Boolean = exit == null
+
         override fun outcome(stopRequested: Boolean): BootOutcome {
             val how = exit
             return when {
@@ -120,5 +124,7 @@ class QemuEngine internal constructor(private val context: Context, private val 
 
         /** How long a quit has to flush the disk before QEMU is killed. */
         private const val QUIT_GRACE_MS = 5_000L
+
+        private val TIMINGS = LifecycleTimings(killAfterMs = QUIT_GRACE_MS, silentBootMs = AGENT_LATE_MS)
     }
 }
