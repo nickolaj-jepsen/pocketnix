@@ -36,7 +36,9 @@ class ControlChannel(
     /** How long the agent may be quiet before a ping; three times this without a word drops the stream. */
     private val keepaliveMs: Long = 15_000,
     /** The first wait between dials. */
-    private val minBackoffMs: Long = MIN_BACKOFF_MS
+    private val minBackoffMs: Long = MIN_BACKOFF_MS,
+    /** In ms. It may run on through the phone's deep sleep, which a coroutine's delay doesn't. */
+    private val now: () -> Long = System::currentTimeMillis
 ) {
     sealed interface Link {
         data object Down : Link
@@ -127,7 +129,7 @@ class ControlChannel(
         stop()
         job = scope.launch(Dispatchers.IO) {
             var backoff = minBackoffMs
-            var downSince = System.currentTimeMillis()
+            var downSince = now()
             while (isActive) {
                 var s: AgentStream? = null
                 try {
@@ -146,7 +148,7 @@ class ControlChannel(
                         readLoop(s, up.features)
                     } finally {
                         keepalive.cancel()
-                        downSince = System.currentTimeMillis()
+                        downSince = now()
                     }
                 } catch (e: AgentException) {
                     Log.w(TAG, "agent refused the control stream: ${e.message}")
@@ -166,29 +168,35 @@ class ControlChannel(
                     }
                 }
                 val nudged = withTimeoutOrNull(backoff) { retry.receive() } != null
-                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, System.currentTimeMillis() - downSince, quick())
+                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, now() - downSince, quick())
             }
         }
     }
 
     @Volatile private var lastHeard = 0L
 
+    /** A ping went out and nothing has come since. */
+    @Volatile private var pinged = false
+
     /**
      * Pings a quiet agent and drops a stream that stays silent: vsock reads
      * have no timeout, so a hung guest would otherwise look connected forever.
+     * Only an unanswered ping counts: after a deep sleep any agent has been quiet.
      */
     private suspend fun keepalive(s: AgentStream) {
-        lastHeard = System.currentTimeMillis()
+        lastHeard = now()
+        pinged = false
         while (true) {
             delay(keepaliveMs)
-            val quiet = System.currentTimeMillis() - lastHeard
-            if (quiet >= keepaliveMs * KEEPALIVE_MISSES) {
+            val quiet = now() - lastHeard
+            if (pinged && quiet >= keepaliveMs * KEEPALIVE_MISSES) {
                 Log.w(TAG, "agent silent for ${quiet / 1000}s; reconnecting")
                 runCatching { s.close() }
                 return
             }
             // No id: whichever pong comes back only shows the agent is alive.
             if (quiet >= keepaliveMs) {
+                pinged = true
                 scope.launch(Dispatchers.IO) {
                     runCatching { synchronized(s) { Protocol.writeJson(s.output, JSONObject().put("type", Wire.TYPE_PING)) } }
                 }
@@ -199,7 +207,8 @@ class ControlChannel(
     private fun readLoop(s: AgentStream, features: Map<String, Int>?) {
         while (true) {
             val line = Protocol.readLine(s.input)
-            lastHeard = System.currentTimeMillis()
+            lastHeard = now()
+            pinged = false
             // One message the app can't read mustn't drop the link (and reconnect in a loop).
             try {
                 handle(JSONObject(line), features)

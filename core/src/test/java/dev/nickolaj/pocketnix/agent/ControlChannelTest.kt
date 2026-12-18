@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -153,6 +154,31 @@ class ControlChannelTest {
         ch.start(a.dialer)
         ch.awaitUp()
         Thread.sleep(1_000)
+        assertTrue(ch.link.value is ControlChannel.Link.Up)
+        assertEquals(1, a.connections.get())
+    }
+
+    /** The clock runs on through a deep sleep while the keepalive's delay stands still. */
+    @Test
+    fun aDeepSleepDoesNotDropAnAgentThatAnswers() {
+        val slept = AtomicLong()
+        val pings = AtomicInteger()
+        val a = agent { c ->
+            while (true) {
+                val req = c.readJson() ?: break
+                if (req.optString("type") != "ping") continue
+                pings.incrementAndGet()
+                c.send(JSONObject().put("type", "pong"))
+            }
+        }
+        val ch = ControlChannel(scope, "test", keepaliveMs = 400, now = { System.currentTimeMillis() + slept.get() })
+        ch.start(a.dialer)
+        ch.awaitUp()
+        repeat(3) {
+            val before = pings.get()
+            slept.addAndGet(600_000)
+            runBlocking { withTimeout(20_000) { while (pings.get() < before + 2) delay(5) } }
+        }
         assertTrue(ch.link.value is ControlChannel.Link.Up)
         assertEquals(1, a.connections.get())
     }
