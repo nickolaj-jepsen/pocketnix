@@ -30,7 +30,7 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     private var palette: TerminalPalette? = null
 
     private val output = OutputQueue(OUTPUT_BYTES)
-    private val outputBatch = ByteArray(OUTPUT_BYTES)
+    private val outputBatch = ByteArray(SLICE_BYTES)
 
     // Replaced by a resume: the input thread of the run before it writes only to its own backend, ending on the old
     // queue's end marker, and counts only against its own pending input.
@@ -38,10 +38,14 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     private var pendingInput = AtomicLong()
     private val handler = Handler(Looper.getMainLooper())
     private val drainScheduled = AtomicBoolean()
-    private val drain = Runnable { drainOutput() }
+    private val drain = Runnable { drainMessage() }
     private val dropCopy = Runnable { synchronized(lock) { GhosttyNative.dropCopy(handle) } }
     private val endHold = Runnable { endHeldFrame() }
     private var holdTimed = false
+
+    // The last of each in a batch: each is a call into Android a few bytes can ask for, and the later one replaces the earlier.
+    private var copyInBatch: GhosttyEvent.Copy? = null
+    private var notifyInBatch: GhosttyEvent.Notify? = null
 
     /** What the backend reported, for the main thread to act on. */
     @Volatile private var exit: Exit? = null
@@ -122,19 +126,31 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
         if (drainScheduled.compareAndSet(false, true)) handler.post(drain)
     }
 
-    /** Takes in what the backend delivered, as the main thread does: android.jar's stub `Handler` never runs a message. */
+    /** Takes in all the backend delivered, and the end if it was reported, as the main thread's messages do: android.jar's stub `Handler` never runs one. */
     @VisibleForTesting
     fun drainOutput() {
+        do drainMessage() while (drainScheduled.get())
+    }
+
+    /** One message on the main thread: what's queued, for as long as [DRAIN_NS] lasts, and the end once nothing is left. */
+    @VisibleForTesting
+    internal fun drainMessage() {
         drainScheduled.set(false)
-        // A replay's end splits a read: what follows it is taken in the same message.
+        if (!running) return
+        val ended = exit
+        // A backend still delivering past its end can't put that off.
+        if (ended != null) output.close()
+        val start = System.nanoTime()
         var n = 0
-        while (n < OUTPUT_BYTES) {
-            val read = output.read(outputBatch, OUTPUT_BYTES - n)
+        do {
+            val read = output.read(outputBatch)
             if (read == 0) break
-            feedOutput(read, output.replayed)
+            feed(outputBatch, read, output.replayed)
             n += read
-        }
+        } while (System.nanoTime() - start < DRAIN_NS)
         if (n > 0) {
+            counters.appended(n, start, System.nanoTime())
+            deliverBatch()
             // Output inside a synchronized update shows when its close arrives, in one piece, or when the program has been too long about it.
             if (native(false, GhosttyNative::synchronizedOutput)) {
                 if (!holdTimed) {
@@ -147,8 +163,11 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
                 listener?.screenChanged()
             }
         }
-        if (!output.isEmpty) scheduleDrain()
-        exit?.let(::end)
+        if (!output.isEmpty) {
+            scheduleDrain()
+        } else if (ended != null) {
+            end(ended)
+        }
     }
 
     /** Lets go of a program's hold on the screen. As [drainOutput], for a test: the stub `Handler` runs no timer. */
@@ -160,14 +179,6 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
     }
 
     private fun end(exit: Exit) {
-        if (!running) return
-        // Closed first: a backend still delivering can't keep the main thread here.
-        output.close()
-        while (true) {
-            val n = output.read(outputBatch)
-            if (n == 0) break
-            feedOutput(n, output.replayed)
-        }
         running = false
         input.offer(END_OF_INPUT)
         backend.close()
@@ -187,12 +198,6 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
             status < 0 -> "Process completed (signal ${-status})"
             else -> "Process completed"
         }
-    }
-
-    private fun feedOutput(count: Int, replay: Boolean) {
-        val start = System.nanoTime()
-        feed(outputBatch, count, replay)
-        counters.appended(count, start, System.nanoTime())
     }
 
     /**
@@ -216,15 +221,24 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
                     listener?.titleChanged()
                 }
 
-                is GhosttyEvent.Notify -> if (!replay) listener?.notify(event.title, event.body)
+                is GhosttyEvent.Notify -> if (!replay) notifyInBatch = event
 
-                is GhosttyEvent.Copy -> if (!replay) listener?.copy(event.text)
+                is GhosttyEvent.Copy -> if (!replay) copyInBatch = event
 
                 GhosttyEvent.Colors -> listener?.colorsChanged()
 
                 GhosttyEvent.Frame -> listener?.screenChanged()
             }
         }
+    }
+
+    private fun deliverBatch() {
+        val copy = copyInBatch
+        val notify = notifyInBatch
+        copyInBatch = null
+        notifyInBatch = null
+        copy?.let { listener?.copy(it.text) }
+        notify?.let { listener?.notify(it.title, it.body) }
     }
 
     private fun refreshTitle() {
@@ -386,7 +400,12 @@ class GhosttyModel internal constructor(private var backend: TerminalBackend, pr
 
         // TerminalSession's bounds on a tab's output and input.
         const val OUTPUT_BYTES = 64 * 1024
-        const val MAX_PENDING_INPUT = 16L shl 20
+        const val MAX_PENDING_INPUT = 8L shl 20
+
+        // Bytes don't bound the time: two can clear the scrollback or reflow it. A message takes slices this small until its
+        // time is up, so input gets its turn: an app-not-responding kill powers off the VM.
+        const val SLICE_BYTES = 256
+        const val DRAIN_NS = 8_000_000L
 
         // The library's docs' figure: a program can hold the screen no longer, and can't push this back.
         const val MAX_HOLD_MS = 1000L

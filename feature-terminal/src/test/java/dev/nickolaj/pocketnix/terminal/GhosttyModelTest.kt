@@ -222,4 +222,20 @@ class GhosttyModelTest {
         model.scrollToPrompt(-1)
         assertEquals("one$ ls", topRow())
     }
+
+    // Two bytes each, and each clears the screen and scrollback: the whole queue of them holds a desktop for seconds.
+    @Test
+    fun aFloodOfResetsLeavesTheMainThreadBetweenMessagesAndAtTheEnd() {
+        val flood = "${ESC}c".repeat(8 * 1024).toByteArray()
+        backend.sink.onOutput(flood, 0, flood.size)
+        model.drainMessage()
+        val taken = model.counters.bytesAppended
+        assertTrue("took $taken of ${flood.size} bytes", taken in 1 until flood.size)
+        backend.sink.onExit(0, null)
+        model.drainMessage()
+        assertTrue("the end waits for the output before it", model.running)
+        model.drainOutput()
+        assertFalse(model.running)
+        assertEquals(flood.size.toLong(), model.counters.bytesAppended)
+    }
 }

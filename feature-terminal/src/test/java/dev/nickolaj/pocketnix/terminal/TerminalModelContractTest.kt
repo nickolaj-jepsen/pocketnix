@@ -86,6 +86,8 @@ class TerminalModelContractTest(private val fixture: Fixture) {
 
         fun typed() = synchronized(typed) { typed.toString(Charsets.UTF_8.name()) }
 
+        fun typedBytes() = synchronized(typed) { typed.size() }
+
         /** Waits until the model's writer thread has handed over [want] exactly. */
         fun awaitTyped(want: String) {
             val deadline = System.currentTimeMillis() + 5_000
@@ -460,6 +462,27 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         val r = rig()
         r.output("$ESC]52;c;aGVsbG8gY2xpcGJvYXJk$BEL")
         assertEquals(listOf("hello clipboard"), r.events.copies)
+    }
+
+    // Each is a call into Android for a few bytes of output, on the main thread, and the later one replaces the earlier.
+    @Test
+    fun aBatchMakesOneCopyAndOneNotificationTheLastOfEach() {
+        val r = rig()
+        r.output("$ESC]52;c;Zmlyc3Q=$BEL$ESC]9;first$BEL$ESC]52;c;bGFzdA==$BEL$ESC]777;notify;Build;last$BEL")
+        assertEquals(listOf("last"), r.events.copies)
+        assertEquals(listOf("Build" to "last"), r.events.notifications)
+        r.output("$ESC]52;c;bmV4dA==$BEL")
+        assertEquals(listOf("last", "next"), r.events.copies)
+        assertEquals(1, r.events.notifications.size)
+    }
+
+    @Test
+    fun aCopyTakenInWithTheEndIsMade() {
+        val r = rig()
+        val copy = "$ESC]52;c;bGFzdA==$BEL".toByteArray()
+        r.backend.sink.onOutput(copy, 0, copy.size)
+        r.exit(0)
+        assertEquals(listOf("last"), r.events.copies)
     }
 
     // A guest asking to read the clipboard gets nothing, and mustn't wipe it either.
@@ -847,6 +870,31 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.model.write("typed")
         next.awaitTyped("typed")
         next.assertTypedStays("typed")
+    }
+
+    @Test
+    fun inputPastTheBoundIsDroppedAndLaterInputArrives() {
+        val r = rig()
+        val held = CountDownLatch(1)
+        r.backend.hold = held
+        r.model.write("x")
+        assertTrue("the writer's in the first write", r.backend.writing.await(5, TimeUnit.SECONDS))
+        val room = 8 * 1024 * 1024
+        r.model.write("y".repeat(room))
+        r.model.write("dropped")
+        held.countDown()
+        val deadline = System.currentTimeMillis() + 10_000
+        while (r.backend.typedBytes() < 1 + room) {
+            check(System.currentTimeMillis() < deadline) { "only ${r.backend.typedBytes()} bytes arrived" }
+            Thread.sleep(5)
+        }
+        r.model.write("later")
+        while (r.backend.typedBytes() < 1 + room + "later".length) {
+            check(System.currentTimeMillis() < deadline) { "only ${r.backend.typedBytes()} bytes arrived" }
+            Thread.sleep(5)
+        }
+        assertEquals("ylater", r.backend.typed().takeLast(6))
+        assertEquals(1 + room + "later".length, r.backend.typedBytes())
     }
 
     @Test
