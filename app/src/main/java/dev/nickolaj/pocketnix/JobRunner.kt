@@ -325,10 +325,10 @@ class JobRunner(
     private fun next(done: Set<String> = emptySet()): GuestJob? = due().firstOrNull { it.name !in done && fits(it) }
 
     /** Has the jobs that can't run now, though Android started the app for them ([id]) or nothing else keeps them from it, wait a while. */
-    private fun putOff(id: Int): Begun? {
+    private fun putOff(id: Int? = null): Begun? {
         val now = world.now()
         val put = due().filter { it.phoneJob == id || fits(it) }.associate { it.name to JobRecord(now, (records()[it.name]?.tries ?: 0) + 1) }
-        settings.keepJobRecords(records() + put)
+        if (put.isNotEmpty()) settings.keepJobRecords(records() + put)
         return null
     }
 
@@ -410,6 +410,8 @@ class JobRunner(
                     Log.e(TAG, "the jobs", e)
                     silent = true
                 }
+                // Android starts the app at once for what's still due, which would bring back a VM that was just stopped.
+                guard("putting off the rest") { if (!usable()) putOff() }
                 powerOff()
             } finally {
                 channel.stop()
@@ -425,10 +427,12 @@ class JobRunner(
                 hold(run.job.name)
                 done += run.job.name
                 finish(run, outcome(run), powerOff = unattended())
-                // A guest past answering has no use for another one, and one that's going down none to give.
-                run = if (silent || !sameVm() || active.localGoingDown() || active.diskHeld.value) null else next(done)?.let { record(it, powerOff = unattended()) }
+                run = if (usable()) next(done)?.let { record(it, powerOff = unattended()) } else null
             }
         }
+
+        /** Another job may run here: a guest past answering has no use for one, and one that's going down none to give. */
+        private fun usable() = !silent && sameVm() && !active.localGoingDown() && !active.diskHeld.value
 
         private fun open() {
             world.host.start()
@@ -501,9 +505,11 @@ class JobRunner(
 
         /** Sends [run] over a [link] that came up, each time, as that's how its state comes back after a loss; the run's end, if that's plain by now. */
         private suspend fun ask(run: Run, link: ControlChannel.Link, accepted: CompletableDeferred<Unit>): JobEnd? {
-            if (link is ControlChannel.Link.Refused) return JobEnd.NotStarted("The guest's agent refused: ${link.reason}")
+            // Then the unit may have run, whatever the agent of now knows of it.
+            val before = run.asked
+            if (link is ControlChannel.Link.Refused) return if (before) JobEnd.CutOff else JobEnd.NotStarted("The guest's agent refused: ${link.reason}")
             if (link !is ControlChannel.Link.Up) return null
-            if (run.asked) {
+            if (before) {
                 // It rebooted with nobody looking.
                 if (engine.guestReboots != run.reboots) return JobEnd.CutOff
             } else {
@@ -518,8 +524,7 @@ class JobRunner(
                 accepted.complete(Unit)
                 null
             } catch (e: AgentException) {
-                // An agent that had taken it is another since.
-                if (accepted.isCompleted) JobEnd.CutOff else JobEnd.NotStarted(e.message ?: "The guest's agent refused.")
+                if (before || accepted.isCompleted) JobEnd.CutOff else JobEnd.NotStarted(e.message ?: "The guest's agent refused.")
             }
         }
 

@@ -434,6 +434,17 @@ class JobRunnerTest {
         }
     }
 
+    /** On a full phone: what began then could begin again at every crash. */
+    @Test
+    fun aRunThatWouldntOutlastACrashIsntBegun() {
+        val rig = rig()
+        rig.context.commitsFail = true
+        rig.fire()
+        rig.await("Android's job back") { handedOver.isCompleted && rig.vm.jobs.hold.value == null }
+        assertEquals(0, boots)
+        assertTrue("not at once again", phone.plans.last().single().delayMs > 0)
+    }
+
     /** The VM's own process is kept by the app's service then. */
     @Test
     fun aRefusedServiceOfTheVmsProcessChangesNothing() {
@@ -497,6 +508,34 @@ class JobRunnerTest {
         assertEquals(listOf("backup" to JobEnd.CutOff), ends())
         assertEquals(1, boots)
         assertEquals("it counts as a run", JobRecord(phone.now), rig.record())
+    }
+
+    /** Another job is due and could run, but the user wants the VM off: Android would start the app for it at once. */
+    @Test
+    fun aStopByTheUserHoldsForTheOtherJobsToo() {
+        val both = JobAgent(backup, sync)
+        val rig = rig(both)
+        rig.fire()
+        rig.awaitRun(1, both)
+        rig.awaitUp()
+        rig.onMain { rig.vm.stop() }
+        rig.awaitIdle()
+        assertEquals(1, both.runs.size)
+        assertEquals(listOf("backup" to JobEnd.CutOff), ends())
+        assertEquals(mapOf(0 to 15 * 60_000L, 3 to 24 * HOUR), phone.plans.last().associate { it.id to it.delayMs })
+        both.close()
+    }
+
+    /** It would be silent for each of them, in a boot of its own. */
+    @Test
+    fun anAgentThatNeverAnswersIsntBootedForTheNextJobAtOnce() {
+        val both = JobAgent(backup, sync)
+        both.close()
+        val rig = rig(both, lateMs = 200)
+        rig.fire()
+        rig.await("the giving up") { ends().isNotEmpty() }
+        rig.awaitIdle()
+        assertEquals(mapOf(0 to 15 * 60_000L, 3 to 15 * 60_000L), phone.plans.last().associate { it.id to it.delayMs })
     }
 
     @Test
@@ -624,6 +663,17 @@ class JobRunnerTest {
         assertEquals(listOf("backup" to JobEnd.Done), ends())
     }
 
+    /** The agent may be another since, which knows nothing of a run that the last one began. */
+    @Test
+    fun aRunAskedForBeforeIsNotTriedAgainWhenItsRefusedNow() {
+        val avf = HostedVm("avf", agent.dialer)
+        agent.refusal = Wire.CODE_NOT_FOUND
+        val rig = adopting(avf, left)
+        rig.awaitIdle()
+        assertEquals(listOf("backup" to JobEnd.CutOff), ends())
+        assertEquals("it counts as a run", JobRecord(phone.now), rig.record())
+    }
+
     @Test
     fun anAdoptedVmThatRebootedIsCutOffAndPoweredOff() {
         val avf = HostedVm("avf", agent.dialer)
@@ -673,6 +723,33 @@ class JobRunnerTest {
         rig.awaitIdle()
         assertNull(rig.record()?.run)
         rig.await("the service's end") { rig.vm.notice.value.off }
+    }
+
+    @Test
+    fun whateverGoesWrongTheVmGoesOff() {
+        val rig = rig()
+        rig.fire()
+        val run = rig.awaitRun()
+        phone.broken = true
+        agent.state(run.ref, Wire.JOB_DONE)
+        rig.awaitIdle()
+        assertFalse(rig.up())
+        phone.broken = false
+        assertNull("nothing is left of it", rig.record()?.run)
+    }
+
+    /** The phone isn't kept awake all night for it. */
+    @Test
+    fun aVmThatWontGoDownIsntWaitedForForEver() {
+        val hasty = FakeJobPhone(FakeJobPhone.SHORT.copy(powerOffMs = 300))
+        val rig = rig(phone = hasty)
+        agent.onPoweroff = {}
+        rig.fire()
+        agent.state(rig.awaitRun().ref, Wire.JOB_DONE)
+        rig.awaitIdle()
+        assertTrue(rig.up())
+        assertEquals(1, agent.of(Wire.TYPE_POWEROFF).size)
+        assertNull(rig.onMain { rig.vm.wakeHoldersHere.value })
     }
 
     @Test

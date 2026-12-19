@@ -40,7 +40,13 @@ internal class FakeJobPhone(waits: JobWaits = SHORT) :
     /** The clock, in ms since the epoch. */
     @Volatile var now = 1_700_000_000_000L
 
-    val world = JobWorld(this, this, this, waits) { now }
+    /** The clock throws, as anything in the runner might. */
+    @Volatile var broken = false
+
+    val world = JobWorld(this, this, this, waits) {
+        check(!broken) { "no clock" }
+        now
+    }
 
     companion object {
         val SHORT = JobWaits(
