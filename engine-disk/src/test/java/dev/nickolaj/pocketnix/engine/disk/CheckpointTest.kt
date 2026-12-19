@@ -48,6 +48,7 @@ class CheckpointTest {
         fun checkpoint(fs: DiskFs = this.fs) = Checkpoint(dir, fs, syncStep = MIB.toLong())
 
         fun restore(choices: JSONObject) {
+            assertEquals("a power cut can't take back the disk these choices go with", 0, fs.unsyncedNames)
             restored += choices.getString("user")
         }
 
@@ -125,6 +126,7 @@ class CheckpointTest {
         if (phone.copy.exists()) {
             phone.checkpoint().discard(phone::restore)
             assertArrayEquals("$step: it can still go back", OLD, phone.disk.readBytes())
+            assertEquals("$step: and a power cut can't undo that", 0, phone.fs.unsyncedNames)
         } else {
             assertEquals("$step: nothing is left", setOf("disk.img", "disk.balloon"), phone.names)
         }

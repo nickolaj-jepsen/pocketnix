@@ -83,7 +83,6 @@ class Checkpoint(
         // It may name an inode number that's used again.
         fs.delete(balloon)
         fs.rename(copy, disk)
-        // Before anything is restored: a power cut that undid the rename would leave the newer disk with the old choices.
         fs.syncDir()
         reconcile(restore)
     }
@@ -109,7 +108,11 @@ class Checkpoint(
             if (readNote()?.inode != copyInode) fs.delete(note)
             return
         }
-        unfinished()?.managed?.let(restore)
+        unfinished()?.let {
+            // A power cut that undid the rename, which a kill may have left to this, would leave the newer disk with the old choices.
+            fs.syncDir()
+            it.managed?.let(restore)
+        }
         fs.delete(note)
         // Or a power cut brings the note back, and the next start restores over newer choices.
         fs.syncDir()
