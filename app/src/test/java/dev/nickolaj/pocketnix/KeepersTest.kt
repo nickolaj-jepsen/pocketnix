@@ -10,6 +10,10 @@ import dev.nickolaj.pocketnix.vmproc.HostedVm
 import java.io.Closeable
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +98,50 @@ class KeepersTest {
         rig.onMain { rig.vm.stop() }
         awaitOff(true)
         assertEquals("the VM runs on", VmState.Running, avf.engine.state.value)
+    }
+
+    /** The VM is off meanwhile, so the service has only the work to stay for, and the VM's own one ends with it. */
+    @Test
+    fun workOnTheDiskOfAVmThatsOffIsTheAppsToKeep() {
+        val free = CompletableDeferred<Unit>()
+        rig.onMain {
+            rig.vm.debugScope.launch {
+                rig.vm.active.holdDisk(claim = false) {
+                    free.await()
+                    true
+                }
+            }
+        }
+        awaitOff(false)
+        assertEquals(listOf(VmService::class.java), rig.keepers.toList())
+        assertFalse(rig.vm.notice.value.stoppable)
+        free.complete(Unit)
+        awaitOff(true)
+        assertFalse(rig.vm.active.diskHeld.value)
+    }
+
+    @Test
+    fun aVmInItsOwnProcessIsHandedOverAndBack() {
+        startInItsOwn()
+        rig.keepers.clear()
+        val offs = CopyOnWriteArrayList<Boolean>()
+        val watch = rig.vm.debugScope.launch(Dispatchers.Unconfined) { rig.vm.notice.collect { offs += it.off } }
+        val asked = CopyOnWriteArrayList<Class<*>>()
+        rig.onMain {
+            rig.vm.debugScope.launch {
+                rig.vm.active.holdDisk(claim = false) {
+                    asked += rig.keepers
+                    rig.keepers.clear()
+                    avf.engine.state.value == VmState.Stopped
+                }
+            }
+        }
+        rig.await("its restart") { offs.size > 1 && !rig.vm.active.diskHeld.value && rig.vm.active.localState.value == VmState.Running }
+        awaitOff(true)
+        watch.cancel()
+        assertEquals("needed once, all along", listOf(true, false, true), offs.filterIndexed { i, off -> i == 0 || off != offs[i - 1] })
+        assertTrue("the app's while it's off", VmService::class.java in asked)
+        assertTrue("and its own again after", VmHostService::class.java in rig.keepers)
     }
 
     /** Each guest's wake lock is the service's that keeps it. */

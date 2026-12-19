@@ -20,9 +20,18 @@ data class VmNotice(
 /**
  * The notice for [guest] in [status]. A local VM counts as behind [guest] if that's a remote and [local] is up, as such a VM
  * dies with the process, so the service stays for it; [localName] names it. With [localKeepsItself] the VM's own process
- * keeps it and has a notice of its own ([hostNotice]), and this one leaves it out.
+ * keeps it and has a notice of its own ([hostNotice]), and this one leaves it out. [work] is what the app does on the
+ * disk of the [guest] it has stopped for that: the service stays for it, and there's nothing to stop.
  */
-fun vmNotice(guest: GuestRecord, status: GuestStatus, local: VmState, localName: String, localKeepsItself: Boolean = false): VmNotice {
+fun vmNotice(
+    guest: GuestRecord,
+    status: GuestStatus,
+    local: VmState,
+    localName: String,
+    localKeepsItself: Boolean = false,
+    work: String? = null
+): VmNotice {
+    if (work != null) return VmNotice("${guest.name}: $work", stoppable = false, off = false)
     val remote = guest is GuestRecord.Remote
     val localBehind = remote && local.up() && !localKeepsItself
     val off = status.phase.off || (!remote && localKeepsItself)

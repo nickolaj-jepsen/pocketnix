@@ -20,6 +20,7 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskClaim
 import dev.nickolaj.pocketnix.engine.remote.SshIdentity
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.remoteEngine
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -105,6 +107,9 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
     var unmet: List<String> = emptyList()
     var forceStops = 0
 
+    /** Called as a start begins. */
+    var onStart: () -> Unit = {}
+
     @Volatile override var ownProcess = false
 
     /** Reads the settings a launch would, as a guest's reboot does. */
@@ -120,6 +125,7 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
 
     override fun start(settings: () -> VmSettings, console: ConsoleLog) {
         lastSettings = settings
+        onStart()
         state.value = VmState.Running
     }
 
@@ -163,6 +169,8 @@ class GuestRig(
     localDialer: AgentDialer,
     debug: Boolean = true,
     blocker: () -> String? = { null },
+    disk: DiskClaim = DiskClaim.None,
+    mayBoot: () -> Boolean = { true },
     seed: () -> GuestStore.Seed = { GuestStore.Seed() },
     sshKeys: SshKeys = SshKeys { SshIdentity(KeyPairGenerator.getInstance("Ed25519").generateKeyPair(), "test") }
 ) : Closeable {
@@ -210,7 +218,10 @@ class GuestRig(
                 { features },
                 AndroidGuestData(context, folders),
                 { keptAlive++ },
-                blocker
+                blocker,
+                disk = disk,
+                diskFreeWaitMs = DISK_WAIT_MS,
+                mayBoot = mayBoot
             ).also { a ->
                 features = Features(
                     scope,
@@ -227,6 +238,11 @@ class GuestRig(
             }
         }
         host = features
+    }
+
+    /** Starts [block] on the rig's thread. */
+    fun launch(block: suspend () -> Unit) {
+        scope.launch { block() }
     }
 
     /** Runs [block] on the rig's thread. */
@@ -253,6 +269,9 @@ class GuestRig(
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+
+        /** Long enough for a claim that's refused a few times, as short as it is for one that always is. */
+        const val DISK_WAIT_MS = 500L
         const val POLL_MS = 10L
     }
 }

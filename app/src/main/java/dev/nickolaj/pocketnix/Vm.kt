@@ -26,6 +26,7 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.BootMenu
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
@@ -116,7 +117,8 @@ class Vm internal constructor(
         ::startService,
         parts::switchBlocker,
         parts::warnMemoryLimit,
-        { AppForeground.process.visible.value }
+        { AppForeground.process.visible.value },
+        DiskLock.claim(app, CHECKPOINT_HOLDER)
     )
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
@@ -147,8 +149,17 @@ class Vm internal constructor(
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests, localKeepsItself) { guest, status, local, guests, itself -> vmNotice(guest, status, local, guests.first().name, itself) }
-            .stateIn(scope, SharingStarted.Eagerly, vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name, localKeepsItself.value))
+        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld) { noticeNow() }
+            .stateIn(scope, SharingStarted.Eagerly, noticeNow())
+
+    private fun noticeNow(): VmNotice {
+        val notice = vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name, localKeepsItself.value, diskWork())
+        // [status] follows the engine a moment late: a VM just started again must keep the service that kept its disk's work.
+        return if (notice.off && mainKeeps()) notice.copy(off = false) else notice
+    }
+
+    /** What the notice says the app does on the local VM's disk, while it holds that. */
+    private fun diskWork(): String? = if (active.diskHeld.value) "Working on the VM's disk…" else null
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
@@ -259,18 +270,17 @@ class Vm internal constructor(
     val serviceRefused: StateFlow<Boolean> = _serviceRefused.asStateFlow()
 
     /**
-     * Something up needs this process and so [VmService]: a remote's connection, or a local VM that lives in it or that has
-     * only this process to keep its own.
+     * Something needs this process and so [VmService]: a remote's connection, a local VM that lives in it or that has
+     * only this process to keep its own, or work on the disk of one that's off.
      */
     private fun mainKeeps(): Boolean {
         val local = active.local
         val remoteUp = active.engine.value.let { it !== local && it.state.value.up() }
-        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value))
+        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value
     }
 
-    /** (Re)starts the foreground services that keep what's up; Android refuses them from the background. */
+    /** (Re)starts the foreground services that keep what needs them, if anything does; Android refuses them from the background. */
     fun startService() {
-        if (!active.anyUp()) return
         val hosted = active.local.let { it.ownProcess && it.state.value.up() }
         hostRefused.value = hosted && !started(VmHostService::class.java)
         val mainRefused = mainKeeps() && !started(VmService::class.java)
@@ -339,5 +349,8 @@ class Vm internal constructor(
 
     private companion object {
         const val TAG = "Vm"
+
+        /** [DiskLock]'s holder for a copy of the disk, beside the engines' ids. */
+        const val CHECKPOINT_HOLDER = "checkpoint"
     }
 }

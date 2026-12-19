@@ -13,9 +13,16 @@ import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskBusy
+import dev.nickolaj.pocketnix.engine.disk.DiskClaim
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +38,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -72,7 +80,13 @@ class ActiveGuest(
     /** Before the local VM boots, with the memory it will have and what its engine holds beside that. */
     private val beforeLocalBoot: (memoryMb: Int, besideRamMib: Int) -> Unit = { _, _ -> },
     /** Someone is looking at the app, so a remote's link is worth asking after often. */
-    private val appVisible: () -> Boolean = { false }
+    private val appVisible: () -> Boolean = { false },
+    /** The local VM's disk, for [holdDisk]. */
+    private val disk: DiskClaim = DiskClaim.None,
+    /** How long [holdDisk] waits for the claim, which a VM's engine keeps until its VM is known to have ended. */
+    private val diskFreeWaitMs: Long = DISK_FREE_WAIT_MS,
+    /** Whether the local VM may boot from its disk as it is; whoever answers no says why itself. */
+    private val mayBoot: () -> Boolean = { true }
 ) {
     private val localSettings = settings.of(store.local)
     private val _local = MutableStateFlow(localEngine(store.local.engineId))
@@ -133,6 +147,14 @@ class ActiveGuest(
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()
 
+    private val _diskHeld = MutableStateFlow(false)
+
+    /** [holdDisk] is under way: the local VM is down or on its way there, and starts wait. */
+    val diskHeld: StateFlow<Boolean> = _diskHeld.asStateFlow()
+
+    /** The start that [holdDisk] ends with, by what it prepares; null leaves the VM off. */
+    private var afterHold: ((VmEngine) -> Unit)? = null
+
     private val _removeFailed = MutableStateFlow<GuestRecord.Remote?>(null)
 
     /** The remote the last [remove] couldn't finish, which it may have left half done; null after one that did. */
@@ -189,7 +211,7 @@ class ActiveGuest(
     fun anyUp(): Boolean = local.state.value.up() || engine.value.state.value.up()
 
     /** Why a switch can't happen now, or null. */
-    fun switchBlocked(): String? = blocker()
+    fun switchBlocked(): String? = if (_diskHeld.value) "The VM's disk is busy; switch guests when it's done." else blocker()
 
     /**
      * Makes guest [id] active. The old guest's tabs and windows end; a local VM
@@ -200,8 +222,8 @@ class ActiveGuest(
      */
     fun activate(id: String): Boolean {
         val to = store.find(id) ?: return false
-        if (blocker() != null) {
-            Log.w(TAG, "not switching to $id: ${blocker()}")
+        switchBlocked()?.let {
+            Log.w(TAG, "not switching to $id: $it")
             return false
         }
         if (_stopping.value) {
@@ -261,10 +283,14 @@ class ActiveGuest(
     }
 
     /**
-     * Boots or connects the active guest; a stop in progress finishes first,
+     * Boots or connects the active guest; a stop in progress finishes first, as does [holdDisk],
      * and one that's up is left alone.
      */
     fun start(prepare: (VmEngine) -> Unit = {}) {
+        if (_diskHeld.value) {
+            afterHold = prepare
+            return
+        }
         if (_stopping.value) {
             scope.launch {
                 _stopping.first { !it }
@@ -272,8 +298,13 @@ class ActiveGuest(
             }
             return
         }
+        startNow(prepare)
+    }
+
+    private fun startNow(prepare: (VmEngine) -> Unit) {
         val e = engine.value
         if (e.state.value.up()) return
+        if (guest.value is GuestRecord.Local && !mayBoot()) return
         // An edit made while it was connected, or a change to what runs the local guest.
         if (guest.value != connection.value.record || (guest.value is GuestRecord.Local && e !== local)) reconnect()
         val now = engine.value
@@ -295,10 +326,14 @@ class ActiveGuest(
     /**
      * Starts the local VM and nothing else, whichever guest is active.
      *
-     * @return false when it's up already
+     * @return false when it's up already, or may not boot
      */
     fun startLocal(): Boolean {
-        if (!local.capabilities.power || local.state.value.up()) return false
+        if (_diskHeld.value) {
+            afterHold = afterHold ?: {}
+            return true
+        }
+        if (!local.capabilities.power || local.state.value.up() || !mayBoot()) return false
         // What runs it may be another since, and the app follows the engine it's connected to.
         if (engine.value !== local) followLocalEngine()
         boot(local)
@@ -309,17 +344,78 @@ class ActiveGuest(
      * Stops the active guest and no other: gracefully where the app has power
      * over it, a hard stop following if it can't or doesn't in time; a remote
      * just disconnects, its machine and a local VM behind it staying up.
+     * Under [holdDisk], which stops the VM itself, it stays off after it.
      */
     fun stop() {
+        if (_diskHeld.value) {
+            afterHold = null
+            return
+        }
         if (_stopping.value) return
         _stopping.value = true
-        scope.launch {
-            try {
-                val e = engine.value
-                powerDown(e) { askPoweroff(e) }
-            } finally {
-                _stopping.value = false
+        scope.launch { stopActive() }
+    }
+
+    /** [_stopping] is on, and goes off when the active guest is down, or told to be. */
+    private suspend fun stopActive() {
+        try {
+            val e = engine.value
+            powerDown(e) { askPoweroff(e) }
+        } finally {
+            _stopping.value = false
+        }
+    }
+
+    /**
+     * Runs [work] on the local VM's disk with the VM down, which it is stopped for, and after that starts the VM again if it
+     * was up, also when this fails. A [start] meanwhile waits for that too, and a [stop] leaves it off. With [claim], [work]
+     * has the disk to itself ([DiskClaim]); without, a VM that was stopped hard may still be ending, and writing.
+     *
+     * [work]'s false is a disk that mustn't boot: nothing starts then.
+     *
+     * @throws IllegalStateException when the disk is held already or the active guest is a remote
+     * @throws IOException when the disk isn't free in [diskFreeWaitMs], without [work] having run
+     */
+    suspend fun holdDisk(claim: Boolean, work: suspend () -> Boolean) {
+        check(!_diskHeld.value) { "The VM's disk is busy. Try again when that's done." }
+        check(guest.value is GuestRecord.Local) { "Another machine is the active guest. Switch to this phone's first." }
+        _diskHeld.value = true
+        afterHold = null
+        var bootable = true
+        try {
+            if (local.state.value.up() && !_stopping.value) afterHold = {}
+            // Nothing else keeps the process while the VM is off.
+            keepAlive()
+            if (_stopping.value) _stopping.first { !it }
+            if (local.state.value.up()) {
+                _stopping.value = true
+                stopActive()
             }
+            local.state.first { !it.up() }
+            if (claim) claimDisk()
+            bootable = work()
+        } finally {
+            try {
+                // Before the start, which would find its disk taken.
+                if (claim) withContext(NonCancellable + Dispatchers.IO) { disk.letGo() }
+                val next = afterHold
+                if (bootable && next != null) startNow(next)
+            } finally {
+                // After it, or the service would end between, and Android may refuse a new one from the background.
+                _diskHeld.value = false
+            }
+        }
+    }
+
+    private suspend fun claimDisk() = withContext(Dispatchers.IO) {
+        val giveUpAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(diskFreeWaitMs)
+        while (true) {
+            try {
+                return@withContext disk.take()
+            } catch (e: DiskBusy) {
+                if (System.nanoTime() > giveUpAt) throw IOException("The VM hasn't confirmed it stopped, so its disk can't be copied. Try again shortly, or restart the app.", e)
+            }
+            delay(DISK_POLL_MS)
         }
     }
 
@@ -430,6 +526,9 @@ class ActiveGuest(
 
         /** How long a stop waits for the agent of a VM that was found running. */
         const val REACH_MS = 5_000L
+
+        const val DISK_FREE_WAIT_MS = 10_000L
+        const val DISK_POLL_MS = 100L
 
         // A first connection, with sshj's connect timeout to spare.
         const val TRUST_WAIT_MS = 60_000L

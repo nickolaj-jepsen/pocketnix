@@ -157,6 +157,20 @@ class ActiveGuestControlsTest {
         }
     }
 
+    /** What work on the disk says of the service: it stays, whatever the guest's state, and there's nothing to stop. */
+    @Test
+    fun workOnTheDiskKeepsTheService() {
+        val pixel = GuestRecord.Local("Pixel", "avf")
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Running("box"))) {
+            for (itself in listOf(false, true)) {
+                val notice = vmNotice(pixel, local(phase), VmState.Stopped, "Pixel", itself, work = "Making a checkpoint")
+                assertFalse("$phase $itself", notice.off)
+                assertFalse("$phase $itself", notice.stoppable)
+                assertTrue(notice.text, "Pixel" in notice.text && "Making a checkpoint" in notice.text)
+            }
+        }
+    }
+
     @Test
     fun theTileNamesTheActiveGuest() {
         assertTrue(tileLine(deskRecord, remote(VmPhase.Stopped)).contains("Desk"))
