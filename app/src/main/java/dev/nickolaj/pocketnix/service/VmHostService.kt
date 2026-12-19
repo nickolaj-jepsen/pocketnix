@@ -13,11 +13,10 @@ import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.core.ForegroundKeeper
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
+import dev.nickolaj.pocketnix.vmproc.HostLife
 import dev.nickolaj.pocketnix.vmproc.VmHost
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,11 +41,7 @@ class VmHostService : ForegroundKeeper() {
     /** The guest's, as the app last named it. */
     private var guestName: String? = null
 
-    // What [VmHost.done] goes by.
-    private var hadVm = false
-    private var abandoned = false
-    private var downSince = SystemClock.elapsedRealtime()
-    private var ending: Job? = null
+    private val life by lazy { HostLife(host.state, { withContext(Dispatchers.IO) { diskHeld(this@VmHostService) } }) }
 
     private var keepsMain = false
     private val mainProcess = object : ServiceConnection {
@@ -61,7 +56,7 @@ class VmHostService : ForegroundKeeper() {
         super.onCreate()
         // Not in [observe]: a service that Android refused the foreground is only bound to, and has a VM to keep all the same.
         guard("following the VM") {
-            follow(host.state) { state -> guard("the VM's state") { vmIs(state.up()) } }
+            follow(host.state) { state -> keepMain(state.up()) }
             follow(host.wake) { why ->
                 guard("the wake lock") { wakeLock.hold(why != null) }
                 show()
@@ -70,16 +65,13 @@ class VmHostService : ForegroundKeeper() {
                 notice?.let { guestName = it.name }
                 show()
             }
+            scope.launch { guard("the process's end") { endWhenDone() } }
         }
     }
 
     override fun onStarted() {
         inForeground = true
-        if (host.state.value.up()) return
-        // For a VM that's on its way: the one before it is no reason to end.
-        hadVm = false
-        abandoned = false
-        downSince = SystemClock.elapsedRealtime()
+        life.started()
     }
 
     // [onCreate] has it all.
@@ -94,16 +86,6 @@ class VmHostService : ForegroundKeeper() {
         if (inForeground) refresh()
     }
 
-    private fun vmIs(up: Boolean) {
-        keepMain(up)
-        if (up) {
-            hadVm = true
-        } else {
-            downSince = SystemClock.elapsedRealtime()
-            endWhenDone()
-        }
-    }
-
     private fun keepMain(keep: Boolean) {
         if (keep == keepsMain) return
         keepsMain = keep
@@ -116,36 +98,24 @@ class VmHostService : ForegroundKeeper() {
         }
     }
 
-    /** Asks [VmHost.done] until it says so or a VM is up. */
-    private fun endWhenDone() {
-        ending?.cancel()
-        ending = scope.launch {
-            while (!host.state.value.up()) {
-                val held = withContext(Dispatchers.IO) { diskHeld(this@VmHostService) }
-                val downMs = SystemClock.elapsedRealtime() - downSince
-                // In one turn of the main thread: a start that this process has been told of was weighed, and one that it
-                // hasn't is the next process's.
-                if (VmHost.done(host.state.value.up(), held, hadVm, abandoned, downMs) && host.retire()) {
-                    keepMain(false)
-                    finish()
-                    endProcess()
-                }
-                delay(CHECK_MS)
-            }
-        }
+    private suspend fun endWhenDone() {
+        // In one turn of the main thread: a start that this process has been told of was weighed, and one that it hasn't is
+        // the next process's.
+        life.awaitDone(host::retire)
+        keepMain(false)
+        finish()
+        endProcess()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        abandoned = false
-        return guard("the VM's interface", null) { host }
+    override fun onBind(intent: Intent?): IBinder? = guard("the VM's interface", null) {
+        life.bound()
+        host
     }
 
-    override fun onRebind(intent: Intent?) {
-        abandoned = false
-    }
+    override fun onRebind(intent: Intent?) = guard("a client") { life.bound() }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        abandoned = true
+        guard("a client's end") { life.unbound() }
         // Android tells of the next client only if asked to.
         return true
     }
@@ -162,7 +132,7 @@ class VmHostService : ForegroundKeeper() {
         const val NOTIFICATION_ID = 3
         const val STOP = "Stop"
 
-        /** How often a process without a VM looks whether it's done. */
+        /** How often a process whose service is gone looks whether its disk is free. */
         const val CHECK_MS = 250L
 
         /** The disk is claimed by this process, or that can't be told. */
