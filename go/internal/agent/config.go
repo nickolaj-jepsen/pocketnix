@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -55,6 +57,8 @@ type File struct {
 	// AudioPipe is the FIFO the guest's sound is written to, in
 	// [protocol.StreamAudio]'s format; empty refuses audio streams.
 	AudioPipe string `json:"audioPipe,omitempty"`
+	// Jobs are the units the app may start the VM for (pocketnix.guest.jobs).
+	Jobs []JobConfig `json:"jobs,omitempty"`
 }
 
 // ForwardOffersConfig pushes the session user's TCP listeners to the app
@@ -75,6 +79,19 @@ type ManagedConfig struct {
 	// AdhocProfile is the profile run requests install into, relative to
 	// the session user's home.
 	AdhocProfile string `json:"adhocProfile"`
+}
+
+// JobConfig is one of the module's jobs (pocketnix.guest.jobs): the app gets
+// it as a [protocol.Job], the unit stays here.
+type JobConfig struct {
+	Name       string   `json:"name"`
+	Unit       string   `json:"unit"`
+	Conditions []string `json:"conditions"`
+	// MinInterval and MaxRuntime are Go durations.
+	MinInterval string `json:"minInterval"`
+	MaxRuntime  string `json:"maxRuntime"`
+
+	limit time.Duration
 }
 
 // PowerConfig is how the guest keeps the phone awake.
@@ -272,10 +289,89 @@ func (f *File) normalize() error {
 		f.Config.Managed = &protocol.Managed{Flake: m.Flake}
 		f.Updates.managed = m
 	}
+	f.normalizeJobs()
 	if k := f.Updates.KeepGenerations; k != nil && *k < 0 {
 		return fmt.Errorf("updates.keepGenerations %d is negative", *k)
 	}
 	return f.Updates.normalize()
+}
+
+var (
+	jobName = regexp.MustCompile("^" + protocol.JobNamePattern + "$")
+	jobUnit = regexp.MustCompile("^" + protocol.JobUnitPattern + "$")
+)
+
+// job is the config's job name.
+func (f *File) job(name string) (JobConfig, bool) {
+	i := slices.IndexFunc(f.Jobs, func(c JobConfig) bool { return c.Name == name })
+	if i < 0 {
+		return JobConfig{}, false
+	}
+	return f.Jobs[i], true
+}
+
+// normalizeJobs fills the app's jobs from the file's. One it can't run as it
+// was meant is left out and logged: refusing the file would leave a booting
+// guest without an agent.
+func (f *File) normalizeJobs() {
+	f.Config.Jobs = nil
+	f.Jobs = slices.DeleteFunc(f.Jobs, func(c JobConfig) bool {
+		job, err := c.parse()
+		if err != nil {
+			log.Printf("leaving out job %q: %v", c.Name, err)
+			return true
+		}
+		f.Config.Jobs = append(f.Config.Jobs, job)
+		return false
+	})
+	for i := range f.Jobs {
+		f.Jobs[i].limit = time.Duration(f.Config.Jobs[i].LimitSeconds) * time.Second
+	}
+}
+
+// parse is c as the app gets it.
+func (c JobConfig) parse() (protocol.Job, error) {
+	none := protocol.Job{}
+	if !jobName.MatchString(c.Name) {
+		return none, errors.New("the name has other characters than letters, digits, _ and -")
+	}
+	if !jobUnit.MatchString(c.Unit) {
+		return none, fmt.Errorf("unit %q is not the name of a service", c.Unit)
+	}
+	for _, cond := range c.Conditions {
+		if cond != protocol.JobCharging && cond != protocol.JobUnmetered {
+			return none, fmt.Errorf("unknown condition %q", cond)
+		}
+	}
+	interval, err := time.ParseDuration(c.MinInterval)
+	if err != nil {
+		return none, fmt.Errorf("minInterval: %w", err)
+	}
+	limit, err := time.ParseDuration(c.MaxRuntime)
+	if err != nil {
+		return none, fmt.Errorf("maxRuntime: %w", err)
+	}
+	if limit <= 0 {
+		return none, fmt.Errorf("maxRuntime %q leaves it no time", c.MaxRuntime)
+	}
+	job := protocol.Job{
+		Name: c.Name, Conditions: append([]string{}, c.Conditions...),
+		IntervalSeconds: seconds(interval), LimitSeconds: seconds(limit),
+	}
+	if job.IntervalSeconds < protocol.MinJobIntervalSeconds {
+		log.Printf("job %s: minInterval %s counts as %v", c.Name, c.MinInterval, protocol.MinJobIntervalSeconds*time.Second)
+		job.IntervalSeconds = protocol.MinJobIntervalSeconds
+	}
+	return job, nil
+}
+
+// seconds is d in seconds, rounded up.
+func seconds(d time.Duration) int64 {
+	s := int64(d / time.Second)
+	if d%time.Second > 0 {
+		s++
+	}
+	return s
 }
 
 func (f *File) profile(name string) (protocol.Profile, bool) {

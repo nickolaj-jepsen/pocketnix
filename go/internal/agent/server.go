@@ -48,6 +48,9 @@ type Server struct {
 	// HostStateConfig tunes the host feature.
 	HostStateConfig
 
+	// JobsConfig tunes the jobs feature.
+	JobsConfig
+
 	// PortWatchConfig tunes the forward feature's port watcher.
 	PortWatchConfig
 
@@ -62,6 +65,7 @@ type Server struct {
 	hostfs    *hostFolders
 	notes     *notifications
 	clipboard *clipboard
+	jobs      *jobs
 
 	features registry
 }
@@ -101,6 +105,7 @@ func New(path string) (*Server, error) {
 	s.hostfs = newHostFolders(s)
 	s.notes = newNotifications(s)
 	s.clipboard = &clipboard{core: s, transfers: &s.files.transfers}
+	s.jobs = &jobs{core: s, tune: &s.JobsConfig}
 	s.registerFeatures()
 	s.Updates.Configure(cfg.Updates)
 	s.Updates.Changed = func() { s.pushLatest(func() any { return s.Updates.State() }) }

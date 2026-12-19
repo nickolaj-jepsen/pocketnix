@@ -376,6 +376,15 @@ func (s *Server) registerFeatures() {
 		Name: protocol.FeatureWatch, Version: protocol.FeatureWatchVersion,
 		Streams: map[string]StreamHandler{protocol.StreamWatch: s.serveWatch},
 	})
+	if jobsBuilt {
+		s.Register(Feature{
+			Name: protocol.FeatureJobs, Version: protocol.FeatureJobsVersion,
+			Control: map[string]ControlHandler{
+				protocol.TypeJobRun:  acked(s.jobs.start),
+				protocol.TypeJobStop: acked(s.jobs.stop),
+			},
+		})
+	}
 }
 
 // answer serves a control request whose answer serve makes.

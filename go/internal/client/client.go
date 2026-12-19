@@ -64,6 +64,7 @@ type Control struct {
 	wakes   chan protocol.Wake
 	ports   chan protocol.PortListeners
 	asks    chan protocol.Asks
+	jobs    chan protocol.JobState
 	ended   chan struct{}
 	wmu     sync.Mutex
 
@@ -110,7 +111,7 @@ func (c *Client) json(stream string) (*Control, error) {
 		configs: make(chan protocol.Config, 16), uchange: make(chan struct{}),
 		events: make(chan protocol.Event, 64), ended: make(chan struct{}),
 		wakes: make(chan protocol.Wake, 16), ports: make(chan protocol.PortListeners, 1),
-		asks: make(chan protocol.Asks, 1),
+		asks: make(chan protocol.Asks, 1), jobs: make(chan protocol.JobState, 16),
 	}
 	go ctl.read()
 	return ctl, nil
@@ -123,6 +124,7 @@ func (c *Control) read() {
 	defer close(c.wakes)
 	defer close(c.ports)
 	defer close(c.asks)
+	defer close(c.jobs)
 	defer func() {
 		c.umu.Lock()
 		close(c.uchange)
@@ -196,6 +198,14 @@ func (c *Control) read() {
 			var a protocol.Asks
 			if json.Unmarshal(line, &a) == nil {
 				latest(c.asks, a)
+			}
+		case protocol.TypeJobState:
+			var s protocol.JobState
+			if json.Unmarshal(line, &s) == nil {
+				select {
+				case c.jobs <- s:
+				default: // nobody reads them
+				}
 			}
 		case protocol.TypeError:
 			// An agent with codes names the request each answer is for: a coded

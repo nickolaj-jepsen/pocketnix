@@ -17,6 +17,12 @@ import (
 // feature: it doesn't, and a peer sees that in the features map.
 const hostFSBuilt = false
 
+// jobsBuilt says this build can't run jobs either: the phone starts no remote.
+const jobsBuilt = false
+
+// HostUnits are none.
+func HostUnits() Units { return nil }
+
 // hostMount is never made here.
 type hostMount struct{}
 

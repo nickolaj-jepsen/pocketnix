@@ -31,7 +31,7 @@ func (l *listFlag) Set(v string) error { *l = append(*l, v); return nil }
 func main() {
 	var listen listFlag
 	config := flag.String("config", "/etc/pocketnix/agent.json", "config file, as the NixOS module writes it")
-	noPower := flag.Bool("no-power", false, "refuse the app's poweroff and reboot requests (desktop development)")
+	noPower := flag.Bool("no-power", false, "refuse the app's poweroff and reboot requests, and its jobs (desktop development)")
 	flag.Var(&listen, "listen", "address to serve (vsock:<port>, tcp:<host>:<port>, unix:<path>); repeatable")
 	stateDir := flag.String("state-dir", "", "directory for state that must outlive a crash (unfinished file-provider writes); empty keeps none")
 	guestSocket := flag.String("guest-socket", "", "unix socket for guest programs (pocketnix-guest), e.g. "+protocol.GuestSocket+"; empty serves none")
@@ -65,12 +65,14 @@ func main() {
 	srv.SweepTemps()
 	if !*noPower {
 		srv.Power = systemdPower{}
+		srv.Units = agent.HostUnits()
 	}
 	if *hostState != "" {
 		srv.HostFile, srv.Systemctl = *hostState, "systemctl"
 	}
 	srv.Balloon = *balloon
 	srv.Updates.Inhibit = agent.LogindInhibit
+	srv.JobInhibit = agent.LogindInhibit
 
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)

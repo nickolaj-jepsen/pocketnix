@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -68,6 +69,9 @@ commands:
   pick-answer <ref> [file…]   answer a pick event with files; none cancels
   save-answer <ref> [file]    store a save's (or a typed copy's) bytes in file; none cancels
   paste-answer <ref> [file]   answer a clipboard request with file's bytes; none fails it
+  job-run <name>         run a job of the config's (pocketnix.guest.jobs), as the app does
+                         once it has started the VM, and print its states, one JSON
+                         per line; fails unless it ends as done
   wake                   print whether the guest asks the phone to stay awake, one JSON per change
   host-state <json>      send the phone's state (protocol.HostState), as the app does,
                          and hold it until interrupted: a closed stream makes it unknown
@@ -152,6 +156,11 @@ func runAgent(args []string) error {
 		return agentHost(ctl, cmd, rest)
 	case "events":
 		return agentEvents(c, rest)
+	case "job-run":
+		if len(rest) != 1 {
+			return errUsage
+		}
+		return agentJobRun(c, rest[0])
 	case "set-clipboard", "share-text":
 		ctl, err := c.Control()
 		if err != nil {
@@ -350,6 +359,36 @@ func agentEvents(c *client.Client, args []string) error {
 		}
 		if err := enc.Encode(v); err != nil {
 			return err
+		}
+	}
+	return errors.New("control stream closed")
+}
+
+// agentJobRun runs job name and prints the run's states until it has ended.
+func agentJobRun(c *client.Client, name string) error {
+	ctl, err := c.Control()
+	if err != nil {
+		return err
+	}
+	defer ctl.Close()
+	ref := rand.Text()
+	if err := ctl.JobRun(name, ref); err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	for st := range ctl.JobStates() {
+		if st.Ref != ref {
+			continue
+		}
+		if err := enc.Encode(st); err != nil {
+			return err
+		}
+		switch st.Phase {
+		case protocol.JobRunning:
+		case protocol.JobDone:
+			return nil
+		default:
+			return fmt.Errorf("job %s: %s", name, st.Phase)
 		}
 	}
 	return errors.New("control stream closed")
