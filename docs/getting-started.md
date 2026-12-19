@@ -325,6 +325,19 @@ VM on the phone keeps running behind a remote. On a remote, Disconnect only clos
 the app's connection, and the phone's Reboot, boot menu, console tab and System and
 updates aren't offered, since they'd be about the phone's VM.
 
+### Watching a machine
+
+To get a machine's notifications while you're on another guest, or while nothing
+runs, turn on **Watch when another guest is active** under it in ⋮ → Guests. Their
+buttons answer the machine that sent them, and none of them switches guests. A line
+under the switch says whether the app reaches the machine and which terminals run
+there. If you removed the app's key or the host key changed, the watch stops and the
+line says so: switch to the machine once, or turn the switch off and on.
+
+Watching keeps an ssh connection open, and pocketnix's own notification with it, until
+you turn it off. After Android ends the app, it starts again when you open the app or
+start a guest. Disconnect on the machine you're on doesn't start a watch of it.
+
 ### What crosses to the machine
 
 The active guest is where the phone's data goes, so with a machine active it leaves the phone:
@@ -340,6 +353,9 @@ The active guest is where the phone's data goes, so with a machine active it lea
   sensitive is shared like any other clip. Copying *from* the machine can still set
   Android's clipboard with sharing off.
 - The phone's network, battery and power-saving state go there as to a VM.
+
+A machine you only watch gets none of this: the answers to its notifications, the app's
+version and what it asks to list the terminals are all that's sent.
 
 What the machine can do to the phone is less: its config can't open a phone port. Its
 `forwards` arrive as offers, like its listeners, and any it gets stay on the phone's

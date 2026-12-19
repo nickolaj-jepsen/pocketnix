@@ -159,7 +159,10 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
   JSON: config, requests, events pushed by the guest), one `pty` stream per
   tab, one per forwarded connection or file operation, one per shared folder,
   one for the guest's sound, and the compositor's
-  ([GUI protocol](gui-protocol.md)). The kinds are the `streams` in
+  ([GUI protocol](gui-protocol.md)). An app on another guest opens only a `watch`
+  stream ([Guests](#guests)), which speaks as `control` does. It's a kind of its
+  own, as an older agent refuses a kind it doesn't know, where it would ignore a
+  field in a control Hello and send the watcher everything. The kinds are the `streams` in
   `nix/wire.nix`, rendered as `go/internal/protocol`'s `Stream*` constants.
 - A vsock stream carries about 110 MB/s on a phone, far short of full-screen
   frames at display rate. So the app makes the memory the guest runs on, and
@@ -267,8 +270,18 @@ stateDiagram-v2
 
 - The app keeps a list of guests, with one active: the local VM and any number
   of remotes (`core.GuestRecord`, stored by `core.GuestStore` in
-  `filesDir/guests.json`). The active one is what tabs, windows, Stop, the
-  tile, the notification and the features act on.
+  `filesDir/guests.json`). The active one alone is what tabs, windows, Stop, the
+  tile, the clipboard, files, forwards and every feature but notifications act on.
+- Watched guests: a remote the user opted in (`GuestRecord.Remote.watch`) keeps a
+  `watch` stream while it isn't the active guest (`Watches`). It carries the
+  machine's notifications and questions, their answers, and the names of its
+  terminal sessions when the app asks. Both ends hold to that: the agent keeps
+  watchers apart from the streams its other features push to, and the app reads
+  nothing else, as the machine may lie. A watching phone never counts as a connected
+  app, and nothing on the stream can change which guest is active. A watch goes by
+  the host key a normal connection pinned and never asks about one. The foreground
+  service stays for it with every guest stopped, and a process started for a tile or
+  a broadcast opens none: watches begin once the app is on screen or a guest is up.
 - The local guest's preference files and paths have the names they had before
   there were records, and a remote's are named after its id. The local guest's
   names come from its id alone, so a list that's missing or unreadable only
@@ -295,15 +308,18 @@ stateDiagram-v2
     alias for the app.
   - A SAF tree permission is released only when no guest's list names the URI.
   - Notification channels are shared. A notification carries its guest: a
-    remote's tag names it, so another guest's same id can't replace it, and an
-    answer, like a pick or save notice's, is dropped while another guest is
-    active. A question leaves with its guest, and returns with it while it's open.
+    remote's tag names it, so another guest's same id can't replace it. An answer
+    goes to its guest, over the active link or the watch, and is dropped with a
+    notice when there is neither. A pick or save notice's is dropped while another
+    guest is active. A question leaves with its guest's link, unless a watch takes
+    over, and returns with the next link while it's open.
 
 ## Integrations
 
 The agent can't dial the app, so anything the guest starts is an event on
 the control stream, answered by streams the app opens carrying the event's
-ref. With no app connected, a request fails instead of queueing.
+ref. With no app connected, which means no `control` stream, a request fails
+instead of queueing. Only notifications and questions also go to a watching app.
 
 - Notifications: `pocketnix-guest notifyd` is `org.freedesktop.Notifications`
   on the session bus. The agent assigns ids, so a replacement keeps its
