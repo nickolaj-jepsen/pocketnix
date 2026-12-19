@@ -84,6 +84,8 @@ class Checkpoints(
      */
     fun settle(): Boolean {
         if (settled) return true
+        // What the last try said is over, one way or the other.
+        dismissFailure()
         try {
             files.reconcile(::restore)
         } catch (e: Exception) {

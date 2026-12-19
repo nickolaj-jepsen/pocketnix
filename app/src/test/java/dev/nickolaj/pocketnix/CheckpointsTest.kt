@@ -250,6 +250,7 @@ class CheckpointsTest {
         assertTrue(running())
         assertEquals(ALICE, choices.selections)
         assertFalse(note.exists())
+        assertNull("nor does it say the VM is off still", state.failure)
     }
 
     /** The failure says it's off until it's started, which is then what finishes the discard. */
