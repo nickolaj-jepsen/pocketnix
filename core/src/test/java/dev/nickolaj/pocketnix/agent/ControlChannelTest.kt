@@ -41,6 +41,22 @@ class ControlChannelTest {
         assertEquals("not at first", ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(cap, 0, quick = false, maxSlowMs = cap))
     }
 
+    /** With the default's, the waits would go on doubling, and a few of them take longer than this waits. */
+    @Test
+    fun aLongAbsentAgentIsWaitedForNoLongerThanTheChannelsOwnLimit() {
+        val dials = AtomicInteger()
+        val clock = AtomicLong()
+        val channel = ControlChannel(scope, "test", minBackoffMs = 1, now = { clock.addAndGet(ControlChannel.SLOW_AFTER_MS + 1) }, maxSlowBackoffMs = 1)
+        channel.start({
+            dials.incrementAndGet()
+            throw IOException("down")
+        })
+        val deadline = System.currentTimeMillis() + 5_000
+        while (dials.get() < 50 && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        channel.stop()
+        assertTrue("${dials.get()} dials", dials.get() >= 50)
+    }
+
     @Test
     fun aBootingGuestIsAskedOftenUntilItTakesTooLong() {
         val min = ControlChannel.MIN_BACKOFF_MS

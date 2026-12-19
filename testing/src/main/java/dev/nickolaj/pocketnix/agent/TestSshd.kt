@@ -95,6 +95,9 @@ class TestSshd : Closeable {
         return under.drop(1)
     }
 
+    /** Whether a client is connected. */
+    fun connected(): Boolean = sessions().isNotEmpty()
+
     /** Kills the connections' processes, leaving the listener: every client's connection drops at once. */
     fun dropConnections() = signal("-KILL")
 

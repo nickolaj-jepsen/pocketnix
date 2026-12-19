@@ -272,8 +272,10 @@ class WatchesTest {
 
                 r.onMain { r.vm.active.pinHostKey(HostKeyRefusal(id, machine.record.host, machine.record.port, null, machine.sshd.fingerprint())) }
                 r.await("the watch over ssh") { r.vm.watches.states.value[id] == WatchState.Up }
+                assertTrue(machine.sshd.connected())
                 r.onMain { r.vm.active.setWatch(id, false) }
                 r.await("its end") { r.vm.watches.states.value.isEmpty() }
+                r.await("the connection's end") { !machine.sshd.connected() }
             }
         }
     }
@@ -310,7 +312,11 @@ class WatchesTest {
             assertEquals("post ${desk.id} 7", next())
 
             store.activate(desk.id)
-            while (onMain { w.states.value.isNotEmpty() }) Thread.sleep(5)
+            val deadline = System.currentTimeMillis() + 10_000
+            while (onMain { w.states.value.isNotEmpty() }) {
+                check(System.currentTimeMillis() < deadline) { "still watched while it's active" }
+                Thread.sleep(5)
+            }
             store.activate(GuestRecord.LOCAL_ID)
             assertEquals("posted by the next watch, and not taken away before", "post ${desk.id} 7", next())
 
