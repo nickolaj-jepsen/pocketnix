@@ -94,66 +94,98 @@ def sh(script, check=True): return adb("shell", "run-as", PKG, "sh", "-c", f"'{s
 def there(path): return sh(f"[ -e {path} ] && echo yes || echo no") == "yes"
 def stat(fmt, path): return int(sh(f"stat -c {fmt} {path}"))
 def digest(path): return sh(f"sha256sum < {path}").split()[0]
+def call(method, *extra): return adb("shell", "content", "call", "--uri", f"content://{PKG}.control", "--method", method, *extra, check=False)
 def checkpoint(method):
-    out = adb("shell", "content", "call", "--uri", f"content://{PKG}.control", "--method", "checkpoint", "--arg", method, check=False)
+    out = call("checkpoint", "--arg", method)
     if "ok=true" not in out: raise RuntimeError(f"checkpoint {method}: {out}")
-def checkpoint_line(): return next((l for l in dump().splitlines() if l.startswith("checkpoint ")), "")
 def settled(what):
     """Waits for the operation's end, which must leave no failure."""
     line = next(l for l in await_dump(r"(?m)^checkpoint .*work=none", 900).splitlines() if l.startswith("checkpoint "))
     ok(what, line.endswith("failure=null"), line)
-    return line
-def children_gone():
-    for _ in range(60):
-        if not children(): return True
-        time.sleep(2)
+def pid(): return adb("shell", "pidof", PKG, check=False).strip()
+def holds(get, tries=60):
+    for _ in range(tries):
+        if get(): return True
+        time.sleep(1)
     return False
-ok("no QEMU while its disk is copied", children_gone())
-mark = there("files/disk.balloon")
-start = time.time()
-checkpoint("take"); settled("a checkpoint is made")
-print(f"the copy took {time.time() - start:.0f} s", flush=True)
-ok("it's the disk, byte for byte", sh(f"cmp {DISK} {COPY} && echo same", check=False) == "same")
-was, has = stat("%b", DISK), stat("%b", COPY)
-ok("its holes stayed holes", 0 < has <= was * 1.02, f"{has} blocks of the disk's {was}")
-ok("no part or temporary note is left", not there(f"{COPY}.part") and not there(f"{COPY}.json.tmp"))
-ok("its note names it", json.loads(sh(f"cat {COPY}.json"))["inode"] == stat("%i", COPY))
-ok("the disk keeps its balloon mark", there("files/disk.balloon") == mark)
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-tap("⋮"); wait("Checkpoint (", False); shot("qemu-checkpoint-menu"); tap("Checkpoint (", False)
-wait("Discard changes", True); shot("qemu-checkpoint"); t = " | ".join(texts())
-ok("the dialog offers both ways out", "Keep changes" in t and "Discard changes" in t)
-tap("Close")
-before = digest(DISK)
-sh(f"printf X | dd of={DISK} bs=1 seek=4096 conv=notrunc 2>/dev/null")
-ok("the disk changed", digest(DISK) != before)
-copied = stat("%i", COPY)
-checkpoint("discard"); settled("the checkpoint is discarded")
-ok("the disk is what it was", digest(DISK) == before and stat("%i", DISK) == copied)
-ok("nothing of the checkpoint is left", not there(COPY) and not there(f"{COPY}.json"))
-ok("no mark vouches for the disk that came back", not there("files/disk.balloon"))
+def foreground():
+    """The app's services in the foreground, by class."""
+    out = adb("shell", "dumpsys", "activity", "services", PKG)
+    return sorted(m[1] for r in out.split("* ServiceRecord{")[1:] if "isForeground=true" in r and (m := re.search(r"\.service\.(\w+)", r)))
+def service_log():
+    """The app's services entering (start) and leaving (stop) the foreground since the events' log was cleared, in order."""
+    return re.findall(r"am_foreground_service_(start|stop).*?" + re.escape(PKG) + r"/\S*?\.(\w+),", adb("logcat", "-d", "-b", "events"))
+def kill_mid_copy(what):
+    """The app dies with part of a copy written, which its next start deletes."""
+    checkpoint("take")
+    ok(f"{what}: a part is being written", holds(lambda: there(f"{COPY}.part") and stat("%b", f"{COPY}.part") > 0, 600))
+    old = pid()
+    adb("shell", "run-as", PKG, "kill", "-9", old)
+    # A start before Android knows of the death goes to the process that's gone.
+    holds(lambda: pid() != old)
+    ok(f"{what}: the app died in mid copy", there(f"{COPY}.part") and not there(COPY))
+    ok(f"{what}: it starts again", holds(lambda: adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity") and pid() not in ("", old)))
+    ok(f"{what}: the next start deletes the part", holds(lambda: not there(f"{COPY}.part")) and not there(COPY))
 
-# The app dies in the middle of a copy.
-checkpoint("take")
-for _ in range(600):
-    if there(f"{COPY}.part") and stat("%b", f"{COPY}.part") > 0: break
-    time.sleep(0.2)
-adb("shell", "run-as", PKG, "kill", "-9", adb("shell", "pidof", PKG).strip())
-ok("the app died in mid copy", there(f"{COPY}.part") and not there(COPY))
-adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-for _ in range(60):
-    if not there(f"{COPY}.part"): break
-    time.sleep(1)
-ok("the next start deletes the part", not there(f"{COPY}.part") and not there(COPY))
-ok("and the disk is whole", digest(DISK) == before)
-checkpoint("take"); settled("a checkpoint after that"); checkpoint("keep"); settled("and kept")
-ok("keeping deletes the copy alone", not there(COPY) and not there(f"{COPY}.json") and digest(DISK) == before)
-click_tile()
-await_dump(r"state=Running", 120); ok("the disk that came back boots", True)
-checkpoint("take"); settled("a checkpoint of a running guest")
-d = dump(); ok("starts it again after", "state=Running" in d, d.splitlines()[0][:80])
-click_tile()
-await_dump(r"state=Stopped", 180)
+def checkpoints(own):
+    """Every step of it, with the VM in a process of its [own] or the app's."""
+    at = "its own process" if own else "the app's process"
+    if "ok=true" not in call("knob", "--arg", "vmProcess", "--extra", f"value:s:{'true' if own else 'false'}"): raise RuntimeError("no vmProcess knob")
+    def said(name, c, detail=""): ok(f"{at}: {name}", c, detail)
+    def done(what): settled(f"{at}: {what}")
+    said("no QEMU while its disk is copied", holds(lambda: not children(), 120))
+    mark = there("files/disk.balloon")
+    start = time.time()
+    checkpoint("take"); done("a checkpoint is made")
+    print(f"the copy took {time.time() - start:.0f} s", flush=True)
+    said("it's the disk, byte for byte", sh(f"cmp {DISK} {COPY} && echo same", check=False) == "same")
+    was, has = stat("%b", DISK), stat("%b", COPY)
+    said("its holes stayed holes", 0 < has <= was * 1.02, f"{has} blocks of the disk's {was}, both {stat('%s', DISK)} and {stat('%s', COPY)} bytes long")
+    said("no part or temporary note is left", not there(f"{COPY}.part") and not there(f"{COPY}.json.tmp"))
+    said("its note names it", json.loads(sh(f"cat {COPY}.json"))["inode"] == stat("%i", COPY))
+    said("the disk keeps its balloon mark", there("files/disk.balloon") == mark)
+    adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
+    tap("⋮"); wait("Checkpoint (", False); shot(f"qemu-checkpoint-menu-{own}"); tap("Checkpoint (", False)
+    wait("Discard changes", True); shot(f"qemu-checkpoint-{own}"); t = " | ".join(texts())
+    said("the dialog offers both ways out", "Keep changes" in t and "Discard changes" in t)
+    tap("Discard changes"); wait("is lost", False); shot(f"qemu-checkpoint-discard-{own}")
+    said("a discard asks once more, and nothing has happened by then", there(COPY))
+    adb("shell", "input", "keyevent", "KEYCODE_BACK"); gone("is lost")
+    said("no to it leaves the checkpoint", there(COPY))
+    before = digest(DISK)
+    sh(f"printf X | dd of={DISK} bs=1 seek=4096 conv=notrunc 2>/dev/null")
+    said("the disk changed", digest(DISK) != before)
+    copied = stat("%i", COPY)
+    checkpoint("discard"); done("the checkpoint is discarded")
+    said("the disk is what it was", digest(DISK) == before and stat("%i", DISK) == copied)
+    said("nothing of the checkpoint is left", not there(COPY) and not there(f"{COPY}.json"))
+    said("no mark vouches for the disk that came back", not there("files/disk.balloon"))
+
+    kill_mid_copy(at)
+    said("the disk is whole after that", digest(DISK) == before)
+    checkpoint("take"); done("a checkpoint after that"); checkpoint("keep"); done("and kept")
+    said("keeping deletes the copy alone", not there(COPY) and not there(f"{COPY}.json") and digest(DISK) == before)
+
+    keeper = ["VmHostService"] if own else ["VmService"]
+    click_tile()
+    await_dump(r"state=Running", 240); said("the disk that came back boots", f"vm process={'own' if own else 'app'}" in dump().splitlines())
+    # Out of sight, where Android may refuse a service that isn't there already.
+    for method in ("take", "discard"):
+        adb("logcat", "-b", "events", "-c")
+        checkpoint(method); done(f"{method} of a running guest")
+        log = service_log()
+        if own:
+            said(f"{method}: the app's service is there before the guest's goes", log[:2] == [("start", "VmService"), ("stop", "VmHostService")], str(log))
+        else:
+            said(f"{method}: the app's service never leaves", ("stop", "VmService") not in log, str(log))
+        d = dump(); said(f"{method} starts it again after", "state=Running" in d and len(children()) == 2, d.splitlines()[0][:80])
+        said(f"{method} leaves the guest to the service that keeps it", holds(lambda: foreground() == keeper, 20), str(foreground()))
+    click_tile()
+    await_dump(r"state=Stopped", 180)
+    said("no service is left once it's off", holds(lambda: not foreground(), 30), str(foreground()))
+
+checkpoints(False)
+checkpoints(True)
 ok("no crash", PKG not in adb("logcat", "-d", "-b", "crash"))
 print("EXIT", 1 if fails else 0)
 sys.exit(1 if fails else 0)
