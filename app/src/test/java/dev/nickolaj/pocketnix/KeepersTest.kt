@@ -183,12 +183,12 @@ class KeepersTest {
         rig.await("the VM") { avf.engine.state.value == VmState.Running }
         assertEquals("its own is the first", listOf(VmService::class.java, VmHostService::class.java), rig.keepers.distinct())
         rig.await("the job's word in its notice") { "backup" in rig.vm.notice.value.text }
-        assertEquals("job backup", rig.onMain { rig.vm.wakeHoldersHere.value }?.single()?.why)
+        rig.await("the app to hold the phone awake for the job") { rig.vm.wakeHoldersHere.value?.singleOrNull()?.why == "job backup" }
         rig.onMain { avf.engine.forceStop() }
         awaitOff(true)
         watch.cancel()
         assertEquals("needed once, all along", listOf(true, false, true), offs.filterIndexed { i, off -> i == 0 || off != offs[i - 1] })
-        assertNull(rig.onMain { rig.vm.wakeHoldersHere.value })
+        rig.await("the job's wake lock to go") { rig.vm.wakeHoldersHere.value == null }
     }
 
     /** Then the app's service, and its binding, are all that keeps the VM's process. */
