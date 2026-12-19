@@ -58,6 +58,7 @@ class ManagedFeatureTest {
     private open class NoPhone(override val disk: File = File("/nonexistent/disk.img")) : ManagedPhone {
         override val packageDir = File("/nonexistent/packages")
         override fun grow(part: File): Unit = error("no setup here")
+        override fun putInPlace(part: File, check: () -> Unit): Unit = error("no setup here")
         override fun keepAlive() {}
         override fun diskAllocated() = 0L
         override fun freeGb() = 0
@@ -256,8 +257,8 @@ class ManagedFeatureTest {
         assertEquals(1, agent.connections.get())
     }
 
-    @Test
-    fun aDiskThatCameDuringASetupIsKept() {
+    /** Sets a guest up on [phone], whose release's base image holds "the base image", and returns how that ended. */
+    private fun setUp(phone: NoPhone, store: Store): ManagedFeature.Setup {
         val image = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("the base image".toByteArray()) } }.toByteArray()
         val sum = MessageDigest.getInstance("SHA-256").digest(image).joinToString("") { "%02x".format(it) }
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -267,16 +268,7 @@ class ManagedFeatureTest {
             ex.responseBody.use { it.write(body) }
         }
         server.start()
-        val disk = File(tmp.root, "disk.img")
-        val phone = object : NoPhone(disk) {
-            // The last thing before the image gets its name.
-            override fun grow(part: File) {
-                assertEquals("the base image", part.readText())
-                disk.writeText("the disk that came")
-            }
-        }
         val url = Knob("releaseUrl", KnobType.STRING, "http://127.0.0.1:${server.address.port}", Visibility.Always, KnobScope.LIVE, perGuest = false)
-        val store = Store()
         val feature = ManagedFeature(phone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, url, harness.scope)
         try {
             harness.onHost { feature.install(Selections("alice", emptySet())) {} }
@@ -284,8 +276,39 @@ class ManagedFeatureTest {
         } finally {
             server.stop(0)
         }
-        assertTrue("${feature.setup.value}", feature.setup.value is ManagedFeature.Setup.Failed)
-        assertEquals("the disk that came", disk.readText())
+        return feature.setup.value
+    }
+
+    /** A phone whose setup works, with [meanwhile] done right before the image gets its name. */
+    private inner class SetupPhone(private val meanwhile: (disk: File) -> Unit = {}) : NoPhone(File(tmp.root, "disk.img")) {
+        override fun grow(part: File) = assertEquals("the base image", part.readText())
+
+        override fun putInPlace(part: File, check: () -> Unit) {
+            meanwhile(disk)
+            check()
+            assertTrue(part.renameTo(disk))
+        }
+    }
+
+    /** Both may be under way, and each renames its own to the disk. */
+    @Test
+    fun aSetupLeavesAProvisionsPartAlone() {
+        val provisions = File(tmp.root, "disk.img.part").apply { writeText("half of another image") }
+        val phone = SetupPhone()
+        val store = Store()
+        assertEquals(ManagedFeature.Setup.Idle, setUp(phone, store))
+        assertEquals("the base image", phone.disk.readText())
+        assertEquals("half of another image", provisions.readText())
+        assertEquals("alice", store.selections?.user)
+    }
+
+    @Test
+    fun aDiskThatCameDuringASetupIsKept() {
+        val phone = SetupPhone { it.writeText("the disk that came") }
+        val store = Store()
+        val end = setUp(phone, store)
+        assertTrue("$end", end is ManagedFeature.Setup.Failed)
+        assertEquals("the disk that came", phone.disk.readText())
         assertNull("its choices aren't this disk's", store.selections)
         assertEquals("the image doesn't stay behind", listOf("disk.img"), tmp.root.list()!!.toList())
     }

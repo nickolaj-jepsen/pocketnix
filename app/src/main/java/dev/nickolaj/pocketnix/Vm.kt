@@ -31,6 +31,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
@@ -325,6 +326,13 @@ class Vm internal constructor(
      * @return whether it started
      */
     fun startOnPhoneBoot(): Boolean = settings.startOnBoot && readiness.local().unmet.isEmpty() && active.startLocal()
+
+    /** What the app itself does to the local guest's disk now, with its VM off, or null. */
+    fun diskWorkUnderWay(): String? = when {
+        active.diskHeld.value -> "a checkpoint is being made or restored"
+        parts.setup.value is ManagedFeature.Setup.Working -> "a setup is under way in the app"
+        else -> null
+    }
 
     /** The first screen's setup form, a disk's prompt. */
     internal val setupForm get() = parts.setupForm

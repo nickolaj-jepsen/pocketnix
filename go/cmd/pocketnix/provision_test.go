@@ -281,6 +281,39 @@ func TestProvisionChecksThePhoneFirst(t *testing.T) {
 	}
 }
 
+// The new disk goes in beside a checkpoint of the old one, which the user may not expect to still take space.
+func TestProvisionReplaceTellsOfACheckpoint(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		checkpoint bool
+	}{{"with one", true}, {"without", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newFakeDevice(t)
+			d.installAPK([]byte("apk"))
+			d.setDisk([]byte("the guest"))
+			if tc.checkpoint {
+				d.write(fakeCheckpointFile, []byte("the guest before"))
+			}
+			img, want := testImage(t)
+			o, err := parseProvision([]string{"--image", img, "--apk", fakeAPKFile(t, "app.apk", "apk"), "--no-start", "--replace"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			o.log = &log
+			if err := o.run(); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(d.disk(), want) {
+				t.Error("the disk wasn't replaced")
+			}
+			if got := strings.Contains(log.String(), "checkpoint"); got != tc.checkpoint {
+				t.Errorf("told of a checkpoint: %t, want %t; log:\n%s", got, tc.checkpoint, &log)
+			}
+		})
+	}
+}
+
 func TestProvisionRefusesTheOtherPackage(t *testing.T) {
 	d := newFakeDevice(t)
 	d.installAPKAs(debugPackage, []byte("the owner's build"))

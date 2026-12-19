@@ -46,3 +46,14 @@ interface DiskFs {
     /** Nothing where there is no [file]. */
     fun delete(file: File)
 }
+
+/**
+ * The finished image [part] becomes [disk], which a power cut leaves either as it was or whole. [check] may throw to stop it:
+ * it runs right before the swap, as the sync of many GiB takes a while.
+ */
+fun DiskFs.putInPlace(part: File, disk: File, check: () -> Unit = {}) {
+    RandomAccessFile(part, "rw").use { sync(it.fd) }
+    check()
+    rename(part, disk)
+    syncDir()
+}

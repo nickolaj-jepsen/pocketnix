@@ -279,6 +279,10 @@ func (o *provisionOpts) run() error {
 	if err := o.refuse(st); err != nil {
 		return err
 	}
+	// An app that predates checkpoints says nothing of one.
+	if o.replace && st["checkpoint"] == "true" {
+		o.logf("the phone keeps its checkpoint of the old disk, which goes on taking space; Discard changes under ⋮ → Checkpoint goes back to it, and Keep changes deletes it")
+	}
 	if err := o.upload(dev, prov, img); err != nil {
 		return err
 	}
@@ -339,11 +343,12 @@ func (o *provisionOpts) checkDevice(dev adb.Device) error {
 	return nil
 }
 
-// refuse turns a status answer that shows a running VM, or a disk without
-// --replace, into an error.
+// refuse turns a status answer that shows a running VM, which the app also
+// reports while it works on the disk itself, or a disk without --replace, into
+// an error.
 func (o *provisionOpts) refuse(st map[string]string) error {
 	if st["running"] == "true" {
-		return errors.New("the VM is running; stop it in the app first (installing the app would kill it)")
+		return errors.New("the VM is running, or the app is at work on its disk; stop it in the app or let that finish first (installing the app would kill it)")
 	}
 	if st["disk"] == "true" && !o.replace {
 		return errors.New("the phone already has a disk image; --replace destroys it and everything in the guest")

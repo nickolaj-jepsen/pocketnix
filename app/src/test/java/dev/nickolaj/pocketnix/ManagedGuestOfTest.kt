@@ -38,6 +38,7 @@ class ManagedGuestOfTest {
         override val disk = File(dir, "disk.img")
         override val packageDir = dir
         override fun grow(part: File) = error("no setup here")
+        override fun putInPlace(part: File, check: () -> Unit) = error("no setup here")
         override fun keepAlive() {}
         override fun diskAllocated() = 0L
         override fun freeGb() = 0

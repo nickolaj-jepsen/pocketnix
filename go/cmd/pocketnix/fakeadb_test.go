@@ -65,6 +65,9 @@ const (
 // fakeDiskFile is the app's disk image, under the state directory.
 const fakeDiskFile = "app/files/disk.img"
 
+// fakeCheckpointFile is the app's checkpoint of it, beside it.
+const fakeCheckpointFile = "app/files/disk.checkpoint"
+
 // fakeSerial is what get-serialno answers when no -s is given.
 const fakeSerial = "FAKESERIAL0001"
 
@@ -507,7 +510,8 @@ func fakeShell(state, line string, logEvent func(string, ...any)) (string, int) 
 		switch method {
 		case "status":
 			_, err := os.Stat(disk)
-			return fmt.Sprintf("Result: Bundle[{ok=true, disk=%t, running=%t}]\n", err == nil, fakeStatusRunning(state)), 0
+			_, noCheckpoint := os.Stat(filepath.Join(state, fakeCheckpointFile))
+			return fmt.Sprintf("Result: Bundle[{ok=true, disk=%t, running=%t, checkpoint=%t}]\n", err == nil, fakeStatusRunning(state), noCheckpoint == nil), 0
 		case "caps":
 			b, err := os.ReadFile(filepath.Join(state, "caps"))
 			if err != nil {

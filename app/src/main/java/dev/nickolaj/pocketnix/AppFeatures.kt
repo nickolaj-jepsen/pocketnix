@@ -24,7 +24,9 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.MemoryLimit
+import dev.nickolaj.pocketnix.engine.disk.AndroidDiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.engine.disk.putInPlace
 import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
 import dev.nickolaj.pocketnix.files.AndroidFiles
@@ -193,6 +195,8 @@ private class AndroidManaged(private val context: Context, private val checkpoin
 
     // The base image is this app's release, whose agent has the storage balloon.
     override fun grow(part: File) = DiskImage.grow(context, part, balloon = true, reserve = StorageBalloon.RESERVE)
+
+    override fun putInPlace(part: File, check: () -> Unit) = AndroidDiskFs(context.filesDir).putInPlace(part, disk, check)
 
     override fun keepAlive() = startKeeper()
 

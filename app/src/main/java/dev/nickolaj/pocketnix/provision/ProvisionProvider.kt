@@ -13,10 +13,14 @@ import android.system.Os
 import android.system.OsConstants
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.PocketnixApp
+import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
+import dev.nickolaj.pocketnix.engine.disk.AndroidDiskFs
+import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
+import dev.nickolaj.pocketnix.engine.disk.putInPlace
 import dev.nickolaj.pocketnix.exemptHiddenApis
 import java.io.File
 import java.io.FileNotFoundException
@@ -27,8 +31,10 @@ import java.io.RandomAccessFile
  * user only (`content call` / `content write`), so it works for release
  * builds, where `run-as` doesn't. The image is written to a part file:
  *
- * - call `status`: disk=<bool>, running=<bool> (the local VM runs on the disk,
- *   maybe behind another active guest: [diskTaken])
+ * - call `status`: disk=<bool>, running=<bool> (nothing may touch the disk now, as
+ *   the local VM runs on it, maybe behind another active guest, or the app is at
+ *   work on it: [whyDiskInUse]), checkpoint=<bool> (there's one of the disk, which
+ *   a provision leaves)
  * - call `begin`, arg <bytes>: a fresh sparse part file of that size
  * - write `content://<authority>/disk?offset=<n>`: bytes at that offset
  * - call `commit`, arg `replace` to overwrite: the part file becomes the disk
@@ -45,11 +51,11 @@ class ProvisionProvider : ContentProvider() {
     override fun onCreate() = true
 
     private val disk: File get() = DiskImage.file(context!!)
-    private val image: ProvisionedImage get() = ProvisionedImage(disk) { diskTaken(context!!, (context!!.applicationContext as PocketnixApp).vm.active.local) }
+    private val vm: Vm get() = (context!!.applicationContext as PocketnixApp).vm
+    private val image: ProvisionedImage get() = ProvisionedImage(disk, AndroidDiskFs(context!!.filesDir)) { whyDiskInUse(context!!, vm) }
 
     private fun caps(): Caps {
         val ctx = context!!
-        val vm = (ctx.applicationContext as PocketnixApp).vm
         // This call can beat PocketnixApp.onCreate's exemption.
         exemptHiddenApis()
         val phone = AvfEngine.inspectPhone(ctx)
@@ -72,14 +78,15 @@ class ProvisionProvider : ContentProvider() {
             when (method) {
                 "status" -> {
                     out.putBoolean("disk", disk.exists())
-                    out.putBoolean("running", image.running())
+                    out.putBoolean("running", image.inUse() != null)
+                    out.putBoolean("checkpoint", vm.checkpoints.state.value.taken != null)
                 }
 
                 "begin" -> image.begin(arg)
 
                 "commit" -> {
                     image.commit(replace = arg == "replace", sha256 = extras?.getString("sha256"))
-                    (context!!.applicationContext as PocketnixApp).vm.active.forLocal.forgetConfig()
+                    vm.active.forLocal.forgetConfig()
                 }
 
                 "caps" -> for ((k, v) in capsAnswer(caps())) out.putString(k, v)
@@ -114,21 +121,21 @@ class ProvisionProvider : ContentProvider() {
 
 /**
  * The image [disk] and the part file it comes from. Nothing here touches
- * either while [running], whose guest is on [disk]: writes under a running VM
- * corrupt its disk.
+ * either while [inUse] says by what, as writes under a running VM corrupt its
+ * disk.
  *
  * @throws IllegalStateException from a step refused, with why as its message
  */
-internal class ProvisionedImage(private val disk: File, val running: () -> Boolean) {
+internal class ProvisionedImage(private val disk: File, private val fs: DiskFs, val inUse: () -> String?) {
     private val part = File(disk.path + ".part")
 
-    private fun refuseWhileRunning() {
-        if (running()) error("the VM is running")
+    private fun refuseWhileInUse() {
+        inUse()?.let { error(it) }
     }
 
     /** A fresh sparse part file of [size] bytes, given as text. */
     fun begin(size: String?) {
-        refuseWhileRunning()
+        refuseWhileInUse()
         val bytes = size?.toLongOrNull() ?: error("begin needs the image size")
         part.delete()
         RandomAccessFile(part, "rw").use { it.setLength(bytes) }
@@ -136,22 +143,26 @@ internal class ProvisionedImage(private val disk: File, val running: () -> Boole
 
     /** The part file, to write chunks to. @throws FileNotFoundException without a [begin] */
     fun partToWrite(): File {
-        refuseWhileRunning()
+        refuseWhileInUse()
         if (!part.exists()) throw FileNotFoundException("call begin first")
         return part
     }
 
     /** The part file becomes the disk, an existing one only with [replace], and only if it hashes to [sha256] where that's given. */
     fun commit(replace: Boolean, sha256: String?) {
-        refuseWhileRunning()
-        if (!part.exists()) error("nothing to commit; call begin first")
-        if (disk.exists() && !replace) error("a disk image exists; commit with replace to destroy it")
+        fun check() {
+            refuseWhileInUse()
+            if (!part.exists()) error("nothing to commit; call begin first")
+            if (disk.exists() && !replace) error("a disk image exists; commit with replace to destroy it")
+        }
+        check()
         // A write that failed on the phone (a full /data) may not have reached provision.
         sha256?.let { want ->
             val got = sha256(part)
             if (got != want) error("the image on the phone doesn't match what was sent (sha256 $got); provision again")
         }
-        if (!part.renameTo(disk)) error("couldn't move the image into place")
+        // Again: the hash takes minutes, and a VM may have started or a disk come meanwhile.
+        fs.putInPlace(part, disk, ::check)
     }
 }
 
@@ -160,6 +171,9 @@ internal class ProvisionedImage(private val disk: File, val running: () -> Boole
  * leave alone; an engine without a local disk never does.
  */
 fun diskInUse(engine: VmEngine): Boolean = engine.capabilities.localDisk && engine.state.value.up()
+
+/** What forbids touching [vm]'s disk now, or null: what the app does to it ([Vm.diskWorkUnderWay]), or a guest on it ([diskTaken]). */
+internal fun whyDiskInUse(context: Context, vm: Vm): String? = vm.diskWorkUnderWay() ?: "the VM is running".takeIf { diskTaken(context, vm.active.local) }
 
 /** [diskInUse], or another process of the app has the disk, whatever [engine] knows of it. */
 internal fun diskTaken(context: Context, engine: VmEngine): Boolean = diskInUse(engine) || DiskLock.heldElsewhere(context) != null

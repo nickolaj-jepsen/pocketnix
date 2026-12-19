@@ -47,6 +47,9 @@ interface ManagedPhone {
     /** Grows the new image [part] to the disk's size, with the storage balloon. */
     fun grow(part: File)
 
+    /** The finished image [part] becomes [disk], whole also after a power cut. [check] runs right before, and throws to stop it. */
+    fun putInPlace(part: File, check: () -> Unit)
+
     /** Keeps the app's process alive while [ManagedFeature.setup] works; what keeps it ends with the setup. */
     fun keepAlive()
 
@@ -197,16 +200,18 @@ class ManagedFeature(
         val gz = disk.resolveSibling("$name.part")
         Release.download(release.url(name), gz) { done, total -> _setup.value = Setup.Working(done, total, false) }
         Release.verify(release.url(name + Wire.RELEASE_SUM_SUFFIX), gz)
-        val part = File(disk.path + ".part")
+        // Not the part `pocketnix provision` writes to, which may be there too.
+        val part = File(disk.path + ".setup.part")
         Release.unpack(gz, part) { done, total -> _setup.value = Setup.Working(done, total, true) }
         phone.grow(part)
-        // The download takes minutes, and a rename would replace a disk that came meanwhile.
-        if (disk.exists()) {
-            part.delete()
-            gz.delete()
-            throw IOException("a disk image came while this one was set up")
+        phone.putInPlace(part) {
+            // The download takes minutes, and this would replace a disk that came meanwhile.
+            if (disk.exists()) {
+                part.delete()
+                gz.delete()
+                throw IOException("a disk image came while this one was set up")
+            }
         }
-        if (!part.renameTo(disk)) throw IOException("couldn't move the image into place")
         gz.delete()
     }
 
