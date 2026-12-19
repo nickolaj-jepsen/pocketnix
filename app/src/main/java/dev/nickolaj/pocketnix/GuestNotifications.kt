@@ -83,7 +83,17 @@ class GuestNotifications(
             .setOnlyAlertOnce(true)
         if (ask) b.addExtras(Bundle().apply { putBoolean(EXTRA_ASK, true) })
         for ((key, label) in n.buttons.take(Wire.MAX_ASK_CHOICES)) {
-            b.addAction(Notification.Action.Builder(null, label.ifEmpty { key }, answer(guest, n.id, key)).setAuthenticationRequired(key in n.auth).build())
+            val choice = label.ifEmpty { key }
+            val auth = key in n.auth
+            val reply = answer(guest, n.id, key)
+            val action = if (auth) {
+                val name = guests.find(guest)?.name ?: guest
+                val review = ReviewQuestionActivity.intent(context, name, n, choice, reply).setData(uri(guest, n.id, key))
+                PendingIntent.getActivity(context, 0, review, FLAGS)
+            } else {
+                reply
+            }
+            b.addAction(Notification.Action.Builder(null, if (auth) "$choice…" else choice, action).setAuthenticationRequired(auth).build())
         }
         manager.notify(tag(guest), n.androidId, b.build())
         return true

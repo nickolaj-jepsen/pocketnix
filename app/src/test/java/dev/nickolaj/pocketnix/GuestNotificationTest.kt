@@ -100,6 +100,16 @@ class GuestNotificationTest {
     }
 
     @Test
+    fun aPermissionReviewIsPrivateAndNotReplayed() {
+        val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
+        val activities = manifest.getElementsByTagName("activity")
+        val review = (0 until activities.length).map { activities.item(it) as Element }.single { it.getAttribute("android:name") == ".ReviewQuestionActivity" }
+        assertEquals("false", review.getAttribute("android:exported"))
+        assertEquals("true", review.getAttribute("android:noHistory"))
+        assertEquals("true", review.getAttribute("android:excludeFromRecents"))
+    }
+
+    @Test
     fun noOtherAppCanStartTheAlias() {
         val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
         val aliases = manifest.getElementsByTagName("activity-alias")

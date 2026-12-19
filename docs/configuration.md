@@ -242,10 +242,9 @@ questions.
 
 Claude Code in a guest or on a remote can ask for permission on the phone too:
 a notification with what it wants to run, Allow and Deny. The terminal's own prompt
-stays, and the first answer wins. Allow needs the phone unlocked. The notification
-makes a sound but doesn't pop up, since a pop-up has room for one line of the command:
-open it from the shade to see all of it and the buttons. Keep pop-ups off for "Guest
-permission requests" in Android's settings.
+stays, and the first answer wins. Choose **Allow…** in the notification shade to
+unlock the phone and review the full request before confirming. Even an expanded
+notification can cut off part of the command. Cancel leaves the question open.
 
 `pocketnix-guest claude-hook --settings` prints the hooks; merge them into
 `~/.claude/settings.json` yourself, as nothing here edits it. They need Claude Code

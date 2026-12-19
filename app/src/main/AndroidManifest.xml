@@ -41,6 +41,14 @@
             android:exported="false"
             android:targetActivity=".MainActivity" />
 
+        <activity
+            android:name=".ReviewQuestionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Translucent" />
+
         <!-- Asks before the tile or the notification stops the VM under open GUI windows. -->
         <activity
             android:name=".gui.StopActivity"

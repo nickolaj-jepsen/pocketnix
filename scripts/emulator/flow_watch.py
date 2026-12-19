@@ -250,7 +250,11 @@ def prove(m):
     says("on its own channel", n and n["channel"] == "guest-permission", str(n))
     time.sleep(3)
     says("and doesn't pop up", not popped(title)); shot(f"watch-permission-{m.id}")
-    press(title, "Allow")
+    press(title, "Allow…")
+    wait("make deploy")
+    says("the whole request and machine are shown before answering", any(m.name in t and title in t and "make deploy" in t for t in texts()) and p.poll() is None)
+    button = next(n for n in nodes() if n.get("resource-id") == "android:id/button1" and n.get("text", "").lower() == "allow")
+    adb("shell", "input", "tap", *map(str, center(button)))
     a = answer(p)
     says("Allow reaches the hook", a and a[0] == 0 and '"behavior":"allow"' in a[1], str(a))
 
