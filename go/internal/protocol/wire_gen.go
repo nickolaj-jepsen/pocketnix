@@ -65,6 +65,10 @@ const (
 	TypeClipboardRequest = "clipboard-request"
 	// Ends a share or file-write stream ([Done]).
 	TypeDone = "done"
+	// The push of a run's [JobState], to control streams only: as it starts,
+	// as it ends, and when a job-run names it again. The same state may come
+	// twice.
+	TypeJobState = "job-state"
 )
 
 // The version of each feature this tree serves, the values of a Hello's
@@ -84,6 +88,7 @@ const (
 	FeatureNotifyVersion    = 2
 	FeatureClipboardVersion = 1
 	FeatureWatchVersion     = 1
+	FeatureJobsVersion      = 1
 )
 
 // Features is the features map of a peer that serves every feature this tree
@@ -103,6 +108,7 @@ func Features() map[string]int {
 		FeatureNotify:    FeatureNotifyVersion,
 		FeatureClipboard: FeatureClipboardVersion,
 		FeatureWatch:     FeatureWatchVersion,
+		FeatureJobs:      FeatureJobsVersion,
 	}
 }
 
@@ -139,6 +145,8 @@ const (
 	FeatureClipboard = "clipboard"
 	// A light link to a guest the app isn't on: the watch stream.
 	FeatureWatch = "watch"
+	// Jobs the phone boots the guest for: the config's jobs, and running one.
+	FeatureJobs = "jobs"
 )
 
 // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty
@@ -228,6 +236,43 @@ const (
 	GuestClipboardTypes = "clipboard-types"
 	// Answers the agent's current [HostState] as JSON text.
 	GuestHost = "host"
+)
+
+// What must hold on the phone before it starts a [Job].
+const (
+	JobCharging  = "charging"
+	JobUnmetered = "unmetered"
+)
+
+// Limits of jobs.
+const (
+	// The least [Job.IntervalSeconds]: a shorter one counts as this.
+	MinJobIntervalSeconds = 900
+	// The most lines in [JobState.Log].
+	JobLogLines = 20
+	// The most bytes in a line of [JobState.Log].
+	JobLogLineBytes = 500
+)
+
+// Names in a job's config, as regular expressions over the whole name.
+const (
+	JobNamePattern = "[A-Za-z0-9_-]+"
+	// A systemd service, and neither a glob nor a path, which systemctl would
+	// expand.
+	JobUnitPattern = "[A-Za-z0-9:_.@\\\\-]+\\.service"
+)
+
+// [JobState.Phase]: all but the first are final.
+const (
+	JobRunning = "running"
+	JobDone    = "done"
+	// The unit failed, couldn't start, or was skipped by a condition of its
+	// own.
+	JobFailed = "failed"
+	// The agent stopped the unit at [Job.LimitSeconds].
+	JobOverrun = "overrun"
+	// A job-stop ended it.
+	JobStopped = "stopped"
 )
 
 // Limits both sides keep to.
@@ -327,6 +372,16 @@ const (
 	// Ends the transfer Ref: Request.Cancelled when the user backed out,
 	// Request.Error when it failed, otherwise done (a pick, after its files).
 	TypeGuestDone = "guest-done"
+	// Runs the config's job Request.Job as the run Request.Ref, answered once
+	// accepted; what becomes of it arrives as [JobState]. With the current or
+	// last run's Ref it starts nothing and has that run's state pushed again.
+	// The push may come before the answer. Refused with not-found, busy
+	// (another run is under way), disabled (this agent runs no units) or
+	// invalid.
+	TypeJobRun = "job-run"
+	// Stops the run Request.Ref, whose end arrives as a [JobState]. A ref that
+	// isn't under way is no error.
+	TypeJobStop = "job-stop"
 )
 
 const (

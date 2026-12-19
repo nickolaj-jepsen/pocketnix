@@ -109,6 +109,12 @@ let
       version = 1;
       doc = "A light link to a guest the app isn't on: the watch stream.";
     }
+    {
+      name = "FeatureJobs";
+      value = "jobs";
+      version = 1;
+      doc = "Jobs the phone boots the guest for: the config's jobs, and running one.";
+    }
   ];
 in rec {
   # A group's entries by name, as Nix consumers read them.
@@ -390,6 +396,25 @@ in rec {
             Request.Error when it failed, otherwise done (a pick, after its files).
           '';
         }
+        {
+          name = "TypeJobRun";
+          value = "job-run";
+          doc = ''
+            Runs the config's job Request.Job as the run Request.Ref, answered once
+            accepted; what becomes of it arrives as [JobState]. With the current or
+            last run's Ref it starts nothing and has that run's state pushed again. The
+            push may come before the answer. Refused with not-found, busy (another run
+            is under way), disabled (this agent runs no units) or invalid.
+          '';
+        }
+        {
+          name = "TypeJobStop";
+          value = "job-stop";
+          doc = ''
+            Stops the run Request.Ref, whose end arrives as a [JobState]. A ref that
+            isn't under way is no error.
+          '';
+        }
       ];
     };
     events = {
@@ -509,6 +534,14 @@ in rec {
           name = "TypeDone";
           value = "done";
           doc = "Ends a share or file-write stream ([Done]).";
+        }
+        {
+          name = "TypeJobState";
+          value = "job-state";
+          doc = ''
+            The push of a run's [JobState], to control streams only: as it starts, as it
+            ends, and when a job-run names it again. The same state may come twice.
+          '';
         }
       ];
     };
@@ -756,6 +789,90 @@ in rec {
           name = "MaxAskChoices";
           value = 3;
           doc = "Caps a question's choices: Android shows no more buttons.";
+        }
+      ];
+    };
+    jobConditions = {
+      doc = "What must hold on the phone before it starts a [Job].";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "JobCharging";
+          value = "charging";
+        }
+        {
+          name = "JobUnmetered";
+          value = "unmetered";
+        }
+      ];
+    };
+    jobPhases = {
+      doc = "[JobState.Phase]: all but the first are final.";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "JobRunning";
+          value = "running";
+        }
+        {
+          name = "JobDone";
+          value = "done";
+        }
+        {
+          name = "JobFailed";
+          value = "failed";
+          doc = "The unit failed, couldn't start, or was skipped by a condition of its own.";
+        }
+        {
+          name = "JobOverrun";
+          value = "overrun";
+          doc = "The agent stopped the unit at [Job.LimitSeconds].";
+        }
+        {
+          name = "JobStopped";
+          value = "stopped";
+          doc = "A job-stop ended it.";
+        }
+      ];
+    };
+    jobLimits = {
+      doc = "Limits of jobs.";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "MinJobIntervalSeconds";
+          value = 900;
+          doc = "The least [Job.IntervalSeconds]: a shorter one counts as this.";
+        }
+        {
+          name = "JobLogLines";
+          value = 20;
+          targets = ["go"];
+          doc = "The most lines in [JobState.Log].";
+        }
+        {
+          name = "JobLogLineBytes";
+          value = 500;
+          targets = ["go"];
+          doc = "The most bytes in a line of [JobState.Log].";
+        }
+      ];
+    };
+    # Nix's builtins.match, Go's regexp and Kotlin's Regex read them: the doubled backslash in the
+    # unit's brackets is one to each.
+    jobNames = {
+      doc = "Names in a job's config, as regular expressions over the whole name.";
+      targets = ["go" "kotlin"];
+      entries = [
+        {
+          name = "JobNamePattern";
+          value = "[A-Za-z0-9_-]+";
+        }
+        {
+          name = "JobUnitPattern";
+          value = "[A-Za-z0-9:_.@\\\\-]+\\.service";
+          targets = ["go"];
+          doc = "A systemd service, and neither a glob nor a path, which systemctl would expand.";
         }
       ];
     };

@@ -64,7 +64,8 @@ type Request struct {
 	Reason       uint32 `json:"reason,omitempty"`
 
 	// Transfers: the Event's Ref a guest-done answers, and how it ended;
-	// set-clipboard's MIME types.
+	// set-clipboard's MIME types. A job-run's and job-stop's Ref is the app's own
+	// name for the run, new for each.
 	Ref       string   `json:"ref,omitempty"`
 	Cancelled bool     `json:"cancelled,omitempty"`
 	Error     string   `json:"error,omitempty"`
@@ -90,6 +91,9 @@ type Request struct {
 	Selections  *Selections `json:"selections,omitempty"`
 	Packages    []string    `json:"packages,omitempty"`
 	Package     string      `json:"package,omitempty"`
+
+	// Job is a job-run's: a [Job.Name].
+	Job string `json:"job,omitempty"`
 }
 
 // Envelope is the part of every JSON message a receiver reads first.
@@ -194,6 +198,9 @@ type Config struct {
 	// Audio says the agent serves [StreamAudio]: the guest has a sound
 	// pipe. The agent sets it; a reload may turn it on or off.
 	Audio bool `json:"audio,omitempty"`
+	// Jobs are what the app boots the guest for. Only an agent that serves
+	// [FeatureJobs] runs them.
+	Jobs []Job `json:"jobs,omitempty"`
 }
 
 // Managed is a managed guest's: Flake is its own flake's directory.

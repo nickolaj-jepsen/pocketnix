@@ -80,6 +80,9 @@ object Wire {
     /** Ends a share or file-write stream ([Done]). */
     const val TYPE_DONE = "done"
 
+    /** The push of a run's [JobState], to control streams only: as it starts, as it ends, and when a job-run names it again. The same state may come twice. */
+    const val TYPE_JOB_STATE = "job-state"
+
     // The version of each feature this tree serves, the values of a Hello's features map. A change to a feature that a peer must know of bumps its version.
     const val FEATURE_TERMINAL_VERSION = 2
     const val FEATURE_FORWARD_VERSION = 1
@@ -94,6 +97,7 @@ object Wire {
     const val FEATURE_NOTIFY_VERSION = 2
     const val FEATURE_CLIPBOARD_VERSION = 1
     const val FEATURE_WATCH_VERSION = 1
+    const val FEATURE_JOBS_VERSION = 1
 
     // Feature names, the keys of a Hello's features map. A peer that sends the map serves only the features in it.
 
@@ -136,6 +140,9 @@ object Wire {
     /** A light link to a guest the app isn't on: the watch stream. */
     const val FEATURE_WATCH = "watch"
 
+    /** Jobs the phone boots the guest for: the config's jobs, and running one. */
+    const val FEATURE_JOBS = "jobs"
+
     // Frame types of [WriteFrame]'s [type u8][length u32 BE][payload]: on pty streams, on file streams opened with FileOpen, and on hostfs streams.
 
     /** Terminal bytes: keyboard input from the app, output from the guest. */
@@ -173,6 +180,31 @@ object Wire {
 
     /** The app's: a HostFSReply, and a read's bytes, laid out as a request is. */
     const val FRAME_HOST_FS_REPLY = 0x31
+
+    // What must hold on the phone before it starts a [Job].
+    const val JOB_CHARGING = "charging"
+    const val JOB_UNMETERED = "unmetered"
+
+    // Limits of jobs.
+
+    /** The least [Job.IntervalSeconds]: a shorter one counts as this. */
+    const val MIN_JOB_INTERVAL_SECONDS = 900
+
+    // Names in a job's config, as regular expressions over the whole name.
+    const val JOB_NAME_PATTERN = "[A-Za-z0-9_-]+"
+
+    // [JobState.Phase]: all but the first are final.
+    const val JOB_RUNNING = "running"
+    const val JOB_DONE = "done"
+
+    /** The unit failed, couldn't start, or was skipped by a condition of its own. */
+    const val JOB_FAILED = "failed"
+
+    /** The agent stopped the unit at [Job.LimitSeconds]. */
+    const val JOB_OVERRUN = "overrun"
+
+    /** A job-stop ended it. */
+    const val JOB_STOPPED = "stopped"
 
     // Limits both sides keep to.
 
@@ -274,6 +306,12 @@ object Wire {
 
     /** Ends the transfer Ref: Request.Cancelled when the user backed out, Request.Error when it failed, otherwise done (a pick, after its files). */
     const val TYPE_GUEST_DONE = "guest-done"
+
+    /** Runs the config's job Request.Job as the run Request.Ref, answered once accepted; what becomes of it arrives as [JobState]. With the current or last run's Ref it starts nothing and has that run's state pushed again. The push may come before the answer. Refused with not-found, busy (another run is under way), disabled (this agent runs no units) or invalid. */
+    const val TYPE_JOB_RUN = "job-run"
+
+    /** Stops the run Request.Ref, whose end arrives as a [JobState]. A ref that isn't under way is no error. */
+    const val TYPE_JOB_STOP = "job-stop"
 
     /** A managed guest's user, as a regular expression over the whole name. Go's regexp, Kotlin's Regex and Nix's POSIX builtins.match all read it, so it stays within what they share. */
     const val USER_NAME_PATTERN = "[a-z_][a-z0-9_-]{0,31}"
