@@ -93,9 +93,10 @@ class Checkpoint(
     /** Deletes the checkpoint; the disk stays as it is. */
     fun keep() {
         if (fs.inode(copy) == null) throw IOException("There is no checkpoint to delete.")
-        // First, as the note of a deleted file could match the next one to get its inode number.
-        fs.delete(note)
-        fs.delete(copy)
+        // A kill mustn't leave a usable checkpoint without its choices. Keep its inode until the note is gone.
+        fs.rename(copy, part)
+        fs.syncDir()
+        clear()
         fs.syncDir()
     }
 
@@ -127,7 +128,7 @@ class Checkpoint(
      */
     fun sweepPart() = fs.delete(part)
 
-    /** Back to no checkpoint, from anywhere in [take] before the copy has its name. The note goes first, as in [keep]. */
+    /** Removes an unnamed copy. Its note goes first, before another file can get its inode number. */
     private fun clear() {
         fs.delete(noteTmp)
         fs.delete(note)

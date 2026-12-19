@@ -119,13 +119,12 @@ class CheckpointTest {
     private fun checkKeep(phone: Phone, step: String) {
         assertArrayEquals("$step: the disk", NEW, phone.disk.readBytes())
         if (phone.copy.exists()) assertArrayEquals("$step: the copy", OLD, phone.copy.readBytes())
-        if (phone.note.exists()) assertTrue("$step: no note outlives its file", phone.copy.exists())
+        if (phone.note.exists()) assertTrue("$step: no note outlives its file", phone.copy.exists() || File(phone.dir, "disk.checkpoint.part").exists())
         phone.nextStart()
         assertArrayEquals("$step: the disk after the next start", NEW, phone.disk.readBytes())
         assertEquals("$step: the choices stay", emptyList<String>(), phone.restored)
         if (phone.copy.exists()) {
-            phone.checkpoint().discard(phone::restore)
-            assertArrayEquals("$step: it can still go back", OLD, phone.disk.readBytes())
+            checkGoingBack(phone, step)
             assertEquals("$step: and a power cut can't undo that", 0, phone.fs.unsyncedNames)
         } else {
             assertEquals("$step: nothing is left", setOf("disk.img", "disk.balloon"), phone.names)
