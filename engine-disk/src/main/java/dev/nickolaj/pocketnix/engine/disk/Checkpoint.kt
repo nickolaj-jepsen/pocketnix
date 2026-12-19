@@ -46,7 +46,7 @@ class Checkpoint(
     /**
      * Copies the disk, which nothing may write meanwhile: the caller holds [DiskLock]. False when [stop], asked all along,
      * ended it. Then, as when it throws, there is no checkpoint. The exception: one that couldn't be made durable is
-     * reported as a failure and stays, as [taken] says.
+     * reported as a failure and stays, as [taken] says. Refused while [reconcile] still has a [discard] to finish.
      *
      * [managed] comes back with the disk, through [discard]. Free space under [reserve] ends the copy. [progress] gets the
      * bytes read, at most `total`, after each [BUFFER].
@@ -54,6 +54,8 @@ class Checkpoint(
     fun take(managed: JSONObject?, reserve: Long, stop: () -> Boolean, progress: (done: Long, total: Long) -> Unit): Boolean {
         if (fs.inode(copy) != null) throw IOException("There is a checkpoint already. Keep or discard it first.")
         if (fs.inode(disk) == null) throw IOException("There is no disk to copy.")
+        // Its note goes in clear(), and with it the only copy of what is still to be restored.
+        if (unfinished() != null) throw IOException("Going back to the last checkpoint isn't finished. Restart the app first.")
         clear()
         if (fs.free() < needed(reserve)) throw noRoom()
         val whole = try {
@@ -102,13 +104,12 @@ class Checkpoint(
     fun reconcile(restore: (JSONObject) -> Unit) {
         fs.delete(noteTmp)
         if (fs.inode(note) == null) return
-        val of = readNote()
         val copyInode = fs.inode(copy)
         if (copyInode != null) {
-            if (of?.inode != copyInode) fs.delete(note)
+            if (readNote()?.inode != copyInode) fs.delete(note)
             return
         }
-        if (of != null && of.inode == fs.inode(disk)) of.managed?.let(restore)
+        unfinished()?.managed?.let(restore)
         fs.delete(note)
         // Or a power cut brings the note back, and the next start restores over newer choices.
         fs.syncDir()
@@ -187,6 +188,9 @@ class Checkpoint(
         fs.syncDir()
         fs.rename(part, copy)
     }
+
+    /** The note of a [discard] whose disk is in place and whose [restore][reconcile] isn't known to have run, else null. */
+    private fun unfinished(): Note? = if (fs.inode(note) == null) null else readNote()?.takeIf { it.inode == fs.inode(disk) }
 
     private fun readNote(): Note? {
         val text = note.readText()

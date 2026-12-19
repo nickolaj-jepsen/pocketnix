@@ -303,6 +303,17 @@ class CheckpointTest {
     }
 
     @Test
+    fun noCheckpointIsMadeWhileADiscardIsUnfinished() {
+        val phone = Phone().takeThenChange()
+        assertThrows(IOException::class.java) { phone.checkpoint().discard { throw IOException("full") } }
+        assertThrows(IOException::class.java) { phone.take() }
+        assertFalse(phone.copy.exists())
+        phone.nextStart()
+        assertEquals("the choices weren't lost", listOf("alice"), phone.restored)
+        assertTrue("and then it can be made", phone.take())
+    }
+
+    @Test
     fun aNoteOfAnotherFileRestoresNothing() {
         fun foreign(phone: Phone) = phone.note.writeText("""{"inode": 1, "managed": {"user": "mallory"}}""")
 
