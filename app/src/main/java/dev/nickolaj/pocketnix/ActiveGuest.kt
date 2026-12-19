@@ -156,6 +156,12 @@ class ActiveGuest(
     /** The start that [holdDisk] ends with, by what it prepares; null leaves the VM off. */
     private var afterHold: ((VmEngine) -> Unit)? = null
 
+    /** [stopLocal] is taking the local VM down; [_stopping] says so too while that's the active guest. */
+    private val localStopping = MutableStateFlow(false)
+
+    /** How often the local VM was started here: another count is another VM than before, though it was up both times. */
+    private val localBoots = MutableStateFlow(0)
+
     private val _removeFailed = MutableStateFlow<GuestRecord.Remote?>(null)
 
     /** The remote the last [remove] couldn't finish, which it may have left half done; null after one that did. */
@@ -247,6 +253,8 @@ class ActiveGuest(
             control.stop()
             control.clear()
             changeRecord { store.activate(to.id) }
+            // The active guest is now the one on its way down, so a start waits for that.
+            if (to is GuestRecord.Local && localStopping.value) _stopping.value = true
             to
         }
     }
@@ -315,6 +323,7 @@ class ActiveGuest(
 
     private fun boot(e: VmEngine) {
         if (e === local) {
+            localBoots.value++
             beforeLocalBoot(localSettings.memoryMb, e.memoryBesideRamMib)
             e.start(localSettings::vm, console)
         } else {
@@ -325,7 +334,7 @@ class ActiveGuest(
     }
 
     /**
-     * Starts the local VM and nothing else, whichever guest is active.
+     * Starts the local VM and nothing else, whichever guest is active; a stop of it in progress finishes first, as does [holdDisk].
      *
      * @return false when it's up already, or may not boot
      */
@@ -334,7 +343,15 @@ class ActiveGuest(
             afterHold = afterHold ?: {}
             return true
         }
-        if (!local.capabilities.power || local.state.value.up() || !mayBoot()) return false
+        if (!local.capabilities.power) return false
+        if (localGoingDown()) {
+            scope.launch {
+                combine(localStopping, _stopping) { _, _ -> localGoingDown() }.first { !it }
+                startLocal()
+            }
+            return true
+        }
+        if (local.state.value.up() || !mayBoot()) return false
         // What runs it may be another since, and the app follows the engine it's connected to.
         if (engine.value !== local) followLocalEngine()
         boot(local)
@@ -355,6 +372,38 @@ class ActiveGuest(
         if (_stopping.value) return
         _stopping.value = true
         scope.launch { stopActive() }
+    }
+
+    private fun localGoingDown() = localStopping.value || (_stopping.value && guest.value is GuestRecord.Local)
+
+    /**
+     * Stops the local VM and nothing else, whichever guest is active: [ask] has its agent power it off, or says with false
+     * that it can't, and what isn't down in time is stopped hard. Returns once the VM that was up is down, at once if none was.
+     *
+     * A start of it meanwhile boots it after that, and isn't undone by this. A stop of it already in progress is waited for
+     * in place of [ask]. Under [holdDisk] the VM stays off after that, as with [stop].
+     */
+    suspend fun stopLocal(ask: suspend () -> Boolean) {
+        if (_diskHeld.value) afterHold = null
+        val e = local
+        val boot = localBoots.value
+        fun ended() = !e.state.value.up() || localBoots.value != boot
+        fun othersStop() = _diskHeld.value || localGoingDown()
+        // Again after each: a hold cut short leaves the VM up, and another stop may have begun by then.
+        while (!ended() && othersStop()) {
+            combine(e.state, localBoots, _diskHeld, _stopping, localStopping) { _, _, _, _, _ -> ended() || !othersStop() }.first { it }
+        }
+        if (ended()) return
+        localStopping.value = true
+        if (guest.value is GuestRecord.Local) _stopping.value = true
+        try {
+            powerDown(e, ask)
+            e.state.first { !it.up() }
+        } finally {
+            localStopping.value = false
+            // Behind a remote it's that one's. A switch here meanwhile made it this stop's.
+            if (guest.value is GuestRecord.Local) _stopping.value = false
+        }
     }
 
     /** [_stopping] is on, and goes off when the active guest is down, or told to be. */

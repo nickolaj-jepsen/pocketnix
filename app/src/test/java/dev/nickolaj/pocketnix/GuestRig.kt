@@ -107,6 +107,9 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
     var unmet: List<String> = emptyList()
     var forceStops = 0
 
+    /** A hard stop takes its time, as one does in a process of its own: [state] is then the test's to end. */
+    var slowToStop = false
+
     /** Called as a start begins. */
     var onStart: () -> Unit = {}
 
@@ -131,7 +134,7 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
 
     override fun forceStop() {
         forceStops++
-        state.value = VmState.Stopped
+        if (!slowToStop) state.value = VmState.Stopped
     }
 }
 

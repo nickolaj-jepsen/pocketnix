@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.service.tileLine
 import dev.nickolaj.pocketnix.service.vmNotice
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,6 +63,26 @@ class ActiveGuestControlsTest {
         assertEquals(VmState.Running, rig.local.state.value)
         assertEquals(0, rig.local.forceStops)
         assertEquals("the remote stays active", deskRecord.transport, (rig.store.active.value as GuestRecord.Remote).transport)
+    }
+
+    @Test
+    fun stoppingTheLocalVmBehindARemoteLeavesItConnected() {
+        localBehindRemote()
+        val up = rig.control.link.value
+        val stopping = CopyOnWriteArrayList<Boolean>()
+        rig.launch { rig.active.stopping.collect { stopping += it } }
+        rig.onHost {
+            rig.active.stopLocal {
+                rig.local.state.value = VmState.Stopped
+                true
+            }
+        }
+        assertEquals(VmState.Stopped, rig.active.local.state.value)
+        assertEquals("no hard stop", 0, rig.local.forceStops)
+        assertEquals("the same connection", up, rig.control.link.value)
+        assertEquals(VmState.Running, rig.active.engine.value.state.value)
+        assertEquals(0, desk.tabsEnded.get())
+        assertEquals("it says nothing of the active guest", listOf(false), stopping.toList())
     }
 
     @Test
