@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.engine.VmSettings
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.lang.reflect.Modifier
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -80,6 +81,23 @@ class VmHostTest {
             await("failure $times") { client.states.count { it.state == VmStatusParcel.FAILED } == times }
             assertEquals("no disk", client.states.last().failure)
         }
+    }
+
+    /** The process may end on [VmHost.state]'s word, and its client would take that for a crash. */
+    @Test
+    fun theClientHearsOfTheEndFirst() {
+        start()
+        val then = CopyOnWriteArrayList<VmState>()
+        host.attach(object : IVmClient.Stub() {
+            override fun onState(status: VmStatusParcel) {
+                if (status.state == VmStatusParcel.STOPPED) then += host.state.value
+            }
+
+            override fun settings(): VmSettingsParcel = settings.parcel()
+        })
+        host.forceStop()
+        await("the word of it") { then.isNotEmpty() }
+        assertEquals(VmState.Running, then.first())
     }
 
     @Test

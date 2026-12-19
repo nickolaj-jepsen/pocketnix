@@ -89,8 +89,7 @@ object KnobRegistry {
     val forceNoAvf = Knob("forceNoAvf", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = false)
 
     /**
-     * The local VM runs in a process of its own, which outlives the app's. Debug builds alone, until it has run on a phone.
-     * A VM that runs already stays where it is, whatever this says.
+     * The local VM runs in a process of its own, which outlives the app's. A VM that runs already stays where it is, whatever this says.
      */
     val vmProcess = Knob("vmProcess", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.BEFORE_BOOT, perGuest = false)
 

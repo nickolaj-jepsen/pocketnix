@@ -1,17 +1,38 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.vmproc.HostedVm
+import java.io.Closeable
 import java.io.IOException
 import java.nio.file.Files
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** A guest's agent with something that mustn't sleep. */
+private class AwakeAgent : Closeable {
+    private val agent = FakeAgent { c ->
+        if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+            c.send("""{"type":"wake","held":true,"holders":[{"who":"rsync","why":"backup"}]}""")
+            while (true) {
+                val req = c.readJson() ?: break
+                c.send(JSONObject().put("type", req.optString("type")).put("id", req.optInt("id")))
+            }
+        }
+    }
+    val dialer get() = agent.dialer
+
+    override fun close() = agent.close()
+}
 
 /**
  * Which foreground service keeps what's up. [VmService] ends on a notice that's off, so wherever it's needed the notice
@@ -73,6 +94,31 @@ class KeepersTest {
         rig.onMain { rig.vm.stop() }
         awaitOff(true)
         assertEquals("the VM runs on", VmState.Running, avf.engine.state.value)
+    }
+
+    /** Each guest's wake lock is the service's that keeps it. */
+    @Test
+    fun onlyTheKeeperOfAGuestHoldsThePhoneAwakeForIt() {
+        for (own in listOf(false, true)) {
+            val files = Files.createTempDirectory("awake").toFile()
+            val awake = AwakeAgent()
+            val vm = HostedVm("avf", awake.dialer)
+            VmRig(files, awake.dialer, hosted = listOf(vm.hosted)).use { r ->
+                r.onMain {
+                    setKnob(r.vm.settings, r.vm.knobs, "vmProcess", "$own")
+                    r.vm.start()
+                }
+                r.await("the guest's inhibitor") { r.vm.wakeHolders.value != null }
+                if (own) {
+                    r.await("its own process to hold it") { vm.host.wake.value?.contains("backup") == true }
+                    assertNull(r.onMain { r.vm.wakeHoldersHere.value })
+                } else {
+                    r.await("the app to hold it") { r.vm.wakeHoldersHere.value?.single()?.why == "backup" }
+                }
+            }
+            awake.close()
+            files.deleteRecursively()
+        }
     }
 
     /** Then the app's service, and its binding, are all that keeps the VM's process. */
