@@ -69,7 +69,8 @@ func (n *notifications) open(a *ask) error {
 	if len(n.asks) >= maxAsks {
 		return protocol.Errorf(protocol.CodeBusy, "%d questions are open already", maxAsks)
 	}
-	a.ev.Notification = n.idLocked(0)
+	n.lastAsk++
+	a.ev.Notification = n.lastAsk | askBit
 	n.asks = append(n.asks, a)
 	return nil
 }
@@ -110,8 +111,8 @@ func (n *notifications) settle(match func(*ask) bool, reply protocol.GuestReply)
 	})
 }
 
-// answerAsk settles the open question req names; mine is false when none is.
-func (n *notifications) answerAsk(req protocol.Request) (mine bool, err error) {
+// answerAsk settles the question req names, ignoring late answers.
+func (n *notifications) answerAsk(req protocol.Request) error {
 	n.mu.Lock()
 	i := slices.IndexFunc(n.asks, func(a *ask) bool { return a.ev.Notification == req.Notification })
 	var a *ask
@@ -120,17 +121,17 @@ func (n *notifications) answerAsk(req protocol.Request) (mine bool, err error) {
 	}
 	n.mu.Unlock()
 	if a == nil {
-		return false, nil
+		return nil
 	}
 	reply := protocol.GuestReply{Cancelled: true}
 	if req.Type == protocol.TypeNotifyAction {
 		if !slices.ContainsFunc(a.ev.Actions, func(c protocol.NotifyAction) bool { return c.Key == req.Key }) {
-			return true, protocol.Errorf(protocol.CodeInvalid, "the question has no choice %q", req.Key)
+			return protocol.Errorf(protocol.CodeInvalid, "the question has no choice %q", req.Key)
 		}
 		reply = protocol.GuestReply{Text: req.Key}
 	}
 	n.settle(func(b *ask) bool { return b == a }, reply)
-	return true, nil
+	return nil
 }
 
 // cancelAsks serves GuestAskCancel.

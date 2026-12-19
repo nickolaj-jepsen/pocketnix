@@ -16,22 +16,23 @@ import (
 type notifications struct {
 	core agentCore
 
-	mu   sync.Mutex
-	last uint32
-	subs map[chan protocol.GuestEvent]struct{}
+	mu            sync.Mutex
+	last, lastAsk uint32
+	subs          map[chan protocol.GuestEvent]struct{}
 	// asks are the open questions, oldest first.
 	asks []*ask
 }
 
-// newNotifications starts the ids at a random one: an app may still show a
-// question from before an agent restart, and a new one with its id would take
-// that one's answer. It leaves room below the top of an int32, as which
-// libnotify, and so notify-send's --print-id and --replace-id, holds an id.
+// Start both sequences at random: a notice left on the phone across an
+// agent restart shouldn't answer a new one.
 func newNotifications(core agentCore) *notifications {
-	return &notifications{core: core, last: rand.Uint32N(1 << 30)}
+	return &notifications{core: core, last: rand.Uint32N(1 << 30), lastAsk: rand.Uint32N(askBit)}
 }
 
 const (
+	// libnotify holds signed ids. Reserve the other half for questions:
+	// an ordinary replacement must never change what an answer approves.
+	askBit uint32 = 1 << 31
 	// maxActions bounds a notification's actions; Android shows three buttons.
 	maxActions = 16
 	// subscriberBacklog is how many events a slow subscriber may fall behind before losing some.
@@ -42,18 +43,13 @@ const (
 func (n *notifications) id(replaces uint32) uint32 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.idLocked(replaces)
-}
-
-// idLocked is id with n.mu held.
-func (n *notifications) idLocked(replaces uint32) uint32 {
 	if replaces != 0 {
 		// A replaced id handed out before a restart mustn't come round again soon.
 		n.last = max(n.last, replaces)
 		return replaces
 	}
 	n.last++
-	if n.last == 0 {
+	if n.last == askBit {
 		n.last = 1
 	}
 	return n.last
@@ -90,6 +86,9 @@ func (n *notifications) publish(ev protocol.GuestEvent) {
 
 // guestNotify serves GuestNotify and GuestNotifyClose.
 func (n *notifications) guestNotify(req protocol.GuestRequest) (protocol.GuestReply, error) {
+	if req.Replaces&askBit != 0 || req.ID&askBit != 0 {
+		return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "reserved question id")
+	}
 	if req.Type == protocol.GuestNotifyClose {
 		if req.ID == 0 {
 			return protocol.GuestReply{}, protocol.Errorf(protocol.CodeInvalid, "no notification id")
@@ -145,8 +144,8 @@ func (n *notifications) fromApp(req protocol.Request) error {
 			ev.Reason = protocol.ClosedDismissed
 		}
 	}
-	if mine, err := n.answerAsk(req); mine {
-		return err
+	if req.Notification&askBit != 0 {
+		return n.answerAsk(req)
 	}
 	n.publish(ev)
 	return nil

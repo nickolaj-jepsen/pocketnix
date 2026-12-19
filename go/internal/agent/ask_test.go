@@ -243,6 +243,24 @@ func TestNotifyRefusesAuth(t *testing.T) {
 	wantCode(t, err, protocol.CodeInvalid)
 }
 
+func TestANotificationCannotReplaceOrCloseAQuestion(t *testing.T) {
+	h, _, _, sock := startIntegrations(t, nil)
+	ctl := connectApp(t, h)
+	reply := guestAsync(sock, question(""))
+	id := waitAsks(t, ctl, 1)[0].Notification
+	_, err := client.GuestCall(sock, protocol.GuestRequest{
+		Type: protocol.GuestNotify, Replaces: id, Body: "build done",
+		Actions: []protocol.NotifyAction{{Key: "yes", Label: "OK"}},
+	})
+	wantCode(t, err, protocol.CodeInvalid)
+	_, err = client.GuestCall(sock, protocol.GuestRequest{Type: protocol.GuestNotifyClose, ID: id})
+	wantCode(t, err, protocol.CodeInvalid)
+	must(t, ctl.NotifyAction(id, "no"))
+	if r := result(t, reply); r.err != nil || r.reply.Text != "no" {
+		t.Errorf("reply = %+v, %v", r.reply, r.err)
+	}
+}
+
 // TestQuestionsHaveIdsOfTheirOwn: no two open questions share one, nor does a notification.
 func TestQuestionsHaveIdsOfTheirOwn(t *testing.T) {
 	h, _, _, sock := startIntegrations(t, nil)

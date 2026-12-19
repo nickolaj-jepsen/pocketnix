@@ -348,8 +348,9 @@ guest isn't the active one, since that state ends with the stream that sent it l
   program, and nobody should answer one that's gone. A choice may need the phone's
   unlock, which an older app wouldn't ask for, so only an app that does is asked.
   Such a question never pops up: a pop-up has the buttons beside one line of the text.
-  Ids are unique across agent restarts: a question still in the shade can't
-  answer a newer one.
+  Questions have their own range of ids, so an ordinary notification can't
+  replace one and claim its buttons. Each agent starts at a random id to
+  avoid reusing one still in the shade after a restart.
 - Clipboard: a guest copy sets Android's. Android only lets an app read the
   clipboard while focused, so the app sends it on focus for a local guest, and
   for a remote only if the user opted that machine in. That consent names the
