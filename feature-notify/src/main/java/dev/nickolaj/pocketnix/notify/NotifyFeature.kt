@@ -104,6 +104,10 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     // user answered them, by guest id. Main thread only.
     private val shown = HashMap<String, MutableSet<Long>>()
 
+    // Withdrawn questions, by guest id: Android withdraws one only after the
+    // cancel returns, so [GuestNotices.asks] may still list it. Main thread only.
+    private val withdrawn = HashMap<String, MutableSet<Long>>()
+
     // Whose questions a stop withdraws, also when a dropped link came first.
     private var last: String? = null
 
@@ -119,14 +123,14 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         val guest = host.guest.value.id
         live = Live(guest, host.control, scope)
         last = guest
-        shown[guest] = notices.asks(guest).toMutableSet()
+        findShown(guest)
     }
 
     override fun detach(closeWindows: Boolean) {
         live = null
         if (!closeWindows) return
         // A watch that took over already carries its questions.
-        last?.takeIf { it !in watched }?.let { guest -> shown.remove(guest)?.forEach { notices.cancel(guest, it) } }
+        last?.takeIf { it !in watched }?.let { guest -> takeDown(guest, shown.remove(guest).orEmpty()) }
         last = null
     }
 
@@ -137,7 +141,7 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
      */
     fun watch(guest: String, control: ControlChannel, scope: CoroutineScope) {
         watched[guest] = Live(guest, control, scope)
-        shown[guest] = notices.asks(guest).toMutableSet()
+        findShown(guest)
     }
 
     /**
@@ -148,7 +152,19 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         watched.remove(guest)
         if (!withdraw || live?.guest == guest) return
         // Also what an earlier process posted, without a watch in this one.
-        for (id in shown.remove(guest).orEmpty() + notices.asks(guest)) notices.cancel(guest, id)
+        takeDown(guest, shown.remove(guest).orEmpty() + notices.asks(guest))
+    }
+
+    private fun findShown(guest: String) {
+        val listed = notices.asks(guest)
+        val leaving = withdrawn.remove(guest).orEmpty() intersect listed
+        if (leaving.isNotEmpty()) withdrawn[guest] = leaving.toMutableSet()
+        shown[guest] = (listed - leaving).toMutableSet()
+    }
+
+    private fun takeDown(guest: String, ids: Set<Long>) {
+        withdrawn.getOrPut(guest) { mutableSetOf() } += ids
+        for (id in ids) notices.cancel(guest, id)
     }
 
     /**
@@ -180,6 +196,7 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         ids -= ended
         for (n in open) {
             if (!ids.add(n.id)) continue
+            withdrawn[guest]?.remove(n.id)
             // The guest mustn't wait for an answer to a question nobody sees.
             if (!notices.post(guest, n, ask = true)) answer(guest, n.id, null)
         }

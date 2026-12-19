@@ -352,6 +352,32 @@ class NotifyFeatureTest {
         assertEquals(null, notices.log.poll())
     }
 
+    /** Android withdraws a notification after [GuestNotices.cancel] returns, so [Notices.shade] still has it here. */
+    @Test
+    fun aWatchRightAfterAWithdrawalPostsTheOpenQuestionsAgain() = withWatchedDesk { feature, notices, asker, _ ->
+        asker.connected().push(1)
+        assertEquals("ask local 1 Q []", notices.next())
+        notices.shade["local"] = setOf(1)
+        harness.onHost {
+            feature.detach(closeWindows = true)
+            feature.watch("local", harness.control, harness.scope)
+            feature.pushed("local", asks(1))
+        }
+        assertEquals("as when its guest is left for another", listOf("cancel local 1", "ask local 1 Q []"), List(2) { notices.next() })
+
+        harness.onHost {
+            feature.unwatch("desk", withdraw = true)
+            feature.watch("desk", harness.control, harness.scope)
+            feature.pushed("desk", asks(3))
+        }
+        assertEquals("as when its switch goes off and on", listOf("cancel desk 3", "ask desk 3 Q []"), List(2) { notices.next() })
+        harness.onHost {
+            feature.watch("desk", harness.control, harness.scope)
+            feature.pushed("desk", asks(3))
+        }
+        assertEquals("one posted since isn't posted twice", null, notices.log.poll())
+    }
+
     @Test
     fun stoppingTheActiveGuestKeepsAWatchedOnesQuestions() = withWatchedDesk { feature, notices, asker, _ ->
         asker.connected().push(1)
