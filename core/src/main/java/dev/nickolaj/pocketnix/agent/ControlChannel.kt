@@ -97,6 +97,9 @@ class ControlChannel(
     private var job: Job? = null
     private val connections = AtomicLong()
 
+    /** What the agent said is taken under it, and [stop] cuts that off: what its thread still has in hand by then is no one's. */
+    private val gate = Any()
+
     private val kind = stream
 
     @Volatile private var stream: AgentStream? = null
@@ -145,12 +148,18 @@ class ControlChannel(
                 try {
                     val (opened, hello) = dialer.open(Protocol.hello(kind, appVersion, features))
                     s = opened
-                    // stop() ran while this dialed: the stream is no one's.
-                    if (!isActive) break
-                    stream = s
-                    unsupported.clear()
                     val up = Link.Up(peerText(hello.optString("agent")), hello.optBoolean("storageBalloon"), Protocol.features(hello), connections.incrementAndGet())
-                    _link.value = up
+                    val wanted = synchronized(gate) {
+                        isActive.also {
+                            if (it) {
+                                stream = s
+                                unsupported.clear()
+                                _link.value = up
+                            }
+                        }
+                    }
+                    // stop() ran while this dialed: the stream is no one's.
+                    if (!wanted) break
                     Log.i(TAG, "control stream up (agent ${up.agentVersion})")
                     backoff = minBackoffMs
                     booting = false
@@ -163,7 +172,7 @@ class ControlChannel(
                     }
                 } catch (e: AgentException) {
                     Log.w(TAG, "agent refused the control stream: ${e.message}")
-                    _link.value = Link.Refused(peerText(e.message ?: "refused"), e.code)
+                    synchronized(gate) { if (isActive) _link.value = Link.Refused(peerText(e.message ?: "refused"), e.code) }
                     return@launch
                 } catch (e: IOException) {
                     // Expected while the guest boots; the agent listens late.
@@ -171,11 +180,13 @@ class ControlChannel(
                     Log.w(TAG, "control stream failed", e)
                 } finally {
                     s?.let { runCatching { it.close() } }
-                    if (stream === s) stream = null
-                    // A cancelled job's cleanup mustn't touch the link its successor owns.
-                    if (isActive) {
-                        pending?.answer?.complete(Result.failure(IOException("control stream closed")))
-                        if (_link.value is Link.Up) _link.value = Link.Down
+                    synchronized(gate) {
+                        if (stream === s) stream = null
+                        // A cancelled job's cleanup mustn't touch the link its successor owns.
+                        if (isActive) {
+                            pending?.answer?.complete(Result.failure(IOException("control stream closed")))
+                            if (_link.value is Link.Up) _link.value = Link.Down
+                        }
                     }
                 }
                 val nudged = withTimeoutOrNull(backoff) { retry.receive() } != null
@@ -222,26 +233,29 @@ class ControlChannel(
             pinged = false
             // One message the app can't read mustn't drop the link (and reconnect in a loop).
             try {
-                handle(JSONObject(line), features)
+                handle(s, JSONObject(line), features)
             } catch (e: Exception) {
                 Log.w(TAG, "unreadable message from the agent: ${e.message}")
             }
         }
     }
 
-    private fun handle(msg: JSONObject, features: Map<String, Int>?) {
+    /** Runs [take] if [s] is still the channel's. Parse before it, as [stop] waits for it on the main thread. */
+    private inline fun from(s: AgentStream, take: () -> Unit) = synchronized(gate) { if (stream === s) take() }
+
+    private fun handle(s: AgentStream, msg: JSONObject, features: Map<String, Int>?) {
         val type = msg.optString("type")
         val p = pending
         when {
             // Read through the agent's features, so what it lacks stays hidden.
-            type == Wire.TYPE_CONFIG -> _config.value = GuestConfig.parse(msg, features)
+            type == Wire.TYPE_CONFIG -> GuestConfig.parse(msg, features).let { from(s) { _config.value = it } }
 
             // Pushed, and the answer to [refreshUpdates]; never a pending request's reply.
-            type == Wire.TYPE_UPDATES -> _updates.value = Updates.parse(msg)
+            type == Wire.TYPE_UPDATES -> Updates.parse(msg).let { from(s) { _updates.value = it } }
 
-            type == Wire.TYPE_WAKE -> _wake.value = Wake.parse(msg)
+            type == Wire.TYPE_WAKE -> Wake.parse(msg).let { from(s) { _wake.value = it } }
 
-            type == Wire.TYPE_PORT_LISTENERS -> PortListeners.parse(msg)?.let { _portListeners.value = it } ?: Log.w(TAG, "malformed $type push")
+            type == Wire.TYPE_PORT_LISTENERS -> PortListeners.parse(msg)?.let { from(s) { _portListeners.value = it } } ?: Log.w(TAG, "malformed $type push")
 
             type == Wire.TYPE_ERROR -> p?.takeIf { it.answers(msg) && !stray(msg) }?.answer?.complete(Result.failure(AgentException.of(msg)))
                 ?: Log.w(TAG, "agent error: ${peerText(msg.optString("message"))}")
@@ -254,7 +268,7 @@ class ControlChannel(
             // The keepalive's.
             type == Wire.TYPE_PONG -> {}
 
-            else -> _events.tryEmit(msg)
+            else -> from(s) { _events.tryEmit(msg) }
         }
     }
 
@@ -300,10 +314,12 @@ class ControlChannel(
     fun stop() {
         job?.cancel()
         job = null
-        stream?.let { runCatching { it.close() } }
-        stream = null
+        val left = synchronized(gate) {
+            _link.value = Link.Down
+            stream.also { stream = null }
+        }
+        left?.let { runCatching { it.close() } }
         pending?.answer?.complete(Result.failure(IOException("control stream closed")))
-        _link.value = Link.Down
     }
 
     /**

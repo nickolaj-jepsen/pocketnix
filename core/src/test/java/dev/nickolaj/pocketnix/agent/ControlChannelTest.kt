@@ -1,7 +1,12 @@
 package dev.nickolaj.pocketnix.agent
 
 import dev.nickolaj.pocketnix.core.VmState
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -14,6 +19,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -332,6 +340,72 @@ class ControlChannelTest {
             val result = withTimeout(2_000) { call.await() }
             assertTrue(result.exceptionOrNull() is IOException)
         }
+        assertEquals(ControlChannel.Link.Down, ch.link.value)
+    }
+
+    /** An agent that says [first] at once and [late] only after [release], which a close doesn't cut off: it was read before that. */
+    private class LateAgent(first: List<String>, late: List<String>) : AgentStream {
+        /** Its reader waits for what's late. */
+        val waiting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        private val rest = object : InputStream() {
+            private val bytes = ByteArrayInputStream(late.lines())
+
+            override fun read(): Int = held().read()
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int = held().read(b, off, len)
+
+            private fun held(): InputStream {
+                waiting.countDown()
+                release.await()
+                return bytes
+            }
+        }
+        override val input: InputStream = SequenceInputStream(ByteArrayInputStream(first.lines()), rest)
+        override val output = ByteArrayOutputStream()
+
+        override fun shutdownOutput() = Unit
+        override fun close() = Unit
+
+        private companion object {
+            fun List<String>.lines() = joinToString("") { it + "\n" }.toByteArray()
+        }
+    }
+
+    /** Lets [agent] say the rest to a channel that has moved on, and waits until it's all heard. */
+    private fun ControlChannel.leave(agent: LateAgent) {
+        assertTrue(agent.waiting.await(5, TimeUnit.SECONDS))
+        val left = scope.coroutineContext.job.children.toList()
+        stop()
+        clear()
+        agent.release.countDown()
+        runBlocking { withTimeout(5_000) { left.joinAll() } }
+    }
+
+    private val hello = """{"type":"hello","version":${Protocol.VERSION},"agent":"1"}"""
+
+    /** The next guest's would be taken for it: its jobs, its questions. */
+    @Test
+    fun whatAStoppedStreamStillBringsIsDropped() {
+        val agent = LateAgent(listOf(hello), listOf("""{"type":"config","hostname":"desk"}""", """{"type":"wake","inhibitors":[]}""", """{"type":"asks","asks":[]}"""))
+        val ch = ControlChannel(scope, "test")
+        val events = CopyOnWriteArrayList<String>()
+        val heard = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        heard.launch { ch.events.collect { events += it.getString("type") } }
+        ch.start({ agent })
+        ch.leave(agent)
+        heard.cancel()
+        assertNull(ch.config.value)
+        assertNull(ch.wake.value)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test
+    fun aRefusalAfterTheStopIsNoNews() {
+        val agent = LateAgent(emptyList(), listOf("""{"type":"error","message":"no","code":"${Wire.CODE_UNKNOWN_STREAM}"}"""))
+        val ch = ControlChannel(scope, "test")
+        ch.start({ agent })
+        ch.leave(agent)
         assertEquals(ControlChannel.Link.Down, ch.link.value)
     }
 }
