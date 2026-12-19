@@ -1,26 +1,28 @@
 #!/usr/bin/env bash
-# run.sh [--api 34|36] [--qemu] [--vm-process] [--watch] --debug-apk <apk> [--release-apk <apk>]: the first screen and the remote
+# run.sh [--api 34|36] [--qemu] [--vm-process] [--jobs] [--watch] --debug-apk <apk> [--release-apk <apk>]: the first screen and the remote
 # UI on an emulator, end to end, then everything it started stopped. API 34 has no AVF: flow.py, then
 # release.py. API 36 has the feature, and no VM: flow_avf.py. --qemu, API 34 only, runs the local guest
 # instead: its arm64 libraries, under the image's translation, in flow_qemu.py, then release_qemu.py.
 # --vm-process does so in a process of its own, in flow_vmproc.py: after flow_qemu.py, or alone without --qemu.
+# --jobs has Android start it for the guest's jobs, in flow_jobs.py: after those, or alone.
 # --watch, API 34 only and without the others, watches two machines in flow_watch.py, which runs their agents.
 # Exits non-zero on a failed step.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-api=34 debug= release= qemu= vmproc= watch=
+api=34 debug= release= qemu= vmproc= jobs= watch=
 while [ $# -gt 0 ]; do
   case $1 in
     --api) api=$2; shift 2 ;;
     --qemu) qemu=1; shift ;;
     --vm-process) vmproc=1; shift ;;
+    --jobs) jobs=1; shift ;;
     --watch) watch=1; shift ;;
     --debug-apk) debug=$(realpath "$2"); shift 2 ;;
     --release-apk) release=$(realpath "$2"); shift 2 ;;
-    *) sed -n '2,8p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,9p' "$0" >&2; exit 2 ;;
   esac
 done
-[ -n "$debug" ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+[ -n "$debug" ] || { sed -n '2,9p' "$0" >&2; exit 2; }
 # shellcheck disable=SC1091
 . "$here/state.sh"
 export POCKETNIX_EMU_STATE=$STATE
@@ -41,7 +43,7 @@ trap cleanup EXIT
 # Before anything is installed: whatever else this server reached would be someone's phone.
 [ "$(adb devices | awk 'NR > 1 && NF { print $1 }')" = "$ANDROID_SERIAL" ] || { echo "adb reaches more than the emulator:" >&2; adb devices >&2; exit 1; }
 bash "$here/machine.sh" "$([ -n "$watch" ] && echo sshd || echo start)" || exit 1
-if [ -n "$qemu$vmproc$watch" ]; then
+if [ -n "$qemu$vmproc$jobs$watch" ]; then
   adb install --abi arm64-v8a "$debug" | tail -1
 else
   adb install "$debug" | tail -1
@@ -59,11 +61,14 @@ elif [ -n "$watch" ]; then
 else
   if [ -n "$qemu" ]; then
     python3 -I -B "$here/flow_qemu.py" || exit 1
-  elif [ -z "$vmproc" ]; then
+  elif [ -z "$vmproc$jobs" ]; then
     python3 -I -B "$here/flow.py" || exit 1
   fi
   if [ -n "$vmproc" ]; then
     python3 -I -B "$here/flow_vmproc.py" || exit 1
+  fi
+  if [ -n "$jobs" ]; then
+    python3 -I -B "$here/flow_jobs.py" || exit 1
   fi
   if [ -n "$release" ]; then
     ks=$STATE/throwaway.jks

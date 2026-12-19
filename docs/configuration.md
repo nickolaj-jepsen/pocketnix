@@ -8,7 +8,8 @@ Two places hold configuration:
   and network) and what only the phone can name (which Android folders to
   share). The exceptions are `pocketnix.guest.gpu.enable`, which asks for the
   GPU, and `pocketnix.guest.gui.enable`, which decides the kind of RAM ([Power](#power)):
-  the VM's next start goes by them ([Design rules](architecture.md#design-rules)).
+  the VM's next start goes by them ([Design rules](architecture.md#design-rules)). So are
+  `pocketnix.guest.jobs`, which tell the app when to start the VM ([Jobs](#jobs)).
 
 A guest the app sets up (`nixosModules.managed`) is configured from the app;
 its `/etc/nixos/configuration.nix` takes the options below for anything
@@ -291,6 +292,49 @@ The app tells the guest about the phone:
   (`host.timeZone`).
 - Without the app connected, the guest counts as offline and on battery.
 
+## Jobs
+
+The phone can start the VM for work that should happen while nobody looks, such as
+a backup each night on the charger:
+
+```nix
+systemd.services.backup = {
+  wants = ["network-online.target"];
+  after = ["network-online.target"];
+  serviceConfig.Type = "oneshot";
+  script = "${pkgs.restic}/bin/restic backup /home/alice";
+};
+
+pocketnix.guest.jobs.backup = {
+  conditions = ["charging" "unmetered"];
+  minInterval = "24h";
+};
+```
+
+A job the phone boots the guest for may start before the network is up, hence
+`network-online.target`. What each option takes is in [Options](options.md).
+
+- The app learns of jobs when it connects, so start the guest once after adding one.
+- Android lets the app start the VM from the background only with unrestricted battery
+  use. The app asks for it above the tabs once a guest has jobs. It starts none without it,
+  nor with "Stay awake while the guest inhibits sleep" off, as the phone could then
+  fall asleep in the middle and leave the VM on.
+- After the phone restarts, nothing runs before its first unlock. A force-stop of the
+  app ends its schedule until you open it again.
+- Android picks the moment: a job starts some time after it's due and its conditions
+  hold, not at a set hour.
+- If a condition ends during a job, for more than a moment, the app stops the unit and
+  tries again sooner than `minInterval`. So it does with one that couldn't start. A
+  job that ran, failed, took too long or was cut off with the VM waits its full interval.
+- The app powers off a VM it started for a job, once no update is under way in the guest.
+  It stays on if you open the app on this guest, or a tab or a window of it, or start
+  the VM meanwhile, also by the phone boot setting. A forward or the Files app using the
+  guest doesn't count.
+- A VM that's up already runs the job and stays up. For a guest you keep running, a
+  systemd timer with the targets under [Phone state](#phone-state) does as well.
+- Only the guest on the phone has jobs, which run also while another guest is active.
+  The app starts no other machine.
+
 ## Storage
 
 - The disk image is a sparse file as large as the phone's storage: it
@@ -326,7 +370,7 @@ The app tells the guest about the phone:
 
 - The VM runs until stopped. Android may deep-sleep the phone meanwhile.
 - A logind sleep or idle inhibitor in the guest (`systemd-inhibit
-  --what=sleep ...`) makes the app hold a wake lock, named in its notification.
+  --what=sleep ...`) makes the app hold a wake lock, named in its notification. So does a [job](#jobs).
   `power.wakeLocks.ignore` lists daemons to disregard; the app has a setting
   to refuse wake locks altogether.
 - Memory a guest with a GUI touches stays the app's until the VM stops: it

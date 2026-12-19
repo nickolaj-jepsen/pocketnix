@@ -55,7 +55,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `Checkpoint`, a copy of it to go back to, whose every step a kill of the app may follow, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
-| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `JobRunner` with `GuestJobService`, which start the VM for the guest's jobs, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules
@@ -230,7 +230,7 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
 ```mermaid
 stateDiagram-v2
   [*] --> Stopped
-  Stopped --> Booting: Start (app, tile, phone boot)
+  Stopped --> Booting: Start (app, tile, phone boot, job)
   Booting --> Running: agent connects
   Booting --> BootMenu: agent late, user restarts with menu
   BootMenu --> Booting
@@ -261,7 +261,15 @@ stateDiagram-v2
   and the app's own service stays. A copy claims the disk through `DiskLock` and
   gives it back before the VM starts; going back to a checkpoint only renames,
   so a VM still ending writes to the file that's gone.
-- No wake lock unless the guest holds a logind inhibitor.
+- No wake lock unless the guest holds a logind inhibitor or a job runs.
+- A job the guest declares ([Jobs](configuration.md#jobs)) starts the local VM from a
+  dead process: `GuestJobService` wakes the app, and `JobRunner` boots the VM, has the agent
+  run the unit and powers the VM off. It holds the foreground service and the wake lock from
+  before the boot until the VM is down, as a phone that sleeps in between leaves the VM on
+  until morning. Each step is on disk before it's taken: a process that
+  finds a run in its records finishes it in a VM that outlived the last one, and otherwise tells
+  that it was cut off. It never starts that run again, as a job that brings the app down would
+  do so all night. A VM it booted is the user's for good once they use it.
 - The app reports the phone's state (`HostState` in `go/internal/protocol`)
   on connect and on changes, debounced. It belongs to the stream that
   sent it: without an app the guest is offline and on battery.
@@ -320,6 +328,12 @@ The agent can't dial the app, so anything the guest starts is an event on
 the control stream, answered by streams the app opens carrying the event's
 ref. With no app connected, which means no `control` stream, a request fails
 instead of queueing. Only notifications and questions also go to a watching app.
+
+`JobRunner` has a `control` stream of its own beside the app's, as a job may run while the app
+is on another guest. Its Hello names only the features it serves, so the agent asks it no
+questions. It counts as an app all the same: while it's the only one, a pick waits for
+its limit and a plain notification goes nowhere. It sends the phone's state only while the local
+guest isn't the active one, since that state ends with the stream that sent it last.
 
 - Notifications: `pocketnix-guest notifyd` is `org.freedesktop.Notifications`
   on the session bus. The agent assigns ids, so a replacement keeps its
@@ -421,7 +435,7 @@ instead of queueing. Only notifications and questions also go to a watching app.
   and needs neither: the first-run form alone.
 - What changes with the system lives in the module and applies live; what
   must exist before boot, or only the phone knows, lives in the app.
-  The exceptions are `pocketnix.guest.gpu.enable` and `gui.enable`, by choice:
+  The exceptions are `pocketnix.guest.gpu.enable`, `gui.enable` and `jobs`, by choice:
   the GPU, and the RAM the app maps for a GUI's frames, go with the system that
   uses them, so the app keeps the last config's answers and goes by them from
-  the VM's next start.
+  the VM's next start. So it does with `jobs`, which say when that start is.

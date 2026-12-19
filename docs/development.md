@@ -194,6 +194,10 @@ phone with AVF: the local guest takes QEMU, and nothing asks for grants.
 own](#the-vm-in-a-process-of-its-own): it kills each of the app's two processes, and checks what
 stays, what comes back and what a stop leaves.
 
+`--jobs`, after those runs or alone, has Android start the app for a [job](configuration.md#jobs)
+of the guest's, from a dead process, with and without the battery exemption. No agent answers
+there, so it shows the boot, the giving up and the power-off, and no job run.
+
 `--watch`, alone and on `--api 34`, [watches](getting-started.md#watching-a-machine) two machines beside a
 local guest: one over ssh and one over TCP, each with an agent the flow starts, kills and starts
 again, in a home and a runtime directory of its own. It reads what Android does with their
@@ -238,6 +242,23 @@ ranges come from the app (`pocketnix control knob` lists the knobs this build sh
 never from the CLI. A before-boot knob that changes on a
 running VM stops it, sets the value and starts it, and the same value restarts
 nothing.
+
+To have a guest's [jobs](configuration.md#jobs) run now, force the Android job that wakes the app
+for them. Its id says which conditions it covers (`GuestJob.phoneJob`), and the dump's `jobs` line
+what is due:
+
+```bash
+pkg=dev.nickolaj.pocketnix.debug
+adb shell am set-standby-bucket $pkg active    # a fresh install's jobs never start without it
+adb shell dumpsys jobscheduler $pkg            # what is scheduled, under guest-jobs
+adb shell cmd jobscheduler run -f -n guest-jobs $pkg 3
+```
+
+- `-f` skips Android's conditions and delay, not the app's: a job that isn't due, or whose conditions
+  don't hold, starts nothing and is scheduled anew.
+- It boots the VM and powers it off, so on a phone it needs the owner's go as any start does.
+- Android allows every start from the background for 20 s after it booted: wait that out before
+  judging what the battery exemption does.
 
 ## Android's memory limit
 
