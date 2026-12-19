@@ -104,6 +104,14 @@ class RemoteUiTest {
         rig.await("the question for another") { "sync" in asksForJobs()?.text.orEmpty() }
     }
 
+    /** The guest names them, and the tabs are below. */
+    @Test
+    fun aGuestWithManyJobsLeavesRoomForTheRest() {
+        val text = jobsBanner(List(5_000) { "job-$it" }).single().text
+        assertTrue("${text.length}", text.length < 400)
+        assertTrue(text, text.endsWith("unrestricted battery use."))
+    }
+
     @Test
     fun jobsThatMayNotKeepThePhoneAwakeAskForNothing() {
         rig.jobs.allowed = false

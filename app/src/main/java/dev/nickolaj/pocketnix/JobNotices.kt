@@ -41,7 +41,10 @@ sealed interface JobEnd {
 }
 
 /** What the user reads of a run; a [low] one makes no sound. */
-data class JobNotice(val title: String, val text: String, val low: Boolean)
+data class JobNotice(val title: String, val text: String, val low: Boolean) {
+    /** Whether it's news where the job's last notice, titled [shown], is still up: a job that can't start is tried again all night. */
+    fun alerts(shown: String?): Boolean = title != shown
+}
 
 /** The end of a log that a notification has room for. */
 private const val LOG_CHARS = 4000
@@ -73,6 +76,9 @@ class AndroidJobNotices(private val context: Context, private val guestName: () 
     override fun tell(job: String, end: JobEnd) {
         val notice = jobNotice(job, end) ?: return
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val tag = "$TAG:$job"
+        val shown = manager.activeNotifications.firstOrNull { it.tag == tag }?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(context, if (notice.low) GuestNotifications.CHANNEL_LOW else GuestNotifications.CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
@@ -82,10 +88,9 @@ class AndroidJobNotices(private val context: Context, private val guestName: () 
             .setSubText(peerText(guestName()))
             .setContentIntent(open)
             .setAutoCancel(true)
-            // A job that can't start is tried again all night.
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(!notice.alerts(shown))
             .build()
-        context.getSystemService(NotificationManager::class.java)?.notify("$TAG:$job", 0, n)
+        manager.notify(tag, 0, n)
     }
 
     private companion object {

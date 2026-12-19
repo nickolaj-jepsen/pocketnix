@@ -24,6 +24,17 @@ class JobNoticesTest {
         assertNull(jobNotice("backup", JobEnd.Gone))
     }
 
+    /** The last one may still be there, unread: only the same news again is no news. */
+    @Test
+    fun aFailureIsHeardOverTheLastNightsNotice() {
+        val failed = jobNotice("backup", JobEnd.Failed(emptyList()))!!
+        val stuck = jobNotice("backup", JobEnd.NotStarted("no"))!!
+        assertTrue(failed.alerts(null))
+        assertTrue(failed.alerts("backup finished"))
+        assertTrue(stuck.alerts("backup failed"))
+        assertFalse("tried again all night", stuck.alerts("backup couldn't start"))
+    }
+
     @Test
     fun aFailureShowsItsLog() {
         assertEquals("no space\nleft", jobNotice("backup", JobEnd.Failed(listOf("no space", "left")))!!.text)

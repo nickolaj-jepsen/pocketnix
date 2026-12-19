@@ -22,6 +22,7 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -125,7 +126,7 @@ internal fun jobsBanner(jobs: List<String>, allow: () -> Unit = {}, decline: () 
     listOf(
         Banner(
             BANNER_JOBS,
-            "This guest has jobs to start it for: ${jobs.joinToString()}. Android allows that only with unrestricted battery use.",
+            "This guest has jobs to start it for: ${peerText(jobs.joinToString())}. Android allows that only with unrestricted battery use.",
             listOf(UiAction("Allow", allow), UiAction("Not now", decline))
         )
     )
