@@ -124,6 +124,11 @@ class JobRunner(
     /** What the app's process and the phone's wakefulness are needed for, e.g. `job backup`: from before the boot until the VM is down, or the user's. */
     val hold: StateFlow<String?> = _hold.asStateFlow()
 
+    private val _asking = MutableStateFlow<List<String>>(emptyList())
+
+    /** The jobs that only wait for the user to allow the app its battery use, if they haven't said no to them. */
+    val asking: StateFlow<List<String>> = _asking.asStateFlow()
+
     /** Something is under way, from [fire] or [resume] until nothing is left of it. */
     private var busy = false
 
@@ -148,13 +153,25 @@ class JobRunner(
         schedule()
     }
 
+    /** The user won't have the phone start the VM for the jobs there are now. */
+    fun decline() {
+        settings.jobsDeclined = settings.guestJobs.mapTo(LinkedHashSet()) { it.name }
+        look()
+    }
+
     /** Android tells of none of it: the user may have allowed the app its battery use or taken that back, and a force-stop unschedules everything. */
     fun repair() {
+        look()
         if (busy) return
         guard("scheduling") {
             val plan = planned()
             if (plan.mapTo(HashSet()) { it.id } != world.phone.scheduled()) world.phone.schedule(plan)
         }
+    }
+
+    private fun look() {
+        val jobs = settings.guestJobs.map { it.name }
+        _asking.value = jobs.takeIf { mayStayAwake() && !allowed() && !settings.jobsDeclined.containsAll(it) }.orEmpty()
     }
 
     private fun allowed() = guard("the battery exemption", false) { world.phone.allowed }
@@ -165,6 +182,7 @@ class JobRunner(
     private fun planned(): List<PhoneJob> = if (allowed() && mayStayAwake()) plan(settings.guestJobs, records(), world.now()) else emptyList()
 
     private fun schedule() {
+        look()
         if (inHand) return
         val stored = settings.jobRecords
         val settled = stored.settled(world.now())

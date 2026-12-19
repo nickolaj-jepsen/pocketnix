@@ -3,7 +3,11 @@ package dev.nickolaj.pocketnix
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings as AndroidSettings
+import android.util.Log
+import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -60,6 +64,7 @@ const val BANNER_REMOTE_FAILED = "app.remote-failed"
 const val BANNER_NOT_CONNECTED = "app.not-connected"
 const val BANNER_SLOW_BOOT = "app.slow-boot"
 const val BANNER_CHECKPOINT = "app.checkpoint"
+const val BANNER_JOBS = "app.jobs"
 
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
 internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
@@ -111,6 +116,19 @@ internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}
     } else {
         state.failure?.let { add(Banner(BANNER_CHECKPOINT, it, listOf(UiAction("OK", dismiss)))) }
     }
+}
+
+/** Asks for what [jobs], the local guest's, can't be started without; none without any. */
+internal fun jobsBanner(jobs: List<String>, allow: () -> Unit = {}, decline: () -> Unit = {}): List<Banner> = if (jobs.isEmpty()) {
+    emptyList()
+} else {
+    listOf(
+        Banner(
+            BANNER_JOBS,
+            "This guest has jobs to start it for: ${jobs.joinToString()}. Android allows that only with unrestricted battery use.",
+            listOf(UiAction("Allow", allow), UiAction("Not now", decline))
+        )
+    )
 }
 
 /** What the app says of the active guest above the tabs, beside a feature's. */
@@ -243,8 +261,12 @@ class AppUi(
         )
     }
 
-    override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state) { own, checkpoint ->
-        own + checkpointBanners(checkpoint, vm.checkpoints::cancel, vm.checkpoints::dismissFailure)
+    private val jobsBanner = combine(vm.jobs.asking, vm.active.guest) { jobs, guest ->
+        jobsBanner(jobs.takeIf { guest is GuestRecord.Local }.orEmpty(), ::askForBattery, vm.jobs::decline)
+    }
+
+    override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state, jobsBanner) { own, checkpoint, jobs ->
+        own + checkpointBanners(checkpoint, vm.checkpoints::cancel, vm.checkpoints::dismissFailure) + jobs
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // A disk comes with a new verdict, and a time read yesterday has no date: coming to the front reads it again.
@@ -310,6 +332,12 @@ class AppUi(
         }
     }
 
+    /** Has Android ask the user for the exemption; what they say is seen as the screen resumes ([JobRunner.repair]). */
+    private fun askForBattery() {
+        val ask = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't ask for unrestricted battery use: ${it.message}") }
+    }
+
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */
     fun setupNote(): String? = "$EMULATED_GUEST_NOTE The guest then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
 
@@ -341,6 +369,7 @@ class AppUi(
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
 
     private companion object {
+        const val TAG = "AppUi"
         const val DIALOG_ADD_MACHINE = "app.add-machine"
         const val DIALOG_HOST_KEY = "app.host-key"
         const val DIALOG_STATUS = "app.status"

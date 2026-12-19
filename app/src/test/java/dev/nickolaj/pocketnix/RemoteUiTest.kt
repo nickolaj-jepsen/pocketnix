@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.GuestConfig
+import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -69,6 +70,47 @@ class RemoteUiTest {
         toDesk()
         assertTrue(Protocol.FEATURES.containsKey(Wire.FEATURE_MANAGED))
         rig.await("it gone on the remote") { MENU_UPDATES !in menuIds() }
+    }
+
+    private fun asksForJobs() = rig.vm.ui.banners.value.singleOrNull { it.id == BANNER_JOBS }
+
+    private fun declare(vararg names: String) = rig.onMain { rig.vm.jobs.declared(names.map { GuestJob(it, charging = true, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000) }) }
+
+    @Test
+    fun theJobsOfThePhonesGuestAskForTheirExemptionThereOnly() {
+        rig.jobs.allowed = false
+        declare("backup")
+        rig.await("the question") { "backup" in asksForJobs()?.text.orEmpty() }
+        toDesk()
+        rig.await("it gone on the remote") { asksForJobs() == null }
+        rig.onMain { rig.vm.activate(GuestRecord.LOCAL_ID) }
+        rig.await("it back") { asksForJobs() != null }
+
+        rig.jobs.allowed = true
+        rig.onMain { rig.vm.jobs.repair() }
+        rig.await("it gone once allowed") { asksForJobs() == null }
+    }
+
+    @Test
+    fun aNoToTheExemptionHoldsForTheJobsThereWere() {
+        rig.jobs.allowed = false
+        declare("backup")
+        rig.await("the question") { asksForJobs() != null }
+        rig.onMain { asksForJobs()!!.actions.first { it.label == "Not now" }.run() }
+        rig.await("the answer taken") { asksForJobs() == null }
+        rig.onMain { rig.vm.jobs.repair() }
+        assertEquals(null, rig.onMain { asksForJobs() })
+        declare("backup", "sync")
+        rig.await("the question for another") { "sync" in asksForJobs()?.text.orEmpty() }
+    }
+
+    @Test
+    fun jobsThatMayNotKeepThePhoneAwakeAskForNothing() {
+        rig.jobs.allowed = false
+        declare("backup")
+        rig.await("the question") { asksForJobs() != null }
+        rig.onMain { rig.vm.settings[KnobRegistry.wakeLocks] = false }
+        rig.await("it gone") { asksForJobs() == null }
     }
 
     @Test

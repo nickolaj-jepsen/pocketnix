@@ -12,6 +12,9 @@
     <!-- Opt-in (Settings): start the VM when the phone boots. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Asked for once the guest declares jobs: without the exemption, nothing may start the VM's service from the background. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <application
         android:name=".PocketnixApp"
         android:allowBackup="false"

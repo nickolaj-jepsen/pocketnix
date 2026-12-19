@@ -161,7 +161,7 @@ private val MENU_ORDER = listOf(
 /** How late Android may write the record of a process's end. */
 private const val EXIT_RECORD_MS = 1_000L
 
-private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
