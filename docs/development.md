@@ -190,6 +190,10 @@ place a release build starts QEMU. It's QEMU under a translator: a first boot th
 guest's device timeouts, so no agent answers, and its timings say nothing. A debug build's `forceNoAvf` knob acts the same way on a
 phone with AVF: the local guest takes QEMU, and nothing asks for grants.
 
+`--vm-process`, after `--qemu`'s run or without it, runs the local guest in [a process of its
+own](#the-vm-in-a-process-of-its-own): it kills each of the app's two processes, and checks what
+stays, what comes back and what a stop leaves.
+
 Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
 
 `scripts/emulator/video.sh` runs the video desktop the same way, against a desktop VM
@@ -278,9 +282,9 @@ adb shell 'run-as dev.nickolaj.pocketnix.debug kill -9 $(pidof dev.nickolaj.pock
 The last line ends the app's process alone: the VM goes on, the notification says
 to open the app, and the app comes back to the same tabs. GUI windows close.
 
-JVM tests cover both ends with no binder between them, and an emulator can show
-QEMU's side as far as the console. It has run on no phone with AVF. Before it
-can be the default, a phone has to settle these, each with the owner's go:
+JVM tests cover both ends with no binder between them, and `run.sh --vm-process`
+([the emulator](#the-remote-ui-on-an-emulator)) the real processes, with QEMU and no
+agent. What AVF does with it only a phone can settle, each with the owner's go:
 
 - A vsock descriptor dialled in `:vm` carries a Hello and bulk data in the app's
   process, at today's speed and with no `avc: denied`.
