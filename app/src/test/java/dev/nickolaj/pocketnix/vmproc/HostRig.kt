@@ -99,6 +99,17 @@ internal class JvmCrossing : Crossing {
         }.also { opened += it }
     }
 
+    /** [dialer], whose streams another process can have. */
+    fun handingOver(dialer: AgentDialer) = AgentDialer {
+        val ours = dialer.dial()
+        object : AgentStream by ours {
+            override fun handOver(): ParcelFileDescriptor = descriptor(ours)
+
+            // Given away: what's the new owner's stays open.
+            override fun close() = Unit
+        }
+    }
+
     override fun shareRam(): ParcelFileDescriptor? = shared
 
     override fun adoptRam(memory: ParcelFileDescriptor, spec: GuestRamSpec, bytes: Long) {
@@ -178,13 +189,14 @@ internal class FakePort(private val host: () -> IVmHost) : HostPort {
     }
 }
 
-/** One engine [id] whose VM has a process of its own, with both ends of that and nothing in between. */
-internal class HostedVm(id: String) {
-    private val nobody = AgentDialer { throw IOException("no agent") }
+private val nobody = AgentDialer { throw IOException("no agent") }
+
+/** One engine [id] whose VM has a process of its own, with both ends of that and nothing in between; [agent]'s is its guest. */
+internal class HostedVm(id: String, agent: AgentDialer = nobody) {
+    private val crossing = JvmCrossing()
 
     /** The engine in the VM's process. */
-    val engine = HostEngine(nobody, FakeLocalEngine(nobody, id))
-    private val crossing = JvmCrossing()
+    val engine = crossing.handingOver(agent).let { HostEngine(it, FakeLocalEngine(it, id)) }
     val host = VmHost(listOf(engine), crossing, FakeLater(), pid = 4242)
     val port = FakePort { host }
 

@@ -39,6 +39,9 @@ internal class HostedEngine(
     /** A VM's time here, from a start or an [adopt] until its end is published. Set under [lock]. */
     @Volatile private var session: Session? = null
 
+    /** The last session ended without a word on its VM, which may run on. Under [lock]. */
+    private var lostTouch = false
+
     /** A VM was started or adopted here: this process knows of it, whatever became of it. */
     @Volatile var used = false
         private set
@@ -79,6 +82,9 @@ internal class HostedEngine(
         /** [host]'s, 0 until it has told a state. */
         @Volatile var pid = 0
 
+        /** Its VM may be up already, so that only the process can say it's not. */
+        @Volatile var mayBeUp = adopting
+
         // Under [lock].
         var stopRequested = false
         var killPlanned = false
@@ -107,20 +113,22 @@ internal class HostedEngine(
             if (session != null) return
             session = s
             used = true
+            s.mayBeUp = s.mayBeUp || lostTouch
+            lostTouch = false
             dialer = null
             _state.value = VmState.Starting
         }
         try {
             later.after(CONNECT_MS) {
                 work(s, "the connection's deadline") {
-                    if (s.host == null) end(s, VmState.Failed(if (s.adopting) "The VM's process didn't answer." else "The VM's process didn't start."))
+                    if (s.host == null) end(s, VmState.Failed(if (s.mayBeUp) "The VM's process didn't answer." else "The VM's process didn't start."), mayRunOn = s.mayBeUp)
                 }
             }
             work(s, "binding") { bind(s) }
         } catch (e: Throwable) {
             // No thread to be had. This may be the main thread, where a throw ends the process.
             Log.e(TAG, "no thread for a start", e)
-            publishEnd(s, VmState.Failed("The phone couldn't start a thread: ${e.message ?: e}"))
+            publishEnd(s, VmState.Failed("The phone couldn't start a thread: ${e.message ?: e}"), mayRunOn = s.mayBeUp)
         }
     }
 
@@ -149,11 +157,12 @@ internal class HostedEngine(
         if (s.host != null) return
         try {
             // First, so that no output is missed; and attached last, as the state is this start's only once it's taken.
-            readConsole(s, host, replay = s.adopting)
+            readConsole(s, host, replay = s.mayBeUp)
             if (!s.adopting) {
+                val stop = stopRequested(s)
                 // [forceStop]'s own turn ends it.
-                if (stopRequested(s)) return
-                if (!host.start(id, s.ask().parcel())) return bindAgain(s)
+                if (stop && !s.mayBeUp) return
+                if (!stop && !host.start(id, s.ask().parcel())) return bindAgain(s)
             }
             s.host = host
             host.attach(s.client)
@@ -164,9 +173,9 @@ internal class HostedEngine(
             if (s.host == null) bindAgain(s)
             return
         } catch (e: Exception) {
-            // Nobody would hear of the VM again.
-            s.host?.let { runCatching { it.forceStop() } }
-            return end(s, VmState.Failed(e.message ?: e.toString()))
+            // One that ran before this is no less the user's for that.
+            if (!s.mayBeUp) s.host?.let { runCatching { it.forceStop() } }
+            return end(s, VmState.Failed(e.message ?: e.toString()), mayRunOn = s.mayBeUp || s.host != null)
         }
         if (stopRequested(s)) askToStop(s, host)
     }
@@ -233,31 +242,32 @@ internal class HostedEngine(
         return crossing.stream(socket ?: throw IOException("The VM's process gave no connection."))
     }
 
-    /** The end of [s], as far as this process goes: the last things the console said may still come. */
-    private fun end(s: Session, state: VmState) {
+    /** The end of [s], as far as this process goes: the last things the console said may still come, and its VM [mayRunOn]. */
+    private fun end(s: Session, state: VmState, mayRunOn: Boolean = false) {
         s.console.input = null
         s.events = null
         if (s.host == null) closeConsole()
         guard("guest RAM") { releaseRam(s) }
         guard("unbinding") { port.unbind() }
-        publishEnd(s, state)
+        publishEnd(s, state, mayRunOn)
     }
 
-    private fun publishEnd(s: Session, state: VmState) {
+    private fun publishEnd(s: Session, state: VmState, mayRunOn: Boolean = false) {
         synchronized(lock) {
             if (session !== s) return
             session = null
+            lostTouch = mayRunOn
             dialer = null
             _state.value = state
         }
     }
 
-    /** Stops the VM, its whole process too if it doesn't answer. One whose start no process has taken yet never runs. */
+    /** Stops the VM, its whole process too if it doesn't answer. A new one whose start no process has taken yet never runs. */
     override fun forceStop() {
         val s = synchronized(lock) {
             val s = session
             if (s == null) {
-                if (_state.value != VmState.Stopped) _state.value = VmState.Stopped
+                if (_state.value != VmState.Stopped && !lostTouch) _state.value = VmState.Stopped
                 return
             }
             if (s.stopRequested) return
@@ -270,7 +280,7 @@ internal class HostedEngine(
             val host = s.host
             if (host != null) {
                 askToStop(s, host)
-            } else if (!s.adopting) {
+            } else if (!s.mayBeUp) {
                 end(s, VmState.Stopped)
             }
         }
@@ -298,7 +308,7 @@ internal class HostedEngine(
                 // The binding tells of its end.
                 kill(pid)
             } else {
-                work(s, "a stop's deadline") { end(s, VmState.Failed("The VM's process doesn't answer. Restart the app to reach it again.")) }
+                work(s, "a stop's deadline") { end(s, VmState.Failed("The VM's process doesn't answer. Restart the app to reach it again."), mayRunOn = true) }
             }
         }
     }

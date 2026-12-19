@@ -29,17 +29,11 @@ class HostedEngineTest {
     @Volatile private var dialFails: String? = null
 
     private val engine = HostEngine(
-        AgentDialer {
+        crossing.handingOver {
             dialFails?.let { throw IOException(it) }
             val (guest, app) = crossing.socketPair()
             agents += crossing.stream(guest)
-            val ours = crossing.stream(app)
-            object : AgentStream by ours {
-                override fun handOver(): ParcelFileDescriptor = crossing.descriptor(ours)
-
-                // Given away: what's the new owner's stays open.
-                override fun close() = Unit
-            }
+            crossing.stream(app)
         }
     )
 
@@ -258,6 +252,44 @@ class HostedEngineTest {
         port.connect()
         awaitState(VmState.Stopped)
         assertEquals(VmState.Stopped, engine.state.value)
+    }
+
+    /** The process took too long to answer, and the VM it has runs on. */
+    private fun unanswered() {
+        host.start(engine.id, settings.parcel())
+        engine.console.append("booted before")
+        port.connects = false
+        adopt()
+        later.elapse(HostedEngine.CONNECT_MS)
+        await("the failure") { hosted.state.value is VmState.Failed }
+    }
+
+    @Test
+    fun aVmThatNeverAnsweredIsOnlyStoppedOnceItIs() {
+        unanswered()
+        hosted.forceStop()
+        assertTrue("it may well run", hosted.state.value is VmState.Failed)
+        start()
+        await("the binding") { port.binds.get() == 2 }
+        hosted.forceStop()
+        later.elapse(HostedEngine.CONNECT_MS)
+        await("the next failure") { hosted.state.value is VmState.Failed }
+        start()
+        await("the binding after that") { port.binds.get() == 3 }
+        hosted.forceStop()
+        port.connect()
+        awaitState(VmState.Stopped)
+        assertEquals(VmState.Stopped, engine.state.value)
+        assertEquals("none was started for it", 1, engine.starts)
+    }
+
+    @Test
+    fun aStartFindsTheVmThatNeverAnswered() {
+        unanswered()
+        port.connects = true
+        running()
+        assertEquals("the VM there was", 1, engine.starts)
+        await("its console") { said("booted before") }
     }
 
     @Test
