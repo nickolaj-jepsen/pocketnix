@@ -273,7 +273,7 @@ internal class AppFeatures(
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
-    private val notifications = GuestNotifications(app, hostname)
+    private val notifications = GuestNotifications(app, hostname, guests)
     private val notify = NotifyFeature(notifications)
     private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), hostname)
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))

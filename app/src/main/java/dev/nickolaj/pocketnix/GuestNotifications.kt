@@ -15,6 +15,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotices
@@ -25,7 +26,12 @@ import dev.nickolaj.pocketnix.notify.NotifyFeature
  * Posts and withdraws [GuestNotification]s. Its actions and a dismissal go
  * through [GuestNotificationReceiver] to the guest ([NotifyFeature.answer]).
  */
-class GuestNotifications(private val context: Context, private val hostname: () -> String?) : GuestNotices {
+class GuestNotifications(
+    private val context: Context,
+    /** The active guest's, null until its config came. */
+    private val hostname: () -> String?,
+    private val guests: GuestStore
+) : GuestNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private var nextNotice = NOTICE_BASE
 
@@ -63,12 +69,13 @@ class GuestNotifications(private val context: Context, private val hostname: () 
             .setData(uri(guest, n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
+        val machine = machine(guest, guests.active.value, hostname(), guests.guests.value)
         val b = Notification.Builder(context, channel)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
-            .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { hostname() ?: "pocketnix" } })
+            .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { machine ?: "pocketnix" } })
             .setContentText(n.body)
             .setStyle(Notification.BigTextStyle().bigText(n.body))
-            .setSubText(listOfNotNull(hostname(), n.appName.takeIf { it.isNotEmpty() }).joinToString(" · ").ifEmpty { null })
+            .setSubText(listOfNotNull(machine, n.appName.takeIf { it.isNotEmpty() }).joinToString(" · ").ifEmpty { null })
             .setContentIntent(content)
             .setDeleteIntent(PendingIntent.getBroadcast(context, 0, dismissed, FLAGS))
             .setAutoCancel(true)
@@ -92,7 +99,7 @@ class GuestNotifications(private val context: Context, private val hostname: () 
     override fun notice(title: String, body: String) = notice(title, body, null)
 
     /**
-     * Shows a notice for the guest, titled [title] (the hostname when empty),
+     * Shows a notice for the active guest, titled [title] (the hostname when empty),
      * that starts [start] when tapped, or opens the app.
      */
     fun notice(title: String, body: String, start: Intent?) {
@@ -134,6 +141,9 @@ class GuestNotifications(private val context: Context, private val hostname: () 
 
         // The activity-alias of MainActivity in the manifest, which no other app can start.
         const val TAP_ALIAS = "dev.nickolaj.pocketnix.GuestNotificationTap"
+
+        /** What a notification of [guest] calls its machine: the [active] guest's [hostname], any other's name in [guests]. */
+        fun machine(guest: String, active: GuestRecord, hostname: String?, guests: List<GuestRecord>): String? = if (guest == active.id) hostname else guests.firstOrNull { it.id == guest }?.name
 
         /** The Android tag of [guest]'s notifications, so another guest's same id neither replaces nor withdraws them. */
         fun tag(guest: String): String = if (guest == GuestRecord.LOCAL_ID) TAG else "$TAG:$guest"

@@ -1,11 +1,13 @@
 package dev.nickolaj.pocketnix.notify
 
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +82,9 @@ interface GuestNotices {
  * the guest that posted it or to nobody. Agent ids count up per agent, so they
  * mean nothing to another guest.
  *
+ * Beside the active guest it serves the watched ones ([watch]), each over a
+ * link of its own that the caller keeps.
+ *
  * The guest's open questions come whole on every change ([Wire.TYPE_ASKS]), so
  * one that ended while the link was down goes with the next push.
  */
@@ -88,8 +93,12 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
 
     private class Live(val guest: String, val control: ControlChannel, val scope: CoroutineScope)
 
-    // Null while detached.
+    // The active guest's link, null while detached. Apart from [watched], as a
+    // guest's watch may still end after it attached as the active one.
     @Volatile private var live: Live? = null
+
+    // The watched guests' links, by guest id. Main thread only.
+    private val watched = HashMap<String, Live>()
 
     // The question ids of each guest that are on the phone, or were until the
     // user answered them, by guest id. Main thread only.
@@ -98,11 +107,13 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     // Whose questions a stop withdraws, also when a dropped link came first.
     private var last: String? = null
 
-    override val events: Map<String, (JSONObject) -> Unit> = mapOf(
+    private val pushes: Map<String, (String, JSONObject) -> Unit> = mapOf(
         Wire.TYPE_NOTIFY to ::notified,
-        Wire.TYPE_NOTIFY_CLOSE to { ev -> live?.let { notices.cancel(it.guest, ev.optLong("notification")) } },
+        Wire.TYPE_NOTIFY_CLOSE to { guest, ev -> notices.cancel(guest, ev.optLong("notification")) },
         Wire.TYPE_ASKS to ::asked
     )
+
+    override val events: Map<String, (JSONObject) -> Unit> = pushes.mapValues { (_, take) -> { ev -> live?.let { take(it.guest, ev) } } }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val guest = host.guest.value.id
@@ -114,18 +125,53 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     override fun detach(closeWindows: Boolean) {
         live = null
         if (!closeWindows) return
-        last?.let { guest -> shown.remove(guest)?.forEach { notices.cancel(guest, it) } }
+        // A watch that took over already carries its questions.
+        last?.takeIf { it !in watched }?.let { guest -> shown.remove(guest)?.forEach { notices.cancel(guest, it) } }
         last = null
     }
 
-    private fun notified(ev: JSONObject) {
-        val guest = live?.guest ?: return
-        val n = GuestNotification.parse(ev)
-        if (n != null) notices.post(guest, n) else notices.notice(ev.optString("title"), ev.optString("body"))
+    /**
+     * Serves [guest], which isn't the active one, over [control] until [unwatch]:
+     * its pushes come through [pushed], and its answers go out in [scope]. Main
+     * thread only, as are [unwatch] and [pushed].
+     */
+    fun watch(guest: String, control: ControlChannel, scope: CoroutineScope) {
+        watched[guest] = Live(guest, control, scope)
+        shown[guest] = notices.asks(guest).toMutableSet()
     }
 
-    private fun asked(ev: JSONObject) {
-        val guest = live?.guest ?: return
+    /**
+     * Ends [guest]'s [watch]. Its questions stay on the phone for the next link
+     * to it, unless [withdraw]: then nothing can answer them, and they go.
+     */
+    fun unwatch(guest: String, withdraw: Boolean = false) {
+        watched.remove(guest)
+        if (!withdraw || live?.guest == guest) return
+        // Also what an earlier process posted, without a watch in this one.
+        for (id in shown.remove(guest).orEmpty() + notices.asks(guest)) notices.cancel(guest, id)
+    }
+
+    /**
+     * Takes a push from watched guest [guest]. Only notifications and questions
+     * do anything, whatever the guest sends: it isn't the active one.
+     */
+    fun pushed(guest: String, ev: JSONObject) {
+        if (guest in watched) pushes[ev.optString("type")]?.invoke(guest, ev)
+    }
+
+    private fun link(guest: String): Live? = live?.takeIf { it.guest == guest } ?: watched[guest]
+
+    private fun notified(guest: String, ev: JSONObject) {
+        val n = GuestNotification.parse(ev)
+        if (n != null) {
+            notices.post(guest, n)
+        } else if (live?.guest == guest) {
+            // It would show as the active guest's, and an agent that can be watched sends an id.
+            notices.notice(ev.optString("title"), ev.optString("body"))
+        }
+    }
+
+    private fun asked(guest: String, ev: JSONObject) {
         val list = ev.getJSONArray("asks")
         val open = (0 until list.length()).mapNotNull { runCatching { GuestNotification.parse(list.getJSONObject(it)) }.getOrNull() }
         val ids = shown.getOrPut(guest) { mutableSetOf() }
@@ -140,17 +186,16 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     }
 
     /**
-     * Tells [guest] what became of its notification [id]: the user chose
-     * action [key], or (null) dismissed it. Dropped while detached, and while
-     * another guest is active; a chosen action says so, or the tap would seem to do nothing.
+     * Tells [guest], active or watched, what became of its notification [id]:
+     * the user chose action [key], or (null) dismissed it. A chosen action that
+     * has no link to go over, or fails on it, says so, or the tap would seem to have worked.
      * A question whose answer didn't get through is posted again by the next push that has it.
      */
     fun answer(guest: String, id: Long, key: String?) {
-        val l = live
-        if (l == null || l.guest != guest) {
-            Log.i(TAG, "dropped an answer for guest $guest: ${l?.guest ?: "none"} is active")
-            shown[guest]?.remove(id)
-            if (key != null) notices.notice(APP_NAME, UNANSWERED)
+        val l = link(guest)
+        if (l == null) {
+            Log.i(TAG, "dropped an answer for guest $guest: no link to it")
+            unanswered(guest, id, key)
             return
         }
         val req = if (key != null) {
@@ -158,19 +203,27 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         } else {
             JSONObject().put("type", Wire.TYPE_NOTIFY_CLOSED).put("notification", id).put("reason", CLOSED_DISMISSED)
         }
-        l.scope.launch {
-            // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.
+        // Undispatched: a link that ends before a dispatch would drop the answer without a word.
+        l.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             runCatching { l.control.call(req) }.onFailure {
-                shown[guest]?.remove(id)
                 Log.w(TAG, "${req.optString("type")}: ${it.message}")
+                // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.
+                val older = (it as? AgentException)?.code == Wire.CODE_UNKNOWN_REQUEST
+                unanswered(guest, id, if (older) null else key)
             }
         }
+    }
+
+    /** Lets a question come back, and tells the user of a chosen action. */
+    private fun unanswered(guest: String, id: Long, key: String?) {
+        shown[guest]?.remove(id)
+        if (key != null) notices.notice(APP_NAME, UNANSWERED)
     }
 
     private companion object {
         const val TAG = "NotifyFeature"
         const val APP_NAME = "pocketnix"
-        const val UNANSWERED = "Nothing happened: that notification came from a guest the app isn't connected to now."
+        const val UNANSWERED = "Your answer may not have reached the machine that notification came from."
 
         // org.freedesktop.Notifications' "dismissed by the user".
         const val CLOSED_DISMISSED = 2

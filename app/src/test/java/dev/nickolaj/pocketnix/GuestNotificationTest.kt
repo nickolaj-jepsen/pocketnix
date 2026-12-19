@@ -81,6 +81,17 @@ class GuestNotificationTest {
     }
 
     @Test
+    fun aWatchedGuestsNotificationNamesItsMachine() {
+        val local = GuestRecord.Local("Phone", "avf")
+        val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "10.0.0.2", 22, "me", "", null)
+        fun machine(guest: String, hostname: String?) = GuestNotifications.machine(guest, active = local, hostname = hostname, guests = listOf(local, desk))
+        assertEquals("the active one isn't it", "Desk", machine("desk", "nixos"))
+        assertEquals("nixos", machine(GuestRecord.LOCAL_ID, "nixos"))
+        assertNull("no config yet", machine(GuestRecord.LOCAL_ID, null))
+        assertNull("removed meanwhile", machine("gone", "nixos"))
+    }
+
+    @Test
     fun onlyTheAliasIsATap() {
         assertTrue(GuestNotifications.isNotificationTap(GuestNotifications.TAP_ALIAS, 0))
         assertFalse("any app can start the exported activity", GuestNotifications.isNotificationTap("dev.nickolaj.pocketnix.MainActivity", 0))

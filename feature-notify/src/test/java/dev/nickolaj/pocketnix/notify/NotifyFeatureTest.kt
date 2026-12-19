@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.notify
 
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Wire
@@ -8,7 +9,13 @@ import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -106,18 +113,19 @@ class NotifyFeatureTest {
         assertEquals("after", nextRequest()!!.getString("key"))
     }
 
-    /** An agent whose control streams take what the test sends, and refuse the answers while [refusing]. */
-    private inner class Asker : Closeable {
+    /** An agent whose control streams take what the test sends, put the answers in [requests], and refuse them with [refusing] while that is set. */
+    private class Asker(private val requests: LinkedBlockingQueue<JSONObject>) : Closeable {
         private val conns = LinkedBlockingQueue<FakeConn>()
 
-        @Volatile var refusing = false
+        @Volatile var refusing: String? = null
         private val agent = FakeAgent { c ->
             if (c.hello.optString("stream") != Wire.STREAM_CONTROL) return@FakeAgent
             conns.put(c)
             while (true) {
                 val req = c.readJson() ?: break
                 val type = req.optString("type")
-                if (refusing && type != Wire.TYPE_PING) c.sendError("no", Wire.CODE_INVALID, req.getInt("id")) else c.send(JSONObject().put("type", type).put("id", req.getInt("id")))
+                val code = refusing.takeIf { type != Wire.TYPE_PING }
+                if (code != null) c.sendError("no", code, req.getInt("id")) else c.send(JSONObject().put("type", type).put("id", req.getInt("id")))
                 // Last, so what a test sends once it has the request follows its answer.
                 if (type != Wire.TYPE_PING) requests.put(req)
             }
@@ -128,12 +136,10 @@ class NotifyFeatureTest {
         override fun close() = agent.close()
     }
 
-    private fun FakeConn.push(vararg ids: Long) = send(
-        JSONObject().put("type", Wire.TYPE_ASKS).put("asks", JSONArray(ids.map { JSONObject().put("type", Wire.TYPE_NOTIFY).put("notification", it).put("title", "Q") }))
-    )
+    private fun FakeConn.push(vararg ids: Long) = send(asks(*ids))
 
     @Test
-    fun aQuestionIsPostedOnceAndWithdrawnWhenItLeavesTheList() = Asker().use { asker ->
+    fun aQuestionIsPostedOnceAndWithdrawnWhenItLeavesTheList() = Asker(requests).use { asker ->
         val notices = Notices()
         harness.start(asker.dialer, listOf(NotifyFeature(notices)))
         val c = asker.connected()
@@ -144,7 +150,7 @@ class NotifyFeatureTest {
     }
 
     @Test
-    fun aQuestionLeftInTheShadeIsWithdrawnOnConnect() = Asker().use { asker ->
+    fun aQuestionLeftInTheShadeIsWithdrawnOnConnect() = Asker(requests).use { asker ->
         val notices = Notices()
         notices.shade["local"] = setOf(1, 2)
         notices.shade["desk"] = setOf(3)
@@ -154,7 +160,7 @@ class NotifyFeatureTest {
     }
 
     @Test
-    fun anAnsweredQuestionIsNotPostedAgainByTheNextPush() = Asker().use { asker ->
+    fun anAnsweredQuestionIsNotPostedAgainByTheNextPush() = Asker(requests).use { asker ->
         val notices = Notices()
         val feature = NotifyFeature(notices)
         harness.start(asker.dialer, listOf(feature))
@@ -169,26 +175,196 @@ class NotifyFeatureTest {
     }
 
     @Test
-    fun anAnswerThatDidNotGetThroughComesBack() = Asker().use { asker ->
+    fun anAnswerThatDidNotGetThroughComesBack() = Asker(requests).use { asker ->
         val notices = Notices()
         val feature = NotifyFeature(notices)
         harness.start(asker.dialer, listOf(feature))
         val c = asker.connected()
         c.push(1)
         assertEquals("ask local 1 Q []", notices.next())
-        asker.refusing = true
+        asker.refusing = Wire.CODE_INVALID
         harness.onHost { feature.answer("local", 1, "allow") }
         assertEquals("allow", nextRequest()!!.getString("key"))
-        // A push may still overtake the refusal in the app.
-        val again = generateSequence {
-            c.push(1)
-            notices.log.poll(50, TimeUnit.MILLISECONDS).orEmpty()
-        }.take(100).firstOrNull { it.isNotEmpty() }
-        assertEquals("ask local 1 Q []", again)
+        assertEquals("the user hears of it", true, notices.next()?.startsWith("notice "))
+        c.push(1)
+        assertEquals("ask local 1 Q []", notices.next())
     }
 
     @Test
-    fun aQuestionAndroidWontShowIsClosed() = Asker().use { asker ->
+    fun aChosenActionThatFailsSaysSo() = Asker(requests).use { asker ->
+        val notices = Notices()
+        val feature = NotifyFeature(notices)
+        harness.start(asker.dialer, listOf(feature))
+        // Once it shows, the feature is attached.
+        asker.connected().push(9)
+        assertEquals("ask local 9 Q []", notices.next())
+        asker.refusing = Wire.CODE_INVALID
+        // Only the chosen action's failure has something to say, so it's the first notice.
+        harness.onHost { feature.answer("local", 1, null) }
+        harness.onHost { feature.answer("local", 2, "ok") }
+        assertEquals(true, notices.next()?.startsWith("notice "))
+        assertEquals(listOf(1L, 2L), List(2) { nextRequest()!!.getLong("notification") })
+
+        asker.refusing = Wire.CODE_UNKNOWN_REQUEST
+        harness.onHost { feature.answer("local", 3, "ok") }
+        assertEquals(3L, nextRequest()!!.getLong("notification"))
+        // An action goes unsent once the agent has said it doesn't know them.
+        harness.onHost { feature.answer("local", 4, "ok") }
+        harness.onHost { runCatching { harness.control.call(JSONObject().put("type", "after")) } }
+        harness.onHost {}
+        assertEquals("an older agent's lack isn't news", null, notices.log.poll())
+    }
+
+    @Test
+    fun aChosenActionWhoseLinkEndsAtOnceSaysSo() = Asker(requests).use { asker ->
+        val notices = Notices()
+        val feature = NotifyFeature(notices)
+        Watched(asker).use { desk ->
+            val scope = CoroutineScope(harness.scope.coroutineContext + SupervisorJob())
+            harness.onHost {
+                feature.watch("desk", desk.control, scope)
+                feature.answer("desk", 1, "ok")
+                feature.unwatch("desk")
+                scope.cancel()
+            }
+            assertEquals(true, notices.next()?.startsWith("notice "))
+        }
+    }
+
+    /** A link of its own to [asker], as a watched guest's. */
+    private class Watched(asker: Asker) : Closeable {
+        private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val control = ControlChannel(io, "test")
+
+        init {
+            control.start(asker.dialer)
+            asker.connected()
+            runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { control.link.first { it is ControlChannel.Link.Up } } }
+        }
+
+        override fun close() {
+            control.stop()
+            io.cancel()
+        }
+    }
+
+    /** [test] with the local guest active on [asker], and "desk" watched on an agent whose requests go to the last argument. */
+    private fun withWatchedDesk(test: (NotifyFeature, Notices, Asker, LinkedBlockingQueue<JSONObject>) -> Unit) {
+        val notices = Notices()
+        notices.shade["desk"] = setOf(3)
+        val feature = NotifyFeature(notices)
+        val deskRequests = LinkedBlockingQueue<JSONObject>()
+        Asker(requests).use { asker ->
+            harness.start(asker.dialer, listOf(feature))
+            Asker(deskRequests).use { agent ->
+                Watched(agent).use { desk ->
+                    harness.onHost { feature.watch("desk", desk.control, harness.scope) }
+                    test(feature, notices, asker, deskRequests)
+                }
+            }
+        }
+    }
+
+    private fun notify(id: Long) = JSONObject().put("type", Wire.TYPE_NOTIFY).put("notification", id).put("title", "N")
+
+    private fun asks(vararg ids: Long) = JSONObject().put("type", Wire.TYPE_ASKS).put("asks", JSONArray(ids.map { notify(it).put("title", "Q") }))
+
+    @Test
+    fun aWatchedGuestsAnswerGoesToThatGuest() = withWatchedDesk { feature, notices, asker, deskRequests ->
+        // Once it shows, the feature is attached.
+        asker.connected().push(9)
+        assertEquals("ask local 9 Q []", notices.next())
+        harness.onHost {
+            feature.pushed("desk", notify(7))
+            feature.pushed("desk", JSONObject().put("type", Wire.TYPE_NOTIFY_CLOSE).put("notification", 8))
+            feature.answer("desk", 7, "ok")
+            feature.answer("local", 7, "mine")
+        }
+        assertEquals(listOf("post desk 7 N []", "cancel desk 8"), List(2) { notices.next() })
+        assertEquals("ok", deskRequests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!.getString("key"))
+        assertEquals("mine", nextRequest()!!.getString("key"))
+        assertEquals("and to no other", 0, requests.size + deskRequests.size)
+    }
+
+    @Test
+    fun anActiveGuestSurvivesItsWatchsEnd() = withWatchedDesk { feature, notices, asker, deskRequests ->
+        val c = asker.connected()
+        c.push(1)
+        assertEquals("ask local 1 Q []", notices.next())
+        notices.shade["local"] = setOf(1)
+        harness.onHost {
+            // As when a watched guest has just become the active one.
+            feature.watch("local", harness.control, harness.scope)
+            feature.unwatch("local", withdraw = true)
+            feature.answer("local", 1, "allow")
+        }
+        assertEquals("allow", nextRequest()!!.getString("key"))
+        assertEquals("its question stays up", null, notices.log.poll())
+        assertEquals(0, deskRequests.size)
+    }
+
+    @Test
+    fun aWatchedGuestsOtherPushesAreIgnored() = withWatchedDesk { feature, notices, _, _ ->
+        harness.onHost {
+            for (type in listOf(Wire.TYPE_GUEST_CLIPBOARD, Wire.TYPE_OPEN, Wire.TYPE_WAKE, Wire.TYPE_CONFIG)) {
+                feature.pushed("desk", notify(1).put("type", type).put("text", "x").put("url", "https://nixos.org"))
+            }
+            // Without an id it would show as the active guest's.
+            feature.pushed("desk", JSONObject().put("type", Wire.TYPE_NOTIFY).put("title", "nixos"))
+            feature.pushed("laptop", notify(1))
+            feature.pushed("laptop", asks(1))
+            feature.unwatch("desk")
+            feature.pushed("desk", notify(1))
+        }
+        assertEquals(null, notices.log.poll())
+    }
+
+    @Test
+    fun aWatchedGuestsQuestionsFollowItsList() = withWatchedDesk { feature, notices, _, _ ->
+        harness.onHost { feature.pushed("desk", asks(4)) }
+        assertEquals("the one an earlier process left has ended", listOf("cancel desk 3", "ask desk 4 Q []"), List(2) { notices.next() })
+    }
+
+    @Test
+    fun switchingTheWatchOffWithdrawsItsQuestions() = withWatchedDesk { feature, notices, _, _ ->
+        harness.onHost { feature.pushed("desk", asks(3, 4)) }
+        assertEquals("ask desk 4 Q []", notices.next())
+        harness.onHost { feature.unwatch("desk") }
+        assertEquals("a watch that ends for another link keeps them", null, notices.log.poll())
+        harness.onHost { feature.unwatch("desk", withdraw = true) }
+        assertEquals(setOf("cancel desk 3", "cancel desk 4"), setOf(notices.next(), notices.next()))
+        assertEquals(null, notices.log.poll())
+
+        notices.shade["laptop"] = setOf(9)
+        harness.onHost { feature.unwatch("laptop", withdraw = true) }
+        assertEquals("an earlier process's too, never watched in this one", "cancel laptop 9", notices.next())
+    }
+
+    @Test
+    fun aWatchThatTookOverKeepsTheQuestions() = withWatchedDesk { feature, notices, asker, _ ->
+        asker.connected().push(1)
+        assertEquals("ask local 1 Q []", notices.next())
+        notices.shade["local"] = setOf(1)
+        harness.onHost {
+            feature.watch("local", harness.control, harness.scope)
+            feature.detach(closeWindows = true)
+        }
+        assertEquals(null, notices.log.poll())
+    }
+
+    @Test
+    fun stoppingTheActiveGuestKeepsAWatchedOnesQuestions() = withWatchedDesk { feature, notices, asker, _ ->
+        asker.connected().push(1)
+        assertEquals("ask local 1 Q []", notices.next())
+        harness.onHost { feature.pushed("desk", asks(3, 4)) }
+        assertEquals("ask desk 4 Q []", notices.next())
+        harness.onHost { feature.detach(closeWindows = true) }
+        assertEquals("cancel local 1", notices.next())
+        assertEquals(null, notices.log.poll())
+    }
+
+    @Test
+    fun aQuestionAndroidWontShowIsClosed() = Asker(requests).use { asker ->
         val notices = Notices()
         notices.showing = false
         harness.start(asker.dialer, listOf(NotifyFeature(notices)))
@@ -199,7 +375,7 @@ class NotifyFeatureTest {
     }
 
     @Test
-    fun stoppingTheGuestWithdrawsItsQuestionsAlsoAfterADrop() = Asker().use { asker ->
+    fun stoppingTheGuestWithdrawsItsQuestionsAlsoAfterADrop() = Asker(requests).use { asker ->
         val notices = Notices()
         val feature = NotifyFeature(notices)
         harness.start(asker.dialer, listOf(feature))
