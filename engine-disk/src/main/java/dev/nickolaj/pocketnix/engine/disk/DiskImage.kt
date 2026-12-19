@@ -10,7 +10,12 @@ import java.io.RandomAccessFile
 
 /** The guest's disk: one raw GPT image in app-private storage (virtmgr can't open FUSE paths). */
 object DiskImage {
-    fun file(context: Context): File = File(context.filesDir, "disk.img")
+    internal const val DISK = "disk.img"
+
+    /** [hasBalloon]'s mark. */
+    internal const val BALLOON = "disk.balloon"
+
+    fun file(context: Context): File = File(context.filesDir, DISK)
 
     /** [Requirement.id] of [requirement]. */
     const val REQUIREMENT = "disk.image"
@@ -34,7 +39,8 @@ object DiskImage {
     /**
      * Deletes the `.part` files a provision or a setup left when it stopped
      * halfway: unwritten for [STALE_PART_MS], as one under way writes all
-     * along. The provider may be mid-provision when this runs.
+     * along. The provider may be mid-provision when this runs. A finished
+     * [Checkpoint] isn't a part, whatever its age.
      */
     fun sweepParts(context: Context) {
         val now = System.currentTimeMillis()
@@ -83,7 +89,7 @@ object DiskImage {
     /** Whether this disk's agent caps the guest's free space: the mark names the disk's inode, which a replaced disk doesn't keep. */
     fun hasBalloon(context: Context): Boolean = runCatching { balloonMark(context).readText() == Os.stat(file(context).path).st_ino.toString() }.getOrDefault(false)
 
-    private fun balloonMark(context: Context) = File(context.filesDir, "disk.balloon")
+    private fun balloonMark(context: Context) = File(context.filesDir, BALLOON)
 
     private const val MIB_MASK = ((1L shl 20) - 1).inv()
 }
