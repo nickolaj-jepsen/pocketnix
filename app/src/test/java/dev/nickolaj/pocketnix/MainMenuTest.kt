@@ -51,11 +51,12 @@ class MainMenuTest {
         composerOpen: Boolean = false,
         running: Boolean = true,
         bootMenu: Boolean = true,
-        canStart: Boolean = true
+        canStart: Boolean = true,
+        checkpoint: String? = null
     ) = MainUi(
         scope,
         contributing(
-            appMenuEntries(agentUp, running, bootMenu, canStart),
+            appMenuEntries(agentUp, running, bootMenu, canStart, checkpoint = checkpoint),
             terminalMenuEntries(endedTabs, agentUp, keepScreenOn, composerOpen),
             managedMenuEntries(managed, agentUp, updateAvailable),
             guiMenuEntries(apps, windowShown)
@@ -70,9 +71,38 @@ class MainMenuTest {
     @Test
     fun theMenuKeepsItsOrderOnScreen() {
         assertEquals(
-            listOf("Apps", "Move to its own window", "Reopen ended tabs", "Commands", "Configure", "System and updates", "Guests", "Settings", "Keep screen on", "Reboot", "Restart with boot menu", "About"),
-            menu(apps = true, windowShown = true, managed = true).labels()
+            listOf("Apps", "Move to its own window", "Reopen ended tabs", "Commands", "Configure", "System and updates", "Checkpoint", "Guests", "Settings", "Keep screen on", "Reboot", "Restart with boot menu", "About"),
+            menu(apps = true, windowShown = true, managed = true, checkpoint = "Checkpoint").labels()
         )
+    }
+
+    /** Only the phone's own guest has a disk here, and one that's gone can still be gone back to. */
+    @Test
+    fun theCheckpointIsTheLocalGuestsOnceThereIsSomethingToCopyOrGoBackTo() {
+        fun label(local: Boolean, disk: Boolean, at: Long?) = checkpointLabel(local, disk, at) { "14:02" }
+        assertEquals("Checkpoint", label(local = true, disk = true, at = null))
+        assertEquals("Checkpoint (14:02)", label(local = true, disk = true, at = 1))
+        assertEquals("Checkpoint (14:02)", label(local = true, disk = false, at = 1))
+        assertEquals(null, label(local = true, disk = false, at = null))
+        assertEquals(null, label(local = false, disk = true, at = 1))
+        assertEquals(false, menu().labels().any { "Checkpoint" in it })
+    }
+
+    @Test
+    fun onlyACopyCanBeCancelledAndAFailureWaitsToBeRead() {
+        var cancelled = 0
+        var read = 0
+        fun banners(state: Checkpoints.State) = checkpointBanners(state, { cancelled++ }, { read++ })
+        val copying = banners(Checkpoints.State(work = Checkpoints.Work.Copying(34))).single()
+        assertEquals(true, "34" in copying.text)
+        copying.actions.single().run()
+        assertEquals(1, cancelled)
+        for (work in listOf(Checkpoints.Work.Stopping, Checkpoints.Work.Discarding, Checkpoints.Work.Deleting)) assertEquals(emptyList<String>(), banners(Checkpoints.State(work = work)).single().actions.map { it.label })
+        val failed = banners(Checkpoints.State(failure = "no room")).single()
+        assertEquals("no room", failed.text)
+        failed.actions.single().run()
+        assertEquals(1, read)
+        assertEquals(emptyList<Banner>(), banners(Checkpoints.State()))
     }
 
     @Test
@@ -135,13 +165,13 @@ class MainMenuTest {
     fun theBannersKeepTheirOrderOnScreen() {
         val ui = MainUi(
             scope,
-            listOf(BANNER_UPDATES, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
+            listOf(BANNER_UPDATES, BANNER_CHECKPOINT, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
                 object : NoFeatureUi() {
                     override val banners: StateFlow<List<Banner>> = MutableStateFlow(listOf(Banner(id, id)))
                 }
             },
             mainUiOrder()
         )
-        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES), ui.banners.value.map { it.id })
+        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES), ui.banners.value.map { it.id })
     }
 }

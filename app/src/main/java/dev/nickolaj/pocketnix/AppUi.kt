@@ -21,11 +21,13 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.ui.AboutDialog
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
+import dev.nickolaj.pocketnix.ui.CheckpointDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
 import dev.nickolaj.pocketnix.ui.GuestsDialog
 import dev.nickolaj.pocketnix.ui.HostKeyDialog
@@ -33,11 +35,13 @@ import dev.nickolaj.pocketnix.ui.HostKeyPrompt
 import dev.nickolaj.pocketnix.ui.SettingsDialog
 import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
+import dev.nickolaj.pocketnix.ui.checkpointTime
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -48,12 +52,14 @@ const val MENU_RESTART_BOOT_MENU = "app.restart-boot-menu"
 const val MENU_START_BOOT_MENU = "app.start-boot-menu"
 const val MENU_GUESTS = "app.guests"
 const val MENU_ABOUT = "app.about"
+const val MENU_CHECKPOINT = "app.checkpoint"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
 const val BANNER_REMOTE_FAILED = "app.remote-failed"
 const val BANNER_NOT_CONNECTED = "app.not-connected"
 const val BANNER_SLOW_BOOT = "app.slow-boot"
+const val BANNER_CHECKPOINT = "app.checkpoint"
 
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
 internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
@@ -65,13 +71,17 @@ fun appMenuEntries(
     bootMenu: Boolean,
     canStart: Boolean,
     power: Boolean = true,
+    /** The checkpoint entry's label ([checkpointLabel]), or null for none. */
+    checkpoint: String? = null,
     guests: () -> Unit = {},
     settings: () -> Unit = {},
     about: () -> Unit = {},
     reboot: () -> Unit = {},
     restartBootMenu: () -> Unit = {},
-    startBootMenu: () -> Unit = {}
+    startBootMenu: () -> Unit = {},
+    openCheckpoint: () -> Unit = {}
 ): List<MenuEntry> = buildList {
+    if (checkpoint != null) add(MenuEntry(MENU_CHECKPOINT, checkpoint, run = openCheckpoint))
     add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", run = settings))
     if (running) {
@@ -81,6 +91,26 @@ fun appMenuEntries(
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
     }
     add(MenuEntry(MENU_ABOUT, "About", run = about))
+}
+
+/** The menu's way to the local guest's checkpoint, made at [takenAt] or null: none without one or a [disk] to make it of. */
+internal fun checkpointLabel(local: Boolean, disk: Boolean, takenAt: Long?, time: (Long) -> String = ::checkpointTime): String? = when {
+    !local -> null
+    takenAt != null -> "Checkpoint (${time(takenAt)})"
+    disk -> "Checkpoint"
+    else -> null
+}
+
+/** What [state] has to say above the tabs: an operation under way, and one that failed until it's read. */
+internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}, dismiss: () -> Unit = {}): List<Banner> = buildList {
+    val work = state.work
+    if (work is Checkpoints.Work.Copying) {
+        add(Banner(BANNER_CHECKPOINT, "Making a checkpoint: ${work.percent} %", listOf(UiAction("Cancel", cancel))))
+    } else if (work != null) {
+        add(Banner(BANNER_CHECKPOINT, workText(work)))
+    } else {
+        state.failure?.let { add(Banner(BANNER_CHECKPOINT, it, listOf(UiAction("OK", dismiss)))) }
+    }
 }
 
 /** What the app says of the active guest above the tabs, beside a feature's. */
@@ -93,6 +123,8 @@ internal fun appBanners(
     link: RemoteSignals = RemoteSignals(),
     /** The engine boots far slower than hardware virtualisation does ([slowToBoot]). */
     slowBoot: Boolean = false,
+    /** Opens the guest's checkpoint; null without one. */
+    checkpoint: (() -> Unit)? = null,
     bootMenu: () -> Unit = {},
     reviewHostKey: () -> Unit = {},
     copySshKey: () -> Unit = {}
@@ -110,7 +142,7 @@ internal fun appBanners(
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
-            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOf(UiAction("Boot menu", bootMenu))))
+            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOfNotNull(UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) })))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
             add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?"))
@@ -141,6 +173,8 @@ class AppUi(
     private val app: Context,
     private val scope: CoroutineScope,
     private val windowTitles: () -> List<String>,
+    /** Why no checkpoint can be made or gone back to now, or null. */
+    private val checkpointBlocker: () -> String? = { null },
     /** Shows the console tab. */
     private val showConsole: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime
@@ -190,9 +224,11 @@ class AppUi(
         { hostKey.decline(refusal) }
     )
 
+    private val hasCheckpoint = combine(vm.checkpoints.state, vm.active.guest) { s, guest -> s.taken != null && guest is GuestRecord.Local }.distinctUntilChanged()
+
     private val remoteSignals = combine(hostKey.pending, vm.active.keyRefused, vm.active.dialFailure, ::RemoteSignals)
 
-    override val banners: StateFlow<List<Banner>> = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, remoteSignals) { refused, state, status, engine, signals ->
+    private val ownBanners = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, combine(remoteSignals, hasCheckpoint, ::Pair)) { refused, state, status, engine, (signals, checkpoint) ->
         appBanners(
             refused,
             state.up(),
@@ -200,25 +236,37 @@ class AppUi(
             engine.capabilities,
             signals,
             slowBoot = slowToBoot(engine),
+            checkpoint = if (checkpoint) ::openCheckpoint else null,
             bootMenu = vm::restartWithBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey
         )
+    }
+
+    override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state) { own, checkpoint ->
+        own + checkpointBanners(checkpoint, vm.checkpoints::cancel, vm.checkpoints::dismissFailure)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, verdict) { link, state, engine, verdict ->
+    // A disk comes with a new verdict, and a time read yesterday has no date: coming to the front reads it again.
+    private val checkpointEntry = combine(vm.checkpoints.state.map { it.taken?.at }.distinctUntilChanged(), vm.active.guest, verdict, vm.features.appForeground) { taken, guest, _, _ ->
+        checkpointLabel(guest is GuestRecord.Local, DiskImage.file(app).exists(), taken)
+    }
+
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, verdict, checkpointEntry) { link, state, engine, verdict, checkpoint ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = state.up(),
             bootMenu = engine.capabilities.bootMenu,
             canStart = verdict.unmet.isEmpty(),
             power = engine.capabilities.power,
+            checkpoint = checkpoint,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             about = { open.show(MENU_ABOUT) { dismiss -> ComposeContent { AboutDialog(vm.features.app, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
-            startBootMenu = { vm.start(bootMenu = true) }
+            startBootMenu = { vm.start(bootMenu = true) },
+            openCheckpoint = ::openCheckpoint
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -264,6 +312,26 @@ class AppUi(
 
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */
     fun setupNote(): String? = "$EMULATED_GUEST_NOTE The guest then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
+
+    /** Opens the local guest's checkpoint, to make one or to decide on it. */
+    private fun openCheckpoint() = open.show(MENU_CHECKPOINT) { dismiss ->
+        ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askKeep, ::askDiscard, dismiss) }
+    }
+
+    private fun askKeep() = askOfCheckpoint(vm.checkpoints::keep) { at -> "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this." }
+
+    private fun askDiscard() = askOfCheckpoint(vm.checkpoints::discard) { at ->
+        listOfNotNull(
+            "Go back to the disk as it was at $at? Everything done in the guest since is lost, its files included.",
+            "The services and packages you chose in the app go back too.".takeIf { vm.checkpoints.hasChoices() },
+            closingWindows(windowTitles()).takeIf { it.isNotEmpty() }
+        ).joinToString(" ")
+    }
+
+    private fun askOfCheckpoint(yes: () -> Unit, question: (at: String) -> String) {
+        val taken = vm.checkpoints.state.value.taken ?: return
+        confirm(question(checkpointTime(taken.at)), yes)
+    }
 
     /** Stops the VM, asking first while GUI windows are open ([stopOrAsk]). */
     fun askStop() = stopOrAsk(windowTitles(), vm::stop) { titles ->

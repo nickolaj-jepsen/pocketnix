@@ -148,6 +148,9 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  *   active or not; the dump's `guests` line says which is active
  * - `--method guest-remove --arg <id>`: removes a remote and everything it keeps
  *   here, as its dialog does ([ActiveGuest.remove])
+ * - `--method checkpoint --arg <take|keep|discard|status>`: the local guest's
+ *   checkpoint, unasked ([Checkpoints]). It answers the dump's `checkpoint` line as
+ *   `checkpoint`; the operation goes on after that, and the line says when it's done
  * - `--method gc`: collects the heap, and with it what cleaners free
  * - `content read --uri content://<package>.control/stats`: the GUI link's
  *   counters and histograms (`GuiBackend.stats`) and the tabs' counters as
@@ -277,6 +280,25 @@ class ControlProvider : ContentProvider() {
                     }
                     runBlocking { vm.features.requireFeature<ForwardFeature>().answerOffer(port, allow) }
                     if (allow) awaitForward(vm, port)
+                }
+
+                "checkpoint" -> {
+                    val checkpoints = vm.checkpoints
+                    val operation: (() -> Unit)? = when (arg) {
+                        "take" -> checkpoints::take
+                        "keep" -> checkpoints::keep
+                        "discard" -> checkpoints::discard
+                        "status" -> null
+                        else -> error("checkpoint takes take, keep, discard or status")
+                    }
+                    if (operation != null) {
+                        onMain {
+                            if (checkpoints.state.value.work != null) error("another operation is under way")
+                            operation()
+                            if (checkpoints.state.value.work == null) checkpoints.state.value.failure?.let { error(it) }
+                        }
+                    }
+                    out.putString("checkpoint", encode(listOf(onMain { checkpoints.line() })))
                 }
 
                 "guests" -> out.putString("guests", encode(vm.guests.value.map { "${it.id}\t${it.name}" }))

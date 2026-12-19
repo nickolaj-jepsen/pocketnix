@@ -69,6 +69,7 @@ import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedPhone
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.ManagedScreens
+import dev.nickolaj.pocketnix.managed.ManagedStore
 import dev.nickolaj.pocketnix.managed.ManagedUi
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.managed.SERVICES
@@ -143,6 +144,7 @@ private val MENU_ORDER = listOf(
     MENU_COMMANDS,
     MENU_CONFIGURE,
     MENU_UPDATES,
+    MENU_CHECKPOINT,
     MENU_GUESTS,
     MENU_SETTINGS,
     MENU_KEEP_SCREEN_ON,
@@ -155,7 +157,7 @@ private val MENU_ORDER = listOf(
 /** How late Android may write the record of a process's end. */
 private const val EXIT_RECORD_MS = 1_000L
 
-private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_UPDATES)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
@@ -184,8 +186,8 @@ private class AppClipboardGuests(private val prefs: (String) -> KnobPrefs, priva
     private fun of(guest: GuestRecord) = prefs(guest.prefsName(Settings.PREFS))
 }
 
-/** [ManagedPhone] on the app's [context]; [startKeeper] starts what keeps the process alive. */
-private class AndroidManaged(private val context: Context, private val startKeeper: () -> Unit) : ManagedPhone {
+/** [ManagedPhone] on the app's [context]; [checkpoint] is what that takes beside the disk, in bytes, and [startKeeper] starts what keeps the process alive. */
+private class AndroidManaged(private val context: Context, private val checkpoint: () -> Long, private val startKeeper: () -> Unit) : ManagedPhone {
     override val disk: File get() = DiskImage.file(context)
     override val packageDir: File get() = File(context.filesDir, "packages")
 
@@ -194,7 +196,7 @@ private class AndroidManaged(private val context: Context, private val startKeep
 
     override fun keepAlive() = startKeeper()
 
-    override fun diskAllocated(): Long = DiskImage.allocated(context)
+    override fun diskAllocated(): Long = DiskImage.allocated(context) + checkpoint()
 
     override fun freeGb(): Int = DiskImage.freeGb(context)
 }
@@ -283,7 +285,7 @@ internal class AppFeatures(
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
     private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, { guests.active.value }) { vm().active.connection.value })
     private val host = HostFeature(HostMonitor(app))
-    private val managed = ManagedFeature(AndroidManaged(app) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
+    private val managed = ManagedFeature(AndroidManaged(app, { vm().checkpoints.state.value.taken?.allocated ?: 0L }) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
             f,
             control,
@@ -332,6 +334,9 @@ internal class AppFeatures(
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
 
+    /** The managed choices of the local guest, whichever is active. */
+    val localManaged: ManagedStore = ManagedPrefs(app) { guests.local }
+
     /** A setup's progress, whose end made the disk. */
     val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup
 
@@ -354,26 +359,30 @@ internal class AppFeatures(
     /** Why a switch must wait now: a setup makes the local guest's disk and then starts it. */
     fun switchBlocker(): String? = "A setup is under way; switch guests when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
 
+    /** Why the disk mustn't be copied or replaced by a checkpoint now: a setup makes one of its own. */
+    fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
+
     /** Selects the console tab, which a boot menu shows in. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)
 
     /**
      * The control dump: the VM's own line, the guests and the local VM's state
-     * behind them, which process that runs in, [sshKey]'s line, then the terminal background and where it came from, what
+     * behind them, which process that runs in, [checkpoint]'s line and [sshKey]'s, then the terminal background and where it came from, what
      * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
+    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, checkpoint, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
 
     // Peers' text goes in here, and it all reaches the terminal that asked.
-    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
         add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
         add("vm process=${if (active.local.ownProcess) "own" else "app"}")
+        add(checkpoint)
         add(sshKey)
         add(terminal.themeLine())
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")

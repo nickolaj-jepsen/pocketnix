@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.vmproc.HostedEngine
 import java.io.Closeable
@@ -26,7 +27,10 @@ internal class VmRig(
     sshKeys: SshKeys = SshKeys { error("this rig has no SSH key") },
     /** The local engines with a process of their own, which the app's own knob chooses. */
     hosted: List<HostedEngine> = emptyList(),
-    diskHeldElsewhere: () -> String? = { null }
+    diskHeldElsewhere: () -> String? = { null },
+    diskFs: DiskFs = NioDiskFs(),
+    /** Called before the app starts. */
+    prepare: (FakeContext) -> Unit = {}
 ) : Closeable {
     /** [local] and the phone's other local engine, whichever the local record names. */
     val other = FakeLocalEngine(localDialer, "qemu", otherLateMs)
@@ -34,7 +38,7 @@ internal class VmRig(
     private val thread = Executors.newSingleThreadExecutor()
     private val main = thread.asCoroutineDispatcher()
     val local = FakeLocalEngine(localDialer, agentLateMs = localLateMs)
-    val context = FakeContext(files)
+    val context = FakeContext(files).also(prepare)
 
     /** The foreground services asked for, in order. */
     val keepers = CopyOnWriteArrayList<Class<*>>()
@@ -42,7 +46,7 @@ internal class VmRig(
     /** The ones Android refuses. */
     val refused = CopyOnWriteArraySet<Class<*>>()
     val vm = runBlocking(main) {
-        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys)) {
+        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs) {
             check(it !in refused) { "not from the background" }
             keepers += it
         }

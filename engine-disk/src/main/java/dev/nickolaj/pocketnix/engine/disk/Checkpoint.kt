@@ -43,6 +43,9 @@ class Checkpoint(
     /** The free space [take] wants, in bytes: the copy's, [GUEST_ROOM], and the [reserve] left for the phone. */
     fun needed(reserve: Long): Long = (fs.allocated(disk) ?: 0L) + reserve + GUEST_ROOM
 
+    /** The bytes the app may still write, to hold against [needed]. */
+    fun free(): Long = fs.free()
+
     /**
      * Copies the disk, which nothing may write meanwhile: the caller holds [DiskLock]. False when [stop], asked all along,
      * ended it. Then, as when it throws, there is no checkpoint. The exception: one that couldn't be made durable is

@@ -24,7 +24,10 @@ import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.engine.disk.AndroidDiskFs
 import dev.nickolaj.pocketnix.engine.disk.BootMenu
+import dev.nickolaj.pocketnix.engine.disk.Checkpoint
+import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
@@ -69,6 +72,7 @@ class Vm internal constructor(
     /** Where everything of the VM's runs: the main thread in the app. */
     main: CoroutineDispatcher = Dispatchers.Main.immediate,
     engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
+    diskFs: DiskFs = AndroidDiskFs(app.filesDir),
     /** Starts a foreground service; throws where Android refuses it. */
     private val startKeeper: (Class<out Service>) -> Unit = { app.startForegroundService(Intent(app, it)) }
 ) : GuestLifecycle {
@@ -118,8 +122,12 @@ class Vm internal constructor(
         parts::switchBlocker,
         parts::warnMemoryLimit,
         { AppForeground.process.visible.value },
-        DiskLock.claim(app, CHECKPOINT_HOLDER)
+        DiskLock.claim(app, CHECKPOINT_HOLDER),
+        mayBoot = { checkpoints.settle() }
     )
+
+    /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
+    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, parts::checkpointBlocker) { readiness.check() }
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
     override val guests: StateFlow<List<GuestRecord>> get() = active.guests
@@ -149,7 +157,7 @@ class Vm internal constructor(
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld) { noticeNow() }
+        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld, checkpoints.state) { noticeNow() }
             .stateIn(scope, SharingStarted.Eagerly, noticeNow())
 
     private fun noticeNow(): VmNotice {
@@ -159,7 +167,7 @@ class Vm internal constructor(
     }
 
     /** What the notice says the app does on the local VM's disk, while it holds that. */
-    private fun diskWork(): String? = if (active.diskHeld.value) "Working on the VM's disk…" else null
+    private fun diskWork(): String? = if (active.diskHeld.value) checkpoints.state.value.work?.let(::workText) ?: "Working on the VM's disk…" else null
 
     /** Who the phone stays awake for (see [wakeHoldersOf]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =
@@ -333,7 +341,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts::showConsole)
+    val appUi = AppUi(this, app, scope, parts::windowTitles, parts::checkpointBlocker, parts::showConsole)
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
@@ -342,7 +350,7 @@ class Vm internal constructor(
     val debugScope: CoroutineScope get() = scope
 
     /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
-    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, status.value.phase, active, sshKeyLine(sshKeys), features.dump(), only, lines)
+    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, status.value.phase, active, checkpoints.line(), sshKeyLine(sshKeys), features.dump(), only, lines)
 
     /** Debug builds, over adb: see [AppFeatures.debugStats]. */
     fun debugStats(): String = parts.debugStats(active.engine.value.launched)
