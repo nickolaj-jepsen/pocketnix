@@ -382,6 +382,27 @@ class CheckpointsTest {
         assertEquals(OLD, disk.readText())
     }
 
+    /** [aVmTheAppCantReachRefusesIt], when that comes out only as it's being stopped. */
+    @Test
+    fun aVmLostOnItsWayDownKeepsItsDisk() {
+        takeThenChange()
+        runInItsOwnProcess()
+        holder = "avf"
+        avf.port.connects = false
+        nextProcess()
+        rig.onMain { checkpoints.discard() }
+        rig.await("the hold") { rig.vm.active.diskHeld.value }
+        // For the start after it.
+        avf.port.connects = true
+        avf.later.elapse(HostedEngine.CONNECT_MS)
+        awaitIdle()
+        assertNotNull(state.failure)
+        assertNotNull(state.taken)
+        assertEquals(NEW, disk.readText())
+        rig.await("the VM there was") { rig.vm.state.value == VmState.Running }
+        assertEquals(1, avf.engine.starts)
+    }
+
     /** The disk's lock may name its holder only after the app has looked. */
     @Test
     fun aVmFoundOnlyWhenItsDiskIsWantedIsStopped() {

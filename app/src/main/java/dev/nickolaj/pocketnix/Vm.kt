@@ -137,19 +137,27 @@ class Vm internal constructor(
     )
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
-    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, ::checkpointBlocked) { readiness.check() }
+    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
     override val guests: StateFlow<List<GuestRecord>> get() = active.guests
     val stopping: StateFlow<Boolean> get() = active.stopping
 
     /**
-     * Why the disk mustn't be copied or replaced now, or null. A VM in its own process that this one gave up on may run on: a
-     * start would find that VM again, on the disk a discard had taken away, and lose all that's done in it.
+     * Why nothing may take the local VM for off though it looks that way, or null. One in its own process that this one gave up
+     * on may run on, and a start would find that VM again: on the disk a discard had taken away, losing all that's done in it,
+     * or as one that a job booted and may power off.
      */
+    private fun outOfReach(): String? = "The VM may still be running, out of the app's reach. Start it to reach it again, or try again in a minute."
+        .takeIf { !active.local.state.value.up() && engines.diskElsewhere() }
+
+    /** [outOfReach] for a VM that was just stopped: one that did stop may hold the disk a moment more. */
+    private fun lostOnTheWay(): String? = if (active.local.state.value is VmState.Failed) outOfReach() else null
+
+    /** Why the disk mustn't be copied or replaced now, or null. */
     private fun checkpointBlocked(): String? = parts.checkpointBlocker()
         ?: jobs.hold.value?.let { "The guest is running the $it; try again when that's done." }
-        ?: "The VM may still be running, out of the app's reach. Start it to reach it again, or try again in a minute.".takeIf { !active.local.state.value.up() && engines.diskElsewhere() }
+        ?: outOfReach()
 
     private val world = jobWorld { guestStore.local.name }
 
@@ -166,6 +174,8 @@ class Vm internal constructor(
 
             override fun blocked(): String? = active.switchBlocked()
                 ?: checkpoints.state.value.work?.let(::workText)
+                ?: outOfReach()
+                ?: "a disk image is on its way to the phone".takeIf { DiskImage.arriving(app) }
                 ?: readiness.local().unmet.takeIf { it.isNotEmpty() }?.joinToString { it.fix }
 
             override suspend fun keep(): Boolean = keepForJob(world.waits.serviceMs)

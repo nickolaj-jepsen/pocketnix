@@ -35,6 +35,8 @@ class Checkpoints(
     private val scope: CoroutineScope,
     /** Why the disk mustn't be copied or replaced now, or null. */
     private val blocked: () -> String?,
+    /** Why a VM that was to go down for a [discard] may not have, or null. */
+    private val stillUp: () -> String?,
     /** An operation ended, so there may be another disk. */
     private val changed: () -> Unit
 ) {
@@ -149,6 +151,7 @@ class Checkpoints(
     /** Goes back to the checkpoint, with the VM down for it. */
     fun discard() = operate(Work.Discarding) {
         active.holdDisk(claim = false) {
+            stillUp()?.let { throw IOException(it) }
             withContext(Dispatchers.IO) {
                 try {
                     files.discard(::restore)

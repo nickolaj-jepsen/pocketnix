@@ -17,9 +17,11 @@ import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.vmproc.HostedEngine
 import dev.nickolaj.pocketnix.vmproc.HostedVm
 import dev.nickolaj.pocketnix.vmproc.parcel
 import java.io.Closeable
+import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
@@ -818,6 +820,40 @@ class JobRunnerTest {
         free.complete(Unit)
         rig.await("the disk's release") { !rig.vm.active.diskHeld.value }
         assertFalse("nor once it's free", rig.up())
+        assertEquals(1, rig.record()?.tries)
+    }
+
+    /** Each chunk of the new disk would be refused from then on. */
+    @Test
+    fun aProvisionUnderWayIsWaitedFor() {
+        val part = File(files, "disk.img.part").apply { writeText("half") }
+        val rig = rig()
+        rig.fire()
+        rig.await("Android's job back") { handedOver.isCompleted && rig.vm.jobs.hold.value == null }
+        assertEquals(0, boots)
+        assertEquals(1, rig.record()?.tries)
+
+        // One that was given up.
+        assertTrue(part.setLastModified(System.currentTimeMillis() - HOUR))
+        phone.now += HOUR
+        rig.fire()
+        rig.awaitRun()
+    }
+
+    /** A start would only find that VM, which is the user's, and the job's end would power it off. */
+    @Test
+    fun aVmTheAppCantReachIsLeftAlone() {
+        val avf = HostedVm("avf", agent.dialer)
+        avf.port.connects = false
+        avf.host.start("avf", VmSettings(memoryMb = 1024, cpus = 1, network = true).parcel())
+        val rig = rig(avf = avf, heldBy = { "avf" })
+        avf.later.elapse(HostedEngine.CONNECT_MS)
+        rig.await("its giving up") { rig.vm.state.value is VmState.Failed }
+        avf.port.connects = true
+        rig.fire()
+        rig.await("Android's job back") { handedOver.isCompleted && rig.vm.jobs.hold.value == null }
+        assertEquals(emptyList<JobAgent.Asked>(), agent.runs)
+        assertEquals(VmState.Running, avf.engine.state.value)
         assertEquals(1, rig.record()?.tries)
     }
 

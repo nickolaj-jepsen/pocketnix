@@ -50,7 +50,13 @@ object DiskImage {
         }
     }
 
+    /** A new disk is being sent to the phone, as far as its `.part` tells: the last of it came a short while ago. */
+    fun arriving(context: Context): Boolean = System.currentTimeMillis() - File(context.filesDir, "$DISK.part").lastModified() < ARRIVING_MS
+
     private const val STALE_PART_MS = 60 * 60_000L
+
+    /** The hash before a commit writes nothing for minutes. */
+    private const val ARRIVING_MS = 10 * 60_000L
     private const val TAG = "DiskImage"
 
     /**
