@@ -112,7 +112,8 @@ func TestUnitRunGivesUpOnASilentSystemd(t *testing.T) {
 	}
 }
 
-// fakeJournalctl prints journal, and for an empty one what journalctl does.
+// fakeJournalctl prints journal, and for an empty one what journalctl does. Its calls are
+// logged to the file calls beside it.
 func fakeJournalctl(t *testing.T, journal string) agent.SystemdUnits {
 	t.Helper()
 	dir := t.TempDir()
@@ -120,6 +121,7 @@ func fakeJournalctl(t *testing.T, journal string) agent.SystemdUnits {
 	path := filepath.Join(dir, "journalctl")
 	writeScript(t, path, fmt.Appendf(nil, `#!/bin/sh
 cd %s
+echo "$*" >> calls
 case " $* " in
 *" --sync "*) exit ;;
 *" --quiet "*) ;;
@@ -144,5 +146,19 @@ func TestUnitLogKeepsTheLastLines(t *testing.T) {
 func TestUnitLogOfNoEntriesIsEmpty(t *testing.T) {
 	if got := fakeJournalctl(t, "").Log("backup.service", time.Now(), 3); len(got) != 0 {
 		t.Errorf("log = %q", got)
+	}
+}
+
+// TestUnitLogIsOfOneUnitSinceThen: to the microsecond, as a run may follow another at once.
+func TestUnitLogIsOfOneUnitSinceThen(t *testing.T) {
+	units := fakeJournalctl(t, "one\n")
+	units.Log("backup.service", time.Unix(1700000000, 5_000), 3)
+	calls, err := os.ReadFile(filepath.Join(filepath.Dir(units.Journalctl), "calls"))
+	must(t, err)
+	asked := strings.Fields(string(calls))
+	for _, arg := range []string{"--sync", "--unit=backup.service", "--since=@1700000000.000005"} {
+		if !slices.Contains(asked, arg) {
+			t.Errorf("asked the journal %q, want %s", asked, arg)
+		}
 	}
 }

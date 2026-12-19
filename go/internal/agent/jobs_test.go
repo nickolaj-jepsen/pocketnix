@@ -28,10 +28,14 @@ type fakeUnits struct {
 	// starts and a Stop before it stops anything.
 	beforeStart, beforeStop func()
 
-	mu     sync.Mutex
-	end    chan error // the running unit's, or nil
-	starts int
-	stops  int
+	mu      sync.Mutex
+	end     chan error // the running unit's, or nil
+	starts  int
+	stops   int
+	startAt time.Time
+	// logOf and logSince are what the journal was last asked for.
+	logOf    string
+	logSince time.Time
 }
 
 func newFakeUnits() *fakeUnits { return &fakeUnits{started: make(chan string, 1000)} }
@@ -44,6 +48,7 @@ func (f *fakeUnits) Run(unit string) error {
 	f.mu.Lock()
 	f.end = end
 	f.starts++
+	f.startAt = time.Now()
 	f.mu.Unlock()
 	f.started <- unit
 	return <-end
@@ -60,7 +65,12 @@ func (f *fakeUnits) Stop(string) error {
 	return nil
 }
 
-func (f *fakeUnits) Log(string, time.Time, int) []string { return f.journal }
+func (f *fakeUnits) Log(unit string, since time.Time, _ int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logOf, f.logSince = unit, since
+	return f.journal
+}
 
 // finish ends the running unit with err.
 func (f *fakeUnits) finish(err error) {
@@ -184,6 +194,23 @@ func TestFailedJobCarriesTheLastJournalLines(t *testing.T) {
 	}
 }
 
+// TestFailedJobsLogIsItsOwn: not another unit's, nor an earlier run's of the same unit.
+func TestFailedJobsLogIsItsOwn(t *testing.T) {
+	_, units, ctl := startJobs(t, jobConfig("backup", nil))
+	for _, ref := range []string{"r1", "r2"} {
+		asked := time.Now()
+		must(t, ctl.JobRun("backup", ref))
+		units.awaitStart(t)
+		units.finish(errors.New("exit-code"))
+		final(t, ctl, ref)
+		units.mu.Lock()
+		if units.logOf != "backup-unit.service" || units.logSince.Before(asked) || units.logSince.After(units.startAt) {
+			t.Errorf("run %s took %s's log since %v; it was asked for at %v and started at %v", ref, units.logOf, units.logSince, asked, units.startAt)
+		}
+		units.mu.Unlock()
+	}
+}
+
 func TestFailedJobWithoutAJournalSaysWhatSystemdSaid(t *testing.T) {
 	_, units, ctl := startJobs(t, jobConfig("backup", nil))
 	must(t, ctl.JobRun("backup", "r1"))
@@ -203,6 +230,20 @@ func TestJobStopsAtItsLimit(t *testing.T) {
 	}
 	if _, stops := units.counts(); stops != 1 {
 		t.Errorf("stopped the unit %d times", stops)
+	}
+}
+
+// TestTheFirstReasonToStopStands: a job-stop of a run that is past its limit changes nothing.
+func TestTheFirstReasonToStopStands(t *testing.T) {
+	_, units, ctl := startJobs(t, jobConfig("backup", map[string]any{"maxRuntime": "1s"}))
+	stopping, reaches := make(chan struct{}, 10), make(chan struct{})
+	units.beforeStop = func() { stopping <- struct{}{}; <-reaches }
+	must(t, ctl.JobRun("backup", "r1"))
+	<-stopping
+	must(t, ctl.JobStop("r1"))
+	close(reaches)
+	if st := final(t, ctl, "r1"); st.Phase != protocol.JobOverrun {
+		t.Errorf("state = %+v, want overrun", st)
 	}
 }
 
@@ -329,6 +370,25 @@ func TestJobHoldsTheInhibitorWhileItRuns(t *testing.T) {
 	}
 	units.finish(nil)
 	eventually(t, "release of the inhibitor", func() bool { return inh.count() == 0 })
+}
+
+// TestJobHoldsTheInhibitorUntilItsEndIsTold: the phone may sleep once it's released.
+func TestJobHoldsTheInhibitorUntilItsEndIsTold(t *testing.T) {
+	h, units, ctl := startJobs(t, jobConfig("backup", nil))
+	inh := &inhibitors{}
+	h.srv.JobInhibit = inh.take
+	stuck := stuckApp(t, h)
+	must(t, ctl.JobRun("backup", "r1"))
+	units.awaitStart(t)
+	units.finish(nil)
+	eventually(t, "room for the next run", func() bool { return ctl.JobRun("backup", "r2") == nil })
+	units.awaitStart(t)
+	if held := inh.count(); held != 2 {
+		t.Errorf("%d inhibitors held, want the next run's and that of the one whose end isn't told yet", held)
+	}
+	stuck.Close()
+	units.finish(nil)
+	eventually(t, "release of the inhibitors", func() bool { return inh.count() == 0 })
 }
 
 func TestJobRunsWithoutAnInhibitor(t *testing.T) {
