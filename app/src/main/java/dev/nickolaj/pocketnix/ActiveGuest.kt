@@ -383,6 +383,8 @@ class ActiveGuest(
         afterHold = null
         var bootable = true
         try {
+            // A VM found in another process only since the app connected is the one to stop, or the wait for its end is for ever.
+            followLocalEngine()
             if (local.state.value.up() && !_stopping.value) afterHold = {}
             // Nothing else keeps the process while the VM is off.
             keepAlive()

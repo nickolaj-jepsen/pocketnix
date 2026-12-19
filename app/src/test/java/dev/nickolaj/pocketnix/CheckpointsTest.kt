@@ -5,10 +5,14 @@ import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.Selections
 import dev.nickolaj.pocketnix.service.VmService
+import dev.nickolaj.pocketnix.vmproc.HostedEngine
+import dev.nickolaj.pocketnix.vmproc.HostedVm
+import dev.nickolaj.pocketnix.vmproc.parcel
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
@@ -36,10 +40,16 @@ class CheckpointsTest {
     private val note = File(files, "disk.checkpoint.json")
     private val fs = NioDiskFs()
 
+    /** The VM in a process of its own, which goes on while the app's starts again. */
+    private val avf = HostedVm("avf")
+
+    /** The disk's holder in another process, as its lock says. */
+    @Volatile private var holder: String? = null
+
     // No agent: a stop is a hard one, at once.
     private var rig = rig()
 
-    private fun rig(prepare: (FakeContext) -> Unit = {}) = VmRig(files, AgentDialer { throw IOException("no agent") }, diskFs = fs, prepare = prepare)
+    private fun rig(prepare: (FakeContext) -> Unit = {}) = VmRig(files, AgentDialer { throw IOException("no agent") }, hosted = listOf(avf.hosted), diskHeldElsewhere = { holder }, diskFs = fs, prepare = prepare)
 
     private val checkpoints get() = rig.vm.checkpoints
     private val state get() = checkpoints.state.value
@@ -345,6 +355,44 @@ class CheckpointsTest {
         take()
         nextProcess()
         assertNotNull("a whole one stays", state.taken)
+    }
+
+    private fun runInItsOwnProcess() = avf.host.start("avf", VmSettings(memoryMb = 1024, cpus = 1, network = true).parcel())
+
+    /** A start would only find that VM again, on the disk that went, and all that's done in it from then on would be lost. */
+    @Test
+    fun aVmTheAppCantReachRefusesIt() {
+        takeThenChange()
+        runInItsOwnProcess()
+        holder = "avf"
+        avf.port.connects = false
+        nextProcess()
+        avf.later.elapse(HostedEngine.CONNECT_MS)
+        rig.await("its giving up") { rig.vm.state.value is VmState.Failed }
+        discard()
+        assertNotNull(state.failure)
+        assertNotNull(state.taken)
+        assertEquals(NEW, disk.readText())
+
+        avf.port.connects = true
+        start()
+        rig.await("the VM there was") { rig.vm.state.value == VmState.Running }
+        discard()
+        assertNull("it can be stopped now", state.failure)
+        assertEquals(OLD, disk.readText())
+    }
+
+    /** The disk's lock may name its holder only after the app has looked. */
+    @Test
+    fun aVmFoundOnlyWhenItsDiskIsWantedIsStopped() {
+        takeThenChange()
+        nextProcess()
+        runInItsOwnProcess()
+        holder = "avf"
+        discard()
+        assertNull(state.failure)
+        assertEquals(OLD, disk.readText())
+        rig.await("that VM again") { avf.engine.starts == 2 }
     }
 
     /** Both would make the disk. */

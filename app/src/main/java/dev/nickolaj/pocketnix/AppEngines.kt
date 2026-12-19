@@ -72,6 +72,9 @@ internal class AppEngines(
         return hosted.firstOrNull { it.id == engine.id && ownProcess() } ?: engine
     }
 
+    /** Another process has the disk, whether or not it's known for what. */
+    fun diskElsewhere(): Boolean = diskHeldElsewhere() != null
+
     /** How often the process of a local VM ended under it, all in all. */
     val deaths: Flow<Int> = combine(hosted.map { it.deaths }) { it.sum() }
 

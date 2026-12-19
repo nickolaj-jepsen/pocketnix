@@ -200,8 +200,11 @@ internal class HostedVm(id: String, agent: AgentDialer = nobody) {
     val host = VmHost(listOf(engine), crossing, FakeLater(), pid = 4242)
     val port = FakePort { host }
 
+    /** The time of [hosted]. */
+    val later = FakeLater()
+
     /** The engine in the app's. */
-    val hosted = HostedEngine(FakeLocalEngine(nobody, id), port, crossing, FakeLater()) {}
+    val hosted = HostedEngine(FakeLocalEngine(nobody, id), port, crossing, later) {}
 }
 
 /** The app's main process, as a [VmHost] sees it. */

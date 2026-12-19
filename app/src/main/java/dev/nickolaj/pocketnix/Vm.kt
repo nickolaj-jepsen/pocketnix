@@ -72,7 +72,7 @@ class Vm internal constructor(
     private val app: Context,
     /** Where everything of the VM's runs: the main thread in the app. */
     main: CoroutineDispatcher = Dispatchers.Main.immediate,
-    engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
+    private val engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
     diskFs: DiskFs = AndroidDiskFs(app.filesDir),
     /** Starts a foreground service; throws where Android refuses it. */
     private val startKeeper: (Class<out Service>) -> Unit = { app.startForegroundService(Intent(app, it)) }
@@ -128,11 +128,18 @@ class Vm internal constructor(
     )
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
-    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, parts::checkpointBlocker) { readiness.check() }
+    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, ::checkpointBlocked) { readiness.check() }
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
     override val guests: StateFlow<List<GuestRecord>> get() = active.guests
     val stopping: StateFlow<Boolean> get() = active.stopping
+
+    /**
+     * Why the disk mustn't be copied or replaced now, or null. A VM in its own process that this one gave up on may run on: a
+     * start would find that VM again, on the disk a discard had taken away, and lose all that's done in it.
+     */
+    private fun checkpointBlocked(): String? = parts.checkpointBlocker()
+        ?: "The VM may still be running, out of the app's reach. Start it to reach it again, or try again in a minute.".takeIf { !active.local.state.value.up() && engines.diskElsewhere() }
 
     private val _agentLate = MutableStateFlow(false)
 
@@ -349,7 +356,7 @@ class Vm internal constructor(
     fun stop() = active.stop()
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, parts::checkpointBlocker, parts::showConsole)
+    val appUi = AppUi(this, app, scope, parts::windowTitles, ::checkpointBlocked, parts::showConsole)
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
