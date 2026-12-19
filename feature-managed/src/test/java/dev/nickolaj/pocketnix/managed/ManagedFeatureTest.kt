@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.managed
 
+import com.sun.net.httpserver.HttpServer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Plan
@@ -10,10 +11,14 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetSocketAddress
+import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -25,10 +30,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /** [ManagedFeature] rebuilds, updates and syncs a managed guest through the attached agent. */
 class ManagedFeatureTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val harness = FeatureHarness()
     private val agents = mutableListOf<FakeAgent>()
 
@@ -42,12 +51,13 @@ class ManagedFeatureTest {
         override var selections: Selections? = null,
         override var rebuildPending: Boolean = false,
         override var packages: Set<String> = emptySet()
-    ) : ManagedStore
+    ) : ManagedStore {
+        override fun restore(o: JSONObject) = error("nothing to restore here")
+    }
 
-    private object NoPhone : ManagedPhone {
-        override val disk = File("/nonexistent/disk.img")
+    private open class NoPhone(override val disk: File = File("/nonexistent/disk.img")) : ManagedPhone {
         override val packageDir = File("/nonexistent/packages")
-        override fun grow(part: File) = error("no setup here")
+        override fun grow(part: File): Unit = error("no setup here")
         override fun keepAlive() {}
         override fun diskAllocated() = 0L
         override fun freeGb() = 0
@@ -145,7 +155,7 @@ class ManagedFeatureTest {
 
     private fun agent(guest: Guest) = FakeAgent { c -> if (c.hello.optString("stream") == Wire.STREAM_CONTROL) guest.serve(c) }.also { agents += it }
 
-    private fun feature(store: ManagedStore) = ManagedFeature(NoPhone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, releaseUrl, harness.scope)
+    private fun feature(store: ManagedStore) = ManagedFeature(NoPhone(), store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, releaseUrl, harness.scope)
 
     @Test
     fun aRebuildReportsItsPlanThenItsProgress() {
@@ -212,6 +222,7 @@ class ManagedFeatureTest {
                 }
             override var rebuildPending = true
             override var packages = emptySet<String>()
+            override fun restore(o: JSONObject) = error("nothing to restore here")
         }
         val guest = Guest(null, has = stored, busy = true)
         val feature = feature(store)
@@ -243,6 +254,40 @@ class ManagedFeatureTest {
         assertTrue("no request reached the agent", guest.requests.isEmpty())
         // Its only stream is the control stream, which isn't its own.
         assertEquals(1, agent.connections.get())
+    }
+
+    @Test
+    fun aDiskThatCameDuringASetupIsKept() {
+        val image = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write("the base image".toByteArray()) } }.toByteArray()
+        val sum = MessageDigest.getInstance("SHA-256").digest(image).joinToString("") { "%02x".format(it) }
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val body = if (ex.requestURI.path.endsWith(".sha256")) "$sum  image\n".toByteArray() else image
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        val disk = File(tmp.root, "disk.img")
+        val phone = object : NoPhone(disk) {
+            // The last thing before the image gets its name.
+            override fun grow(part: File) {
+                assertEquals("the base image", part.readText())
+                disk.writeText("the disk that came")
+            }
+        }
+        val url = Knob("releaseUrl", KnobType.STRING, "http://127.0.0.1:${server.address.port}", Visibility.Always, KnobScope.LIVE, perGuest = false)
+        val store = Store()
+        val feature = ManagedFeature(phone, store, AppInfo("0.4.0", debug = false), FeatureHarness.DefaultKnobs, url, harness.scope)
+        try {
+            harness.onHost { feature.install(Selections("alice", emptySet())) {} }
+            harness.awaitTrue("the setup's end") { feature.setup.value !is ManagedFeature.Setup.Working }
+        } finally {
+            server.stop(0)
+        }
+        assertTrue("${feature.setup.value}", feature.setup.value is ManagedFeature.Setup.Failed)
+        assertEquals("the disk that came", disk.readText())
+        assertNull("its choices aren't this disk's", store.selections)
+        assertEquals("the image doesn't stay behind", listOf("disk.img"), tmp.root.list()!!.toList())
     }
 
     private companion object {

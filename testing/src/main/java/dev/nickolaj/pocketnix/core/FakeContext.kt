@@ -9,6 +9,9 @@ import java.io.File
 class FakeContext(private val files: File) : ContextWrapper(null) {
     private val preferences = HashMap<String, MemoryPrefs>()
 
+    /** Whether a preference file's `commit` says, as on a full phone, that only the memory has it. */
+    @Volatile var commitsFail = false
+
     /** The preference files that exist. */
     val prefsNames: Set<String> get() = synchronized(preferences) { preferences.keys.toSet() }
 
@@ -24,7 +27,7 @@ class FakeContext(private val files: File) : ContextWrapper(null) {
 
     override fun checkSelfPermission(permission: String): Int = PackageManager.PERMISSION_DENIED
 
-    private class MemoryPrefs : SharedPreferences {
+    private inner class MemoryPrefs : SharedPreferences {
         private val values = HashMap<String, Any?>()
 
         @Synchronized override fun getAll(): Map<String, *> = HashMap(values)
@@ -74,7 +77,7 @@ class FakeContext(private val files: File) : ContextWrapper(null) {
 
             override fun commit(): Boolean {
                 apply()
-                return true
+                return !commitsFail
             }
 
             override fun apply() {

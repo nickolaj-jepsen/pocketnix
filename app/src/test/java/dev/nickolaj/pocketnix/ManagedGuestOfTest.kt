@@ -15,6 +15,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,7 +30,9 @@ class ManagedGuestOfTest {
         override var selections: Selections? = null,
         override var rebuildPending: Boolean = false,
         override var packages: Set<String> = emptySet()
-    ) : ManagedStore
+    ) : ManagedStore {
+        override fun restore(o: JSONObject) = error("nothing to restore here")
+    }
 
     private inner class Phone : ManagedPhone {
         override val disk = File(dir, "disk.img")

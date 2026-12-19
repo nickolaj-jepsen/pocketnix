@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,6 +34,16 @@ data class Selections(val user: String, val services: Set<String>, val keepGener
     companion object {
         /** A Linux user name. */
         val USER_NAME = Regex(Wire.USER_NAME_PATTERN)
+
+        /** [toJson]'s reverse; throws for an object without a user. */
+        fun of(o: JSONObject): Selections {
+            val services = o.optJSONObject("services") ?: JSONObject()
+            return Selections(
+                user = o.getString("user"),
+                services = services.keys().asSequence().filter { services.optBoolean(it) }.toSet(),
+                keepGenerations = o.optInt("keepGenerations")
+            )
+        }
     }
 }
 
@@ -47,6 +58,18 @@ interface ManagedStore {
     var rebuildPending: Boolean
 
     var packages: Set<String>
+
+    /** All of it, for [restore]. */
+    fun snapshot(): JSONObject = JSONObject()
+        .put("selections", selections?.toJson() ?: JSONObject.NULL)
+        .put("rebuildPending", rebuildPending)
+        .put("packages", JSONArray(packages.sorted()))
+
+    /**
+     * Back to what [snapshot] returned, on the phone's storage by the time this returns. Throws when it isn't; one it can't
+     * read changes nothing.
+     */
+    fun restore(o: JSONObject)
 }
 
 /** [ManagedStore] in the active guest's `managed` prefs. */
@@ -56,15 +79,7 @@ class ManagedPrefs(private val context: Context, private val guest: () -> GuestR
     override var selections: Selections?
         get() {
             val j = prefs.getString("selections", null) ?: return null
-            return runCatching {
-                val o = JSONObject(j)
-                val services = o.optJSONObject("services") ?: JSONObject()
-                Selections(
-                    user = o.getString("user"),
-                    services = services.keys().asSequence().filter { services.optBoolean(it) }.toSet(),
-                    keepGenerations = o.optInt("keepGenerations")
-                )
-            }.getOrNull()
+            return runCatching { Selections.of(JSONObject(j)) }.getOrNull()
         }
         set(v) = prefs.edit { putString("selections", v?.toJson()?.toString()) }
 
@@ -73,11 +88,22 @@ class ManagedPrefs(private val context: Context, private val guest: () -> GuestR
         set(v) = prefs.edit { putBoolean("rebuildPending", v) }
 
     override var packages: Set<String>
-        get() {
-            val a = JSONArray(prefs.getString("packages", "[]"))
-            return (0 until a.length()).map { a.getString(it) }.toSet()
-        }
+        get() = strings(JSONArray(prefs.getString("packages", "[]")))
         set(v) = prefs.edit { putString("packages", JSONArray(v.sorted()).toString()) }
+
+    override fun restore(o: JSONObject) {
+        val selections = if (o.isNull("selections")) null else Selections.of(o.getJSONObject("selections"))
+        val rebuildPending = o.getBoolean("rebuildPending")
+        val packages = strings(o.getJSONArray("packages"))
+        val written = prefs.edit()
+            .putString("selections", selections?.toJson()?.toString())
+            .putBoolean("rebuildPending", rebuildPending)
+            .putString("packages", JSONArray(packages.sorted()).toString())
+            .commit()
+        if (!written) throw IOException("The app couldn't save the guest's choices.")
+    }
+
+    private fun strings(a: JSONArray): Set<String> = (0 until a.length()).map { a.getString(it) }.toSet()
 
     companion object {
         /** The preference file of the local guest's selections, the base of the others' ([GuestRecord.prefsName]). */

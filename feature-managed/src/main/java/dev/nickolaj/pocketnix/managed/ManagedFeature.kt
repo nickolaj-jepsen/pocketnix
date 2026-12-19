@@ -200,6 +200,12 @@ class ManagedFeature(
         val part = File(disk.path + ".part")
         Release.unpack(gz, part) { done, total -> _setup.value = Setup.Working(done, total, true) }
         phone.grow(part)
+        // The download takes minutes, and a rename would replace a disk that came meanwhile.
+        if (disk.exists()) {
+            part.delete()
+            gz.delete()
+            throw IOException("a disk image came while this one was set up")
+        }
         if (!part.renameTo(disk)) throw IOException("couldn't move the image into place")
         gz.delete()
     }
