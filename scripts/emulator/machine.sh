@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The "machine" the emulator reaches at 10.0.2.2: throwaway sshds on high loopback ports as
 # this user, with their own keys and authorized_keys, and remote-agent on a runtime directory of
-# its own. Nothing touches ~/.ssh. usage: machine.sh start|stop|rekey
+# its own. Nothing touches ~/.ssh. usage: machine.sh start|sshd|stop|rekey; sshd is start without the agent
 set -uo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck disable=SC1091
@@ -41,7 +41,7 @@ stopd() {
   rm -f "${D:?}/sshd$1.bgpid"
 }
 case $1 in
-start)
+start | sshd)
   mkdir -p "$D/run"
   chmod 700 "$D/run"
   rm -f "${D:?}"/*.log "${D:?}"/fp*
@@ -51,11 +51,12 @@ start)
     "$keygen" -q -t ed25519 -N '' -f "$D/host$p"
     startd $p
   done
+  for p in 2298 2299; do "$keygen" -l -f "$D/host$p" | cut -d' ' -f2 >"$D/fp$p"; done
+  [ "$1" = sshd ] && exit
   XDG_RUNTIME_DIR=$D/run nix run "$repo#remote-agent" >"$D/agent.log" 2>&1 &
   echo $! >"$D/agent.bgpid"
   for _ in $(seq 120); do [ -S "$D/run/pocketnix/agent.sock" ] && break; sleep 1; done
   [ -S "$D/run/pocketnix/agent.sock" ] || { echo "no agent: $D/agent.log" >&2; exit 1; }
-  for p in 2298 2299; do "$keygen" -l -f "$D/host$p" | cut -d' ' -f2 >"$D/fp$p"; done
   ;;
 rekey)
   stopd 2298

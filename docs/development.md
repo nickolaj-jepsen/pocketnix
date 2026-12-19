@@ -194,6 +194,11 @@ phone with AVF: the local guest takes QEMU, and nothing asks for grants.
 own](#the-vm-in-a-process-of-its-own): it kills each of the app's two processes, and checks what
 stays, what comes back and what a stop leaves.
 
+`--watch`, alone and on `--api 34`, [watches](getting-started.md#watching-a-machine) two machines beside a
+local guest: one over ssh and one over TCP, each with an agent the flow starts, kills and starts
+again, in a home and a runtime directory of its own. It reads what Android does with their
+notifications and questions, and answers them from the shade.
+
 Screenshots and logs stay in `$POCKETNIX_EMU_STATE` (`/tmp/pocketnix-emulator`).
 
 `scripts/emulator/video.sh` runs the video desktop the same way, against a desktop VM
