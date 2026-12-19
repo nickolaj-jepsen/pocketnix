@@ -305,6 +305,10 @@
   inherit (shared) goDuration;
   # TCP and UDP ports are separate spaces: a forward of each may share a number.
   hostPorts = lib.mapAttrsToList (_: f: "${f.protocol}/${toString f.hostPort}") cfg.forwards;
+  jobNames = wire.values wire.agent.jobNames;
+  badJobs = lib.filter (n: builtins.match jobNames.JobNamePattern n == null) (lib.attrNames cfg.jobs);
+  # A duration of nothing but zeros.
+  timelessJobs = lib.attrNames (lib.filterAttrs (_: j: builtins.match "[^1-9]*" j.maxRuntime != null) cfg.jobs);
   badColors = lib.filter (k: builtins.match colorKey k == null) (lib.attrNames theme.colors);
 in {
   imports = [
@@ -763,6 +767,67 @@ in {
       '';
     };
 
+    jobs = mkOption {
+      default = {};
+      example = lib.literalExpression ''
+        {
+          backup = {
+            unit = "restic-backups-home.service";
+            conditions = ["charging" "unmetered"];
+            minInterval = "24h";
+          };
+        }
+      '';
+      description = ''
+        Units the phone starts the VM for. Once `minInterval` has passed and the
+        `conditions` hold, the app boots the guest without showing anything, runs
+        the unit while the phone is kept awake, tells how it ended in a
+        notification, and powers the VM off again unless you have used it
+        meanwhile. A VM that is up already runs the job and stays up. Android
+        allows this only with the app's battery use unrestricted, which the app
+        asks for. A name has letters, digits, `_` and `-`.
+      '';
+      type = types.attrsOf (types.submodule ({name, ...}: {
+        options = {
+          unit = mkOption {
+            type = types.strMatching jobNames.JobUnitPattern;
+            default = "${name}.service";
+            defaultText = lib.literalExpression ''"''${name}.service"'';
+            example = "restic-backups-home.service";
+            description = ''
+              The system service to run, one that ends by itself, such as a
+              `Type=oneshot`: a daemon, or a unit with `RemainAfterExit`, runs into
+              `maxRuntime`. The job fails when the unit does, and also when a
+              condition of the unit's own (`ConditionPathExists=` and the like)
+              skips it. Nothing checks that the unit exists until the job runs.
+            '';
+          };
+          conditions = mkOption {
+            type = types.listOf (types.enum (lib.attrValues (wire.values wire.agent.jobConditions)));
+            default = lib.attrValues (wire.values wire.agent.jobConditions);
+            example = ["charging"];
+            description = "What must hold on the phone, all of it, for the job to start: that it is on external power, or on an unmetered network. Empty is any time.";
+          };
+          minInterval = mkOption {
+            type = types.strMatching goDuration;
+            default = "24h";
+            example = "168h";
+            description = ''
+              The least time between two runs, as a Go duration, which has no
+              unit longer than `h`. Android decides when after that. Less than
+              ${toString ((wire.values wire.agent.jobLimits).MinJobIntervalSeconds / 60)} minutes counts as that.
+            '';
+          };
+          maxRuntime = mkOption {
+            type = types.strMatching goDuration;
+            default = "1h";
+            example = "3h";
+            description = "How long the unit may run, as a Go duration above zero: the agent stops it then, and the job counts as failed.";
+          };
+        };
+      }));
+    };
+
     hostFolders.mountPoint = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -921,6 +986,14 @@ in {
         {
           assertion = badColors == [];
           message = "pocketnix.guest.terminal.theme.colors: unknown ${toString badColors} (foreground, background, cursor, color0 to color255)";
+        }
+        {
+          assertion = badJobs == [];
+          message = "pocketnix.guest.jobs: a name has letters, digits, _ and -, unlike ${lib.concatMapStringsSep ", " builtins.toJSON badJobs}";
+        }
+        {
+          assertion = timelessJobs == [];
+          message = "pocketnix.guest.jobs: maxRuntime is zero for ${toString timelessJobs}";
         }
         {
           assertion = cfg.avf.enable -> pkgs.stdenv.hostPlatform.isAarch64;

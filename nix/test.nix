@@ -63,6 +63,14 @@ in
           notify.command = ''printf 'bus:%s\n' "$DBUS_SESSION_BUS_ADDRESS"; notify-send -A ok=OK -w build waits; echo "exit:$?"'';
         };
         forwardOffers.enable = true;
+        jobs = {
+          tidy = {};
+          broken.conditions = ["charging"];
+          endless.maxRuntime = "3s";
+          retried = {};
+          skipped = {};
+          missing = {};
+        };
         terminal.snippets.probe = {
           command = "echo snippet";
           submit = true;
@@ -86,6 +94,35 @@ in
         # A colon would end socat's address, so the reply lives in a script; one
         # write, as socat sends each read as its own datagram.
         serviceConfig.ExecStart = "${pkgs.socat}/bin/socat UDP4-RECVFROM:7777,bind=127.0.0.1,fork EXEC:${pkgs.writeShellScript "udp-echo" ''l=$(cat); printf 'echo:%s' "$l"''}";
+      };
+      # The jobs' units, but for missing's.
+      systemd.services = {
+        tidy = {
+          serviceConfig.Type = "oneshot";
+          # Long enough for the app to hear what holds the phone awake.
+          script = "sleep 3";
+        };
+        broken = {
+          serviceConfig.Type = "oneshot";
+          script = "echo no such repository; exit 3";
+        };
+        endless = {
+          serviceConfig.Type = "oneshot";
+          script = "echo still copying; sleep 3600";
+        };
+        retried = {
+          serviceConfig = {
+            Type = "oneshot";
+            Restart = "on-failure";
+            RestartSec = 2;
+          };
+          script = "test -e /run/retried || { touch /run/retried; exit 1; }";
+        };
+        skipped = {
+          unitConfig.ConditionPathExists = "/nonexistent";
+          serviceConfig.Type = "oneshot";
+          script = "true";
+        };
       };
       # Updates switch for real; the test VM's GRUB can't install, and a real guest boots systemd-boot.
       boot.loader.grub.enable = false;
@@ -524,6 +561,40 @@ in
           client.wait_until_succeeds("grep '\"held\":true' /tmp/wake | grep '\"who\":\"rsync\"' | grep '\"why\":\"backup\"' >/dev/null", timeout=30)
           client.wait_until_succeeds("tail -n1 /tmp/wake | grep -q '\"held\":false'", timeout=30)
 
+      with subtest("a job runs its unit and says how it ended"):
+          # The exit status, and the last state printed.
+          def job(name):
+              status, out = client.execute(f"{A} job-run {name}")
+              return status, json.loads(out.splitlines()[-1])
+
+          jobs = {j["name"]: j for j in cfg["jobs"]}
+          assert jobs["broken"]["conditions"] == ["charging"] and jobs["endless"]["limitSeconds"] == 3, jobs
+          assert all("unit" not in j for j in jobs.values()), jobs
+
+          status, st = job("tidy")
+          assert status == 0 and st["phase"] == "done", st
+          client.wait_until_succeeds("grep '\"who\":\"pocketnix\"' /tmp/wake | grep '\"why\":\"job tidy\"' >/dev/null", timeout=30)
+          client.wait_until_succeeds("tail -n1 /tmp/wake | grep -q '\"held\":false'", timeout=30)
+
+          status, st = job("broken")
+          assert status == 1 and st["phase"] == "failed" and "no such repository" in st["log"], st
+
+          status, st = job("endless")
+          assert status == 1 and st["phase"] == "overrun" and "still copying" in st["log"], st
+          # It has really ended, not only been told to.
+          state = phone.succeed("systemctl show -P ActiveState endless.service").strip()
+          assert state in ("inactive", "failed"), state
+
+      with subtest("a job goes by how its unit ends, whatever systemctl makes of it"):
+          status, st = job("retried")
+          assert status == 0 and st["phase"] == "done", st
+          status, st = job("skipped")
+          assert status == 1 and st["phase"] == "failed" and any("condition" in l for l in st["log"]), st
+          status, st = job("missing")
+          assert status == 1 and st["phase"] == "failed" and any("not found" in l for l in st["log"]), st
+          status, out = client.execute(f"{A} job-run nonesuch")
+          assert status == 1 and out == "", out
+
       with subtest("the phone's state drives targets, host.json and the timezone"):
           def active(unit):
               return phone.execute(f"systemctl is-active {unit}")[0] == 0
@@ -604,7 +675,7 @@ in
           u = json.loads(client.succeed(f"{A} update"))
           assert u["current"] == "${next."1"}" and "available" not in u, u
           assert any("copying from pocketnix-build@builder" in l for l in u["log"]), u["log"]
-          client.succeed("grep -qF '\"who\":\"pocketnix\"' /tmp/wake")
+          client.succeed("grep '\"who\":\"pocketnix\"' /tmp/wake | grep '\"why\":\"Updating the system\"' >/dev/null")
           phone.succeed("grep -qx 1 /etc/pocketnix-test-generation")
           assert phone.succeed("systemctl show -P MainPID pocketnix-agent") == pid
 

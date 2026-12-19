@@ -63,6 +63,14 @@
     // lib.optionalAttrs (cfg.terminal.historyFile != null) {history = cfg.terminal.historyFile;}
     // lib.optionalAttrs (cfg.terminal.detachedTimeout != null) {detachedTimeout = cfg.terminal.detachedTimeout;}
     // lib.optionalAttrs (cfg.files.root != null) {filesRoot = cfg.files.root;}
+    // lib.optionalAttrs (cfg.jobs != {}) {
+      jobs =
+        lib.mapAttrsToList (name: j: {
+          inherit name;
+          inherit (j) unit conditions minInterval maxRuntime;
+        })
+        cfg.jobs;
+    }
     // lib.optionalAttrs (cfg.hostFolders.mountPoint != null) {hostFolders = {inherit (cfg.hostFolders) mountPoint;};}
     // lib.optionalAttrs cfg.managed.enable {
       managed = {
@@ -84,7 +92,7 @@
 
   # A remote's config: the phone mustn't rebuild, power off or re-time the
   # machine. Nor does it get the machine's sessions kept awake, or its listeners
-  # offered. `settings` are `File`'s other fields (terminal, forwards, share, …),
+  # offered, or units run. `settings` are `File`'s other fields (terminal, forwards, share, …),
   # and can't turn those back on, nor make the machine managed by the phone. Without
   # a user, sessions are the agent's own user; without a hostname, the agent asks
   # the system.
@@ -126,6 +134,7 @@
           };
           files.root = null;
           hostFolders.mountPoint = null;
+          jobs = {};
           managed.enable = false;
           gpu.enable = false;
           power.wakeLocks = {
@@ -141,7 +150,7 @@
           };
         };
       }) (["user"] ++ lib.optional (hostname == null) "hostname"))
-      (removeAttrs settings ["managed"]))
+      (removeAttrs settings ["managed" "jobs"]))
     {
       forwardOffers.enable = false;
       updates.disabled = true;

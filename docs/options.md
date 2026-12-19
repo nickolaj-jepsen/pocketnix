@@ -857,6 +857,175 @@ true
 
 
 
+## pocketnix\.guest\.jobs
+
+
+
+Units the phone starts the VM for\. Once ` minInterval ` has passed and the
+` conditions ` hold, the app boots the guest without showing anything, runs
+the unit while the phone is kept awake, tells how it ended in a
+notification, and powers the VM off again unless you have used it
+meanwhile\. A VM that is up already runs the job and stays up\. Android
+allows this only with the app’s battery use unrestricted, which the app
+asks for\. A name has letters, digits, ` _ ` and ` - `\.
+
+
+
+*Type:*
+attribute set of (submodule)
+
+
+
+*Default:*
+
+```nix
+{ }
+```
+
+
+
+*Example:*
+
+```nix
+{
+  backup = {
+    unit = "restic-backups-home.service";
+    conditions = ["charging" "unmetered"];
+    minInterval = "24h";
+  };
+}
+
+```
+
+
+
+## pocketnix\.guest\.jobs\.\<name>\.conditions
+
+
+
+What must hold on the phone, all of it, for the job to start: that it is on external power, or on an unmetered network\. Empty is any time\.
+
+
+
+*Type:*
+list of (one of “charging”, “unmetered”)
+
+
+
+*Default:*
+
+```nix
+[
+  "charging"
+  "unmetered"
+]
+```
+
+
+
+*Example:*
+
+```nix
+[
+  "charging"
+]
+```
+
+
+
+## pocketnix\.guest\.jobs\.\<name>\.maxRuntime
+
+
+
+How long the unit may run, as a Go duration above zero: the agent stops it then, and the job counts as failed\.
+
+
+
+*Type:*
+string matching the pattern 0|((\[0-9]+(\\\.\[0-9]\*)?|\\\.\[0-9]+)(ns|us|µs|μs|ms|s|m|h))+
+
+
+
+*Default:*
+
+```nix
+"1h"
+```
+
+
+
+*Example:*
+
+```nix
+"3h"
+```
+
+
+
+## pocketnix\.guest\.jobs\.\<name>\.minInterval
+
+
+
+The least time between two runs, as a Go duration, which has no
+unit longer than ` h `\. Android decides when after that\. Less than
+15 minutes counts as that\.
+
+
+
+*Type:*
+string matching the pattern 0|((\[0-9]+(\\\.\[0-9]\*)?|\\\.\[0-9]+)(ns|us|µs|μs|ms|s|m|h))+
+
+
+
+*Default:*
+
+```nix
+"24h"
+```
+
+
+
+*Example:*
+
+```nix
+"168h"
+```
+
+
+
+## pocketnix\.guest\.jobs\.\<name>\.unit
+
+
+
+The system service to run, one that ends by itself, such as a
+` Type=oneshot `: a daemon, or a unit with ` RemainAfterExit `, runs into
+` maxRuntime `\. The job fails when the unit does, and also when a
+condition of the unit’s own (` ConditionPathExists= ` and the like)
+skips it\. Nothing checks that the unit exists until the job runs\.
+
+
+
+*Type:*
+string matching the pattern \[A-Za-z0-9:_\.@\\\\-]+\\\.service
+
+
+
+*Default:*
+
+```nix
+"${name}.service"
+```
+
+
+
+*Example:*
+
+```nix
+"restic-backups-home.service"
+```
+
+
+
 ## pocketnix\.guest\.managed\.enable
 
 

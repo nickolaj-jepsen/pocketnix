@@ -40,6 +40,15 @@
         flake = "/home/alice/flake";
         attr = "machine";
       };
+      jobs = [
+        {
+          name = "backup";
+          unit = "backup.service";
+          conditions = [];
+          minInterval = "24h";
+          maxRuntime = "1h";
+        }
+      ];
       # What settings are for still arrives.
       terminal.defaultProfile = "tmux";
     };
@@ -54,6 +63,7 @@
     "settings turn on wake locks" = hostile.power.wakeLocks.enable == false;
     "settings turn on timezone sync" = hostile.host.timeZone == false;
     "settings make the machine managed" = !hostile ? managed;
+    "settings give a remote jobs" = !hostile ? jobs;
     "the detached timeout reaches the config" = timed.detachedTimeout == "12h";
     "no detached timeout leaves the config without one" = !(remoteAgentConfig {} ? detachedTimeout);
     "settings don't reach the config" = hostile.terminal.defaultProfile == "tmux";
