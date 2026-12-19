@@ -4,6 +4,8 @@ Rebuilding NixOS gets you the system, not your files. This recipe saves your
 home directory and, for an [app-managed guest](updates.md#a-managed-guest), your
 `/etc/nixos/configuration.nix`. It doesn't copy or replace a VM disk. If the
 disk is intact and a new generation won't boot, try the [boot menu](updates.md#a-generation-that-wont-boot) first.
+A [checkpoint](updates.md#try-something-then-keep-or-discard-it) isn't a backup:
+it's on the same phone and goes with the app's data.
 
 ## 1. Save from the guest
 

@@ -52,7 +52,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules every foreground service keeps. |
 | `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
-| `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
+| `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `Checkpoint`, a copy of it to go back to, whose every step a kill of the app may follow, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
 | `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
@@ -253,6 +253,11 @@ stateDiagram-v2
   finds another holding it for an engine takes that one's VM up, whatever the
   knob says, and shows Starting until it has answered. A holder it can't
   name is neither taken up nor taken for none: a start fails.
+- While the app works on the disk of a VM it stopped for that
+  (`ActiveGuest.holdDisk`, for a checkpoint), starts wait, switches are refused
+  and the app's own service stays. A copy claims the disk through `DiskLock` and
+  gives it back before the VM starts; going back to a checkpoint only renames,
+  so a VM still ending writes to the file that's gone.
 - No wake lock unless the guest holds a logind inhibitor.
 - The app reports the phone's state (`HostState` in `go/internal/protocol`)
   on connect and on changes, debounced. It belongs to the stream that

@@ -132,6 +132,29 @@ prunes, there is none.
   systemd-boot shows its menu in the console tab. Pick an older generation
   there: the menu lists only those pruning kept (see Old generations).
 - The app offers this when the agent is late to connect.
+- A checkpoint from before the change goes back further, files included: see
+  the next section.
+
+## Try something, then keep or discard it
+
+⋮ → Checkpoint makes a copy of the phone's own guest's disk beside it, before
+an upgrade or anything else you may regret. There's one at a time.
+
+- Making one shuts the VM down, copies what the disk holds, and starts the VM
+  again if it was up. The copy can be cancelled, and a failed one leaves the
+  disk as it was.
+- Keep changes deletes the copy, with the VM running on.
+- Discard changes makes the copy the disk again. Everything done in the guest
+  since is lost, its files included, and a managed guest's services and
+  packages go back with it. The VM shuts down for that too. It works when the
+  guest no longer answers: the app then offers Checkpoint beside the boot menu.
+- If the app can't put the services and packages back, the VM stays off until
+  it can, or the guest would be rebuilt to the newer ones. Starting it tries
+  again. Ones it can't read it forgets, and says so.
+- It's a short undo, not a backup: it's on the same phone and goes with the
+  app's data. For that, see [Backup and restore](recovery.md).
+
+What it takes of the phone: [Storage](configuration.md#storage).
 
 ## Pushing from a desktop
 

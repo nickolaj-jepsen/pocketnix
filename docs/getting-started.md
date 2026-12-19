@@ -167,6 +167,8 @@ sequenceDiagram
   app's Settings can change later. A VM that resets while booting on
   several cores can be started with `--cpus one`.
 - An existing disk is never replaced without `--replace`, which destroys it.
+  A [checkpoint](updates.md#try-something-then-keep-or-discard-it) of it stays:
+  Discard changes in the app goes back to that guest.
 - `pocketnix provision -h` lists every flag.
 
 ## 4. First boot

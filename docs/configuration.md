@@ -309,7 +309,14 @@ The app tells the guest about the phone:
   ([Old generations](updates.md#old-generations)) and at boot, besides
   NixOS's weekly `fstrim` timer, which catches blocks freed while the
   root was mounted without it.
-- The System menu shows what the disk takes of the phone and of the guest.
+- A checkpoint
+  ([Try something](updates.md#try-something-then-keep-or-discard-it)) takes as
+  much of the phone as the disk did when it was made. It's refused unless the
+  phone then still has the reserve free and some room for the guest
+  (`Checkpoint.GUEST_ROOM`). Until it's kept or discarded, the guest has that
+  much less to fill, and what it overwrites takes space of its own.
+- The System menu shows what the disk, with a checkpoint of it, takes of the
+  phone, and what the guest uses.
   Reclaim prunes, collects garbage, hard-links identical store files and
   trims.
 - Files in `~/.cache` unused for `storage.cacheDays` are deleted, and Nix's
