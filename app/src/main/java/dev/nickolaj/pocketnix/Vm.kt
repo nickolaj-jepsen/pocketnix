@@ -133,7 +133,8 @@ class Vm internal constructor(
         parts::warnMemoryLimit,
         { AppForeground.process.visible.value },
         DiskLock.claim(app, CHECKPOINT_HOLDER),
-        mayBoot = { checkpoints.settle() }
+        mayBoot = { checkpoints.settle() },
+        leavingLocal = { jobs.leavingLocal() }
     )
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */

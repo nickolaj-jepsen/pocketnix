@@ -146,6 +146,11 @@ class JobRunner(
         session?.claim()
     }
 
+    /** A switch can take the tabs away before their change reaches the collector. */
+    internal fun leavingLocal() {
+        if (app.visible.value || app.tabRuns) session?.claim(openTab = false)
+    }
+
     /** The local guest's config declares [jobs]. */
     fun declared(jobs: List<GuestJob>) {
         if (jobs == settings.guestJobs) return
@@ -387,11 +392,11 @@ class JobRunner(
 
         fun unattended() = !claimed.value && sameVm() && !used()
 
-        fun claim() {
+        fun claim(openTab: Boolean = true) {
             if (claimed.value || !sameVm()) return
             claimed.value = true
             changeRun { it.copy(powerOff = false).takeIf { run -> !run.ended } }
-            if (active.guest.value is GuestRecord.Local && !active.localGoingDown()) guard("the first tab") { app.openTab() }
+            if (openTab && active.guest.value is GuestRecord.Local && !active.localGoingDown()) guard("the first tab") { app.openTab() }
         }
 
         /** [unattended], for as long as it's followed. */

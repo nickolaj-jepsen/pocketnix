@@ -241,10 +241,13 @@ class JobRunnerTest {
         rig.fire()
         val run = rig.awaitRun()
         rig.awaitUp()
-        rig.onMain { rig.vm.features.feature(TerminalFeature::class)!!.openTab() }
-        rig.await("the claim") { !rig.vm.jobs.unattended }
-        // For good: nothing of it is on the phone once another guest is active.
-        rig.toDesk()
+        // In one turn: the tab disappears before a collector can see it.
+        rig.onMain {
+            assertNotNull(rig.vm.features.feature(TerminalFeature::class)!!.openTab())
+            assertFalse(rig.vm.jobs.unattended)
+            rig.vm.tcpExtra("127.0.0.1:${desk.port}")
+        }
+        assertTrue(rig.vm.active.guest.value is GuestRecord.Remote)
         assertEquals(false, rig.record()?.run?.powerOff)
         agent.state(run.ref, Wire.JOB_DONE)
         rig.awaitIdle()
@@ -747,11 +750,13 @@ class JobRunnerTest {
         val rig = rig(phone = hasty)
         agent.onPoweroff = {}
         rig.fire()
-        agent.state(rig.awaitRun().ref, Wire.JOB_DONE)
+        val run = rig.awaitRun()
+        rig.await("the job's wake lock") { rig.vm.wakeHoldersHere.value?.any { it.why == "job backup" } == true }
+        agent.state(run.ref, Wire.JOB_DONE)
         rig.awaitIdle()
+        rig.await("the wake lock released") { rig.vm.wakeHoldersHere.value == null }
         assertTrue(rig.up())
         assertEquals(1, agent.of(Wire.TYPE_POWEROFF).size)
-        assertNull(rig.onMain { rig.vm.wakeHoldersHere.value })
     }
 
     @Test

@@ -87,7 +87,9 @@ class ActiveGuest(
     /** How long [holdDisk] waits for the claim, which a VM's engine keeps until its VM is known to have ended. */
     private val diskFreeWaitMs: Long = DISK_FREE_WAIT_MS,
     /** Whether the local VM may boot from its disk as it is; whoever answers no says why itself. */
-    private val mayBoot: () -> Boolean = { true }
+    private val mayBoot: () -> Boolean = { true },
+    /** Last chance to see local tabs and windows before a switch detaches them. */
+    private val leavingLocal: () -> Unit = {}
 ) {
     private val localSettings = settings.of(store.local)
     private val _local = MutableStateFlow(localEngine(store.local.engineId))
@@ -248,6 +250,7 @@ class ActiveGuest(
     }
 
     private fun switchTo(to: GuestRecord) {
+        if (guest.value is GuestRecord.Local) leavingLocal()
         val old = engine.value
         // A remote is nothing but the app's link to it; the local VM stays up.
         if (old !== local) old.forceStop()
