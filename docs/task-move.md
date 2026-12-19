@@ -61,7 +61,8 @@ task comes back, but if both have gone on, the script refuses.
 Files git ignores, such as `.env` or `node_modules`, don't move by themselves. The script
 lists them, and you pick by number, or with `--with .env` when there is no terminal to ask
 on. One that is already on the other machine is kept, never overwritten, and the script
-says so if it differs. One that only this machine ignores, by `.git/info/exclude` or your
+says so if it differs. If a link on the other machine is in the way, the script keeps the
+link and skips the files behind it. One that only this machine ignores, by `.git/info/exclude` or your
 own git configuration, is an untracked file on the other: the script says so, and you add it
 to the ignored files there before it is committed or moved on.
 

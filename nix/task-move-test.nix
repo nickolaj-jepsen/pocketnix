@@ -546,6 +546,16 @@ in
           assert "kept phone's node_modules/mine, which differs" in out, out
           run(phone, f"test -z \"$(ls -A ~/mine)\" && test -L {dir}/node_modules/mine && test -e {dir}/node_modules/other/new")
 
+      with subtest("a link above a selected ignored file isn't followed"):
+          dir, id = task("parent-link")
+          # A deleted tracked sibling makes git list config/.env rather than config/.
+          run(desktop, f"cd {dir} && mkdir config && touch config/flag && git add config/flag && rm config/flag && echo SECRET=1 > config/.env")
+          moved(desktop, f"to phone {dir}")
+          run(phone, f"cd {dir} && mkdir ~/outside && echo config >> .git/info/exclude && ln -s ~/outside config")
+          out = moved(desktop, f"to phone --with config/.env {dir}")
+          assert "skipped config/.env" in out, out
+          run(phone, f"test -L {dir}/config && test ! -e ~/outside/.env")
+
       with subtest("a copied file that the target doesn't ignore is pointed out"):
           dir, id = task("exclude")
           run(desktop, f"cd {dir} && echo '*.key' > .git/info/exclude && echo SECRET=1 > prod.key")

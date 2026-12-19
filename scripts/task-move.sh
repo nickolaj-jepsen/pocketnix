@@ -604,19 +604,33 @@ unpack() {
   fi
 
   if [[ -e $tmp/in/extra ]]; then
-    local extra
+    local extra part rest skip=(--anchored --no-wildcards) unusual=()
     mapfile -d '' -t extra <"$tmp/in/extra"
     # A link that is there already is kept, and tar would write through it, out of the worktree.
     shopt -s globstar
     for p in "${extra[@]%/}"; do
-      for line in "$dir/$p" "$dir/$p"/**; do
-        [[ ! -L $line ]] || printf '%s\n' "${line#"$dir/"}"
+      part='' rest=$p
+      while [[ -n $rest ]]; do
+        part+=${rest%%/*}
+        if [[ -L $dir/$part ]]; then
+          say "kept $me's $(shown "$part") link; skipped $(shown "$p")"
+          skip+=("--exclude=$p")
+          continue 2
+        fi
+        [[ $rest == */* ]] || break
+        part+=/ rest=${rest#*/}
+      done
+      for line in "$dir/$p"/**; do
+        [[ -L $line ]] || continue
+        line=${line#"$dir/"}
+        # tar's -X takes a name per line.
+        if [[ $line == *$'\n'* ]]; then unusual+=("--exclude=$line"); else printf '%s\n' "$line"; fi
       done
     done >"$tmp/links"
-    tar -x --skip-old-files --no-same-owner --no-same-permissions --anchored --no-wildcards -X "$tmp/links" \
+    tar -x --skip-old-files --no-same-owner --no-same-permissions "${skip[@]}" "${unusual[@]}" -X "$tmp/links" \
       -C "$dir" -f "$tmp/in/extra.tar"
     # What was there and kept is all that can differ. LC_ALL for tar's wording.
-    LC_ALL=C tar -d --quoting-style=literal -C "$dir" -f "$tmp/in/extra.tar" >"$tmp/differs" 2>/dev/null || true
+    LC_ALL=C tar -d --quoting-style=literal "${skip[@]}" -C "$dir" -f "$tmp/in/extra.tar" >"$tmp/differs" 2>/dev/null || true
     while IFS= read -r line; do
       case $line in
         *': Contents differ' | *': Size differs' | *': File type differs' | *': Symlink differs') ;;
