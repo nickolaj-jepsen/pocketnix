@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# run.sh [--api 34|36] [--qemu] [--vm-process] [--jobs] [--watch] --debug-apk <apk> [--release-apk <apk>]: the first screen and the remote
+# run.sh [--api 34|36] [--qemu] [--vm-process] [--jobs|--jobs-own-process] [--watch] --debug-apk <apk> [--release-apk <apk>]: the first screen and the remote
 # UI on an emulator, end to end, then everything it started stopped. API 34 has no AVF: flow.py, then
 # release.py. API 36 has the feature, and no VM: flow_avf.py. --qemu, API 34 only, runs the local guest
 # instead: its arm64 libraries, under the image's translation, in flow_qemu.py, then release_qemu.py.
 # --vm-process does so in a process of its own, in flow_vmproc.py: after flow_qemu.py, or alone without --qemu.
-# --jobs has Android start it for the guest's jobs, in flow_jobs.py: after those, or alone.
+# --jobs has Android start it for the guest's jobs, in flow_jobs.py: after those, or alone. --jobs-own-process does so in a process of its own.
 # --watch, API 34 only and without the others, watches two machines in flow_watch.py, which runs their agents.
 # Exits non-zero on a failed step.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-api=34 debug= release= qemu= vmproc= jobs= watch=
+api=34 debug= release= qemu= vmproc= jobs= jobs_args=() watch=
 while [ $# -gt 0 ]; do
   case $1 in
     --api) api=$2; shift 2 ;;
     --qemu) qemu=1; shift ;;
     --vm-process) vmproc=1; shift ;;
     --jobs) jobs=1; shift ;;
+    --jobs-own-process) jobs=1 jobs_args=(--own-process); shift ;;
     --watch) watch=1; shift ;;
     --debug-apk) debug=$(realpath "$2"); shift 2 ;;
     --release-apk) release=$(realpath "$2"); shift 2 ;;
@@ -68,7 +69,7 @@ else
     python3 -I -B "$here/flow_vmproc.py" || exit 1
   fi
   if [ -n "$jobs" ]; then
-    python3 -I -B "$here/flow_jobs.py" || exit 1
+    python3 -I -B "$here/flow_jobs.py" "${jobs_args[@]}" || exit 1
   fi
   if [ -n "$release" ]; then
     ks=$STATE/throwaway.jks

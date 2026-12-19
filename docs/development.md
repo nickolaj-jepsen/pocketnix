@@ -196,7 +196,8 @@ stays, what comes back and what a stop leaves.
 
 `--jobs`, after those runs or alone, has Android start the app for a [job](configuration.md#jobs)
 of the guest's, from a dead process, with and without the battery exemption. No agent answers
-there, so it shows the boot, the giving up and the power-off, and no job run.
+there, so it shows the boot, the giving up and the power-off, and no job run. `--jobs-own-process`
+does the same with the VM in a process of its own, and kills the app's under a job.
 
 `--watch`, alone and on `--api 34`, [watches](getting-started.md#watching-a-machine) two machines beside a
 local guest: one over ssh and one over TCP, each with an agent the flow starts, kills and starts
