@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
+import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.vmproc.HostedEngine
 import java.io.Closeable
 import java.io.File
@@ -29,6 +30,7 @@ internal class VmRig(
     hosted: List<HostedEngine> = emptyList(),
     diskHeldElsewhere: () -> String? = { null },
     diskFs: DiskFs = NioDiskFs(),
+    val jobs: FakeJobPhone = FakeJobPhone(),
     /** Called before the app starts. */
     prepare: (FakeContext) -> Unit = {}
 ) : Closeable {
@@ -45,11 +47,16 @@ internal class VmRig(
 
     /** The ones Android refuses. */
     val refused = CopyOnWriteArraySet<Class<*>>()
+
+    /** The app's service says it runs once it's started. */
+    @Volatile var serviceAnswers = true
+    private lateinit var made: Vm
     val vm = runBlocking(main) {
-        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs) {
+        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs, {
             check(it !in refused) { "not from the background" }
             keepers += it
-        }
+            if (it == VmService::class.java) thread.execute { if (serviceAnswers) made.serviceStarted() }
+        }) { jobs.world }.also { made = it }
     }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }

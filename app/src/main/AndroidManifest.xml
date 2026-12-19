@@ -64,8 +64,14 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs the user's virtual machine and keeps connections the user asked for, until stopped" />
+                android:value="Runs the user's virtual machine, started by the user or for a job the user scheduled, and keeps connections the user asked for, until stopped" />
         </service>
+
+        <!-- Android's jobs, which start the VM for the guest's. -->
+        <service
+            android:name=".service.GuestJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- The local VM in a process of its own, which outlives the app's. -->
         <service

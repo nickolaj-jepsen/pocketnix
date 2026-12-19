@@ -57,14 +57,14 @@ object Protocol {
         Wire.FEATURE_CLIPBOARD to 1
     )
 
-    /** The Hello that opens every stream. */
-    fun hello(stream: String, app: String, extra: JSONObject.() -> Unit = {}): JSONObject = JSONObject().apply {
+    /** The Hello that opens every stream, from an app that serves [features] on it. */
+    fun hello(stream: String, app: String, features: Map<String, Int> = FEATURES, extra: JSONObject.() -> Unit = {}): JSONObject = JSONObject().apply {
         put("type", Wire.TYPE_HELLO)
         put("version", VERSION)
         put("minVersion", MIN_VERSION)
         put("app", app)
         put("stream", stream)
-        put("features", JSONObject(FEATURES))
+        put("features", JSONObject(features))
         extra()
     }
 

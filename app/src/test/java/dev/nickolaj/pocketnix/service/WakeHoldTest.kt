@@ -21,6 +21,18 @@ class WakeHoldTest {
         assertEquals(null, wakeHoldersOf(held, linkUp = true, running = true, allowed = false))
     }
 
+    /** From before the boot until the VM is down, when there's no agent to ask for it. */
+    @Test
+    fun aJobHoldsWithoutTheGuestsWord() {
+        val job = WakeHolder("pocketnix", "job backup")
+        assertEquals(listOf(job), withJob(null, "job backup"))
+        assertEquals(null, withJob(null, null))
+        assertEquals(listOf(rsync), withJob(listOf(rsync), null))
+        assertEquals(listOf(job, rsync), withJob(listOf(rsync), "job backup"))
+        // The agent's own inhibitor for the job is the same one.
+        assertEquals(listOf(job), withJob(listOf(WakeHolder("pocketnix", "job backup")), "job backup"))
+    }
+
     @Test
     fun theNotificationNamesWhoAndWhy() {
         val text = wakeText(listOf(rsync, WakeHolder("mpv", "")))

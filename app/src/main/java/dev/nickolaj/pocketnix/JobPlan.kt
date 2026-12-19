@@ -16,18 +16,25 @@ data class JobRecord(
     data class Run(
         /** The run's name in the agent's requests and states. */
         val ref: String,
-        /** The engine's `guestReboots` when the run was first asked for: a guest that rebooted since has lost it. */
+        /** The engine's `guestReboots` when the run was first asked for, or [UNASKED]: a guest that rebooted since has lost it. */
         val reboots: Int,
         /** The VM is to go off after it. */
-        val powerOff: Boolean
-    )
+        val powerOff: Boolean,
+        /** How it went is told already, and only that's left to do. */
+        val ended: Boolean = false
+    ) {
+        companion object {
+            /** The agent hasn't heard of the run. */
+            const val UNASKED = -1
+        }
+    }
 
     companion object {
         /** By the jobs' names. */
         fun json(records: Map<String, JobRecord>): JSONObject = JSONObject().apply {
             for ((name, r) in records) {
                 val o = JSONObject().put("last", r.last).put("tries", r.tries)
-                r.run?.let { o.put("run", JSONObject().put("ref", it.ref).put("reboots", it.reboots).put("powerOff", it.powerOff)) }
+                r.run?.let { o.put("run", JSONObject().put("ref", it.ref).put("reboots", it.reboots).put("powerOff", it.powerOff).put("ended", it.ended)) }
                 put(name, o)
             }
         }
@@ -41,7 +48,7 @@ data class JobRecord(
         private fun parse(o: JSONObject) = JobRecord(
             last = o.getLong("last"),
             tries = o.getInt("tries"),
-            run = o.optJSONObject("run")?.let { Run(it.getString("ref"), it.getInt("reboots"), it.getBoolean("powerOff")) }
+            run = o.optJSONObject("run")?.let { Run(it.getString("ref"), it.getInt("reboots"), it.getBoolean("powerOff"), it.optBoolean("ended")) }
         )
     }
 }
@@ -54,6 +61,9 @@ data class PhoneJob(
     val unmetered: Boolean,
     val delayMs: Long
 )
+
+/** [PhoneJob.id] of the Android job that wakes the app for this one. */
+val GuestJob.phoneJob: Int get() = (if (charging) 1 else 0) + (if (unmetered) 2 else 0)
 
 /** The first wait after a run that came to nothing; each one after that waits twice as long, up to the job's interval. */
 internal const val RETRY_MS = 15 * 60 * 1000L
@@ -78,7 +88,7 @@ fun plan(jobs: List<GuestJob>, records: Map<String, JobRecord>, now: Long): List
     .map { (conditions, alike) ->
         val (charging, unmetered) = conditions
         PhoneJob(
-            id = (if (charging) 1 else 0) + (if (unmetered) 2 else 0),
+            id = alike.first().phoneJob,
             charging = charging,
             unmetered = unmetered,
             delayMs = alike.minOf { dueAt(it, records[it.name], now) - now }.coerceAtLeast(0)

@@ -85,6 +85,7 @@ import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
+import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalActions
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.TerminalLinks
@@ -99,6 +100,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -279,7 +281,8 @@ internal class AppFeatures(
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         guestId = { guests.active.value.id },
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) }
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) },
+        firstTab = { guests.active.value !is GuestRecord.Local || !vm().jobs.unattended }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
@@ -366,21 +369,30 @@ internal class AppFeatures(
     /** Why the disk mustn't be copied or replaced by a checkpoint now: a setup makes one of its own. */
     fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
 
+    /** Emits when [inUse] may have changed. */
+    val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.revision, backends.tabWindows) { _, _, _ -> }
+
+    /** A terminal tab's session runs in the active guest, or a window of it is open. */
+    fun inUse(): Boolean = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running } || windowTitles().isNotEmpty()
+
+    /** [TerminalFeature.ensureTab]. */
+    fun ensureTab() = terminal.ensureTab()
+
     /** Selects the console tab, which a boot menu shows in. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)
 
     /**
      * The control dump: the VM's own line, the guests and the local VM's state
-     * behind them, which process that runs in, the watched guests' links ([Watches.dump]), [checkpoint]'s line and [sshKey]'s, then the terminal background and where it came from, what
+     * behind them, which process that runs in, the watched guests' links ([Watches.dump]), [checkpoint]'s line, [jobs]' and [sshKey]'s, then the terminal background and where it came from, what
      * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
      */
-    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, checkpoint, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
+    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, jobs: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, checkpoint, jobs, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
 
     // Peers' text goes in here, and it all reaches the terminal that asked.
-    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
+    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, jobs: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
@@ -388,6 +400,7 @@ internal class AppFeatures(
         add("vm process=${if (active.local.ownProcess) "own" else "app"}")
         addAll(vm().watches.dump())
         add(checkpoint)
+        add(jobs)
         add(sshKey)
         add(terminal.themeLine())
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")

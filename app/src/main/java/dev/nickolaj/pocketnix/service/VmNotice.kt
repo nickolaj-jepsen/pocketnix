@@ -22,7 +22,8 @@ data class VmNotice(
  * dies with the process, so the service stays for it; [localName] names it. With [localKeepsItself] the VM's own process
  * keeps it and has a notice of its own ([hostNotice]), and this one leaves it out. [work] is what the app does on the
  * disk of the [guest] it has stopped for that: the service stays for it, and there's nothing to stop. [watching] names
- * the machines whose watches the service stays for too, with every guest stopped.
+ * the machines whose watches the service stays for too, with every guest stopped. [job] is what the app runs in the local
+ * guest by itself ([dev.nickolaj.pocketnix.JobRunner.hold]), for which the service stays in any case.
  */
 fun vmNotice(
     guest: GuestRecord,
@@ -31,20 +32,23 @@ fun vmNotice(
     localName: String,
     localKeepsItself: Boolean = false,
     work: String? = null,
-    watching: List<String> = emptyList()
+    watching: List<String> = emptyList(),
+    job: String? = null
 ): VmNotice {
     if (work != null) return VmNotice("${guest.name}: $work", stoppable = false, off = false)
     val remote = guest is GuestRecord.Remote
     val localBehind = remote && local.up() && !localKeepsItself
     val off = status.phase.off || (!remote && localKeepsItself)
     val watches = "Watching ${watching.joinToString()}".takeIf { watching.isNotEmpty() }
+    val running = job?.let { "Running the $it" }
     val text = listOfNotNull(
         // Its own notification says it already.
-        "${guest.name}: ${notificationText(status)}".takeIf { remote || !localKeepsItself || watches == null },
-        "$localName is still running".takeIf { localBehind },
+        "${guest.name}: ${notificationText(status)}".takeIf { remote || !localKeepsItself || (watches == null && running == null) },
+        "$localName is still running".takeIf { localBehind && running == null },
+        running?.let { if (remote) "$it on $localName" else it },
         watches
     ).joinToString(". ")
-    return VmNotice(text, stoppable = !off, off = off && !localBehind && watches == null, stopLabel = if (remote) "Disconnect" else "Stop")
+    return VmNotice(text, stoppable = !off, off = off && !localBehind && watches == null && running == null, stopLabel = if (remote) "Disconnect" else "Stop")
 }
 
 /**

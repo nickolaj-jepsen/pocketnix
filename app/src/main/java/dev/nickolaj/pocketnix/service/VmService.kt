@@ -11,7 +11,8 @@ import dev.nickolaj.pocketnix.core.guard
 /**
  * Keeps the app's main process while a guest that lives in it is up: a VM on the phone, unless it has a process of its own
  * ([VmHostService]), and the tabs of a guest elsewhere. It also keeps the connections to the machines the user wants watched
- * ([Watches]), with or without a guest up. It ends only on `vm.notice` saying off, which `VmEngine.start`'s
+ * ([Watches]), with or without a guest up, and a job the app runs by itself, from before the VM starts for it until that's
+ * down ([dev.nickolaj.pocketnix.JobRunner]). It ends only on `vm.notice` saying off, which `VmEngine.start`'s
  * synchronous Starting is there to keep from happening too early.
  */
 class VmService : ForegroundKeeper() {

@@ -10,6 +10,12 @@ import dev.nickolaj.pocketnix.agent.WakeHolder
  */
 fun wakeHoldersOf(wake: Wake?, linkUp: Boolean, running: Boolean, allowed: Boolean): List<WakeHolder>? = wake?.takeIf { allowed && running && linkUp && it.held }?.holders
 
+/**
+ * [guest]'s holders and the app's own for [job] ([dev.nickolaj.pocketnix.JobRunner.hold]), which needs no agent, as it
+ * covers the boot and the power-off too. The agent names its inhibitor for a job the same, so that's one holder, not two.
+ */
+fun withJob(guest: List<WakeHolder>?, job: String?): List<WakeHolder>? = if (job == null) guest else (listOf(WakeHolder("pocketnix", job)) + guest.orEmpty()).distinct()
+
 /** The service notification's line for [holders]. */
 fun wakeText(holders: List<WakeHolder>): String = "Keeping the phone awake" + if (holders.isEmpty()) {
     ""

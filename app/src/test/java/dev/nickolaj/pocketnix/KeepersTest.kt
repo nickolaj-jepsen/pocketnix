@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.service.VmHostService
@@ -167,6 +168,27 @@ class KeepersTest {
             awake.close()
             files.deleteRecursively()
         }
+    }
+
+    /** The app's service stays from before the VM's start until its end, whichever process has the VM, as it's what the job is left to. */
+    @Test
+    fun aJobIsTheAppsToKeepAllAlong() {
+        rig.onMain {
+            setKnob(rig.vm.settings, rig.vm.knobs, "vmProcess", "true")
+            rig.vm.jobs.declared(listOf(GuestJob("backup", charging = false, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000)))
+        }
+        val offs = CopyOnWriteArrayList<Boolean>()
+        val watch = rig.vm.debugScope.launch(Dispatchers.Unconfined) { rig.vm.notice.collect { offs += it.off } }
+        rig.onMain { rig.vm.jobs.fire(0) {} }
+        rig.await("the VM") { avf.engine.state.value == VmState.Running }
+        assertEquals("its own is the first", listOf(VmService::class.java, VmHostService::class.java), rig.keepers.distinct())
+        rig.await("the job's word in its notice") { "backup" in rig.vm.notice.value.text }
+        assertEquals("job backup", rig.onMain { rig.vm.wakeHoldersHere.value }?.single()?.why)
+        rig.onMain { avf.engine.forceStop() }
+        awaitOff(true)
+        watch.cancel()
+        assertEquals("needed once, all along", listOf(true, false, true), offs.filterIndexed { i, off -> i == 0 || off != offs[i - 1] })
+        assertNull(rig.onMain { rig.vm.wakeHoldersHere.value })
     }
 
     /** Then the app's service, and its binding, are all that keeps the VM's process. */

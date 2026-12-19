@@ -1,13 +1,16 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.Selections
 import java.nio.file.Files
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +55,21 @@ class LastConfigTest {
         val rig = booted(JSONObject().put("gui", JSONObject().put("enable", true))) { it.vm.settings.guestGui = false }
         rig.await("the config kept") { rig.vm.settings.guestGui }
         assertTrue(rig.nextStartHasGui())
+    }
+
+    @Test
+    fun theJobsAreRemembered() {
+        val backup = GuestJob("backup", charging = true, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000)
+        val rig = booted(JSONObject().put("jobs", JSONArray().put(backup.json())))
+        rig.await("the config kept") { rig.vm.active.forLocal.guestJobs.isNotEmpty() }
+        assertEquals(listOf(backup), rig.vm.active.forLocal.guestJobs)
+        rig.await("the plan") { rig.jobs.plans.lastOrNull()?.map { it.id } == listOf(1) }
+    }
+
+    @Test
+    fun aGuestThatDropsItsJobsHasNone() {
+        val rig = booted(JSONObject()) { it.vm.active.forLocal.guestJobs = listOf(GuestJob("backup", charging = true, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000)) }
+        rig.await("the config kept") { rig.vm.active.forLocal.guestJobs.isEmpty() }
     }
 
     /** The base image has no GUI: the rebuild to the setup's selections brings it, and may take more than one boot. */

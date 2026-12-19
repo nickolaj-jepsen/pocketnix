@@ -42,7 +42,9 @@ class ControlChannel(
     /** What the Hello asks for: a kind that speaks as the control stream does. */
     stream: String = Wire.STREAM_CONTROL,
     /** The longest wait between dials, once an agent has been absent for a while. */
-    private val maxSlowBackoffMs: Long = MAX_SLOW_BACKOFF_MS
+    private val maxSlowBackoffMs: Long = MAX_SLOW_BACKOFF_MS,
+    /** What the Hello says the app serves, which is what the agent takes this stream for. */
+    private val features: Map<String, Int> = Protocol.FEATURES
 ) {
     sealed interface Link {
         data object Down : Link
@@ -141,7 +143,7 @@ class ControlChannel(
             while (isActive) {
                 var s: AgentStream? = null
                 try {
-                    val (opened, hello) = dialer.open(Protocol.hello(kind, appVersion))
+                    val (opened, hello) = dialer.open(Protocol.hello(kind, appVersion, features))
                     s = opened
                     // stop() ran while this dialed: the stream is no one's.
                     if (!isActive) break

@@ -159,8 +159,10 @@ class ActiveGuest(
     /** [stopLocal] is taking the local VM down; [_stopping] says so too while that's the active guest. */
     private val localStopping = MutableStateFlow(false)
 
+    private val _localBoots = MutableStateFlow(0)
+
     /** How often the local VM was started here: another count is another VM than before, though it was up both times. */
-    private val localBoots = MutableStateFlow(0)
+    val localBoots: StateFlow<Int> = _localBoots.asStateFlow()
 
     private val _removeFailed = MutableStateFlow<GuestRecord.Remote?>(null)
 
@@ -323,7 +325,7 @@ class ActiveGuest(
 
     private fun boot(e: VmEngine) {
         if (e === local) {
-            localBoots.value++
+            _localBoots.value++
             beforeLocalBoot(localSettings.memoryMb, e.memoryBesideRamMib)
             e.start(localSettings::vm, console)
         } else {
@@ -374,7 +376,8 @@ class ActiveGuest(
         scope.launch { stopActive() }
     }
 
-    private fun localGoingDown() = localStopping.value || (_stopping.value && guest.value is GuestRecord.Local)
+    /** The local VM is being stopped, so a start of it waits. */
+    fun localGoingDown() = localStopping.value || (_stopping.value && guest.value is GuestRecord.Local)
 
     /**
      * Stops the local VM and nothing else, whichever guest is active: [ask] has its agent power it off, or says with false

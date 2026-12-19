@@ -65,6 +65,12 @@ class MainActivity : ComponentActivity() {
         vm.retryNow()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Android's question about the battery only pauses this, and its settings may have been the way back here.
+        vm.jobs.repair()
+    }
+
     override fun onStop() {
         terminal.tabs.screenStopped()
         super.onStop()
