@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +18,15 @@ import (
 // shown is what `systemctl show` says of a unit.
 func shown(active, result, condition, conditionAt string) string {
 	return fmt.Sprintf("ActiveState=%s\nResult=%s\nConditionResult=%s\nConditionTimestampMonotonic=%s\n", active, result, condition, conditionAt)
+}
+
+// writeScript writes a program to run. A process that another test starts while the file is
+// open for writing inherits it until its exec, and the kernel won't run such a file.
+func writeScript(t *testing.T, path string, script []byte) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	must(t, os.WriteFile(path, script, 0o755))
 }
 
 // fakeSystemctl makes a systemctl whose start prints message and exits with
@@ -30,7 +40,7 @@ func fakeSystemctl(t *testing.T, status int, message string, states ...string) (
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "message"), []byte(message), 0o644))
 	path = filepath.Join(dir, "systemctl")
-	must(t, os.WriteFile(path, fmt.Appendf(nil, `#!/bin/sh
+	writeScript(t, path, fmt.Appendf(nil, `#!/bin/sh
 cd %[1]s
 echo "$*" >> calls
 case "$*" in
@@ -42,7 +52,7 @@ show*)
   [ -s state$n ] || exit 1
   cat state$n ;;
 esac
-`, dir, status, len(states)), 0o755))
+`, dir, status, len(states)))
 	return path, filepath.Join(dir, "calls")
 }
 
@@ -108,7 +118,7 @@ func fakeJournalctl(t *testing.T, journal string) agent.SystemdUnits {
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "journal"), []byte(journal), 0o644))
 	path := filepath.Join(dir, "journalctl")
-	must(t, os.WriteFile(path, fmt.Appendf(nil, `#!/bin/sh
+	writeScript(t, path, fmt.Appendf(nil, `#!/bin/sh
 cd %s
 case " $* " in
 *" --sync "*) exit ;;
@@ -116,7 +126,7 @@ case " $* " in
 *) [ -s journal ] || echo "-- No entries --" ;;
 esac
 cat journal
-`, dir), 0o755))
+`, dir))
 	return agent.SystemdUnits{Journalctl: path}
 }
 
