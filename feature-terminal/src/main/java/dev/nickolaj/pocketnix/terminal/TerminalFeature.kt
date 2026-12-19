@@ -53,13 +53,15 @@ class TerminalFeature(
     /** The tabs' links and shares; null without a screen. */
     val actions: TerminalActions? = null,
     /** Builds its part of the main screen; null for none. */
-    uiOf: ((TerminalFeature) -> FeatureUi)? = null
+    uiOf: ((TerminalFeature) -> FeatureUi)? = null,
+    /** Whether the guest may get its first tab unasked, for [GuestSessions]; [ensureTab] when that becomes true. */
+    firstTab: () -> Boolean = { true }
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_TERMINAL
 
     /** The tabs' sessions in the guest. */
-    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId)
+    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId, firstTab)
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
@@ -123,6 +125,9 @@ class TerminalFeature(
 
     /** [GuestSessions.open]. */
     fun openTab(profile: String? = null, command: String? = null): Tab? = sessions.open(profile, command)
+
+    /** [GuestSessions.ensureTab]. */
+    fun ensureTab() = sessions.ensureTab()
 
     /** [GuestSessions.reopen]. */
     fun reopenTab(id: Int): Tab? = sessions.reopen(id)

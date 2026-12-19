@@ -25,7 +25,9 @@ class GuestSessions(
     private val dialer: () -> AgentDialer?,
     private val appVersion: String,
     /** The active guest's id: whose agent a close is owed to. */
-    private val guestId: () -> String
+    private val guestId: () -> String,
+    /** Whether a guest left with no running tab gets one, asked each time; after a no, [ensureTab] is the caller's. */
+    private val firstTab: () -> Boolean = { true }
 ) {
     private val owed = OwedCloses(appVersion)
 
@@ -67,7 +69,7 @@ class GuestSessions(
 
     /**
      * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], and a guest left with no
-     * running tab gets a first one. Cancelled, it does nothing more.
+     * running tab gets a first one, if [firstTab] says so by then. Cancelled, it does nothing more.
      */
     fun linkUp(scope: CoroutineScope) {
         if (link?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
@@ -82,6 +84,14 @@ class GuestSessions(
         }
     }
 
+    /**
+     * The first tab that [firstTab] held back, now that it says yes: opened unless one runs. While the link is down or
+     * the tabs are being restored it does nothing, as both end in asking for one.
+     */
+    fun ensureTab() {
+        if (link != null && restoring?.isActive != true) openFirst()
+    }
+
     /** Guest [id] is removed: its agent is out of reach for good, so nothing would deliver the closes owed to it. */
     fun forget(id: String) = owed.forget(id)
 
@@ -90,7 +100,7 @@ class GuestSessions(
 
     // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
     private fun openFirst() {
-        if (!anyRunning()) open()
+        if (firstTab() && !anyRunning()) open()
     }
 
     private fun anyRunning() = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }

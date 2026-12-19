@@ -34,7 +34,9 @@ class GuestSessionsTest {
     @Volatile private var guestId = "A"
 
     @Volatile private var dialer: AgentDialer? = null
-    private val sessions = GuestSessions(tabs, harness.control, { dialer }, "test") { guestId }
+
+    @Volatile private var firstTab = true
+    private val sessions = GuestSessions(tabs, harness.control, { dialer }, "test", { guestId }) { firstTab }
 
     @After
     fun tearDown() {
@@ -318,6 +320,76 @@ class GuestSessionsTest {
     fun aRestoreOpensNoMoreTabsThanAnAgentMayHaveSessions() {
         val ids = (0..Wire.MAX_SESSIONS).map { "s$it" }
         assertEquals(ids.dropLast(1), restored(JSONArray(ids.map { listed(it) })))
+    }
+
+    /** Waits for the restore of a [linkUp] whose list is empty, which otherwise leaves no trace. */
+    private fun awaitRestored(guest: FakeGuest) = harness.awaitTrue("the sessions asked for") { guest.listed.get() > 0 }.also {
+        // Answered after the list, so the restore has it by then.
+        assertTrue(harness.onHost { harness.control.request(Wire.TYPE_PING) })
+    }
+
+    @Test
+    fun noFirstTabWhileHeldBack() {
+        firstTab = false
+        val guest = guest()
+        connect(guest)
+        linkUp()
+        awaitRestored(guest)
+        assertEquals(emptyList<Tab>(), harness.onHost { ptyTabs() })
+
+        guest.live = listOf("s-9")
+        linkUp()
+        awaitIds("s-9")
+    }
+
+    @Test
+    fun noFirstTabWhileHeldBackOnAnAgentWithoutSessions() {
+        firstTab = false
+        val guest = guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1))
+        connect(guest)
+        linkUp()
+        assertEquals(emptyList<Tab>(), harness.onHost { ptyTabs() })
+        firstTab = true
+        harness.onHost { sessions.ensureTab() }
+        guest.nextPty()
+    }
+
+    @Test
+    fun ensureTabOpensOneOnce() {
+        firstTab = false
+        val guest = guest()
+        dialer = guest.dialer
+        firstTab = true
+        harness.onHost { sessions.ensureTab() }
+        assertEquals("the link's coming opens it", emptyList<Tab>(), harness.onHost { ptyTabs() })
+
+        firstTab = false
+        connect(guest)
+        linkUp()
+        awaitRestored(guest)
+        firstTab = true
+        harness.onHost {
+            sessions.ensureTab()
+            sessions.ensureTab()
+        }
+        guest.nextPty()
+        harness.onHost { sessions.ensureTab() }
+        assertEquals(1, harness.onHost { ptyTabs() }.size)
+    }
+
+    /** The restore gives that session its tab, beside which a new one would be one too many. */
+    @Test
+    fun ensureTabWaitsForTheRestore() {
+        firstTab = false
+        val guest = guest()
+        guest.live = listOf("s-9")
+        connect(guest)
+        harness.onHost {
+            sessions.linkUp(harness.scope)
+            firstTab = true
+            sessions.ensureTab()
+        }
+        awaitIds("s-9")
     }
 
     @Test

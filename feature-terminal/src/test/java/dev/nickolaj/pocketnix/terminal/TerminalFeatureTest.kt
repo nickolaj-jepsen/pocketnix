@@ -21,6 +21,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -91,7 +92,7 @@ class TerminalFeatureTest {
 
     private fun feature(guest: FakeGuest?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }) = featureOn({ guest?.dialer }, savedColors, loadTypeface)
 
-    private fun featureOn(dialer: () -> AgentDialer?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }, guestId: () -> String = { "" }) = TerminalFeature(
+    private fun featureOn(dialer: () -> AgentDialer?, savedColors: Map<String, String>? = null, loadTypeface: (File) -> Typeface? = { null }, guestId: () -> String = { "" }, firstTab: () -> Boolean = { true }) = TerminalFeature(
         Tabs(ContextWrapper(null), ConsoleLog().backend(), "test"),
         FontCache(cache, "test"),
         harness.control,
@@ -100,7 +101,8 @@ class TerminalFeatureTest {
         { savedColors },
         { saved.put(it) },
         loadTypeface = loadTypeface,
-        guestId = guestId
+        guestId = guestId,
+        firstTab = firstTab
     )
 
     /** A terminal feature hosted on [first], which [switchTo] moves to other guests as a guest switch does. */
@@ -180,6 +182,22 @@ class TerminalFeatureTest {
         guest.nextPty()
         harness.onHost { terminal.tabs.close(terminal.running().single().id) }
         guest.dropControl()
+        guest.nextPty()
+    }
+
+    @Test
+    fun aBootMayHoldBackItsFirstTab() {
+        val held = AtomicBoolean(true)
+        // The legacy one is asked for nothing first, so its tab would be there with the attach.
+        val guest = guest(features = null)
+        val terminal = featureOn({ guest.dialer }, firstTab = { !held.get() })
+        val attaches = Attaches()
+        harness.start(guest.dialer, listOf(terminal, attaches))
+        harness.awaitTrue("the attach") { attaches.count.get() == 1 }
+        assertEquals(0, harness.onHost { terminal.running().size })
+
+        held.set(false)
+        harness.onHost { terminal.ensureTab() }
         guest.nextPty()
     }
 
