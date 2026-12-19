@@ -221,3 +221,42 @@ func TestAskNeedsAWatcherThatCanShowIt(t *testing.T) {
 	rawWatcher(t, h, map[string]int{protocol.FeatureNotify: protocol.NotifyAskVersion - 1})
 	wantCode(t, result(t, guestAsync(sock, question(""))).err, protocol.CodeUnavailable)
 }
+
+// oneConn is a listener that accepts conn alone.
+type oneConn struct{ conn chan net.Conn }
+
+func (l oneConn) Accept() (net.Conn, error) {
+	if c, ok := <-l.conn; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+func (oneConn) Close() error   { return nil }
+func (oneConn) Addr() net.Addr { return &net.UnixAddr{} }
+
+// TestAStuckWatcherDoesNotHoldUpAnAnswer: a watching phone that stopped
+// reading costs the program that asked nothing.
+func TestAStuckWatcherDoesNotHoldUpAnAnswer(t *testing.T) {
+	h, _, _, sock := startIntegrations(t, nil)
+	ctl := connectApp(t, h)
+	// A pipe buffers nothing, so the first push after the Hello is stuck.
+	c, stuck := net.Pipe()
+	t.Cleanup(func() { stuck.Close() })
+	l := oneConn{make(chan net.Conn, 1)}
+	l.conn <- c
+	close(l.conn)
+	go h.srv.Serve(l)
+	must(t, protocol.WriteJSON(stuck, protocol.Hello{Type: protocol.TypeHello, Version: protocol.Version, Stream: protocol.StreamWatch}))
+	_, err := protocol.ReadHello(stuck)
+	must(t, err)
+
+	reply := guestAsync(sock, question(""))
+	must(t, ctl.NotifyAction(waitAsks(t, ctl, 1)[0].Notification, "yes"))
+	if r := result(t, reply); r.err != nil || r.reply.Text != "yes" {
+		t.Errorf("reply = %+v, %v", r.reply, r.err)
+	}
+	waitAsks(t, ctl, 0)
+	if h.srv.Watchers() != 1 {
+		t.Error("the watcher wasn't stuck: its stream ended first")
+	}
+}

@@ -49,9 +49,11 @@ func (n *notifications) ask(ctx context.Context, req protocol.GuestRequest, _ *o
 	}
 	defer func() {
 		n.settle(func(b *ask) bool { return b == a }, none)
-		n.pushAsks()
+		go n.pushAsks()
 	}()
-	n.pushAsks()
+	// Not waited for: a stream that stopped reading would hold up the answer
+	// that came on another. Pushes that overtake each other end on the latest set.
+	go n.pushAsks()
 	select {
 	case reply := <-a.done:
 		return reply, nil
