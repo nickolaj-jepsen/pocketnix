@@ -34,12 +34,15 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
+import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.PublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.SocketFactory
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
@@ -547,6 +550,45 @@ class SshEngineTest {
             }
         }
         assertFalse("nothing reached the login", "Accepted publickey" in fixture.sshd.log.readText())
+    }
+
+    /** The fixture's key; [onLogin] runs as the first login is about to name it to the machine. */
+    private fun keysWith(onLogin: () -> Unit): SshKeys {
+        val first = AtomicBoolean(true)
+        val real = fixture.keyPair.public
+        val public = object : PublicKey by real {
+            override fun getEncoded(): ByteArray {
+                if (first.getAndSet(false)) onLogin()
+                return real.encoded
+            }
+        }
+        return SshKeys { SshIdentity(KeyPair(public, fixture.keyPair.private), "test") }
+    }
+
+    /** A network that went away mid-login, or a machine going to sleep, says nothing of the key. */
+    @Test
+    fun aLoginTheMachineNeverAnsweredIsNoRefusedKey() {
+        val e = engine(keys = keysWith { fixture.sshd.freezeConnections(true) }, timeoutMs = SHORT_TIMEOUT_MS).started()
+        assertTrue("${e.state.value}", e.state.value is VmState.Failed)
+        assertFalse("${e.state.value}", e.keyRefused.value)
+    }
+
+    @Test
+    fun aWatchDialerOutlivesALoginCutShort() {
+        val ended = CopyOnWriteArrayList<String>()
+        val keys = keysWith {
+            // Silent first, so that the request is out and its answer is what the drop takes.
+            fixture.sshd.freezeConnections(true)
+            thread(isDaemon = true) {
+                Thread.sleep(SHORT_TIMEOUT_MS / 4L)
+                fixture.sshd.dropConnections()
+            }
+        }
+        watchDialer(fixture.record, debug = false, keys, {}, ended::add)!!.use { d ->
+            assertThrows(IOException::class.java) { d.dial() }
+            assertEquals(emptyList<String>(), ended.toList())
+            d.dial().close()
+        }
     }
 
     @Test

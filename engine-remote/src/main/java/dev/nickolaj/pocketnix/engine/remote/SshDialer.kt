@@ -350,7 +350,8 @@ internal class SshDialer(
             throw e
         } catch (e: UserAuthException) {
             disconnect(ssh)
-            throw KeyNotAuthorized(e)
+            // sshj's also for a login that a lost connection or a missing answer cut short, but those are its cause.
+            throw if (e.cause == null) KeyNotAuthorized(e) else end.explain(e)
         } catch (e: IOException) {
             disconnect(ssh)
             throw e
