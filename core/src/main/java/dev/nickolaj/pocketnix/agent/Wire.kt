@@ -190,6 +190,12 @@ object Wire {
     /** The least [Job.IntervalSeconds]: a shorter one counts as this. */
     const val MIN_JOB_INTERVAL_SECONDS = 900
 
+    /** The most lines in [JobState.Log]. */
+    const val JOB_LOG_LINES = 20
+
+    /** The most bytes in a line of [JobState.Log]. */
+    const val JOB_LOG_LINE_BYTES = 500
+
     // Names in a job's config, as regular expressions over the whole name.
     const val JOB_NAME_PATTERN = "[A-Za-z0-9_-]+"
 

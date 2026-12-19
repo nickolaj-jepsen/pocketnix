@@ -847,13 +847,11 @@ in rec {
         {
           name = "JobLogLines";
           value = 20;
-          targets = ["go"];
           doc = "The most lines in [JobState.Log].";
         }
         {
           name = "JobLogLineBytes";
           value = 500;
-          targets = ["go"];
           doc = "The most bytes in a line of [JobState.Log].";
         }
       ];

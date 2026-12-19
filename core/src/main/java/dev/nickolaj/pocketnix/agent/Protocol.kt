@@ -34,7 +34,8 @@ object Protocol {
         Wire.FEATURE_HOST to Wire.FEATURE_HOST_VERSION,
         Wire.FEATURE_NOTIFY to Wire.FEATURE_NOTIFY_VERSION,
         Wire.FEATURE_CLIPBOARD to Wire.FEATURE_CLIPBOARD_VERSION,
-        Wire.FEATURE_WATCH to Wire.FEATURE_WATCH_VERSION
+        Wire.FEATURE_WATCH to Wire.FEATURE_WATCH_VERSION,
+        Wire.FEATURE_JOBS to Wire.FEATURE_JOBS_VERSION
     )
 
     /**
@@ -164,6 +165,90 @@ data class GuiConfig(val enable: Boolean, val defaults: GuiAppSettings, val appD
     }
 }
 
+/** A job of the guest's that the phone may boot it for (go/internal/protocol Job), once what it asks for holds. */
+data class GuestJob(
+    val name: String,
+    val charging: Boolean,
+    val unmetered: Boolean,
+    /** The least time between runs. */
+    val intervalMs: Long,
+    /** How long the agent lets a run take. */
+    val limitMs: Long
+) {
+    /** As the agent sends it: [parseAll] gives the same job back. */
+    fun json(): JSONObject = JSONObject()
+        .put("name", name)
+        .put("conditions", JSONArray(listOfNotNull(Wire.JOB_CHARGING.takeIf { charging }, Wire.JOB_UNMETERED.takeIf { unmetered })))
+        .put("intervalSeconds", intervalMs / 1000)
+        .put("limitSeconds", limitMs / 1000)
+
+    companion object {
+        private val NAME = Regex(Wire.JOB_NAME_PATTERN)
+
+        /** Longer than a phone lives, and no date that far off overflows. */
+        private const val MAX_SECONDS = 100L * 365 * 24 * 60 * 60
+
+        /**
+         * The jobs in [list] that can run on just the terms they declare; never throws. One with anything missing, malformed
+         * or unknown is left out, and so are all that share a name, as the agent runs whichever it finds first.
+         */
+        fun parseAll(list: JSONArray?): List<GuestJob> {
+            val jobs = list?.let { a -> (0 until a.length()).mapNotNull { a.opt(it) as? JSONObject } }.orEmpty()
+            val named = jobs.groupingBy { it.opt("name") }.eachCount()
+            return jobs.filter { named[it.opt("name")] == 1 }.mapNotNull(::parse)
+        }
+
+        private fun parse(o: JSONObject): GuestJob? {
+            val name = (o.opt("name") as? String)?.takeIf(NAME::matches) ?: return null
+            val listed = o.opt("conditions") as? JSONArray ?: return null
+            val conditions = (0 until listed.length()).mapTo(HashSet()) { listed.opt(it) }
+            if (!setOf(Wire.JOB_CHARGING, Wire.JOB_UNMETERED).containsAll(conditions)) return null
+            val interval = seconds(o, "intervalSeconds") ?: return null
+            val limit = seconds(o, "limitSeconds")?.takeIf { it > 0 } ?: return null
+            return GuestJob(
+                name,
+                charging = Wire.JOB_CHARGING in conditions,
+                unmetered = Wire.JOB_UNMETERED in conditions,
+                intervalMs = interval.coerceIn(Wire.MIN_JOB_INTERVAL_SECONDS.toLong(), MAX_SECONDS) * 1000,
+                limitMs = limit.coerceAtMost(MAX_SECONDS) * 1000
+            )
+        }
+
+        private fun seconds(o: JSONObject, key: String): Long? = when (val v = o.opt(key)) {
+            is Int -> v.toLong()
+            is Long -> v
+            else -> null
+        }
+    }
+}
+
+/** Where the run [ref] of [job] is (go/internal/protocol JobState). Once [ended], it stays as it is. */
+data class JobState(
+    val job: String,
+    val ref: String,
+    /** One of the protocol's Job* phases, or a newer agent's, which is final. */
+    val phase: String,
+    /** Why it failed or overran, in the guest's words, fit to show; oldest first. */
+    val log: List<String>
+) {
+    val ended: Boolean get() = phase != Wire.JOB_RUNNING
+
+    companion object {
+        /** Null for anything but a job-state that names its run and phase; never throws. */
+        fun parse(o: JSONObject): JobState? {
+            if (o.optString("type") != Wire.TYPE_JOB_STATE) return null
+            fun text(key: String) = (o.opt(key) as? String)?.takeIf { it.isNotEmpty() }
+            val log = o.optJSONArray("log")?.let { a -> (maxOf(0, a.length() - Wire.JOB_LOG_LINES) until a.length()).mapNotNull { a.opt(it) as? String } }
+            return JobState(
+                job = text("job") ?: return null,
+                ref = text("ref") ?: return null,
+                phase = text("phase") ?: return null,
+                log = log.orEmpty().map { peerText(it, Wire.JOB_LOG_LINE_BYTES) }
+            )
+        }
+    }
+}
+
 /** What the NixOS module declares for the app; arrives on the control stream. */
 data class GuestConfig(
     val hostname: String,
@@ -180,7 +265,9 @@ data class GuestConfig(
     /** The module asks for the phone's GPU from the VM's next start. */
     val gpu: Boolean = false,
     /** The agent serves the `audio` stream (go/internal/protocol's Config.Audio). */
-    val audio: Boolean = false
+    val audio: Boolean = false,
+    /** What the phone may boot the guest for, by unique names. */
+    val jobs: List<GuestJob> = emptyList()
 ) {
     companion object {
         fun parse(json: String, features: Map<String, Int>? = null): GuestConfig = parse(JSONObject(json), features)
@@ -188,7 +275,7 @@ data class GuestConfig(
         /**
          * The config [o], less what the agent's [features] map (null: a legacy
          * agent's) leaves out: without `gui` or `video` it has no [gui], without
-         * `audio` no [audio], and without `forward` no [forwards].
+         * `audio` no [audio], without `forward` no [forwards], and without `jobs` no [jobs].
          */
         fun parse(o: JSONObject, features: Map<String, Int>? = null): GuestConfig {
             val t = o.optJSONObject("terminal") ?: JSONObject()
@@ -222,7 +309,8 @@ data class GuestConfig(
                 gui = o.optJSONObject("gui")?.takeIf { features.serves(Wire.FEATURE_GUI) || features.serves(Wire.FEATURE_VIDEO) }?.let(GuiConfig::parse),
                 managedFlake = o.optJSONObject("managed")?.optStringOrNull("flake"),
                 gpu = o.optBoolean("gpu"),
-                audio = o.optBoolean("audio") && features.serves(Wire.FEATURE_AUDIO)
+                audio = o.optBoolean("audio") && features.serves(Wire.FEATURE_AUDIO),
+                jobs = if (features.serves(Wire.FEATURE_JOBS)) GuestJob.parseAll(o.optJSONArray("jobs")) else emptyList()
             )
         }
     }

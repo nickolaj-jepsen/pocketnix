@@ -3,11 +3,14 @@ package dev.nickolaj.pocketnix.agent
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProtocolTest {
@@ -202,5 +205,99 @@ class ProtocolTest {
         assertEquals(listOf("hello-x"), u.blocked?.builds)
         assertEquals(listOf("hello", "python3Packages.rich"), u.packages)
         assertEquals(RunResult("gnome-calculator", listOf("org.gnome.Calculator"), null), u.run)
+    }
+
+    private fun job(name: String = """"backup"""", conditions: String = """["charging"]""", interval: String = "86400", limit: String = "3600") = """{"name":$name,"conditions":$conditions,"intervalSeconds":$interval,"limitSeconds":$limit}"""
+
+    private fun jobs(vararg jobs: String) = GuestConfig.parse("""{"type":"config","hostname":"phone","jobs":[${jobs.joinToString(",")}]}""", mapOf("jobs" to 1)).jobs
+
+    @Test
+    fun parsesJobs() {
+        val all = jobs(job(conditions = """["charging","unmetered"]"""), job(""""sync-mail"""", """["unmetered"]""", "3600", "60"), job(""""any_time"""", "[]"))
+        assertEquals(
+            listOf(
+                GuestJob("backup", charging = true, unmetered = true, intervalMs = 86_400_000, limitMs = 3_600_000),
+                GuestJob("sync-mail", charging = false, unmetered = true, intervalMs = 3_600_000, limitMs = 60_000),
+                GuestJob("any_time", charging = false, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000)
+            ),
+            all
+        )
+        assertEquals("as the app stores them", all, GuestJob.parseAll(JSONArray(JSONArray(all.map { it.json() }).toString())))
+    }
+
+    @Test
+    fun aJobWithAnUnknownConditionIsDropped() {
+        assertEquals(listOf("kept"), jobs(job(conditions = """["charging","idle"]"""), job(""""kept"""")).map { it.name })
+    }
+
+    @Test
+    fun aMalformedJobIsDroppedAndTheRestKept() {
+        val bad = listOf(
+            "7", "null", "[]", "{}", """"backup"""",
+            job("null"), job("7"), job(""""""""), job(""""a b""""), job(""""../x""""), job(""""backup\n""""),
+            job(conditions = "null"), job(conditions = """"charging""""), job(conditions = "{}"), job(conditions = "[null]"), job(conditions = "[1]"), job(conditions = """[["charging"]]"""),
+            job(interval = "null"), job(interval = """"86400""""), job(interval = "1.5"), job(interval = "1e99"), job(interval = "99999999999999999999"), job(interval = "true"),
+            job(limit = "0"), job(limit = "-5"), job(limit = "null"), job(limit = "[]"),
+            """{"name":"backup","intervalSeconds":86400,"limitSeconds":3600}"""
+        )
+        for (one in bad) assertEquals(one, listOf("kept"), jobs(one, job(""""kept"""")).map { it.name })
+    }
+
+    @Test
+    fun aJobListThatIsNoListIsNoJobs() {
+        for (list in listOf("null", "7", "{}", """"backup"""")) {
+            val c = GuestConfig.parse("""{"type":"config","hostname":"phone","jobs":$list}""", mapOf("jobs" to 1))
+            assertEquals(list, emptyList<GuestJob>(), c.jobs)
+            assertEquals("the rest of the config is there", "phone", c.hostname)
+        }
+    }
+
+    /** The agent runs the first by a name, whose terms may be the ones that couldn't be read. */
+    @Test
+    fun jobsThatShareANameAreAllDropped() {
+        assertEquals(listOf("kept"), jobs(job(), job(conditions = "[]"), job(""""kept"""")).map { it.name })
+        assertEquals(emptyList<GuestJob>(), jobs(job(conditions = """["idle"]"""), job(conditions = "[]")))
+    }
+
+    @Test
+    fun aJobsTimesStayInBounds() {
+        for (short in listOf("899", "0", "-86400")) assertEquals(short, 900_000, jobs(job(interval = short)).single().intervalMs)
+        val endless = jobs(job(interval = "${Long.MAX_VALUE}", limit = "${Long.MAX_VALUE}")).single()
+        val year = 365L * 24 * 60 * 60 * 1000
+        assertTrue("$endless", endless.intervalMs >= 50 * year && endless.limitMs >= 50 * year)
+        assertTrue("$endless", System.currentTimeMillis() + 2 * endless.intervalMs > 0)
+    }
+
+    private fun jobState(json: String) = JobState.parse(JSONObject(json))
+
+    @Test
+    fun parsesJobStates() {
+        val running = jobState("""{"type":"job-state","job":"backup","ref":"r1","phase":"running"}""")
+        assertEquals(JobState("backup", "r1", "running", emptyList()), running)
+        assertFalse(running!!.ended)
+        for (phase in listOf("done", "failed", "overrun", "stopped", "newer")) assertTrue(phase, jobState("""{"type":"job-state","job":"backup","ref":"r1","phase":"$phase"}""")!!.ended)
+    }
+
+    @Test
+    fun aJobStatesLogIsFitToShow() {
+        val log = JSONArray(listOf("first") + List(19) { "line $it" } + listOf("esc\u001b[31m\nnext", 7, "x".repeat(10_000)))
+        val state = JobState.parse(JSONObject().put("type", "job-state").put("job", "backup").put("ref", "r1").put("phase", "failed").put("log", log))!!
+        assertFalse("only the last ones", "first" in state.log)
+        assertTrue("${state.log}", "esc[31mnext" in state.log)
+        assertTrue("${state.log.last().length}", state.log.last().length in 500..510)
+        assertEquals("not a list", emptyList<String>(), jobState("""{"type":"job-state","job":"backup","ref":"r1","phase":"failed","log":"x"}""")!!.log)
+    }
+
+    @Test
+    fun aJobStateWithoutItsRunIsNone() {
+        for (bad in listOf(
+            """{"type":"wake","job":"backup","ref":"r1","phase":"done"}""",
+            """{"type":"job-state","ref":"r1","phase":"done"}""",
+            """{"type":"job-state","job":"backup","ref":7,"phase":"done"}""",
+            """{"type":"job-state","job":"backup","ref":"r1"}""",
+            """{"type":"job-state","job":"backup","ref":"r1","phase":""}"""
+        )) {
+            assertNull(bad, jobState(bad))
+        }
     }
 }

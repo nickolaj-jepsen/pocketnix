@@ -39,7 +39,8 @@ class FeatureNegotiationTest {
 
     /** A config with every section a feature can hide. */
     private val config = JSONObject(
-        """{"type":"config","hostname":"fake","audio":true,"gui":{"enable":true},"forwards":[{"name":"web","guestPort":8080}]}"""
+        """{"type":"config","hostname":"fake","audio":true,"gui":{"enable":true},"forwards":[{"name":"web","guestPort":8080}],
+        "jobs":[{"name":"backup","conditions":["charging"],"intervalSeconds":86400,"limitSeconds":3600}]}"""
     )
 
     /** A fake agent sending [features] (null: none) that pushes [config], and the app's Hellos it got. */
@@ -89,9 +90,10 @@ class FeatureNegotiationTest {
     @Test
     fun theAppsHelloNamesWhatItSpeaks() {
         val (a, hellos) = fake(Protocol.FEATURES)
-        control(a.dialer)
+        val (_, cfg) = control(a.dialer)
+        assertEquals("what it speaks is there", "backup", cfg.jobs.single().name)
         val features = Protocol.features(hellos.poll(5, TimeUnit.SECONDS)!!)!!
-        for (name in listOf("control", "managed", "host", "notify", "clipboard")) {
+        for (name in listOf("control", "managed", "host", "notify", "clipboard", "jobs")) {
             assertTrue("no $name in $features", name in features)
         }
     }
@@ -109,6 +111,7 @@ class FeatureNegotiationTest {
         assertFalse(up.serves("teleport"))
         assertNotNull(cfg.gui)
         assertTrue(cfg.audio)
+        assertTrue("it can't run any", cfg.jobs.isEmpty())
         assertEquals("web", cfg.forwards.single().name)
     }
 
@@ -120,6 +123,7 @@ class FeatureNegotiationTest {
         assertNull(cfg.gui)
         assertFalse(cfg.audio)
         assertTrue(cfg.forwards.isEmpty())
+        assertTrue(cfg.jobs.isEmpty())
         assertEquals("fake", cfg.hostname)
     }
 }

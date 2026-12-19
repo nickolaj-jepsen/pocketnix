@@ -33,6 +33,11 @@ class KnobRegistryTest {
             saved[key] = value
         }
 
+        override fun writeNow(key: String, value: String): Boolean {
+            saved[key] = value
+            return true
+        }
+
         override fun remove(key: String) {
             saved.remove(key)
         }

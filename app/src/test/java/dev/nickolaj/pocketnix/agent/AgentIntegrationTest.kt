@@ -101,7 +101,8 @@ class AgentIntegrationTest {
              "terminal":{"profiles":[{"name":"shell"},
                {"name":"exit4","command":"echo hi; exit 4"},
                {"name":"size","command":"while read l; do stty size; done"}],
-               "theme":{"colors":{"background":"#123456"}}}}
+               "theme":{"colors":{"background":"#123456"}}},
+             "jobs":[{"name":"backup","unit":"restic.service","conditions":["charging","unmetered"],"minInterval":"24h","maxRuntime":"90m"}]}
             """.trimIndent()
         }
     }
@@ -122,6 +123,7 @@ class AgentIntegrationTest {
         assertEquals("#123456", cfg.theme.colors["background"])
         assertEquals("shell", cfg.defaultProfile)
         assertEquals("echo hi; exit 4", cfg.profiles.single { it.name == "exit4" }.command)
+        assertEquals(listOf(GuestJob("backup", charging = true, unmetered = true, intervalMs = 86_400_000, limitMs = 5_400_000)), cfg.jobs)
         assertTrue(ctl.request("ping"))
         // The agent runs with --no-power: poweroff is refused, and request says so.
         assertEquals(false, ctl.request("poweroff"))

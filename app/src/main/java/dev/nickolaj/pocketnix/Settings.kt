@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** One preference file. */
@@ -28,6 +30,9 @@ interface KnobPrefs {
 
     /** Stores a Boolean, Int, Long or String. */
     fun write(key: String, value: Any)
+
+    /** Stores [value], and returns whether it will be there after a crash: not on a full phone, though [read] gives it until then. */
+    fun writeNow(key: String, value: String): Boolean
 
     fun remove(key: String)
 }
@@ -156,10 +161,30 @@ class Settings(
         get() = own.read("guestGui", KnobType.BOOL) as Boolean? ?: true
         set(v) = own.write("guestGui", v)
 
+    /** The jobs in the guest's last config (`pocketnix.guest.jobs`): what the phone goes by while the VM is off. */
+    var guestJobs: List<GuestJob>
+        get() = runCatching { GuestJob.parseAll(JSONArray(string("guestJobs"))) }.getOrDefault(emptyList())
+        set(v) = own.write("guestJobs", JSONArray(v.map { it.json() }).toString())
+
+    /** How each job last went, by its name; a job that never ran has none. */
+    val jobRecords: Map<String, JobRecord> get() = JobRecord.parseAll(string("jobRecords"))
+
+    /** Stores [jobRecords], and returns whether they outlast a crash: a run begun without that could begin again at every one. */
+    fun keepJobRecords(records: Map<String, JobRecord>): Boolean = own.writeNow("jobRecords", JobRecord.json(records).toString())
+
+    /** The jobs the user was asked about and won't have the phone start the VM for, by name. */
+    var jobsDeclined: Set<String>
+        get() = runCatching { JSONArray(string("jobsDeclined")).let { a -> (0 until a.length()).mapTo(LinkedHashSet()) { a.getString(it) } } }.getOrDefault(emptySet())
+        set(v) = own.write("jobsDeclined", JSONArray(v).toString())
+
+    private fun string(key: String): String? = own.read(key, KnobType.STRING) as String?
+
     /** This guest's disk is another one: what the last one's config said isn't its. */
     fun forgetConfig() {
         own.remove("guestGpu")
         own.remove("guestGui")
+        own.remove("guestJobs")
+        own.remove("jobRecords")
     }
 
     /** The module's last terminal colours, so a cold start draws them before the agent sends them; null before the first. */
@@ -207,6 +232,8 @@ internal class SharedKnobPrefs(private val prefs: SharedPreferences) : KnobPrefs
             else -> error("no preference type for ${value::class}")
         }
     }
+
+    override fun writeNow(key: String, value: String): Boolean = prefs.edit().putString(key, value).commit()
 
     override fun remove(key: String) = prefs.edit { remove(key) }
 }
