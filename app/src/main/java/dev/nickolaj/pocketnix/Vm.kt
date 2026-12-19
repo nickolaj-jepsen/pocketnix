@@ -32,6 +32,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.managed.ManagedFeature
+import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
@@ -66,7 +67,7 @@ import kotlinx.coroutines.withContext
  * The app's guests ([active]), the agent's control link, and the features
  * ([features]) that run on the active one. Owned by [PocketnixApp]; a
  * foreground service keeps the process alive while a guest that lives in it is
- * up ([VmService]), and another a local VM in its own process ([VmHostService]).
+ * up or a machine is watched ([VmService]), and another a local VM in its own process ([VmHostService]).
  */
 class Vm internal constructor(
     private val app: Context,
@@ -156,6 +157,9 @@ class Vm internal constructor(
             ::statusOf
         ).stateIn(scope, SharingStarted.Eagerly, statusOf(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), active.guest.value))
 
+    /** The machines watched beside the active guest. */
+    val watches = Watches(guestStore, parts.list.filterIsInstance<NotifyFeature>().single(), appInfo.helloName, scope, engines::watchDialer)
+
     /** Android refused the service of the local VM's own process, so only this one keeps that. */
     private val hostRefused = MutableStateFlow(false)
 
@@ -165,11 +169,19 @@ class Vm internal constructor(
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld, checkpoints.state) { noticeNow() }
+        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld, checkpoints.state, watches.running) { noticeNow() }
             .stateIn(scope, SharingStarted.Eagerly, noticeNow())
 
     private fun noticeNow(): VmNotice {
-        val notice = vmNotice(active.guest.value, status.value, active.localState.value, active.guests.value.first().name, localKeepsItself.value, diskWork())
+        val notice = vmNotice(
+            active.guest.value,
+            status.value,
+            active.localState.value,
+            active.guests.value.first().name,
+            localKeepsItself.value,
+            work = diskWork(),
+            watching = watches.running.value.map { it.name }
+        )
         // [status] follows the engine a moment late: a VM just started again must keep the service that kept its disk's work.
         return if (notice.off && mainKeeps()) notice.copy(off = false) else notice
     }
@@ -238,6 +250,18 @@ class Vm internal constructor(
                     }
                 }
         }
+        scope.launch {
+            combine(AppForeground.process.visible, active.state, active.localState) { visible, guest, local -> visible || guest.up() || local.up() }.first { it }
+            watches.resume()
+        }
+        scope.launch {
+            watches.running.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { any ->
+                if (!any) return@collectLatest
+                // The service ends at a notice that's off, so not before this one's word of the watch.
+                notice.first { !it.off }
+                startService()
+            }
+        }
         scope.launch { settings.flow(KnobRegistry.forceNoAvf).collect { active.followLocalEngine() } }
         scope.launch {
             // Kept for the next start: the GPU is fixed while the VM runs.
@@ -267,10 +291,16 @@ class Vm internal constructor(
         runCatching {
             app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = control.retryNow()
+                    override fun onAvailable(network: Network) = retryNow()
                 }
             )
         }.onFailure { Log.w(TAG, "no network callback: $it") }
+    }
+
+    /** What was in the way of a remote's dials may have gone: they needn't wait out their backoff. Any thread. */
+    fun retryNow() {
+        control.retryNow()
+        watches.retryNow()
     }
 
     override fun activate(id: String): Boolean = active.activate(id)
@@ -286,13 +316,13 @@ class Vm internal constructor(
     val serviceRefused: StateFlow<Boolean> = _serviceRefused.asStateFlow()
 
     /**
-     * Something needs this process and so [VmService]: a remote's connection, a local VM that lives in it or that has
-     * only this process to keep its own, or work on the disk of one that's off.
+     * Something needs this process and so [VmService]: a remote's connection, a watched machine's, a local VM that lives in it
+     * or that has only this process to keep its own, or work on the disk of one that's off.
      */
     private fun mainKeeps(): Boolean {
         val local = active.local
         val remoteUp = active.engine.value.let { it !== local && it.state.value.up() }
-        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value
+        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty()
     }
 
     /** (Re)starts the foreground services that keep what needs them, if anything does; Android refuses them from the background. */

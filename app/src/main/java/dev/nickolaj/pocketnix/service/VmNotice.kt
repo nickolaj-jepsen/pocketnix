@@ -21,7 +21,8 @@ data class VmNotice(
  * The notice for [guest] in [status]. A local VM counts as behind [guest] if that's a remote and [local] is up, as such a VM
  * dies with the process, so the service stays for it; [localName] names it. With [localKeepsItself] the VM's own process
  * keeps it and has a notice of its own ([hostNotice]), and this one leaves it out. [work] is what the app does on the
- * disk of the [guest] it has stopped for that: the service stays for it, and there's nothing to stop.
+ * disk of the [guest] it has stopped for that: the service stays for it, and there's nothing to stop. [watching] names
+ * the machines whose watches the service stays for too, with every guest stopped.
  */
 fun vmNotice(
     guest: GuestRecord,
@@ -29,19 +30,21 @@ fun vmNotice(
     local: VmState,
     localName: String,
     localKeepsItself: Boolean = false,
-    work: String? = null
+    work: String? = null,
+    watching: List<String> = emptyList()
 ): VmNotice {
     if (work != null) return VmNotice("${guest.name}: $work", stoppable = false, off = false)
     val remote = guest is GuestRecord.Remote
     val localBehind = remote && local.up() && !localKeepsItself
     val off = status.phase.off || (!remote && localKeepsItself)
-    val text = buildString {
-        append(guest.name)
-        append(": ")
-        append(notificationText(status))
-        if (localBehind) append(". $localName is still running")
-    }
-    return VmNotice(text, stoppable = !off, off = off && !localBehind, stopLabel = if (remote) "Disconnect" else "Stop")
+    val watches = "Watching ${watching.joinToString()}".takeIf { watching.isNotEmpty() }
+    val text = listOfNotNull(
+        // Its own notification says it already.
+        "${guest.name}: ${notificationText(status)}".takeIf { remote || !localKeepsItself || watches == null },
+        "$localName is still running".takeIf { localBehind },
+        watches
+    ).joinToString(". ")
+    return VmNotice(text, stoppable = !off, off = off && !localBehind && watches == null, stopLabel = if (remote) "Disconnect" else "Stop")
 }
 
 /**

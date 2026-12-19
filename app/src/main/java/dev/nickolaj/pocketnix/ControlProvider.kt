@@ -148,6 +148,9 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  *   active or not; the dump's `guests` line says which is active
  * - `--method guest-remove --arg <id>`: removes a remote and everything it keeps
  *   here, as its dialog does ([ActiveGuest.remove])
+ * - `--method guest-watch --arg <id> --extra on:b:<true|false>`: whether a remote is
+ *   watched while another guest is active ([ActiveGuest.setWatch]); the dump's
+ *   `watch` lines say how each one's link is doing
  * - `--method checkpoint --arg <take|keep|discard|status>`: the local guest's
  *   checkpoint, unasked ([Checkpoints]). It answers the dump's `checkpoint` line as
  *   `checkpoint`; the operation goes on after that, and the line says when it's done
@@ -304,6 +307,11 @@ class ControlProvider : ContentProvider() {
                 "guests" -> out.putString("guests", encode(vm.guests.value.map { "${it.id}\t${it.name}" }))
 
                 "guest-remove" -> if (!onMain { vm.active.remove(arg ?: error("guest-remove needs an id")) }) error("couldn't remove $arg: no such remote, or its files won't delete")
+
+                "guest-watch" -> {
+                    val on = extras?.takeIf { it.containsKey("on") }?.getBoolean("on") ?: error("guest-watch needs on")
+                    if (!onMain { vm.active.setWatch(arg ?: error("guest-watch needs an id"), on) }) error("no such remote: $arg")
+                }
 
                 "knobs" -> out.putString("knobs", URLEncoder.encode(knobsJson(vm.settings, vm.knobs), "UTF-8"))
 

@@ -13,9 +13,11 @@ import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.qemu.QemuEngine
 import dev.nickolaj.pocketnix.engine.qemu.qemuAvailable
+import dev.nickolaj.pocketnix.engine.remote.RemoteDialer
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.keystoreSshKeys
 import dev.nickolaj.pocketnix.engine.remote.remoteEngine
+import dev.nickolaj.pocketnix.engine.remote.watchDialer
 import dev.nickolaj.pocketnix.host.StorageBalloon
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.vmproc.AndroidHostPort
@@ -95,6 +97,9 @@ internal class AppEngines(
     fun runnable(noAvf: Boolean): Set<String> = if (noAvf) available - AvfEngine.ID else available
 
     fun remote(record: GuestRecord.Remote): VmEngine = remoteEngine(record, debug, sshKeys)
+
+    /** What reaches [record]'s agent for a watch: see [dev.nickolaj.pocketnix.engine.remote.watchDialer]. */
+    fun watchDialer(record: GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit): RemoteDialer? = watchDialer(record, debug, sshKeys, onDial, onFatal)
 
     companion object {
         /** The local record's engine while `guests.json` doesn't name one. */

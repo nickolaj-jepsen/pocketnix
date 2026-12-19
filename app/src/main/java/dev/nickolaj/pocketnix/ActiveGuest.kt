@@ -57,7 +57,8 @@ data class Connection(val record: GuestRecord, val engine: VmEngine) {
  * The local VM ([local]) runs on its own while another guest is active: a
  * switch or a remote's stop only closes the app's streams, and a reboot in it
  * reads the local guest's settings whichever guest is active. A remote's
- * engine lives only while its guest is active.
+ * engine lives only while its guest is active; one that isn't may be watched,
+ * without an engine ([Watches]).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActiveGuest(
@@ -468,6 +469,9 @@ class ActiveGuest(
             true
         }
     }
+
+    /** Whether remote [id] is watched while another guest is active; false when it isn't one. */
+    fun setWatch(id: String, on: Boolean): Boolean = if (id == guest.value.id) changeRecord { store.setWatch(id, on) } else store.setWatch(id, on)
 
     /**
      * The user confirmed [refusal]'s key: pins exactly that fingerprint, so a key

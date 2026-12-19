@@ -371,7 +371,7 @@ internal class AppFeatures(
 
     /**
      * The control dump: the VM's own line, the guests and the local VM's state
-     * behind them, which process that runs in, [checkpoint]'s line and [sshKey]'s, then the terminal background and where it came from, what
+     * behind them, which process that runs in, the watched guests' links ([Watches.dump]), [checkpoint]'s line and [sshKey]'s, then the terminal background and where it came from, what
      * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
@@ -386,6 +386,7 @@ internal class AppFeatures(
         add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
         add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
         add("vm process=${if (active.local.ownProcess) "own" else "app"}")
+        addAll(vm().watches.dump())
         add(checkpoint)
         add(sshKey)
         add(terminal.themeLine())

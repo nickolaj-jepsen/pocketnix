@@ -64,7 +64,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Runs a user-started virtual machine until the user stops it" />
+                android:value="Runs the user's virtual machine and keeps connections the user asked for, until stopped" />
         </service>
 
         <!-- The local VM in a process of its own, which outlives the app's. -->

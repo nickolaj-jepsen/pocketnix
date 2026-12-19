@@ -67,7 +67,7 @@ internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit) {
 /** [edited], a filled-in add form, under the id its address gives it. */
 private fun asNewMachine(edited: GuestRecord): GuestRecord.Remote = (edited as GuestRecord.Remote).let { it.copy(id = GuestStore.idFrom(it.host)) }
 
-/** Every guest: choosing one switches to it, and each can be edited, a remote removed. */
+/** Every guest: choosing one switches to it, and each can be edited, a remote watched or removed. */
 @Composable
 fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit) {
     val guests by vm.guests.collectAsState()
@@ -96,6 +96,7 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
                                 Text(guestDetail(g), style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        if (g is GuestRecord.Remote) WatchRow(vm, g, active = g.id == active.id)
                         Row {
                             TextButton(onClick = { editing = g }) { Text("Edit") }
                             if (g is GuestRecord.Remote) TextButton(onClick = { removing = g }) { Text("Remove") }

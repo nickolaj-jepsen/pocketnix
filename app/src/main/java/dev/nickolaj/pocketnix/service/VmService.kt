@@ -3,13 +3,15 @@ package dev.nickolaj.pocketnix.service
 import android.app.Notification
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.Watches
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.core.ForegroundKeeper
 import dev.nickolaj.pocketnix.core.guard
 
 /**
  * Keeps the app's main process while a guest that lives in it is up: a VM on the phone, unless it has a process of its own
- * ([VmHostService]), and the tabs of a guest elsewhere. It ends only on `vm.notice` saying off, which `VmEngine.start`'s
+ * ([VmHostService]), and the tabs of a guest elsewhere. It also keeps the connections to the machines the user wants watched
+ * ([Watches]), with or without a guest up. It ends only on `vm.notice` saying off, which `VmEngine.start`'s
  * synchronous Starting is there to keep from happening too early.
  */
 class VmService : ForegroundKeeper() {

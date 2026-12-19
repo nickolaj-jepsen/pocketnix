@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
         // A VM started from the background (adb, a locked phone) may run without its service.
         vm.retryService()
         // Back to a remote that dropped: no reason to wait out the backoff.
-        vm.control.retryNow()
+        vm.retryNow()
     }
 
     override fun onStop() {

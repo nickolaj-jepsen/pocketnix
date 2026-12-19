@@ -40,9 +40,11 @@ class FakeAgent(
     private val refuse: (hello: JSONObject) -> Refusal? = { null },
     private val features: Map<String, Int>? = Protocol.FEATURES,
     private val answer: (hello: JSONObject) -> Map<String, Any> = { emptyMap() },
+    /** Where it listens: a port a test dialed before there was an agent, or any. */
+    onPort: Int = 0,
     private val serve: (FakeConn) -> Unit
 ) : Closeable {
-    private val server = ServerSocket(0)
+    private val server = ServerSocket(onPort)
     val connections = AtomicInteger()
     val port: Int get() = server.localPort
     val dialer = TcpDialer("127.0.0.1", server.localPort)
