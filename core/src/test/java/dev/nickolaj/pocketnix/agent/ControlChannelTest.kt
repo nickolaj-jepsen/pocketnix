@@ -34,6 +34,14 @@ class ControlChannelTest {
     }
 
     @Test
+    fun theLongestWaitIsTheChannelsOwn() {
+        val long = ControlChannel.SLOW_AFTER_MS + 1
+        val cap = 10 * ControlChannel.MAX_SLOW_BACKOFF_MS
+        assertEquals(cap, ControlChannel.nextBackoff(cap, long, quick = false, maxSlowMs = cap))
+        assertEquals("not at first", ControlChannel.MAX_BACKOFF_MS, ControlChannel.nextBackoff(cap, 0, quick = false, maxSlowMs = cap))
+    }
+
+    @Test
     fun aBootingGuestIsAskedOftenUntilItTakesTooLong() {
         val min = ControlChannel.MIN_BACKOFF_MS
         assertEquals(min, ControlChannel.nextBackoff(min, ControlChannel.SLOW_AFTER_MS, quick = false, booting = true))
@@ -136,6 +144,32 @@ class ControlChannelTest {
     private fun agent(serve: (FakeConn) -> Unit) = FakeAgent(serve = serve).also { agents += it }
 
     private fun ControlChannel.awaitUp() = runBlocking { withTimeout(5_000) { link.first { it is ControlChannel.Link.Up } } }
+
+    @Test
+    fun dialsTheStreamItIsFor() {
+        val asked = LinkedBlockingQueue<String>()
+        val a = agent { c ->
+            asked.put(c.hello.getString("stream"))
+            while (c.readJson() != null) Unit
+        }
+        for ((ch, kind) in listOf(ControlChannel(scope, "test") to "control", ControlChannel(scope, "test", stream = Wire.STREAM_WATCH) to "watch")) {
+            ch.start(a.dialer)
+            assertEquals(kind, asked.poll(5, TimeUnit.SECONDS))
+            ch.stop()
+        }
+    }
+
+    /** An older agent's refusal has no code, only the text. */
+    @Test
+    fun aRefusalKeepsItsCode() {
+        for (codes in listOf(true, false)) {
+            val a = FakeAgent(codes, refuse = { Refusal("unknown stream \"watch\"", Wire.CODE_UNKNOWN_STREAM) }) {}.also { agents += it }
+            val ch = ControlChannel(scope, "test", minBackoffMs = 1, stream = Wire.STREAM_WATCH)
+            ch.start(a.dialer)
+            val refused = runBlocking { withTimeout(5_000) { ch.link.first { it is ControlChannel.Link.Refused } } } as ControlChannel.Link.Refused
+            assertEquals("codes sent: $codes", "unknown-stream", refused.code)
+        }
+    }
 
     @Test
     fun aLateAnswerDoesNotSettleTheNextRequest() {

@@ -1,12 +1,10 @@
 package dev.nickolaj.pocketnix.engine.remote
 
-import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -47,6 +45,9 @@ class NoSocketAnswer(message: String) : IOException(message)
 
 /** The app's own key can't be used. */
 internal class NoClientKey(message: String, cause: Throwable) : IOException(message, cause)
+
+/** How long a connect, or a wait on the machine's answer, may take. */
+internal const val SSH_TIMEOUT_MS = 15_000
 
 private const val KEEPALIVE_S = 15
 private const val KEEPALIVE_MISSES = 3
@@ -222,9 +223,10 @@ internal class SshDialer(
     /** How the last dial went: why it failed, in the app's own words, or null. */
     private val onDial: (String?) -> Unit = {},
     /** What a record with no socket path asks the machine. */
-    private val socketQuestion: String = SOCKET_QUESTION
-) : AgentDialer,
-    Closeable {
+    private val socketQuestion: String = SOCKET_QUESTION,
+    /** How long the connection may be quiet before ssh asks after the machine. */
+    private val keepaliveS: Int = KEEPALIVE_S
+) : RemoteDialer {
     private val lock = Any()
     private var connected: SSHClient? = null
     private var socketPath: String? = record.socketPath.ifBlank { null }
@@ -233,6 +235,9 @@ internal class SshDialer(
     @Volatile private var latest: SSHClient? = null
 
     @Volatile private var closed = false
+
+    // There was a connection once, so a failure to make one is a loss.
+    @Volatile private var reached = false
 
     /** The connection, made now if there is none. @throws IOException when it can't be */
     fun connect() {
@@ -258,8 +263,9 @@ internal class SshDialer(
         throw e
     } catch (e: RuntimeException) {
         // sshj's for a state it didn't expect; dialers fail with IOException.
-        onDial(unreachable())
-        throw IOException("dialing: $e", e)
+        val failure = IOException("dialing: $e", e)
+        onDial(dialFailure(failure))
+        throw failure
     }
 
     // Our words alone: a channel failure's message is the machine's.
@@ -269,10 +275,10 @@ internal class SshDialer(
 
         e is NoClientKey -> "This phone's SSH key can't be used right now."
 
-        else -> unreachable()
-    }
+        reached -> "Lost the connection to ${record.host}; still trying."
 
-    private fun unreachable() = "Lost the connection to ${record.host}; still trying."
+        else -> connectFailure(record, e)
+    }
 
     /** Ends the connection and every stream on it, sending nothing on the caller's thread; it can't be used again. */
     override fun close() {
@@ -296,7 +302,10 @@ internal class SshDialer(
             connected = null
         }
         return try {
-            open().also { connected = it }
+            open().also {
+                connected = it
+                reached = true
+            }
         } catch (e: HostKeyRefused) {
             onFatal(e)
             throw e
@@ -314,7 +323,7 @@ internal class SshDialer(
         ssh.connectTimeout = timeoutMs
         ssh.transport.timeoutMs = timeoutMs
         ssh.connection.timeoutMs = timeoutMs
-        ssh.connection.keepAlive.keepAliveInterval = KEEPALIVE_S
+        ssh.connection.keepAlive.keepAliveInterval = keepaliveS
         (ssh.connection.keepAlive as? KeepAliveRunner)?.maxAliveCount = KEEPALIVE_MISSES
         ssh.addHostKeyVerifier(verifier)
         val end = TransportEnd(ssh)

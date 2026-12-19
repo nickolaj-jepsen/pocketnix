@@ -106,6 +106,36 @@ class GuestStoreTest {
     }
 
     @Test
+    fun watchSurvivesAReload() {
+        val s = store()
+        s.put(desk)
+        assertFalse("off until asked for", (store().find(desk.id) as GuestRecord.Remote).watch)
+        assertTrue(s.setWatch(desk.id, true))
+        assertEquals(desk.copy(watch = true), store().find(desk.id))
+        assertTrue(s.setWatch(desk.id, false))
+        assertEquals(desk, store().find(desk.id))
+    }
+
+    /** A form may have opened before the switch moved. */
+    @Test
+    fun anEditKeepsTheWatch() {
+        val s = store()
+        s.put(desk)
+        s.setWatch(desk.id, true)
+        s.edit(desk.copy(name = "Renamed"))
+        assertEquals(desk.copy(name = "Renamed", watch = true), s.find(desk.id))
+    }
+
+    @Test
+    fun theLocalGuestCantBeWatched() {
+        val s = store()
+        val before = s.guests.value
+        assertFalse(s.setWatch(GuestRecord.LOCAL_ID, true))
+        assertFalse("nor one that's gone", s.setWatch("gone", true))
+        assertEquals(before, s.guests.value)
+    }
+
+    @Test
     fun anAddedMachineWithAKnownAddressIsTheKnownOne() {
         val s = store()
         val first = s.addSsh(GuestStore.sshRecord("desk.lan", 22, "me").copy(name = "Desk"))

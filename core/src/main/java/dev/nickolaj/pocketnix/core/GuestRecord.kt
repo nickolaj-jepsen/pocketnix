@@ -1,8 +1,8 @@
 package dev.nickolaj.pocketnix.core
 
 /**
- * One guest the app knows; one is active at a time. The list lives in
- * `filesDir/guests.json`.
+ * One guest the app knows; one is active at a time, and others may be watched
+ * beside it ([Remote.watch]). The list lives in `filesDir/guests.json`.
  *
  * A guest's preferences are the app's preference files named [prefsName], and
  * its files live under [filesDir]. The local record keeps the preference
@@ -35,7 +35,9 @@ sealed interface GuestRecord {
         /** The agent's unix socket on the remote (ssh), blank to ask the machine for its user's; unused (tcp). */
         val socketPath: String,
         /** The host key's fingerprint pinned on first use; null until then. */
-        val hostKey: String?
+        val hostKey: String?,
+        /** The user wants its notifications also while another guest is active. */
+        val watch: Boolean = false
     ) : GuestRecord
 
     enum class Transport {

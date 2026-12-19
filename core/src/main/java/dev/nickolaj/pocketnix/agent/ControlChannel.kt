@@ -38,7 +38,11 @@ class ControlChannel(
     /** The first wait between dials. */
     private val minBackoffMs: Long = MIN_BACKOFF_MS,
     /** In ms. It may run on through the phone's deep sleep, which a coroutine's delay doesn't. */
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    /** What the Hello asks for: a kind that speaks as the control stream does. */
+    stream: String = Wire.STREAM_CONTROL,
+    /** The longest wait between dials, once an agent has been absent for a while. */
+    private val maxSlowBackoffMs: Long = MAX_SLOW_BACKOFF_MS
 ) {
     sealed interface Link {
         data object Down : Link
@@ -54,8 +58,8 @@ class ControlChannel(
             fun serves(feature: String, version: Int = 1): Boolean = features.serves(feature, version)
         }
 
-        /** The agent refused the Hello (e.g. a protocol mismatch); retrying won't help. */
-        data class Refused(val reason: String) : Link
+        /** The agent refused the Hello (e.g. a protocol mismatch); retrying won't help. [code] is [AgentException.code]. */
+        data class Refused(val reason: String, val code: String? = null) : Link
     }
 
     private val _link = MutableStateFlow<Link>(Link.Down)
@@ -90,6 +94,8 @@ class ControlChannel(
 
     private var job: Job? = null
     private val connections = AtomicLong()
+
+    private val kind = stream
 
     @Volatile private var stream: AgentStream? = null
     private val requests = Mutex()
@@ -135,7 +141,7 @@ class ControlChannel(
             while (isActive) {
                 var s: AgentStream? = null
                 try {
-                    val (opened, hello) = dialer.open(Protocol.hello(Wire.STREAM_CONTROL, appVersion))
+                    val (opened, hello) = dialer.open(Protocol.hello(kind, appVersion))
                     s = opened
                     // stop() ran while this dialed: the stream is no one's.
                     if (!isActive) break
@@ -155,7 +161,7 @@ class ControlChannel(
                     }
                 } catch (e: AgentException) {
                     Log.w(TAG, "agent refused the control stream: ${e.message}")
-                    _link.value = Link.Refused(peerText(e.message ?: "refused"))
+                    _link.value = Link.Refused(peerText(e.message ?: "refused"), e.code)
                     return@launch
                 } catch (e: IOException) {
                     // Expected while the guest boots; the agent listens late.
@@ -171,7 +177,7 @@ class ControlChannel(
                     }
                 }
                 val nudged = withTimeoutOrNull(backoff) { retry.receive() } != null
-                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, now() - downSince, quick(), booting)
+                backoff = if (nudged) minBackoffMs else nextBackoff(backoff, now() - downSince, quick(), booting, maxSlowBackoffMs)
             }
         }
     }
@@ -334,11 +340,11 @@ class ControlChannel(
          * stops asking so often: virtmgr's time, or a radio's on a remote. Before
          * that, [booting] keeps the wait at its shortest.
          */
-        internal fun nextBackoff(backoff: Long, downForMs: Long, quick: Boolean, booting: Boolean = false): Long {
+        internal fun nextBackoff(backoff: Long, downForMs: Long, quick: Boolean, booting: Boolean = false, maxSlowMs: Long = MAX_SLOW_BACKOFF_MS): Long {
             val cap = when {
                 downForMs <= SLOW_AFTER_MS -> if (booting) MIN_BACKOFF_MS else MAX_BACKOFF_MS
                 quick -> MAX_BACKOFF_MS
-                else -> MAX_SLOW_BACKOFF_MS
+                else -> maxSlowMs
             }
             return (backoff * 2).coerceAtMost(cap)
         }

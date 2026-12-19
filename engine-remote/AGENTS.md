@@ -30,7 +30,7 @@ that cross directories.
 
 - A blank socket path's question is an exec on the machine, whose login shell may hang
   or flood it, as may a forced `command=`. `SshDialer.askSocket` bounds its size and time, and
-  a failed question ends the engine, so it's asked once per Connect; stderr, which nothing
+  a failed question ends the engine or the watch, so it's asked once per Connect; stderr, which nothing
   reads, shares the channel's window, so a flood there ends at the deadline. Without a pty
   nothing signals a stuck exec when the session closes: it gets a kill, which sshd refuses to
   send to a forced command.

@@ -210,11 +210,23 @@ class GuestStore(
         return true
     }
 
-    /** Stores an edit of [record], a form's, which may have opened before the pin it holds changed: the pin stays the store's. */
+    /**
+     * Whether remote [id] is watched while it isn't the active guest ([GuestRecord.Remote.watch]).
+     *
+     * @return false for the local guest and an id it doesn't know
+     */
+    @Synchronized
+    fun setWatch(id: String, on: Boolean): Boolean {
+        val g = find(id) as? GuestRecord.Remote ?: return false
+        if (g.watch != on) put(g.copy(watch = on))
+        return true
+    }
+
+    /** Stores an edit of [record], a form's, which may have opened before the pin or the watch it holds changed: those stay the store's. */
     @Synchronized
     fun edit(record: GuestRecord) {
         val known = find(record.id)
-        put(if (record is GuestRecord.Remote && known is GuestRecord.Remote) record.copy(hostKey = known.hostKey) else record)
+        put(if (record is GuestRecord.Remote && known is GuestRecord.Remote) record.copy(hostKey = known.hostKey, watch = known.watch) else record)
     }
 
     /** The debug TCP agent at [address] (`host:port`), found or newly added; null when [address] names none. */
@@ -335,6 +347,7 @@ class GuestStore(
                     put("kind", "remote").put("transport", g.transport.name.lowercase()).put("host", g.host).put("port", g.port)
                     put("user", g.user).put("socketPath", g.socketPath)
                     g.hostKey?.let { put("hostKey", it) }
+                    if (g.watch) put("watch", true)
                 }
             }
         }
@@ -361,7 +374,8 @@ class GuestStore(
                         port = o.optInt("port"),
                         user = o.optString("user"),
                         socketPath = o.optString("socketPath"),
-                        hostKey = o.optString("hostKey").ifEmpty { null }
+                        hostKey = o.optString("hostKey").ifEmpty { null },
+                        watch = o.optBoolean("watch")
                     )
                 }
             }

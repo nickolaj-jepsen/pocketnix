@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.RealAgent
 import dev.nickolaj.pocketnix.agent.TestSshd
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -19,6 +20,7 @@ import dev.nickolaj.pocketnix.engine.remote.SshIdentity
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.remoteEngine
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.engine.remote.watchDialer
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
@@ -35,6 +37,7 @@ import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
@@ -52,6 +55,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -513,6 +517,36 @@ class SshEngineTest {
         runCatching { while (open.input.read() >= 0) Unit }
         assertTrue(ctl.request("ping"))
         ctl.stop()
+    }
+
+    /** Its first dial makes the connection, as it has no engine to. */
+    @Test
+    fun aWatchDialerReconnectsAfterADrop() {
+        val dials = CopyOnWriteArrayList<String?>()
+        watchDialer(fixture.record, debug = false, fixture.keys, dials::add) { error("fatal: $it") }!!.use { d ->
+            fun helloed() = runCatching { d.open(Protocol.hello(Wire.STREAM_WATCH, "test")).first }.getOrNull()
+            val first = helloed()!!
+            assertNull(dials.last())
+            fixture.sshd.stop()
+            runCatching { while (first.input.read() >= 0) Unit }
+            assertNull("no machine there", helloed())
+            assertNotNull("and it says so", dials.last())
+            fixture.sshd.start()
+            await("a dial that works again") { helloed() != null }
+            assertNull(dials.last())
+        }
+    }
+
+    @Test
+    fun aWatchDialerNeverPinsAndEndsAtARefusedKey() {
+        for (pin in listOf(null, "SHA256:other")) {
+            val ended = CopyOnWriteArrayList<String>()
+            watchDialer(fixture.record.copy(hostKey = pin), debug = false, fixture.keys, {}, ended::add)!!.use { d ->
+                repeat(2) { assertThrows(IOException::class.java) { d.dial() } }
+                assertEquals("told once, as it dials no more: $ended", 1, ended.size)
+            }
+        }
+        assertFalse("nothing reached the login", "Accepted publickey" in fixture.sshd.log.readText())
     }
 
     @Test

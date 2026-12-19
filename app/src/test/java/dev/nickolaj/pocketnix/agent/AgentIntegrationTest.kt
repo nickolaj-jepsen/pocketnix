@@ -301,6 +301,30 @@ class AgentIntegrationTest {
         ctl.stop()
     }
 
+    /** A phone on another guest: the machine's notifications reach it, and it's no app to open anything with. */
+    @Test
+    fun aWatchCarriesTheRealAgentsNotifications() = runBlocking {
+        val watch = ControlChannel(scope, "test", stream = Wire.STREAM_WATCH)
+        val pushed = Channel<JSONObject>(Channel.UNLIMITED)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { watch.events.collect(pushed::send) }
+        watch.start(dialer)
+        withTimeout(10_000) {
+            assertEquals("the open questions, on connect", Wire.TYPE_ASKS, pushed.receive().getString("type"))
+            val up = watch.link.value as ControlChannel.Link.Up
+            assertTrue(up.serves(Wire.FEATURE_WATCH))
+
+            val notified = scope.async { guest("""{"type":"notify","title":"make","body":"done","actions":[{"key":"ok","label":"OK"}]}""") }
+            val n = GuestNotification.parse(pushed.receive())!!
+            assertEquals(listOf("make", "done"), listOf(n.title, n.body))
+            assertEquals(n.id, JSONObject(notified.await()).getLong("id"))
+            // An answer the agent takes, and the sessions it lists.
+            watch.call(JSONObject().put("type", Wire.TYPE_NOTIFY_ACTION).put("notification", n.id).put("key", "ok"))
+            assertEquals(0, watch.call(JSONObject().put("type", Wire.TYPE_SESSIONS)).getJSONArray("sessions").length())
+            assertEquals("unavailable", JSONObject(guest("""{"type":"open","url":"https://example.org"}""")).getString("code"))
+        }
+        watch.stop()
+    }
+
     /** One request on the agent's guest socket, as pocketnix-guest sends it. */
     private fun guest(line: String): String = guestLines(line, 1).single()
 
