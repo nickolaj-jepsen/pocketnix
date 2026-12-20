@@ -23,8 +23,8 @@
 }: let
   source = fileset:
     lib.fileset.toSource {
-      root = ../compositor;
-      inherit fileset;
+      root = ./..;
+      fileset = lib.fileset.unions [fileset ../rust/pocketnix-common];
     };
   common =
     {
@@ -66,16 +66,36 @@ in
   if craneLib == null
   then
     rustPlatform.buildRustPackage (common
-      // {cargoLock.lockFile = ../compositor/Cargo.lock;}
+      // {
+        cargoRoot = "compositor";
+        buildAndTestSubdir = "compositor";
+        cargoLock.lockFile = ../compositor/Cargo.lock;
+      }
       // lib.optionalAttrs withTests {checkFlags = [oneTestAtATime];})
-  else
-    craneLib.buildPackage (common
+  else let
+    craneCommon =
+      common
+      // {
+        cargoToml = ../compositor/Cargo.toml;
+        cargoLock = ../compositor/Cargo.lock;
+        cargoVendorDir = craneLib.vendorCargoDeps {cargoLock = ../compositor/Cargo.lock;};
+        cargoExtraArgs = "--manifest-path compositor/Cargo.toml";
+        # Align cargo's target dir with crane's cargoArtifacts copy at $PWD/target.
+        CARGO_TARGET_DIR = "target";
+      };
+  in
+    craneLib.buildPackage (craneCommon
       // {
         # From the source with tests/ whether or not this build runs them, so both share it: crane
         # stubs the compositor's own code, and the dependencies change only with Cargo.lock.
-        cargoArtifacts = craneLib.buildDepsOnly {
-          inherit (common) pname version nativeBuildInputs buildInputs;
-          src = source ../compositor;
-        };
+        cargoArtifacts = craneLib.buildDepsOnly (craneCommon
+          // {
+            src = source ../compositor;
+          });
         cargoTestExtraArgs = "-- ${oneTestAtATime}";
+        # crane's installFromCargoBuildLog runs cargo metadata from $PWD (source/), not compositor/.
+        doNotPostBuildInstallCargoBinaries = true;
+        installPhaseCommand = ''
+          install -Dm755 -t $out/bin target/release/pocketnix-compositor target/release/pocketnix-gui-bench
+        '';
       })

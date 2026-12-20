@@ -14,16 +14,11 @@ pub fn negotiate(min: u32, max: u32) -> Option<u32> {
 }
 
 pub fn frame(ty: u8, payload: &[u8]) -> Vec<u8> {
-    debug_assert!(payload.len() <= MAX_FRAME_PAYLOAD);
-    let mut out = Vec::with_capacity(5 + payload.len());
-    out.push(ty);
-    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    out.extend_from_slice(payload);
-    out
+    pocketnix_common::framing::frame(ty, payload, MAX_FRAME_PAYLOAD)
 }
 
 pub fn json_frame(value: &serde_json::Value) -> Vec<u8> {
-    frame(JSON, &serde_json::to_vec(value).expect("a JSON value always serializes"))
+    pocketnix_common::framing::json_frame(JSON, value, MAX_FRAME_PAYLOAD)
 }
 
 /// The answer to the agent's Hello for a stream handed over with `line`, the
@@ -49,86 +44,8 @@ pub fn answer_stream_hello(line: &[u8]) -> Result<Vec<u8>> {
     Ok(answer)
 }
 
-/// Splits a byte stream into frames.
-#[derive(Default)]
-pub struct FrameReader {
-    buf: Vec<u8>,
-    pos: usize,
-}
-
-impl FrameReader {
-    pub fn push(&mut self, data: &[u8]) {
-        if self.pos > 0 && self.pos == self.buf.len() {
-            self.buf.clear();
-            self.pos = 0;
-        }
-        self.buf.extend_from_slice(data);
-    }
-
-    /// The next whole frame, or None until more bytes arrive.
-    pub fn next_frame(&mut self) -> Result<Option<(u8, Vec<u8>)>> {
-        let rest = &self.buf[self.pos..];
-        if rest.len() < 5 {
-            self.compact();
-            return Ok(None);
-        }
-        let len = u32::from_be_bytes(rest[1..5].try_into().unwrap()) as usize;
-        if len > MAX_FRAME_PAYLOAD {
-            bail!("frame of {len} bytes exceeds {MAX_FRAME_PAYLOAD}");
-        }
-        if rest.len() < 5 + len {
-            self.compact();
-            return Ok(None);
-        }
-        let ty = rest[0];
-        let payload = rest[5..5 + len].to_vec();
-        self.pos += 5 + len;
-        Ok(Some((ty, payload)))
-    }
-
-    fn compact(&mut self) {
-        if self.pos > 0 {
-            self.buf.drain(..self.pos);
-            self.pos = 0;
-        }
-    }
-}
-
-/// Reads big-endian fields from a binary payload; trailing bytes are ignored.
-pub struct Fields<'a> {
-    data: &'a [u8],
-}
-
-impl<'a> Fields<'a> {
-    pub fn new(data: &'a [u8]) -> Self {
-        Self { data }
-    }
-
-    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        if self.data.len() < N {
-            bail!("binary frame too short");
-        }
-        let (head, rest) = self.data.split_at(N);
-        self.data = rest;
-        Ok(head.try_into().unwrap())
-    }
-
-    pub fn u8(&mut self) -> Result<u8> {
-        Ok(self.take::<1>()?[0])
-    }
-
-    pub fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_be_bytes(self.take()?))
-    }
-
-    pub fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_be_bytes(self.take()?))
-    }
-
-    pub fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_be_bytes(self.take()?))
-    }
-}
+#[allow(unused_imports)] // bench/ includes this module directly without using framing readers.
+pub use pocketnix_common::framing::{Fields, FrameReader};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {

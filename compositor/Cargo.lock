@@ -466,12 +466,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pocketnix-common"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "libc",
+ "serde_json",
+ "xkbcommon",
+]
+
+[[package]]
 name = "pocketnix-compositor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "libc",
  "png",
+ "pocketnix-common",
  "resvg",
  "serde",
  "serde_json",

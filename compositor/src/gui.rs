@@ -4,9 +4,6 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::fd::FromRawFd;
-use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -131,68 +128,7 @@ fn random_id() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Reads like `read`, also taking a descriptor sent with the bytes
-/// (`SCM_RIGHTS`); any more than one are closed.
-pub fn read_with_fd(stream: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Option<OwnedFd>)> {
-    let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
-    // Aligned room for a few descriptors; the kernel drops what doesn't fit.
-    let mut control = [0u64; 8];
-    // SAFETY: an all-zero msghdr is a valid empty one.
-    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
-    msg.msg_iov = &mut iov;
-    msg.msg_iovlen = 1;
-    msg.msg_control = control.as_mut_ptr().cast();
-    msg.msg_controllen = std::mem::size_of_val(&control) as _;
-    // SAFETY: msg points at iov and control, which outlive the call.
-    let n = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC) };
-    if n < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let mut fds = Vec::new();
-    // SAFETY: the CMSG_* macros walk the control data recvmsg filled in, and
-    // each SCM_RIGHTS descriptor is a new one this process now owns.
-    unsafe {
-        let mut c = libc::CMSG_FIRSTHDR(&msg);
-        while !c.is_null() {
-            if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
-                let count = ((*c).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / std::mem::size_of::<libc::c_int>();
-                let data = libc::CMSG_DATA(c).cast::<libc::c_int>();
-                for i in 0..count {
-                    fds.push(OwnedFd::from_raw_fd(data.add(i).read_unaligned()));
-                }
-            }
-            c = libc::CMSG_NXTHDR(&msg, c);
-        }
-    }
-    Ok((n as usize, fds.into_iter().next()))
-}
-
-/// Whether the peer is our own user or root (the agent).
-pub fn peer_allowed(stream: &UnixStream) -> bool {
-    // SAFETY: getuid can't fail.
-    peer_uid(stream).is_some_and(|peer| uid_allowed(peer, unsafe { libc::getuid() }))
-}
-
-/// Whether `own`, this process's uid, admits a peer of uid `peer`.
-fn uid_allowed(peer: libc::uid_t, own: libc::uid_t) -> bool {
-    peer == 0 || peer == own
-}
-
-fn peer_uid(stream: &UnixStream) -> Option<libc::uid_t> {
-    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    // SAFETY: SO_PEERCRED writes a ucred of at most `len` bytes.
-    let r = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            &mut cred as *mut libc::ucred as *mut libc::c_void,
-            &mut len,
-        )
-    };
-    (r == 0).then_some(cred.uid)
-}
+pub use pocketnix_common::handover::{peer_allowed, read_with_fd};
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -349,7 +285,7 @@ impl State {
             Conn {
                 stream,
                 token: Some(token),
-                reader: FrameReader::default(),
+                reader: FrameReader::new(crate::protocol::MAX_FRAME_PAYLOAD),
                 fresh: true,
                 ready: false,
                 emitter,
@@ -1024,6 +960,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pocketnix_common::handover::{peer_uid, uid_allowed};
 
     #[test]
     fn only_root_and_our_own_uid_are_admitted() {
@@ -1038,7 +975,7 @@ mod tests {
     fn a_connected_peer_is_seen_by_its_real_uid() {
         let (a, _b) = UnixStream::pair().unwrap();
         // SAFETY: getuid can't fail.
-        assert_eq!(peer_uid(&a), Some(unsafe { libc::getuid() }));
+        assert_eq!(peer_uid(&a).ok(), Some(unsafe { libc::getuid() }));
         assert!(peer_allowed(&a));
     }
 }

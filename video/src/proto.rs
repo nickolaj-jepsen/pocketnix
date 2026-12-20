@@ -3,7 +3,8 @@
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::io::{ErrorKind, Read, Write};
+use pocketnix_common::framing::{Fields, json_line};
+use std::io::{Read, Write};
 
 #[allow(dead_code)]
 mod wire {
@@ -78,23 +79,12 @@ pub fn refusal_line(code: &str, message: &str) -> Vec<u8> {
     json_line(&json!({"type": "error", "code": code, "message": message}))
 }
 
-fn json_line(value: &Value) -> Vec<u8> {
-    let mut out = serde_json::to_vec(value).expect("a JSON value always serializes");
-    out.push(b'\n');
-    out
-}
-
 pub fn frame(ty: u8, payload: &[u8]) -> Vec<u8> {
-    debug_assert!(payload.len() <= MAX_FRAME_PAYLOAD);
-    let mut out = Vec::with_capacity(5 + payload.len());
-    out.push(ty);
-    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-    out.extend_from_slice(payload);
-    out
+    pocketnix_common::framing::frame(ty, payload, MAX_FRAME_PAYLOAD)
 }
 
 pub fn json_frame(value: &Value) -> Vec<u8> {
-    frame(JSON, &serde_json::to_vec(value).expect("a JSON value always serializes"))
+    pocketnix_common::framing::json_frame(JSON, value, MAX_FRAME_PAYLOAD)
 }
 
 /// Writes one access unit as a UNIT and its UNIT_DATA. A unit over the limit is an error.
@@ -125,24 +115,7 @@ pub fn write_unit(w: &mut impl Write, seq: u64, pts: u64, keyframe: bool, data: 
 
 /// The next frame, or None at the end of the stream between frames.
 pub fn read_frame(r: &mut impl Read) -> Result<Option<(u8, Vec<u8>)>> {
-    let mut head = [0u8; 5];
-    let mut got = 0;
-    while got < head.len() {
-        match r.read(&mut head[got..]) {
-            Ok(0) if got == 0 => return Ok(None),
-            Ok(0) => bail!("the stream ended inside a frame's header"),
-            Ok(n) => got += n,
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    if len > MAX_FRAME_PAYLOAD {
-        bail!("a frame of {len} bytes");
-    }
-    let mut payload = vec![0; len];
-    r.read_exact(&mut payload)?;
-    Ok(Some((head[0], payload)))
+    pocketnix_common::framing::read_frame(r, MAX_FRAME_PAYLOAD)
 }
 
 #[derive(Debug, PartialEq)]
@@ -200,36 +173,9 @@ pub enum Incoming {
     Skipped,
 }
 
-struct Fields<'a>(&'a [u8]);
-
-impl Fields<'_> {
-    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let Some((head, rest)) = self.0.split_first_chunk::<N>() else {
-            bail!("a frame too short for its fields");
-        };
-        self.0 = rest;
-        Ok(*head)
-    }
-    fn u8(&mut self) -> Result<u8> {
-        Ok(self.take::<1>()?[0])
-    }
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_be_bytes(self.take()?))
-    }
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_be_bytes(self.take()?))
-    }
-    fn u64(&mut self) -> Result<u64> {
-        Ok(u64::from_be_bytes(self.take()?))
-    }
-    fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_be_bytes(self.take()?))
-    }
-}
-
 /// What a frame from the app says. An error is a violation, which ends the stream.
 pub fn parse(ty: u8, payload: &[u8]) -> Result<Incoming> {
-    let mut f = Fields(payload);
+    let mut f = Fields::new(payload);
     Ok(match ty {
         JSON => return parse_json(payload),
         KEYFRAME => Incoming::Keyframe,

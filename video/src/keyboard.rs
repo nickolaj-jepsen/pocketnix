@@ -5,31 +5,15 @@ use anyhow::{Context, Result, bail};
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
 use wayland_client::protocol::wl_keyboard::KeyState;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
-use xkbcommon::xkb::{self, Keycode, Keysym};
+use xkbcommon::xkb::{self, Keysym};
 
 use crate::proto::{MOD_ALT, MOD_CAPS, MOD_CTRL, MOD_LOGO, MOD_NUM, MOD_SHIFT};
 
-const KEY_TAB: u32 = 15;
-const KEY_ENTER: u32 = 28;
 /// `xkb_v1` in `wl_keyboard.keymap_format`.
 const KEYMAP_FORMAT_XKB_V1: u32 = 1;
-/// XKB keycodes are evdev's plus this.
-const EVDEV_OFFSET: u32 = 8;
-
-#[derive(Clone, Copy, Debug)]
-struct Stroke {
-    /// An evdev code.
-    key: u32,
-    /// The Shift and level-3 its level needs, or None to leave them.
-    mods: Option<(bool, bool)>,
-}
-
-enum Char {
-    Fixed(Stroke),
-    Sym(Keysym),
-}
 
 pub struct Keyboard {
     context: xkb::Context,
@@ -120,7 +104,7 @@ impl Keyboard {
             })
             .collect();
         let (held, locked) = self.masks();
-        let mut found: Vec<Option<Stroke>> = syms.iter().map(|s| find_key(&self.keymap, held, locked, *s)).collect();
+        let mut found: Vec<Option<Stroke>> = syms.iter().map(|s| find_key(&self.keymap, held, locked, 0, *s)).collect();
         let mut missing: Vec<Keysym> = syms.iter().zip(&found).filter(|(_, k)| k.is_none()).map(|(s, _)| *s).collect();
         missing.sort_by_key(|s| s.raw());
         missing.dedup();
@@ -134,7 +118,7 @@ impl Keyboard {
                 Ok(keymap) => {
                     extended = true;
                     self.send_modifiers(vk);
-                    found = syms.iter().map(|s| find_key(&keymap, held, locked, *s)).collect();
+                    found = syms.iter().map(|s| find_key(&keymap, held, locked, 0, *s)).collect();
                 }
                 Err(e) => eprintln!("typing: {e:#}"),
             }
@@ -176,8 +160,9 @@ impl Keyboard {
             let mods = (held & !(s | l3)) | if shift { s } else { 0 } | if level3 { l3 } else { 0 };
             vk.modifiers(mods, 0, locked, 0);
         }
-        vk.key(time, stroke.key, KeyState::Pressed.into());
-        vk.key(time, stroke.key, KeyState::Released.into());
+        let key = if stroke.mods.is_some() { stroke.key - EVDEV_OFFSET } else { stroke.key };
+        vk.key(time, key, KeyState::Pressed.into());
+        vk.key(time, key, KeyState::Released.into());
         if stroke.mods.is_some() {
             vk.modifiers(held, 0, locked, 0);
         }
@@ -187,57 +172,6 @@ impl Keyboard {
 fn compile(context: &xkb::Context, layout: &str, variant: &str) -> Result<xkb::Keymap> {
     xkb::Keymap::new_from_names(context, "evdev", "", layout, variant, None, xkb::KEYMAP_COMPILE_NO_FLAGS)
         .with_context(|| format!("layout {layout:?} variant {variant:?} doesn't compile"))
-}
-
-/// The lowest keycode, then the lowest level, that types `sym` under the modifiers and locks,
-/// with the Shift and level-3 that reach that level.
-fn find_key(keymap: &xkb::Keymap, held: u32, locked: u32, sym: Keysym) -> Option<Stroke> {
-    let bit = |name: &str| {
-        let i = keymap.mod_get_index(name);
-        if i == xkb::MOD_INVALID { 0 } else { 1u32 << i }
-    };
-    let (shift, level3) = (bit(xkb::MOD_NAME_SHIFT), bit(xkb::MOD_NAME_ISO_LEVEL3_SHIFT));
-    let held = held & !(shift | level3);
-    let mut scratch = xkb::State::new(keymap);
-    for raw in keymap.min_keycode().raw()..=keymap.max_keycode().raw() {
-        let key = Keycode::new(raw);
-        scratch.update_mask(held, 0, locked, 0, 0, 0);
-        let layout = scratch.key_get_layout(key);
-        for level in 0..keymap.num_levels_for_key(key, layout) {
-            if !keymap.key_get_syms_by_level(key, layout, level).contains(&sym) {
-                continue;
-            }
-            for (s, l3) in [(false, false), (true, false), (false, true), (true, true)] {
-                let mods = held | if s { shift } else { 0 } | if l3 { level3 } else { 0 };
-                scratch.update_mask(mods, 0, locked, 0, 0, 0);
-                if scratch.key_get_level(key, layout) == level {
-                    return Some(Stroke { key: raw - EVDEV_OFFSET, mods: Some((s, l3)) });
-                }
-            }
-        }
-    }
-    None
-}
-
-/// `keymap` with each of `syms` on a keycode that has no symbols, as `wtype` does it; None when
-/// there's no room for any.
-fn with_extra_syms(keymap: &xkb::Keymap, syms: &[Keysym]) -> Option<String> {
-    let free = (keymap.min_keycode().raw()..=keymap.max_keycode().raw())
-        .map(Keycode::new)
-        .filter(|k| keymap.num_layouts_for_key(*k) == 0)
-        .filter_map(|k| keymap.key_get_name(k).map(str::to_owned));
-    let lines: String = free
-        .zip(syms)
-        .map(|(name, sym)| format!("\tkey <{name}> {{ [ {} ] }};\n", xkb::keysym_get_name(*sym)))
-        .collect();
-    if lines.is_empty() {
-        return None;
-    }
-    let mut text = keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
-    let symbols = text.find("xkb_symbols")?;
-    let end = symbols + text[symbols..].find("\n};")? + 1;
-    text.insert_str(end, &lines);
-    Some(text)
 }
 
 fn send_keymap(vk: &ZwpVirtualKeyboardV1, text: &str) -> Result<()> {
@@ -268,8 +202,8 @@ mod tests {
     #[test]
     fn a_shifted_character_needs_shift() {
         let (_c, keymap) = us();
-        let stroke = find_key(&keymap, 0, 0, xkb::utf32_to_keysym('A' as u32)).unwrap();
-        assert_eq!(stroke.key, 30);
+        let stroke = find_key(&keymap, 0, 0, 0, xkb::utf32_to_keysym('A' as u32)).unwrap();
+        assert_eq!(stroke.key - EVDEV_OFFSET, 30);
         assert_eq!(stroke.mods, Some((true, false)));
     }
 
@@ -277,11 +211,11 @@ mod tests {
     fn a_missing_character_compiles_onto_a_spare_keycode() {
         let (context, keymap) = us();
         let sym = xkb::utf32_to_keysym('é' as u32);
-        assert!(find_key(&keymap, 0, 0, sym).is_none());
+        assert!(find_key(&keymap, 0, 0, 0, sym).is_none());
         let text = with_extra_syms(&keymap, &[sym]).unwrap();
         let extended =
             xkb::Keymap::new_from_string(&context, text, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)
                 .unwrap();
-        assert!(find_key(&extended, 0, 0, sym).is_some());
+        assert!(find_key(&extended, 0, 0, 0, sym).is_some());
     }
 }

@@ -11,9 +11,18 @@ rustPlatform.buildRustPackage {
   pname = "pocketnix-video";
   version = lib.fileContents ../VERSION;
   src = lib.fileset.toSource {
-    root = ../video;
-    fileset = lib.fileset.unions [../video/Cargo.toml ../video/Cargo.lock ../video/build.rs ../video/src ../video/shim];
+    root = ./..;
+    fileset = lib.fileset.unions [
+      ../video/Cargo.toml
+      ../video/Cargo.lock
+      ../video/build.rs
+      ../video/src
+      ../video/shim
+      ../rust/pocketnix-common
+    ];
   };
+  cargoRoot = "video";
+  buildAndTestSubdir = "video";
   cargoLock.lockFile = ../video/Cargo.lock;
 
   nativeBuildInputs = [pkg-config];

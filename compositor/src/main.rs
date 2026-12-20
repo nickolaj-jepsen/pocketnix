@@ -24,9 +24,7 @@ mod video;
 mod watch;
 mod windows;
 
-use std::collections::HashMap;
 use std::ffi::OsString;
-use std::os::fd::FromRawFd;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixListener;
@@ -118,34 +116,7 @@ fn parse_args() -> Result<Args> {
     Ok(args)
 }
 
-/// Listening sockets passed by systemd socket activation, by
-/// FileDescriptorName. The LISTEN_* variables are unset either way.
-fn activated_sockets() -> HashMap<String, OwnedFd> {
-    let mut out = HashMap::new();
-    let pid = std::env::var("LISTEN_PID").ok().and_then(|p| p.parse::<u32>().ok());
-    let count = std::env::var("LISTEN_FDS").ok().and_then(|n| n.parse::<i32>().ok());
-    let names = std::env::var("LISTEN_FDNAMES").unwrap_or_default();
-    // SAFETY: still single-threaded, before anything reads the environment.
-    unsafe {
-        std::env::remove_var("LISTEN_PID");
-        std::env::remove_var("LISTEN_FDS");
-        std::env::remove_var("LISTEN_FDNAMES");
-    }
-    let (Some(pid), Some(count)) = (pid, count) else { return out };
-    if pid != std::process::id() {
-        return out;
-    }
-    let names: Vec<&str> = names.split(':').collect();
-    for i in 0..count {
-        let fd = 3 + i;
-        // SAFETY: systemd passed these descriptors to this process to own.
-        unsafe {
-            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            out.insert(names.get(i as usize).unwrap_or(&"").to_string(), OwnedFd::from_raw_fd(fd));
-        }
-    }
-    out
-}
+use pocketnix_common::handover::activated_sockets;
 
 fn runtime_dir() -> Result<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR")
