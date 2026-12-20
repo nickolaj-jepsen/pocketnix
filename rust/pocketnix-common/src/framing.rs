@@ -14,7 +14,11 @@ pub fn frame(ty: u8, payload: &[u8], max_payload: usize) -> Vec<u8> {
 }
 
 pub fn json_frame(json_ty: u8, value: &Value, max_payload: usize) -> Vec<u8> {
-    frame(json_ty, &serde_json::to_vec(value).expect("a JSON value always serializes"), max_payload)
+    frame(
+        json_ty,
+        &serde_json::to_vec(value).expect("a JSON value always serializes"),
+        max_payload,
+    )
 }
 
 pub fn json_line(value: &Value) -> Vec<u8> {
@@ -54,7 +58,11 @@ pub struct FrameReader {
 
 impl FrameReader {
     pub fn new(max_payload: usize) -> Self {
-        Self { buf: Vec::new(), pos: 0, max_payload }
+        Self {
+            buf: Vec::new(),
+            pos: 0,
+            max_payload,
+        }
     }
 
     pub fn push(&mut self, data: &[u8]) {
@@ -150,7 +158,10 @@ mod tests {
         assert_eq!(reader.next_frame().unwrap(), None);
 
         let mut cursor = Cursor::new(bytes);
-        assert_eq!(read_frame(&mut cursor, 64).unwrap(), Some((1, b"abc".to_vec())));
+        assert_eq!(
+            read_frame(&mut cursor, 64).unwrap(),
+            Some((1, b"abc".to_vec()))
+        );
         assert_eq!(read_frame(&mut cursor, 64).unwrap(), Some((2, Vec::new())));
         assert_eq!(read_frame(&mut cursor, 64).unwrap(), None);
     }

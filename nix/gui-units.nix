@@ -21,10 +21,10 @@
     adhocProfile ? null,
   }: let
     upd = cfg.updates;
-    gui = cfg.gui;
+    inherit (cfg) gui;
   in
     {
-      user = cfg.user;
+      inherit (cfg) user;
       inherit hostname;
       forwards =
         lib.mapAttrsToList (name: f: {

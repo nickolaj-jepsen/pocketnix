@@ -183,13 +183,13 @@ impl Drop for Compositor {
 /// The spec's content hash.
 fn content_hash(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut chunks = bytes.chunks_exact(8);
-    for c in &mut chunks {
-        h = (h ^ u64::from_le_bytes(c.try_into().unwrap()))
+    let (chunks, remainder) = bytes.as_chunks::<8>();
+    for c in chunks {
+        h = (h ^ u64::from_le_bytes(*c))
             .wrapping_mul(0x0100_0000_01b3)
             .rotate_left(29);
     }
-    for b in chunks.remainder() {
+    for b in remainder {
         h = (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
     }
     h

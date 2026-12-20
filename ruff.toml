@@ -1,0 +1,4 @@
+[lint]
+select = ["E4", "E7", "E9", "F", "B", "I", "UP"]
+# scripts/emulator/*.py use `from ui import *` and compact one-line statements as harness helpers.
+ignore = ["F403", "F405", "E701", "E702", "E741"]

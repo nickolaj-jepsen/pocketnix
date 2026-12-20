@@ -1,10 +1,10 @@
 # The aarch64 Android cross package set: the app's NDK, at API 34 (its minSdk). Every host library
 # builds static only, so an executable links bionic alone dynamically.
 {nixpkgs}: let
-  ndkOverlay = final: prev: {
+  ndkOverlay = final: _prev: {
     androidndkPkgs_28 = final.callPackage ./ndk.nix {inherit nixpkgs;};
   };
-  staticLibs = final: prev: {
+  staticLibs = _final: prev: {
     stdenv = prev.stdenvAdapters.makeStaticLibraries prev.stdenv;
   };
   # Only what QEMU and libslirp link: nixpkgs' glib drags in bash, sysprof, selinux,

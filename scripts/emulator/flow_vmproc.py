@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """The local VM in its own process (the `vmProcess` knob) on an API 34 emulator, as QEMU under the image's translation: which process is QEMU's parent, what a kill of either of the app's processes leaves, and what stays behind after a stop. On the disk flow_qemu.py set up, or an empty one, whose firmware has enough to say."""
-import os, re, subprocess, sys, time
+import os
+import re
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 VM = f"{PKG}:vm"
@@ -99,7 +105,7 @@ ok("knob on: both processes have the guest's RAM", maps_ram(vm) and maps_ram(pid
 was = fds(vm), fds(pid(PKG))
 time.sleep(30)
 now = fds(vm), fds(pid(PKG))
-ok("knob on: neither process gathers descriptors", min(was) > 0 and max(n - w for n, w in zip(now, was)) < 15, f"{was} then {now}")
+ok("knob on: neither process gathers descriptors", min(was) > 0 and max(n - w for n, w in zip(now, was, strict=True)) < 15, f"{was} then {now}")
 
 # The app's process ends, with the app out of sight.
 adb("shell", "input", "keyevent", "KEYCODE_HOME")

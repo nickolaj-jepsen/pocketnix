@@ -574,7 +574,7 @@ impl State {
         match ty.as_str() {
             "output" => {
                 let m: OutputMsg = serde_json::from_value(msg).context("malformed output")?;
-                if m.width <= 0 || m.height <= 0 || !(m.scale > 0.0) {
+                if m.width <= 0 || m.height <= 0 || m.scale.is_nan() || m.scale <= 0.0 {
                     bail!("output needs a size and a scale");
                 }
                 self.apply_output(OutputCfg {

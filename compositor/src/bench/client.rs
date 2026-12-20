@@ -476,7 +476,7 @@ impl Bench {
         for i in 0..BUFFERS {
             let px = buffers.pixels(i);
             match self.opts.mode {
-                Mode::Noise => noise(px, 0x9e37_79b9_7f4a_7c15 ^ (i as u64 + 1) * 0x1234_5678_9abc_def1),
+                Mode::Noise => noise(px, 0x9e37_79b9_7f4a_7c15 ^ ((i as u64 + 1) * 0x1234_5678_9abc_def1)),
                 // Buffers that differ outside the rect would change every row they show.
                 Mode::Rect if self.opts.full_damage => gradient(px, w, h, 0),
                 Mode::Gradient | Mode::Rect | Mode::Idle => gradient(px, w, h, i * 37),
@@ -507,12 +507,12 @@ impl Bench {
 
     /// Commits the next frame, if a buffer is free.
     fn draw(&mut self, input: Option<Instant>) {
-        if self.shown != Some((self.size, self.scale)) {
-            if let Err(e) = self.alloc() {
-                eprintln!("pocketnix-gui-bench: {e:#}");
-                self.closed = true;
-                return;
-            }
+        if self.shown != Some((self.size, self.scale))
+            && let Err(e) = self.alloc()
+        {
+            eprintln!("pocketnix-gui-bench: {e:#}");
+            self.closed = true;
+            return;
         }
         let mode = self.opts.mode;
         let frame = self.frame_no;
@@ -545,7 +545,7 @@ impl Bench {
                 let px = bufs.pixels(i);
                 for y in y0..y0 + side {
                     let row = &mut px[y as usize * stride + x0 as usize * 4..][..side as usize * 4];
-                    for p in row.chunks_exact_mut(4) {
+                    for p in row.as_chunks_mut::<4>().0 {
                         p.copy_from_slice(&c);
                     }
                 }
@@ -677,13 +677,13 @@ fn rusage() -> (u64, u64) {
 const COLORS: [[u8; 4]; 4] = [[0x30, 0x30, 0xd0, 0xff], [0x30, 0xd0, 0x30, 0xff], [0xd0, 0x30, 0x30, 0xff], [0xd0, 0xd0, 0x30, 0xff]];
 
 fn fill(px: &mut [u8], c: [u8; 4]) {
-    for p in px.chunks_exact_mut(4) {
+    for p in px.as_chunks_mut::<4>().0 {
         p.copy_from_slice(&c);
     }
 }
 
 fn noise(px: &mut [u8], mut x: u64) {
-    for chunk in px.chunks_exact_mut(8) {
+    for chunk in px.as_chunks_mut::<8>().0 {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;

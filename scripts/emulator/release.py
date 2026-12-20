@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """The release APK (R8) on the same emulator: first screen, add form, fingerprint, connection. Nothing scripted exists there. Its only libraries are arm64, so under the image's translation it has QEMU: the setup form, and no card."""
-import os, re, subprocess, sys, time
+import os
+import re
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 M = MACHINE
 PKG = "dev.nickolaj.pocketnix"
 user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()

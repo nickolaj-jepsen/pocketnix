@@ -106,8 +106,7 @@ in {
   other = {
     vhost-device-vsock = {
       name = "vhost-device-vsock";
-      inherit (vhost-device-vsock) version;
-      src = vhost-device-vsock.src;
+      inherit (vhost-device-vsock) version src;
       licence = "Apache-2.0 OR BSD-3-Clause";
       upstream = "https://github.com/rust-vmm/vhost-device";
       carried = vsockFile;
@@ -121,7 +120,7 @@ in {
       # edk2-licenses.txt's OpenSSL 1.1.1 licence, with its advertising clause, are stale: QEMU's roms/edk2
       # holds OpenSSL 3.0.9 too. A new image changes `imagePin`, and all this needs reading again.
       version = "edk2-stable202408, in QEMU ${qemu.version}";
-      src = qemu.src;
+      inherit (qemu) src;
       image = "pc-bios/edk2-aarch64-code.fd.bz2";
       imagePin = "c023444108b7a132fdebf70c4765cd2dd9af2a9ff7d001a743aaabe87c20a458";
       licence = "BSD-2-Clause-Patent, with OpenSSL 3.0.9 (Apache-2.0), the LZMA SDK (public domain) and libfdt (BSD-2-Clause)";

@@ -108,7 +108,7 @@
       cp ${statement} "$root/CHANGES.txt"
       cp ${recipeFlake} "$root/recipe/flake.nix"
       cp -r ${../qemu-android} "$root/recipe/qemu-android"
-      ${lib.concatStrings (lib.mapAttrsToList (key: c: let
+      ${lib.concatStrings (lib.mapAttrsToList (_key: c: let
         dir = expressionDir c;
       in ''
         mkdir -p "$root/recipe/nixpkgs/$(dirname ${dir})"

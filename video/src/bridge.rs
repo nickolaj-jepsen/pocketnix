@@ -40,7 +40,18 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn new(options: desktop::Options, cmds: Cmds, rx: Receiver<Cmd>, wake: Arc<File>) -> Self {
-        Self { options, cmds, rx, wake, stream: None, next_generation: 1, desktop: None, queue: None, touch: None, done: false }
+        Self {
+            options,
+            cmds,
+            rx,
+            wake,
+            stream: None,
+            next_generation: 1,
+            desktop: None,
+            queue: None,
+            touch: None,
+            done: false,
+        }
     }
 
     /// Serves until the desktop ends. A later stream starts this process again, by its socket.

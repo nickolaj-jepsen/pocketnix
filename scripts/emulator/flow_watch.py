@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
 """Watched machines on an API 34 emulator: a remote over ssh and one over TCP, each an agent this starts on the desktop, beside a local guest that is QEMU on an empty disk. What the switch in Guests does, what crosses a watch and what doesn't, and how it ends and comes back."""
-import atexit, json, os, re, signal, socket, subprocess, sys, time
+import atexit
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 CONTROL = f"content://{PKG}.control"
@@ -377,7 +387,7 @@ for m in machines: adb("shell", "content", "call", "--uri", CONTROL, "--method",
 until("both are watched", lambda: all(m.state() == "up" for m in machines), 60)
 until("the notification names both", lambda: f"Watching {desk.name}, {box.name}" in notice(), 20)
 asked = [(m, m.waiting("ask", "--title", f"Who is {m.id}?", "--choice", "me=Me", "--choice", "you=You", "The answer goes to one machine")) for m in machines]
-for m, _ in asked: until(f"{m.name}: its question shows", lambda: note(tag=f"guest:{m.id}", title=f"Who is {m.id}?", sub=m.name), 15)
+for m, _ in asked: until(f"{m.name}: its question shows", lambda m=m: note(tag=f"guest:{m.id}", title=f"Who is {m.id}?", sub=m.name), 15)
 home(); old = pid()
 adb("shell", "run-as", PKG, "kill", "-9", old)
 until("the app's process is gone", lambda: pid() != old, 30)

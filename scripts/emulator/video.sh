@@ -14,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-apk= state=$repo/build/video-harness keep= desktop=1 knobs=() cmd=()
+apk="" state=$repo/build/video-harness keep="" desktop=1 knobs=() cmd=()
 while [ $# -gt 0 ]; do
   case $1 in
     --apk) apk=$(realpath "$2"); shift 2 ;;
@@ -63,7 +63,7 @@ if ! flock -n 9; then
   flock 9
 fi
 t0=$(date +%s)
-mkdir -p -m 700 "$state"
+mkdir -p "$state" && chmod 700 "$state"
 # A run that didn't pass keeps its logs, one generation, through the passes after it.
 if [ -d "$log" ] && ! grep -qx PASS "$log/result" 2>/dev/null; then
   rm -rf "$log.failed"
@@ -90,7 +90,7 @@ user=$(cat "$(grep -- '-pocketnix-harness-user$' <<<"$built")")
 
 # Every process this run starts carries it, so teardown finds them all, netsimd included.
 run=$state:$$:$t0
-emu_pid= vm_pid= hold_pid=
+emu_pid="" vm_pid="" hold_pid=""
 teardown() {
   local rc=$?
   trap - EXIT INT TERM HUP

@@ -17,7 +17,7 @@ __pocketnix_save() {
 }
 
 __pocketnix_prompt() {
-  local s=$PWD out= c i LC_ALL=C
+  local s=$PWD out="" c i LC_ALL=C
   for ((i = 0; i < ${#s}; i++)); do
     c=${s:i:1}
     case $c in
@@ -40,5 +40,7 @@ if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a'* ]]; then
   PROMPT_COMMAND=('__pocketnix_save $?' "${PROMPT_COMMAND[@]}" __pocketnix_prompt)
 else
   # Joined by newlines: a prompt command may end in `;` or `&` already.
+  # Bash accepts PROMPT_COMMAND as either a string or an array; preserve the string fallback.
+  # shellcheck disable=SC2178,SC2128
   PROMPT_COMMAND='__pocketnix_save $?'$'\n'${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}'__pocketnix_prompt'
 fi

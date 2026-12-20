@@ -72,7 +72,7 @@ impl Helper {
     }
 
     fn admit(&mut self, mut conn: UnixStream) -> Result<UnixStream> {
-        let peer = handover::peer_uid(&conn)?;
+        let peer = pocketnix_common::handover::peer_uid(&conn)?;
         if peer != self.uid {
             bail!("uid {peer} isn't the session user's");
         }
@@ -117,10 +117,8 @@ impl Helper {
         self.partial.extend_from_slice(&buf[..n]);
         let whole = self.partial.len() / MESSAGE * MESSAGE;
         let messages: Vec<u8> = self.partial.drain(..whole).collect();
-        for m in messages.chunks_exact(MESSAGE) {
-            let events = Contact::decode(m.try_into().expect("a whole message"))
-                .map_err(anyhow::Error::msg)
-                .and_then(|c| self.pad.events(c));
+        for m in messages.as_chunks::<MESSAGE>().0 {
+            let events = Contact::decode(*m).map_err(anyhow::Error::msg).and_then(|c| self.pad.events(c));
             match events {
                 Ok(events) => self.write(&events),
                 Err(e) => {

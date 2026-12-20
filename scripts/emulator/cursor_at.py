@@ -1,5 +1,7 @@
 """cursor_at.py <raw screencap> <x> <y>: exits 0 when TrackpadCursor's arrow has its tip at (x, y), drawn at scale 1."""
-import struct, sys
+import struct
+import sys
+
 raw = open(sys.argv[1], "rb").read()
 x, y = int(sys.argv[2]), int(sys.argv[3])
 # screencap's header: width, height, pixel format (1 is RGBA), colour space.

@@ -20,9 +20,19 @@ const FRAME: u8 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Contact {
-    Down { slot: u8, x: u16, y: u16 },
-    Move { slot: u8, x: u16, y: u16 },
-    Up { slot: u8 },
+    Down {
+        slot: u8,
+        x: u16,
+        y: u16,
+    },
+    Move {
+        slot: u8,
+        x: u16,
+        y: u16,
+    },
+    Up {
+        slot: u8,
+    },
     /// Lifts every contact.
     Cancel,
     /// Ends one set of changes.

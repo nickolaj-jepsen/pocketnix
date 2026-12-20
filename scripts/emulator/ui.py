@@ -1,5 +1,10 @@
 """UI driving over uiautomator, with the environment boot.sh writes."""
-import os, re, subprocess, time, xml.etree.ElementTree as ET
+import os
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
 SERIAL = os.environ["ANDROID_SERIAL"]
 STATE = os.environ.get("POCKETNIX_EMU_STATE", "/tmp/pocketnix-emulator")
 OUT = f"{STATE}/out"

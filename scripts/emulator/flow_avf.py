@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """The first screen on a phone with AVF (an API 36 emulator, which has the feature and no VM): the grants, the setup form, its way to a machine."""
-import os, re, subprocess, sys, time
+import os
+import re
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 M = MACHINE; PKG = "dev.nickolaj.pocketnix.debug"; PN = os.environ["POCKETNIX_BIN"]
 user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
 fails = 0

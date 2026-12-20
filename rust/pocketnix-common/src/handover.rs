@@ -11,8 +11,12 @@ use std::time::Duration;
 /// The `LISTEN_*` variables are unset either way so children never inherit them.
 pub fn activated_sockets() -> HashMap<String, OwnedFd> {
     let mut out = HashMap::new();
-    let pid = std::env::var("LISTEN_PID").ok().and_then(|p| p.parse::<u32>().ok());
-    let count = std::env::var("LISTEN_FDS").ok().and_then(|n| n.parse::<i32>().ok());
+    let pid = std::env::var("LISTEN_PID")
+        .ok()
+        .and_then(|p| p.parse::<u32>().ok());
+    let count = std::env::var("LISTEN_FDS")
+        .ok()
+        .and_then(|n| n.parse::<i32>().ok());
     let names = std::env::var("LISTEN_FDNAMES").unwrap_or_default();
     // SAFETY: called during single-threaded startup before anything reads the environment.
     unsafe {
@@ -20,7 +24,9 @@ pub fn activated_sockets() -> HashMap<String, OwnedFd> {
         std::env::remove_var("LISTEN_FDS");
         std::env::remove_var("LISTEN_FDNAMES");
     }
-    let (Some(pid), Some(count)) = (pid, count) else { return out };
+    let (Some(pid), Some(count)) = (pid, count) else {
+        return out;
+    };
     if pid != std::process::id() {
         return out;
     }
@@ -30,7 +36,10 @@ pub fn activated_sockets() -> HashMap<String, OwnedFd> {
         // SAFETY: systemd passed these descriptors to this process to own.
         unsafe {
             libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            out.insert(names.get(i as usize).unwrap_or(&"").to_string(), OwnedFd::from_raw_fd(fd));
+            out.insert(
+                names.get(i as usize).unwrap_or(&"").to_string(),
+                OwnedFd::from_raw_fd(fd),
+            );
         }
     }
     out
@@ -53,7 +62,11 @@ pub fn uid_allowed(peer: libc::uid_t, own: libc::uid_t) -> bool {
 
 /// The uid of the process at the other end, as it was when it connected.
 pub fn peer_uid(conn: &UnixStream) -> Result<libc::uid_t> {
-    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: SO_PEERCRED writes a ucred of at most `len` bytes.
     let r = unsafe {
@@ -79,8 +92,14 @@ pub fn peer_allowed(stream: &UnixStream) -> bool {
 
 /// Reads bytes from `stream`, also taking a single descriptor passed via `SCM_RIGHTS`.
 /// Any extra descriptors are closed, and truncated messages fail with `InvalidData`.
-pub fn read_with_fd(stream: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usize, Option<OwnedFd>)> {
-    let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
+pub fn read_with_fd(
+    stream: &UnixStream,
+    buf: &mut [u8],
+) -> std::io::Result<(usize, Option<OwnedFd>)> {
+    let mut iov = libc::iovec {
+        iov_base: buf.as_mut_ptr().cast(),
+        iov_len: buf.len(),
+    };
     // Aligned room for a few descriptors; the kernel flags overflow with MSG_CTRUNC.
     let mut control = [0u64; 8];
     // SAFETY: an all-zero msghdr is a valid empty one, and the fields set point at live buffers.
@@ -97,7 +116,10 @@ pub fn read_with_fd(stream: &UnixStream, buf: &mut [u8]) -> std::io::Result<(usi
     // Wrap every descriptor before checking errors so none leak on a bad message.
     let fds = received_fds(&msg);
     if msg.msg_flags & (libc::MSG_TRUNC | libc::MSG_CTRUNC) != 0 {
-        return Err(std::io::Error::new(ErrorKind::InvalidData, "truncated message"));
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "truncated message",
+        ));
     }
     Ok((n as usize, fds.into_iter().next()))
 }
@@ -131,7 +153,11 @@ fn admitted(conn: &UnixStream) -> Result<()> {
 }
 
 /// Receives a single handover (one `OwnedFd` and up to `max_hello` bytes) within `timeout`.
-pub fn receive(conn: &UnixStream, timeout: Duration, max_hello: usize) -> Result<(OwnedFd, Vec<u8>)> {
+pub fn receive(
+    conn: &UnixStream,
+    timeout: Duration,
+    max_hello: usize,
+) -> Result<(OwnedFd, Vec<u8>)> {
     conn.set_read_timeout(Some(timeout))?;
     let mut hello = vec![0u8; max_hello];
     let (n, fd) = read_with_fd(conn, &mut hello).context("receiving")?;
@@ -143,7 +169,12 @@ pub fn receive(conn: &UnixStream, timeout: Duration, max_hello: usize) -> Result
 }
 
 /// Accepts handovers forever, giving each admitted stream to `take`.
-pub fn serve(listener: UnixListener, timeout: Duration, max_hello: usize, take: impl Fn(OwnedFd, Vec<u8>)) {
+pub fn serve(
+    listener: UnixListener,
+    timeout: Duration,
+    max_hello: usize,
+    take: impl Fn(OwnedFd, Vec<u8>),
+) {
     for conn in listener.incoming() {
         let conn = match conn {
             Ok(c) => c,

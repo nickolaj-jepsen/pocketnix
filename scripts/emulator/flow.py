@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """The remote UI on an API 34 emulator without AVF: the first screen, the tile, the add form, fingerprints, scripted actions, Guests."""
-import json, os, re, subprocess, sys, time
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 M = MACHINE; E = OUT
 PN = os.environ["POCKETNIX_BIN"]
 PKG = os.environ.get("PKG", "dev.nickolaj.pocketnix.debug")
@@ -85,7 +92,7 @@ ok("menu has Guests", "Guests" in m)
 foot = subprocess.run(["nix", "build", "--no-link", "--print-out-paths", "nixpkgs#foot"], capture_output=True, text=True).stdout.strip().splitlines()[-1]
 ctl("type", "--tab", tab, f"sh -c '{foot}/bin/foot & echo footpid=$!'")
 gui = None
-for i in range(45):
+for _i in range(45):
     d = ctl("dump", "--lines", "2")
     gui = [l for l in d.splitlines() if l.startswith("gui ")]
     if any(l.startswith("gui window") for l in gui): break

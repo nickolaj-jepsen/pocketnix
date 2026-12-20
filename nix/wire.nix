@@ -1299,7 +1299,7 @@ in rec {
       entries = [
         {
           name = "MAX_FRAME_PAYLOAD";
-          value = (builtins.head (builtins.filter (e: e.name == "MaxFramePayload") agent.limits.entries)).value;
+          inherit (builtins.head (builtins.filter (e: e.name == "MaxFramePayload") agent.limits.entries)) value;
           # The app's agent link has its own: it frames every stream alike.
           targets = ["rust"];
           doc = "Bounds a frame's payload: the agent's MaxFramePayload, since the stream is framed like a pty stream.";
@@ -1334,7 +1334,7 @@ in rec {
         }
         {
           name = "MAX_VIDEO_COMMIT";
-          value = (builtins.head (builtins.filter (e: e.name == "MAX_UNIT") video.limits.entries)).value;
+          inherit (builtins.head (builtins.filter (e: e.name == "MAX_UNIT") video.limits.entries)) value;
           doc = "A VIDEO commit's largest dataLength: an access unit's, as on a video stream.";
         }
       ];

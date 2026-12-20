@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
 """The guest's jobs on an API 34 emulator, with QEMU under the image's translation: Android starts the app for one from a dead process, the app starts the VM, gives up on the agent that never answers there, and powers the VM off. Without the battery exemption nothing is scheduled or started. No job runs, as that takes an agent. With --own-process the VM has a process of its own, which outlives the app's and leaves a job to the next one. On the disk flow_qemu.py set up, or an empty one."""
-import json, os, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 VM = f"{PKG}:vm"

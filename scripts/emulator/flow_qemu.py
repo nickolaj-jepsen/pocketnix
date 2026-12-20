@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """The local guest on an API 34 emulator without AVF: the debug APK's arm64 libraries, under the image's translation. The first screen, the tile, the real setup from this VERSION's release, QEMU booting the disk as far as this emulator can, and a checkpoint of it made, discarded, cut short and kept."""
-import json, os, re, subprocess, sys, time
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 # Twice emulated: far longer than any phone's boot.

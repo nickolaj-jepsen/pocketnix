@@ -33,7 +33,6 @@
     partOf ? [],
     unitConfig ? {},
     restartIfChanged ? true,
-    enableDefaultPath ? true,
     path ? [],
     environment ? {},
     serviceConfig ? null,

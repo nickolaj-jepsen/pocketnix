@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """The release APK (R8) starting QEMU on the same emulator: the command line's resource, the native spawn and wait, QMP's quit. Its disk is an empty file, so the firmware stays at its menu: nothing here needs a guest."""
-import os, re, sys, time
+import os
+import re
+import sys
+import time
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui import *
+
 PKG = "dev.nickolaj.pocketnix"
 fails = 0
 def ok(name, c, detail=""):

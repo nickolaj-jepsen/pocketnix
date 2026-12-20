@@ -175,7 +175,7 @@ impl Device {
             let mut setup = [0u8; 28];
             setup[0..2].copy_from_slice(&code.to_ne_bytes());
             for (at, v) in [(8, 0), (12, maximum), (16, 0), (20, 0), (24, resolution)] {
-                setup[at..at + 4].copy_from_slice(&(v as i32).to_ne_bytes());
+                setup[at..at + 4].copy_from_slice(&v.to_ne_bytes());
             }
             ioctl(&file, UI_ABS_SETUP, setup.as_ptr().cast())?;
         }

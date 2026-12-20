@@ -71,7 +71,7 @@
   # Outside /run/pocketnix, which the agent's restarts recreate under PipeWire.
   audioPipe = "/run/pocketnix-audio";
 
-  gui = cfg.gui;
+  inherit (cfg) gui;
   waylandDisplay = sockets.WAYLAND_DISPLAY;
   waylandBackend = gui.enable && lib.elem "wayland" gui.backends;
   videoBackend = gui.enable && lib.elem "video" gui.backends;

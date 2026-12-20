@@ -1,9 +1,9 @@
 //! The stream's framing and messages, as docs/video-protocol.md has them.
 
 use anyhow::{Context, Result, bail};
+use pocketnix_common::framing::{Fields, json_line};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use pocketnix_common::framing::{Fields, json_line};
 use std::io::{Read, Write};
 
 #[allow(dead_code)]
@@ -77,10 +77,6 @@ pub fn answer_line(version: u32, width: u32, height: u32, scale: f64, instance: 
 /// A refusal of a Hello, as a JSON line: `code` one of `wire`'s error codes.
 pub fn refusal_line(code: &str, message: &str) -> Vec<u8> {
     json_line(&json!({"type": "error", "code": code, "message": message}))
-}
-
-pub fn frame(ty: u8, payload: &[u8]) -> Vec<u8> {
-    pocketnix_common::framing::frame(ty, payload, MAX_FRAME_PAYLOAD)
 }
 
 pub fn json_frame(value: &Value) -> Vec<u8> {

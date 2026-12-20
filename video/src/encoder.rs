@@ -83,7 +83,14 @@ impl Encoder {
     /// [Self::convert] for a frame of `width` by `height`, each at most this encoder's size. Past
     /// the frame the picture repeats its edge: an odd side's last column or row is padding.
     /// `src` must hold `stride * height` bytes.
-    pub fn convert_padded(&mut self, src: *const u8, stride: u32, order: PixelOrder, width: u32, height: u32) -> Result<()> {
+    pub fn convert_padded(
+        &mut self,
+        src: *const u8,
+        stride: u32,
+        order: PixelOrder,
+        width: u32,
+        height: u32,
+    ) -> Result<()> {
         if width > self.width || height > self.height {
             bail!("a {width}x{height} frame for a {}x{} encoder", self.width, self.height);
         }

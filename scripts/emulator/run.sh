@@ -9,7 +9,7 @@
 # Exits non-zero on a failed step.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-api=34 debug= release= qemu= vmproc= jobs= jobs_args=() watch=
+api=34 debug="" release="" qemu="" vmproc="" jobs="" jobs_args=() watch=""
 while [ $# -gt 0 ]; do
   case $1 in
     --api) api=$2; shift 2 ;;

@@ -2,12 +2,11 @@
 //! SCM_RIGHTS message per connection, carrying the app's Hello and the stream (docs/architecture.md,
 //! "The agent link").
 
-use anyhow::Result;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::time::Duration;
 
-pub use pocketnix_common::handover::{activated_listener, peer_uid};
+pub use pocketnix_common::handover::activated_listener;
 
 /// How long a peer that got past the check may take to send.
 const RECEIVE_WAIT: Duration = Duration::from_secs(5);

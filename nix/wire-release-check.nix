@@ -220,7 +220,7 @@
   readOnlyCache = {
     uses = "cachix/cachix-action@v16";
     "with" = {
-      name = cache.name;
+      inherit (cache) name;
       skipPush = true;
     };
   };
@@ -395,7 +395,7 @@
       cacheStep = {
         uses = "cachix/cachix-action@v16";
         "with" = {
-          name = cache.name;
+          inherit (cache) name;
           pushFilter = "android-sdk";
         };
       };

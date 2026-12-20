@@ -88,7 +88,7 @@ pub struct TextInputs {
     pub hold: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ImeMsg {
     session: u32,
@@ -99,21 +99,6 @@ pub struct ImeMsg {
     preedit: String,
     preedit_cursor_begin: Option<i32>,
     preedit_cursor_end: Option<i32>,
-}
-
-impl Default for ImeMsg {
-    fn default() -> Self {
-        Self {
-            session: 0,
-            serial: 0,
-            delete_before: 0,
-            delete_after: 0,
-            commit: String::new(),
-            preedit: String::new(),
-            preedit_cursor_begin: None,
-            preedit_cursor_end: None,
-        }
-    }
 }
 
 pub fn create_global(dh: &DisplayHandle) {

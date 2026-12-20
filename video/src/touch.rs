@@ -77,8 +77,7 @@ pub struct Touchscreen {
 impl Touchscreen {
     /// Connects, or says why touch is off: no helper, or one that has no device.
     pub fn connect(socket: &Path) -> Result<Self> {
-        let mut conn =
-            UnixStream::connect(socket).with_context(|| format!("connecting to {}", socket.display()))?;
+        let mut conn = UnixStream::connect(socket).with_context(|| format!("connecting to {}", socket.display()))?;
         conn.set_read_timeout(Some(READY_WAIT))?;
         let mut ready = [0u8];
         conn.read_exact(&mut ready).context("the touch helper never said it was ready")?;
