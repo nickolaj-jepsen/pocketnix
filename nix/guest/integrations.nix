@@ -72,7 +72,6 @@
     SystemdService=pocketnix-portal.service
     EOF
   '';
-
 in {
   config = mkIf cfg.enable (mkMerge [
     (mkIf (cfg.storage.cacheDays != null) (let

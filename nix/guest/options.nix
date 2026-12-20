@@ -32,6 +32,7 @@
   controlPort = toString (wire.values wire.agent.port).ControlPort;
   jobNames = wire.values wire.agent.jobNames;
   shared = import ../gui-units.nix {inherit lib pkgs;};
+  inherit (shared) goDuration;
   upd = cfg.updates;
   inherit (cfg) gui;
   theme = cfg.terminal.theme;
@@ -54,7 +55,6 @@
     size = opt ["phone" "compact" "desktop"] "phone" "Window scale: Android's density (phone), about 0.75 of it (compact) or about 0.5 (desktop).";
     input = opt ["touch" "pointer" "trackpad"] "touch" "What a touch becomes: Wayland touch, a pointer (tap clicks, long press right-clicks) or a trackpad's relative cursor.";
   };
-
 in {
   options.pocketnix.guest = {
     enable = mkEnableOption "the pocketnix guest side";
@@ -65,7 +65,7 @@ in {
       default =
         if pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform && self.packages ? ${pkgs.stdenv.hostPlatform.system}
         then self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix
-        else pkgs.callPackage ./go.nix {};
+        else pkgs.callPackage ../go.nix {};
       defaultText = lib.literalExpression "pocketnix.packages.\${system}.pocketnix";
       description = "The pocketnix package providing `pocketnix-agent`.";
     };
@@ -616,7 +616,7 @@ in {
         default =
           if pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform && self.packages.${pkgs.stdenv.hostPlatform.system} or {} ? pocketnix-compositor
           then self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-compositor
-          else pkgs.callPackage ./compositor.nix {};
+          else pkgs.callPackage ../compositor.nix {};
         defaultText = lib.literalMD "this flake's `pocketnix-compositor` for the system where it has one, else `nix/compositor.nix` built with this nixpkgs";
         description = "The package providing `pocketnix-compositor`.";
       };
@@ -638,13 +638,13 @@ in {
           default =
             if pkgs.stdenv.buildPlatform == pkgs.stdenv.hostPlatform && self.packages.${pkgs.stdenv.hostPlatform.system} or {} ? pocketnix-video
             then self.packages.${pkgs.stdenv.hostPlatform.system}.pocketnix-video
-            else pkgs.callPackage ./video.nix {};
+            else pkgs.callPackage ../video.nix {};
           defaultText = lib.literalMD "this flake's `pocketnix-video` for the system where it has one, else `nix/video.nix` built with this nixpkgs";
           description = "The package providing the video bridge, `pocketnix-video`, and `pocketnix-video-encoder`.";
         };
         swayConfig = mkOption {
           type = types.path;
-          default = "${pkgs.callPackage ./video-desktop.nix {}}/etc/sway/config";
+          default = "${pkgs.callPackage ../video-desktop.nix {}}/etc/sway/config";
           defaultText = lib.literalMD "a terminal, and a bar a finger can use to open the guest's apps (`nix/video-desktop.nix`)";
           description = "The sway config of the `video` backend's desktop. The output's mode and scale are the app's, so it sets neither.";
         };

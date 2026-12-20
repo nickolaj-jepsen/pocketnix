@@ -40,7 +40,6 @@
     # Input and capture are the session user's alone, and so is its manager's copy of these.
     unitConfig.ConditionUser = cfg.user;
   };
-
 in {
   config = mkIf cfg.enable (mkMerge [
     (mkIf waylandBackend {
