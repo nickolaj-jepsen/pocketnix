@@ -6,6 +6,7 @@
   pkg-config,
   libxkbcommon,
   zstd,
+  clippy,
   foot,
   makeFontsConf,
   dejavu_fonts,
@@ -51,7 +52,7 @@
     }
     // lib.optionalAttrs withTests {
       # tests/gui.rs runs foot against the compositor when FOOT is set.
-      nativeCheckInputs = [foot];
+      nativeCheckInputs = [clippy foot];
       FOOT = lib.getExe foot;
       FONTCONFIG_FILE = makeFontsConf {fontDirectories = [dejavu_fonts];};
     }
@@ -71,7 +72,10 @@ in
         buildAndTestSubdir = "compositor";
         cargoLock.lockFile = ../compositor/Cargo.lock;
       }
-      // lib.optionalAttrs withTests {checkFlags = [oneTestAtATime];})
+      // lib.optionalAttrs withTests {
+        preCheck = "cargo clippy --offline --all-targets -- -D warnings";
+        checkFlags = [oneTestAtATime];
+      })
   else let
     craneCommon =
       common
@@ -93,6 +97,10 @@ in
             src = source ../compositor;
           });
         cargoTestExtraArgs = "-- ${oneTestAtATime}";
+        checkPhaseCargoCommand = ''
+          cargo clippy --offline --all-targets ${craneCommon.cargoExtraArgs} -- -D warnings
+          cargoWithProfile test ${craneCommon.cargoExtraArgs} -- ${oneTestAtATime}
+        '';
         # crane's installFromCargoBuildLog runs cargo metadata from $PWD (source/), not compositor/.
         doNotPostBuildInstallCargoBinaries = true;
         installPhaseCommand = ''

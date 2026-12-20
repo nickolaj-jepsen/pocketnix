@@ -281,6 +281,8 @@
           withTests = true;
           withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
         };
+        video-unit = pkgs.callPackage ./nix/video.nix {withTests = true;};
+        lint = import ./nix/lint.nix {inherit pkgs;};
         # bootsAGuest: `nix run .#check` runs it with the VM tests, after the cheap checks.
         avf-boot =
           pkgs.callPackage ./nix/avf-boot-test.nix {

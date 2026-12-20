@@ -3,9 +3,11 @@
   lib,
   rustPlatform,
   pkg-config,
+  clippy,
   libxkbcommon,
   libyuv,
   x264,
+  withTests ? false,
 }:
 rustPlatform.buildRustPackage {
   pname = "pocketnix-video";
@@ -27,6 +29,16 @@ rustPlatform.buildRustPackage {
 
   nativeBuildInputs = [pkg-config];
   buildInputs = [libxkbcommon libyuv x264];
+  doCheck = withTests;
+  nativeCheckInputs = lib.optionals withTests [clippy];
+  preCheck = "";
+  checkPhase = lib.optionalString withTests ''
+    runHook preCheck
+    cargo clippy --release --offline --all-targets --manifest-path video/Cargo.toml -- -D warnings
+    cargo test --release --offline --manifest-path video/Cargo.toml
+    cargo test --release --offline --manifest-path rust/pocketnix-common/Cargo.toml
+    runHook postCheck
+  '';
 
   meta = {
     description = "pocketnix's video bridge: a headless desktop as an H.264 stream to the app";

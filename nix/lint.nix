@@ -18,7 +18,7 @@ in
     cd ${src}
     shopt -s globstar
     shellcheck -S warning scripts/**/*.sh nix/shell-integration/pocketnix.bash
-    ruff check --config ruff.toml scripts/emulator/*.py
+    ruff check --no-cache --config ruff.toml scripts/emulator/*.py
     deadnix --fail --exclude nix/managed/configuration.nix flake.nix nix/
     statix check -c statix.toml flake.nix
     statix check -c statix.toml nix/

@@ -1,7 +1,7 @@
 # `nix fmt` and checks.format: one config for both.
 {pkgs}:
 pkgs.treefmt.withConfig {
-  runtimeInputs = [pkgs.alejandra pkgs.go pkgs.ktlint];
+  runtimeInputs = [pkgs.alejandra pkgs.go pkgs.ktlint pkgs.rustfmt];
   settings = {
     tree-root-file = "flake.nix";
     # The compositor isn't rustfmt'ed; the rest is vendored.
@@ -23,6 +23,11 @@ pkgs.treefmt.withConfig {
         command = "ktlint";
         options = ["--format" "--log-level=error"];
         includes = ["*.kt" "*.kts"];
+      };
+      rust = {
+        command = "rustfmt";
+        options = ["--edition" "2024"];
+        includes = ["video/**/*.rs" "rust/**/*.rs"];
       };
     };
   };

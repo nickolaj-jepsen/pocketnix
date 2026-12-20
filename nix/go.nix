@@ -10,6 +10,7 @@
   e2fsprogs,
   dbus,
   gitMinimal,
+  go-tools,
   pname ? "pocketnix",
   subPackages ? ["cmd/pocketnix-agent" "cmd/pocketnix-guest"],
   withTests ? false,
@@ -42,8 +43,14 @@ in
       vendorHash = "sha256-4lP2HSoobu81vk4kTDxnmDNyiBy1KvIbNl9YBhSBOBI=";
 
       # The agent runs in the guest from a NixOS store path; no cgo keeps it a single static binary.
+      # Test builds enable cgo so `go test -race` runs.
       env =
-        {CGO_ENABLED = 0;}
+        {
+          CGO_ENABLED =
+            if withTests
+            then 1
+            else 0;
+        }
         # nixpkgs' cross Go links externally through the cross gcc, which breaks bpf2go's host build.
         # In env, not preBuild: there the agent still links dynamically against the cross glibc.
         // lib.optionalAttrs (stdenv.buildPlatform != stdenv.hostPlatform) {GO_EXTLINK_ENABLED = "0";};
@@ -54,9 +61,13 @@ in
       preBuild = lib.optionalString needsBPF "GOOS= GOARCH= go generate ./internal/portwatch";
       doCheck = withTests;
       # The --inject tests edit a real ext4 image; notifyd's run a private session bus; the sandbox's
-      # apply patches.
-      nativeCheckInputs = [e2fsprogs dbus gitMinimal];
-      preCheck = "go vet ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...";
+      # apply patches; go-tools supplies staticcheck.
+      nativeCheckInputs = [e2fsprogs dbus gitMinimal go-tools];
+      preCheck = ''
+        export XDG_CACHE_HOME=$TMPDIR/.cache
+        go vet ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...
+        staticcheck -checks=inherit,-ST1005${lib.optionalString (tags != []) ",-U1000"} ${lib.optionalString (tags != []) "-tags ${lib.concatStringsSep "," tags} "}./...
+      '';
       # The shell hooks ride with the agent, so a remote with only the package can source them.
       # The tags' part stops the build if a dependency they leave out comes back.
       postInstall =
@@ -90,7 +101,7 @@ in
       checkPhase = ''
         runHook preCheck
         export GOFLAGS=''${GOFLAGS//-trimpath/}
-        go test -vet=off -p $NIX_BUILD_CORES ${lib.optionalString (tags != []) "-tags=${lib.concatStringsSep "," tags} "}-ldflags="''${ldflags[*]}" ./...
+        GORACE=atexit_sleep_ms=0 go test -race -vet=off -p $NIX_BUILD_CORES ${lib.optionalString (tags != []) "-tags=${lib.concatStringsSep "," tags} "}-ldflags="''${ldflags[*]}" ./...
         runHook postCheck
       '';
     })
