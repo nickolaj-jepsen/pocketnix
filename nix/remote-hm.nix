@@ -33,32 +33,34 @@
     partOf ? [],
     unitConfig ? {},
     restartIfChanged ? true,
+    enableDefaultPath ? true,
     path ? [],
     environment ? {},
     serviceConfig ? null,
     socketConfig ? null,
   }:
-    {
-      Unit =
-        unitConfig
-        // {
-          Description = description;
-          Requires = requires;
-          After = after;
-          BindsTo = bindsTo;
-          PartOf = partOf;
-        }
-        // lib.optionalAttrs (!restartIfChanged) {X-SwitchMethod = "keep-old";};
-      Install.WantedBy = wantedBy;
-    }
-    // lib.optionalAttrs (serviceConfig != null) {
-      Service =
-        serviceConfig
-        // {
-          Environment = lib.mapAttrsToList (k: v: builtins.toJSON "${k}=${v}") (environment // lib.optionalAttrs (path != []) {PATH = lib.makeBinPath path;});
-        };
-    }
-    // lib.optionalAttrs (socketConfig != null) {Socket = socketConfig;};
+    assert builtins.isBool enableDefaultPath;
+      {
+        Unit =
+          unitConfig
+          // {
+            Description = description;
+            Requires = requires;
+            After = after;
+            BindsTo = bindsTo;
+            PartOf = partOf;
+          }
+          // lib.optionalAttrs (!restartIfChanged) {X-SwitchMethod = "keep-old";};
+        Install.WantedBy = wantedBy;
+      }
+      // lib.optionalAttrs (serviceConfig != null) {
+        Service =
+          serviceConfig
+          // {
+            Environment = lib.mapAttrsToList (k: v: builtins.toJSON "${k}=${v}") (environment // lib.optionalAttrs (path != []) {PATH = lib.makeBinPath path;});
+          };
+      }
+      // lib.optionalAttrs (socketConfig != null) {Socket = socketConfig;};
 in {
   imports = [(import ./remote-options.nix {inherit self;})];
 
