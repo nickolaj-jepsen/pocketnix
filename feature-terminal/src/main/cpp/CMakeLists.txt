@@ -14,7 +14,7 @@ set_target_properties(ghostty-vt PROPERTIES
   # The header marks its symbols dllimport unless static.
   INTERFACE_COMPILE_DEFINITIONS "GHOSTTY_STATIC")
 
-add_library(pocketnix_ghostty SHARED ghostty_shim.c ghostty_jni.c)
+add_library(pocketnix_ghostty SHARED ghostty_shim.c ghostty_input.c ghostty_render.c ghostty_jni.c)
 target_compile_options(pocketnix_ghostty PRIVATE -O2 -fvisibility=hidden -Wall -Werror)
 # Only the JNI entry points are public.
 target_link_options(pocketnix_ghostty PRIVATE -Wl,--exclude-libs,libghostty-vt.a -Wl,--gc-sections)

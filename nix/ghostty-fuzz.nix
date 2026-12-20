@@ -13,7 +13,7 @@
   build = sanitizers: out: ''
     clang -g -O1 -fsanitize=${sanitizers} -DGHOSTTY_STATIC \
       -I${ghostty.instrumentedLib}/include -I${ghostty.shim} \
-      ${ghostty.shim}/ghostty_shim.c ${../feature-terminal/src/test/cpp/ghostty_fuzz.c} \
+      ${ghostty.shim}/ghostty_shim.c ${ghostty.shim}/ghostty_input.c ${ghostty.shim}/ghostty_render.c ${../feature-terminal/src/test/cpp/ghostty_fuzz.c} \
       ${ghostty.instrumentedLib}/lib/libghostty-vt.a -lm -o ${out}
   '';
 in

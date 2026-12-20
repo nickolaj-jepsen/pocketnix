@@ -57,7 +57,14 @@
 
   shim = lib.fileset.toSource {
     root = ../feature-terminal/src/main/cpp;
-    fileset = lib.fileset.unions [../feature-terminal/src/main/cpp/ghostty_shim.c ../feature-terminal/src/main/cpp/ghostty_shim.h ../feature-terminal/src/main/cpp/ghostty_jni.c];
+    fileset = lib.fileset.unions [
+      ../feature-terminal/src/main/cpp/ghostty_shim.c
+      ../feature-terminal/src/main/cpp/ghostty_input.c
+      ../feature-terminal/src/main/cpp/ghostty_render.c
+      ../feature-terminal/src/main/cpp/ghostty_internal.h
+      ../feature-terminal/src/main/cpp/ghostty_shim.h
+      ../feature-terminal/src/main/cpp/ghostty_jni.c
+    ];
   };
   # A plain host target, not this machine's CPU: Nix may build it on one and use it on another.
   host = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-linux-gnu";
@@ -88,7 +95,7 @@ in rec {
     mkdir -p $out/lib
     $CC -shared -fPIC -O2 -fvisibility=hidden -Wall -Werror -DGHOSTTY_STATIC \
       -I${hostLib}/include -I${pkgs.jdk21}/lib/openjdk/include -I${pkgs.jdk21}/lib/openjdk/include/linux \
-      ${shim}/ghostty_shim.c ${shim}/ghostty_jni.c \
+      ${shim}/ghostty_shim.c ${shim}/ghostty_input.c ${shim}/ghostty_render.c ${shim}/ghostty_jni.c \
       -Wl,--exclude-libs,libghostty-vt.a -Wl,--gc-sections \
       ${hostLib}/lib/libghostty-vt.a -lm \
       -o $out/lib/libpocketnix_ghostty.so
