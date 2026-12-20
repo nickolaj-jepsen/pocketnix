@@ -222,6 +222,7 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         }
         // Undispatched: a link that ends before a dispatch would drop the answer without a word.
         l.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // Catches cancellation too: if the link ends mid-send, the user must hear it went unanswered.
             runCatching { l.control.call(req) }.onFailure {
                 Log.w(TAG, "${req.optString("type")}: ${it.message}")
                 // An older agent's "unknown request" is ControlChannel's to remember: it isn't asked again.

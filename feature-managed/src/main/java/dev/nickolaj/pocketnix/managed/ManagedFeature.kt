@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
@@ -186,6 +187,8 @@ class ManagedFeature(
                 store.rebuildPending = true
                 _setup.value = Setup.Idle
                 onReady()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "setup", e)
                 _setup.value = Setup.Failed(e.message ?: e.toString())
@@ -281,11 +284,11 @@ class ManagedFeature(
         val req = JSONObject().put("type", type)
         if (generation != null) req.put("generation", generation)
         if (pin != null) req.put("pin", pin)
-        return runCatching { control().call(req) }.exceptionOrNull()?.message
+        return runSuspendCatching { control().call(req) }.exceptionOrNull()?.message
     }
 
     /** The guest's root filesystem's use, or null while the agent can't say. */
-    suspend fun storage(): GuestStorage? = runCatching { GuestStorage.parse(control().call(JSONObject().put("type", Wire.TYPE_STORAGE))) }.getOrNull()
+    suspend fun storage(): GuestStorage? = runSuspendCatching { GuestStorage.parse(control().call(JSONObject().put("type", Wire.TYPE_STORAGE))) }.getOrNull()
 
     /** Installs a package into the user's profile and keeps it. The answer's blocked plan says what it would build. */
     suspend fun addPackage(attr: String, allowBuilds: Boolean): Updates {

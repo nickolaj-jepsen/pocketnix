@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -255,7 +256,7 @@ class ClipboardFeature(
         }
         l.scope.launch {
             // Checked again here: a consent taken back since the offer hands the machine nothing.
-            val sent = syncs(l.onPhone) && runCatching { l.control.call(clip.request()) }.isSuccess
+            val sent = syncs(l.onPhone) && runSuspendCatching { l.control.call(clip.request()) }.isSuccess
             synchronized(lock) {
                 if (sending === mine) sending = ClipboardSync()
                 if (sent) sync = sync.afterSend(before, clip)
@@ -285,7 +286,7 @@ class ClipboardFeature(
             if (!syncs(l.onPhone)) throw IOException("this machine's clipboard isn't synced with the phone")
             phone.withData(ev.optString("mime"), l.onPhone) { size, input -> l.files.share("clipboard", size, input, ref) }
         } catch (e: Exception) {
-            runCatching { l.control.call(JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref).put("error", e.message ?: e.toString())) }
+            runSuspendCatching { l.control.call(JSONObject().put("type", Wire.TYPE_GUEST_DONE).put("ref", ref).put("error", e.message ?: e.toString())) }
             throw e
         }
     }
@@ -296,7 +297,7 @@ class ClipboardFeature(
 
     private fun io(what: String, block: suspend (Live) -> Unit) {
         val l = live ?: return
-        l.scope.launch(Dispatchers.IO) { runCatching { block(l) }.onFailure { Log.w(TAG, "$what: ${it.message}") } }
+        l.scope.launch(Dispatchers.IO) { runSuspendCatching { block(l) }.onFailure { Log.w(TAG, "$what: ${it.message}") } }
     }
 
     private companion object {

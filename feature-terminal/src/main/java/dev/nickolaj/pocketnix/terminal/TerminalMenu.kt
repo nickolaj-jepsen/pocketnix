@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
@@ -247,7 +248,7 @@ class TerminalActions(
                 is WebOpen.Now -> links.openUrl(w.url)
 
                 is WebOpen.AllowThenOpen -> scope.launch {
-                    val f = runCatching { links.forward(w.port) }
+                    val f = runSuspendCatching { links.forward(w.port) }
                         .onFailure { Log.w(TAG, "forwarding guest port ${w.port}: ${it.message}") }
                         .getOrElse {
                             toast("Can't forward guest port ${w.port}: ${it.message}")
@@ -258,7 +259,7 @@ class TerminalActions(
             }
 
             is LinkTarget.GuestFile -> scope.launch {
-                val rel = runCatching { resolve(target.path) }
+                val rel = runSuspendCatching { resolve(target.path) }
                     .onFailure { Log.w(TAG, "resolving ${target.path}: ${it.message}") }
                     .getOrElse {
                         toast("Can't open ${target.path}: ${it.message}")

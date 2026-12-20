@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -242,7 +243,7 @@ class ForwardFeature(
 
     /** [answerOffer] from a notification: a failure is logged. */
     fun answerOfferLater(port: Int, allow: Boolean, shownLan: Boolean? = null, guest: String? = null) {
-        scope.launch { runCatching { answerOffer(port, allow, shownLan, guest) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
+        scope.launch { runSuspendCatching { answerOffer(port, allow, shownLan, guest) }.onFailure { Log.w(TAG, "offer $port: ${it.message}") } }
     }
 
     /** Only banners: the forwards' failures. */

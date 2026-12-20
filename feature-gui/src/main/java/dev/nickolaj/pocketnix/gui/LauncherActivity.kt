@@ -60,6 +60,7 @@ import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
 import dev.nickolaj.pocketnix.feature.gui.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -243,6 +244,8 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val op
             }
             status = if (entry == null) "${pkg.attr} is here, but its app didn't show up" else null
             entry?.let { open(it, "", false) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             status = e.message ?: e.toString()
         } finally {

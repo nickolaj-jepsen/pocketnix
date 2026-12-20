@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -138,9 +139,9 @@ class TerminalFeature(
     }
 
     /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */
-    suspend fun history(): List<String> = runCatching {
+    suspend fun history(): List<String> = runSuspendCatching {
         val h = control.call(JSONObject().put("type", Wire.TYPE_HISTORY).put("limit", HISTORY_LIMIT))
-        val a = h.optJSONArray("entries") ?: return@runCatching emptyList()
+        val a = h.optJSONArray("entries") ?: return@runSuspendCatching emptyList()
         (0 until a.length()).map { a.getString(it) }
     }.onFailure { Log.w(TAG, "history: ${it.message}") }.getOrDefault(emptyList())
 
@@ -247,7 +248,7 @@ class TerminalFeature(
         }
         val dialer = dialer() ?: return
         val file = withContext(Dispatchers.IO) {
-            runCatching { fonts.get(dialer, sha) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
+            runSuspendCatching { fonts.get(dialer, sha) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
         } ?: return
         _typeface.value = runCatching { loadTypeface(file) }.onFailure { Log.w(TAG, "font: ${it.message}") }.getOrNull()
     }

@@ -99,6 +99,8 @@ class Checkpoints(
         scope.launch(Dispatchers.IO) {
             try {
                 lock.withLock { files.sweepPart() }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "the part of a copy stays", e)
             }
@@ -156,6 +158,8 @@ class Checkpoints(
                 try {
                     files.discard(::restore)
                     true
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // With a checkpoint still there, nothing happened.
                     if (taken() != null) throw e

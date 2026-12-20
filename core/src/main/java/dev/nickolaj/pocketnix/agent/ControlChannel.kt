@@ -3,8 +3,10 @@ package dev.nickolaj.pocketnix.agent
 import android.util.Log
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.peerText
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -176,6 +178,8 @@ class ControlChannel(
                     return@launch
                 } catch (e: IOException) {
                     // Expected while the guest boots; the agent listens late.
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "control stream failed", e)
                 } finally {
@@ -299,7 +303,7 @@ class ControlChannel(
     }
 
     /** [call] for a request with no fields; false when it failed. */
-    suspend fun request(type: String, timeoutMs: Long = 5_000): Boolean = runCatching { call(JSONObject().put("type", type), timeoutMs) }
+    suspend fun request(type: String, timeoutMs: Long = 5_000): Boolean = runSuspendCatching { call(JSONObject().put("type", type), timeoutMs) }
         .onFailure { Log.w(TAG, "$type: ${it.message}") }
         .isSuccess
 

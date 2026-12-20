@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.agent.open
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -116,6 +117,8 @@ class HostFolderLinks(
                 // Not mounted (the announcement said why); maybe after the next one.
                 Log.w(TAG, "hostfs ${folder.name}: ${e.message}")
                 backoff = MAX_BACKOFF_MS
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "hostfs ${folder.name}: ${e.message}")
             }
