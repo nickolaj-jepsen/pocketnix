@@ -3,26 +3,22 @@ package dev.nickolaj.pocketnix.gui
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlertDialog
-import android.app.Presentation
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.Display
 import android.view.KeyEvent
 import android.view.PointerIcon
 import android.view.View
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -56,8 +52,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.drawable.toDrawable
-import androidx.core.view.WindowCompat
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
@@ -119,8 +113,17 @@ class GuiWindowActivity :
     private var focused = false
     private var started = false
 
-    /** What shows the window on a monitor; null while it shows here. */
-    private var presentation: Presentation? = null
+    private val presentationHost = WindowPresentationHost(
+        activity = this,
+        gui = ::gui,
+        isBound = { bound },
+        isStarted = { started },
+        currentSurface = { surface },
+        newRemoteSurface = ::newSurface,
+        show = ::show,
+        showHere = ::showHere,
+        applyFullscreen = ::applyFullscreen
+    )
 
     // The client's cursor, for the surface a move to or from a monitor makes.
     private var cursorName = "default"
@@ -196,8 +199,8 @@ class GuiWindowActivity :
         s = WindowSurface(context, gui, this, { bound && surface === s }, remote) { attached ->
             WindowSurface.Flags(
                 focused = focused && attached,
-                visible = attached && (started || presentation != null),
-                maximized = presentation != null || !isInMultiWindowMode,
+                visible = attached && (started || presentationHost.docked),
+                maximized = presentationHost.docked || !isInMultiWindowMode,
                 fullscreen = fullscreen
             )
         }
@@ -221,87 +224,10 @@ class GuiWindowActivity :
     }
 
     /** Shows the window on [m], and its trackpad here; on a monitor that can't take it, says so and leaves it here. */
-    internal fun dock(m: Monitor) {
-        if (!bound) return
-        // A monitor in another mode keeps its presentation, as a display takes only one.
-        val old = presentation
-        val reused = old?.takeIf { it.display.displayId == m.displayId }
-        val on = getSystemService(DisplayManager::class.java).getDisplay(m.displayId)
-        if (on == null || on.displayId == display?.displayId) return notDocked("The window can't show on this monitor")
-        val p = reused ?: presentationOn(on)
-        val pad = PadView(this)
-        val s = newSurface(p.context, WindowSurface.Remote(pad, m))
-        if (reused == null) {
-            p.setContentView(s.root)
-            try {
-                p.show()
-            } catch (e: WindowManager.InvalidDisplayException) {
-                return refused(p, s, e)
-            } catch (e: WindowManager.BadTokenException) {
-                return refused(p, s, e)
-            }
-        }
-        surface?.release()
-        gui.rehost(this, shown = true)
-        presentation = p
-        show(s, pad)
-        if (reused != null) p.setContentView(s.root)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyFullscreen()
-        if (reused == null) old?.dismiss()
-    }
-
-    private fun refused(p: Presentation, s: WindowSurface, e: Exception) {
-        Log.w(TAG, "window ${windowId.u}: the monitor refused it", e)
-        p.dismiss()
-        s.release()
-        notDocked("The monitor is in use by another app")
-    }
-
-    private fun notDocked(why: String) {
-        Toast.makeText(this, why, Toast.LENGTH_LONG).show()
-        // A monitor it was on before keeps nothing either.
-        undock()
-        gui.undocked(windowId)
-    }
-
-    private fun presentationOn(d: Display) = Presentation(this, d).also { p ->
-        p.window?.apply {
-            // The focus, and the keyboard with it, stays on the phone when a mouse clicks on the monitor.
-            addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            setBackgroundDrawable(android.graphics.Color.BLACK.toDrawable())
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            WindowCompat.setDecorFitsSystemWindows(this, false)
-            // While one animates away its display is still taken, and refuses the next window's.
-            setWindowAnimations(0)
-        }
-        p.setOnDismissListener { guard("window ${windowId.u}: off the monitor") { if (presentation === p) undock() } }
-    }
+    internal fun dock(m: Monitor) = presentationHost.dock(m)
 
     /** Brings the window back from its monitor; nothing when it's on none. */
-    internal fun undock() {
-        val p = presentation ?: return
-        presentation = null
-        surface?.release()
-        gui.rehost(this, shown = started)
-        showHere()
-        p.dismiss()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyFullscreen()
-        gui.undocked(windowId)
-    }
-
-    /** Takes the window off its monitor without showing it here: this activity is going. */
-    private fun dropPresentation() {
-        val p = presentation ?: return
-        presentation = null
-        p.dismiss()
-    }
-
-    /** Moved onto its own monitor, as in Android's desktop mode, the activity lost its presentation without hearing of it. */
-    private fun undockIfCovered() = guard("window ${windowId.u}: display") {
-        if (presentation?.display?.displayId == display?.displayId) undock()
-    }
+    internal fun undock() = presentationHost.undock()
 
     /**
      * The window, or its trackpad while it's on a monitor, and the bar under
@@ -365,7 +291,7 @@ class GuiWindowActivity :
     private fun menu(): List<MenuAction> {
         val id = windowId
         val targets = feature.windowTargets()
-        val onMonitor = presentation != null
+        val onMonitor = presentationHost.docked
         val extra = buildList {
             if (onMonitor) {
                 add(MenuAction(SHOW_ON_PHONE) { undock() })
@@ -565,12 +491,12 @@ class GuiWindowActivity :
 
     override fun onResume() {
         super.onResume()
-        undockIfCovered()
+        presentationHost.undockIfCovered()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        undockIfCovered()
+        presentationHost.undockIfCovered()
     }
 
     override fun onStop() {
@@ -614,20 +540,20 @@ class GuiWindowActivity :
             // Finishing without the guest asking: the user closed it (caption X, a Recents swipe).
             gui.unbind(this, userClosed = isFinishing && !closedByGuest && !isChangingConfigurations)
         }
-        dropPresentation()
+        presentationHost.drop()
         super.onDestroy()
     }
 
     /** The guest unmapped the window, or it moved to a tab: the task goes without the client hearing of it. */
     override fun dismiss() {
         closedByGuest = true
-        dropPresentation()
+        presentationHost.drop()
         finishAndRemoveTask()
     }
 
     /** To the back, except from a monitor: there the request isn't about this screen, and a Back gesture is a trackpad's slip. */
     override fun minimize() {
-        if (presentation == null) moveTaskToBack(true)
+        if (!presentationHost.docked) moveTaskToBack(true)
     }
 
     /** Full screen hides the system bars and the window's own, until a swipe up from the bottom edge; on a monitor only the client changes. */
@@ -641,7 +567,7 @@ class GuiWindowActivity :
     }
 
     private fun applyFullscreen() {
-        val on = fullscreen && presentation == null
+        val on = fullscreen && !presentationHost.docked
         window.insetsController?.let {
             val bars = android.view.WindowInsets.Type.systemBars()
             if (on) {
