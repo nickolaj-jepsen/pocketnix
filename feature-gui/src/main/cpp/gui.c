@@ -3,9 +3,11 @@
 #include <android/hardware_buffer.h>
 #include <android/hardware_buffer_jni.h>
 #include <jni.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 // From the vendored zstddeclib.c, which has no separate header.
@@ -94,61 +96,94 @@ JNIEXPORT jlongArray JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_zstdFrame
 JNIEXPORT jint JNICALL Java_dev_nickolaj_pocketnix_gui_GuiNative_copyRects(
 	JNIEnv *env, jclass cls, jobject buffer, jbyteArray src, jint src_width, jintArray rects, jint count) {
 	AHardwareBuffer *ahb = AHardwareBuffer_fromHardwareBuffer(env, buffer);
-	if (!ahb || src_width <= 0) return -22;
+	if (!ahb || src_width <= 0 || src_width > INT32_MAX / 4) return -22;
 	AHardwareBuffer_Desc desc;
 	AHardwareBuffer_describe(ahb, &desc);
 	jsize src_size = (*env)->GetArrayLength(env, src);
 	int src_height = src_size / (src_width * 4);
 	int w = (int)desc.width < src_width ? (int)desc.width : src_width;
 	int h = (int)desc.height < src_height ? (int)desc.height : src_height;
-	if (rects && (*env)->GetArrayLength(env, rects) < count * 4) return -22;
 
-	jint whole[4] = {0, 0, w, h};
-	jint *r = rects ? (*env)->GetPrimitiveArrayCritical(env, rects, NULL) : whole;
-	if (!r) return -12;
-	int n = rects ? count : 1;
+	jint stack_rects[64 * 4];
+	jint *heap_rects = NULL;
+	jint *r = stack_rects;
+	int n = 1;
+	if (rects) {
+		if (count < 0 || count > INT32_MAX / 4 || (*env)->GetArrayLength(env, rects) < count * 4) return -22;
+		if (count == 0) return 0;
+		n = count;
+		if (n > 64) {
+			heap_rects = malloc((size_t)n * 4 * sizeof(jint));
+			if (!heap_rects) return -12;
+			r = heap_rects;
+		}
+		(*env)->GetIntArrayRegion(env, rects, 0, n * 4, r);
+		if ((*env)->ExceptionCheck(env)) {
+			free(heap_rects);
+			return -22;
+		}
+	} else {
+		stack_rects[0] = 0;
+		stack_rects[1] = 0;
+		stack_rects[2] = w;
+		stack_rects[3] = h;
+	}
+
 	// The lock's bounds are a hint to gralloc: the union of the rects.
 	ARect bounds = {w, h, 0, 0};
 	for (int i = 0; i < n; i++) {
-		int x0 = r[i * 4], y0 = r[i * 4 + 1], x1 = x0 + r[i * 4 + 2], y1 = y0 + r[i * 4 + 3];
-		if (x0 < bounds.left) bounds.left = x0;
-		if (y0 < bounds.top) bounds.top = y0;
-		if (x1 > bounds.right) bounds.right = x1;
-		if (y1 > bounds.bottom) bounds.bottom = y1;
+		int64_t x0 = r[i * 4];
+		int64_t y0 = r[i * 4 + 1];
+		int64_t rw = r[i * 4 + 2];
+		int64_t rh = r[i * 4 + 3];
+		if (rw <= 0 || rh <= 0) continue;
+		int64_t x1 = x0 + rw;
+		int64_t y1 = y0 + rh;
+		if (x0 < 0) x0 = 0;
+		if (y0 < 0) y0 = 0;
+		if (x1 > w) x1 = w;
+		if (y1 > h) y1 = h;
+		if (x1 <= x0 || y1 <= y0) continue;
+		if ((int)x0 < bounds.left) bounds.left = (int)x0;
+		if ((int)y0 < bounds.top) bounds.top = (int)y0;
+		if ((int)x1 > bounds.right) bounds.right = (int)x1;
+		if ((int)y1 > bounds.bottom) bounds.bottom = (int)y1;
 	}
-	if (bounds.right > w) bounds.right = w;
-	if (bounds.bottom > h) bounds.bottom = h;
-	if (bounds.left < 0) bounds.left = 0;
-	if (bounds.top < 0) bounds.top = 0;
 	if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
-		if (rects) (*env)->ReleasePrimitiveArrayCritical(env, rects, r, JNI_ABORT);
+		free(heap_rects);
 		return 0;
 	}
 
 	void *mapped = NULL;
 	int err = AHardwareBuffer_lock(ahb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, &bounds, &mapped);
 	if (err != 0) {
-		if (rects) (*env)->ReleasePrimitiveArrayCritical(env, rects, r, JNI_ABORT);
+		free(heap_rects);
 		return err < 0 ? err : -err;
 	}
 	jbyte *s = (*env)->GetPrimitiveArrayCritical(env, src, NULL);
 	if (s) {
 		size_t dst_stride = (size_t)desc.stride * 4, src_stride = (size_t)src_width * 4;
 		for (int i = 0; i < n; i++) {
-			int x0 = r[i * 4], y0 = r[i * 4 + 1], x1 = x0 + r[i * 4 + 2], y1 = y0 + r[i * 4 + 3];
+			int64_t x0 = r[i * 4];
+			int64_t y0 = r[i * 4 + 1];
+			int64_t rw = r[i * 4 + 2];
+			int64_t rh = r[i * 4 + 3];
+			if (rw <= 0 || rh <= 0) continue;
+			int64_t x1 = x0 + rw;
+			int64_t y1 = y0 + rh;
 			if (x0 < 0) x0 = 0;
 			if (y0 < 0) y0 = 0;
 			if (x1 > w) x1 = w;
 			if (y1 > h) y1 = h;
-			if (x1 <= x0) continue;
+			if (x1 <= x0 || y1 <= y0) continue;
 			size_t row = (size_t)(x1 - x0) * 4;
-			for (int y = y0; y < y1; y++)
-				memcpy((char *)mapped + y * dst_stride + (size_t)x0 * 4, s + y * src_stride + (size_t)x0 * 4, row);
+			for (int64_t y = y0; y < y1; y++)
+				memcpy((char *)mapped + (size_t)y * dst_stride + (size_t)x0 * 4, s + (size_t)y * src_stride + (size_t)x0 * 4, row);
 		}
 		(*env)->ReleasePrimitiveArrayCritical(env, src, s, JNI_ABORT);
 	}
-	if (rects) (*env)->ReleasePrimitiveArrayCritical(env, rects, r, JNI_ABORT);
 	// A NULL fence: the unlock waits until the writes are visible to the GPU and composer.
 	AHardwareBuffer_unlock(ahb, NULL);
+	free(heap_rects);
 	return s ? 0 : -12;
 }
