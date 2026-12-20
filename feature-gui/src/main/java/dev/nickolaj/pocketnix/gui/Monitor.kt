@@ -6,6 +6,7 @@ import android.os.Handler
 import android.util.DisplayMetrics
 import android.view.Display
 import dev.nickolaj.pocketnix.core.guard
+import java.io.Closeable
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -40,7 +41,7 @@ internal interface Monitors {
     fun of(displayId: Int): Monitor?
 
     /** Calls [changed] and [removed] with a display's id on the main thread, for every display. */
-    fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit)
+    fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable
 }
 
 /** Android's presentation displays, which leave out the phone's own. JVM tests have no display service, and so no monitors. */
@@ -53,15 +54,15 @@ internal class AndroidMonitors(context: Context, private val handler: Handler) :
 
     override fun of(displayId: Int): Monitor? = all.firstOrNull { it.displayId == displayId }
 
-    override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) {
-        displays?.registerDisplayListener(
-            object : DisplayManager.DisplayListener {
-                override fun onDisplayAdded(displayId: Int) {}
-                override fun onDisplayChanged(displayId: Int) = guard("monitor $displayId: change") { changed(displayId) }
-                override fun onDisplayRemoved(displayId: Int) = guard("monitor $displayId: removal") { removed(displayId) }
-            },
-            handler
-        )
+    override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable {
+        val dm = displays ?: return Closeable {}
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) = guard("monitor $displayId: change") { changed(displayId) }
+            override fun onDisplayRemoved(displayId: Int) = guard("monitor $displayId: removal") { removed(displayId) }
+        }
+        dm.registerDisplayListener(listener, handler)
+        return Closeable { dm.unregisterDisplayListener(listener) }
     }
 
     private fun monitor(d: Display): Monitor {

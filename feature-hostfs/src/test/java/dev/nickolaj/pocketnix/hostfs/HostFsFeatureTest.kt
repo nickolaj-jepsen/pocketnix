@@ -22,6 +22,7 @@ class HostFsFeatureTest {
     @get:Rule val tmp = TemporaryFolder()
     private val harness = FeatureHarness()
     private val agents = mutableListOf<FakeAgent>()
+    private val features = mutableListOf<HostFsFeature>()
     private val announced = LinkedBlockingQueue<JSONObject>()
 
     // What happens to the hostfs streams: "open <folder>" and "end <folder>".
@@ -30,6 +31,7 @@ class HostFsFeatureTest {
     @After
     fun tearDown() {
         harness.close()
+        features.forEach { it.close() }
         agents.forEach { it.close() }
     }
 
@@ -65,7 +67,7 @@ class HostFsFeatureTest {
 
     private fun feature(): HostFsFeature {
         val folders = Folders(listOf(SharedFolder("Pictures", "content://tree", writable = false)))
-        return HostFsFeature(folders, HostFolderLinks(harness.control, "test") { DirectoryFolder(tmp.root) })
+        return HostFsFeature(folders, HostFolderLinks(harness.control, "test") { DirectoryFolder(tmp.root) }).also { features += it }
     }
 
     @Test

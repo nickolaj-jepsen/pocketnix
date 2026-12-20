@@ -14,7 +14,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
@@ -81,8 +80,7 @@ internal class VmRig(
     fun awaitDown() = await("the link's end") { vm.control.link.value !is ControlChannel.Link.Up }
 
     override fun close() {
-        vm.control.stop()
-        vm.debugScope.cancel()
+        vm.close()
         thread.shutdownNow()
     }
 

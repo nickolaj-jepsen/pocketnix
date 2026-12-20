@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.open
+import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,7 +40,7 @@ class HostFolderLinks(
     private val control: ControlChannel,
     private val appVersion: String,
     private val open: (SharedFolder) -> HostFolderFs
-) {
+) : Closeable {
     private val counter = AtomicInteger()
 
     // Shared by every folder's streams; a handful of SAF calls at a time is plenty.
@@ -103,6 +104,11 @@ class HostFolderLinks(
     fun closeServers() = synchronized(servers) {
         for (s in servers.values) s.close()
         servers.clear()
+    }
+
+    override fun close() {
+        closeServers()
+        workers.shutdownNow()
     }
 
     /** Keeps one stream of [folder] open, dialing again after it ends. */

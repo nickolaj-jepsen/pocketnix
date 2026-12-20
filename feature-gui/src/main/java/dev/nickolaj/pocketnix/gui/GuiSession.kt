@@ -25,9 +25,11 @@ import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.feature.gui.R
+import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,8 @@ class GuiSession internal constructor(
 ) : GuiLink.Listener,
     GuiBackend,
     GuiLauncher,
-    WindowSession {
+    WindowSession,
+    Closeable {
     constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest)) :
         this(app, appVersion, guest, overrides, MediaCodecDecoders, { GuiNative })
 
@@ -160,6 +163,10 @@ class GuiSession internal constructor(
     private val views = ConcurrentHashMap<Int, View>()
 
     @Volatile private var started = false
+    private val closed = AtomicBoolean(false)
+    private val displayListener: DisplayManager.DisplayListener?
+    private val monitorSub: Closeable
+    private val foregroundSub: Closeable
     private var hashesOk = 0L
     private var hashesBad = 0L
 
@@ -173,19 +180,21 @@ class GuiSession internal constructor(
             }
         }
         // Rotation, display size and refresh rate changes all come as display changes. JVM tests have no service.
-        app.getSystemService(DisplayManager::class.java)?.registerDisplayListener(
-            object : DisplayManager.DisplayListener {
+        val dm = app.getSystemService(DisplayManager::class.java)
+        displayListener = dm?.let {
+            val l = object : DisplayManager.DisplayListener {
                 override fun onDisplayChanged(displayId: Int) = guard("display change") {
                     if (displayId == Display.DEFAULT_DISPLAY) dock.sendOutput()
                 }
 
                 override fun onDisplayAdded(displayId: Int) {}
                 override fun onDisplayRemoved(displayId: Int) {}
-            },
-            main
-        )
-        monitors.listen(dock::monitorChanged, dock::monitorGone)
-        AppForeground.process.onVisible { launchPending() }
+            }
+            it.registerDisplayListener(l, main)
+            l
+        }
+        monitorSub = monitors.listen(dock::monitorChanged, dock::monitorGone)
+        foregroundSub = AppForeground.process.onVisible { launchPending() }
         appSettings.onChange = {
             sendSettings(force = false)
             onMain("app settings: windows") { for (v in views.values) v.host?.settingsChanged() }
@@ -243,6 +252,16 @@ class GuiSession internal constructor(
                 publishTabs()
             }
         }
+    }
+
+    /** Releases the session's listeners and render thread; idempotent. */
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        stop(closeWindows = false)
+        displayListener?.let { app.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(it) }
+        monitorSub.close()
+        foregroundSub.close()
+        renderThread.shutdownNow()
     }
 
     // --- The link's thread ---

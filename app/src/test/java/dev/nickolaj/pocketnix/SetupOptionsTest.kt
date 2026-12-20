@@ -10,7 +10,6 @@ import dev.nickolaj.pocketnix.ui.showsRequirements
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,7 +23,7 @@ class SetupOptionsTest {
 
     @After
     fun tearDown() {
-        started.forEach { it.debugScope.cancel() }
+        started.forEach { it.close() }
         phone.close()
         files.deleteRecursively()
     }

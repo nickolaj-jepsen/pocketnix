@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
+import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -86,7 +87,8 @@ class GuiFeature(
     /** Builds its part of the main screen; null for none. */
     uiOf: ((GuiFeature) -> FeatureUi)? = null
 ) : Feature,
-    GuestScoped {
+    GuestScoped,
+    Closeable {
     override val id = Wire.FEATURE_GUI
 
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
@@ -162,6 +164,8 @@ class GuiFeature(
     }
 
     override fun guestRemoved(guest: GuestRecord) = session.shortcuts.guestRemoved(guest)
+
+    override fun close() = backends.wayland.close()
 }
 
 /**

@@ -42,7 +42,10 @@ class PerWindowFallbackTest {
 
     @After
     fun tearDown() {
-        for (s in sessions) s.stop(closeWindows = true)
+        for (s in sessions) {
+            s.stop(closeWindows = true)
+            s.close()
+        }
         for (a in agents) a.close()
         files.deleteRecursively()
     }

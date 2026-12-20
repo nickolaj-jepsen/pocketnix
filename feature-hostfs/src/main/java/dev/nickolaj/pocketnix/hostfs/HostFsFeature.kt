@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
+import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -16,7 +17,8 @@ import kotlinx.coroutines.launch
  */
 class HostFsFeature(val store: FolderStore, val links: HostFolderLinks) :
     Feature,
-    GuestScoped {
+    GuestScoped,
+    Closeable {
     override val id = Wire.FEATURE_HOST_FS
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
@@ -33,4 +35,6 @@ class HostFsFeature(val store: FolderStore, val links: HostFolderLinks) :
     override fun guestChanged(guest: GuestRecord) = store.reload()
 
     override fun dump(): List<String> = listOf("hostfs folders=${store.folders.value.size} error=${links.error.value}")
+
+    override fun close() = links.close()
 }

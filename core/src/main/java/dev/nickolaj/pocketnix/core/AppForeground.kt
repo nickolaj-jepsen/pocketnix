@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.core
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +35,9 @@ class AppForeground : Application.ActivityLifecycleCallbacks {
     val visible: StateFlow<Boolean> = _visible.asStateFlow()
 
     /** Calls [listener] on the main thread whenever the app comes to the foreground, within the starting activity's `onStart`. */
-    fun onVisible(listener: () -> Unit) {
+    fun onVisible(listener: () -> Unit): Closeable {
         listeners += listener
+        return Closeable { listeners.remove(listener) }
     }
 
     /** Calls [listener] on the main thread with the process's first created activity, if it's still to come. */

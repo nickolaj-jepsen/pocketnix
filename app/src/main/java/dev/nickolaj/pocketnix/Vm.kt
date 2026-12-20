@@ -44,11 +44,13 @@ import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
 import dev.nickolaj.pocketnix.ui.MainUi
+import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,7 +87,8 @@ class Vm internal constructor(
     private val startKeeper: (Class<out Service>) -> Unit = { app.startForegroundService(Intent(app, it)) },
     /** The phone around the guest's jobs, given the local guest's name. */
     jobWorld: (guestName: () -> String) -> JobWorld = { name -> JobWorld(AndroidPhoneJobs(app, GuestJobService::class.java), HostMonitor(app), AndroidJobNotices(app, name)) }
-) : GuestLifecycle {
+) : GuestLifecycle,
+    Closeable {
     // A failed coroutine logs instead of crashing the app, and with it the VM.
     private val scope = CoroutineScope(
         SupervisorJob() + main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "coroutine failed", e) }
@@ -348,14 +351,18 @@ class Vm internal constructor(
         }
     }
 
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     // Nothing else tells a remote's dialing that the network came back: a VM on this phone needs none.
     private fun retryOnNewNetwork() {
         runCatching {
-            app.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = retryNow()
-                }
-            )
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = retryNow()
+            }
+            app.getSystemService(ConnectivityManager::class.java)?.let { cm ->
+                cm.registerDefaultNetworkCallback(cb)
+                networkCallback = cb
+            }
         }.onFailure { Log.w(TAG, "no network callback: $it") }
     }
 
@@ -485,6 +492,17 @@ class Vm internal constructor(
 
     /** Debug builds, over adb: see [AppFeatures.debugStats]. */
     fun debugStats(): String = parts.debugStats(active.engine.value.launched)
+
+    /** Stops the control link, unregisters system callbacks, closes closeable features and cancels [scope]. */
+    override fun close() {
+        networkCallback?.let { cb ->
+            networkCallback = null
+            runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+        }
+        control.stop()
+        for (f in parts.list) runCatching { (f as? Closeable)?.close() }
+        scope.cancel()
+    }
 
     init {
         // Last, as it may go straight to work.

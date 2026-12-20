@@ -29,10 +29,12 @@ class HostFolderLinksTest {
     @get:Rule val tmp = TemporaryFolder()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val agents = mutableListOf<FakeAgent>()
+    private val linksList = mutableListOf<HostFolderLinks>()
 
     @After
     fun tearDown() {
         scope.cancel()
+        linksList.forEach { it.close() }
         agents.forEach { it.close() }
     }
 
@@ -67,7 +69,7 @@ class HostFolderLinksTest {
         val dir = tmp.newFolder()
         File(dir, "a.txt").writeText("hello")
         val (ch, link) = up(agent)
-        val links = HostFolderLinks(ch, "test") { DirectoryFolder(dir) }
+        val links = HostFolderLinks(ch, "test") { DirectoryFolder(dir) }.also { linksList += it }
         scope.launch { links.share(link, agent.dialer, listOf(SharedFolder("Pictures", "content://tree", writable = false))) }
 
         val req = announced.poll(5, TimeUnit.SECONDS)!!
@@ -97,7 +99,7 @@ class HostFolderLinksTest {
             }
         }.also { agents += it }
         val (ch, link) = up(agent)
-        val links = HostFolderLinks(ch, "test") { DirectoryFolder(tmp.root) }
+        val links = HostFolderLinks(ch, "test") { DirectoryFolder(tmp.root) }.also { linksList += it }
         runBlocking {
             withTimeout(5_000) {
                 links.share(link, agent.dialer, listOf(SharedFolder("a", "content://a", writable = true)))

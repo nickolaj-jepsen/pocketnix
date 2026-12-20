@@ -20,6 +20,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -98,9 +99,10 @@ class GuiFeatureLifecycleTest {
 
         override fun first() = monitor
         override fun of(displayId: Int) = monitor?.takeIf { it.displayId == displayId }
-        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) {
+        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable {
             this.changed = changed
             this.removed = removed
+            return Closeable {}
         }
     }
 
@@ -279,7 +281,10 @@ class GuiFeatureLifecycleTest {
 
     @After
     fun tearDown() {
-        harness.onHost { session.stop(closeWindows = true) }
+        harness.onHost {
+            session.stop(closeWindows = true)
+            session.close()
+        }
         harness.close()
         // A dial still held by [Guest.hangUp] mustn't keep its thread to the end of the run.
         for (g in guests) {
