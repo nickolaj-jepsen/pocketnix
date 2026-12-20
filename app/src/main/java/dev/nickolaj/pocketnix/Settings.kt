@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
@@ -233,6 +234,8 @@ internal class SharedKnobPrefs(private val prefs: SharedPreferences) : KnobPrefs
         }
     }
 
+    // Returns commit()'s Boolean result, which SharedPreferences.edit KTX discards.
+    @SuppressLint("UseKtx")
     override fun writeNow(key: String, value: String): Boolean = prefs.edit().putString(key, value).commit()
 
     override fun remove(key: String) = prefs.edit { remove(key) }

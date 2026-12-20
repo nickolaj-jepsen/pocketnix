@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.core.GuestRecord
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,7 @@ fun interface UriGrants {
 class AndroidGrants(private val context: Context) : UriGrants {
     override fun release(uri: String) {
         val resolver = context.contentResolver
-        val parsed = Uri.parse(uri)
+        val parsed = uri.toUri()
         // A read-only tree holds only a read grant, which asking for both doesn't release.
         runCatching { resolver.releasePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             .recoverCatching { resolver.releasePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -134,7 +135,7 @@ class SharedFolders(
 
         /** Where the tree lives, for display ("primary:Download/Books" → "Download/Books"). */
         fun location(uri: String): String = runCatching {
-            DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':')
+            DocumentsContract.getTreeDocumentId(uri.toUri()).substringAfter(':')
         }.getOrDefault(uri)
     }
 }

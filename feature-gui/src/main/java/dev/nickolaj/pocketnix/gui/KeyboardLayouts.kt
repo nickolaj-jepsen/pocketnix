@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.input.InputManager
 import android.os.Handler
@@ -193,6 +194,7 @@ internal class KeyboardLayouts(private val context: Context, private val onChang
      * hidden API (exempted in PocketnixApp): its descriptor, language tag and
      * layout type. Null when Android reports none.
      */
+    @SuppressLint("PrivateApi")
     private fun selected(d: InputDevice, ime: InputMethodInfo?, subtype: InputMethodSubtype?): Triple<String, String?, String?>? {
         val identifier = InputDevice::class.java.getMethod("getIdentifier").invoke(d)
         val idClass = Class.forName("android.hardware.input.InputDeviceIdentifier")

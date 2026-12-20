@@ -80,9 +80,7 @@ check don't take the lock. On x86_64 avf-boot needs aarch64 builds
 - `nix run .#gradle` is `./gradlew` with the Android SDK and the real agent,
   compositor and foot, which the JVM integration tests opt into
   (`POCKETNIX_AGENT`, `POCKETNIX_COMPOSITOR`, `POCKETNIX_SSHD`); plain `./gradlew` skips them.
-- Lint fails on errors. A module's `lint-baseline.xml`, where it has one, holds warnings from before
-  lint ran in CI. A baseline quotes source by line, so it's churn and a licence hazard, and a new module
-  goes without.
+- Lint fails on errors and warnings with no baselines; dependency version-bump detectors are disabled in `build-logic/src/main/kotlin/AndroidDefaults.kt`.
 - A NixOS VM test runs interactively with
   `nix run .#checks.x86_64-linux.<test>.driverInteractive`.
 

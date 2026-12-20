@@ -22,6 +22,10 @@ internal class TrackpadCursor @JvmOverloads constructor(context: Context, privat
         strokeWidth = 1.5f * dp
         strokeJoin = Paint.Join.ROUND
     }
+    private val beamHalo = Paint(stroke).apply {
+        color = 0xffffffff.toInt()
+        strokeWidth = 3.5f * dp
+    }
     private val arrow = Path().apply {
         moveTo(0f, 0f)
         lineTo(0f, 17f * dp)
@@ -72,11 +76,7 @@ internal class TrackpadCursor @JvmOverloads constructor(context: Context, privat
             "hidden" -> {}
 
             "text", "vertical-text" -> {
-                val white = Paint(stroke).apply {
-                    color = 0xffffffff.toInt()
-                    strokeWidth = 3.5f * dp
-                }
-                canvas.drawPath(beam, white)
+                canvas.drawPath(beam, beamHalo)
                 canvas.drawPath(beam, stroke)
             }
 

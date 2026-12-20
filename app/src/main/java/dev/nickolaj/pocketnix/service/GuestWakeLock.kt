@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.service
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.PowerManager
 
@@ -7,6 +8,8 @@ import android.os.PowerManager
 internal class GuestWakeLock(private val context: Context) {
     private var lock: PowerManager.WakeLock? = null
 
+    // Held for the life of a guest logind inhibitor or job, released via hold(false).
+    @SuppressLint("Wakelock", "WakelockTimeout")
     fun hold(held: Boolean) {
         if (!held) {
             lock?.let { if (it.isHeld) it.release() }

@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -23,6 +24,7 @@ internal object SelfLimiter {
     /** Has the limiter leave this app's uid alone until the phone reboots. */
     fun ignoreSelf(): String = run("ignore", Process.myUid().toString())
 
+    @SuppressLint("PrivateApi")
     private fun run(vararg args: String): String {
         exemptHiddenApis()
         val activity = Class.forName("android.os.ServiceManager")

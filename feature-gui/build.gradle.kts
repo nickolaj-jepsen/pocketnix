@@ -21,5 +21,5 @@ dependencies {
 
     testImplementation(project(":testing"))
     // A pure-Java zstd, to mirror a real compositor's commits on the JVM.
-    testImplementation("io.airlift:aircompressor:0.27")
+    testImplementation(libs.aircompressor)
 }

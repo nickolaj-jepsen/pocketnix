@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import dev.nickolaj.pocketnix.agent.GuiAppSettings
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -134,16 +135,16 @@ class PrefsOverrideStore(private val context: Context, private val guest: () -> 
     }.filter { !it.second.empty }.toMap()
 
     override fun save(app: String, o: AppOverride?) {
-        val e = prefs.edit()
-        if (o == null) {
-            e.remove(app)
-        } else {
-            val j = JSONObject()
-            o.size?.let { j.put("size", it.id) }
-            o.input?.let { j.put("input", it.id) }
-            e.putString(app, j.toString())
+        prefs.edit {
+            if (o == null) {
+                remove(app)
+            } else {
+                val j = JSONObject()
+                o.size?.let { j.put("size", it.id) }
+                o.input?.let { j.put("input", it.id) }
+                putString(app, j.toString())
+            }
         }
-        e.apply()
     }
 
     companion object {

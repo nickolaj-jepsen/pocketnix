@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.Region
@@ -158,6 +159,12 @@ class WindowSurface internal constructor(
     }
 
     init {
+        attachInputListeners()
+        main.post { guard("window ${id.u}: text input") { if (bound()) textInput(session.currentTextInput) } }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachInputListeners() {
         view.apply {
             holder.addCallback(callback)
             isFocusable = true
@@ -180,7 +187,6 @@ class WindowSurface internal constructor(
                 guard("window ${id.u}: trackpad", false) { bound() && padTouch(e) }
             }
         }
-        main.post { guard("window ${id.u}: text input") { if (bound()) textInput(session.currentTextInput) } }
     }
 
     private fun touch(e: MotionEvent): Boolean {

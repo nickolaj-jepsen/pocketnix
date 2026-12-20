@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -17,6 +18,7 @@ import dev.nickolaj.pocketnix.feature.gui.R
  * ways out. Black like the window theme's blank system splash, so the two
  * show no seam.
  */
+@SuppressLint("ViewConstructor")
 internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {
     private val icon = ImageView(context)
     private val name = TextView(context)

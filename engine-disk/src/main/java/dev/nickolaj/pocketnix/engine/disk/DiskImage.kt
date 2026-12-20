@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.engine.disk
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.StatFs
 import android.system.Os
@@ -34,6 +35,7 @@ object DiskImage {
     fun allocated(context: Context): Long = runCatching { Os.stat(file(context).path).st_blocks * 512 }.getOrDefault(0L)
 
     /** The phone's free space for a new disk, in whole GB. */
+    @SuppressLint("UsableSpace")
     fun freeGb(context: Context): Int = (context.filesDir.usableSpace shr 30).toInt()
 
     /**

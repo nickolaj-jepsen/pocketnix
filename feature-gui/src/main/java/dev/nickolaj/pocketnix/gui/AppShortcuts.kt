@@ -15,6 +15,7 @@ import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import androidx.core.graphics.createBitmap
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
@@ -143,7 +144,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
             ?: return Icon.createWithResource(context, R.drawable.ic_guest_app)
         // An adaptive icon is 108dp with a 72dp safe zone, which launchers mask further.
         val side = (size * ADAPTIVE_SIDE / ICON_SIDE).roundToInt()
-        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(side, side, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawColor(Color.WHITE)
         val inset = (side - size) / 2f

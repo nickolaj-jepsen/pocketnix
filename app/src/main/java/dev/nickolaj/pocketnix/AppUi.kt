@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -334,6 +335,7 @@ class AppUi(
     }
 
     /** Has Android ask the user for the exemption; what they say is seen as the screen resumes ([JobRunner.repair]). */
+    @SuppressLint("BatteryLife")
     private fun askForBattery() {
         val ask = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't ask for unrestricted battery use: ${it.message}") }

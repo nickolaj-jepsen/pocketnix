@@ -140,7 +140,7 @@ agent and the app each list theirs.
 - A module's hidden-API prefixes go in `hiddenApis`, in `PocketnixApp`, which
   applies the whole list before any provider runs.
 - A new module goes in `settings.gradle.kts` and `:app`'s dependencies, with one
-  convention plugin and no lint baseline ([Test](development.md#test)). A
+  convention plugin ([Test](development.md#test)). A
   `feature-` or `engine-` name already has its rule in `nix/module-deps.nix`.
 
 An engine registers the same way, in `AppEngines`, implementing `VmEngine` in

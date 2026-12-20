@@ -13,6 +13,7 @@ junit = "4.13.2"
 json = "20250517"
 # The SDK's CMake (nix/android.nix), as AGP would download another.
 cmake = "4.1.2"
+aircompressor = "0.27"
 
 [libraries]
 androidx-annotation = { group = "androidx.annotation", name = "annotation", version.ref = "annotation" }
@@ -27,6 +28,7 @@ hiddenapibypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypa
 sshj = { group = "com.hierynomus", name = "sshj", version.ref = "sshj" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 json = { group = "org.json", name = "json", version.ref = "json" }
+aircompressor = { group = "io.airlift", name = "aircompressor", version.ref = "aircompressor" }
 # build-logic's compile classpath.
 android-gradlePlugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
 compose-gradlePlugin = { group = "org.jetbrains.kotlin", name = "compose-compiler-gradle-plugin", version.ref = "kotlin" }
