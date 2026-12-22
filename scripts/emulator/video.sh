@@ -63,7 +63,9 @@ if ! flock -n 9; then
   flock 9
 fi
 t0=$(date +%s)
-mkdir -p "$state" && chmod 700 "$state"
+# An existing directory keeps its mode, so a loose one is refused, not repaired.
+# shellcheck disable=SC2174
+mkdir -p -m 700 "$state"
 # A run that didn't pass keeps its logs, one generation, through the passes after it.
 if [ -d "$log" ] && ! grep -qx PASS "$log/result" 2>/dev/null; then
   rm -rf "$log.failed"
