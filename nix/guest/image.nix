@@ -1,5 +1,5 @@
 # AVF platform: Google's guest kernel, repart raw disk image, systemd-boot and first-boot setup.
-{self}: {
+{
   config,
   options,
   lib,
@@ -12,7 +12,6 @@
   inherit (lib) mkIf mkDefault;
 
   wire = import ../wire.nix;
-  sockets = wire.values wire.paths.sockets;
   rootLabel = (wire.values wire.image.root).RootLabel;
 
   # Mirrors systemd-boot-builder.py's copy_from_file naming, so the first

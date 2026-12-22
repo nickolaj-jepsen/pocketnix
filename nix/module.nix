@@ -9,7 +9,7 @@
   ...
 }: let
   cfg = config.pocketnix.guest;
-  inherit (lib) mkIf mkDefault mkAfter mkMerge;
+  inherit (lib) mkIf mkDefault mkMerge;
 
   wire = import ./wire.nix;
   sockets = wire.values wire.paths.sockets;
@@ -71,7 +71,7 @@ in {
   imports = [
     (import ./sandbox.nix {inherit self;})
     (import ./guest/options.nix {inherit self;})
-    (import ./guest/image.nix {inherit self;})
+    ./guest/image.nix
     (import ./guest/managed.nix {inherit self;})
     ./guest/gui.nix
     ./guest/integrations.nix

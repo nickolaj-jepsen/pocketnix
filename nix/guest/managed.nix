@@ -10,8 +10,6 @@
 
   wire = import ../wire.nix;
   mgd = cfg.managed;
-  inherit (cfg) gui;
-  theme = cfg.terminal.theme;
 
   # Relative to the user's home. Apps run without being kept live here; it's
   # emptied at boot, before the garbage collection.

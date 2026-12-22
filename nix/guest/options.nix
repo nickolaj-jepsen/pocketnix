@@ -28,14 +28,11 @@
   };
 
   wire = import ../wire.nix;
-  audio = wire.values wire.agent.audio;
   controlPort = toString (wire.values wire.agent.port).ControlPort;
   jobNames = wire.values wire.agent.jobNames;
   shared = import ../gui-units.nix {inherit lib pkgs;};
   inherit (shared) goDuration;
   upd = cfg.updates;
-  inherit (cfg) gui;
-  theme = cfg.terminal.theme;
 
   # gui.defaults' options, or with inheriting an app's, where null takes the default.
   appSettings = inheriting: let

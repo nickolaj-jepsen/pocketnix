@@ -15,7 +15,6 @@
   guestSocket = sockets.GuestSocket;
   audioPipe = "/run/pocketnix-audio";
   inherit (cfg) gui;
-  theme = cfg.terminal.theme;
   waylandDisplay = sockets.WAYLAND_DISPLAY;
   waylandBackend = gui.enable && lib.elem "wayland" gui.backends;
   videoBackend = gui.enable && lib.elem "video" gui.backends;
