@@ -47,8 +47,10 @@ pub fn activated_sockets() -> HashMap<String, OwnedFd> {
 
 /// The single listening socket passed by systemd socket activation.
 pub fn activated_listener() -> Result<UnixListener> {
+    // Counted here, as sockets of one unit share a name and so an entry of the map.
+    let one = std::env::var("LISTEN_FDS").is_ok_and(|n| n == "1");
     let sockets = activated_sockets();
-    if sockets.len() != 1 {
+    if !one || sockets.len() != 1 {
         bail!("not socket-activated with one socket");
     }
     let fd = sockets.into_values().next().expect("checked len == 1");
