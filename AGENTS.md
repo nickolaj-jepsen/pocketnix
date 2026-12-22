@@ -21,7 +21,7 @@ in `docs/development.md`.
 ## Working rules
 
 - CI builds the flake's checks, per system (`.github/workflows/ci.yml`); `nix flake check` runs them all.
-- Run `nix fmt` before committing: it formats Nix, Go and Kotlin (`nix/treefmt.nix`;
+- Run `nix fmt` before committing: it formats Nix, Go, Kotlin and Rust (`nix/treefmt.nix`;
   ktlint's rules are in `.editorconfig`). The compositor isn't rustfmt'ed, so
   don't reformat it wholesale.
 - Never run a build of your own inside a guest: an unthrottled build pegs the

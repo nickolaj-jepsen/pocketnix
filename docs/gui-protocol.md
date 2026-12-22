@@ -1153,7 +1153,8 @@ directory, `$XDG_RUNTIME_DIR` (`/run/user/<uid>`).
 
 ### NixOS module
 
-The options and what `gui.enable` turns on besides are in `nix/module.nix`.
+The options are in `nix/guest/options.nix`, and what `gui.enable` turns on besides in
+`nix/guest/gui.nix`.
 
 - The `gui` options go into the agent config's `gui`. They may reach the app
   before anything uses them.

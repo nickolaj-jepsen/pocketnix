@@ -15,7 +15,7 @@ environment.systemPackages = [pkgs.foot pkgs.gnome-calculator];
 ```
 
 `gui.enable` runs the compositor and sets up what Wayland apps expect;
-its description in [`nix/module.nix`](../nix/module.nix) says what it turns
+its description in [`nix/guest/options.nix`](../nix/guest/options.nix) says what it turns
 on. The font set leaves out CJK: add `fonts.enableDefaultPackages` or your
 own.
 

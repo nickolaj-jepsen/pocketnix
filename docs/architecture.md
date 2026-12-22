@@ -38,6 +38,7 @@ flowchart TB
 | `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`; and `pocketnix-sandbox` (guest), which shares nothing with them, so that changing it rebuilds no image. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't, and `pocketnix-touch`, the system service that holds the desktop's touchscreen. |
+| `rust/pocketnix-common/` | What the compositor and the video bridge share in Rust: socket activation and handover, framing and xkb helpers. |
 | `nix/` | The NixOS modules, packages, VM tests and devshell. |
 | `third-party/` | What the APK owes its dependencies: tables of its Maven and in-repo components, with their licence texts, and where third-party source in this repository comes from. `nix/third-party` holds the native side and QEMU's source archive. |
 

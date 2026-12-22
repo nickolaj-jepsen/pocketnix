@@ -16,7 +16,7 @@ its `/etc/nixos/configuration.nix` takes the options below for anything
 else ([A managed guest](updates.md#a-managed-guest)).
 
 Every option, with its default and description, is in
-[Options](options.md), generated from [`nix/module.nix`](../nix/module.nix).
+[Options](options.md), generated from [`nix/guest/options.nix`](../nix/guest/options.nix).
 This page shows them by topic.
 
 ## Terminal
@@ -390,7 +390,7 @@ A job the phone boots the guest for may start before the network is up, hence
 ## What the module trims on AVF
 
 To keep the image small and idle wake-ups rare, the module's AVF settings
-(under `avf.enable` in `nix/module.nix`) change some NixOS defaults with
+(under `avf.enable` in `nix/guest/image.nix`) change some NixOS defaults with
 `mkDefault`; set them back in your config. The ones you'll notice:
 
 - No flake registry or `NIX_PATH` entry pinning nixpkgs to the system's.

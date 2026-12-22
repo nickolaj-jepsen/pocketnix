@@ -13,10 +13,10 @@ that cross directories.
 
 ## Traps in libghostty-vt (verified on the desktop, vt-1.1.0)
 
-- `ghostty_shim.c` is all that uses its C API; a bump of the `ghostty` input
+- Only the C files that include `ghostty_internal.h` use its C API; a bump of the `ghostty` input
   takes `checks.ghostty-fuzz` and the contract test. The `_get` and `_set` calls
   take `void *`, so a value whose type changed between versions still compiles:
-  check each data and option kind the shim passes against the new header.
+  check each data and option kind they pass against the new header.
 - `CONTINUATION_MAX_BYTES` has to be set before any input, or a snapshot taken
   inside a sequence fails. The formatter and grid refs read only the active
   screen, so `Screen.MAIN` under the alternate reads a snapshot's copy.

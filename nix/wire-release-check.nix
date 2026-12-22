@@ -3,7 +3,7 @@
 # expression; the workflows are parsed as YAML, and what their steps name is compared as a
 # whole set, so a name or pattern that stops matching fails as a difference.
 #
-# moduleSettings: the `nix.settings` of a managed guest, which nix/module.nix sets.
+# moduleSettings: the `nix.settings` of a managed guest, which nix/guest/managed.nix sets.
 {
   pkgs,
   moduleSettings,
@@ -28,7 +28,7 @@
       actual = (import ../templates/default/flake.nix).nixConfig;
       expected = nixConfig;
     };
-    "nix/module.nix's nix.settings" = {
+    "nix/guest/managed.nix's nix.settings" = {
       actual = {inherit (moduleSettings) extra-substituters extra-trusted-public-keys;};
       expected = nixConfig;
     };

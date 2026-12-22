@@ -23,7 +23,7 @@ internal class GuestWakeLock(private val context: Context) {
     }
 
     private companion object {
-        /** `wakeLockTag` in go/cmd/pocketnix/doctor.go holds the same value. */
+        /** `wakeLockTag` in go/cmd/pocketnix/doctor_smoke.go holds the same value. */
         const val TAG = "pocketnix:guest"
     }
 }

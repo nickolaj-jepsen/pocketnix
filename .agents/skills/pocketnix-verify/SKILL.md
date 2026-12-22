@@ -62,7 +62,8 @@ Fast loops run inside `nix develop`.
 | `compositor/` | `cargo test` in `compositor/`; for speed, `bench --local` with and without `--guest-ram` (`docs/development.md`, "Benchmarks") | the `compositor` check, and `gui` when the app-facing behaviour changed |
 | `app/`, `core/`, `core-ui/`, `testing/`, `feature-*/`, `engine-*/` | `nix run .#gradle -- :<module>:testDebugUnitTest --tests '*<Name>*'` (without `:<module>:`, modules without a match fail on the filter) | `nix run .#gradle -- testDebugUnitTest lintDebug` |
 | a `build.gradle.kts`'s `project(":…")` | `nix build -L .#checks.x86_64-linux.module-deps` | the same |
-| `video/` | `cargo test` in `video/` | the `video` check (the stream as the app drives it) |
+| `video/` | `cargo test` in `video/` | the `video-unit` check, and `video` (the stream as the app drives it) |
+| `rust/pocketnix-common/` | `cargo test` there: neither user of the crate runs its tests | the `compositor` and `video-unit` checks |
 | the video bridge, the app's video backend or per-window decode, seen by the app | `scripts/emulator/video.sh`: the debug app on an emulator against a desktop VM, whose README section is the source for its use | the same, once |
 | per-window video in the compositor (`per_window_video` tests in `compositor/tests/gui.rs`) | `cargo test per_window_video` in `compositor/` | the `compositor` check |
 | `engine-remote/`, `nix/remote*.nix`, the Go `remote` tag | the one of `remote`, `remote-hm`, `remote-config`, `go-remote` that covers it (each file under `nix/` opens with what it covers) | all four |
@@ -74,7 +75,7 @@ Fast loops run inside `nix develop`.
 | `go/cmd/pocketnix-sandbox/`, `nix/sandbox*.nix` | `go -C go test ./cmd/pocketnix-sandbox -run <Test>`, which starts no bwrap | the `go` and `sandbox` checks; `sandbox` runs it whole in a VM |
 | a module option or its description | `nix run .#options-doc` | the `options-doc` check |
 | `nix/managed/`, the module's `managed` options | the `managed` check (evaluation only) | `managed`, `managed-boot` (the base image's first boot, as a VM test), and `managed-all` (aarch64, CI builds it) |
-| the base image users download (`nix/managed/`, `nix/module.nix`'s image) | `managed-boot` | `base-boot`, which boots the real image and needs an aarch64 builder, so CI's aarch64 job runs it (`nix/AGENTS.md`) |
+| the base image users download (`nix/managed/`, `nix/guest/image.nix`'s image) | `managed-boot` | `base-boot`, which boots the real image and needs an aarch64 builder, so CI's aarch64 job runs it (`nix/AGENTS.md`) |
 | `nix/vgpu-relinquish/`, `nix/avf-kernel/` | `nix build -L .#checks.aarch64-linux.vgpu-relinquish` | the same |
 | the wire (`go/internal/protocol`, `docs/gui-protocol.md`) | both sides' tests | the `go` and `compositor` checks, and the app's tests through `nix run .#gradle`, which run them against the real agent and compositor |
 

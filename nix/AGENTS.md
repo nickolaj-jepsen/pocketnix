@@ -17,7 +17,7 @@ that cross directories.
 - Building the image on x86_64 with the guest's own repart tools fails; assemble
   it with the build host's tools but keep the guest's `systemdRepartFlags`
   (`--architecture`). Host-tool repart dereferences top-level symlink store
-  paths, so rewrite those `CopyFiles=` lines to `MakeSymlinks=` (see `nix/module.nix`).
+  paths, so rewrite those `CopyFiles=` lines to `MakeSymlinks=` (see `nix/guest/image.nix`).
 - First-boot setup must order like sd-image (`DefaultDependencies=false`, before
   `sysinit.target`), or it cycles with `nix-daemon.socket`.
 - Google's kernel has no efivarfs but has `/sys/firmware/efi`: `bootctl status`

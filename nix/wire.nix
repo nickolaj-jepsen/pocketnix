@@ -1504,7 +1504,7 @@ in rec {
     };
   };
 
-  # Sockets, systemd fd names and the frame-buffers request, shared with nix/module.nix.
+  # Sockets, systemd fd names and the frame-buffers request, shared with nix/module.nix and nix/guest.
   paths = {
     sockets = {
       targets = ["go" "rust"];
