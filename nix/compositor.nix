@@ -73,7 +73,8 @@ in
         cargoLock.lockFile = ../compositor/Cargo.lock;
       }
       // lib.optionalAttrs withTests {
-        preCheck = "cargo clippy --offline --all-targets -- -D warnings";
+        # preCheck runs in the source root, before the hook enters buildAndTestSubdir.
+        preCheck = "cargo clippy --offline --all-targets --manifest-path compositor/Cargo.toml -- -D warnings";
         checkFlags = [oneTestAtATime];
       })
   else let
