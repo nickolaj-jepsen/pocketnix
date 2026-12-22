@@ -281,7 +281,6 @@
           withTests = true;
           withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
         };
-        video-unit = pkgs.callPackage ./nix/video.nix {withTests = true;};
         lint = import ./nix/lint.nix {inherit pkgs;};
         # bootsAGuest: `nix run .#check` runs it with the VM tests, after the cheap checks.
         avf-boot =
@@ -437,6 +436,9 @@
             prompt = ''@[^ ]+:~\][$#]'';
           }
           // {bootsAGuest = true;};
+        # Not on aarch64, whose CI job pushes what it builds: this links the GPL x264, and a push
+        # would publish it with no source beside it.
+        x86_64-linux.video-unit = nixpkgs.legacyPackages.x86_64-linux.callPackage ./nix/video.nix {withTests = true;};
         x86_64-linux.third-party = thirdParty.check self.devShells.x86_64-linux.default;
         # x86_64 only: CI's aarch64 job pushes what it builds, and this builds edk2 from QEMU's tree,
         # which a push would publish without its licences' notices.
