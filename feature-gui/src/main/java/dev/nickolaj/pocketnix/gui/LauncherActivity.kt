@@ -245,6 +245,8 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val op
             status = if (entry == null) "${pkg.attr} is here, but its app didn't show up" else null
             entry?.let { open(it, "", false) }
         } catch (e: CancellationException) {
+            // The runner outlives the results' scope, which would show this again as still going.
+            status = null
             throw e
         } catch (e: Exception) {
             status = e.message ?: e.toString()
