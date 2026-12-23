@@ -149,7 +149,7 @@ class GuiUi(
     }
 
     /** Opens another window of app-list entry [app]; null for one the list doesn't have. */
-    private fun newWindowOf(app: String): (() -> Unit)? = catalog.app(app)?.let { entry -> { newWindow(entry) } }
+    internal fun newWindowOf(app: String): (() -> Unit)? = catalog.app(app)?.let { entry -> { newWindow(entry) } }
 
     private fun newWindow(entry: AppEntry) {
         val session = backends.wayland

@@ -52,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
@@ -73,6 +74,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What a launch asks of the active guest. */
 internal sealed interface LaunchGuest {
@@ -95,7 +97,8 @@ fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows
  *
  * Opened for an app-list entry instead (a launcher tap, a shortcut), it
  * first shows a splash: it boots the VM if needed, launches the app and
- * becomes the window the launch opens.
+ * becomes the window the launch opens. With [GuiSession.shell] on it gives way
+ * to that window in the shell's strip, or to the app's newest if it has one.
  *
  * On a monitor ([dock]) the window shows in a presentation there, and this
  * is its trackpad, keyboard and menu on the phone.
@@ -151,6 +154,9 @@ class GuiWindowActivity :
     private var watch: Job? = null
     private var splash: SplashView? = null
     private var stale: Runnable? = null
+
+    /** What a launch in the shell waits for [onStart] with. */
+    private var atStart: (() -> Unit)? = null
 
     private val feature: GuiFeature get() = requireFeature()
     private val gui: GuiSession get() = feature.session
@@ -290,7 +296,6 @@ class GuiWindowActivity :
 
     private fun menu(): List<MenuAction> {
         val id = windowId
-        val targets = feature.windowTargets()
         val onMonitor = presentationHost.docked
         val extra = buildList {
             if (onMonitor) {
@@ -299,17 +304,7 @@ class GuiWindowActivity :
                 add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
             }
             if (fullscreen) add(MenuAction(LEAVE_FULL_SCREEN) { fullscreen(false) })
-            // Only a running shell tab has an id the guest knows.
-            add(
-                MenuAction(
-                    MOVE_TO_TAB,
-                    enabled = targets.isNotEmpty(),
-                    children = targets.map { t ->
-                        val tab = t.agentId
-                        MenuAction(t.title) { gui.move(id, tab) }
-                    }
-                )
-            )
+            add(moveIn(gui, id, feature.windowTargets()))
         }
         return windowMenu(gui, id, extra, onMonitor)
     }
@@ -335,7 +330,7 @@ class GuiWindowActivity :
         when {
             savedWindow != 0 && gui.bindLaunched(this, savedWindow) -> showWindow(savedWindow)
 
-            savedLaunch != null -> follow(savedLaunch)
+            savedLaunch != null -> onceStarted { follow(savedLaunch) }
 
             // A card whose VM (and so its window or launch) died with the app: Recents restoring it, or a tap
             // on its pin reusing it, which follows as a new intent.
@@ -344,8 +339,13 @@ class GuiWindowActivity :
                 stale = Runnable { finishAndRemoveTask() }.also { handler.post(it) }
             }
 
-            else -> startLaunch()
+            else -> onceStarted(::startLaunch)
         }
+    }
+
+    /** Runs [block] once Android lets this bring another window forward, which only the shell needs: without it, at once. */
+    private fun onceStarted(block: () -> Unit) {
+        if (started || !gui.shell) block() else atStart = block
     }
 
     private fun showSplash() {
@@ -362,7 +362,7 @@ class GuiWindowActivity :
         setTaskDescription(ActivityManager.TaskDescription(label, icon))
     }
 
-    /** Boots the VM if it's off, and launches the app; again after a failure. */
+    /** Boots the VM if it's off, and launches the app, or in the shell raises it if it's open; again after a failure. */
     private fun startLaunch() {
         val t = target ?: return
         watch?.cancel()
@@ -385,12 +385,12 @@ class GuiWindowActivity :
                 return
             }
         }
-        val missing = guestLifecycle.startIfReady()
-        if (missing.isNotEmpty()) {
-            splash?.show(cantStart(guestLifecycle.status.value.boots, missing.map { it.id }))
-            return
+        // Without the shell an open app has a task, which Android brings back itself: what gets here is for another window.
+        when (val o = gui.openApp(t.app, t.action, newWindow = t.newWindow || !gui.shell)) {
+            is AppOpening.Raised -> finishAndRemoveTask()
+            is AppOpening.Missing -> splash?.show(cantStart(guestLifecycle.status.value.boots, o.requirements.map { it.id }))
+            is AppOpening.Launched -> follow(o.launch)
         }
-        follow(gui.launch(t.app, t.action))
     }
 
     /** This app is another guest's: a switch ends what runs on [active], so it asks. */
@@ -428,12 +428,27 @@ class GuiWindowActivity :
             launch { desktopInstead(feature.backends.active.first { it.launcher == null }) }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
                 when (ls) {
-                    is LaunchState.Opened -> bindTo(ls.window)
-                    is LaunchState.Activated -> bindTo(ls.window)
+                    is LaunchState.Opened -> {
+                        awaitSight()
+                        bindTo(ls.window, opened = true)
+                    }
+
+                    is LaunchState.Activated -> {
+                        awaitSight()
+                        bindTo(ls.window, opened = false)
+                    }
+
                     else -> splash?.show(status)
                 }
             }
         }
+    }
+
+    /** In the shell, waits while nothing of pocketnix is in sight, as with the screen off: whether the user left the splash shows after. */
+    private suspend fun awaitSight() {
+        if (!gui.shell || started) return
+        // Posted, so an activity that comes into sight has finished its onStart.
+        withContext(Dispatchers.Main) { AppForeground.process.visible.first { it } }
     }
 
     /** A pinned app of a guest whose apps start inside its desktop: there's nothing to launch, so the desktop opens. */
@@ -443,13 +458,13 @@ class GuiWindowActivity :
         cancelLaunch()
     }
 
-    /** The launch ended with [window]: show it here, or bring forward the task already showing it. */
-    private fun bindTo(window: Int) {
+    /** The launch ended with [window], which it [opened] or activated: show it here, or bring forward what shows it instead. */
+    private fun bindTo(window: Int, opened: Boolean) {
         if (bound) return
         if (gui.bindLaunched(this, window)) {
             showWindow(window)
         } else {
-            gui.raise(window)
+            gui.raiseLaunched(window, opened, watching = started)
             finishAndRemoveTask()
         }
     }
@@ -487,6 +502,10 @@ class GuiWindowActivity :
         super.onStart()
         started = true
         surface?.pushState()
+        atStart?.let {
+            atStart = null
+            guard("splash: start", it)
+        }
     }
 
     override fun onResume() {
@@ -601,8 +620,8 @@ class GuiWindowActivity :
         surface?.cursor(name)
     }
 
-    /** An app-list entry to launch, and the action ("" for none). */
-    internal data class AppTarget(val app: String, val action: String, val guest: String = GuestRecord.LOCAL_ID)
+    /** An app-list entry to launch, and the action ("" for none). [newWindow]: though the app has one open. */
+    internal data class AppTarget(val app: String, val action: String, val guest: String = GuestRecord.LOCAL_ID, val newWindow: Boolean = false)
 
     companion object {
         internal const val SCHEME = "pocketnix-gui"
@@ -610,6 +629,7 @@ class GuiWindowActivity :
         private const val KEY_WINDOW = "window"
         private const val KEY_LAUNCH = "launch"
         private const val GUEST_PARAM = "guest"
+        private const val NEW_PARAM = "new"
         private const val BAR_REVEAL_MS = 4_000L
 
         /**
@@ -622,7 +642,7 @@ class GuiWindowActivity :
         fun appIntent(context: Context, app: String, action: String = "", newWindow: Boolean = false, guest: String = GuestRecord.LOCAL_ID): Intent {
             val uri = Uri.Builder().scheme(SCHEME).authority("app").appendPath(app)
                 .apply { if (action.isNotEmpty()) appendQueryParameter("action", action) }
-                .apply { if (newWindow) appendQueryParameter("new", UUID.randomUUID().toString()) }
+                .apply { if (newWindow) appendQueryParameter(NEW_PARAM, UUID.randomUUID().toString()) }
                 .apply { if (guest != GuestRecord.LOCAL_ID) appendQueryParameter(GUEST_PARAM, guest) }
                 .build()
             return Intent(Intent.ACTION_VIEW, uri, context, GuiWindowActivity::class.java)
@@ -636,7 +656,7 @@ class GuiWindowActivity :
         internal fun appTarget(scheme: String?, host: String?, path: List<String>, query: (String) -> String?): AppTarget? {
             if (scheme != SCHEME || host != "app") return null
             val app = path.singleOrNull()?.takeIf(::validAppId) ?: return null
-            return AppTarget(app, query("action").orEmpty(), query(GUEST_PARAM) ?: GuestRecord.LOCAL_ID)
+            return AppTarget(app, query("action").orEmpty(), query(GUEST_PARAM) ?: GuestRecord.LOCAL_ID, newWindow = query(NEW_PARAM) != null)
         }
 
         /** What [wanted], a launch's guest, asks of an app on [active] among [guests]. */

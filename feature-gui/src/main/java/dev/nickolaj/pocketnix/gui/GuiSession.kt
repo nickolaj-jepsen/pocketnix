@@ -145,6 +145,13 @@ class GuiSession internal constructor(
      */
     @Volatile var guestSelectTab: (Int) -> Unit = { selectTab(it) }
 
+    /**
+     * The user started the launch with this id ([launch]), whose window is to
+     * get the focus if they stay where they are. Called on the main thread,
+     * before that window can be in [windows].
+     */
+    @Volatile var launched: (String) -> Unit = {}
+
     /** Selects a window's tab in the terminal screen; called on the main thread. */
     @Volatile override var selectTab: (Int) -> Unit = {}
 
@@ -1077,6 +1084,17 @@ class GuiSession internal constructor(
     }
 
     /**
+     * A launch's splash ended with [window], which it can't show itself:
+     * brings it forward. In the shell, a user who is no longer [watching] the
+     * splash isn't taken along: a window it [opened] has the strip's rules for
+     * a [launched] one, and one it activated is raised as the guest's wish.
+     */
+    internal fun raiseLaunched(window: Int, opened: Boolean, watching: Boolean) {
+        if (!shell || watching) return raise(window)
+        if (!opened) raise(window, byGuest = true)
+    }
+
+    /**
      * Opens app-list entry [entry]: brings its newest window forward, unless
      * there's none or the user asked for a [newWindow] or an [action]; else
      * starts the guest if it's off and launches it. Main thread only.
@@ -1095,7 +1113,7 @@ class GuiSession internal constructor(
     internal fun launch(app: String, action: String): Launch {
         catalog.launched(app)
         shortcuts.update()
-        return launches.start(app, action)
+        return launches.start(app, action).also { launched(it.id) }
     }
 
     /** The app-list entry toplevel [window] belongs to, if the list has it. */

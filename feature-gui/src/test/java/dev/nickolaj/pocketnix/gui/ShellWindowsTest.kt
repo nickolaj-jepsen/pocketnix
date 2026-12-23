@@ -354,6 +354,71 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
+    fun aWindowOfItsOwnMovesToTheShell() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot", tab = "aaaa") }
+        session.popOut(FOOT)
+        idle()
+        assertTrue(session.bind(Host(FOOT), 7, "i-1", FOOT))
+        val move = moveIn(session, FOOT, targets = emptyList())
+        assertEquals("Move to shell", move.label)
+        assertTrue("with no terminal running", move.enabled)
+        move.run()
+        assertEquals(FOOT, next(picked))
+        assertEquals(listOf(FOOT), inApp())
+        assertNull(pickedByGuest.poll())
+    }
+
+    @Test
+    fun aWindowOfItsOwnMovesToARunningTerminalWithTheShellOff() {
+        connect { toplevel(FOOT, "foot") }
+        val move = moveIn(session, FOOT, listOf(WindowTarget("aaaa", "zsh")))
+        assertEquals("Move to a terminal tab", move.label)
+        move.children.single { it.label == "zsh" }.run()
+        awaitTrue("the move") { heard.any { it.optString("type") == "move" && it.optInt("id") == FOOT && it.optString("tab") == "aaaa" } }
+        assertFalse("nowhere to go", moveIn(session, FOOT, targets = emptyList()).enabled)
+    }
+
+    @Test
+    fun aWatchedSplashGoesToItsWindowInTheStrip() {
+        session.shell = true
+        connect()
+        val id = (session.openApp("foot") as AppOpening.Launched).launch.id
+        settle { toplevel(FOOT, "foot", app = "foot", launch = id) }
+        assertNull("not before the splash says so", picked.poll())
+        session.raiseLaunched(FOOT, opened = true, watching = true)
+        assertEquals(FOOT, next(picked))
+    }
+
+    @Test
+    fun aSplashTheUserLeftTakesThemNowhere() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot").toplevel(TERM, "term") }
+        session.raiseLaunched(FOOT, opened = true, watching = false)
+        session.raiseLaunched(TERM, opened = false, watching = false)
+        assertEquals("an activation is the guest's", TERM, next(pickedByGuest))
+        assertNull(picked.poll())
+        assertNull(pickedByGuest.poll())
+    }
+
+    @Test
+    fun aSplashRaisesAWindowElsewhereWithTheShellOff() {
+        connect { toplevel(FOOT, "foot", tab = "aaaa") }
+        session.raiseLaunched(FOOT, opened = false, watching = false)
+        assertEquals(FOOT, next(picked))
+    }
+
+    @Test
+    fun aLaunchIsToldOfButNotARaise() {
+        session.shell = true
+        connect { toplevel(FOOT, "one", app = "foot") }
+        session.openApp("foot")
+        assertEquals(emptyList<String>(), launched)
+        val opening = session.openApp("foot", newWindow = true) as AppOpening.Launched
+        assertEquals(listOf(opening.launch.id), launched)
+    }
+
+    @Test
     fun aStillIsDrawnWhileCommitsGoOnAndShowsNoneOfThem() {
         session.shell = true
         connect { toplevel(FOOT, "foot", width = 2, height = 1) }

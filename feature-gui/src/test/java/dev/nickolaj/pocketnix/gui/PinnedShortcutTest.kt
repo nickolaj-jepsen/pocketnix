@@ -34,6 +34,12 @@ class PinnedShortcutTest {
         assertEquals("the guest was removed", LaunchGuest.Gone, GuiWindowActivity.launchGuest(wanted, local, listOf(local)))
     }
 
+    @Test
+    fun onlyALaunchForANewWindowSaysSo() {
+        assertEquals(true, target("firefox", mapOf("new" to "7f1c"))?.newWindow)
+        assertEquals("a pin", false, target("firefox")?.newWindow)
+    }
+
     /** The ids Android holds existing pins under. */
     @Test
     fun theLocalGuestsShortcutIdsAreAsTheyWere() {

@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +95,20 @@ class WindowListTest : SessionRig() {
         settle { toplevel(FOOT, "new") }
         awaitTrue("the title") { list().entries.single().title == "new" }
         assertSame(before, list().entries.single().page)
+    }
+
+    @Test
+    fun theMenusNewWindowIsALaunchOfTheUsers() {
+        connect { toplevel(FOOT, "foot", app = "foot") }
+        list("foot")
+        awaitIds("i-1/4")
+        assertNull("not in the app list", ui.newWindowOf("gtk"))
+        main.submit(checkNotNull(ui.newWindowOf("foot"))).get(TIMEOUT_S, TimeUnit.SECONDS)
+        val id = launched.single()
+        awaitTrue("the launch") { heard.any { it.optString("type") == "launch" && it.optString("id") == id } }
+        settle { toplevel(TERM, "foot", app = "foot", launch = id) }
+        awaitIds("i-1/4", "i-1/5")
+        assertEquals(Origin.Guest("", id), list().entries.last().origin)
     }
 
     @Test

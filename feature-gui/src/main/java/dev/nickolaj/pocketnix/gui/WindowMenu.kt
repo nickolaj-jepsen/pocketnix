@@ -26,6 +26,7 @@ import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 
 const val MOVE_TO_TAB = "Move to a terminal tab"
+const val MOVE_TO_SHELL = "Move to shell"
 const val MOVE_OUT = "Move to its own window"
 const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
@@ -59,6 +60,20 @@ internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?,
         if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
     }
     return listOfNotNull(newWindow?.let { MenuAction("New window", run = it) }) + windowMenu(gui, id, where, close = close)
+}
+
+/** Takes window [id] from a task of its own to the main screen: to the shell, or without it to one of the running terminals [targets]. */
+internal fun moveIn(gui: GuiSession, id: Int, targets: List<WindowTarget>): MenuAction = if (gui.shell) {
+    MenuAction(MOVE_TO_SHELL) { gui.popIn(id) }
+} else {
+    MenuAction(
+        MOVE_TO_TAB,
+        enabled = targets.isNotEmpty(),
+        children = targets.map { t ->
+            val tab = t.agentId
+            MenuAction(t.title) { gui.move(id, tab) }
+        }
+    )
 }
 
 private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {

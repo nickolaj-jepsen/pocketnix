@@ -46,6 +46,9 @@ abstract class SessionRig {
     protected val picked = LinkedBlockingQueue<Int>()
     protected val pickedByGuest = LinkedBlockingQueue<Int>()
 
+    /** The launches the app told of, by id. */
+    protected val launched = CopyOnWriteArrayList<String>()
+
     private val conns = LinkedBlockingQueue<FakeConn>()
 
     /** The app's JSON messages. */
@@ -67,6 +70,7 @@ abstract class SessionRig {
     init {
         session.selectTab = { picked.put(it) }
         session.guestSelectTab = { pickedByGuest.put(it) }
+        session.launched = { launched += it }
     }
 
     private inner class Phone :
@@ -204,6 +208,12 @@ abstract class SessionRig {
         }
         awaitTrue("the session") { session.catalog.app(mark) != null }
         idle()
+    }
+
+    /** Has the guest list the app [id]. */
+    protected fun list(id: String) {
+        guest { json(JSONObject().put("type", "apps").put("apps", JSONArray().put(JSONObject().put("id", id).put("name", id)))) }
+        awaitTrue("the app list") { session.catalog.app(id) != null }
     }
 
     /** Waits out the main thread's work, and what that posts in turn. */
