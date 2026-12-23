@@ -104,6 +104,11 @@ class StripStore(
         }
     }
 
+    /** Takes what the lists and picks have by now, which otherwise comes a moment later. */
+    fun catchUp() {
+        guard("the strip") { if (on.value && running) update() }
+    }
+
     /** Writes an order that isn't saved yet, before it returns. */
     fun flush() {
         guard("saving the strip") { write() }

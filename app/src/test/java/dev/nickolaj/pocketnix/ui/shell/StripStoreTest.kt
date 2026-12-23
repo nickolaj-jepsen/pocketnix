@@ -161,6 +161,20 @@ class StripStoreTest {
     }
 
     @Test
+    fun aPickIsFollowedAtOnceWhereTheScreenCannotWait() {
+        val store = store()
+        val one = onMain { open(Origin.Restored).also { listed(it, open(Origin.Restored)) } }
+        await("the terminals") { store.row.size == 2 }
+        val front = onMain {
+            store.send(StripEvent.Go(Target.Launcher, By.USER))
+            tabs.select(one.id)
+            store.catchUp()
+            store.front
+        }
+        assertEquals("${one.id}", front)
+    }
+
+    @Test
     fun aGuestsPickWaitsForTheFingerAndIsNoMoveOfThePersons() {
         val store = store()
         val tab = onMain { open().also { listed(it) } }

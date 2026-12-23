@@ -163,7 +163,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private var strip = newStrip()
     private val pane = composed {
-        val close = { guard("shell: closing the overview") { showOverview(false) } }
+        val close = { guard("shell: closing the overview") { closeOverview() } }
         // Over the pages while it's searched: the keyboard leaves no room under them.
         val behind = if (searching) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
         if (overview) Box(Modifier.fillMaxSize().background(behind), Alignment.BottomCenter) { OverviewPane(vm, close, Modifier.fillMaxWidth()) }
@@ -269,7 +269,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         if (overview == open) return
         overview = open
         searching = false
-        revealed = false
+        // Off to another page, the bar stays while the strip flies from one with the whole screen.
+        revealed = !open && front?.let { it.fullscreen && it.at != store.strip.value.focus } == true
         strip.overview = open
         hideKeyboard()
         if (open) {
@@ -286,7 +287,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         closeOverview()
     }
 
-    fun closeOverview() = showOverview(false)
+    /** Closes it to where the tabs' last pick goes. */
+    fun closeOverview() {
+        // First, or the page before that would have the focus back for a moment.
+        store.catchUp()
+        showOverview(false)
+    }
 
     // --- Insets and the keyboard ---
 
@@ -478,7 +484,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         when (m) {
             is ShellMove.Go -> goTo(m.to)
             is ShellMove.Overview -> showOverview(m.open)
-            ShellMove.NewTerminal -> if (terminal.openTab() != null) showOverview(false)
+            ShellMove.NewTerminal -> if (terminal.openTab() != null) closeOverview()
             is ShellMove.Close -> closeWindow(m.key)
             is ShellMove.Fullscreen -> gui.backends.setFullscreen(m.key, m.on)
         }
