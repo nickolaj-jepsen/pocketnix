@@ -90,11 +90,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private var hidStatusBar = false
     private var hidNavigationBar = false
 
-    // The keyboard's height in pixels: now, where it's going, and at its last full height.
-    private var ime = 0
-    private var imeTarget = 0
-    private var imeOpen = 0
-    private val moving = HashSet<WindowInsetsAnimation>()
+    private val keyboard = KeyboardRoom()
 
     private var front: Front? = null
     private var started = false
@@ -312,11 +308,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             mandatoryGestures = sides(WindowInsets.Type.mandatorySystemGestures()),
             cutout = sides(WindowInsets.Type.displayCutout())
         )
-        val before = imeTarget
-        imeTarget = i.keyboard
-        if (imeTarget > 0) imeOpen = imeTarget
-        searching = imeTarget > 0 && (searching || (overview && before == 0))
-        if (moving.isEmpty()) ime = imeTarget
+        val before = keyboard.target
+        keyboard.insets(i.keyboard)
+        searching = keyboard.target > 0 && (searching || (overview && before == 0))
         update()
     }
 
@@ -326,34 +320,32 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private inner class KeyboardMotion : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
         override fun onPrepare(animation: WindowInsetsAnimation) {
-            if (animation.typeMask and WindowInsets.Type.ime() != 0) moving += animation
+            if (animation.typeMask and WindowInsets.Type.ime() != 0) keyboard.begins(animation)
         }
 
         override fun onProgress(insets: WindowInsets, running: List<WindowInsetsAnimation>): WindowInsets {
-            guard("shell: the keyboard moves") {
-                if (moving.isEmpty()) return@guard
-                ime = insets.keyboard
-                lift()
-            }
+            guard("shell: the keyboard moves") { if (keyboard.moves(insets.keyboard)) lift() }
             return insets
         }
 
         override fun onEnd(animation: WindowInsetsAnimation) = guard("shell: the keyboard rests") {
-            if (!moving.remove(animation) || moving.isNotEmpty()) return@guard
-            ime = imeTarget
-            update()
+            if (keyboard.ends(animation)) update()
         }
     }
 
     private fun hideKeyboard() {
-        if (imeTarget > 0) controller?.hide(WindowInsets.Type.ime())
+        if (keyboard.target == 0) return
+        controller?.hide(WindowInsets.Type.ime())
+        // After: it ends an animation that brings the keyboard in.
+        keyboard.hidden()
+        update()
     }
 
     /** Brings everything on the screen in line with the state here. */
     private fun update() {
         if (disposed) return
         val fullscreen = front?.fullscreen == true
-        chrome = shellChrome(page != null, fullscreen, overview, revealed, typing = ime > 0 || imeTarget > 0)
+        chrome = shellChrome(page != null, fullscreen, overview, revealed, typing = keyboard.typing)
         normal = shellInsets(system, density, fullscreen = false, edges)
         full = shellInsets(system, density, fullscreen = true, edges)
         val now = if (fullscreen) full else normal
@@ -373,7 +365,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         pane.visibility = if (overview) VISIBLE else GONE
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
-        if (moving.isEmpty()) strip.covered = if (overview || imeTarget == 0) 0 else coveredHeight(imeTarget, footerHeight, now.padding.bottom)
+        keyboard.taken?.let { strip.covered = if (overview || it == 0) 0 else coveredHeight(it, footerHeight, now.padding.bottom) }
     }
 
     private val barHeight: Int get() = (BAR_HEIGHT_DP * density).roundToInt()
@@ -381,7 +373,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private val footerHeight: Int get() = if (chrome.footer) footer.height else 0
 
     private fun lift() {
-        val up = lift(ime, imeOpen, footerHeight, normal.padding.bottom)
+        val up = lift(keyboard.now, keyboard.open, footerHeight, normal.padding.bottom)
         barView.translationY = -up.bar.toFloat()
         footer.translationY = -up.footer.toFloat()
     }
@@ -400,7 +392,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val plan = overviewPlan((height - pad.top - pad.bottom - barHeight).coerceAtLeast(0), density)
         strip.overviewTop = plan.cards
         return if (searching) {
-            pane.margins(pad.left, pad.top, pad.right, maxOf(pad.bottom, imeTarget) + barHeight)
+            pane.margins(pad.left, pad.top, pad.right, maxOf(pad.bottom, keyboard.target) + barHeight)
         } else {
             pane.margins(pad.left, pad.top + plan.pane, pad.right, pad.bottom + barHeight)
         }
@@ -521,8 +513,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         strip.started = false
         back.stop()
         // Android may not tell of the end of a motion that nobody sees.
-        moving.clear()
-        ime = imeTarget
+        keyboard.rest()
         update()
         store.flush()
     }
