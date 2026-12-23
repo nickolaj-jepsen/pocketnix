@@ -26,9 +26,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -147,8 +150,8 @@ class GuiSession internal constructor(
 
     /**
      * The user started the launch with this id ([launch]), whose window is to
-     * get the focus if they stay where they are. Called on the main thread,
-     * before that window can be in [windows].
+     * get the focus if they stay where they are. Called on the main thread, in
+     * the same turn as the start.
      */
     @Volatile var launched: (String) -> Unit = {}
 
@@ -1081,6 +1084,19 @@ class GuiSession internal constructor(
         }
         if (v.host != null && tasks.toFront(v.taskId)) return
         if (!v.claimed) openWindow(window)
+    }
+
+    /**
+     * With [shell] on, waits until [window], which a launch ended with, can be
+     * brought forward: pocketnix is in sight ([visible]) and a replay that
+     * brings the window is over, as until then the strip can't go to it. Also
+     * returns once the window is gone.
+     */
+    internal suspend fun awaitRaisable(window: Int, visible: Flow<Boolean>) {
+        if (!shell) return
+        combine(visible, tabWindows, windows) { inSight, _, _ ->
+            synchronized(lock) { window !in state.windows || (inSight && views[window]?.replaying != true) }
+        }.first { it }
     }
 
     /**

@@ -429,12 +429,12 @@ class GuiWindowActivity :
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
                 when (ls) {
                     is LaunchState.Opened -> {
-                        awaitSight()
+                        awaitRaisable(ls.window)
                         bindTo(ls.window, opened = true)
                     }
 
                     is LaunchState.Activated -> {
-                        awaitSight()
+                        awaitRaisable(ls.window)
                         bindTo(ls.window, opened = false)
                     }
 
@@ -444,11 +444,11 @@ class GuiWindowActivity :
         }
     }
 
-    /** In the shell, waits while nothing of pocketnix is in sight, as with the screen off: whether the user left the splash shows after. */
-    private suspend fun awaitSight() {
-        if (!gui.shell || started) return
+    /** In the shell, waits while [window] can't be brought forward, as with the screen off: whether the user left the splash shows after. */
+    private suspend fun awaitRaisable(window: Int) {
+        if (!gui.shell) return
         // Posted, so an activity that comes into sight has finished its onStart.
-        withContext(Dispatchers.Main) { AppForeground.process.visible.first { it } }
+        withContext(Dispatchers.Main) { gui.awaitRaisable(window, AppForeground.process.visible) }
     }
 
     /** A pinned app of a guest whose apps start inside its desktop: there's nothing to launch, so the desktop opens. */

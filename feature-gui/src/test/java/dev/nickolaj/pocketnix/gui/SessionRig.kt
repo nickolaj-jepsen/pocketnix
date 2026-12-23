@@ -53,7 +53,7 @@ abstract class SessionRig {
 
     /** The app's JSON messages. */
     protected val heard = CopyOnWriteArrayList<JSONObject>()
-    private val agent = FakeAgent { c ->
+    protected val agent = FakeAgent { c ->
         try {
             Frames.read(c.input)
             conns.put(c)

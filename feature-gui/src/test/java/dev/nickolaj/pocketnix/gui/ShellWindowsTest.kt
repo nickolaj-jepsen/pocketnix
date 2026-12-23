@@ -10,6 +10,8 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -388,6 +390,62 @@ class ShellWindowsTest : SessionRig() {
         assertNull("not before the splash says so", picked.poll())
         session.raiseLaunched(FOOT, opened = true, watching = true)
         assertEquals(FOOT, next(picked))
+    }
+
+    /** The windows in the strip once a splash may bring FOOT forward, with pocketnix in sight or not. */
+    private fun raisable(scope: CoroutineScope, visible: StateFlow<Boolean>) = CompletableFuture<List<Int>>().also { done ->
+        scope.launch {
+            session.awaitRaisable(FOOT, visible)
+            done.complete(inApp())
+        }
+    }
+
+    @Test
+    fun aSplashOutOfSightWaitsUntilPocketnixIsSeen() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        val visible = MutableStateFlow(false)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            val done = raisable(scope, visible)
+            assertFalse(done.isDone)
+            visible.value = true
+            assertEquals(listOf(FOOT), done.get(TIMEOUT_S, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aSplashOutOfSightEndsWithItsWindow() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            val done = raisable(scope, MutableStateFlow(false))
+            assertFalse(done.isDone)
+            settle { json(JSONObject().put("type", "toplevel-removed").put("id", FOOT)) }
+            assertTrue(done.isDone)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aSplashWaitsForTheReplayThatBringsItsWindow() {
+        session.shell = true
+        session.start(agent.dialer, hashes = false)
+        begin("i-1") { toplevel(FOOT, "foot") }
+        awaitTrue("the window") { session.tabWindows.value.map { it.id } == listOf(FOOT) }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            val done = raisable(scope, MutableStateFlow(true))
+            assertFalse(done.isDone)
+            guest { ready() }
+            assertEquals(listOf(FOOT), done.get(TIMEOUT_S, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
