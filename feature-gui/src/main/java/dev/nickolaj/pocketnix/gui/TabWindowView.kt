@@ -14,7 +14,14 @@ import dev.nickolaj.pocketnix.coreui.PageHost
  * It's what [GuiWindowActivity] is for a window with its own task. Made when
  * it's to show and [release]d after; the window itself stays in the session.
  */
-internal class TabWindowView(context: Context, private val session: GuiSession, override val windowId: Int, page: PageHost? = null) : WindowHost {
+internal class TabWindowView(
+    context: Context,
+    private val session: GuiSession,
+    override val windowId: Int,
+    page: PageHost? = null,
+    /** The compositor that numbered the window, as a page may outlive it; null for any. */
+    instance: String? = null
+) : WindowHost {
     val view: FrameLayout = FrameLayout(context)
     private var bound = false
     private var released = false
@@ -23,7 +30,7 @@ internal class TabWindowView(context: Context, private val session: GuiSession, 
     override val surface: WindowSurface = WindowSurface(context, session, this, { bound }, mayType = { presence.focused }, flags = presence::windowFlags)
 
     init {
-        bound = session.bindTab(this, windowId)
+        bound = session.bindTab(this, windowId, instance)
         view.setBackgroundColor(Color.BLACK)
         presence.show(surface)
     }

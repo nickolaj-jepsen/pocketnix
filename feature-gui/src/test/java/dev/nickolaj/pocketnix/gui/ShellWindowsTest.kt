@@ -369,6 +369,14 @@ class ShellWindowsTest {
     }
 
     @Test
+    fun aPageOfAnEarlierCompositorsWindowBindsNoOther() {
+        session.shell = true
+        connect(instance = "i-2") { toplevel(FOOT, "foot") }
+        assertFalse(session.bindTab(Host(FOOT), FOOT, "i-1"))
+        assertTrue(session.bindTab(Host(FOOT), FOOT, "i-2"))
+    }
+
+    @Test
     fun aWindowSaysWhatOpenedItAndWhere() {
         connect { toplevel(FOOT, "foot", app = "foot.desktop") }
         settle { toplevel(TERM, "term", app = "term.desktop", launch = "l-1", tab = "aaaa") }

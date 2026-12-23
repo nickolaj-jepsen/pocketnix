@@ -759,8 +759,10 @@ class GuiSession internal constructor(
         true
     }
 
-    /** Binds a view in the main screen to window [id]; false when the window is gone or has a task of its own. */
-    internal fun bindTab(h: WindowHost, id: Int): Boolean = guard("window ${id.u}: bind a tab", false) { bindHost(h, id, ::inApp) }
+    /** Binds a view in the main screen to window [id] of [instance], null for any; false when that window is gone or has a task of its own. */
+    internal fun bindTab(h: WindowHost, id: Int, instance: String? = null): Boolean = guard("window ${id.u}: bind a tab", false) {
+        bindHost(h, id) { (instance == null || instance == state.instance) && inApp(it) }
+    }
 
     /** Makes [h] what shows window [id], if [ok] for the window; the host it had stops showing it. */
     private inline fun bindHost(h: WindowHost, id: Int, ok: (GuiState.Window) -> Boolean): Boolean {
