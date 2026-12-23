@@ -1,13 +1,11 @@
 package dev.nickolaj.pocketnix.engine.avf
 
 import android.content.ContextWrapper
-import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.LifecycleTimings
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -17,7 +15,6 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

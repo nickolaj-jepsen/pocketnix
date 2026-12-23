@@ -8,8 +8,6 @@ import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.io.ByteArrayOutputStream
 import java.util.Random
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

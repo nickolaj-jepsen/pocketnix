@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.ui
 
-import dev.nickolaj.pocketnix.Checkpoints
 import dev.nickolaj.pocketnix.Checkpoints.Room
 import dev.nickolaj.pocketnix.Checkpoints.State
 import dev.nickolaj.pocketnix.Checkpoints.Work
