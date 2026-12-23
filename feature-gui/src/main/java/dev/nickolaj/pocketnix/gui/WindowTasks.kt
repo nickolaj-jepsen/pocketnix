@@ -31,8 +31,8 @@ internal interface WindowTasks {
     /** Removes window [id]'s task, and [taskId], a launch's; -1 for none. */
     fun remove(id: Int, taskId: Int)
 
-    /** Tells the user that window [id], called [title], waits: a tap opens its task. */
-    fun notify(instance: String, id: Int, title: String)
+    /** Tells the user that window [id], called [title], waits: a tap opens its task, or the main screen that has it [inApp]. */
+    fun notify(instance: String, id: Int, title: String, inApp: Boolean)
 
     /** Takes back [notify]. */
     fun unnotify(id: Int)
@@ -66,12 +66,13 @@ internal class AndroidWindowTasks(private val app: Context) : WindowTasks {
         for (t in activities.appTasks) runCatching { if (t.taskInfo.taskId == taskId) t.finishAndRemoveTask() }
     }
 
-    override fun notify(instance: String, id: Int, title: String) {
+    override fun notify(instance: String, id: Int, title: String, inApp: Boolean) {
         // Without it the window still opens with pocketnix ([GuiSession.launchPending]).
         if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = notifications
         nm.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.gui_channel), NotificationManager.IMPORTANCE_HIGH))
-        val pi = PendingIntent.getActivity(app, id, GuiWindowActivity.intent(app, instance, id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val intent = if (inApp) mainScreen() else GuiWindowActivity.intent(app, instance, id)
+        val pi = PendingIntent.getActivity(app, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(app, CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(title)
@@ -84,7 +85,9 @@ internal class AndroidWindowTasks(private val app: Context) : WindowTasks {
 
     override fun unnotify(id: Int) = notifications.cancel(NOTIFY_TAG, id)
 
-    override fun showMainScreen() = app.startActivity(app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    override fun showMainScreen() = app.startActivity(mainScreen())
+
+    private fun mainScreen(): Intent = app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private companion object {
         const val CHANNEL = "gui-windows"

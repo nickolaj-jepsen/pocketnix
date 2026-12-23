@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.gui
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.peerText
 import java.util.UUID
@@ -55,6 +56,18 @@ class Launch internal constructor(val id: String, val app: String, val action: S
         _state.value = s
         return true
     }
+}
+
+/** What [GuiSession.openApp] did. */
+sealed interface AppOpening {
+    /** It brought the app's newest window forward. */
+    data class Raised(val window: Int) : AppOpening
+
+    /** It started the app; who shows [launch] also ends it with [Launches.cancel] and [Launches.forget]. */
+    data class Launched(val launch: Launch) : AppOpening
+
+    /** The guest can't start yet: it needs [requirements]. */
+    data class Missing(val requirements: List<Requirement>) : AppOpening
 }
 
 /**

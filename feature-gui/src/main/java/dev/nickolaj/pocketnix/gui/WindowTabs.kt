@@ -1,7 +1,31 @@
 package dev.nickolaj.pocketnix.gui
 
-/** A guest window shown as a tab in the terminal screen: [tab] is the agent id of the terminal tab it follows. */
-data class WindowTab(val id: Int, val tab: String, val title: String)
+/** A guest window: [tab] is the agent id of the terminal tab it follows, or was started from. */
+data class WindowTab(
+    val id: Int,
+    val tab: String,
+    val title: String,
+    /** The app-list entry it belongs to, or "". */
+    val app: String = "",
+    /** The launch that opened it, or "". */
+    val launch: String = "",
+    /** The id of the guest it's in. */
+    val host: String = "",
+    /** The compositor that numbered it: [id]s start over with the next one. */
+    val instance: String = "",
+    /** It was there before the connection that brought it. */
+    val restored: Boolean = false
+)
+
+/** The guest's windows at one moment: read one by one, a window on its way from one list to the other would look closed. */
+data class GuiWindows(
+    /** Shown in the main screen, in the order they mapped. */
+    val inApp: List<WindowTab> = emptyList(),
+    /** Shown in a task of their own. */
+    val ownTask: List<WindowTab> = emptyList(),
+    /** The guest has told of all it has; without it, a window that isn't here may still exist. */
+    val complete: Boolean = false
+)
 
 /** One entry of the terminal screen's tab bar. */
 sealed interface TabStripItem<out T> {
@@ -28,7 +52,7 @@ fun <T> tabStrip(terminals: List<T>, agentId: (T) -> String, windows: List<Windo
     return strip
 }
 
-/** What shows a guest window: its own task's [GuiWindowActivity], or a terminal tab's [TabWindowView]. */
+/** What shows a guest window: its own task's [GuiWindowActivity], or the main screen's [TabWindowView]. */
 interface WindowHost {
     val windowId: Int
 

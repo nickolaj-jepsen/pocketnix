@@ -16,6 +16,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -32,7 +33,7 @@ import org.json.JSONObject
 /**
  * The guest's GUI windows: the one GUI stream while the guest has GUI on,
  * the windows and surfaces it describes, what shows each window (its own
- * task's [GuiWindowActivity], or a terminal tab's [TabWindowView]), the app
+ * task's [GuiWindowActivity], or the main screen's [TabWindowView]), the app
  * list and the launches. Owned by [GuiFeature], so windows outlive their
  * activities and a reconnect.
  */
@@ -100,6 +101,46 @@ class GuiSession internal constructor(
     /** The windows shown as terminal tabs, in the order they mapped. */
     override val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
 
+    private val _windows = MutableStateFlow(GuiWindows())
+
+    /** Every window, and where it shows. */
+    val windows: StateFlow<GuiWindows> = _windows.asStateFlow()
+
+    // The windows the user took out of the shell's strip, under [lock]; empty while [shell] is off.
+    private val popped = HashSet<Int>()
+
+    /**
+     * Whether the main screen is the shell, whose strip has every window but
+     * those [popOut] took out. Turned on, the windows with a task of their own
+     * keep it; turned off, those without a terminal tab get one. Main thread
+     * only; the link's thread reads it.
+     */
+    @Volatile var shell = false
+        set(on) {
+            if (field == on) return
+            val before: Set<Int>
+            val after: Set<Int>
+            synchronized(lock) {
+                before = state.windows.values.filter(::inApp).map { it.id }.toSet()
+                if (on) popped += state.windows.keys.filter { it !in before && (views[it]?.taskId ?: -1) != -1 }
+                field = on
+                if (!on) popped.clear()
+                publish()
+                after = state.windows.values.filter(::inApp).map { it.id }.toSet()
+            }
+            for (id in after - before) {
+                undocked(id)
+                intoTab(id, new = false, moved = false)
+            }
+            for (id in before - after) outOfTab(id)
+        }
+
+    /**
+     * With [shell] on, the guest activated a window in the strip: not the
+     * user's choice, as [selectTab] is. Called on the main thread.
+     */
+    @Volatile var guestSelectTab: (Int) -> Unit = { selectTab(it) }
+
     /** Selects a window's tab in the terminal screen; called on the main thread. */
     @Volatile override var selectTab: (Int) -> Unit = {}
 
@@ -118,7 +159,14 @@ class GuiSession internal constructor(
     // The link thread's commit work, against the display's frame interval as `output` last read it.
     private val hints = FrameHints(app)
 
-    private class View(val id: Int) {
+    private class View(
+        val id: Int,
+        /** The guest and the compositor instance it's a window of. */
+        val guest: String,
+        val instance: String,
+        /** It came with a replay: it was there before this connection. */
+        val restored: Boolean
+    ) {
         @Volatile var host: WindowHost? = null
 
         /** Under [lock]. */
@@ -146,8 +194,10 @@ class GuiSession internal constructor(
         app = app,
         monitors = monitors,
         lock = lock,
-        tabOf = { id -> state.windows[id]?.toplevel?.tab },
+        inApp = { id -> state.windows[id]?.let(::inApp) },
         isConnected = { link.connected },
+        // The shell's strip is the app's own; a tab is the compositor's to change.
+        canMoveOut = { shell || link.connected },
         send = link::send,
         moveOutOfTab = { id -> move(id, "") },
         activityOf = ::activity
@@ -216,6 +266,9 @@ class GuiSession internal constructor(
         shortcuts.update()
     }
 
+    // The guest the stream goes to: the active one can change before the link's thread is done with it.
+    @Volatile private var streamGuest = ""
+
     /** This guest's RAM is the app's to read, which the next [start] tells the compositor. */
     @Volatile var guestRam = false
 
@@ -225,6 +278,7 @@ class GuiSession internal constructor(
     /** Keeps the GUI stream connected through [dialer]; [hashes] has the compositor send content hashes to check. */
     override fun start(dialer: AgentDialer, hashes: Boolean) {
         started = true
+        streamGuest = guest().id
         link.start(dialer, hashes, guestRam, if (videoEncoding) video.limit else 0)
     }
 
@@ -234,7 +288,7 @@ class GuiSession internal constructor(
         started = false
         link.stop()
         video.close()
-        _ready.value = false
+        setReady(false)
         launches.disconnected()
         synchronized(lock) { forgetAcks() }
         if (closeWindows) {
@@ -243,7 +297,7 @@ class GuiSession internal constructor(
             synchronized(lock) {
                 state.windows.clear()
                 state.surfaces.clear()
-                publishTabs()
+                publish()
             }
         }
     }
@@ -261,7 +315,7 @@ class GuiSession internal constructor(
     // --- The link's thread ---
 
     override fun connected(hello: GuiMessage.Hello) {
-        _ready.value = false
+        setReady(false)
         // Each connection's encoders start over, and its seqs too.
         video.open()
         launches.connected(hello.instance)
@@ -271,7 +325,7 @@ class GuiSession internal constructor(
                 forgetAcks()
                 // A window still in its tab lost its move out of it with the last connection, and one docked as the guest stopped is gone.
                 dock.pruneAfterHello()
-                publishTabs()
+                publish()
             }
         }
         for (w in dropped) closeWindow(w.id)
@@ -315,13 +369,17 @@ class GuiSession internal constructor(
 
             is GuiMessage.Toplevel -> {
                 var oldTab: String? = null
+                val inShell: Boolean
                 val new = synchronized(lock) {
+                    inShell = shell
                     if (!msg.isDialog) oldTab = state.windows[msg.id]?.toplevel?.tab
-                    val new = state.toplevel(msg).also { if (it) views[msg.id] = View(msg.id) }
+                    val new = state.toplevel(msg).also {
+                        if (it) views[msg.id] = View(msg.id, streamGuest, state.instance.orEmpty(), restored = !_ready.value)
+                    }
                     val ended = launches.toplevel(msg)
                     // Its splash binds it once it sees the launch end; see disown for a splash that's gone.
-                    if (new && ended != null && owners.containsKey(ended.id)) views[msg.id]?.claimed = true
-                    if (!msg.isDialog) publishTabs()
+                    if (new && !inShell && ended != null && owners.containsKey(ended.id)) views[msg.id]?.claimed = true
+                    if (!msg.isDialog) publish()
                     new
                 }
                 if (msg.isDialog) return
@@ -329,11 +387,19 @@ class GuiSession internal constructor(
                 val retabbed = new || oldTab != msg.tab
                 // Only the echo that moves it ends a move; a title change may come first.
                 val moved = retabbed && moving.remove(msg.id)
-                if (msg.tab.isNotEmpty() && retabbed) undocked(msg.id)
+                if (msg.tab.isNotEmpty() && retabbed && !inShell) undocked(msg.id)
                 when {
+                    // In the shell the tab only says who started it.
+                    inShell && new -> openWindow(msg.id)
+
+                    inShell -> toplevelChanged(msg.id)
+
                     msg.tab.isNotEmpty() && retabbed -> intoTab(msg.id, new = new, moved = moved)
+
                     msg.tab.isEmpty() && !oldTab.isNullOrEmpty() -> outOfTab(msg.id)
-                    !new -> onMain("window ${msg.id.u}: title") { views[msg.id]?.host?.toplevelChanged() }
+
+                    !new -> toplevelChanged(msg.id)
+
                     views[msg.id]?.claimed != true -> openWindow(msg.id)
                 }
             }
@@ -349,7 +415,7 @@ class GuiSession internal constructor(
                         for (s in gone) views[s.window]?.renderer?.remove(t, s.id)
                         t.apply()
                     }
-                    if (window) publishTabs()
+                    if (window) publish()
                     window
                 }
                 video.forget(gone.map { it.id })
@@ -394,12 +460,12 @@ class GuiSession internal constructor(
                         guard("window ${v.id.u}: render") { r.render(t, state.surfaces.values.filter { it.window == v.id }, 0) }
                     }
                     t.apply()
-                    publishTabs()
+                    publish()
                     windows
                 }
                 video.forget(dropped.map { it.id })
                 for (w in windows) closeWindow(w.id)
-                _ready.value = true
+                setReady(true)
                 launches.ready()
                 launchPending()
             }
@@ -429,7 +495,7 @@ class GuiSession internal constructor(
             is GuiMessage.Activate -> {
                 val l = launches.activate(msg)
                 // A launch's splash handles its own activation.
-                if (l == null || !owners.containsKey(l.id)) onMain("window ${msg.window.u}: activate") { raise(msg.window) }
+                if (l == null || !owners.containsKey(l.id)) onMain("window ${msg.window.u}: activate") { raise(msg.window, byGuest = true) }
             }
 
             is GuiMessage.TextInput -> textInput(msg.state)
@@ -442,7 +508,7 @@ class GuiSession internal constructor(
 
     override fun disconnected(error: Throwable?) {
         Log.i(TAG, "disconnected${error?.let { ": ${it.message}" } ?: ""}")
-        _ready.value = false
+        setReady(false)
         // Sessions are per connection: the IME's edits would go nowhere.
         textInput(TextInputState.NONE)
         launches.disconnected()
@@ -536,23 +602,30 @@ class GuiSession internal constructor(
 
     // --- Windows ---
 
+    /** Under [lock]: whether [w] shows in the main screen, as a terminal's tab or in the shell's strip, and not in a task of its own. */
+    private fun inApp(w: GuiState.Window): Boolean = if (shell) w.id !in popped else w.toplevel.tab.isNotEmpty()
+
+    private fun inApp(id: Int): Boolean = synchronized(lock) { state.windows[id]?.let(::inApp) } == true
+
     /**
-     * Opens the toplevel's Android window, unless it shows in a tab:
-     * directly while a pocketnix window is visible, else through a
-     * notification.
+     * Opens the toplevel's Android window, unless it shows in the main
+     * screen: directly while a pocketnix window is visible, else through a
+     * notification, which one that's new in the shell's strip gets too.
      */
     private fun openWindow(id: Int) = onMain("window ${id.u}: open") {
-        val instance = synchronized(lock) {
-            val w = state.windows[id] ?: return@onMain
-            if (w.toplevel.tab.isNotEmpty() || views[id]?.let { it.host != null || it.claimed } != false) return@onMain
-            state.instance
-        } ?: return@onMain
+        val v = views[id] ?: return@onMain
+        if (v.host != null || v.claimed) return@onMain
+        if (inApp(id)) {
+            if (shell && !tasks.visible && !v.restored) tasks.notify(v.instance, id, title(id), inApp = true)
+            return@onMain
+        }
+        val instance = synchronized(lock) { state.instance?.takeIf { id in state.windows } } ?: return@onMain
         if (tasks.visible) {
             Log.i(TAG, "window ${id.u}: opening")
             tasks.open(instance, id)
         } else {
             Log.i(TAG, "window ${id.u}: no pocketnix window is visible; posting a notification")
-            tasks.notify(instance, id, title(id))
+            tasks.notify(instance, id, title(id), inApp = false)
         }
     }
 
@@ -565,7 +638,7 @@ class GuiSession internal constructor(
     private fun launchPending() = onMain("launching waiting windows") {
         if (!tasks.visible) return@onMain
         val ids = synchronized(lock) {
-            state.windows.values.filter { it.toplevel.tab.isEmpty() }.map { it.id }
+            state.windows.values.filterNot(::inApp).map { it.id }
                 .filter { id -> views[id]?.let { it.host == null && !it.closeAsked && !it.claimed } == true }
         }
         for (id in ids) if (!tasks.has(id, views[id]?.taskId ?: -1)) openWindow(id)
@@ -587,25 +660,49 @@ class GuiSession internal constructor(
         }
     }
 
-    /** Under [lock]: the windows in tabs changed, or their titles did. */
-    private fun publishTabs() {
-        _tabWindows.value = state.windows.values.filter { it.toplevel.tab.isNotEmpty() }
-            .map { WindowTab(it.id, it.toplevel.tab, title(it.toplevel)) }
+    /** Under [lock]: the windows changed, where they show, or what's known of them. */
+    private fun publish() {
+        // An id can come back for another window.
+        popped.retainAll(state.windows.keys)
+        val (inApp, ownTask) = state.windows.values.partition(::inApp).let { (a, b) -> a.map(::tab) to b.map(::tab) }
+        _tabWindows.value = inApp
+        _windows.value = GuiWindows(inApp, ownTask, complete = _ready.value)
     }
 
+    private fun tab(w: GuiState.Window): WindowTab {
+        val v = views[w.id]
+        return WindowTab(
+            w.id,
+            w.toplevel.tab,
+            title(w.toplevel),
+            app = w.toplevel.app,
+            launch = w.toplevel.launch,
+            host = v?.guest.orEmpty(),
+            instance = v?.instance.orEmpty(),
+            restored = v?.restored == true
+        )
+    }
+
+    private fun setReady(on: Boolean) = synchronized(lock) {
+        _ready.value = on
+        publish()
+    }
+
+    private fun toplevelChanged(id: Int) = onMain("window ${id.u}: title") { views[id]?.host?.toplevelChanged() }
+
     /**
-     * Window [id] now shows in a terminal tab: its own task goes, without
+     * Window [id] now shows in the main screen: its own task goes, without
      * the client hearing of it. A [new] window (a terminal just started it)
-     * gets its tab selected; one the user [moved] also brings the terminal
+     * gets its tab selected; one the user [moved] also brings the main
      * screen forward.
      */
     private fun intoTab(id: Int, new: Boolean, moved: Boolean) = onMain("window ${id.u}: into a tab") {
         tasks.unnotify(id)
         val v = views[id] ?: return@onMain
         when (val h = v.host) {
-            is GuiWindowActivity -> h.dismiss()
             null -> tasks.remove(id, v.taskId)
-            else -> {}
+            is TabWindowView -> {}
+            else -> h.dismiss()
         }
         v.taskId = -1
         if (moved) {
@@ -615,15 +712,15 @@ class GuiSession internal constructor(
         }
     }
 
-    /** Window [id] left its tab for a task of its own. */
+    /** Window [id] left the main screen for a task of its own. */
     private fun outOfTab(id: Int) = onMain("window ${id.u}: out of its tab") {
         (views[id]?.host as? TabWindowView)?.release()
         openWindow(id)
     }
 
-    /** Selects window [id]'s tab and brings the terminal screen forward, while Android lets pocketnix. */
-    private fun showTab(id: Int) {
-        selectTab(id)
+    /** Has [select] show window [id] in the main screen, and brings that forward, while Android lets pocketnix. */
+    private fun showTab(id: Int, select: (Int) -> Unit = selectTab) {
+        select(id)
         if (tasks.visible) tasks.showMainScreen()
     }
 
@@ -633,18 +730,15 @@ class GuiSession internal constructor(
 
     // --- From GuiWindowActivity, on the main thread ---
 
-    /** Binds an activity to toplevel [id] of [instance]; false when that window is gone or shows in a tab. */
-    internal fun bind(a: GuiWindowActivity, instance: String, id: Int): Boolean = guard("window ${id.u}: bind", false) {
-        if (!bindHost(a, id) { instance == state.instance && it.toplevel.tab.isEmpty() }) return@guard false
-        views[id]?.taskId = a.taskId
-        tasks.unnotify(id)
+    /** Binds [h], in task [taskId], to toplevel [id] of [instance]; false when that window is gone or shows in the main screen. */
+    internal fun bind(h: WindowHost, taskId: Int, instance: String, id: Int): Boolean = guard("window ${id.u}: bind", false) {
+        if (!bindHost(h, id) { instance == state.instance && !inApp(it) }) return@guard false
+        views[id]?.taskId = taskId
         true
     }
 
-    /** Binds a tab's view to window [id]; false when the window is gone or has left its tab. */
-    internal fun bindTab(t: TabWindowView, id: Int): Boolean = guard("window ${id.u}: bind a tab", false) {
-        bindHost(t, id) { it.toplevel.tab.isNotEmpty() }
-    }
+    /** Binds a view in the main screen to window [id]; false when the window is gone or has a task of its own. */
+    internal fun bindTab(h: WindowHost, id: Int): Boolean = guard("window ${id.u}: bind a tab", false) { bindHost(h, id, ::inApp) }
 
     /** Makes [h] what shows window [id], if [ok] for the window; the host it had stops showing it. */
     private inline fun bindHost(h: WindowHost, id: Int, ok: (GuiState.Window) -> Boolean): Boolean {
@@ -656,6 +750,7 @@ class GuiSession internal constructor(
         }
         views[id]?.closeAsked = false
         previous?.takeIf { it !== h }?.dismiss()
+        tasks.unnotify(id)
         return true
     }
 
@@ -801,11 +896,32 @@ class GuiSession internal constructor(
     /**
      * Moves window [id] into the terminal tab with agent id [tab], or ""
      * to a task of its own. The window moves when the compositor's
-     * `toplevel` says so, as after a replay.
+     * `toplevel` says so, as after a replay. With [shell] on, any [tab] means
+     * the strip, and the compositor has no part in it.
      */
     override fun move(id: Int, tab: String) {
+        if (shell) return if (tab.isEmpty()) popOut(id) else popIn(id)
         moving += id
         link.send(Gui.move(id, tab))
+    }
+
+    /** Takes window [id] out of the shell's strip, to a task of its own; nothing with [shell] off or for one that's out. */
+    fun popOut(id: Int) = guard("window ${id.u}: pop out") {
+        synchronized(lock) {
+            if (!shell || id !in state.windows || !popped.add(id)) return@guard
+            publish()
+        }
+        outOfTab(id)
+    }
+
+    /** Takes window [id] back into the shell's strip and shows it there; nothing for one that isn't out. */
+    fun popIn(id: Int) = guard("window ${id.u}: pop in") {
+        synchronized(lock) {
+            if (!popped.remove(id)) return@guard
+            publish()
+        }
+        undocked(id)
+        intoTab(id, new = false, moved = true)
     }
 
     /** A view showing tab window [id], for the terminal screen while that tab is selected; [release] it after. */
@@ -872,23 +988,42 @@ class GuiSession internal constructor(
             if (v.host != null && v.host !== a) return@guard false
             state.instance
         } ?: return@guard false
-        bind(a, instance, window).also { if (it) views[window]?.claimed = false }
+        bind(a, a.taskId, instance, window).also { if (it) views[window]?.claimed = false }
     }
 
-    /** Brings [window]'s task or tab forward, opening it when it has none; only while Android lets pocketnix. */
-    internal fun raise(window: Int) {
+    /**
+     * Brings [window]'s task or tab forward, opening it when it has none;
+     * only while Android lets pocketnix. [byGuest]: its client asked, not the
+     * user.
+     */
+    internal fun raise(window: Int, byGuest: Boolean = false) {
         if (!tasks.visible) return
         val v = views[window] ?: return
-        if (synchronized(lock) { state.windows[window]?.toplevel?.tab.orEmpty() }.isNotEmpty()) {
+        if (inApp(window)) {
             v.claimed = false
-            showTab(window)
+            showTab(window, if (shell && byGuest) guestSelectTab else selectTab)
             return
         }
         if (v.host != null && tasks.toFront(v.taskId)) return
         if (!v.claimed) openWindow(window)
     }
 
-    /** Starts entry [app] for a splash; it becomes a recent app. */
+    /**
+     * Opens app-list entry [entry]: brings its newest window forward, unless
+     * there's none or the user asked for a [newWindow] or an [action]; else
+     * starts the guest if it's off and launches it. Main thread only.
+     */
+    fun openApp(entry: String, action: String = "", newWindow: Boolean = false): AppOpening {
+        val open = if (newWindow || action.isNotEmpty()) null else synchronized(lock) { state.windows.values.lastOrNull { it.toplevel.app == entry }?.id }
+        if (open != null) {
+            raise(open)
+            return AppOpening.Raised(open)
+        }
+        val missing = app.guestLifecycle.startIfReady()
+        return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action)) else AppOpening.Missing(missing)
+    }
+
+    /** Starts entry [app]; it becomes a recent app. */
     internal fun launch(app: String, action: String): Launch {
         catalog.launched(app)
         shortcuts.update()

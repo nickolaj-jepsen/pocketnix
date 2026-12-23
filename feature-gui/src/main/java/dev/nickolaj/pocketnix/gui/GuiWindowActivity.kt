@@ -167,7 +167,7 @@ class GuiWindowActivity :
         }
         val window = intent.data?.let(::parse)
         // A card from an earlier session, or a window that closed while its notification waited.
-        if (window == null || !gui.bind(this, window.first, window.second)) {
+        if (window == null || !gui.bind(this, taskId, window.first, window.second)) {
             finishAndRemoveTask()
             return
         }
