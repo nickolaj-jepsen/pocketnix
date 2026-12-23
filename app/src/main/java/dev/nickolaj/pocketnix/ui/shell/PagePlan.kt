@@ -16,6 +16,8 @@ data class PageInputs(
     val target: Int? = null,
     val moving: Boolean = false,
     val overview: Boolean = false,
+    /** The pages are smaller than at rest outside the overview: it's open, or closing. */
+    val zoomed: Boolean = false,
     /** The pages of guest windows, whose buffers are what limits how many can live. */
     val guests: Set<Int> = emptySet(),
     /** The pages that have a live view now. */
@@ -31,7 +33,8 @@ data class PageInputs(
 /** The pages that are to have a live view, the most needed first, and what each is told. A page that isn't in it is let go. */
 fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
     PageFlags(
-        focused = page == i.settled && i.started && !i.overview,
+        // Out of the overview to another page, the old one mustn't have the focus back on the way.
+        focused = page == i.settled && i.started && !i.overview && (!i.zoomed || i.target == page),
         visible = i.started && (page == i.settled || i.moving || i.overview || page !in i.drawn),
         fullscreen = page == i.settled && i.fullscreen
     )

@@ -50,6 +50,14 @@ class PagePlanTest {
     }
 
     @Test
+    fun aClosingOverviewGivesTheFocusOnlyToThePageItGoesTo() {
+        val closing = rest.copy(zoomed = true, moving = true)
+        assertEquals(setOf(4), closing.copy(target = 4).focused())
+        assertEquals(emptySet<Int>(), closing.copy(target = 6).focused())
+        assertEquals("caught by a finger", emptySet<Int>(), closing.focused())
+    }
+
+    @Test
     fun aStoppedActivityShowsAndFocusesNothing() {
         val i = rest.copy(started = false, moving = true, drawn = emptySet())
         assertEquals(emptySet<Int>(), i.focused())

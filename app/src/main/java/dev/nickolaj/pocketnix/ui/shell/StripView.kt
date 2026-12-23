@@ -356,6 +356,7 @@ class StripView(
                 target = motion.target,
                 moving = motion.moving,
                 overview = overview,
+                zoomed = motion.zoom < 1f,
                 guests = guests,
                 warm = live,
                 drawn = indexes { it.drawn },
