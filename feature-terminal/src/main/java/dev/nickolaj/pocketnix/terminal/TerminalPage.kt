@@ -1,8 +1,10 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
@@ -45,7 +47,7 @@ internal class TerminalPage(
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, screen::modifiersChanged)
-    private val root = FrameLayout(context)
+    private val root = Root(context)
 
     /** See [TerminalPages.draft]. */
     val draft = screen.draft(tab)
@@ -72,9 +74,11 @@ internal class TerminalPage(
     init {
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
-        controller.onReopen = { id -> guard("reopening the terminal") { if (terminal.reopenTab(id) == null) actions.unreachable() } }
+        controller.onReopen = { id -> guard("reopening the terminal") { screen.reopen(id) } }
         controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
         controller.onDrawn = ::onDrawn
+        // So that the terminal's colour fills the gap around it too: see [TerminalController.create].
+        root.clipChildren = false
         root.addView(controller.create(), place)
         // Before the tab, whose size in cells they decide.
         controller.setTypeface(terminal.typeface.value)
@@ -182,6 +186,38 @@ internal class TerminalPage(
         m.open(x, y)
     }
 
+    /** Hands the terminal what begins beside it, in the gap. */
+    private inner class Root(context: Context) : FrameLayout(context) {
+        // From here into the terminal, for the whole of a touch.
+        private var dx = 0f
+        private var dy = 0f
+
+        private fun aim(e: MotionEvent, terminal: View) {
+            dx = e.x.coerceIn(terminal.left.toFloat(), maxOf(terminal.left, terminal.right - 1).toFloat()) - e.x - terminal.left
+            dy = e.y.coerceIn(terminal.top.toFloat(), maxOf(terminal.top, terminal.bottom - 1).toFloat()) - e.y - terminal.top
+        }
+
+        private fun moved(e: MotionEvent, hand: (MotionEvent) -> Boolean): Boolean {
+            val copy = MotionEvent.obtain(e)
+            copy.offsetLocation(dx, dy)
+            return hand(copy).also { copy.recycle() }
+        }
+
+        // What it does with a click is the terminal's.
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            val terminal = controller.view ?: return false
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) aim(e, terminal)
+            return moved(e, terminal::dispatchTouchEvent)
+        }
+
+        override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+            val terminal = controller.view ?: return false
+            aim(e, terminal)
+            return moved(e, terminal::dispatchGenericMotionEvent)
+        }
+    }
+
     /** Drops from a point in the terminal, where its [view] is. */
     private inner class ContextMenu(context: Context) {
         private var open by mutableStateOf(false)
@@ -214,7 +250,7 @@ internal class TerminalPage(
     }
 
     private companion object {
-        // Together they keep the first cell out of the corner's arc, which is round over 16 dp.
+        // Together they keep the first cell out of the corner's arc (`FrameDrawable.CORNER_DP`).
         const val GAP_X_DP = 6
         const val GAP_Y_DP = 4
     }

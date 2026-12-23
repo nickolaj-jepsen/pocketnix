@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import androidx.annotation.VisibleForTesting
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ExtraKeys
 import dev.nickolaj.pocketnix.coreui.FnKeys
@@ -56,6 +57,9 @@ internal class TerminalController(
     // Android ignores a keyboard asked for while a menu still has the window focus.
     private var keyboardAwaitsWindow = false
 
+    // The Enter still held was for an ended tab: its repeats aren't for the program that a reopen brings back.
+    private var enterUsed = false
+
     /** Whether the view keeps the screen on while it shows. */
     var keepScreenOn = false
         set(on) {
@@ -87,6 +91,22 @@ internal class TerminalController(
     /** See [TerminalSurface.Client.drawn]. */
     var onDrawn: () -> Unit = {}
 
+    /** Enter, or its key repeating, before the terminal sees it; true if an ended tab used it. */
+    @VisibleForTesting
+    fun enter(repeated: Boolean): Boolean {
+        if (!repeated) enterUsed = false
+        if (enterUsed) return true
+        val model = surface?.model
+        val tab = tabs.all().firstOrNull { it.model === model }
+        if (tab == null || tab.model.running || tab.kind == Tab.Kind.Console) return false
+        enterUsed = true
+        // Held since before the tab ended, it was meant for the program.
+        if (repeated) return true
+        // "[Process completed - press Enter]" closes the tab. A lost one's program may still run, and closing would end it.
+        if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
+        return true
+    }
+
     /** The text selected when More… was chosen, until [clearStoredSelection]. */
     fun storedSelection(): String? = surface?.storedSelection
 
@@ -99,7 +119,9 @@ internal class TerminalController(
 
     private val client = Client()
 
+    /** The view, for its parent to clip: the surface fills what it can reach with the colour its program set. */
     fun create(): View = Container().also { frame ->
+        frame.clipChildren = false
         frame.keepScreenOn = keepScreenOn
         frame.descendantFocusability = focusability()
         container = frame
@@ -289,16 +311,7 @@ internal class TerminalController(
 
                 KeyEvent.KEYCODE_VOLUME_UP -> modifiers.hold(Modifier.FN, true)
 
-                KeyEvent.KEYCODE_ENTER -> {
-                    // "[Process completed - press Enter]" closes the tab. A lost one's program may still run, and closing would end it.
-                    val model = surface?.model
-                    val tab = tabs.all().firstOrNull { it.model === model }
-                    if (tab != null && !tab.model.running && tab.kind != Tab.Kind.Console) {
-                        if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
-                        return true
-                    }
-                    return false
-                }
+                KeyEvent.KEYCODE_ENTER -> return enter(repeated = event.repeatCount > 0)
 
                 else -> return false
             }

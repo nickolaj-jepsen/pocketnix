@@ -139,6 +139,9 @@ class TerminalFeature(
     /** [GuestSessions.ensureTab]. */
     fun ensureTab() = sessions.ensureTab()
 
+    /** Whether the active guest runs, as far as its agent's dialer tells. */
+    val guestRuns: Boolean get() = dialer() != null
+
     /** [GuestSessions.reopen]. */
     fun reopenTab(id: Int): Tab? = sessions.reopen(id)
 

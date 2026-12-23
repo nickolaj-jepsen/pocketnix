@@ -144,6 +144,9 @@ internal class TerminalPages(
         modifierRevision++
     }
 
+    /** [TerminalUi.reopen]. */
+    fun reopen(tab: Int) = ui.reopen(tab)
+
     fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
 
     /** The extra keys for [c], and the composer with [draft] while it's open. */

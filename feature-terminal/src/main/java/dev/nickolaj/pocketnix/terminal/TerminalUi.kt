@@ -111,7 +111,7 @@ class TerminalUi(
     private val control: ControlChannel,
     scope: CoroutineScope,
     settings: TerminalSettings,
-    actions: TerminalActions,
+    private val actions: TerminalActions,
     /** The active engine's. */
     private val capabilities: StateFlow<EngineCapabilities>,
     density: (Context) -> Float = { it.resources.displayMetrics.density }
@@ -126,6 +126,22 @@ class TerminalUi(
 
     fun toggleComposer() {
         _composerOpen.value = !_composerOpen.value
+    }
+
+    /**
+     * The person wants tab [id] back, whose session the agent may still hold. While the link is down it waits: with the
+     * link every such tab comes back by itself.
+     */
+    fun reopen(id: Int) {
+        val up = control.link.value is ControlChannel.Link.Up
+        when {
+            up && feature.reopenTab(id) != null -> {}
+
+            // A VM's sessions end with it.
+            capabilities.value.localDisk && !feature.guestRuns -> tabs.close(id)
+
+            else -> actions.unreachable()
+        }
     }
 
     /** No page is left, and the next one starts with the keys alone. */

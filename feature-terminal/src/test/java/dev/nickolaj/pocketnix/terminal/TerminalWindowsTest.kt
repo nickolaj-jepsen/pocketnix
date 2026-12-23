@@ -219,4 +219,26 @@ class TerminalWindowsTest {
         await("the close") { it.entries.isEmpty() }
         assertNull(harness.failures.poll())
     }
+
+    private fun lost(): Tab {
+        val held = TabSession("A", "shell", null, "test", { null }, { _, _, _ -> }, existing = "s-1")
+        return harness.onHost { tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), held) }
+    }
+
+    @Test
+    fun reopeningALostTerminalOfAStoppedVmClosesIt() {
+        val tab = lost()
+        capabilities.value = EngineCapabilities.REMOTE.copy(localDisk = true)
+        harness.onHost { ui.reopen(tab.id) }
+        assertFalse(tab in tabs.all())
+    }
+
+    @Test
+    fun reopeningALostTerminalOfAMachineOutOfReachKeepsIt() {
+        val tab = lost()
+        capabilities.value = EngineCapabilities.REMOTE
+        harness.onHost { ui.reopen(tab.id) }
+        assertTrue(tab in tabs.all())
+        assertTrue(tab.session!!.canContinue)
+    }
 }

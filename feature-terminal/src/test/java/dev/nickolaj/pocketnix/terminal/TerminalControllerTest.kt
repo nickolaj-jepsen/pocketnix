@@ -32,13 +32,18 @@ class TerminalControllerTest {
 
     private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
 
+    private lateinit var shows: TerminalController
+
     private fun enter() = plain.made.single().client!!.onKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
 
+    private fun session(existing: String? = null, closed: MutableList<String> = mutableListOf()) = TabSession("desk", "shell", null, "test", { null }, { _, id, _ -> closed += id }, existing)
+
     /** Shows a tab of [session] whose stream has ended. */
-    private fun ended(session: TabSession?, reopened: MutableList<Int>): Tab {
+    private fun ended(session: TabSession, reopened: MutableList<Int>): Tab {
         val backend = QuietBackend()
         val tab = tabs.open(Tab.Kind.Pty("shell"), backend, session)
-        controller().apply { onReopen = { reopened += it } }.show(tab)
+        shows = controller().apply { onReopen = { reopened += it } }
+        shows.show(tab)
         backend.sink.onExit(null, null)
         tab.drainOutput()
         return tab
@@ -98,7 +103,7 @@ class TerminalControllerTest {
     fun enterOnALostTabGetsItsSessionBackAndEndsNothing() {
         val reopened = mutableListOf<Int>()
         val closed = mutableListOf<String>()
-        val held = TabSession("desk", "shell", null, "test", { null }, { _, id, _ -> closed += id }, existing = "s1")
+        val held = session("s1", closed)
         val tab = ended(held, reopened)
         assertTrue(enter())
         assertEquals(listOf(tab.id), reopened)
@@ -110,10 +115,29 @@ class TerminalControllerTest {
     @Test
     fun enterOnAnEndedTabClosesIt() {
         val reopened = mutableListOf<Int>()
-        val tab = ended(null, reopened)
+        val tab = ended(session(), reopened)
         assertTrue(enter())
         assertEquals(emptyList<Int>(), reopened)
         assertFalse(tab in tabs.all())
+    }
+
+    @Test
+    fun theEnterThatBroughtATabBackTypesNothingWhileHeld() {
+        val tab = ended(session("s1"), mutableListOf())
+        assertTrue(shows.enter(repeated = false))
+        assertTrue(tab.model.resume(QuietBackend()))
+        assertTrue(shows.enter(repeated = true))
+        assertFalse(shows.enter(repeated = false))
+        assertFalse(shows.enter(repeated = true))
+    }
+
+    @Test
+    fun anEnterHeldSinceBeforeTheEndNeitherReopensNorCloses() {
+        val reopened = mutableListOf<Int>()
+        val tab = ended(session("s1"), reopened)
+        assertTrue(shows.enter(repeated = true))
+        assertEquals(emptyList<Int>(), reopened)
+        assertTrue(tab in tabs.all())
     }
 
     @Test

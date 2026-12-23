@@ -305,7 +305,7 @@ class TerminalActions(
     private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
     /** Says that a terminal can't get its session back now. */
-    fun unreachable() = guard("saying the guest is out of reach") { toast("The guest can't be reached") }
+    fun unreachable() = guard("saying the guest is out of reach") { toast("The guest can't be reached. The terminal comes back once it can.") }
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 

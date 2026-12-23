@@ -478,4 +478,18 @@ class GuestSessionsTest {
         harness.onHost { tabs.close(tab.id) }
         assertEquals("s-1", guest.nextClose())
     }
+
+    @Test
+    fun aLostTabsSessionIsGoneOnceTheAgentThereKeepsNone() {
+        val before = guest()
+        connect(before)
+        val tab = opened(before)
+        lose(tab)
+        assertTrue(tab.session!!.canContinue)
+        harness.control.stop()
+        connect(guest(features = Protocol.FEATURES - Wire.FEATURE_TERMINAL))
+        linkUp()
+        assertFalse(tab.session!!.canContinue)
+        assertTrue(tab in tabs.all())
+    }
 }

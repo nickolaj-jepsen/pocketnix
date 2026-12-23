@@ -88,6 +88,8 @@ class GuestSessions(
         _restored.value = false
         val up = link
         if (up?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
+            // It keeps no sessions, so those of dropped tabs are gone.
+            if (up != null) continueTabs(emptyList())
             openFirst()
             // Without a link nothing is known of the agent.
             _restored.value = up != null
