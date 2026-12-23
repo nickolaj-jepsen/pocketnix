@@ -20,6 +20,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.ConsoleLog
@@ -44,6 +45,7 @@ import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
 import dev.nickolaj.pocketnix.ui.MainUi
+import dev.nickolaj.pocketnix.ui.shell.StripStore
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -81,6 +83,8 @@ class Vm internal constructor(
     private val app: Context,
     /** Where everything of the VM's runs: the main thread in the app. */
     main: CoroutineDispatcher = Dispatchers.Main.immediate,
+    /** The same thread, but never at once: see [StripStore]. */
+    posted: CoroutineDispatcher = Dispatchers.Main,
     private val engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
     diskFs: DiskFs = AndroidDiskFs(app.filesDir),
     /** Starts a foreground service; throws where Android refuses it. */
@@ -483,6 +487,9 @@ class Vm internal constructor(
 
     /** The main screen's state: the VM's and the features' contributions. */
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
+
+    /** The shell's windows, in its order; empty while [KnobRegistry.shell] is off. */
+    val strip = StripStore(scope, posted, settings.flow(KnobRegistry.shell), ui.windows, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, parts.tabs, parts::guestWindows)
 
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope

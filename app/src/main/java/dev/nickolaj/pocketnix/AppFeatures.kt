@@ -86,6 +86,7 @@ import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
 import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalActions
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.TerminalLinks
@@ -337,6 +338,17 @@ internal class AppFeatures(
         ManagedGuestOf(managed),
         uiOf = { f -> GuiUi(f.backends, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
     )
+
+    init {
+        session.guestSelectTab = { terminal.tabs.selectWindow(it, byGuest = true) }
+        scope.launch { settings.flow(KnobRegistry.shell).collect { session.shell = it } }
+    }
+
+    /** What the shell's strip shares with the old main screen: which tab or window is shown. */
+    val tabs: Tabs get() = terminal.tabs
+
+    /** The guest windows in the main screen, over both backends, at this moment. */
+    fun guestWindows(): List<WindowTab> = session.windows.value.inApp + backends.video.tabWindows.value
 
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)

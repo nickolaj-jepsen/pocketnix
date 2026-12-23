@@ -79,7 +79,7 @@ class SetupOptionsTest {
         val dir = Files.createTempDirectory(files.toPath(), "starting").toFile()
         before(dir)
         val local = FakeLocalEngine(phone.dialer).apply { this.unmet = unmet.toList() }
-        val vm = Vm(FakeContext(dir), Dispatchers.Unconfined, AppEngines(listOf(local), engines, debug) { error("this test has no SSH key") })
+        val vm = Vm(FakeContext(dir), Dispatchers.Unconfined, Dispatchers.Unconfined, AppEngines(listOf(local), engines, debug) { error("this test has no SSH key") })
         started += vm
         return vm to local
     }

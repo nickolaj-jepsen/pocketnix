@@ -51,7 +51,7 @@ internal class VmRig(
     @Volatile var serviceAnswers = true
     private lateinit var made: Vm
     val vm = runBlocking(main) {
-        Vm(context, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs, {
+        Vm(context, main, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs, {
             check(it !in refused) { "not from the background" }
             keepers += it
             if (it == VmService::class.java) thread.execute { if (serviceAnswers) made.serviceStarted() }

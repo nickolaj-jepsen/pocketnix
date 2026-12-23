@@ -104,8 +104,14 @@ object KnobRegistry {
         values = TERMINAL_ENGINES.map { it.id }
     )
 
+    /** The main screen is one strip of terminals and guest windows instead of tabs. */
+    val shell = Knob("shell", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
+    /** With [shell], a swipe from a side of the screen moves the strip; off leaves both sides to the guest. */
+    val shellEdges = Knob("shell.edges", KnobType.BOOL, true, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+
     // The knobs that are the app's own, not a feature's.
-    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks)
+    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks, shell, shellEdges)
 
     /**
      * Every knob of a build with [features], and [more] of the app's that it
@@ -135,7 +141,9 @@ object KnobRegistry {
         ),
         KnobRow(releaseUrl, "Release files URL", developer = true),
         KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
-        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
+        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true),
+        KnobRow(shell, "New shell", developer = true),
+        KnobRow(shellEdges, "Swipe from the screen's edges", onlyWith = shell, developer = true)
     )
 
     /**

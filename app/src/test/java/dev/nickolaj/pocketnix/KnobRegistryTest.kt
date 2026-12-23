@@ -193,6 +193,27 @@ class KnobRegistryTest {
     }
 
     @Test
+    fun theShellIsOffUntilADebugBuildTurnsItOn() {
+        val s = settings()
+        assertFalse(s[KnobRegistry.shell])
+        assertEquals("true", setKnob(s, "shell", "true"))
+        assertTrue(s[KnobRegistry.shell])
+        assertFalse("the same stored value in a release", settings(debug = false)[KnobRegistry.shell])
+    }
+
+    @Test
+    fun theShellsRowsAreADevelopersAndTheEdgesOnlyShowWithIt() {
+        val rows = KnobRegistry.rows.associateBy { it.knob.id }
+        assertEquals("New shell", rows.getValue("shell").label)
+        assertTrue(rows.getValue("shell").developer)
+        assertTrue(rows.getValue("shell.edges").developer)
+        assertEquals("shell", rows.getValue("shell.edges").onlyWith?.id)
+        val release = KnobRegistry.rows.shown(local = true, settings(debug = false)::visible).map { it.knob.id }
+        assertFalse("shell" in release)
+        assertFalse("shell.edges" in release)
+    }
+
+    @Test
     fun aDebugOnlyKnobReadsItsDefaultInRelease() {
         settings().guestRam = false
         assertTrue(settings(debug = false).guestRam)
