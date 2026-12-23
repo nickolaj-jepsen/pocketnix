@@ -150,8 +150,10 @@ internal class TerminalController(
     // A size change reflows the whole scrollback: apply a pinch's at most every [TEXT_SIZE_DELAY_MS].
     private var textSizePending = false
     private val applyTextSize = Runnable {
-        saveTextSize()
-        surfaces.values.forEach { it.setTextSize(textSize) }
+        guard("the text size") {
+            saveTextSize()
+            surfaces.values.forEach { it.setTextSize(textSize) }
+        }
     }
 
     private fun saveTextSize() {

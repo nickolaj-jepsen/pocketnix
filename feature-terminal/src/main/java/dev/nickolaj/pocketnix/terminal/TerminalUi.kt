@@ -230,7 +230,9 @@ class TerminalUi(
         return chipMenu(tab) + tools + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
     }
 
-    private fun closeWindow(tab: Tab) = if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)
+    private fun closeWindow(tab: Tab) = guard("closing the terminal") {
+        if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)
+    }
 
     private fun shownTitle(tab: Tab) = tab.title + if (tab.ended) " (ended)" else ""
 
