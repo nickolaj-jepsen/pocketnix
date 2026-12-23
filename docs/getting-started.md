@@ -324,8 +324,9 @@ at another machine asks the same question.
 Switching guests under ⋮ → Guests ends the tabs and windows of the one you leave. A
 VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
 the app's connection: what runs in its terminals goes on, and they come back when you
-connect again. The phone's Reboot, boot menu, console and System and
-updates aren't offered, since they'd be about the phone's VM.
+connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
+The phone's Reboot, boot menu, console and System and updates aren't offered, since
+they'd be about the phone's VM.
 
 ### Watching a machine
 

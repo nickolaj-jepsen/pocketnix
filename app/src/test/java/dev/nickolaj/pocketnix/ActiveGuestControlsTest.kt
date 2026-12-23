@@ -223,11 +223,9 @@ class ActiveGuestControlsTest {
 
     @Test
     fun aStopWithoutPowerAsksAboutDisconnecting() {
-        for (keeps in listOf(true, false)) {
-            val question = stopQuestion(emptyList(), terminals = true, power = false, keepsTerminals = keeps, name = "Desk")!!
-            assertTrue(question, "Disconnect from Desk" in question)
-            assertEquals(question, keeps, "come back" in question)
-        }
+        val questions = listOf(true, false).map { stopQuestion(emptyList(), terminals = true, power = false, keepsTerminals = it, name = "Desk")!! }
+        for (question in questions) assertTrue(question, "Disconnect from Desk" in question)
+        assertEquals("one for each fate of its terminals", 2, questions.toSet().size)
     }
 
     @Test

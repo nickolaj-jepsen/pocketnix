@@ -60,7 +60,7 @@ fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keeps
     val what = when {
         power -> "Stop the VM? The guest shuts down and every tab ends."
         !terminals -> "Disconnect from $name? It keeps running."
-        keepsTerminals -> "Disconnect from $name? It keeps running, and so does what runs in its terminals. They come back when you connect again."
+        keepsTerminals -> "Disconnect from $name? It keeps running, and so does what runs in its terminals."
         else -> "Disconnect from $name? It keeps running, but its tabs end, and what runs in them may too."
     }
     return "$what ${closingWindows(titles)}".trim()
