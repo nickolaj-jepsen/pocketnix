@@ -3,6 +3,8 @@ package dev.nickolaj.pocketnix.core
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.Resources
+import android.util.DisplayMetrics
 import java.io.File
 
 /** What the app's stores use of a phone: [files] as its files directory, and preference files in memory. */
@@ -18,6 +20,13 @@ class FakeContext(private val files: File) : ContextWrapper(null) {
     override fun getFilesDir(): File = files
 
     override fun getApplicationContext() = this
+
+    @Suppress("DEPRECATION")
+    private val resources = object : Resources(null, null, null) {
+        override fun getDisplayMetrics() = DisplayMetrics()
+    }
+
+    override fun getResources(): Resources = resources
 
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = synchronized(preferences) { preferences.getOrPut(name) { MemoryPrefs() } }
 
