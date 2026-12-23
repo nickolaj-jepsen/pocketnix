@@ -397,6 +397,8 @@ class StripView(
 
         val guests = indexes { it.key?.kind == WindowKind.WINDOW || it.key?.kind == WindowKind.DESKTOP }
         val live = indexes { it.live }
+        // The one in front has it once the strip rests, along with its size.
+        val fullscreen = indexes { it.full || (it !== pages[rested] && it.key != null && it.key in strip?.fullscreen.orEmpty()) }
         val wanted = pagePlan(
             PageInputs(
                 count = pages.size,
@@ -409,7 +411,7 @@ class StripView(
                 guests = guests,
                 warm = live,
                 drawn = indexes { it.drawn },
-                fullscreen = pages[rested].full,
+                fullscreen = fullscreen,
                 started = started
             )
         )
@@ -425,7 +427,7 @@ class StripView(
             }
         }
         // What loses the focus hears it before what gets it.
-        val flags = pages.withIndex().associate { (i, p) -> p to (wanted[i] ?: PageFlags()) }
+        val flags = pages.withIndex().associate { (i, p) -> p to (wanted[i] ?: PageFlags(fullscreen = i in fullscreen)) }
         for ((p, f) in flags) if (!f.focused) p.flags(f)
         for (i in steps.leave) pages[i].leave()
         for (i in steps.open) {

@@ -122,6 +122,7 @@ class StripStore(
         // The console is selected for want of another tab, and has no window until someone opens it.
         if (!wasSaved && (selected.kind != WindowKind.CONSOLE || selected in _entries.value)) change(StripEvent.Go(Target.Window(selected), By.GUEST))
         running = true
+        tabs.led = true
         early.forEach(::change)
         early.clear()
         update()
@@ -132,6 +133,7 @@ class StripStore(
         picked = null
         if (!running) return
         running = false
+        tabs.led = false
         flush()
         val focused = _strip.value.focusedKey
         val window = guiWindows().firstOrNull { it.key == focused }
@@ -143,10 +145,12 @@ class StripStore(
     }
 
     private fun update(e: StripEvent? = null) {
+        // Before what's still to be taken, which would move the strip out of the hand that just took hold of it.
+        if (e == StripEvent.Held) change(e)
         if (guest.value.id != _strip.value.host) load()
         take()
         takePick()
-        e?.let(::change)
+        if (e != null && e != StripEvent.Held) change(e)
         follow()
         save()
     }

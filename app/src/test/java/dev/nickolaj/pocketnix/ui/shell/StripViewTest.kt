@@ -233,7 +233,7 @@ class StripViewTest {
         view.drag(3f)
         view.started = false
         assertEquals(listOf("held", "settled b"), told)
-        assertEquals(PageFlags(), page("b").flags)
+        assertEquals(PageFlags(focused = true), page("b").flags)
         view.started = true
         assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
     }
@@ -325,10 +325,21 @@ class StripViewTest {
     fun aNeighboursFullScreenIsNotTheShells() {
         start("abc", at = "b")
         page("a").askFullscreen(true)
-        assertFalse(page("a").flags.fullscreen)
         assertEquals(emptyList<Front>(), fronts)
         go("a")
         assertTrue(fronts.last().fullscreen)
+    }
+
+    @Test
+    fun aWindowIsStillInFullScreenOnceItIsOutOfSight() {
+        start("abcde", at = "b")
+        val b = page("b")
+        b.askFullscreen(true)
+        go("a")
+        assertFalse(fronts.last().fullscreen)
+        assertEquals(PageFlags(fullscreen = true), b.flags)
+        go("e")
+        assertEquals("let go", PageFlags(fullscreen = true), b.flags)
     }
 
     @Test

@@ -24,8 +24,8 @@ data class PageInputs(
     val warm: Set<Int> = emptySet(),
     /** Those of [warm] that have their first picture. */
     val drawn: Set<Int> = emptySet(),
-    /** The settled page is to have the whole screen. */
-    val fullscreen: Boolean = false,
+    /** The pages whose windows are in full screen, which only the settled one has the room for. */
+    val fullscreen: Set<Int> = emptySet(),
     /** The activity is started. */
     val started: Boolean = true
 )
@@ -34,9 +34,11 @@ data class PageInputs(
 fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
     PageFlags(
         // Out of the overview to another page, the old one mustn't have the focus back on the way.
-        focused = page == i.settled && i.started && !i.overview && (!i.zoomed || i.target == page),
+        // Also while the activity is stopped: it would come back as a landing, which takes the keyboard and the composer's focus.
+        focused = page == i.settled && !i.overview && (!i.zoomed || i.target == page),
         visible = i.started && (page == i.settled || i.moving || i.overview || page !in i.drawn),
-        fullscreen = page == i.settled && i.fullscreen
+        // Also out of sight: an app told otherwise leaves full screen for good.
+        fullscreen = page in i.fullscreen
     )
 }
 

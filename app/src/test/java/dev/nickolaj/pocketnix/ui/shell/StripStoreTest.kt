@@ -24,10 +24,13 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -485,5 +488,22 @@ class StripStoreTest {
         onMain { open().also { listed(it, host = "desk") } }
         await("the save") { wrote.get() && !File(root, "desk").exists() }
         assertEquals(1, store.row.size)
+    }
+
+    /** What shows the strip lets go of it once it's shown one that nobody holds. */
+    @Test
+    fun aHoldComesBeforeTheListsItFindsWaiting() {
+        val one = onMain { open() }
+        listed(one)
+        val store = store()
+        await("the terminal") { store.row == listOf("${one.id}") }
+        val held = ArrayList<Boolean>()
+        onMain {
+            CoroutineScope(scope.coroutineContext + Dispatchers.Unconfined).launch { store.entries.drop(1).collect { held += store.strip.value.held } }
+            listed(one)
+            store.send(StripEvent.Held)
+        }
+        assertEquals(setOf(true), onMain { held.toSet() })
+        assertTrue(store.strip.value.held)
     }
 }

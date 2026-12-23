@@ -164,7 +164,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val close = { guard("shell: closing the overview") { closeOverview() } }
         // Over the pages while it's searched: the keyboard leaves no room under them.
         val behind = if (searching) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
-        if (overview) Box(Modifier.fillMaxSize().background(behind), Alignment.BottomCenter) { OverviewPane(vm, close, Modifier.fillMaxWidth()) }
+        // Takes the touches, which would go to the pages it covers.
+        val touches = if (searching) Modifier.pointerInput(Unit) {} else Modifier
+        if (overview) Box(Modifier.fillMaxSize().background(behind).then(touches), Alignment.BottomCenter) { OverviewPane(vm, close, Modifier.fillMaxWidth()) }
     }
     private val barView = composed(R.id.shell_bar) { Bar() }
     private val footer = composed(R.id.shell_footer) {

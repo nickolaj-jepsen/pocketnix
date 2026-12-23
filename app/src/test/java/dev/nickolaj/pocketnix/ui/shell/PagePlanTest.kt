@@ -58,9 +58,9 @@ class PagePlanTest {
     }
 
     @Test
-    fun aStoppedActivityShowsAndFocusesNothing() {
+    fun aStoppedActivityShowsNothingAndKeepsTheFocus() {
         val i = rest.copy(started = false, moving = true, drawn = emptySet())
-        assertEquals(emptySet<Int>(), i.focused())
+        assertEquals(rest.focused(), i.focused())
         assertEquals(emptySet<Int>(), i.visible())
         assertEquals(setOf(3, 4, 5), i.warm())
     }
@@ -95,8 +95,8 @@ class PagePlanTest {
     }
 
     @Test
-    fun onlyTheSettledPageHasTheWholeScreen() {
-        assertEquals(setOf(4), pagePlan(rest.copy(fullscreen = true, moving = true)).filterValues { it.fullscreen }.keys)
+    fun aWindowStaysInFullScreenWhileAnotherPageIsInFront() {
+        assertEquals(setOf(3), pagePlan(rest.copy(fullscreen = setOf(3))).filterValues { it.fullscreen }.keys)
     }
 
     @Test
