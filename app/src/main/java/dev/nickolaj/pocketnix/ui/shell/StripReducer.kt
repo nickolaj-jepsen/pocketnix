@@ -97,7 +97,9 @@ private fun Strip.spotFor(n: Seen, list: StripEvent.Windows, batch: Long): Int {
         return after(terminal) { c -> c.windows.any { it.isOpenedBy(opener) } }
     }
     // Nobody asked for one of these just now, so it has nothing to do with the focused one.
-    if (n.origin == Origin.Restored || list.existing || focusedPlace?.sameApp(n) != true) return columns.size
+    if (n.origin == Origin.Restored || list.existing) return columns.size
+    val from = focusedPlace
+    if (from == null || (n.origin != Origin.User && !from.sameApp(n))) return columns.size
     val focused = columns.indexOfFirst { Focus.On(it.id) == focus }
     return after(focused) { c -> c.id.n >= batch && c.windows.any { it.sameApp(n) } }
 }

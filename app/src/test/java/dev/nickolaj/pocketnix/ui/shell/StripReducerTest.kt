@@ -46,8 +46,14 @@ class StripReducerTest {
     // --- Where a new window goes ---
 
     @Test
-    fun aNewTerminalGoesToTheEnd() {
-        assertEquals(listOf("t1", "t2", "t3"), two.terminals(term("t1"), term("t2"), term("t3")).row)
+    fun aTerminalThePersonOpensGoesRightOfTheWindowTheyAreIn() {
+        assertEquals(listOf("t1", "t3", "t2"), two.terminals(term("t1"), term("t2"), term("t3")).row)
+        assertEquals(listOf("t1", "t2", "w1", "t3"), two.guest(win("w1", app = "mail")).go("w1").terminals(term("t1"), term("t2"), term("t3")).row)
+    }
+
+    @Test
+    fun aTerminalOpenedFromTheLauncherGoesToTheEnd() {
+        assertEquals(listOf("t1", "t2", "t3"), two.reduce(StripEvent.Go(Target.Launcher, By.USER)).terminals(term("t1"), term("t2"), term("t3")).row)
     }
 
     @Test
