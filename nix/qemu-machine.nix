@@ -22,9 +22,13 @@ writeShellApplication {
     chmod u+w "$dir/disk.img"
     truncate -s 8G "$dir/disk.img"
     truncate -s 64M "$dir/vars.fd"
+    # On a busy machine, devices and services take longer to come up under TCG than systemd's
+    # defaults allow, and what waits for them (zram swap, say) is skipped without a failed unit.
+    slow="systemd.default_device_timeout_sec=600 rd.systemd.default_device_timeout_sec=600 systemd.default_timeout_start_sec=600"
     # acpi=off: Google's kernel has no ACPI, so edk2 must hand it QEMU's device tree.
     exec qemu-system-aarch64 \
       -M virt,acpi=off -cpu max -m 2048 \
+      -smbios "type=11,value=io.systemd.boot.kernel-cmdline-extra=$slow" \
       -drive if=pflash,format=raw,readonly=on,file=${qemu}/share/qemu/edk2-aarch64-code.fd \
       -drive if=pflash,format=raw,file="$dir/vars.fd" \
       -drive if=none,id=disk,file="$dir/disk.img",format=raw \
