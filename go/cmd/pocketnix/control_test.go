@@ -844,7 +844,7 @@ func TestControlShellGoSendsItsTarget(t *testing.T) {
 	}
 }
 
-// The dump of an app from before the shell has no shell line, and reads as it did.
+// An app without the shell has no shell line in its dump.
 func TestControlDumpReadsWithAndWithoutTheShellLine(t *testing.T) {
 	c, d := testControl(t)
 	const head = "state=Running phase=Running(host=phone) link=Up host=phone\nguest reboots=2\n"
