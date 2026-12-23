@@ -121,7 +121,10 @@
                 left = end - time.monotonic()
                 if left <= 0 or not select.select([self.s], [], [], left)[0]:
                     return False
-                b = self.s.recv(1 << 20)
+                try:
+                    b = self.s.recv(1 << 20)
+                except (BrokenPipeError, ConnectionResetError):
+                    b = b""  # An answer crossed the end; all that was sent before it has been read.
                 if not b:
                     raise EOFError
                 self.buf += b
@@ -186,7 +189,10 @@
             self.send(JSON, json.dumps(msg).encode())
 
         def presented(self, seq):
-            self.send(PRESENTED, struct.pack(">Q", seq))
+            try:
+                self.send(PRESENTED, struct.pack(">Q", seq))
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The stream has ended, and what it said before that is still to be read.
 
         def want_json(self, kind, timeout=30, answer=True):
             """Reads on, answering units, until a JSON message of this type comes."""
