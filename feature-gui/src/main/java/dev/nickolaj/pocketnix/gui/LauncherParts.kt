@@ -46,6 +46,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The apps the launcher shows for [query], by name. */
 fun AppCatalog.matching(query: String): List<AppEntry> = apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
 
+/** What the keyboard's Go opens of [found], the apps the launcher shows for [query]: the first, which is any app while the query is blank. */
+internal fun goTarget(query: String, found: List<AppEntry>): AppEntry? = found.firstOrNull().takeIf { query.isNotBlank() }
+
 /** The picture of icon [key] as it was cached at [size] pixels; null when there's none. Reads a file. */
 fun AppCatalog.picture(key: String, size: Int): Bitmap? = icon(key, size)?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
 

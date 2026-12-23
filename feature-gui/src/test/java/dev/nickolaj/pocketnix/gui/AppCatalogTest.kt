@@ -110,4 +110,13 @@ class AppCatalogTest {
         assertEquals("", AppEntry.parse(e.toJson().put("icon", "../../etc"))!!.icon)
         assertNull(AppEntry.parse(e.toJson().put("id", "a/b")))
     }
+
+    @Test
+    fun goOpensTheFirstAppOfASearchAndNothingWithoutOne() {
+        val c = catalog()
+        c.update(listOf(foot, calc, hidden))
+        assertEquals(calc, goTarget("cal", c.matching("cal")))
+        assertNull(goTarget("panel", c.matching("panel")))
+        assertNull(goTarget(" ", c.matching(" ")))
+    }
 }

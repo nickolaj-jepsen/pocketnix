@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -36,20 +39,27 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.coreui.searchGlyph
 import dev.nickolaj.pocketnix.feature.gui.R
 
 /**
  * The guest's apps one to a line, with a search field below them. [header] scrolls with the apps,
  * above them, and so does [note], which says why there are none or that they won't start. With [packages], what nixpkgs
- * has for the query follows them. [open], [pin] and [runInTab] run on the main thread, unguarded.
+ * has for the query follows them. The query goes once an app opens, or the list is no longer [inFront]. [open], [pin] and [runInTab] run on the main thread, unguarded.
  */
 @Composable
 fun LauncherList(
@@ -57,6 +67,7 @@ fun LauncherList(
     guest: ManagedGuest,
     packages: Boolean,
     note: String?,
+    inFront: Boolean,
     open: (AppEntry, String, Boolean) -> Unit,
     pin: (AppEntry) -> Unit,
     runInTab: (String) -> Unit,
@@ -74,13 +85,20 @@ fun LauncherList(
     val fetching = rememberCoroutineScope()
     // What was found shows above the keyboard, whatever the header's height.
     val firstFound = if (note == null) 1 else 2
+    val focus = LocalFocusManager.current
+    val start = { app: AppEntry, action: String, newWindow: Boolean ->
+        query = ""
+        focus.clearFocus()
+        open(app, action, newWindow)
+    }
+    LaunchedEffect(inFront) { if (!inFront) query = "" }
     LaunchedEffect(query) { list.scrollToItem(if (query.isBlank()) 0 else firstFound) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
             // An app's id is never empty.
             item(key = "") { Box(Modifier.padding(bottom = 16.dp)) { header() } }
             if (note != null) item { Text(note, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(apps, key = { it.id }) { app -> AppRow(gui, app, revision, open, pin) }
+            items(apps, key = { it.id }) { app -> AppRow(gui, app, revision, start, pin) }
             if (query.isNotBlank()) {
                 if (packages) {
                     item { NixpkgsResults(guest, runner, query, fetching) }
@@ -89,22 +107,38 @@ fun LauncherList(
                 }
             }
         }
-        if (searches) LauncherSearch(query, { query = it })
+        if (searches) {
+            LauncherSearch(query, { query = it }) {
+                // What nixpkgs has isn't opened this way: that would start a download.
+                goTarget(query, apps)?.let { app -> guard("launcher: open ${app.id}") { start(app, "", false) } } ?: focus.clearFocus()
+            }
+        }
     }
 }
 
 /** What a launcher says when no app matches the query. */
 const val NO_MATCH = "No apps match."
 
-/** The search field for the guest's apps. */
+/** The search field for the guest's apps. With [onGo], which is unguarded, the keyboard has a Go key that calls it. */
 @Composable
-fun LauncherSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LauncherSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, onGo: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     TextField(
         value = query,
         onValueChange = onQuery,
         placeholder = { Text("Search apps") },
         leadingIcon = { Canvas(Modifier.size(24.dp)) { searchGlyph(colors.onSurfaceVariant) } },
+        trailingIcon = if (query.isEmpty()) {
+            null
+        } else {
+            {
+                IconButton({ onQuery("") }, Modifier.size(48.dp).semantics { contentDescription = "Clear the search" }) {
+                    Canvas(Modifier.size(24.dp)) { rotate(45f) { plusGlyph(colors.onSurfaceVariant) } }
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = if (onGo == null) ImeAction.Default else ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = onGo?.let { go -> { go() } }),
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         colors = TextFieldDefaults.colors(

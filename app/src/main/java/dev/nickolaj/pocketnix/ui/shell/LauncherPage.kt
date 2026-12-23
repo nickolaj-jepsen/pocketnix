@@ -107,6 +107,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             guest = gui.managedGuest,
             packages = config?.managedFlake != null && status.phase is VmPhase.Running,
             note = header.note,
+            inFront = inFront,
             open = { app, action, newWindow -> vm.appOpener.open(app, action, newWindow) },
             pin = { app -> pinApp(context, session, app) },
             runInTab = { command -> guard("launcher: run $command") { gui.runInTab(command) } },
