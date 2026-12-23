@@ -9,7 +9,7 @@ import org.junit.Test
 class StripMotionTest {
     private fun motion(at: Int = 0, last: Int = 5) = StripMotion(density = 2f).apply {
         pitch = 1000f
-        pagesChanged(last, 0)
+        pagesChanged(emptyList(), (0..last).toList())
         jump(at)
     }
 
@@ -179,7 +179,7 @@ class StripMotionTest {
     @Test
     fun aPageInsertedToTheLeftDoesNotMoveWhatTheFingerHolds() {
         val m = dragged(1, -400f)
-        m.pagesChanged(last = 6, by = 1)
+        m.pagesChanged(listOf(0, 1, 2), listOf(0, 9, 1, 2))
         assertEquals(2.4f, m.position, 0.001f)
         m.drag(-500f)
         assertEquals(2.5f, m.position, 0.001f)
@@ -189,15 +189,49 @@ class StripMotionTest {
     fun aFlightKeepsItsPageWhenOneIsInsertedToTheLeft() {
         val m = motion()
         m.go(2, 0)
-        m.pagesChanged(last = 6, by = 1)
+        m.pagesChanged(listOf(0, 1, 2), listOf(9, 0, 1, 2))
         m.land()
         assertEquals(3f, m.position, 0f)
     }
 
     @Test
+    fun aFlightKeepsItsPageWhenOneIsInsertedOnTheWay() {
+        val m = motion()
+        m.go(3, 0)
+        m.frame(50_000_000)
+        val at = m.position
+        assertTrue("$at", at in 0.5f..1.4f)
+        m.pagesChanged(listOf(0, 1, 2, 3, 4), listOf(0, 1, 9, 2, 3, 4))
+        assertEquals(4, m.target)
+        m.frame(50_000_000)
+        assertEquals("without a jump", at, m.position, 0.001f)
+        m.frame(51_000_000)
+        // 1 ms at the old spring's 17 pages a second; from a standstill it would be a fortieth of this.
+        assertTrue("nor a stop", m.position - at > 0.01f)
+        m.land()
+        assertEquals(4f, m.position, 0f)
+    }
+
+    @Test
+    fun aFlightWhosePageWentLandsOnTheOneToItsLeft() {
+        val m = motion()
+        m.go(3, 0)
+        m.pagesChanged(listOf(0, 1, 2, 3, 4), listOf(0, 1, 2, 4))
+        assertEquals(2, m.target)
+    }
+
+    @Test
+    fun aCancelledDragGoesBackToItsPageThoughOneCameBesideIt() {
+        val m = dragged(1, -600f)
+        m.pagesChanged(listOf(0, 1, 2), listOf(0, 1, 9, 2))
+        assertEquals("page 2 stays under the finger", 2.6f, m.position, 0.001f)
+        assertEquals(1, m.cancel(0))
+    }
+
+    @Test
     fun aStripAtRestStaysWithinFewerPages() {
         val m = motion(at = 5)
-        m.pagesChanged(last = 2, by = 0)
+        m.pagesChanged(listOf(0, 1, 2, 3, 4, 5), listOf(0, 1, 2))
         assertEquals(2f, m.position, 0f)
     }
 

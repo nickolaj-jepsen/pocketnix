@@ -26,8 +26,14 @@ class StripMotion(private val density: Float) {
 
     // Where the strip would be under the finger if its ends didn't resist, at the start of the drag.
     private var grabbed: Float? = null
+
+    // The page the drag began on. A page inserted beside it can part it from [grabbed], which goes with the one under the finger.
+    private var home = 0
     private var flight: Flight? = null
     private var restZoom = 1f
+
+    // When [position] and [zoom] were right.
+    private var clock = 0L
 
     val dragging: Boolean get() = grabbed != null
     val moving: Boolean get() = dragging || flight != null
@@ -58,6 +64,7 @@ class StripMotion(private val density: Float) {
             position > last -> last + (position - last) / RESISTANCE
             else -> position
         }
+        home = position.roundToInt().coerceIn(0, last)
     }
 
     /** The finger is [dx] pixels from where it was at [grab]. */
@@ -84,14 +91,14 @@ class StripMotion(private val density: Float) {
         // Never back against the fling, however far the finger had gone the other way.
         val to = if (v > 0) maxOf(projected, ceil(position).toInt()) else minOf(projected, floor(position).toInt())
         // A fling always gets somewhere, though the finger caught the strip a hair before the page it came from.
-        return if (to == from.roundToInt() && sign(position - from) == sign(v)) to + sign(v).toInt() else to
+        return if (to == home && sign(position - from) == sign(v)) to + sign(v).toInt() else to
     }
 
-    /** The touch was taken away: back to where it was grabbed. Returns that page. */
+    /** The touch was taken away: back to the page it was grabbed on. Returns that page. */
     fun cancel(now: Long): Int {
-        val to = (grabbed ?: return target ?: position.roundToInt()).roundToInt().coerceIn(0, last)
-        fly(to, 0f, now, restZoom)
-        return to
+        if (grabbed == null) return target ?: position.roundToInt()
+        fly(home, 0f, now, restZoom)
+        return home
     }
 
     /** Springs to page [to] and [zoomTo], from any finger and at the speed it has. */
@@ -100,6 +107,7 @@ class StripMotion(private val density: Float) {
     private fun fly(to: Int, speed: Float, now: Long, zoomTo: Float) {
         grabbed = null
         restZoom = zoomTo
+        clock = now
         flight = Flight(position, speed, to.coerceIn(0, last), zoom, zoomTo, now)
     }
 
@@ -115,6 +123,7 @@ class StripMotion(private val density: Float) {
     fun frame(now: Long): Boolean {
         val f = flight ?: return false
         val t = f.seconds(now)
+        clock = now
         position = f.position(t)
         zoom = f.zoom(t)
         val there = t > MIN_FLIGHT_S && abs(position - f.to) * step() < REST_PX && abs(zoom - f.zoomTo) < REST_ZOOM
@@ -122,13 +131,20 @@ class StripMotion(private val density: Float) {
         return flight != null
     }
 
-    /** The pages changed: they are [last] + 1, and what stood under the finger is [by] further on ([reanchor]). */
-    fun pagesChanged(last: Int, by: Int) {
-        this.last = last.coerceAtLeast(0)
+    /** The pages [before] became [after]. What stands in front stays put, and a flight and a [cancel] still end on the page they had. */
+    fun <T> pagesChanged(before: List<T>, after: List<T>) {
+        fun moved(page: Int) = (page + reanchor(page.toFloat(), before, after)).coerceIn(0, last)
+        last = after.lastIndex.coerceAtLeast(0)
+        val by = reanchor(position, before, after)
         position += by
         grabbed = grabbed?.plus(by)
-        flight = flight?.let { it.copy(from = it.from + by, to = (it.to + by).coerceIn(0, this.last)) }
-        if (!moving) position = position.coerceIn(0f, this.last.toFloat())
+        home = moved(home)
+        flight = flight?.let { f ->
+            val to = moved(f.to)
+            // Another distance to go needs a new spring: this one would jump.
+            if (to == f.to + by) f.copy(from = f.from + by, to = to) else Flight(position, f.speed(f.seconds(clock)), to, zoom, f.zoomTo, clock)
+        }
+        if (!moving) position = position.coerceIn(0f, last.toFloat())
     }
 
     companion object {
