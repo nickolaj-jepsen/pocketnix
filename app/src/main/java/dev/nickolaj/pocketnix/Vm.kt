@@ -47,6 +47,7 @@ import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
 import dev.nickolaj.pocketnix.ui.MainUi
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
+import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.StripStore
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
@@ -495,7 +496,8 @@ class Vm internal constructor(
 
     /** Opens the guest's apps for the shell's launcher page and its overview. */
     internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->
-        AppOpener(scope, strip.strip, strip::send, active.guest, ::startIfReady, gui.wayland::openApp, gui.wayland.launches, gui::keyOf) {
+        gui.wayland.launched = { strip.send(StripEvent.Launch(it)) }
+        AppOpener(scope, strip.strip, strip::send, active.guest, ::startIfReady, { app, action, newWindow -> gui.wayland.openApp(app, action, newWindow, tell = false) }, gui.wayland.launches, gui::keyOf) {
             gui.active.first { it.launcher == null }::open
         }
     }

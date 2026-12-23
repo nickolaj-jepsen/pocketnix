@@ -46,14 +46,11 @@ internal data class OverviewPlan(
 /** The cards stand in the middle of what's left over the pane, in a pages' place [height] pixels high. */
 internal fun overviewPlan(height: Int, density: Float): OverviewPlan {
     val cards = (height * StripGeometry.OVERVIEW_ZOOM).roundToInt()
-    val caption = (CAPTION_DP * density).roundToInt()
+    val caption = (StripCaptions.ROOM_DP * density).roundToInt()
     val left = height - cards - caption - (PANE_DP * density).roundToInt()
     val top = caption + left.coerceAtLeast(0) / 2
     return OverviewPlan(top, top + cards)
 }
-
-/** A page's icon and title over it, with their distance. */
-private const val CAPTION_DP = 34
 
 /** The search field and a row of apps. */
 private const val PANE_DP = 156

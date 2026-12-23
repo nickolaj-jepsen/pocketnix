@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The shell's composed views: each keeps its saved state under its own id. -->
+    <item name="shell_launcher" type="id" />
+    <item name="shell_pane" type="id" />
+    <item name="shell_bar" type="id" />
+    <item name="shell_footer" type="id" />
+    <item name="shell_banners" type="id" />
+    <item name="shell_dialogs" type="id" />
+</resources>

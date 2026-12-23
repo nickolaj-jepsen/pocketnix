@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.KnobRegistry
+import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.guard
@@ -158,21 +159,21 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private var strip = newStrip()
-    private val pane = composed {
+    private val pane = composed(R.id.shell_pane) {
         val close = { guard("shell: closing the overview") { closeOverview() } }
         // Over the pages while it's searched: the keyboard leaves no room under them.
         val behind = if (searching) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
         if (overview) Box(Modifier.fillMaxSize().background(behind), Alignment.BottomCenter) { OverviewPane(vm, close, Modifier.fillMaxWidth()) }
     }
-    private val barView = composed { Bar() }
-    private val footer = composed {
+    private val barView = composed(R.id.shell_bar) { Bar() }
+    private val footer = composed(R.id.shell_footer) {
         val p = page
         if (p != null && chrome.footer) {
             key(p) { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() } }
         }
     }
-    private val banners = composed { BannerOverlay(vm, Modifier.fillMaxWidth()) }
-    private val dialogs = composed { Dialogs() }
+    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, Modifier.fillMaxWidth()) }
+    private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
     init {
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -192,14 +193,15 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
     }
 
-    private fun composed(content: @Composable () -> Unit) = ComposeView(activity).apply {
+    private fun composed(id: Int, content: @Composable () -> Unit) = ComposeView(activity).apply {
+        this.id = id
         setContent {
             PocketnixTheme { CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content) }
         }
     }
 
     private fun newStrip(): StripView {
-        val launcher = composed { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { LauncherPage(vm, Modifier.fillMaxSize()) } }
+        val launcher = composed(R.id.shell_launcher) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { LauncherPage(vm, Modifier.fillMaxSize()) } }
         return StripView(activity, launcher, ShellColors.of(activity), callbacks, density)
     }
 

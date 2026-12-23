@@ -36,7 +36,7 @@ internal class AppOpener(
     guest: StateFlow<GuestRecord>,
     /** Starts the guest if it's off; what it still needs when it can't. */
     private val startGuest: () -> List<Requirement>,
-    /** [dev.nickolaj.pocketnix.gui.GuiSession.openApp]. */
+    /** [dev.nickolaj.pocketnix.gui.GuiSession.openApp], which leaves telling the strip to this. */
     private val openApp: (app: String, action: String, newWindow: Boolean) -> AppOpening,
     private val launches: Launches,
     /** The strip's name for a guest window that's in it. */

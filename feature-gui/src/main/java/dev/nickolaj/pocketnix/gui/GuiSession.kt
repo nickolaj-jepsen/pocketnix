@@ -1113,23 +1113,24 @@ class GuiSession internal constructor(
     /**
      * Opens app-list entry [entry]: brings its newest window forward, unless
      * there's none or the user asked for a [newWindow] or an [action]; else
-     * starts the guest if it's off and launches it. Main thread only.
+     * starts the guest if it's off and launches it. Without [tell], [launched]
+     * doesn't hear of it. Main thread only.
      */
-    fun openApp(entry: String, action: String = "", newWindow: Boolean = false): AppOpening {
+    fun openApp(entry: String, action: String = "", newWindow: Boolean = false, tell: Boolean = true): AppOpening {
         val open = if (newWindow || action.isNotEmpty()) null else synchronized(lock) { state.windows.values.lastOrNull { it.toplevel.app == entry }?.id }
         if (open != null) {
             raise(open)
             return AppOpening.Raised(open)
         }
         val missing = app.guestLifecycle.startIfReady()
-        return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action)) else AppOpening.Missing(missing)
+        return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action, tell)) else AppOpening.Missing(missing)
     }
 
     /** Starts entry [app]; it becomes a recent app. */
-    internal fun launch(app: String, action: String): Launch {
+    internal fun launch(app: String, action: String, tell: Boolean = true): Launch {
         catalog.launched(app)
         shortcuts.update()
-        return launches.start(app, action).also { launched(it.id) }
+        return launches.start(app, action).also { if (tell) launched(it.id) }
     }
 
     /** The app-list entry toplevel [window] belongs to, if the list has it. */
