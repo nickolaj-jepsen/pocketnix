@@ -103,6 +103,21 @@ class StripMotionTest {
     }
 
     @Test
+    fun aFlingBackFromMidFlightDoesNotSkipThePageItLeft() {
+        val m = motion(2)
+        m.go(1, 0)
+        var now = 0L
+        while (m.position > 1.8f) {
+            now += 10_000_000
+            m.frame(now)
+        }
+        assertTrue("caught at ${m.position}", m.position in 1.55f..1.8f)
+        m.grab()
+        m.drag(-20f)
+        assertEquals(2, m.release(-701f, now))
+    }
+
+    @Test
     fun aSpeedThatIsNoNumberIsNoFling() {
         assertEquals(1, dragged(1, -100f).release(Float.NaN, 0))
     }

@@ -90,8 +90,9 @@ class StripMotion(private val density: Float) {
         val projected = (position + v * PROJECTION_S).roundToInt()
         // Never back against the fling, however far the finger had gone the other way.
         val to = if (v > 0) maxOf(projected, ceil(position).toInt()) else minOf(projected, floor(position).toInt())
-        // A fling always gets somewhere, though the finger caught the strip a hair before the page it came from.
-        return if (to == home && sign(position - from) == sign(v)) to + sign(v).toInt() else to
+        // A fling always gets somewhere, though the finger caught the strip a hair before the page it was landing on.
+        val landing = abs(from - home) < LANDING
+        return if (landing && to == home && sign(position - from) == sign(v)) to + sign(v).toInt() else to
     }
 
     /** The touch was taken away: back to the page it was grabbed on. Returns that page. */
@@ -154,6 +155,9 @@ class StripMotion(private val density: Float) {
 
         /** How long a fling is taken to go on at its speed, to choose the page. */
         const val PROJECTION_S = 0.18f
+
+        /** How near a page, in pages, a strip caught in flight counts as there. */
+        private const val LANDING = 0.1f
         private const val STIFFNESS = 16f
         private const val MIN_FLIGHT_S = 0.1f
         private const val MAX_FLIGHT_S = 1.5f
