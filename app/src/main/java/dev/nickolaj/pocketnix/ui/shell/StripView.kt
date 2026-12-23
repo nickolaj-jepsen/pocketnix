@@ -162,6 +162,9 @@ class StripView(
         isFocusableInTouchMode = true
         descendantFocusability = FOCUS_BEFORE_DESCENDANTS
         defaultFocusHighlightEnabled = false
+        // Focusable, it would otherwise be a thing of its own to a screen reader, over all its pages.
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        setBackgroundColor(colors.backdrop)
     }
 
     /** What's kept free around a [page], the bar at the bottom among it, and around one with the whole screen: [ShellInsets.padding]'s two cases, in pixels. */
@@ -175,6 +178,7 @@ class StripView(
     fun colors(c: ShellColors) {
         if (c == colors) return
         colors = c
+        setBackgroundColor(c.backdrop)
         launcherHolder.paint(c)
         for (h in holders.values) h.paint(c)
     }
