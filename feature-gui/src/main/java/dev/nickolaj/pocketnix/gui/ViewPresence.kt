@@ -40,7 +40,7 @@ internal class ViewPresence(private val what: String, private val view: FrameLay
             override fun onViewAttachedToWindow(v: View) {
                 v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
                 // Keys go to the focused view: take it from the terminal once this has been placed.
-                s.view.post { if (focused) s.view.requestFocus() }
+                s.view.post { guard("$what: view focus") { if (focused) s.view.requestFocus() } }
             }
 
             override fun onViewDetachedFromWindow(v: View) {
