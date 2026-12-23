@@ -4,7 +4,9 @@ import kotlin.math.abs
 
 /**
  * What the touch on a [GhosttyView] may still do, from its first finger down to its last one up. One that stops a fling
- * is neither a tap nor a click, and one that pinched doesn't scroll, also not with the finger left after the pinch.
+ * is neither a tap nor a click, and one that pinched doesn't scroll, also not with the finger left after the pinch. One
+ * that began on rows scrolled back to is the view's throughout: a program that reads the mouse doesn't get what is left
+ * of it at the bottom.
  */
 internal class TerminalTouch(
     /** A second tap this soon after one isn't another: it would open a link twice. */
@@ -15,10 +17,12 @@ internal class TerminalTouch(
     private var pinched = false
     private var longPressed = false
     private var stoppedFling = false
+    private var scrolledBack = false
     private var tappedAt: Long? = null
 
-    /** The first finger is down, on a fling with [flingRowsLeft] to go, 0 without one. */
-    fun down(flingRowsLeft: Int) {
+    /** The first finger is down, on a fling with [flingRowsLeft] to go, 0 without one, and on a view [scrolledBack] or at its bottom. */
+    fun down(flingRowsLeft: Int, scrolledBack: Boolean) {
+        this.scrolledBack = scrolledBack
         remainder = 0f
         scrolled = false
         pinched = false
@@ -48,8 +52,11 @@ internal class TerminalTouch(
     /** Whether its last speed may become a fling. */
     val flings: Boolean get() = !pinched
 
+    /** Whether its scroll is for a program that reads the mouse. */
+    val reachesProgram: Boolean get() = !scrolledBack
+
     /** Whether it is a click for a program that reads the mouse. */
-    val clicks: Boolean get() = !scrolled && !pinched && !longPressed && !stoppedFling
+    val clicks: Boolean get() = reachesProgram && !scrolled && !pinched && !longPressed && !stoppedFling
 
     /** Whether the tap it ended in at [ms] counts. */
     fun taps(ms: Long): Boolean {
@@ -59,6 +66,13 @@ internal class TerminalTouch(
         return true
     }
 }
+
+/**
+ * Whether a program that reads the mouse ([mouseTracking]) gets it, from a view whose [GhosttyGrid.topRow] this is: rows
+ * scrolled back to aren't on its screen, so a click there would hit something else, and a scroll that went to it would
+ * leave no way back to the bottom.
+ */
+internal fun programGetsMouse(mouseTracking: Boolean, topRow: Int): Boolean = mouseTracking && topRow == 0
 
 /**
  * The rows a fling may go from a view whose [GhosttyGrid.topRow] and [GhosttyGrid.scrollOffset] these are: up to the

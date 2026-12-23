@@ -251,19 +251,24 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     private fun onLifted(e: MotionEvent) {
         val m = model ?: return
-        if (m.mouseTracking && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && touch.clicks) {
+        if (programGetsMouse(m) && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && touch.clicks) {
             sendMouse(e, MOUSE_PRESS, MOUSE_LEFT)
             sendMouse(e, MOUSE_RELEASE, MOUSE_LEFT)
         }
     }
 
+    private fun programGetsMouse(m: GhosttyModel) = programGetsMouse(m.mouseTracking, grid.topRow)
+
+    private fun touchReachesProgram(m: GhosttyModel) = programGetsMouse(m) && touch.reachesProgram
+
     private fun onDrag(e: MotionEvent, dy: Float): Boolean {
         val m = model ?: return true
+        val toProgram = touchReachesProgram(m)
         // A held mouse button is its motion; a finger never is, as no press came before it.
-        if (m.mouseTracking && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
+        if (toProgram && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
             sendMouse(e, MOUSE_MOTION, MOUSE_LEFT)
         } else {
-            scrollBy(e, touch.drag(dy, renderer.lineSpacing))
+            scrollBy(e, touch.drag(dy, renderer.lineSpacing), toProgram)
         }
         return true
     }
@@ -274,10 +279,10 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         stopFling()
         // The edges are where the terminal is now, not where it was drawn last.
         pump()
-        val tracking = m.mouseTracking
-        val range = if (tracking) -grid.rows / 2..grid.rows / 2 else flingRange(grid.topRow, grid.scrollOffset)
+        val toProgram = touchReachesProgram(m)
+        val range = if (toProgram) -grid.rows / 2..grid.rows / 2 else flingRange(grid.topRow, grid.scrollOffset)
         scroller.fling(0, 0, 0, -(velocityY * FLING_SCALE).toInt(), 0, 0, range.first, range.last)
-        fling = Fling(m, e, tracking).also(::post)
+        fling = Fling(m, e, toProgram).also(::post)
         return true
     }
 
@@ -291,7 +296,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     /** Scrolls [m] on as [scroller] says, by rows and not to one: output moves the rows on meanwhile. */
-    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val tracking: Boolean) : Runnable {
+    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val toProgram: Boolean) : Runnable {
+        private val tracking = m.mouseTracking
         private val alternate = m.alternateScreen
         private val returns = m.returnsToBottom
         private var lastY = 0
@@ -308,8 +314,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             val more = scroller.computeScrollOffset()
             val rows = scroller.currY - lastY
             lastY = scroller.currY
-            scrollBy(e, rows)
-            if (!tracking && rows > 0 && grid.topRow == 0) {
+            scrollBy(e, rows, toProgram)
+            if (!toProgram && rows > 0 && grid.topRow == 0) {
                 stopFling()
             } else if (more) {
                 post(this)
@@ -324,13 +330,14 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         touch.longPressed()
     }
 
-    private fun scrollBy(e: MotionEvent, rowsDown: Int) {
+    /** Scrolls the program that reads the mouse, with [toProgram], or else less and its like, or the view. */
+    private fun scrollBy(e: MotionEvent, rowsDown: Int, toProgram: Boolean) {
         val m = model ?: return
         if (rowsDown == 0) return
         val up = rowsDown < 0
         val rows = abs(rowsDown)
         when {
-            m.mouseTracking -> repeat(rows) { sendWheel(e, up) }
+            toProgram -> repeat(rows) { sendWheel(e, up) }
 
             // What makes less scroll, which takes the alternate screen without a mouse.
             m.alternateScreen -> repeat(rows) { m.scrollKey(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -361,8 +368,9 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (model != null && event.isFromSource(InputDevice.SOURCE_MOUSE) && event.action == MotionEvent.ACTION_SCROLL) {
-            scrollBy(event, if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0f) -WHEEL_ROWS else WHEEL_ROWS)
+        val m = model ?: return false
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.action == MotionEvent.ACTION_SCROLL) {
+            scrollBy(event, if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0f) -WHEEL_ROWS else WHEEL_ROWS, programGetsMouse(m))
             return true
         }
         return false
@@ -371,7 +379,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val m = model ?: return true
-        if (event.action == MotionEvent.ACTION_DOWN) touch.down(stopFling())
+        if (event.action == MotionEvent.ACTION_DOWN) touch.down(stopFling(), grid.topRow < 0)
         if (selection.active) {
             selection.touched(event)
             recognize(event)
@@ -386,7 +394,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
                 event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> client.pasteRequested()
 
-                m.mouseTracking -> when (event.action) {
+                touchReachesProgram(m) -> when (event.action) {
                     MotionEvent.ACTION_DOWN -> sendMouse(event, MOUSE_PRESS, MOUSE_LEFT)
                     MotionEvent.ACTION_UP -> sendMouse(event, MOUSE_RELEASE, MOUSE_LEFT)
                     MotionEvent.ACTION_MOVE -> sendMouse(event, MOUSE_MOTION, MOUSE_LEFT)
@@ -540,7 +548,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             val rows = if (keyCode == KeyEvent.KEYCODE_PAGE_UP) -grid.rows else grid.rows
             val now = event.eventTime
             val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
-            scrollBy(down, rows)
+            scrollBy(down, rows, programGetsMouse(m))
             down.recycle()
             return true
         }
