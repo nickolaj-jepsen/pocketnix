@@ -54,7 +54,8 @@ close, where tabs and Android tasks each have their own.
   the bar. The `shell.edges` knob leaves the edges to Android and the apps.
 - A swipe up on the bar opens the overview.
 - Back goes one page to the left, and leaves the app at the first. It never closes
-  a window or reaches the app in it.
+  a window or reaches the app in it. Android's Back button closes the keyboard
+  first; its Back gesture leaves the keyboard as it is.
 - An app with the full screen gets the edges too. A swipe up from the bottom
   brings the bar, and Back or a touch on the app takes it away.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to

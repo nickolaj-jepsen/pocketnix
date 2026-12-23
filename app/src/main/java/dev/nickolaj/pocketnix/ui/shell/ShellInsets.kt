@@ -9,7 +9,10 @@ data class SystemInsets(
     val systemGestures: Sides = Sides(),
     val mandatoryGestures: Sides = Sides(),
     val cutout: Sides = Sides()
-)
+) {
+    /** Back is a gesture at the sides. With buttons Android has none there. */
+    val backGesture: Boolean get() = systemGestures.left > 0 && systemGestures.right > 0
+}
 
 /** What the shell does with Android's bars and edges. */
 data class ShellInsets(
@@ -23,8 +26,7 @@ data class ShellInsets(
 
 /** [fullscreen] is the settled page's, [edges] the edges' setting. */
 fun shellInsets(system: SystemInsets, density: Float, fullscreen: Boolean, edges: Boolean): ShellInsets {
-    // With buttons Android has no gestures at the sides.
-    val gestures = system.systemGestures.left > 0 && system.systemGestures.right > 0
+    val gestures = system.backGesture
     val cutout = system.cutout
     val bars = system.navigationBars
     val padding = if (fullscreen) {

@@ -23,7 +23,7 @@ class ShellBack(private val activity: ComponentActivity, private val onBack: () 
         if (started) return
         started = true
         if (Build.VERSION.SDK_INT >= OVERLAY_SDK) {
-            // Over the keyboard's own callback, so that Back skips the keyboard.
+            // Over the keyboard's own callback, as [BackOrder] decides about the keyboard too.
             activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, overlay)
         } else {
             activity.onBackPressedDispatcher.addCallback(callback)

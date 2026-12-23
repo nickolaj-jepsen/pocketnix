@@ -4,11 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackOrderTest {
-    private fun back(index: Int = 2, selection: Boolean = false, overview: Boolean = false, barRevealed: Boolean = false) = BackOrder.step(index, overview, barRevealed) { selection }
+    private fun back(index: Int = 2, selection: Boolean = false, overview: Boolean = false, barRevealed: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, overview, barRevealed, keyboard) { selection }
 
     @Test
     fun aSelectionEndsFirst() {
-        assertEquals(BackOrder.Step.DONE, back(selection = true, overview = true, barRevealed = true))
+        assertEquals(BackOrder.Step.DONE, back(selection = true, overview = true, barRevealed = true, keyboard = true))
+    }
+
+    @Test
+    fun theKeyboardClosesBeforeWhatItIsOpenOver() {
+        assertEquals(BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true))
+        assertEquals("the overview's search", BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true, overview = true))
+        assertEquals("the first page", BackOrder.Step.HIDE_KEYBOARD, back(index = 0, keyboard = true))
     }
 
     @Test

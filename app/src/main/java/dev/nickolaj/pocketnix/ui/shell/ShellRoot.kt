@@ -493,8 +493,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private fun goBack() {
         val s = store.strip.value
-        when (BackOrder.step(s.stops.indexOf(s.focus), overview, revealed) { page?.endSelection() == true }) {
+        val typing = keyboard.target > 0 && !system.backGesture
+        when (BackOrder.step(s.stops.indexOf(s.focus), overview, revealed, typing) { page?.endSelection() == true }) {
             BackOrder.Step.DONE -> {}
+
+            BackOrder.Step.HIDE_KEYBOARD -> hideKeyboard()
 
             BackOrder.Step.CLOSE_OVERVIEW -> showOverview(false)
 
