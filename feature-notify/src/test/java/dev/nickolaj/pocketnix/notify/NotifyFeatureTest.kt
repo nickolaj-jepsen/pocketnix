@@ -118,12 +118,16 @@ class NotifyFeatureTest {
         private val conns = LinkedBlockingQueue<FakeConn>()
 
         @Volatile var refusing: String? = null
+
+        /** It reads requests and answers none but pings. */
+        @Volatile var silent = false
         private val agent = FakeAgent { c ->
             if (c.hello.optString("stream") != Wire.STREAM_CONTROL) return@FakeAgent
             conns.put(c)
             while (true) {
                 val req = c.readJson() ?: break
                 val type = req.optString("type")
+                if (silent && type != Wire.TYPE_PING) continue
                 val code = refusing.takeIf { type != Wire.TYPE_PING }
                 if (code != null) c.sendError("no", code, req.getInt("id")) else c.send(JSONObject().put("type", type).put("id", req.getInt("id")))
                 // Last, so what a test sends once it has the request follows its answer.
@@ -217,6 +221,8 @@ class NotifyFeatureTest {
 
     @Test
     fun aChosenActionWhoseLinkEndsAtOnceSaysSo() = Asker(requests).use { asker ->
+        // An answer that beats the link's end leaves nothing to say.
+        asker.silent = true
         val notices = Notices()
         val feature = NotifyFeature(notices)
         Watched(asker).use { desk ->
