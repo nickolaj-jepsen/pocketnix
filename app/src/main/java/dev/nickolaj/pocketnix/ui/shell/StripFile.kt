@@ -65,6 +65,12 @@ class StripFile(private val dir: File) {
         }
     }
 
+    /** Forgets the saved strip, and the directory if that leaves it empty. */
+    fun delete() {
+        File(dir, NAME).delete()
+        dir.delete()
+    }
+
     companion object {
         const val NAME = "shell.json"
         const val MAX_BYTES = 256 * 1024
