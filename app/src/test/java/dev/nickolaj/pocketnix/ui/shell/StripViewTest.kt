@@ -1,0 +1,386 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import android.graphics.Bitmap
+import android.view.View
+import androidx.compose.runtime.Composable
+import dev.nickolaj.pocketnix.core.FakeContext
+import dev.nickolaj.pocketnix.core.Origin
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageHost
+import dev.nickolaj.pocketnix.coreui.PageView
+import dev.nickolaj.pocketnix.coreui.ShellPage
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** On the JVM no view has a size, so a flight is over as soon as it begins. Windows `a`, `b`… stand in the order of their column ids. */
+class StripViewTest {
+    private inner class Page(val id: String, private val host: PageHost) : PageView {
+        override val view = View(context)
+        override val footer: @Composable () -> Unit = {}
+        override val keepsKeyboard = id in keepers
+        var flags = PageFlags()
+        var covered = 0
+        var released = 0
+        private var still: ((Bitmap?) -> Unit)? = null
+
+        override fun flags(f: PageFlags) {
+            flags = f
+            if (f.focused) focuses += id
+        }
+
+        override fun covered(px: Int) {
+            covered = px
+        }
+
+        override fun still(scale: Float, done: (Bitmap?) -> Unit) {
+            still = done
+        }
+
+        override fun toggleKeyboard() {}
+
+        override fun endSelection() = false
+
+        override fun release() {
+            released++
+            live -= id
+        }
+
+        fun drawn() = host.drawn()
+
+        fun askFullscreen(on: Boolean) = host.fullscreen(on)
+
+        fun handOverStill() = still!!.invoke(null)
+    }
+
+    private val context = FakeContext(File("."))
+    private val keepers = setOf("a", "b")
+    private val broken = HashSet<String>()
+
+    /** These ask for the whole screen as they open. */
+    private val greedy = HashSet<String>()
+    private val pages = HashMap<String, Page>()
+
+    /** The pages that are open, in the order they were opened. */
+    private val live = ArrayList<String>()
+    private val focuses = ArrayList<String>()
+    private val told = ArrayList<String>()
+    private val fronts = ArrayList<Front>()
+    private var strip = Strip("phone")
+
+    private val callbacks = object : StripCallbacks {
+        override fun held() = send(StripEvent.Held).also { told += "held" }
+
+        override fun settled(at: Focus) {
+            told += "settled ${name(at)}"
+            send(StripEvent.Settled(at))
+        }
+
+        override fun go(to: Focus) {}
+
+        override fun close(key: WindowKey) {}
+
+        override fun fullscreen(key: WindowKey, on: Boolean) = send(StripEvent.Fullscreen(key, on))
+
+        override fun front(front: Front) {
+            fronts += front
+        }
+
+        override fun keyboard(stays: Boolean) {
+            told += if (stays) "keyboard stays" else "keyboard goes"
+        }
+    }
+
+    private val view = StripView(context, View(context), ShellColors(0, 0, 0, 0), callbacks, density = 1f)
+
+    private fun name(f: Focus) = strip.shown.firstOrNull { Focus.On(it.id) == f }?.current?.key?.id ?: "launcher"
+
+    private fun key(id: String) = WindowKey("phone", WindowKind.WINDOW, id)
+
+    private fun entry(id: String) = WindowEntry(
+        key(id),
+        id,
+        id,
+        id,
+        Origin.User,
+        page = ShellPage { _, host ->
+            if (id in broken) error("no page for $id")
+            live += id
+            if (id in greedy) host.fullscreen(true)
+            Page(id, host).also { pages[id] = it }
+        }
+    )
+
+    private fun show() = view.show(strip, strip.shown.mapNotNull { it.current?.key }.associateWith { entry(it.id) })
+
+    private fun send(e: StripEvent) {
+        strip = strip.reduce(e)
+        show()
+    }
+
+    private fun windows(ids: String) = send(StripEvent.Windows("phone", setOf(WindowKind.WINDOW), ids.map { Seen(key("$it"), "$it", "$it", Origin.Restored) }, emptySet(), complete = true))
+
+    private fun go(id: String) = send(StripEvent.Go(Target.Window(key(id)), By.USER))
+
+    private fun page(id: String) = pages.getValue(id)
+
+    /** Windows [ids] with [at] in front, all drawn. */
+    private fun start(ids: String, at: String) {
+        view.started = true
+        windows(ids)
+        go(at)
+        live.toList().forEach { page(it).drawn() }
+        told.clear()
+        fronts.clear()
+        focuses.clear()
+    }
+
+    @Test
+    fun theFrontPageAndItsNeighboursAreLive() {
+        start("abcde", at = "c")
+        assertEquals(setOf("b", "c", "d"), live.toSet())
+        assertEquals(PageFlags(focused = true, visible = true), page("c").flags)
+        assertEquals(PageFlags(), page("b").flags)
+    }
+
+    @Test
+    fun aFourthGuestWindowOpensOnlyOnceTheLeavingOneIsReleased() {
+        start("abcde", at = "c")
+        go("d")
+        assertEquals(setOf("b", "c", "d"), live.toSet())
+        assertEquals(0, page("b").released)
+        page("b").handOverStill()
+        assertEquals(1, page("b").released)
+        assertEquals(setOf("c", "d", "e"), live.toSet())
+    }
+
+    @Test
+    fun aPageWantedAgainBeforeItsStillStaysOpen() {
+        start("abcde", at = "c")
+        go("d")
+        go("c")
+        page("b").handOverStill()
+        assertEquals(0, page("b").released)
+        assertEquals(setOf("b", "c", "d"), live.toSet())
+    }
+
+    @Test
+    fun aPageThatNeverDrewIsLetGoWithoutAStill() {
+        view.started = true
+        windows("abcde")
+        go("c")
+        go("d")
+        assertEquals(setOf("c", "d", "e"), live.toSet())
+    }
+
+    @Test
+    fun aDragHoldsTheStripAndSettlesItOnce() {
+        start("abc", at = "b")
+        view.grab()
+        assertTrue(strip.held)
+        view.drag(3f)
+        view.release(0f)
+        assertEquals(listOf("held", "keyboard stays", "settled a"), told)
+        assertFalse(strip.held)
+        assertEquals("a", strip.focusedKey?.id)
+        assertEquals(listOf("a"), focuses)
+    }
+
+    @Test
+    fun aCancelledDragSettlesWhereItBegan() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(3f)
+        view.cancel()
+        assertEquals(listOf("held", "settled b"), told)
+    }
+
+    @Test
+    fun aMoveByKeyEndsTheDragWithoutSettlingIt() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(3f)
+        go("c")
+        view.release(0f)
+        assertEquals(listOf("held", "keyboard goes"), told)
+        assertEquals("c", name(fronts.last().at))
+    }
+
+    @Test
+    fun aMoveToThePageInFrontEndsTheDragToo() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(3f)
+        go("b")
+        assertFalse(view.moving)
+        assertEquals("b", strip.focusedKey?.id)
+    }
+
+    @Test
+    fun aStoppedActivitySettlesTheDragAndShowsNothing() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(3f)
+        view.started = false
+        assertEquals(listOf("held", "settled b"), told)
+        assertEquals(PageFlags(), page("b").flags)
+        view.started = true
+        assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
+    }
+
+    @Test
+    fun aWindowOpeningOnTheLeftMovesNothing() {
+        start("bc", at = "b")
+        windows("abc")
+        strip = strip.copy(columns = strip.columns.sortedBy { it.windows.single().saved })
+        show()
+        assertEquals(emptyList<String>(), told)
+        assertEquals("b", name(Focus.On(strip.columns[1].id)))
+        assertEquals(emptyList<String>(), focuses)
+    }
+
+    @Test
+    fun theFrontPagesWindowClosingLandsOnItsLeft() {
+        start("abc", at = "b")
+        windows("ac")
+        assertEquals(1, page("b").released)
+        assertEquals(PageFlags(focused = true, visible = true), page("a").flags)
+        assertEquals(listOf("keyboard stays"), told)
+    }
+
+    @Test
+    fun onlyThePageInFrontHearsOfTheKeyboard() {
+        start("abc", at = "b")
+        view.covered = 300
+        assertEquals(300, page("b").covered)
+        assertEquals(0, page("a").covered)
+        view.grab()
+        view.covered = 400
+        assertEquals(300, page("b").covered)
+        view.drag(3f)
+        view.release(0f)
+        assertEquals(0, page("b").covered)
+        assertEquals(400, page("a").covered)
+    }
+
+    @Test
+    fun fullScreenWaitsForTheStripToRest() {
+        start("abc", at = "b")
+        view.grab()
+        page("b").askFullscreen(true)
+        assertFalse(page("b").flags.fullscreen)
+        view.release(0f)
+        assertTrue(page("b").flags.fullscreen)
+        assertTrue(fronts.last().fullscreen)
+    }
+
+    @Test
+    fun aPageMayAskForTheScreenAsItOpens() {
+        greedy += "b"
+        start("abc", at = "b")
+        assertEquals(PageFlags(focused = true, visible = true, fullscreen = true), page("b").flags)
+        assertEquals(setOf("a", "b", "c"), live.toSet())
+    }
+
+    @Test
+    fun aNeighboursFullScreenIsNotTheShells() {
+        start("abc", at = "b")
+        page("a").askFullscreen(true)
+        assertFalse(page("a").flags.fullscreen)
+        assertEquals(emptyList<Front>(), fronts)
+        go("a")
+        assertTrue(fronts.last().fullscreen)
+    }
+
+    @Test
+    fun aReleasedPageCannotAskForTheScreen() {
+        start("abcde", at = "c")
+        val b = page("b")
+        go("d")
+        b.handOverStill()
+        b.askFullscreen(true)
+        assertEquals(emptySet<WindowKey>(), strip.fullscreen)
+    }
+
+    @Test
+    fun theOverviewTakesTheFocusFromThePageAndGivesItBack() {
+        start("abc", at = "b")
+        view.overview = true
+        assertEquals(PageFlags(visible = true), page("b").flags)
+        assertEquals(PageFlags(visible = true), page("a").flags)
+        view.overview = false
+        assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
+        assertEquals(PageFlags(), page("a").flags)
+    }
+
+    @Test
+    fun aPageThatCannotBeMadeIsTriedAgainOnceItWasOutOfReach() {
+        broken += "c"
+        start("abcde", at = "b")
+        assertEquals(setOf("a", "b"), live.toSet())
+        broken.clear()
+        show()
+        assertEquals(setOf("a", "b"), live.toSet())
+        go("a")
+        go("b")
+        assertEquals(setOf("a", "b", "c"), live.toSet())
+    }
+
+    @Test
+    fun trimmingAStoppedShellKeepsOnlyTheFrontPage() {
+        start("abc", at = "b")
+        view.started = false
+        view.trim()
+        assertEquals(listOf("b"), live)
+        show()
+        assertEquals(listOf("b"), live)
+        view.started = true
+        assertEquals(setOf("a", "b", "c"), live.toSet())
+    }
+
+    @Test
+    fun anotherGuestsStripReplacesEveryPage() {
+        start("abc", at = "b")
+        strip = Strip("other")
+        show()
+        assertEquals(emptyList<String>(), live)
+        assertEquals(Focus.Launcher, fronts.last().at)
+        assertNull(fronts.last().page)
+    }
+
+    @Test
+    fun aDisposedStripHoldsNoPageAndTakesNone() {
+        start("abc", at = "b")
+        view.dispose()
+        assertEquals(emptyList<String>(), live)
+        show()
+        assertEquals(emptyList<String>(), live)
+    }
+
+    // --- Where a new strip takes the view ---
+
+    private val a = Focus.On(ColumnId(1))
+    private val b = Focus.On(ColumnId(2))
+
+    @Test
+    fun theViewGoesWhereTheFocusIs() {
+        assertEquals(b, destination(Strip("phone", focus = b), holding = false, heading = a))
+        assertNull(destination(Strip("phone", focus = b), holding = false, heading = b))
+    }
+
+    @Test
+    fun aHeldStripStaysUnderTheFinger() {
+        assertNull(destination(Strip("phone", focus = b, held = true), holding = true, heading = a))
+    }
+
+    @Test
+    fun aHoldThatEndedElsewhereGoesToTheFocusEvenWhereItBegan() {
+        assertEquals(a, destination(Strip("phone", focus = a), holding = true, heading = a))
+    }
+}

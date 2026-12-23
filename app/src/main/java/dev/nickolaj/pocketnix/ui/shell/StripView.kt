@@ -1,0 +1,642 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.util.Log
+import android.view.Choreographer
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewGroup
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageView
+import kotlin.math.roundToInt
+
+/** The page the strip last came to rest on. */
+data class Front(
+    val at: Focus,
+    /** Its live view, whose footer, keyboard and selection are the shell's to use; null for the launcher and while there is none. */
+    val page: PageView?,
+    /** It has the whole screen. */
+    val fullscreen: Boolean
+)
+
+/** What the strip reports, on the main thread. A callback may call [StripView.show] before it returns. */
+interface StripCallbacks {
+    /** A finger took the strip: [StripEvent.Held]. */
+    fun held()
+
+    /** The strip a finger held came to rest: [StripEvent.Settled]. Comes once after [held], unless [StripView.show] ended the hold. */
+    fun settled(at: Focus)
+
+    /** The person picked a page in the overview, which stays open until [StripView.overview] says otherwise. */
+    fun go(to: Focus)
+
+    /** The person swiped a page of the overview up to close it. */
+    fun close(key: WindowKey)
+
+    /** The window asks to have the whole screen, or to give it back: [StripEvent.Fullscreen]. */
+    fun fullscreen(key: WindowKey, on: Boolean)
+
+    fun front(front: Front)
+
+    /** The strip landed on another page, which has the view focus by now if it takes it. An open keyboard [stays], or is to be hidden. */
+    fun keyboard(stays: Boolean)
+}
+
+/** Where a new [strip] takes the view, null to leave it be. The view is at, or flies to, [heading]; [holding] is its own word on [Strip.held]. */
+internal fun destination(strip: Strip, holding: Boolean, heading: Focus): Focus? = strip.focus.takeIf { !strip.held && (holding || it != heading) }
+
+/**
+ * The strip's pages side by side, and the gestures on them. It fills the shell: the pages stand in the [room] left to them.
+ * A drag, a flight and the overview only move and scale the pages, and they're laid out once the strip is at rest. What's in
+ * it is [show]'s word, and moving it changes nothing but by [callbacks]. Main thread only.
+ */
+@SuppressLint("ViewConstructor")
+class StripView(
+    private val activity: Context,
+    launcher: View,
+    private var colors: ShellColors,
+    private val callbacks: StripCallbacks,
+    private val density: Float = activity.resources.displayMetrics.density
+) : ViewGroup(activity) {
+    private data class Room(val page: Sides, val fullscreen: Sides)
+
+    private val motion = StripMotion(density)
+    private val touch = StripTouch(density)
+    private val stills = StillCache<WindowKey, Bitmap>()
+    private val holders = HashMap<WindowKey, PageHolder>()
+    private val owner = Owner()
+    private val launcherHolder = PageHolder(activity, null, density, colors, owner, launcher)
+
+    private var strip: Strip? = null
+    private var stops: List<Focus> = emptyList()
+
+    // Of each of [stops].
+    private var pages: List<PageHolder> = emptyList()
+
+    /** The page it last came to rest on. */
+    private var rested = 0
+
+    // A finger's hold that hasn't been reported as settled.
+    private var holding = false
+    private var geometry = StripGeometry(0f, 0f, 0f, 0)
+
+    // Wanted, and what the pages are laid out in.
+    private var room = Room(Sides(), Sides())
+    private var laid = room
+
+    private var landedOn: PageHolder? = null
+    private var toldFront: Front? = null
+
+    // What a swipe up in the overview began on: only the page it finds first, though that one may go under the finger.
+    private var lifting = false
+    private var lifted: PageHolder? = null
+    private var velocity: VelocityTracker? = null
+    private var ticking = false
+    private var planning = false
+    private var planAgain = false
+    private var released = false
+
+    /** The activity is started. While it isn't, the strip is at rest and no page is visible. */
+    var started = false
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!v) finish()
+            plan()
+        }
+
+    /** A swipe from the left or right edge moves the strip, but for a page with the whole screen. */
+    var edges = true
+
+    /** [ShellInsets.excludeEdges]. */
+    var excludeEdges = false
+        set(v) {
+            if (field == v) return
+            field = v
+            exclude()
+        }
+
+    /** Zoomed out: a tap picks a page and a swipe up asks to close it. No page has the focus. */
+    var overview = false
+        set(v) {
+            if (field == v) return
+            field = v
+            // Keys mustn't go on to the page that had them.
+            if (v) requestFocus()
+            if (stops.isNotEmpty()) fly(motion.target ?: rested)
+        }
+
+    /** How far below the pages' place the overview's pages begin, in pixels. */
+    var overviewTop = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            measureStrip()
+            place()
+        }
+
+    /** What the keyboard and what stands on it cover of the page in front, from [coveredHeight]. For a keyboard that moves, its last place. */
+    var covered = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!motion.moving) land()
+        }
+
+    /** Whether a finger or a flight moves it. */
+    val moving: Boolean get() = motion.moving
+
+    init {
+        // The view focus is its own when no page may have it, or Android would look for another view to give it to.
+        isFocusable = true
+        isFocusableInTouchMode = true
+        descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+        defaultFocusHighlightEnabled = false
+    }
+
+    /** What's kept free around a [page], the bar at the bottom among it, and around one with the whole screen: [ShellInsets.padding]'s two cases, in pixels. */
+    fun room(page: Sides, fullscreen: Sides) {
+        val r = Room(page, fullscreen)
+        if (r == room) return
+        room = r
+        if (!motion.moving) land()
+    }
+
+    fun colors(c: ShellColors) {
+        if (c == colors) return
+        colors = c
+        launcherHolder.paint(c)
+        for (h in holders.values) h.paint(c)
+    }
+
+    /** Shows [next], which has to be the newest there is, with all that came of the callbacks so far. [entries] are its live windows'. */
+    fun show(next: Strip, entries: Map<WindowKey, WindowEntry>) {
+        if (released) return
+        val before = stops
+        val fresh = strip?.host != next.host
+        strip = next
+        stops = next.stops
+        hold(next, entries)
+        if (before != stops) {
+            if (!fresh) rested += reanchor(rested.toFloat(), before, stops)
+            motion.pagesChanged(if (fresh) emptyList() else before, stops)
+            measureStrip()
+        }
+        val focus = stops.indexOf(next.focus).coerceAtLeast(0)
+        if (fresh) {
+            holding = false
+            stopTicking()
+            motion.go(focus, System.nanoTime(), restZoom)
+            motion.jump(focus)
+            place()
+            return rest()
+        }
+        if (destination(next, holding, stops[motion.target ?: rested]) != null) {
+            holding = false
+            return fly(focus)
+        }
+        if (motion.moving) {
+            place()
+            plan()
+        } else {
+            land()
+        }
+    }
+
+    /** Has a holder for each of [stops], and none for a window that's gone. */
+    private fun hold(next: Strip, entries: Map<WindowKey, WindowEntry>) {
+        val keys = next.shown.mapNotNull { it.current?.key }
+        for (key in holders.keys - keys.toSet()) {
+            val gone = holders.remove(key) ?: continue
+            if (lifted === gone) lifted = null
+            gone.drop()
+            removeView(gone)
+            stills.remove(key)
+        }
+        pages = keys.map { key ->
+            holders.getOrPut(key) { PageHolder(activity, key, density, colors, owner).also(::addView) }.apply { entry = entries[key] }
+        } + launcherHolder
+        if (launcherHolder.parent == null) addView(launcherHolder)
+    }
+
+    // --- Layout ---
+
+    private fun room(page: PageHolder) = if (page.full) laid.fullscreen else laid.page
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val h = MeasureSpec.getSize(heightMeasureSpec)
+        setMeasuredDimension(w, h)
+        guard("strip: measure") {
+            for (p in pages) {
+                val r = room(p)
+                p.measure(exactly(w - r.left - r.right), exactly(h - r.top - r.bottom))
+            }
+        }
+    }
+
+    private fun exactly(px: Int) = MeasureSpec.makeMeasureSpec(px.coerceAtLeast(0), MeasureSpec.EXACTLY)
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = guard("strip: layout") {
+        measureStrip()
+        for (p in pages) {
+            val s = room(p)
+            p.layout(s.left, s.top, s.left + p.measuredWidth, s.top + p.measuredHeight)
+            // All scale about the middle of the others' place, that with the whole screen too.
+            p.pivotX = laid.page.left - s.left + geometry.width / 2
+            p.pivotY = laid.page.top - s.top + geometry.height / 2
+        }
+        exclude()
+        place()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        // Not now: landing asks for a layout, and this is one.
+        if (motion.moving) post { guard("strip: new size") { finish() } }
+    }
+
+    private fun measureStrip() {
+        val r = laid.page
+        geometry = StripGeometry(
+            (width - r.left - r.right).coerceAtLeast(0).toFloat(),
+            (height - r.top - r.bottom).coerceAtLeast(0).toFloat(),
+            StripGeometry.GAP_DP * density,
+            stops.size,
+            overviewTop.toFloat()
+        )
+        motion.pitch = geometry.pitch
+    }
+
+    private fun exclude() {
+        val zone = (EdgeGesture.EDGE_DP * density).toInt()
+        systemGestureExclusionRects = if (excludeEdges && width > 0) {
+            listOf(Rect(0, 0, laid.page.left + zone, height), Rect(width - laid.page.right - zone, 0, width, height))
+        } else {
+            emptyList()
+        }
+    }
+
+    /** Puts the pages where the motion has them. */
+    private fun place() {
+        for ((i, p) in pages.withIndex()) {
+            p.scaleX = motion.zoom
+            p.scaleY = motion.zoom
+            p.zoom(motion.zoom)
+            p.translationX = geometry.translationX(i, motion.position, motion.zoom)
+            p.translationY = geometry.translationY(motion.zoom)
+        }
+    }
+
+    // --- Pages ---
+
+    private inner class Owner : PageHolder.Owner {
+        override fun changed() = plan()
+
+        override fun still(key: WindowKey) = stills[key]
+
+        override fun keep(key: WindowKey, still: Bitmap) {
+            for (k in stills.put(key, still)) holders[k]?.refresh()
+        }
+
+        override fun fullscreen(key: WindowKey, on: Boolean) = callbacks.fullscreen(key, on)
+
+        override fun picked(page: PageHolder) {
+            stops.getOrNull(pages.indexOf(page))?.let(callbacks::go)
+        }
+
+        override fun close(page: PageHolder) {
+            page.key?.let(callbacks::close)
+        }
+    }
+
+    /** Gives the pages the live views and the flags that [pagePlan] has for them. */
+    private fun plan() {
+        // Opening one or letting one go can lead back here.
+        planAgain = true
+        if (planning || released || pages.isEmpty()) return
+        planning = true
+        try {
+            while (planAgain) {
+                planAgain = false
+                planOnce()
+            }
+        } finally {
+            planning = false
+        }
+        val front = Front(stops[rested], pages[rested].page, pages[rested].full)
+        if (front != toldFront) {
+            toldFront = front
+            callbacks.front(front)
+        }
+    }
+
+    private fun planOnce() {
+        // A page that asks for the screen as it opens leads to [show], and so to other pages.
+        val pages = pages
+
+        fun indexes(which: (PageHolder) -> Boolean): Set<Int> = pages.indices.filterTo(LinkedHashSet()) { which(pages[it]) }
+
+        val guests = indexes { it.key?.kind == WindowKind.WINDOW || it.key?.kind == WindowKind.DESKTOP }
+        val live = indexes { it.live }
+        val wanted = pagePlan(
+            PageInputs(
+                count = pages.size,
+                settled = rested,
+                position = motion.position,
+                target = motion.target,
+                moving = motion.moving,
+                overview = overview,
+                guests = guests,
+                warm = live,
+                drawn = indexes { it.drawn },
+                fullscreen = pages[rested].full,
+                started = started
+            )
+        )
+        val launcher = pages.lastIndex
+        val steps = pageSteps(wanted.keys.filter { it != launcher && !pages[it].failed }, live - launcher, indexes { it.leaving }, guests, started)
+        for (i in steps.stay) pages[i].stay()
+        for ((i, p) in pages.withIndex()) {
+            if (i !in wanted) p.failed = false
+            p.reach = when {
+                overview -> if (geometry.onScreen(i, motion.position, motion.zoom)) PageHolder.Reach.CARD else PageHolder.Reach.HIDDEN
+                i == rested -> PageHolder.Reach.PAGE
+                else -> PageHolder.Reach.HIDDEN
+            }
+        }
+        // What loses the focus hears it before what gets it.
+        val flags = pages.withIndex().associate { (i, p) -> p to (wanted[i] ?: PageFlags()) }
+        for ((p, f) in flags) if (!f.focused) p.flags(f)
+        for (i in steps.leave) pages[i].leave()
+        for (i in steps.open) {
+            pages[i].open()
+            pages[i].flags(flags.getValue(pages[i]))
+        }
+        for ((p, f) in flags) if (f.focused) p.flags(f)
+    }
+
+    // --- Motion ---
+
+    private val restZoom get() = if (overview) StripGeometry.OVERVIEW_ZOOM else 1f
+
+    private val frame = Choreographer.FrameCallback { now ->
+        ticking = false
+        if (guard("strip: frame", false) { step(now) }) tick()
+    }
+
+    private fun tick() {
+        if (ticking) return
+        ticking = true
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    private fun stopTicking() {
+        if (!ticking) return
+        ticking = false
+        Choreographer.getInstance().removeFrameCallback(frame)
+    }
+
+    /** One frame of a flight; whether it goes on. */
+    private fun step(now: Long): Boolean {
+        if (motion.target == null) return false
+        val flying = motion.frame(now)
+        place()
+        if (flying) plan() else rest()
+        return flying
+    }
+
+    /** Takes the strip to page [i], and to the zoom [overview] asks for. */
+    private fun fly(i: Int) {
+        motion.go(i, System.nanoTime(), restZoom)
+        flying()
+    }
+
+    /** A flight has begun: runs it, or ends it at once where nobody would see it. */
+    private fun flying() {
+        val to = motion.target ?: return
+        if (started && width > 0 && ValueAnimator.areAnimatorsEnabled()) {
+            tick()
+            plan()
+        } else {
+            stopTicking()
+            motion.jump(to)
+            place()
+            rest()
+        }
+    }
+
+    /** Ends a drag or a flight where it was going. */
+    private fun finish() {
+        if (!motion.moving) return
+        val to = if (motion.dragging) motion.cancel(System.nanoTime()) else motion.target ?: rested
+        stopTicking()
+        motion.jump(to)
+        place()
+        rest()
+    }
+
+    /** The strip came to rest. */
+    private fun rest() {
+        rested = motion.position.roundToInt().coerceIn(stops.indices)
+        val at = stops[rested]
+        val held = holding
+        holding = false
+        land()
+        if (held) callbacks.settled(at)
+    }
+
+    /** Lays the pages out for the one in front, and gives it the focus. */
+    private fun land() {
+        val front = pages.getOrNull(rested) ?: return
+        if (laid != room) {
+            laid = room
+            requestLayout()
+        }
+        for (p in pages) {
+            p.full = p === front && p.key != null && p.key in strip?.fullscreen.orEmpty()
+            p.covered = if (p === front) covered else 0
+        }
+        plan()
+        if (landedOn === front) return
+        landedOn = front
+        // Not the launcher's own, whose search field would open the keyboard.
+        if (front.page == null) requestFocus()
+        callbacks.keyboard(front.page?.keepsKeyboard == true)
+    }
+
+    /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. */
+    fun grab() {
+        if (stops.isEmpty() || !started) return
+        stopTicking()
+        lifted = null
+        motion.grab()
+        plan()
+        if (holding) return
+        holding = true
+        callbacks.held()
+    }
+
+    /** The finger is [dx] pixels from where it was at [grab]. */
+    fun drag(dx: Float) {
+        if (!motion.dragging) return
+        motion.drag(dx)
+        place()
+        plan()
+    }
+
+    /** The finger let go at [vx] pixels a second; 0 for a second finger, which ends a drag too. */
+    fun release(vx: Float) {
+        if (!motion.dragging) return
+        val from = motion.position
+        val to = motion.release(vx, System.nanoTime())
+        Log.i(TAG, "let go at $from with $vx px/s: to page $to of ${stops.size}")
+        flying()
+    }
+
+    /** The touch was taken away: back to where it began. */
+    fun cancel() {
+        if (!motion.dragging) return
+        motion.cancel(System.nanoTime())
+        flying()
+    }
+
+    // --- Touch ---
+
+    private fun down(e: MotionEvent): StripAction {
+        velocity?.recycle()
+        velocity = VelocityTracker.obtain()
+        lifting = false
+        val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
+        val swipes = edges && pages.getOrNull(rested)?.full != true
+        val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger, swipes, motion.moving, overview)
+        if (touch.waiting) Log.i(TAG, "a touch at the edge, ${e.x.toInt()},${e.y.toInt()} of $width")
+        return action
+    }
+
+    private fun read(e: MotionEvent): StripAction {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) return down(e).also { velocity?.addMovement(e) }
+        velocity?.addMovement(e)
+        val waited = touch.waiting
+        val action = when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> touch.move(e.x - laid.page.left, e.y)
+            MotionEvent.ACTION_POINTER_DOWN -> touch.secondFinger()
+            MotionEvent.ACTION_UP -> touch.up(e.y, geometry.height * motion.zoom / CLOSE_PART)
+            MotionEvent.ACTION_CANCEL -> touch.cancel()
+            else -> StripAction.None
+        }
+        if (waited && !touch.waiting) {
+            Log.i(TAG, "the edge touch ${if (action == StripAction.Grab) "is a swipe" else "is the page's"} at ${e.x.toInt()},${e.y.toInt()}, ${MotionEvent.actionToString(e.actionMasked)}")
+        }
+        return action
+    }
+
+    private fun act(action: StripAction) {
+        when (action) {
+            StripAction.None -> {}
+
+            StripAction.Grab -> grab()
+
+            is StripAction.Drag -> drag(action.dx)
+
+            StripAction.Release -> release(
+                velocity?.run {
+                    computeCurrentVelocity(1000)
+                    xVelocity
+                } ?: 0f
+            )
+
+            StripAction.Settle -> release(0f)
+
+            StripAction.Cancel -> cancel()
+
+            is StripAction.Lift -> lift(action)
+
+            is StripAction.Drop -> {
+                val page = lifted ?: return
+                lifted = null
+                page.animate().translationY(geometry.translationY(motion.zoom))
+                if (action.close) page.key?.let(callbacks::close)
+            }
+
+            is StripAction.Tap -> pageAt(action.x, action.y)?.let { callbacks.go(stops[it]) }
+        }
+    }
+
+    private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top, motion.position, motion.zoom)
+
+    private fun lift(l: StripAction.Lift) {
+        if (!lifting) {
+            lifting = true
+            lifted = pageAt(l.x, l.y)?.let(pages::get)?.takeIf { it.entry?.close != null }
+            lifted?.animate()?.cancel()
+        }
+        val page = lifted ?: return
+        page.translationY = geometry.translationY(motion.zoom) + l.dy
+    }
+
+    private fun touched(e: MotionEvent) {
+        act(read(e))
+        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+            velocity?.recycle()
+            velocity = null
+        }
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = guard("strip: intercept", false) {
+        touched(ev)
+        touch.taken && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
+    }
+
+    // A page that scrolls sideways mustn't keep the strip from its edge.
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (!disallowIntercept || !touch.waiting) super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // The pages are clickable themselves in the overview.
+    override fun onTouchEvent(event: MotionEvent): Boolean = guard("strip: touch", true) {
+        // The first event has been through onInterceptTouchEvent.
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) {
+            touched(event)
+        } else if (!touch.taken) {
+            Log.i(TAG, "no page took the touch at ${event.x.toInt()},${event.y.toInt()}")
+        }
+        true
+    }
+
+    // --- Lifecycle ---
+
+    /** Android wants memory back. The stills go, and with the activity stopped every live view but the front page's. */
+    fun trim() {
+        stills.clear()
+        for ((i, p) in pages.withIndex()) if (!started && i != rested) p.drop()
+        for (h in holders.values) h.refresh()
+        plan()
+    }
+
+    /** Lets go of every page, for good, and reports nothing more. */
+    fun dispose() {
+        released = true
+        stopTicking()
+        velocity?.recycle()
+        velocity = null
+        for (h in holders.values) h.drop()
+        stills.clear()
+    }
+
+    private companion object {
+        const val TAG = "shell"
+
+        /** A page of the overview is closed once it's up by more than its height through this. */
+        const val CLOSE_PART = 3
+    }
+}
