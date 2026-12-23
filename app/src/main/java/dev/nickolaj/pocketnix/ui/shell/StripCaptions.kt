@@ -44,9 +44,10 @@ internal class StripCaptions(private val context: Context, private val density: 
     private val session by lazy { context.requireFeature<GuiFeature>().session }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    // By app; null while it's read, or for one that has none.
-    private val icons = HashMap<String, Bitmap?>()
-    private var revision = -1
+    /** An app's icon as last read, and the catalog's revision it was read at. Null for one that has none, or until the first read. */
+    private class Icon(var revision: Int? = null, var bitmap: Bitmap? = null)
+
+    private val icons = HashMap<String, Icon>()
 
     /** Names [page], whose top edge is at [top], in at most [width]. */
     fun draw(canvas: Canvas, page: PageHolder, left: Float, top: Float, width: Float, color: Int, opacity: Float) {
@@ -92,23 +93,20 @@ internal class StripCaptions(private val context: Context, private val density: 
 
     private fun icon(app: String): Bitmap? {
         val catalog = session.catalog
+        val icon = icons.getOrPut(app, ::Icon)
         val now = catalog.revision.value
-        if (now != revision) {
-            revision = now
-            icons.clear()
-        }
-        if (app in icons) return icons[app]
-        icons[app] = null
+        if (icon.revision == now) return icon.bitmap
+        icon.revision = now
         val key = catalog.app(app)?.icon.orEmpty()
-        if (key.isEmpty()) return null
         val size = session.iconSize(large = false)
         scope.launch {
             val read = withContext(Dispatchers.IO) { guard("strip: an app's icon", null) { catalog.picture(key, size) } }
-            if (read == null || now != revision) return@launch
-            icons[app] = read
+            if (icon.revision != now) return@launch
+            icon.bitmap = read
             redraw()
         }
-        return null
+        // The old one meanwhile: each app that's opened makes a new revision.
+        return icon.bitmap
     }
 
     /** Lets go of the icons, which are read again when they're drawn. */
