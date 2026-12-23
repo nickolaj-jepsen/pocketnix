@@ -1,0 +1,157 @@
+package dev.nickolaj.pocketnix.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.Draw
+
+/** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
+internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
+
+@Composable
+internal fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Before the VM can start:", style = MaterialTheme.typography.titleMedium)
+        for (p in prompts) {
+            Text("✗ ${p.text}")
+            p.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
+        }
+        Spacer(Modifier.padding(4.dp))
+    }
+}
+
+/**
+ * The first screen as numbered [steps], met ones ticked, each unmet one with
+ * its prompt from [prompts]: an adb command to copy, a fix, or a feature's
+ * form. A prompt for no step follows them.
+ */
+@Composable
+internal fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPrompt>) {
+    val byId = prompts.associateBy { it.requirement.id }
+    val current = steps.indexOfFirst { !it.satisfied }
+    val firstCommand = steps.indexOfFirst { !it.satisfied && it.command }
+    val dim = LocalContentColor.current.copy(alpha = 0.7f)
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Set up pocketnix", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Text("${steps.count { it.satisfied }} of ${steps.size} done", color = dim, fontSize = 13.sp)
+        }
+        steps.forEachIndexed { i, step ->
+            val prompt = byId[step.id]
+            Step(i + 1, step.title.ifEmpty { step.fix }, done = step.satisfied, current = i == current) {
+                if (step.satisfied) return@Step
+                if (i == firstCommand) {
+                    Text(
+                        "Android lets only adb grant this. Run it from a computer with the phone connected, or let pocketnix provision run it for you.",
+                        color = dim,
+                        fontSize = 13.sp
+                    )
+                }
+                when {
+                    step.command -> CommandBlock(step.fix)
+                    prompt != null && prompt.text.isNotEmpty() -> Text(prompt.text, fontSize = 14.sp)
+                    prompt?.content == null -> Text(step.fix, fontSize = 14.sp)
+                }
+                prompt?.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
+                prompt?.content?.let { key(step.id) { it.Draw() } }
+            }
+        }
+        for (p in prompts.filter { p -> steps.none { it.id == p.requirement.id } }) {
+            if (p.text.isNotEmpty()) Text(p.text)
+            p.content?.let { key(p.requirement.id) { it.Draw() } }
+        }
+    }
+}
+
+/** One of [SetupSteps]: its [number] or a tick, its [title], and below it [body]. */
+@Composable
+internal fun Step(number: Int, title: String, done: Boolean, current: Boolean, body: @Composable () -> Unit) {
+    val content = LocalContentColor.current
+    val accent = MaterialTheme.colorScheme.primary
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(
+            Modifier
+                .size(28.dp)
+                .background(if (done) accent else Color.Transparent, CircleShape)
+                .border(1.5.dp, if (done || current) accent else content.copy(alpha = 0.3f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (done) "✓" else "$number",
+                color = if (done) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else if (current) {
+                    accent
+                } else {
+                    content.copy(alpha = 0.6f)
+                },
+                fontSize = 13.sp
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (done) content.copy(alpha = 0.6f) else content,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .clearAndSetSemantics { contentDescription = "Step $number, $title, ${if (done) "done" else "to do"}" }
+            )
+            body()
+        }
+    }
+}
+
+/** [command] to read, select or copy, for a computer's shell. */
+@Composable
+internal fun CommandBlock(command: String) {
+    val context = LocalContext.current
+    val content = LocalContentColor.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(content.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(command, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        }
+        TextButton(onClick = {
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb command", command))
+        }) { Text("Copy") }
+    }
+}
