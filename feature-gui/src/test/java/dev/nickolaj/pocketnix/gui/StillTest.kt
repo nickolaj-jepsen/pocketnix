@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.graphics.Bitmap
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -56,7 +58,7 @@ class StillTest {
         surface(1, 1, 1, z = 2)
         surface(2, 2, 1, z = 0)
         surface(3, 3, 1, z = 1)
-        assertEquals(listOf(2, 3, 1), checkNotNull(still()).layers.map { it.content.width })
+        assertEquals(listOf(2, 3, 1), checkNotNull(still()).layers.map { it.width })
     }
 
     @Test
@@ -132,11 +134,45 @@ class StillTest {
     }
 
     @Test
+    fun aStillCopiesEachSurfaceOnceAndMakesNoOtherBitmap() {
+        surface(1, 4, 2)
+        surface(2, 2, 1, z = 1)
+        val stills = CountingStills()
+        checkNotNull(still(0.5f)).draw(stills::canvas)
+        assertEquals(listOf(2 to 1), stills.pictures)
+        assertEquals(listOf(32, 8), stills.copies)
+    }
+
+    @Test
     fun aWindowThatNeverDrewHasNone() {
         assertNull(still())
     }
 
     private companion object {
         const val WINDOW = 7
+    }
+}
+
+/** Stands in for Android's canvases, and counts what each still costs. */
+internal class CountingStills {
+    /** The size of each picture. */
+    val pictures = CopyOnWriteArrayList<Pair<Int, Int>>()
+
+    /** The bytes copied for each surface drawn, into a bitmap of its own. */
+    val copies = CopyOnWriteArrayList<Int>()
+
+    /** Runs as a surface is drawn. */
+    @Volatile var drawing: (Still.Layer) -> Unit = {}
+
+    fun canvas(width: Int, height: Int): StillCanvas {
+        pictures += width to height
+        return object : StillCanvas {
+            override fun draw(l: Still.Layer) {
+                copies += l.pixels.size
+                drawing(l)
+            }
+
+            override fun picture(): Bitmap? = null
+        }
     }
 }

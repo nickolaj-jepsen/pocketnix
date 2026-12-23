@@ -11,47 +11,43 @@ import androidx.core.graphics.createBitmap
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
+/** What a [Still] is drawn on: a picture that starts out black. */
+internal interface StillCanvas {
+    /** Draws the part of its buffer that [l] shows over what's there, from a bitmap it copies the whole buffer into. */
+    fun draw(l: Still.Layer)
+
+    fun picture(): Bitmap?
+}
+
 /**
  * A picture of a window, [width] × [height], as its [layers] from the bottom up, on black. They are the surfaces'
- * own pixels, which a commit replaces: good only under the session's lock.
+ * own pixels, on loan: it's made, and [given back][giveBack], under the session's lock, and drawn in between without it.
  */
 internal class Still(val width: Int, val height: Int, val layers: List<Layer>) {
     /** Where one surface shows: [part] of its buffer, by [place] from the buffer's pixels to the picture's. */
     class Layer(
-        val content: SurfaceContent,
+        private val content: SurfaceContent,
+        /** What [content] lent. */
+        val pixels: ByteArray,
         /** Left, top, right and bottom. */
         val part: List<Int>,
         /** The nine values of an [android.graphics.Matrix]. */
         val place: List<Float>
     ) {
-        val opaque: Boolean get() = content.format == GuiWire.FORMAT_RGBX8888
+        // Read now: by the time it's drawn, the content can be a later commit's.
+        val width = content.width
+        val height = content.height
+        val opaque = content.format == GuiWire.FORMAT_RGBX8888
+
+        fun giveBack() = content.giveBack(pixels)
     }
 
-    fun bitmap(): Bitmap = createBitmap(width, height).also { out ->
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.BLACK)
-        for (l in layers) draw(canvas, l)
+    fun draw(canvas: (width: Int, height: Int) -> StillCanvas): Bitmap? = canvas(width, height).let {
+        layers.forEach(it::draw)
+        it.picture()
     }
 
-    private fun draw(canvas: Canvas, l: Layer) {
-        val pixels = l.content.pixels ?: return
-        val buffer = createBitmap(l.content.width, l.content.height)
-        try {
-            // A Bitmap's memory has the wire's order, and premultiplied alpha as it does.
-            buffer.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-            val part = l.part.let { (left, top, right, bottom) -> Rect(left, top, right, bottom) }
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-            canvas.setMatrix(Matrix().apply { setValues(l.place.toFloatArray()) })
-            if (l.opaque) {
-                // The fourth byte can be anything: colours added to opaque black come out right whatever it is.
-                canvas.drawRect(part, Paint().apply { color = Color.BLACK })
-                paint.blendMode = BlendMode.PLUS
-            }
-            canvas.drawBitmap(buffer, part, part, paint)
-        } finally {
-            buffer.recycle()
-        }
-    }
+    fun giveBack() = layers.forEach(Layer::giveBack)
 
     /** What undoes a `wl_output.transform`: [swap] the axes, then mirror the upright picture's across or down. */
     private class Turn(val swap: Boolean, val across: Boolean, val down: Boolean)
@@ -83,7 +79,6 @@ internal class Still(val width: Int, val height: Int, val layers: List<Layer>) {
 
         private fun layer(s: GuiState.Surface, scale: Float): Layer? {
             val c = s.content
-            if (c.pixels == null) return null
             val turn = TURNS.getOrElse(s.transform) { TURNS[0] }
             // The viewport is in the pixels of the buffer turned upright.
             val across = Axis.of(if (turn.swap) c.height else c.width, turn.across, s.srcX, s.srcWidth, s.x, s.dstWidth, scale) ?: return null
@@ -94,7 +89,7 @@ internal class Still(val width: Int, val height: Int, val layers: List<Layer>) {
             } else {
                 listOf(across.step, 0f, across.start, 0f, down.step, down.start, 0f, 0f, 1f)
             }
-            return Layer(c, listOf(x.from, y.from, x.to, y.to), place)
+            return Layer(c, c.lend() ?: return null, listOf(x.from, y.from, x.to, y.to), place)
         }
     }
 
@@ -113,4 +108,30 @@ internal class Still(val width: Int, val height: Int, val layers: List<Layer>) {
             }
         }
     }
+}
+
+internal class AndroidStillCanvas(width: Int, height: Int) : StillCanvas {
+    private val out = createBitmap(width, height)
+    private val canvas = Canvas(out).apply { drawColor(Color.BLACK) }
+
+    override fun draw(l: Still.Layer) {
+        val buffer = createBitmap(l.width, l.height)
+        try {
+            // A Bitmap's memory has the wire's order, and premultiplied alpha as it does.
+            buffer.copyPixelsFromBuffer(ByteBuffer.wrap(l.pixels))
+            val part = l.part.let { (left, top, right, bottom) -> Rect(left, top, right, bottom) }
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            canvas.setMatrix(Matrix().apply { setValues(l.place.toFloatArray()) })
+            if (l.opaque) {
+                // The fourth byte can be anything: colours added to opaque black come out right whatever it is.
+                canvas.drawRect(part, Paint().apply { color = Color.BLACK })
+                paint.blendMode = BlendMode.PLUS
+            }
+            canvas.drawBitmap(buffer, part, part, paint)
+        } finally {
+            buffer.recycle()
+        }
+    }
+
+    override fun picture(): Bitmap = out
 }

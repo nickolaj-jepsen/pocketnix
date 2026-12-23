@@ -64,8 +64,40 @@ class SurfaceContent {
     var videoEpoch = 0L
         private set
 
+    // [pixels] is on loan.
+    private var lent = false
+
+    /**
+     * [pixels], good to read outside the lock that guards this until
+     * [giveBack]: a commit in between goes to another array. One loan at a time.
+     */
+    fun lend(): ByteArray? = pixels?.also { lent = true }
+
+    /** Ends the loan of [a], which its borrower uses no more. */
+    fun giveBack(a: ByteArray) {
+        if (a === pixels) lent = false else SpareArrays.give(a)
+    }
+
+    /** The content is about to be another array; one on loan stays its borrower's. */
+    private fun letGo() {
+        if (!lent) pixels?.let(SpareArrays::give)
+        pixels = null
+        lent = false
+    }
+
+    /** [p], which is [pixels], or while that's on loan a copy in its place. */
+    private fun toPatch(p: ByteArray): ByteArray {
+        if (!lent) return p
+        lent = false
+        return SpareArrays.take(p.size).also {
+            System.arraycopy(p, 0, it, 0, p.size)
+            pixels = it
+        }
+    }
+
     fun clear() {
         pixels = null
+        lent = false
         width = 0
         height = 0
         format = 0
@@ -86,8 +118,7 @@ class SurfaceContent {
     fun applyVideo(c: Commit) {
         require(c.video) { "commit ${c.seq.u} isn't VIDEO" }
         if (c.full) {
-            pixels?.let(SpareArrays::give)
-            pixels = null
+            letGo()
             video = true
             width = c.width
             height = c.height
@@ -110,7 +141,7 @@ class SurfaceContent {
         require(c.buffer) { "commit without BUFFER" }
         require(c.encoding == GuiWire.ENCODING_RAW) { "commit ${c.seq.u} isn't unpacked" }
         if (c.full) {
-            pixels?.takeIf { it !== c.data }?.let(SpareArrays::give)
+            if (pixels !== c.data) letGo()
             pixels = c.data
             width = c.width
             height = c.height
@@ -119,10 +150,11 @@ class SurfaceContent {
             return
         }
         // Right after VIDEO there's no copy to patch, as for a surface without content.
-        val p = pixels ?: throw GuiProtocolException("partial commit ${c.seq.u} for surface ${c.surface.u} without content")
+        val old = pixels ?: throw GuiProtocolException("partial commit ${c.seq.u} for surface ${c.surface.u} without content")
         if (c.width != width || c.height != height || c.format != format) {
             throw GuiProtocolException("partial commit ${c.seq.u} for a ${c.width}x${c.height} format ${c.format} buffer onto ${width}x$height format $format")
         }
+        val p = toPatch(old)
         if (c.scrolled) scroll(p, c.scroll)
         val stride = width * 4
         var off = 0

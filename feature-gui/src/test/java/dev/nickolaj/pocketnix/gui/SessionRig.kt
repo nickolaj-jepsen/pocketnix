@@ -40,7 +40,8 @@ abstract class SessionRig {
     @Volatile protected var guest: GuestRecord = GuestRecord.Local("test", "avf")
 
     @Volatile protected var missing = emptyList<Requirement>()
-    protected val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks) { main.execute(it) }
+    internal val stills = CountingStills()
+    protected val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks, stills::canvas) { main.execute(it) }
 
     protected val picked = LinkedBlockingQueue<Int>()
     protected val pickedByGuest = LinkedBlockingQueue<Int>()

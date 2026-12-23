@@ -352,4 +352,27 @@ class ShellWindowsTest : SessionRig() {
         }
         assertEquals("answered at once", 1, asked)
     }
+
+    @Test
+    fun aStillIsDrawnWhileCommitsGoOnAndShowsNoneOfThem() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot", width = 2, height = 1) }
+        settle { surface(SURFACE, FOOT).full(SURFACE, FOOT, 2, 1, ByteArray(8) { 9 }) }
+        val page = Host(FOOT)
+        assertTrue(session.bindTab(page, FOOT))
+        val drawing = CompletableFuture<ByteArray>()
+        val committed = CountDownLatch(1)
+        val drawn = CompletableFuture<List<Byte>>()
+        stills.drawing = {
+            drawing.complete(it.pixels)
+            committed.await(TIMEOUT_S, TimeUnit.SECONDS)
+            drawn.complete(it.pixels.toList())
+        }
+        session.still(page, 1f) {}
+        drawing.get(TIMEOUT_S, TimeUnit.SECONDS)
+        settle { commit(SURFACE, FOOT, 2, 1, listOf(intArrayOf(1, 0, 1, 1)), ByteArray(4) { 5 }, seq = 2) }
+        committed.countDown()
+        assertEquals(List(8) { 9.toByte() }, drawn.get(TIMEOUT_S, TimeUnit.SECONDS))
+        assertEquals("one copy of the one surface", listOf(8), stills.copies)
+    }
 }

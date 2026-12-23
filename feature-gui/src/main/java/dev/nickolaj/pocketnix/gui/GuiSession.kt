@@ -51,6 +51,8 @@ class GuiSession internal constructor(
     unpacker: () -> Unpacker,
     private val monitors: Monitors = AndroidMonitors(app, Handler(Looper.getMainLooper())),
     private val tasks: WindowTasks = AndroidWindowTasks(app),
+    /** A canvas of a width and a height for a [still]. */
+    private val stillCanvas: (Int, Int) -> StillCanvas = ::AndroidStillCanvas,
     /** Runs a block on the main thread, later. */
     private val post: (Runnable) -> Unit = Handler(Looper.getMainLooper()).let { h -> { h.post(it) } }
 ) : GuiLink.Listener,
@@ -618,8 +620,15 @@ class GuiSession internal constructor(
         val id = h.windowId
         val asked = views[id]?.host === h && guard("window ${id.u}: still", false) {
             renderThread.execute {
-                // The lock is held until it's drawn: a surface's pixels are used again as soon as a commit replaces them.
-                val picture = guard("window ${id.u}: still", null) { synchronized(lock) { stillOf(id, scale)?.bitmap() } }
+                val picture = guard("window ${id.u}: still", null) {
+                    synchronized(lock) { stillOf(id, scale) }?.let { s ->
+                        try {
+                            s.draw(stillCanvas)
+                        } finally {
+                            synchronized(lock) { s.giveBack() }
+                        }
+                    }
+                }
                 onMain("window ${id.u}: still") { done(picture) }
             }
             true
@@ -627,7 +636,7 @@ class GuiSession internal constructor(
         if (!asked) done(null)
     }
 
-    /** Under [lock], as the picture is to be drawn. */
+    /** Under [lock], as giving it back is. */
     internal fun stillOf(id: Int, scale: Float): Still? {
         val t = state.windows[id]?.toplevel ?: return null
         return Still.of(t.width, t.height, state.surfaces.values.filter { it.window == id }, scale)
