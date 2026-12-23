@@ -20,10 +20,10 @@ class CompositorFrames {
     fun hello(instance: String = "inst-1") = json(JSONObject().put("type", "hello").put("version", 2).put("compositor", "test").put("instance", instance))
 
     /** A window, or with [parent] a dialog drawn in [window]. */
-    fun toplevel(id: Int, title: String = "", window: Int = id, parent: Int = 0, app: String = "", launch: String = "", tab: String = "") = json(
+    fun toplevel(id: Int, title: String = "", window: Int = id, parent: Int = 0, app: String = "", launch: String = "", tab: String = "", width: Int = 0, height: Int = 0) = json(
         JSONObject().put("type", "toplevel").put("id", id).put("window", window).put("parent", parent).put("title", title)
             .put("appId", "test").put("app", app).put("launch", launch).put("tab", tab)
-            .put("width", 0).put("height", 0).put("decoration", "client")
+            .put("width", width).put("height", height).put("decoration", "client")
     )
 
     fun surface(id: Int, window: Int, role: String = "toplevel", parent: Int = 0, toplevel: Int = if (role == "toplevel") id else window) = json(

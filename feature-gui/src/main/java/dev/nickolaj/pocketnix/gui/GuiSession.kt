@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Handler
@@ -602,6 +603,23 @@ class GuiSession internal constructor(
                 t.apply()
             }
         }
+    }
+
+    /**
+     * Hands [done] a picture of window [id] at [scale], on the main thread;
+     * null when there's none to take, as while any of it is in video.
+     */
+    fun still(id: Int, scale: Float, done: (Bitmap?) -> Unit) = guard("window ${id.u}: still") {
+        renderThread.execute {
+            val picture = guard("window ${id.u}: still", null) { stillOf(id, scale)?.bitmap() }
+            onMain("window ${id.u}: still") { done(picture) }
+        }
+    }
+
+    /** Under the lock throughout: a surface's pixels are used again as soon as a commit replaces them. */
+    internal fun stillOf(id: Int, scale: Float): Still? = synchronized(lock) {
+        val t = state.windows[id]?.toplevel ?: return null
+        Still.of(t.width, t.height, state.surfaces.values.filter { it.window == id }, scale)
     }
 
     // --- Windows ---

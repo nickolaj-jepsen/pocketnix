@@ -388,6 +388,16 @@ class ShellWindowsTest {
     }
 
     @Test
+    fun aStillIsTheWindowsSizeAtItsScale() {
+        connect { toplevel(FOOT, "foot", width = 8, height = 4) }
+        assertNull("nothing drawn yet", session.stillOf(FOOT, 0.5f))
+        settle { surface(SURFACE, FOOT).full(SURFACE, FOOT, 8, 4, ByteArray(8 * 4 * 4) { 9 }) }
+        val still = checkNotNull(session.stillOf(FOOT, 0.5f))
+        assertEquals(4 to 2, still.width to still.height)
+        assertNull("no such window", session.stillOf(TERM, 0.5f))
+    }
+
+    @Test
     fun openingAnAppRaisesItsNewestWindow() {
         session.shell = true
         connect { toplevel(FOOT, "one", app = "foot").toplevel(TERM, "two", app = "foot").toplevel(WAITING, "other", app = "gtk") }
@@ -420,6 +430,7 @@ class ShellWindowsTest {
         const val FOOT = 4
         const val TERM = 5
         const val WAITING = 6
+        const val SURFACE = 40
         const val TIMEOUT_S = 10L
     }
 }
