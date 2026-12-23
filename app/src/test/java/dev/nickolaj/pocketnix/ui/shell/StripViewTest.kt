@@ -65,6 +65,9 @@ class StripViewTest {
 
     /** These ask for the whole screen as they open. */
     private val greedy = HashSet<String>()
+
+    /** What happens while a page opens. */
+    private val opening = HashMap<String, () -> Unit>()
     private val pages = HashMap<String, Page>()
 
     /** The pages that are open, in the order they were opened. */
@@ -113,6 +116,7 @@ class StripViewTest {
             if (id in broken) error("no page for $id")
             live += id
             if (id in greedy) host.fullscreen(true)
+            opening.remove(id)?.invoke()
             Page(id, host).also { pages[id] = it }
         }
     )
@@ -289,6 +293,35 @@ class StripViewTest {
     }
 
     @Test
+    fun aLandingIsToldOnceThePageIsOpen() {
+        greedy += "a"
+        view.started = true
+        windows("abcde")
+        told.clear()
+        go("a")
+        assertEquals(listOf("keyboard stays"), told)
+    }
+
+    @Test
+    fun aWindowThatGoesWhileAnotherOpensIsNotOpened() {
+        view.started = true
+        windows("abcdef")
+        opening["b"] = { windows("abdef") }
+        go("b")
+        assertEquals(setOf("a", "b", "d"), live.toSet())
+    }
+
+    @Test
+    fun aWindowThatGoesAsItOpensIsReleased() {
+        view.started = true
+        windows("abcdef")
+        opening["b"] = { windows("acdef") }
+        go("b")
+        assertEquals(1, page("b").released)
+        assertEquals(setOf("a", "c"), live.toSet())
+    }
+
+    @Test
     fun aNeighboursFullScreenIsNotTheShells() {
         start("abc", at = "b")
         page("a").askFullscreen(true)
@@ -361,6 +394,17 @@ class StripViewTest {
         assertEquals(emptyList<String>(), live)
         show()
         assertEquals(emptyList<String>(), live)
+    }
+
+    @Test
+    fun aDisposedStripReportsNothing() {
+        start("abc", at = "b")
+        view.dispose()
+        view.grab()
+        view.drag(3f)
+        view.release(0f)
+        assertEquals(emptyList<String>(), told)
+        assertEquals(emptyList<Front>(), fronts)
     }
 
     // --- Where a new strip takes the view ---

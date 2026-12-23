@@ -337,11 +337,23 @@ class StripView(
         } finally {
             planning = false
         }
-        val front = Front(stops[rested], pages[rested].page, pages[rested].full)
-        if (front != toldFront) {
-            toldFront = front
-            callbacks.front(front)
+        tell()
+    }
+
+    /** Reports the page in front, and a landing on another one: by then it's open and has its flags. */
+    private fun tell() {
+        val now = Front(stops[rested], pages[rested].page, pages[rested].full)
+        if (now != toldFront) {
+            toldFront = now
+            callbacks.front(now)
         }
+        // [callbacks] may have shown other pages.
+        val front = pages[rested]
+        if (motion.moving || landedOn === front) return
+        landedOn = front
+        // Not the launcher's own, whose search field would open the keyboard.
+        if (front.page == null) requestFocus()
+        callbacks.keyboard(front.page?.keepsKeyboard == true)
     }
 
     private fun planOnce() {
@@ -384,6 +396,8 @@ class StripView(
         for ((p, f) in flags) if (!f.focused) p.flags(f)
         for (i in steps.leave) pages[i].leave()
         for (i in steps.open) {
+            // [show] had [plan] go round again, and one of these may be gone for good.
+            if (pages !== this.pages) return
             pages[i].open()
             pages[i].flags(flags.getValue(pages[i]))
         }
@@ -472,23 +486,20 @@ class StripView(
             p.covered = if (p === front) covered else 0
         }
         plan()
-        if (landedOn === front) return
-        landedOn = front
-        // Not the launcher's own, whose search field would open the keyboard.
-        if (front.page == null) requestFocus()
-        callbacks.keyboard(front.page?.keepsKeyboard == true)
     }
 
     /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. */
     fun grab() {
-        if (stops.isEmpty() || !started) return
+        if (stops.isEmpty() || !started || released) return
         stopTicking()
         lifted = null
         motion.grab()
+        if (!holding) {
+            // First: until it's known, [show] would send the strip on to where it was going.
+            holding = true
+            callbacks.held()
+        }
         plan()
-        if (holding) return
-        holding = true
-        callbacks.held()
     }
 
     /** The finger is [dx] pixels from where it was at [grab]. */
@@ -631,6 +642,7 @@ class StripView(
     /** Lets go of every page, for good, and reports nothing more. */
     fun dispose() {
         released = true
+        holding = false
         stopTicking()
         velocity?.recycle()
         velocity = null

@@ -183,11 +183,9 @@ internal class PageHolder(
             true
         }
         page = made
-        if (!ok) {
-            failed = true
-            drop()
-            return
-        }
+        if (!ok) failed = true
+        // Its window can go while the page is made, and there's nobody to let go of it later.
+        if (!ok || generation != life.generation) return drop()
         applyReach()
         refresh()
     }
