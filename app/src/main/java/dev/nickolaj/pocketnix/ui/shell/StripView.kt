@@ -342,7 +342,9 @@ class StripView(
             p.translationY = geometry.translationY(motion.zoom) + p.lifted
         }
         invalidate()
-        val zoom = StripZoom(laid.page.top + geometry.bottom(motion.zoom).roundToInt(), motion.zoom < 1f, motion.leansOut)
+        // A page with the whole screen reaches further down. In the overview the pane may lie over that, or a low screen would hide it.
+        val under = if (motion.zoom != StripGeometry.OVERVIEW_ZOOM && pages.getOrNull(rested)?.full == true) (laid.page.bottom - laid.fullscreen.bottom) * motion.zoom else 0f
+        val zoom = StripZoom(laid.page.top + (geometry.bottom(motion.zoom) + under).roundToInt(), motion.zoom < 1f, motion.leansOut)
         if (zoom != toldZoom) {
             toldZoom = zoom
             callbacks.zoom(zoom)
