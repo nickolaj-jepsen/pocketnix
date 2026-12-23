@@ -89,6 +89,8 @@ class StripViewTest {
 
         override fun close(key: WindowKey) {}
 
+        override fun leaveOverview() {}
+
         override fun fullscreen(key: WindowKey, on: Boolean) = send(StripEvent.Fullscreen(key, on))
 
         override fun front(front: Front) {

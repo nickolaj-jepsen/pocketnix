@@ -124,6 +124,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         override fun close(key: WindowKey) = closeWindow(key)
 
+        override fun leaveOverview() = showOverview(false)
+
         override fun fullscreen(key: WindowKey, on: Boolean) = store.send(StripEvent.Fullscreen(key, on))
 
         override fun front(front: Front) = frontIs(front)
@@ -152,6 +154,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun lastUsed() = goTo(Target.LastUsed)
 
         override fun overview() = showOverview(!overview)
+
+        override fun down() = take(BackOrder.swipeDown(overview, revealed, keyboard.target > 0))
 
         override fun keyboard() {
             val p = page.takeIf { !overview }
@@ -497,7 +501,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun goBack() {
         val s = store.strip.value
         val typing = keyboard.target > 0 && !system.backGesture
-        when (BackOrder.step(s.stops.indexOf(s.focus), overview, revealed, typing) { page?.endSelection() == true }) {
+        take(BackOrder.step(s.stops.indexOf(s.focus), overview, revealed, typing) { page?.endSelection() == true })
+    }
+
+    private fun take(step: BackOrder.Step) {
+        when (step) {
             BackOrder.Step.DONE -> {}
 
             BackOrder.Step.HIDE_KEYBOARD -> hideKeyboard()

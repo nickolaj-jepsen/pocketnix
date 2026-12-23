@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,6 +8,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
@@ -75,6 +77,17 @@ internal class PageHolder(
             if (reach == Reach.CARD) applyReach()
         }
 
+    /** How far it is from its place in the overview, in pixels, up being negative. Set by [lift]. */
+    var lifted = 0f
+        private set
+    private var lifting: ValueAnimator? = null
+    private var thrown: (() -> Unit)? = null
+    private val away = Runnable { guard("strip: a page thrown out") { ask() } }
+    private val comeBack = Runnable { guard("strip: a page comes back") { putBack() } }
+
+    /** [lifted] has changed. */
+    var onLifted: () -> Unit = {}
+
     val title: String get() = if (launcher != null) LAUNCHER_TITLE else entry?.let { it.title.ifEmpty { it.app } }.orEmpty()
 
     /** It has the whole of its place, with no margin or frame. Lays the page out again. */
@@ -137,6 +150,60 @@ internal class PageHolder(
         cover?.setBackgroundColor(c.surface)
         card?.setBackgroundColor(c.surface)
         card?.setTextColor(c.onSurfaceVariant)
+    }
+
+    /** A finger holds it [by] pixels from its place. */
+    fun lift(by: Float) {
+        stopLift()
+        lifted = by
+        onLifted()
+    }
+
+    /** Takes it from under the finger back to its place. */
+    fun putBack() {
+        // One thrown out just now is still to close.
+        ask()
+        stopLift()
+        if (lifted != 0f) glide(0f)
+    }
+
+    /**
+     * Takes it [to] out of sight and then calls [close]: a window that closes at once takes its picture along. It comes back
+     * if it's still there after a while, as a window may ask first, or refuse. A [lift] before [close] calls it off.
+     */
+    fun flyOff(to: Float, close: () -> Unit) {
+        stopLift()
+        glide(to)
+        thrown = close
+        postDelayed(away, GLIDE_MS)
+        postDelayed(comeBack, GLIDE_MS + REFUSED_MS)
+    }
+
+    private fun ask() {
+        val close = thrown ?: return
+        thrown = null
+        close()
+    }
+
+    private fun glide(to: Float) {
+        lifting = ValueAnimator.ofFloat(lifted, to).apply {
+            duration = GLIDE_MS
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                lifted = it.animatedValue as Float
+                onLifted()
+            }
+            start()
+        }
+    }
+
+    /** Leaves it where it is. */
+    fun stopLift() {
+        removeCallbacks(away)
+        removeCallbacks(comeBack)
+        thrown = null
+        lifting?.cancel()
+        lifting = null
     }
 
     fun zoom(zoom: Float) {
@@ -272,6 +339,10 @@ internal class PageHolder(
     companion object {
         const val LAUNCHER_TITLE = "Launcher"
         const val COVER_TIMEOUT_MS = 2_000L
+        private const val GLIDE_MS = 200L
+
+        /** How long a window may take to close before its page comes back. */
+        private const val REFUSED_MS = 1_000L
 
         /** How long a page may take over its still, while it keeps what it holds. */
         const val STILL_TIMEOUT_MS = 500L

@@ -37,4 +37,12 @@ class BackOrderTest {
     fun atTheFirstPageItLeaves() {
         assertEquals(BackOrder.Step.LEAVE, back(index = 0))
     }
+
+    @Test
+    fun aSwipeDownPutsAwayWhatIsNearestTheBar() {
+        assertEquals(BackOrder.Step.HIDE_KEYBOARD, BackOrder.swipeDown(overview = true, barRevealed = false, keyboard = true))
+        assertEquals(BackOrder.Step.CLOSE_OVERVIEW, BackOrder.swipeDown(overview = true, barRevealed = false, keyboard = false))
+        assertEquals(BackOrder.Step.HIDE_BAR, BackOrder.swipeDown(overview = false, barRevealed = true, keyboard = false))
+        assertEquals("never off the page", BackOrder.Step.DONE, BackOrder.swipeDown(overview = false, barRevealed = false, keyboard = false))
+    }
 }

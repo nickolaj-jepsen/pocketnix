@@ -41,6 +41,16 @@ class StripMotion(private val density: Float) {
     /** The page it flies to; null under a finger and at rest. */
     val target: Int? get() = flight?.to
 
+    /** What is left of the flight is too little to be caught: a touch now is meant for the page. */
+    val nearlyThere: Boolean
+        get() {
+            val f = flight ?: return false
+            val near = NEAR_DP * density
+            // By its speed too: a fling passes its page before it comes back to it.
+            val speed = f.speed(f.seconds(clock)) / STIFFNESS
+            return maxOf(abs(position - f.to), abs(speed)) * step() < near && abs(zoom - f.zoomTo) * pitch < near
+        }
+
     // Critically damped: it passes the target only with a fling's speed.
     private data class Flight(val from: Float, val speed: Float, val to: Int, val zoomFrom: Float, val zoomTo: Float, val start: Long) {
         fun seconds(now: Long) = ((now - start) / 1e9f).coerceAtLeast(0f)
@@ -158,6 +168,7 @@ class StripMotion(private val density: Float) {
 
         /** How near a page, in pages, a strip caught in flight counts as there. */
         private const val LANDING = 0.1f
+        private const val NEAR_DP = 8
         private const val STIFFNESS = 16f
         private const val MIN_FLIGHT_S = 0.1f
         private const val MAX_FLIGHT_S = 1.5f

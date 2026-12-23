@@ -16,7 +16,7 @@ class StripTouchTest {
         assertEquals(StripAction.None, down(200f))
         assertEquals(StripAction.None, t.move(100f, 300f))
         assertFalse(t.taken)
-        assertEquals(StripAction.None, t.up(300f, 100f))
+        assertEquals(StripAction.None, t.up(300f, 0f, 100f))
     }
 
     @Test
@@ -28,7 +28,7 @@ class StripTouchTest {
         assertTrue(t.taken)
         assertFalse(t.waiting)
         assertEquals(StripAction.Drag(30f), t.move(50f, 400f))
-        assertEquals(StripAction.Release, t.up(400f, 100f))
+        assertEquals(StripAction.Release, t.up(400f, 0f, 100f))
     }
 
     @Test
@@ -55,7 +55,7 @@ class StripTouchTest {
         assertEquals(StripAction.Settle, t.secondFinger())
         assertTrue(t.taken)
         assertEquals(StripAction.None, t.move(100f, 300f))
-        assertEquals(StripAction.None, t.up(300f, 100f))
+        assertEquals(StripAction.None, t.up(300f, 0f, 100f))
     }
 
     @Test
@@ -78,7 +78,7 @@ class StripTouchTest {
         assertEquals(StripAction.None, down(200f, overview = true))
         assertTrue(t.taken)
         assertEquals(StripAction.None, t.move(206f, 306f))
-        assertEquals(StripAction.Tap(200f, 300f), t.up(306f, 100f))
+        assertEquals(StripAction.Tap(200f, 300f), t.up(306f, 0f, 100f))
     }
 
     @Test
@@ -93,10 +93,10 @@ class StripTouchTest {
         down(200f, overview = true)
         assertEquals(StripAction.Lift(200f, 300f, -20f), t.move(201f, 280f))
         assertEquals(StripAction.Lift(200f, 300f, 0f), t.move(201f, 320f))
-        assertEquals(StripAction.Drop(close = true), t.up(199f, 100f))
+        assertEquals(StripAction.Drop(close = true), t.up(199f, 0f, 100f))
         down(200f, overview = true)
         t.move(201f, 280f)
-        assertEquals(StripAction.Drop(close = false), t.up(200f, 100f))
+        assertEquals(StripAction.Drop(close = false), t.up(200f, 0f, 100f))
     }
 
     @Test
@@ -110,10 +110,55 @@ class StripTouchTest {
     }
 
     @Test
-    fun aSwipeDownInTheOverviewDoesNothing() {
+    fun aFlickClosesALiftedPageHoweverShortAndOneBackKeepsIt() {
         down(200f, overview = true)
-        assertEquals(StripAction.None, t.move(200f, 320f))
-        assertEquals(StripAction.None, t.move(100f, 320f))
-        assertEquals(StripAction.None, t.up(320f, 100f))
+        t.move(200f, 280f)
+        assertEquals(StripAction.Drop(close = true), t.up(280f, -501f, 100f))
+        down(200f, overview = true)
+        t.move(200f, 280f)
+        assertEquals("too slow", StripAction.Drop(close = false), t.up(280f, -499f, 100f))
+        down(200f, overview = true)
+        t.move(200f, 100f)
+        assertEquals("flicked back", StripAction.Drop(close = false), t.up(100f, 501f, 100f))
+    }
+
+    @Test
+    fun aSwipeDownInTheOverviewLeavesItOnce() {
+        down(200f, overview = true)
+        assertEquals(StripAction.None, t.move(200f, 324f))
+        assertEquals(StripAction.Leave, t.move(200f, 325f))
+        assertEquals(StripAction.None, t.move(100f, 400f))
+        assertEquals(StripAction.None, t.up(400f, 0f, 100f))
+    }
+
+    @Test
+    fun aSwipeDownThatStopsShortIsNoTap() {
+        down(200f, overview = true)
+        t.move(200f, 320f)
+        assertEquals(StripAction.None, t.up(320f, 0f, 100f))
+        down(200f, moving = true, overview = true)
+        t.move(200f, 320f)
+        assertEquals("a caught strip is let go", StripAction.Settle, t.up(320f, 0f, 100f))
+    }
+
+    @Test
+    fun aFlyingOverviewIsCaughtAndStillTakesATapOrASwipe() {
+        assertEquals(StripAction.Grab, down(200f, moving = true, overview = true))
+        assertEquals(StripAction.Tap(200f, 300f), t.up(303f, 0f, 100f))
+        down(200f, moving = true, overview = true)
+        assertEquals(StripAction.Lift(200f, 300f, -20f), t.move(200f, 280f))
+        down(200f, moving = true, overview = true)
+        assertEquals(StripAction.Leave, t.move(200f, 330f))
+        down(200f, moving = true, overview = true)
+        assertEquals(StripAction.Grab, t.move(185f, 300f))
+        assertEquals(StripAction.Drag(-15f), t.move(170f, 300f))
+    }
+
+    @Test
+    fun aCaughtOverviewIsLetGoWhenTheTouchEndsAnotherWay() {
+        down(200f, moving = true, overview = true)
+        assertEquals(StripAction.Settle, t.secondFinger())
+        down(200f, moving = true, overview = true)
+        assertEquals(StripAction.Cancel, t.cancel())
     }
 }

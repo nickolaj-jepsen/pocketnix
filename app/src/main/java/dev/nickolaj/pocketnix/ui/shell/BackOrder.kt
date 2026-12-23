@@ -1,9 +1,9 @@
 package dev.nickolaj.pocketnix.ui.shell
 
-/** What Android's Back does in the shell. Menus and dialogs have windows of their own, which get it before. */
+/** What Android's Back and a swipe down on the bar do in the shell. Menus and dialogs have windows of their own, which get it before. */
 object BackOrder {
     enum class Step {
-        /** It ended a text selection; nothing is left to do. */
+        /** Nothing is left to do, as after it ended a text selection. */
         DONE,
         HIDE_KEYBOARD,
         CLOSE_OVERVIEW,
@@ -27,5 +27,13 @@ object BackOrder {
         barRevealed -> Step.HIDE_BAR
         index > 0 -> Step.PREVIOUS
         else -> Step.LEAVE
+    }
+
+    /** The step for a swipe down on the bar, which puts away what stands nearest to it. Never leaves the page. */
+    fun swipeDown(overview: Boolean, barRevealed: Boolean, keyboard: Boolean): Step = when {
+        keyboard -> Step.HIDE_KEYBOARD
+        overview -> Step.CLOSE_OVERVIEW
+        barRevealed -> Step.HIDE_BAR
+        else -> Step.DONE
     }
 }

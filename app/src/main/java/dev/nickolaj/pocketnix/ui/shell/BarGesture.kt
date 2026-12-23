@@ -21,6 +21,9 @@ sealed interface BarAction {
 
     data object Overview : BarAction
 
+    /** A swipe down, which puts away what is open. */
+    data object Down : BarAction
+
     data object Tap : BarAction
 
     /** A second tap near the first. The first was a [Tap] of its own. */
@@ -63,9 +66,9 @@ class BarGesture(private val density: Float) {
                 BarAction.Grab
             }
 
-            dy > 0 -> {
+            dy > SWIPE_DOWN_DP * density -> {
                 state = State.DONE
-                BarAction.None
+                BarAction.Down
             }
 
             -dy > SWIPE_UP_DP * density -> {
@@ -107,6 +110,7 @@ class BarGesture(private val density: Float) {
     companion object {
         const val SLOP_DP = 10
         const val SWIPE_UP_DP = 24
+        const val SWIPE_DOWN_DP = 24
         const val DOUBLE_TAP_MS = 300L
         const val DOUBLE_TAP_SLOP_DP = 48
     }

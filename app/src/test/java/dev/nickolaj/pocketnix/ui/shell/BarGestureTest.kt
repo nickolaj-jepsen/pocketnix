@@ -3,7 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** At density 2: a finger may stray 20 px, and a swipe up is 48. */
+/** At density 2: a finger may stray 20 px, and a swipe up or down is 48. */
 class BarGestureTest {
     private val g = BarGesture(2f)
 
@@ -42,9 +42,10 @@ class BarGestureTest {
     }
 
     @Test
-    fun aSwipeDownDoesNothing() {
+    fun aSwipeDownPutsAwayOnce() {
         g.down(100f, 20f)
-        assertEquals(BarAction.None, g.move(100f, 60f))
+        assertEquals(BarAction.None, g.move(100f, 68f))
+        assertEquals(BarAction.Down, g.move(100f, 69f))
         assertEquals(BarAction.None, g.move(200f, 60f))
         assertEquals(BarAction.None, g.up(100f, 0))
     }

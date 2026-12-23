@@ -45,6 +45,9 @@ interface StripCallbacks {
     /** The person swiped a page of the overview up to close it. */
     fun close(key: WindowKey)
 
+    /** The person swiped down in the overview to close it. */
+    fun leaveOverview()
+
     /** The window asks to have the whole screen, or to give it back: [StripEvent.Fullscreen]. */
     fun fullscreen(key: WindowKey, on: Boolean)
 
@@ -131,13 +134,18 @@ class StripView(
             exclude()
         }
 
-    /** Zoomed out: a tap picks a page and a swipe up asks to close it. No page has the focus. */
+    /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down asks to close the overview. No page has the focus. */
     var overview = false
         set(v) {
             if (field == v) return
             field = v
-            // Keys mustn't go on to the page that had them.
-            if (v) requestFocus()
+            if (v) {
+                // Keys mustn't go on to the page that had them.
+                requestFocus()
+            } else {
+                lifted = null
+                for (p in pages) p.putBack()
+            }
             if (stops.isNotEmpty()) fly(motion.target ?: rested)
         }
 
@@ -229,13 +237,19 @@ class StripView(
             val gone = holders.remove(key) ?: continue
             if (lifted === gone) lifted = null
             gone.drop()
+            gone.stopLift()
             removeView(gone)
             stills.remove(key)
         }
         pages = keys.map { key ->
-            holders.getOrPut(key) { PageHolder(activity, key, density, colors, owner).also(::addView) }.apply { entry = entries[key] }
+            holders.getOrPut(key) { PageHolder(activity, key, density, colors, owner).also(::added) }.apply { entry = entries[key] }
         } + launcherHolder
-        if (launcherHolder.parent == null) addView(launcherHolder)
+        if (launcherHolder.parent == null) added(launcherHolder)
+    }
+
+    private fun added(page: PageHolder) {
+        page.onLifted = ::place
+        addView(page)
     }
 
     // --- Layout ---
@@ -302,7 +316,7 @@ class StripView(
             p.scaleY = motion.zoom
             p.zoom(motion.zoom)
             p.translationX = geometry.translationX(i, motion.position, motion.zoom)
-            p.translationY = geometry.translationY(motion.zoom)
+            p.translationY = geometry.translationY(motion.zoom) + p.lifted
         }
         invalidate()
     }
@@ -528,7 +542,7 @@ class StripView(
     fun grab() {
         if (stops.isEmpty() || !started || released) return
         stopTicking()
-        lifted = null
+        letDown()
         motion.grab()
         if (!holding) {
             // First: until it's known, [show] would send the strip on to where it was going.
@@ -568,6 +582,7 @@ class StripView(
         velocity?.recycle()
         velocity = VelocityTracker.obtain()
         lifting = false
+        if (motion.nearlyThere) finish()
         val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
         val swipes = edges && pages.getOrNull(rested)?.full != true
         val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger, swipes, motion.moving, overview)
@@ -582,7 +597,7 @@ class StripView(
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> touch.move(e.x - laid.page.left, e.y)
             MotionEvent.ACTION_POINTER_DOWN -> touch.secondFinger()
-            MotionEvent.ACTION_UP -> touch.up(e.y, geometry.height * motion.zoom / CLOSE_PART)
+            MotionEvent.ACTION_UP -> touch.up(e.y, speed { yVelocity }, geometry.height * motion.zoom / CLOSE_PART)
             MotionEvent.ACTION_CANCEL -> touch.cancel()
             else -> StripAction.None
         }
@@ -600,12 +615,7 @@ class StripView(
 
             is StripAction.Drag -> drag(action.dx)
 
-            StripAction.Release -> release(
-                velocity?.run {
-                    computeCurrentVelocity(1000)
-                    xVelocity
-                } ?: 0f
-            )
+            StripAction.Release -> release(speed { xVelocity })
 
             StripAction.Settle -> release(0f)
 
@@ -613,28 +623,54 @@ class StripView(
 
             is StripAction.Lift -> lift(action)
 
-            is StripAction.Drop -> {
-                val page = lifted ?: return
-                lifted = null
-                page.animate().translationY(geometry.translationY(motion.zoom)).setUpdateListener { invalidate() }
-                if (action.close) page.key?.let(callbacks::close)
+            is StripAction.Drop -> if (action.close) throwOut() else letDown()
+
+            is StripAction.Tap -> {
+                val at = pageAt(action.x, action.y)?.let(stops::get)
+                release(0f)
+                at?.let(callbacks::go)
             }
 
-            is StripAction.Tap -> pageAt(action.x, action.y)?.let { callbacks.go(stops[it]) }
+            StripAction.Leave -> {
+                release(0f)
+                callbacks.leaveOverview()
+            }
         }
+    }
+
+    /** The finger's speed, in pixels a second. */
+    private fun speed(along: VelocityTracker.() -> Float): Float {
+        val v = velocity ?: return 0f
+        v.computeCurrentVelocity(1000)
+        return v.along()
+    }
+
+    /** The lifted page goes back to its place. */
+    private fun letDown() {
+        lifted?.putBack()
+        lifted = null
+    }
+
+    /** The lifted page is thrown out, and its window asked to close. */
+    private fun throwOut() {
+        val page = lifted?.takeIf { it.entry?.close != null } ?: return letDown()
+        lifted = null
+        page.flyOff(-(page.height * motion.zoom + laid.page.top + overviewTop)) { page.key?.let(callbacks::close) }
     }
 
     private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top, motion.position, motion.zoom)
 
     private fun lift(l: StripAction.Lift) {
+        if (!overview) return
         if (!lifting) {
             lifting = true
-            lifted = pageAt(l.x, l.y)?.let(pages::get)?.takeIf { it.entry?.close != null }
-            lifted?.animate()?.cancel()
+            lifted = pageAt(l.x, l.y)?.let(pages::get)
+            // Not before: it moves the pages, where animations are off.
+            release(0f)
         }
         val page = lifted ?: return
-        page.translationY = geometry.translationY(motion.zoom) + l.dy
-        invalidate()
+        // One that can't be closed resists.
+        page.lift(if (page.entry?.close != null) l.dy else l.dy * StripMotion.RESISTANCE)
     }
 
     private fun touched(e: MotionEvent) {
@@ -684,6 +720,7 @@ class StripView(
         stopTicking()
         velocity?.recycle()
         velocity = null
+        for (p in pages) p.stopLift()
         for (h in holders.values) h.drop()
         stills.clear()
         captions.dispose()

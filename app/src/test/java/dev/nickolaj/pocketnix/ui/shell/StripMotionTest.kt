@@ -181,6 +181,52 @@ class StripMotionTest {
     }
 
     @Test
+    fun aFlightIsNearlyThereOnceItIsCloseAndSlow() {
+        val m = motion(1)
+        assertFalse("at rest", m.nearlyThere)
+        m.go(2, 0)
+        assertFalse("just begun", m.nearlyThere)
+        var now = 0L
+        // 8 dp at this density are 16 px.
+        while (m.position < 1.98f) {
+            assertFalse("at ${m.position}", m.nearlyThere)
+            now += 10_000_000
+            m.frame(now)
+        }
+        while (m.position < 1.995f) {
+            now += 10_000_000
+            m.frame(now)
+        }
+        assertTrue(m.moving)
+        assertTrue(m.nearlyThere)
+    }
+
+    @Test
+    fun aFlingThatPassesItsPageIsNotNearlyThere() {
+        val m = dragged(0, -950f)
+        assertEquals(1, m.release(-2500f, 0))
+        var passed = false
+        var now = 0L
+        while (m.position < 1f) {
+            now += 1_000_000
+            m.frame(now)
+            passed = passed || (m.position in 0.99f..1f && !m.nearlyThere)
+        }
+        assertTrue(passed)
+    }
+
+    @Test
+    fun aZoomStillUnderWayIsNotNearlyThere() {
+        val m = motion(1)
+        m.go(1, 0, 0.6f)
+        m.frame(50_000_000)
+        assertFalse(m.nearlyThere)
+        m.frame(400_000_000)
+        assertTrue(m.moving)
+        assertTrue(m.nearlyThere)
+    }
+
+    @Test
     fun aCaughtZoomGoesOnWhereItWasGoing() {
         val m = motion(1)
         m.go(1, 0, 0.6f)

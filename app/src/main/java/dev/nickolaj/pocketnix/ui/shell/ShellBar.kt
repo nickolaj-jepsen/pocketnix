@@ -74,6 +74,9 @@ interface BarActions {
 
     /** Opens the overview, or closes it. */
     fun overview()
+
+    /** Puts away what is open: [BackOrder.swipeDown]. */
+    fun down()
     fun keyboard()
 
     /** The menu is about to open. */
@@ -82,7 +85,7 @@ interface BarActions {
 
 /**
  * The shell's bar: the title and the ticks of [state], and its buttons. A swipe along any of it moves the strip and one up
- * opens the overview. [menu] is read each time the menu opens; [keyboard] is false where there's nothing to type into.
+ * opens the overview; one down puts it or the keyboard away. [menu] is read each time the menu opens; [keyboard] is false where there's nothing to type into.
  */
 @Composable
 fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, keyboard: Boolean = true) {
@@ -224,6 +227,8 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
 
                 // Which would close an open one.
                 BarAction.Overview -> if (!state().overview) actions().overview()
+
+                BarAction.Down -> actions().down()
 
                 BarAction.Tap, BarAction.DoubleTap -> {
                     val page = places.alongTicks(at)?.let { barSpots(state()).pageAt(it / density) }
