@@ -1,14 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
-import android.Manifest
 import android.app.ActivityManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Handler
@@ -23,8 +16,6 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.mainActivityIntent
-import dev.nickolaj.pocketnix.feature.gui.R
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -55,7 +46,10 @@ class GuiSession internal constructor(
     decoders: SurfaceDecoders,
     /** What unpacks commits' pixel data; asked for at the first commit, as GuiNative loads its library. */
     unpacker: () -> Unpacker,
-    private val monitors: Monitors = AndroidMonitors(app, Handler(Looper.getMainLooper()))
+    private val monitors: Monitors = AndroidMonitors(app, Handler(Looper.getMainLooper())),
+    private val tasks: WindowTasks = AndroidWindowTasks(app),
+    /** Runs a block on the main thread, later. */
+    private val post: (Runnable) -> Unit = Handler(Looper.getMainLooper()).let { h -> { h.post(it) } }
 ) : GuiLink.Listener,
     GuiBackend,
     GuiLauncher,
@@ -553,13 +547,12 @@ class GuiSession internal constructor(
             if (w.toplevel.tab.isNotEmpty() || views[id]?.let { it.host != null || it.claimed } != false) return@onMain
             state.instance
         } ?: return@onMain
-        val intent = GuiWindowActivity.intent(app, instance, id)
-        if (AppForeground.process.visible.value) {
+        if (tasks.visible) {
             Log.i(TAG, "window ${id.u}: opening")
-            app.startActivity(intent)
+            tasks.open(instance, id)
         } else {
             Log.i(TAG, "window ${id.u}: no pocketnix window is visible; posting a notification")
-            notifyWindow(id, title(id), intent)
+            tasks.notify(instance, id, title(id))
         }
     }
 
@@ -570,33 +563,12 @@ class GuiSession internal constructor(
      * its task, and Recents brings it back.
      */
     private fun launchPending() = onMain("launching waiting windows") {
-        if (!AppForeground.process.visible.value) return@onMain
+        if (!tasks.visible) return@onMain
         val ids = synchronized(lock) {
             state.windows.values.filter { it.toplevel.tab.isEmpty() }.map { it.id }
                 .filter { id -> views[id]?.let { it.host == null && !it.closeAsked && !it.claimed } == true }
         }
-        if (ids.isEmpty()) return@onMain
-        val tasks = app.getSystemService(ActivityManager::class.java).appTasks
-        val windows = tasks.mapNotNull { runCatching { it.windowId }.getOrNull() }
-        // A launch's task shows its window under the launch's URI.
-        val taskIds = tasks.mapNotNull { runCatching { it.taskInfo.taskId }.getOrNull() }
-        for (id in ids) if (id !in windows && views[id]?.taskId !in taskIds) openWindow(id)
-    }
-
-    private fun notifyWindow(id: Int, title: String, intent: Intent) {
-        // Without it the window still opens with pocketnix (launchPending).
-        if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val nm = app.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.gui_channel), NotificationManager.IMPORTANCE_HIGH))
-        val pi = PendingIntent.getActivity(app, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(app, CHANNEL)
-            .setSmallIcon(CoreR.drawable.ic_pocketnix)
-            .setContentTitle(title)
-            .setContentText("Opened a window. Tap to show it.")
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(NOTIFY_TAG, id, n)
+        for (id in ids) if (!tasks.has(id, views[id]?.taskId ?: -1)) openWindow(id)
     }
 
     /** Takes the window off screen and out of Recents, its activity or not. */
@@ -609,19 +581,9 @@ class GuiSession internal constructor(
         }
         undocked(id)
         onMain("window ${id.u}: close") {
-            app.getSystemService(NotificationManager::class.java).cancel(NOTIFY_TAG, id)
+            tasks.unnotify(id)
             val h = v?.host
-            if (h != null) h.dismiss() else removeTask(id, v?.taskId ?: -1)
-        }
-    }
-
-    /** On the main thread: removes window [id]'s task, found by its URI or, for a launch's, by [taskId]. */
-    private fun removeTask(id: Int, taskId: Int) {
-        GuiWindowActivity.removeTasks(app) { it.windowId == id }
-        // A launch's task names its app, not the window.
-        if (taskId == -1) return
-        for (t in app.getSystemService(ActivityManager::class.java).appTasks) {
-            runCatching { if (t.taskInfo.taskId == taskId) t.finishAndRemoveTask() }
+            if (h != null) h.dismiss() else tasks.remove(id, v?.taskId ?: -1)
         }
     }
 
@@ -638,11 +600,11 @@ class GuiSession internal constructor(
      * screen forward.
      */
     private fun intoTab(id: Int, new: Boolean, moved: Boolean) = onMain("window ${id.u}: into a tab") {
-        app.getSystemService(NotificationManager::class.java).cancel(NOTIFY_TAG, id)
+        tasks.unnotify(id)
         val v = views[id] ?: return@onMain
         when (val h = v.host) {
             is GuiWindowActivity -> h.dismiss()
-            null -> removeTask(id, v.taskId)
+            null -> tasks.remove(id, v.taskId)
             else -> {}
         }
         v.taskId = -1
@@ -662,13 +624,11 @@ class GuiSession internal constructor(
     /** Selects window [id]'s tab and brings the terminal screen forward, while Android lets pocketnix. */
     private fun showTab(id: Int) {
         selectTab(id)
-        if (AppForeground.process.visible.value) {
-            app.startActivity(app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        if (tasks.visible) tasks.showMainScreen()
     }
 
     private fun onMain(what: String, block: () -> Unit) {
-        main.post { guard(what, block) }
+        post { guard(what, block) }
     }
 
     // --- From GuiWindowActivity, on the main thread ---
@@ -677,7 +637,7 @@ class GuiSession internal constructor(
     internal fun bind(a: GuiWindowActivity, instance: String, id: Int): Boolean = guard("window ${id.u}: bind", false) {
         if (!bindHost(a, id) { instance == state.instance && it.toplevel.tab.isEmpty() }) return@guard false
         views[id]?.taskId = a.taskId
-        app.getSystemService(NotificationManager::class.java).cancel(NOTIFY_TAG, id)
+        tasks.unnotify(id)
         true
     }
 
@@ -917,20 +877,15 @@ class GuiSession internal constructor(
 
     /** Brings [window]'s task or tab forward, opening it when it has none; only while Android lets pocketnix. */
     internal fun raise(window: Int) {
-        if (!AppForeground.process.visible.value) return
+        if (!tasks.visible) return
         val v = views[window] ?: return
         if (synchronized(lock) { state.windows[window]?.toplevel?.tab.orEmpty() }.isNotEmpty()) {
             v.claimed = false
             showTab(window)
             return
         }
-        val task = app.getSystemService(ActivityManager::class.java).appTasks
-            .firstOrNull { runCatching { it.taskInfo.taskId }.getOrNull() == v.taskId }
-        if (task != null && v.host != null) {
-            task.moveToFront()
-        } else if (!v.claimed) {
-            openWindow(window)
-        }
+        if (v.host != null && tasks.toFront(v.taskId)) return
+        if (!v.claimed) openWindow(window)
     }
 
     /** Starts entry [app] for a splash; it becomes a recent app. */
@@ -1024,8 +979,6 @@ class GuiSession internal constructor(
 
     companion object {
         private const val TAG = "GuiSession"
-        private const val CHANNEL = "gui-windows"
-        private const val NOTIFY_TAG = "gui-window"
         private const val RELAUNCH_MS = 2_000L
         private const val SMALL_ICON_DP = 48
         private const val LARGE_ICON_DP = 96
