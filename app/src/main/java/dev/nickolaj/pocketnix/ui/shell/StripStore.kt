@@ -117,16 +117,22 @@ class StripStore(
     private fun start() {
         picked = picked ?: pickNow()
         val selected = selected()
-        val wasSaved = load()
+        load()
+        val order = _strip.value
         take(existing = true)
-        // The console is selected for want of another tab, and has no window until someone opens it.
-        if (!wasSaved && (selected.kind != WindowKind.CONSOLE || selected in _entries.value)) change(StripEvent.Go(Target.Window(selected), By.GUEST))
+        // The console is selected for want of another tab, and has no window until someone opens it. With an order to come
+        // back, a selected window that isn't listed yet would take the focus from the remembered one later.
+        val canGo = selected in _entries.value || (order.columns.isEmpty() && selected.kind != WindowKind.CONSOLE)
+        if (canGo && _strip.value.focus == Focus.Launcher && !leftAtLauncher(order)) change(StripEvent.Go(Target.Window(selected), By.GUEST))
         running = true
         tabs.led = true
         early.forEach(::change)
         early.clear()
         update()
     }
+
+    /** Whether the person left [order] at the launcher, and a window of it still has its place. */
+    private fun leftAtLauncher(order: Strip) = order.remembered == null && _strip.value.columns.any { c -> order.columns.any { it.id == c.id } }
 
     private fun stop() {
         early.clear()
@@ -159,8 +165,8 @@ class StripStore(
         _strip.value = _strip.value.reduce(e)
     }
 
-    /** Starts over with the active guest's strip; whether it had one saved. */
-    private fun load(): Boolean {
+    /** Starts over with the active guest's strip. */
+    private fun load() {
         flush()
         val host = guest.value.id
         val saved = folder(host)?.let { StripFile(it).read() }
@@ -169,7 +175,6 @@ class StripStore(
         _entries.value = emptyMap()
         awaited = null
         kept = _strip.value.saved()
-        return saved != null
     }
 
     /** Takes the lists that changed, whose windows are [existing] when the strip starts with them. */

@@ -315,6 +315,51 @@ class StripStoreTest {
     }
 
     @Test
+    fun turnedOnWithTheRememberedTerminalGoneItGoesToTheSelectedTab() {
+        on.value = false
+        val (one, two) = onMain { listOf(open(), open()).also { listed(*it.toTypedArray()) } }
+        onMain { tabs.follow(one.id, 0) }
+        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"gone"}]},{"windows":[{"kind":"terminal","id":"s-${two.id}"}]}]}""")
+        val store = store()
+        onMain { on.value = true }
+        await("the strip") { store.row.size == 2 }
+        assertEquals("${one.id}", store.front)
+        assertEquals(one.id, tabs.selected.value)
+        assertEquals(0, store.strip.value.moves)
+    }
+
+    @Test
+    fun turnedOnWhereItWasLeftAtTheLauncherItStaysThereWhileAnyOfItsWindowsIs() {
+        on.value = false
+        val tab = onMain { open().also { listed(it) } }
+        val order = { id: String -> """{"version":1,"focused":null,"columns":[{"windows":[{"kind":"terminal","id":"$id"}]}]}""" }
+        save("local", order("s-${tab.id}"))
+        val store = store()
+        onMain { on.value = true }
+        await("the strip") { store.row.size == 1 }
+        assertEquals(Focus.Launcher, store.strip.value.focus)
+
+        onMain { on.value = false }
+        await("the end") { !tabs.led }
+        save("local", order("gone"))
+        onMain { on.value = true }
+        await("the strip again") { store.row.size == 1 }
+        assertEquals("${tab.id}", store.front)
+    }
+
+    @Test
+    fun turnedOnBeforeTheRememberedTerminalIsBackItGoesThereOnceItIs() {
+        on.value = false
+        val one = onMain { open().also { listed(it, complete = false) } }
+        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-${one.id + 1}"}]}]}""")
+        val store = store()
+        onMain { on.value = true }
+        await("the selected terminal") { store.front == "${one.id}" }
+        val two = onMain { open(Origin.Restored).also { listed(one, it) } }
+        await("the remembered terminal") { store.front == "${two.id}" }
+    }
+
+    @Test
     fun whatWasSentBeforeTheStripWasLoadedIsNotLost() {
         val tab = onMain { open(Origin.Restored).also { listed(it) } }
         val store = store { it.send(StripEvent.Go(Target.Window(key(tab)), By.USER)) }
