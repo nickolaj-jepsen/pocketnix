@@ -2,8 +2,10 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.Frames
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -64,6 +66,45 @@ class GuiLinkTest {
                     assertEquals("disconnected", next())
                 }
             } finally {
+                link.stop()
+            }
+        }
+    }
+
+    @Test
+    fun aStoppedLinksLateEndLeavesTheNextOneConnected() {
+        val heard = LinkedBlockingQueue<Int>()
+        val go = CountDownLatch(1)
+        val first = AtomicBoolean(true)
+        val busyOnce = object : GuiLink.Listener by listener {
+            override fun message(msg: GuiMessage) {
+                val busy = first.getAndSet(false)
+                events.add(msg)
+                // The next start interrupts it.
+                while (busy && runCatching { go.await() }.isFailure) Thread.yield()
+            }
+        }
+        val agent = FakeAgent { conn ->
+            Frames.read(conn.input)
+            conn.output.write(CompositorFrames().hello().ready().bytes())
+            conn.output.flush()
+            while (true) heard.add((Frames.read(conn.input) ?: break).type)
+        }
+        agent.use {
+            val link = GuiLink("pocketnix test", busyOnce)
+            try {
+                repeat(2) {
+                    link.start(agent.dialer)
+                    assertTrue(next() is GuiMessage.Hello)
+                    assertEquals(GuiMessage.Ready, next())
+                }
+                go.countDown()
+                assertEquals("disconnected", next())
+                assertTrue(link.connected)
+                link.send(Gui.close(4))
+                assertEquals(GuiWire.JSON, heard.poll(5, TimeUnit.SECONDS))
+            } finally {
+                go.countDown()
                 link.stop()
             }
         }

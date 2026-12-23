@@ -514,6 +514,8 @@ class GuiSession internal constructor(
     }
 
     override fun disconnected(error: Throwable?) {
+        // A stopped link's end may come after the next link's hello, and says nothing of that one.
+        if (error == null && link.connected) return
         Log.i(TAG, "disconnected${error?.let { ": ${it.message}" } ?: ""}")
         setReady(false)
         // Sessions are per connection: the IME's edits would go nowhere.

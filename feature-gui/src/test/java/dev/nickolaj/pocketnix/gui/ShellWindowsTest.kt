@@ -309,6 +309,16 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
+    fun aStoppedLinksLateEndLeavesTheNextOnesWindows() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        session.disconnected(null)
+        settle { toplevel(TERM, "term") }
+        assertEquals(listOf(FOOT, TERM), inApp())
+        assertTrue(session.windows.value.complete)
+    }
+
+    @Test
     fun anotherGuestsListIsNotCompleteByTheLastOnes() {
         connect { toplevel(FOOT, "foot") }
         guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)

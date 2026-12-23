@@ -149,7 +149,8 @@ class GuiLink(
                 error = e
                 Log.w(TAG, "link ran out of memory", e)
             } finally {
-                writer = null
+                // Once stopped, another start's connection may be up by now.
+                if (writer === w) writer = null
                 w?.close()
                 s?.let { runCatching { it.close() } }
                 if (stream === s) stream = null
