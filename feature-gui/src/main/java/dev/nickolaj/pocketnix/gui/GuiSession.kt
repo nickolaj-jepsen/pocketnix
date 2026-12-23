@@ -612,15 +612,16 @@ class GuiSession internal constructor(
      */
     fun still(id: Int, scale: Float, done: (Bitmap?) -> Unit) = guard("window ${id.u}: still") {
         renderThread.execute {
-            val picture = guard("window ${id.u}: still", null) { stillOf(id, scale)?.bitmap() }
+            // The lock is held until it's drawn: a surface's pixels are used again as soon as a commit replaces them.
+            val picture = guard("window ${id.u}: still", null) { synchronized(lock) { stillOf(id, scale)?.bitmap() } }
             onMain("window ${id.u}: still") { done(picture) }
         }
     }
 
-    /** Under the lock throughout: a surface's pixels are used again as soon as a commit replaces them. */
-    internal fun stillOf(id: Int, scale: Float): Still? = synchronized(lock) {
+    /** Under [lock], as the picture is to be drawn. */
+    internal fun stillOf(id: Int, scale: Float): Still? {
         val t = state.windows[id]?.toplevel ?: return null
-        Still.of(t.width, t.height, state.surfaces.values.filter { it.window == id }, scale)
+        return Still.of(t.width, t.height, state.surfaces.values.filter { it.window == id }, scale)
     }
 
     // --- Windows ---
