@@ -16,7 +16,8 @@ data class ShellColors(
     val backdrop: Int,
     val surface: Int,
     val onSurfaceVariant: Int,
-    val outlineVariant: Int
+    val outlineVariant: Int,
+    val onSurface: Int = onSurfaceVariant
 ) {
     companion object {
         /** The phone's dynamic colours, light or dark as [context]'s configuration is. */
@@ -25,14 +26,16 @@ data class ShellColors(
                 context.getColor(system.system_surface_container_dark),
                 context.getColor(system.system_surface_dark),
                 context.getColor(system.system_on_surface_variant_dark),
-                context.getColor(system.system_outline_variant_dark)
+                context.getColor(system.system_outline_variant_dark),
+                context.getColor(system.system_on_surface_dark)
             )
         } else {
             ShellColors(
                 context.getColor(system.system_surface_container_light),
                 context.getColor(system.system_surface_light),
                 context.getColor(system.system_on_surface_variant_light),
-                context.getColor(system.system_outline_variant_light)
+                context.getColor(system.system_outline_variant_light),
+                context.getColor(system.system_on_surface_light)
             )
         }
     }

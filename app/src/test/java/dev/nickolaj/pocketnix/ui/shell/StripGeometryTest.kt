@@ -54,6 +54,19 @@ class StripGeometryTest {
     }
 
     @Test
+    fun aScaledEdgeMovesTowardsItsPivot() {
+        assertEquals(100f, StripGeometry.scaled(edge = 100f, pivot = 500f, zoom = 1f, translation = 0f), 0.01f)
+        assertEquals(290f, StripGeometry.scaled(edge = 100f, pivot = 500f, zoom = 0.6f, translation = -10f), 0.01f)
+    }
+
+    @Test
+    fun theStripIsShrunkInTheOverviewOnly() {
+        assertEquals(0f, g.shrunk(1f), 0.01f)
+        assertEquals(0.5f, g.shrunk(0.8f), 0.01f)
+        assertEquals(1f, g.shrunk(0.6f), 0.01f)
+    }
+
+    @Test
     fun aStripWithoutASizeHasNothingToHit() {
         assertNull(StripGeometry(0f, 0f, 0f, 3).pageAt(0f, 0f, 0f, 1f))
     }

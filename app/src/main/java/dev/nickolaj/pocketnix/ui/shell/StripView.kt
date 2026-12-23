@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.util.Log
 import android.view.Choreographer
@@ -77,6 +78,8 @@ class StripView(
     private val owner = Owner()
     private val launcherHolder = PageHolder(activity, null, density, colors, owner, launcher)
 
+    private val captions = StripCaptions(activity, density, ::invalidate)
+
     private var strip: Strip? = null
     private var stops: List<Focus> = emptyList()
 
@@ -136,7 +139,7 @@ class StripView(
             if (stops.isNotEmpty()) fly(motion.target ?: rested)
         }
 
-    /** How far below the pages' place the overview's pages begin, in pixels. */
+    /** How far below the pages' place the overview's pages begin, in pixels: [StripCaptions.ROOM_DP] of it are the captions'. */
     var overviewTop = 0
         set(v) {
             if (field == v) return
@@ -298,6 +301,24 @@ class StripView(
             p.zoom(motion.zoom)
             p.translationX = geometry.translationX(i, motion.position, motion.zoom)
             p.translationY = geometry.translationY(motion.zoom)
+        }
+        invalidate()
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        if (motion.zoom < 1f && !released) guard("strip: captions") { caption(canvas) }
+    }
+
+    /** Names the pages, over each. */
+    private fun caption(canvas: Canvas) {
+        val zoom = motion.zoom
+        val margin = FrameDrawable.MARGIN_DP * density * zoom
+        for ((i, p) in pages.withIndex()) {
+            if (!geometry.onScreen(i, motion.position, zoom)) continue
+            val left = StripGeometry.scaled(p.left.toFloat(), p.pivotX, zoom, p.translationX) + margin
+            val top = StripGeometry.scaled(p.top.toFloat(), p.pivotY, zoom, p.translationY) + margin
+            captions.draw(canvas, p, left, top, p.width * zoom - 2 * margin, if (i == rested) colors.onSurface else colors.onSurfaceVariant, geometry.shrunk(zoom))
         }
     }
 
@@ -485,6 +506,7 @@ class StripView(
             p.full = p === front && p.key != null && p.key in strip?.fullscreen.orEmpty()
             p.covered = if (p === front) covered else 0
         }
+        invalidate()
         plan()
     }
 
@@ -580,7 +602,7 @@ class StripView(
             is StripAction.Drop -> {
                 val page = lifted ?: return
                 lifted = null
-                page.animate().translationY(geometry.translationY(motion.zoom))
+                page.animate().translationY(geometry.translationY(motion.zoom)).setUpdateListener { invalidate() }
                 if (action.close) page.key?.let(callbacks::close)
             }
 
@@ -598,6 +620,7 @@ class StripView(
         }
         val page = lifted ?: return
         page.translationY = geometry.translationY(motion.zoom) + l.dy
+        invalidate()
     }
 
     private fun touched(e: MotionEvent) {
@@ -634,6 +657,7 @@ class StripView(
     /** Android wants memory back. The stills go, and with the activity stopped every live view but the front page's. */
     fun trim() {
         stills.clear()
+        captions.trim()
         for ((i, p) in pages.withIndex()) if (!started && i != rested) p.drop()
         for (h in holders.values) h.refresh()
         plan()
@@ -648,6 +672,7 @@ class StripView(
         velocity = null
         for (h in holders.values) h.drop()
         stills.clear()
+        captions.dispose()
     }
 
     private companion object {

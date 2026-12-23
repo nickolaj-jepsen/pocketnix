@@ -1,0 +1,132 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.withTranslation
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.gridGlyph
+import dev.nickolaj.pocketnix.coreui.terminalGlyph
+import dev.nickolaj.pocketnix.feature.gui.R
+import dev.nickolaj.pocketnix.gui.GuiFeature
+import dev.nickolaj.pocketnix.gui.picture
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Draws the name and icon of a page over it in the overview. [redraw] is called when an icon has been read. Main thread only. */
+internal class StripCaptions(private val context: Context, private val density: Float, private val redraw: () -> Unit) {
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val image = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val square = RectF()
+    private val glyphs = CanvasDrawScope()
+    private val generic: Drawable? by lazy { context.getDrawable(R.drawable.ic_guest_app)?.mutate() }
+    private val session by lazy { context.requireFeature<GuiFeature>().session }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    // By app; null while it's read, or for one that has none.
+    private val icons = HashMap<String, Bitmap?>()
+    private var revision = -1
+
+    /** Names [page], whose top edge is at [top], in at most [width]. */
+    fun draw(canvas: Canvas, page: PageHolder, left: Float, top: Float, width: Float, color: Int, opacity: Float) {
+        val alpha = (opacity * 255).roundToInt()
+        val icon = ICON_DP * density
+        val middle = top - (GAP_DP + HEIGHT_DP / 2f) * density
+        square.set(left, middle - icon / 2, left + icon, middle + icon / 2)
+        when (page.key?.kind) {
+            null -> glyph(canvas, color, opacity) { gridGlyph(it) }
+            WindowKind.TERMINAL, WindowKind.CONSOLE -> glyph(canvas, color, opacity) { terminalGlyph(it) }
+            WindowKind.WINDOW, WindowKind.DESKTOP -> app(canvas, page.entry?.app.orEmpty(), alpha)
+        }
+        text.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, context.resources.displayMetrics)
+        text.typeface = MEDIUM
+        text.color = color
+        text.alpha = alpha
+        val from = icon + BESIDE_DP * density
+        val name = TextUtils.ellipsize(page.title, text, (width - from).coerceAtLeast(0f), TextUtils.TruncateAt.END)
+        canvas.drawText(name, 0, name.length, left + from, middle - (text.ascent() + text.descent()) / 2, text)
+    }
+
+    private fun glyph(canvas: Canvas, color: Int, opacity: Float, draw: DrawScope.(Color) -> Unit) {
+        // A Canvas has a density of its own.
+        val scale = Density(density)
+        canvas.withTranslation(square.left, square.top) {
+            glyphs.draw(scale, LayoutDirection.Ltr, ComposeCanvas(this), Size(square.width(), square.height())) { draw(Color(color).copy(alpha = opacity)) }
+        }
+    }
+
+    private fun app(canvas: Canvas, app: String, alpha: Int) {
+        val icon = icon(app)
+        if (icon != null) {
+            image.alpha = alpha
+            canvas.drawBitmap(icon, null, square, image)
+            return
+        }
+        generic?.let {
+            it.setBounds(square.left.roundToInt(), square.top.roundToInt(), square.right.roundToInt(), square.bottom.roundToInt())
+            it.alpha = alpha
+            it.draw(canvas)
+        }
+    }
+
+    private fun icon(app: String): Bitmap? {
+        val catalog = session.catalog
+        val now = catalog.revision.value
+        if (now != revision) {
+            revision = now
+            icons.clear()
+        }
+        if (app in icons) return icons[app]
+        icons[app] = null
+        val key = catalog.app(app)?.icon.orEmpty()
+        if (key.isEmpty()) return null
+        val size = session.iconSize(large = false)
+        scope.launch {
+            val read = withContext(Dispatchers.IO) { guard("strip: an app's icon", null) { catalog.picture(key, size) } }
+            if (read == null || now != revision) return@launch
+            icons[app] = read
+            redraw()
+        }
+        return null
+    }
+
+    /** Lets go of the icons, which are read again when they're drawn. */
+    fun trim() = icons.clear()
+
+    fun dispose() {
+        scope.cancel()
+        trim()
+    }
+
+    companion object {
+        /** What a caption takes above its page. */
+        const val ROOM_DP = 34
+        private const val HEIGHT_DP = 28
+        private const val GAP_DP = ROOM_DP - HEIGHT_DP
+        private const val ICON_DP = 20
+        private const val BESIDE_DP = 8
+        private const val TEXT_SP = 14f
+        private val MEDIUM: Typeface? by lazy { Typeface.create(Typeface.DEFAULT, 500, false) }
+    }
+}

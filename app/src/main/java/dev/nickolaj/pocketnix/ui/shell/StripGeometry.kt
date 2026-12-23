@@ -26,6 +26,9 @@ data class StripGeometry(
 
     private fun top(zoom: Float) = overviewTop * (1 - zoom) / (1 - OVERVIEW_ZOOM)
 
+    /** How far the strip is on its way to the overview: 0 in the shell, 1 there. */
+    fun shrunk(zoom: Float): Float = ((1 - zoom) / (1 - OVERVIEW_ZOOM)).coerceIn(0f, 1f)
+
     fun onScreen(page: Int, position: Float, zoom: Float): Boolean = page in 0 until count && abs(translationX(page, position, zoom)) < width * (1 + zoom) / 2
 
     /** The page at a point, with what stands over it; null below the pages and past the ends. */
@@ -38,6 +41,9 @@ data class StripGeometry(
     companion object {
         const val OVERVIEW_ZOOM = 0.6f
         const val GAP_DP = 4
+
+        /** Where a page's edge at [edge] stands once it's scaled about [pivot], which counts from that edge, and moved. */
+        fun scaled(edge: Float, pivot: Float, zoom: Float, translation: Float): Float = edge + pivot * (1 - zoom) + translation
     }
 }
 
