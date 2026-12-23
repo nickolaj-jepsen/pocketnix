@@ -394,6 +394,16 @@ class GuestSessionsTest {
     }
 
     @Test
+    fun aNewSessionsIdBumpsTheTabsRevision() {
+        val guest = guest()
+        connect(guest)
+        val before = harness.onHost { tabs.revision.value }
+        val tab = opened(guest)
+        harness.awaitTrue("the bump") { tabs.revision.value == before + 1 }
+        assertEquals("s-1", tab.agentId)
+    }
+
+    @Test
     fun aTabSaysHowItCameToBe() {
         val guest = guest(tabIds = listOf("s-1", "s-2"))
         connect(guest)

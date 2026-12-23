@@ -15,7 +15,9 @@ class TabSession internal constructor(
     /** Ends a session the agent holds without a stream, over the dialer given: its id, and the bytes read of it. */
     private val endHeld: (AgentDialer, String, Long) -> Unit,
     /** A session the agent already runs, for the tab to show from its kept output's start; null to start one. */
-    existing: String? = null
+    existing: String? = null,
+    /** Told when [agentId] is known; on the stream's thread. */
+    private val onId: () -> Unit = {}
 ) {
     private class Held(val tab: String, val read: Long)
 
@@ -40,7 +42,7 @@ class TabSession internal constructor(
             val from = held
             held = null
             streamDialer = dialer
-            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, ::ended).also { stream = it }
+            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, ::ended).also { stream = it }
         }
     }
 

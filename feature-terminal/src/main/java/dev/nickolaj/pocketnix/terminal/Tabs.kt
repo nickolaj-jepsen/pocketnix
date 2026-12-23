@@ -147,9 +147,12 @@ class Tabs(
     /** The selected tab's id, or [NO_TAB], which only [follow] sets. */
     val selected: StateFlow<Int> = _selected.asStateFlow()
 
-    /** Bumped when a title or a session's running state changes, for the tab row to redraw. */
+    /** Bumped when a title, a session's running state or its [Tab.agentId] changes, for the tab row to redraw. */
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    /** A tab's [Tab.agentId] arrived; from any thread. */
+    internal fun idKnown() = _revision.update { it + 1 }
 
     private val _selectedWindow = MutableStateFlow(0)
 

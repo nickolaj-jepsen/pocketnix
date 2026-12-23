@@ -26,6 +26,8 @@ class PtyBackend(
     private val command: String? = null,
     private val reattach: String? = null,
     private val offset: Long = 0,
+    /** Told once [agentTab] holds the id of a session the agent started for this stream; on the stream's thread. */
+    private val onId: () -> Unit = {},
     /** Told how the stream ended, before [TerminalBackend.Sink.onExit]; on the stream's thread. */
     private val onEnd: (PtyEnd) -> Unit = {}
 ) : TerminalBackend {
@@ -112,6 +114,7 @@ class PtyBackend(
         }
         stream = s
         agentTab = tab
+        if (reattach == null) onId()
         received = hello.optLong("offset")
         // Sent again, so the terminal mustn't answer it; an agent that doesn't say where it ends sends none as such.
         var replay = (hello.optLong("end", received) - received).coerceAtLeast(0)

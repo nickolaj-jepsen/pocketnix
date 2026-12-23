@@ -46,6 +46,21 @@ class PtyBackendReattachTest {
         }
     }.also { agents += it }
 
+    @Test
+    fun theIdIsThereWhenItsTold() {
+        val told = CountDownLatch(1)
+        var id = ""
+        lateinit var pty: PtyBackend
+        pty = PtyBackend(agent().dialer, "shell", "test", onId = {
+            id = pty.agentTab
+            told.countDown()
+        })
+        pty.start(80, 24, 1, 1, Exit())
+        assertTrue(told.await(5, TimeUnit.SECONDS))
+        assertEquals("kept", id)
+        pty.close()
+    }
+
     private val olderAgent = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1)
 
     private class Exit : TerminalBackend.Sink {

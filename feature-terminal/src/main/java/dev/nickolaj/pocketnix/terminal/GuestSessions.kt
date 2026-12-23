@@ -42,7 +42,7 @@ class GuestSessions(
 
     private fun session(kind: Tab.Kind.Pty, existing: String? = null): TabSession {
         val guest = guestId()
-        return TabSession(kind.profile, kind.command, appVersion, ::reachable, { dialer, tab, read -> owed.close(guest, dialer, tab, read) }, existing)
+        return TabSession(kind.profile, kind.command, appVersion, ::reachable, { dialer, tab, read -> owed.close(guest, dialer, tab, read) }, existing, tabs::idKnown)
     }
 
     /** A new tab running [profile], or [command] when set; null while the agent can't be reached. */
