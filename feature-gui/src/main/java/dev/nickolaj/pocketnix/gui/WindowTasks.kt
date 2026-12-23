@@ -14,6 +14,9 @@ import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.feature.gui.R
 
+/** On the main activity's intent: the window a notification opens, as its [windowKeyId]. */
+const val EXTRA_WINDOW = "dev.nickolaj.pocketnix.extra.WINDOW"
+
 /** What Android has of the guest's windows: their tasks, their notifications and the main screen. */
 internal interface WindowTasks {
     /** The user is looking at pocketnix; only then does Android let it start an activity. */
@@ -71,7 +74,7 @@ internal class AndroidWindowTasks(private val app: Context) : WindowTasks {
         if (app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = notifications
         nm.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.gui_channel), NotificationManager.IMPORTANCE_HIGH))
-        val intent = if (inApp) mainScreen() else GuiWindowActivity.intent(app, instance, id)
+        val intent = if (inApp) mainScreenOn(windowKeyId(instance, id)) else GuiWindowActivity.intent(app, instance, id)
         val pi = PendingIntent.getActivity(app, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(app, CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
@@ -88,6 +91,9 @@ internal class AndroidWindowTasks(private val app: Context) : WindowTasks {
     override fun showMainScreen() = app.startActivity(mainScreen())
 
     private fun mainScreen(): Intent = app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** The main screen, opened on [window]. The identifier tells its PendingIntent from others for the main screen, which extras don't. */
+    private fun mainScreenOn(window: String): Intent = mainScreen().putExtra(EXTRA_WINDOW, window).setIdentifier(window)
 
     private companion object {
         const val CHANNEL = "gui-windows"

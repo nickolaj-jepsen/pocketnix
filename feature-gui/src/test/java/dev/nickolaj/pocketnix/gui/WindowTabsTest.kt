@@ -50,4 +50,9 @@ class WindowTabsTest {
     fun twoTerminalsWithOneIdShowTheWindowOnce() {
         assertEquals(listOf("a", "w", "b"), strip(listOf("a" to "aaaa", "b" to "aaaa"), WindowTab(1, "aaaa", "w")))
     }
+
+    @Test
+    fun aWindowsKeyHasItsNumberUnsigned() {
+        assertEquals("i-1/4294967295", windowKeyId("i-1", -1))
+    }
 }

@@ -17,6 +17,9 @@ data class WindowTab(
     val restored: Boolean = false
 )
 
+/** What names window [id] of compositor [instance] outside it: [id]s start over with the next compositor. */
+fun windowKeyId(instance: String, id: Int): String = "$instance/${id.u}"
+
 /** The guest's windows at one moment: read one by one, a window on its way from one list to the other would look closed. */
 data class GuiWindows(
     /** Shown in the main screen, in the order they mapped. */
