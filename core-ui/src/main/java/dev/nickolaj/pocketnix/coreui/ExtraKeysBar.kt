@@ -33,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,9 +96,12 @@ private val PAD_PADDING = 9.dp
 // Between the pad and the top of the arrows key.
 private val PAD_LIFT = 24.dp
 
+/** The colour of the extra keys' pills on a screen that has one for them; null to darken what they stand on. */
+val LocalExtraKeysPill = staticCompositionLocalOf<Color?> { null }
+
 /** Colours derived from the content colour and the background the bar sits on, so they follow any theme. */
-private class BarColors(val content: Color, background: Color) {
-    val pill = Color.Black.copy(alpha = 0.3f).compositeOver(background)
+private class BarColors(val content: Color, background: Color, pill: Color?) {
+    val pill = pill ?: Color.Black.copy(alpha = 0.3f).compositeOver(background)
     val outline = content.copy(alpha = 0.08f)
     val panel = content.copy(alpha = 0.04f).compositeOver(background)
     val pressed = content.copy(alpha = 0.15f)
@@ -120,7 +124,8 @@ fun ExtraKeysBar(
     background: Color = MaterialTheme.colorScheme.background
 ) {
     val content = LocalContentColor.current
-    val colors = remember(content, background) { BarColors(content, background) }
+    val pill = LocalExtraKeysPill.current
+    val colors = remember(content, background, pill) { BarColors(content, background, pill) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)

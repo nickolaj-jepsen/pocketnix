@@ -47,6 +47,7 @@ import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.Draw
+import dev.nickolaj.pocketnix.coreui.LocalExtraKeysPill
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
@@ -169,7 +170,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private val footer = composed(R.id.shell_footer) {
         val p = page
         if (p != null && chrome.footer) {
-            key(p) { Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() } }
+            key(p) {
+                CompositionLocalProvider(LocalExtraKeysPill provides MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() }
+                }
+            }
         }
     }
     private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, Modifier.fillMaxWidth()) }
