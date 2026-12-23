@@ -155,7 +155,7 @@ class GuiWindowActivity :
     private var splash: SplashView? = null
     private var stale: Runnable? = null
 
-    /** What a launch in the shell waits for [onStart] with. */
+    /** What [onceStarted] holds back for [onStart]. */
     private var atStart: (() -> Unit)? = null
 
     private val feature: GuiFeature get() = requireFeature()
@@ -483,9 +483,9 @@ class GuiWindowActivity :
                 // A tap on the pin of a stale card: launch after all.
                 handler.removeCallbacks(pending)
                 stale = null
-                startLaunch()
+                onceStarted(::startLaunch)
             } else if (launch?.state?.value is LaunchState.Failed) {
-                startLaunch()
+                onceStarted(::startLaunch)
             }
         }
     }
