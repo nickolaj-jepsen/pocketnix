@@ -216,7 +216,8 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                     actions().cancel()
                 }
 
-                BarAction.Overview -> actions().overview()
+                // Which would close an open one.
+                BarAction.Overview -> if (!state().overview) actions().overview()
 
                 BarAction.Tap, BarAction.DoubleTap -> {
                     val page = places.alongTicks(at)?.let { barSpots(state()).pageAt(it / density) }
