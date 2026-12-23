@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 
-// The key bar's and the shell bar's icons, drawn in a square canvas so they need no icon library.
+// The key bar's and the shell's icons, drawn in a square canvas so they need no icon library.
 
 private fun DrawScope.line(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
@@ -93,7 +93,7 @@ internal fun DrawScope.arrowsGlyph(color: Color) {
 }
 
 /** A chevron pointing up, turned clockwise by [degrees]. */
-internal fun DrawScope.chevronGlyph(color: Color, degrees: Float) = rotate(degrees) {
+fun DrawScope.chevronGlyph(color: Color, degrees: Float) = rotate(degrees) {
     val w = size.width
     drawPath(
         Path().apply {
@@ -127,4 +127,50 @@ fun DrawScope.keyboardOutlineGlyph(color: Color) {
     drawRoundRect(color, Offset(w / 8, w / 4), Size(w * 3 / 4, w / 2), CornerRadius(w * 0.08f), style)
     for (x in listOf(0.29f, 0.46f, 0.63f)) drawCircle(color, style.width / 2, Offset(w * x, w * 0.42f))
     drawLine(color, Offset(w / 3, w * 0.58f), Offset(w * 2 / 3, w * 0.58f), style.width, StrokeCap.Round)
+}
+
+/** A prompt: a chevron and a cursor. */
+fun DrawScope.terminalGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawPath(
+        Path().apply {
+            moveTo(w * 5 / 24, w / 3)
+            lineTo(w * 9 / 24, w / 2)
+            lineTo(w * 5 / 24, w * 2 / 3)
+        },
+        color,
+        style = style
+    )
+    drawLine(color, Offset(w / 2, w * 2 / 3), Offset(w * 3 / 4, w * 2 / 3), style.width, StrokeCap.Round)
+}
+
+/** +: something new. */
+fun DrawScope.plusGlyph(color: Color) {
+    val w = size.width
+    drawLine(color, Offset(w / 2, w * 5 / 24), Offset(w / 2, w * 19 / 24), w * 0.075f, StrokeCap.Round)
+    drawLine(color, Offset(w * 5 / 24, w / 2), Offset(w * 19 / 24, w / 2), w * 0.075f, StrokeCap.Round)
+}
+
+/** A magnifying glass. */
+fun DrawScope.searchGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawCircle(color, w / 4, Offset(w * 11 / 24, w * 11 / 24), style = style)
+    drawLine(color, Offset(w * 15.5f / 24, w * 15.5f / 24), Offset(w * 20 / 24, w * 20 / 24), style.width, StrokeCap.Round)
+}
+
+/** ⏻: a ring open at the top, with a line in the gap. */
+fun DrawScope.powerGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawLine(color, Offset(w / 2, w / 6), Offset(w / 2, w / 2), style.width, StrokeCap.Round)
+    val r = w * 7 / 24
+    drawArc(color, startAngle = -50f, sweepAngle = 280f, useCenter = false, topLeft = Offset(w / 2 - r, w * 0.515f - r), size = Size(2 * r, 2 * r), style = style)
+}
+
+/** Nine dots: the apps. */
+fun DrawScope.gridGlyph(color: Color) {
+    val w = size.width
+    for (x in 1..3) for (y in 1..3) drawCircle(color, w * 0.058f, Offset(w * x / 4, w * y / 4))
 }

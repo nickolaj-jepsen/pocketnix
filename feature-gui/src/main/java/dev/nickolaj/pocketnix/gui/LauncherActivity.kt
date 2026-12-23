@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,11 +54,5 @@ class LauncherActivity : ComponentActivity() {
         startActivity(GuiWindowActivity.appIntent(this, app.id, action, newWindow, featureHost.guest.value.id))
     }
 
-    private fun pin(app: AppEntry) = guard("launcher: pin ${app.id}") {
-        when (requireFeature<GuiFeature>().session.shortcuts.pin(app)) {
-            AppShortcuts.Pin.ALREADY -> Toast.makeText(this, "${app.label} is already on the home screen", Toast.LENGTH_SHORT).show()
-            AppShortcuts.Pin.UNSUPPORTED -> Toast.makeText(this, "This launcher can't add shortcuts", Toast.LENGTH_SHORT).show()
-            AppShortcuts.Pin.ASKED -> {}
-        }
-    }
+    private fun pin(app: AppEntry) = pinApp(this, requireFeature<GuiFeature>().session, app)
 }

@@ -1,6 +1,9 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
@@ -14,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.DropdownMenu
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.feature.gui.R
@@ -58,8 +62,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The guest's apps with a search field and, on a managed guest, what nixpkgs has for the query. [header]'s items
- * scroll with the apps, above them. [open], [pin] and [runInTab] run on the main thread, unguarded.
+ * The guest's apps with a search field and, on a managed guest, what nixpkgs has for the query. [open], [pin] and
+ * [runInTab] run on the main thread, unguarded. The shell's own look is [LauncherList].
  */
 @Composable
 fun LauncherContent(
@@ -70,16 +74,13 @@ fun LauncherContent(
     open: (AppEntry, String, Boolean) -> Unit,
     pin: (AppEntry) -> Unit,
     runInTab: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    header: (LazyGridScope.() -> Unit)? = null
+    modifier: Modifier = Modifier
 ) {
     val revision by gui.catalog.revision.collectAsState()
     val status by statuses.collectAsState()
     val config by configs.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    val apps = remember(revision, query) {
-        gui.catalog.apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
-    }
+    val apps = remember(revision, query) { gui.catalog.matching(query) }
     val iconSize = remember { gui.iconSize(large = false) }
     // Before the agent sends a config, the app's own selections say so.
     val managedGuest = config?.managedFlake != null || (config == null && guest.hasSelections)
@@ -104,14 +105,12 @@ fun LauncherContent(
             )
         }
         val managed = config?.managedFlake != null && status.phase is VmPhase.Running
-        val runner = remember { NixpkgsRunner(gui, guest, open, runInTab) }
-        PlanAskDialog(runner.ask)
+        val runner = rememberNixpkgsRunner(gui, guest, open, runInTab)
         LazyVerticalGrid(
             columns = GridCells.Adaptive(88.dp),
             modifier = Modifier.fillMaxSize().padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            header?.invoke(this)
             items(apps, key = { it.id }) { app -> AppCell(gui, app, iconSize, revision, open, pin) }
             if (managed && query.isNotBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }) { NixpkgsResults(guest, runner, query) }
@@ -120,15 +119,26 @@ fun LauncherContent(
     }
 }
 
+/** The apps a launcher shows for [query], by name. */
+fun AppCatalog.matching(query: String): List<AppEntry> = apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
+
+/** The picture of icon [key] as it was cached at [size] pixels; null when there's none. Reads a file. */
+fun AppCatalog.picture(key: String, size: Int): Bitmap? = icon(key, size)?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
+
+/** [app]'s icon at [size] pixels; null until it's read, or while there's none. [revision] is the catalog's. */
+@Composable
+internal fun rememberAppIcon(gui: GuiSession, app: AppEntry, size: Int, revision: Int): ImageBitmap? {
+    val icon by produceState<ImageBitmap?>(null, app.icon, revision) {
+        value = withContext(Dispatchers.IO) { gui.catalog.picture(app.icon, size)?.asImageBitmap() }
+    }
+    return icon
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val icon by produceState<ImageBitmap?>(null, app.icon, revision) {
-        value = withContext(Dispatchers.IO) {
-            gui.catalog.icon(app.icon, iconSize)?.let { runCatching { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }.getOrNull() }
-        }
-    }
+    val bitmap = rememberAppIcon(gui, app, iconSize, revision)
     Box {
         Column(
             Modifier
@@ -137,7 +147,6 @@ private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val bitmap = icon
             if (bitmap != null) {
                 Image(bitmap, contentDescription = null, modifier = Modifier.size(48.dp))
             } else {
@@ -152,27 +161,52 @@ private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int
                 modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp)
             )
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("New window") }, onClick = {
-                menu = false
-                open(app, "", true)
-            })
-            for (a in app.actions) {
-                DropdownMenuItem(text = { Text(a.name.ifEmpty { a.id }) }, onClick = {
-                    menu = false
-                    open(app, a.id, false)
-                })
-            }
-            DropdownMenuItem(text = { Text("Add to home screen") }, onClick = {
-                menu = false
-                pin(app)
-            })
-        }
+        AppMenu(app, menu, { menu = false }, open, pin)
     }
 }
 
+/** What a long press on [app] offers. */
+@Composable
+internal fun AppMenu(app: AppEntry, expanded: Boolean, dismiss: () -> Unit, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
+        DropdownMenuItem(text = { Text("New window") }, onClick = {
+            dismiss()
+            open(app, "", true)
+        })
+        for (a in app.actions) {
+            DropdownMenuItem(text = { Text(a.name.ifEmpty { a.id }) }, onClick = {
+                dismiss()
+                open(app, a.id, false)
+            })
+        }
+        DropdownMenuItem(text = { Text("Add to home screen") }, onClick = {
+            dismiss()
+            pin(app)
+        })
+    }
+}
+
+/** Asks Android to add [app] to the home screen, and says when it won't. Main thread only. */
+fun pinApp(context: Context, gui: GuiSession, app: AppEntry) = guard("launcher: pin ${app.id}") {
+    when (gui.shortcuts.pin(app)) {
+        AppShortcuts.Pin.ALREADY -> Toast.makeText(context, "${app.label} is already on the home screen", Toast.LENGTH_SHORT).show()
+        AppShortcuts.Pin.UNSUPPORTED -> Toast.makeText(context, "This launcher can't add shortcuts", Toast.LENGTH_SHORT).show()
+        AppShortcuts.Pin.ASKED -> {}
+    }
+}
+
+/** A runner that calls the [open] and [runInTab] of the latest composition, and the question it may ask. */
+@Composable
+internal fun rememberNixpkgsRunner(gui: GuiSession, guest: ManagedGuest, open: (AppEntry, String, Boolean) -> Unit, runInTab: (String) -> Unit): NixpkgsRunner {
+    val latestOpen by rememberUpdatedState(open)
+    val latestRunInTab by rememberUpdatedState(runInTab)
+    val runner = remember(gui, guest) { NixpkgsRunner(gui, guest, { app, action, newWindow -> latestOpen(app, action, newWindow) }, { latestRunInTab(it) }) }
+    PlanAskDialog(runner.ask)
+    return runner
+}
+
 /** Runs nixpkgs packages ad hoc: fetched into the guest, then launched or opened in a tab. */
-private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
+internal class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
     val ask = PlanAsk()
     var status by mutableStateOf<String?>(null)
     var running by mutableStateOf(false)
@@ -217,6 +251,10 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val op
             var u = guest.keep(pkg.attr, false)
             u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.keep(pkg.attr, true) else return }
             status = u.error ?: "${pkg.attr} is kept"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            status = e.message ?: e.toString()
         } finally {
             running = false
         }
@@ -228,7 +266,7 @@ private class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val op
 }
 
 @Composable
-private fun NixpkgsResults(guest: ManagedGuest, runner: NixpkgsRunner, query: String) {
+internal fun NixpkgsResults(guest: ManagedGuest, runner: NixpkgsRunner, query: String) {
     val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf<PackageSearch?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }

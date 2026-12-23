@@ -128,7 +128,8 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
         ready = false
         instance = null
         cancelLater.clear()
-        for (l in launches.values) l.set(LaunchState.Failed(LaunchState.SWITCHED, ""))
+        // A copy: who follows one may forget it as it hears.
+        for (l in launches.values.toList()) l.set(LaunchState.Failed(LaunchState.SWITCHED, ""))
     }
 
     /** The replay ended: tells of cancels it missed and sends every launch still waiting. */
