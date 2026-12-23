@@ -64,6 +64,7 @@ internal class TerminalPage(
     init {
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
+        controller.onReopen = { id -> guard("reopening the terminal") { if (terminal.reopenTab(id) == null) actions.unreachable() } }
         controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
         controller.onDrawn = ::onDrawn
         root.addView(controller.create(), place)

@@ -304,6 +304,9 @@ class TerminalActions(
     // The agent's name for a guest path's document.
     private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
+    /** Says that a terminal can't get its session back now. */
+    fun unreachable() = guard("saying the guest is out of reach") { toast("The guest can't be reached") }
+
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
     private companion object {

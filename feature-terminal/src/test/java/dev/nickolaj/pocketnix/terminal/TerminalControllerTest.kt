@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.terminal
 
 import android.content.ContextWrapper
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
@@ -30,6 +31,18 @@ class TerminalControllerTest {
     private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers) {}.also { it.create() }
 
     private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
+
+    private fun enter() = plain.made.single().client!!.onKeyDown(KeyEvent.KEYCODE_ENTER, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+
+    /** Shows a tab of [session] whose stream has ended. */
+    private fun ended(session: TabSession?, reopened: MutableList<Int>): Tab {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend, session)
+        controller().apply { onReopen = { reopened += it } }.show(tab)
+        backend.sink.onExit(null, null)
+        tab.drainOutput()
+        return tab
+    }
 
     @Test
     fun aTabMovesToTheControllerThatShowsItLast() {
@@ -79,6 +92,28 @@ class TerminalControllerTest {
         c.setTextSize(31)
         assertEquals(31, plain.made.single().textPx)
         assertEquals(emptyList<Int>(), told)
+    }
+
+    @Test
+    fun enterOnALostTabGetsItsSessionBackAndEndsNothing() {
+        val reopened = mutableListOf<Int>()
+        val closed = mutableListOf<String>()
+        val held = TabSession("desk", "shell", null, "test", { null }, { _, id, _ -> closed += id }, existing = "s1")
+        val tab = ended(held, reopened)
+        assertTrue(enter())
+        assertEquals(listOf(tab.id), reopened)
+        assertTrue(tab in tabs.all())
+        assertFalse(held.closedForGood)
+        assertEquals(emptyList<String>(), closed)
+    }
+
+    @Test
+    fun enterOnAnEndedTabClosesIt() {
+        val reopened = mutableListOf<Int>()
+        val tab = ended(null, reopened)
+        assertTrue(enter())
+        assertEquals(emptyList<Int>(), reopened)
+        assertFalse(tab in tabs.all())
     }
 
     @Test

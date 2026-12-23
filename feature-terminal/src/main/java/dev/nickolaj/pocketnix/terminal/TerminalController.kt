@@ -81,6 +81,9 @@ internal class TerminalController(
     /** The user changed the text size, to these pixels. */
     var onTextSize: (px: Int) -> Unit = {}
 
+    /** Enter in ended tab [id][Tab.id], whose session the agent may still hold: the person wants it back. */
+    var onReopen: (id: Int) -> Unit = {}
+
     /** See [TerminalSurface.Client.drawn]. */
     var onDrawn: () -> Unit = {}
 
@@ -287,11 +290,11 @@ internal class TerminalController(
                 KeyEvent.KEYCODE_VOLUME_UP -> modifiers.hold(Modifier.FN, true)
 
                 KeyEvent.KEYCODE_ENTER -> {
-                    // "[Process completed - press Enter]" closes the tab.
+                    // "[Process completed - press Enter]" closes the tab. A lost one's program may still run, and closing would end it.
                     val model = surface?.model
                     val tab = tabs.all().firstOrNull { it.model === model }
                     if (tab != null && !tab.model.running && tab.kind != Tab.Kind.Console) {
-                        tabs.close(tab.id)
+                        if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
                         return true
                     }
                     return false
