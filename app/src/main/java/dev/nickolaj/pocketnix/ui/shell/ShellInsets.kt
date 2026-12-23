@@ -40,7 +40,7 @@ fun shellInsets(system: SystemInsets, density: Float, fullscreen: Boolean, edges
     return ShellInsets(padding, hideStatusBar = fullscreen, hideNavigationBar = fullscreen || gestures, excludeEdges = gestures && edges && !fullscreen)
 }
 
-/** How much of the settled page's bottom the keyboard and [footer] cover, where [under] is what already stands below the page: the bar and the padding. */
+/** How much of the settled page's bottom the keyboard and [footer] take, where [under] is what's free below the page and the bar for the keyboard to cover: the padding. The bar goes up with them. */
 fun coveredHeight(ime: Int, footer: Int, under: Int): Int = (ime - under).coerceAtLeast(0) + footer
 
 /** The area Android keeps for its gesture can be taller than the strip the gap is to keep clear of. */

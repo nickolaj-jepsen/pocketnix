@@ -1,0 +1,72 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShellLayoutTest {
+    private fun chrome(page: Boolean = true, fullscreen: Boolean = false, overview: Boolean = false, revealed: Boolean = false, typing: Boolean = false) = shellChrome(page, fullscreen, overview, revealed, typing)
+
+    @Test
+    fun aPageHasTheBarAndItsKeyboardButton() {
+        assertEquals(ShellChrome(bar = true, footer = false, keyboard = true), chrome())
+    }
+
+    @Test
+    fun theFooterComesWithTheKeyboard() {
+        assertTrue(chrome(typing = true).footer)
+        assertFalse("the launcher has none", chrome(page = false, typing = true).footer)
+        assertFalse("nor has the overview", chrome(overview = true, typing = true).footer)
+    }
+
+    @Test
+    fun aFullScreenPageShowsTheBarOnlyWhenItIsAskedFor() {
+        assertFalse(chrome(fullscreen = true).bar)
+        assertFalse(chrome(fullscreen = true, typing = true).bar)
+        assertTrue(chrome(fullscreen = true, revealed = true).bar)
+        assertTrue(chrome(fullscreen = true, overview = true).bar)
+    }
+
+    @Test
+    fun whereNoPageTakesTextTheButtonOnlyClosesTheKeyboard() {
+        assertFalse(chrome(page = false).keyboard)
+        assertTrue(chrome(page = false, typing = true).keyboard)
+        assertFalse(chrome(overview = true).keyboard)
+        assertTrue(chrome(overview = true, typing = true).keyboard)
+    }
+
+    @Test
+    fun withoutAKeyboardTheBarStandsOnItsGapAndTheFooterBelowTheScreen() {
+        assertEquals(Lift(bar = 0, footer = -50), lift(ime = 0, open = 900, footer = 150, gap = 100))
+        assertEquals("before the first keyboard", Lift(bar = 0, footer = 100), lift(ime = 0, open = 0, footer = 0, gap = 100))
+    }
+
+    @Test
+    fun onAnOpenKeyboardStandsTheFooterAndOnThatTheBar() {
+        assertEquals(Lift(bar = 950, footer = 900), lift(ime = 900, open = 900, footer = 150, gap = 100))
+    }
+
+    @Test
+    fun theFooterComesInWithTheKeyboard() {
+        assertEquals(Lift(bar = 425, footer = 375), lift(ime = 450, open = 900, footer = 150, gap = 100))
+    }
+
+    @Test
+    fun thePageEndsWhereTheBarBegins() {
+        // Of a screen 2000 high, with a bar of 168 over a gap of 100.
+        val place = 2000 - 168 - 100
+        assertEquals(2000 - 168 - 100 - 950, place - coveredHeight(ime = 900, footer = 150, under = 100))
+    }
+
+    @Test
+    fun theOverviewPutsItsCardsInTheMiddleOfTheRoomOverThePane() {
+        // 712 high: cards of 427, a caption of 34 and a pane of 156 leave 95.
+        assertEquals(OverviewPlan(cards = 81, pane = 508), overviewPlan(712, 1f))
+    }
+
+    @Test
+    fun aLowScreenStillHasRoomForTheCaptions() {
+        assertEquals(OverviewPlan(cards = 68, pane = 428), overviewPlan(600, 2f))
+    }
+}
