@@ -37,11 +37,11 @@ data class StripGeometry(
 
     fun onScreen(page: Int, position: Float, zoom: Float): Boolean = page in 0 until count && abs(translationX(page, position, zoom)) < width * (1 + zoom) / 2
 
-    /** The page at a point, with what stands over it; null below the pages and past the ends. */
-    fun pageAt(x: Float, y: Float, position: Float, zoom: Float): Int? {
+    /** The page at a point, with what stands over it; null below the pages, past the ends and where one that went leaves room. For [shift] see [StripMotion.shift]. */
+    fun pageAt(x: Float, y: Float, position: Float, zoom: Float, shift: (Int) -> Float = { 0f }): Int? {
         val step = pitch * zoom
         if (step <= 0 || y >= bottom(zoom)) return null
-        return (position + (x - width / 2) / step).roundToInt().takeIf { it in 0 until count }
+        return (0 until count).firstOrNull { (position - shift(it) + (x - width / 2) / step).roundToInt() == it }
     }
 
     companion object {

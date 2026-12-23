@@ -54,6 +54,15 @@ class StripGeometryTest {
     }
 
     @Test
+    fun aPageThatSlidesIsHitWhereItIsDrawn() {
+        // Page 1 comes from the left into the room of one that went.
+        val shift = { page: Int -> if (page <= 1) -1f else 0f }
+        assertEquals(1, g.pageAt(100f, 700f, 1f, 0.6f, shift))
+        assertNull("the room", g.pageAt(500f, 700f, 1f, 0.6f, shift))
+        assertEquals(2, g.pageAt(900f, 700f, 1f, 0.6f, shift))
+    }
+
+    @Test
     fun aPointBelowThePagesOrPastTheEndsHitsNone() {
         assertNull(g.pageAt(500f, 1301f, 1f, 0.6f))
         assertNull(g.pageAt(100f, 700f, 0f, 0.6f))

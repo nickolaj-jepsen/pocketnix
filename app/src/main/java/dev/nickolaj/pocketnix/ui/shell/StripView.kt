@@ -696,7 +696,7 @@ class StripView(
         page.flyOff(-(page.height * motion.zoom + laid.page.top + overviewTop)) { page.key?.let(callbacks::close) }
     }
 
-    private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top, motion.position, motion.zoom)
+    private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top, motion.position, motion.zoom, motion::shift)
 
     private fun lift(l: StripAction.Lift) {
         if (!overview) return
