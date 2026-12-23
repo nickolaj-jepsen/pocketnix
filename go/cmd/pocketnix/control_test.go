@@ -111,6 +111,15 @@ func fakeControl(state, line string) (string, int) {
 			b = []byte(fakeOffers(state))
 		}
 		return "Result: Bundle[{offers=" + url.QueryEscape(string(b)) + ", ok=true}]\n", 0
+	case len(w) == 6 && w[0] == "content" && w[1] == "call" && w[5] == "shell":
+		b, err := os.ReadFile(filepath.Join(state, "control-shell"))
+		if err != nil {
+			return "Result: Bundle[{error=unknown method shell}]\n", 0
+		}
+		return "Result: Bundle[{shell=" + url.QueryEscape(string(b)) + ", ok=true}]\n", 0
+	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && w[5] == "shell-go":
+		os.WriteFile(filepath.Join(state, "control-shell-go"), []byte(strings.Join(w[6:], " ")), 0o644)
+		return "Result: Bundle[{ok=true}]\n", 0
 	case len(w) >= 6 && w[0] == "content" && w[1] == "call" && (w[5] == "select" || w[5] == "paste" || w[5] == "drop"):
 		os.WriteFile(filepath.Join(state, "control-"+w[5]), []byte(strings.Join(w[6:], " ")), 0o644)
 		return "Result: Bundle[{ok=true, text=" + url.QueryEscape("a b") + "}]\n", 0
@@ -798,6 +807,60 @@ func TestControlPasteNamesItsTab(t *testing.T) {
 	}
 	if err := runControl([]string{"paste"}); err != errUsage {
 		t.Errorf("no tab: got %v, want a usage error", err)
+	}
+}
+
+func TestControlShellPrintsTheStrip(t *testing.T) {
+	_, d := testControl(t)
+	if err := runControl([]string{"shell"}); err == nil || !strings.Contains(err.Error(), "unknown method shell") {
+		t.Errorf("an app without a shell: got %v", err)
+	}
+	want := `{"on":true,"host":"local","launcher":false,"held":false,"columns":[{"windows":[{"kind":"window","id":"i-1/4","title":"a, b} = 'ø'"}]}]}`
+	os.WriteFile(filepath.Join(d.state, "control-shell"), []byte(want), 0o644)
+	out, err := stdoutOf(t, func() error { return runControl([]string{"shell"}) })
+	if err != nil || out != want+"\n" {
+		t.Errorf("printed %q, %v; want %q", out, err, want)
+	}
+	if err := runControl([]string{"shell", "next"}); err != errUsage {
+		t.Errorf("an argument: got %v, want a usage error", err)
+	}
+}
+
+func TestControlShellGoSendsItsTarget(t *testing.T) {
+	_, d := testControl(t)
+	for _, to := range []string{"3", "i-1/4", "launcher", "next"} {
+		if err := runControl([]string{"shell-go", to}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(d.state, "control-shell-go"))
+		if got, want := string(b), "--arg "+to; got != want {
+			t.Errorf("the app got %q, want %q", got, want)
+		}
+	}
+	for _, args := range [][]string{{"shell-go"}, {"shell-go", ""}, {"shell-go", "3", "4"}} {
+		if err := runControl(args); err != errUsage {
+			t.Errorf("%q: got %v, want a usage error", args, err)
+		}
+	}
+}
+
+// The dump of an app from before the shell has no shell line, and reads as it did.
+func TestControlDumpReadsWithAndWithoutTheShellLine(t *testing.T) {
+	c, d := testControl(t)
+	const head = "state=Running phase=Running(host=phone) link=Up host=phone\nguest reboots=2\n"
+	const tail = "tab 1 Pty(profile=shell) 'fish' running=true\n|1| shell on=true focus=1\n"
+	for _, shell := range []string{"", "shell on=true host=local held=false columns=1 unseen=0 focus=1\n"} {
+		d.setDump(head + shell + tail)
+		out, err := c.dump(-1, 0)
+		if err != nil || out != head+shell+tail {
+			t.Errorf("dump: got %q, %v", out, err)
+		}
+		if v := parseVM(out); v.reboots == nil || *v.reboots != 2 {
+			t.Errorf("reboots with shell line %q: got %v, want 2", shell, v.reboots)
+		}
+		if got, want := ownLine(out, regexp.MustCompile(`^shell .*focus=1$`)) != nil, shell != ""; got != want {
+			t.Errorf("a wait for the shell line %q: matched %v, want %v", shell, got, want)
+		}
 	}
 }
 

@@ -29,7 +29,7 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 
 | command | does |
 |---|---|
-| `dump [--tab <id>] [--lines <n>]` | Prints the VM state (`state=… phase=… link=… host=…`), the guests, the process the local VM runs in or would (`vm process=<own\|app>`: its own with the `vmProcess` knob on), one `watch <id> state=<active\|waiting\|connecting\|up\|unreachable\|too-old\|failed>` line for each remote that's to be watched, with a `reason=` last where there is one, the local disk's checkpoint (`checkpoint taken=<ms\|null> allocated=<bytes\|null> work=<none\|…> settled=<bool> failure=…`), the guest's jobs (`jobs allowed=<bool> running=<name\|none> next=<name>@<time>,…`: whether Android lets the app start the VM by itself, the job it runs now and when each may next run), the app's SSH key (`ssh key=<keystore-ed25519\|keystore-ecdsa-p256\|none> fingerprint=…`), the chrome's colours (`theme background=#rrggbb source=<default\|saved\|module>`: `saved` is the last module theme, applied before the agent answers), what the last launch gave the VM and the guest sound's stream (`engine gpu=<gfxstream\|2d\|none> gpuAsked=… gpuRefused=… guestRam=… virtioSnd=… audio=<off\|dialing\|streaming\|refused>`, with `engine launched=none` before a launch and on the TCP backend), `guest reboots=<n>` for the guest reboots the app has booted again in this process, then each feature's lines in the app's feature order (`forwards listening=… failing=<n>`, `hostfs folders=<n> error=…`, `files <up\|down>`, the managed guest's `setup=… managed=<flake\|null>` and, once the agent reports updates, its `updates …` lines), then the updates log's last lines as `\|log\| <line>`, then each tab as `tab <id> <kind> '<title>' running=<bool>` followed by its last lines as `\|<id>\| <line>`, then `gui …` lines for the GUI connection and each window. `--tab` limits it to one tab and leaves out the GUI. |
+| `dump [--tab <id>] [--lines <n>]` | Prints the VM state (`state=… phase=… link=… host=…`), the guests, the process the local VM runs in or would (`vm process=<own\|app>`: its own with the `vmProcess` knob on), one `watch <id> state=<active\|waiting\|connecting\|up\|unreachable\|too-old\|failed>` line for each remote that's to be watched, with a `reason=` last where there is one, the local disk's checkpoint (`checkpoint taken=<ms\|null> allocated=<bytes\|null> work=<none\|…> settled=<bool> failure=…`), the guest's jobs (`jobs allowed=<bool> running=<name\|none> next=<name>@<time>,…`: whether Android lets the app start the VM by itself, the job it runs now and when each may next run), the app's SSH key (`ssh key=<keystore-ed25519\|keystore-ecdsa-p256\|none> fingerprint=…`), the chrome's colours (`theme background=#rrggbb source=<default\|saved\|module>`: `saved` is the last module theme, applied before the agent answers), what the last launch gave the VM and the guest sound's stream (`engine gpu=<gfxstream\|2d\|none> gpuAsked=… gpuRefused=… guestRam=… virtioSnd=… audio=<off\|dialing\|streaming\|refused>`, with `engine launched=none` before a launch and on the TCP backend), `guest reboots=<n>` for the guest reboots the app has booted again in this process, the shell's strip (`shell on=<bool>`, and while it's on, where its focus is), then each feature's lines in the app's feature order (`forwards listening=… failing=<n>`, `hostfs folders=<n> error=…`, `files <up\|down>`, the managed guest's `setup=… managed=<flake\|null>` and, once the agent reports updates, its `updates …` lines), then the updates log's last lines as `\|log\| <line>`, then each tab as `tab <id> <kind> '<title>' running=<bool>` followed by its last lines as `\|<id>\| <line>`, then `gui …` lines for the GUI connection and each window. `--tab` limits it to one tab and leaves out the GUI. |
 | `tab [--profile <name>] [--timeout <dur>] [<text>]` | Waits for the agent, opens a terminal tab, types `<text>` and Enter, and prints the new tab's id. |
 | `type --tab <id> <text>` | Types `<text>` and Enter into an open tab. |
 | `wait --tab <id> [--timeout <dur>] [--lines <n>] <regexp>` | Polls the tab until one of its transcript lines matches, then prints the tab's dump. Exits 1 with the last dump if nothing matches in time. |
@@ -38,10 +38,12 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 | `menu --main [<label>…]` | The same for the ⋮ menu: `menu --main "Reopen ended tabs"`, or `menu --main Desktop` to open a video guest's desktop (`knob gui.backend video` picks that backend). Entries that open a dialog or ask first answer an error. |
 | `links --tab <id>` | Prints the tab's Open link… list, one full URL per line, newest first. |
 | `rename --tab <id> <title>` | Gives a terminal tab its own title, which `dump` and the notifications show; `""` goes back to the shell's title. |
-| `reopen --tab <id>` | Starts an ended terminal tab again, keeping its id, place and title. A tab whose stream was lost (`drop`, a link drop) gets its session back if the agent kept it, its transcript rebuilt from the output the agent kept; any other starts a new session, and the old transcript is gone. |
+| `reopen --tab <id>` | Starts an ended terminal tab again, keeping its id, place and title. A tab whose stream was lost (`drop`, a link drop) gets its session back if the agent kept it, its transcript rebuilt from the output the agent kept; any other starts a new session, and the old transcript is gone. In the shell the strip goes to it. |
 | `drop` | Ends every terminal tab's stream as a lost link does, leaving the app and the guest running: the tabs show the lost connection, and the agent keeps their sessions for `reopen`. |
 | `select --tab <id> <r0> <c0> <r1> <c1>` | Shows the tab and selects those cells, inclusive, in its view, as dragging the handles would, then takes the selection's Copy: it prints them, and they're on the phone's clipboard. Rows count from the first on screen, and scrollback's are negative (`select --tab 1 -- -3 0 -3 4`). A row that isn't there is an error, and so is a screen that doesn't show the tab in time, so it doesn't work on a locked phone. |
 | `paste --tab <id>` | Shows the tab and pastes the phone's clipboard into it, as a selection's Paste does. Android lets only the app in the foreground read the clipboard, so otherwise this answers an error. |
+| `shell` | Prints the shell's strip as one line of JSON: whether it's on, where the focus is, and its columns from left to right with their windows (`stripJson` in `ControlProvider.kt` says what each field means). |
+| `shell-go <id>\|launcher\|next\|previous` | Moves the strip's focus as a person would: to the window with that `id` in `shell`'s JSON (a terminal's is its tab id), to the launcher, or one page right or left. An error while the shell is off, or without such a window. |
 | `offers` | Prints the port forward offers of this guest boot, one `port=<guest> state=<offered\|dismissed\|allowed> phone=<port\|->` line per guest port the agent reported (`forwardOffers` must be on). An allowed port stays listed through the grace period after its listener goes, then drops out. |
 | `offer <port> allow\|dismiss` | Answers an offer as its notification's buttons do. `allow` returns once the phone port listens, and fails with the reason when it couldn't. |
 | `stats` | Prints the GUI link's counters and latency histograms, with the last launch's `guestRam` and `gpu`, and under `terminal` whether the screen is shown and each tab's engine and counters (`TerminalCounters`), as one line of JSON (what `pocketnix bench` samples). On the video backend, the counter `videoDecoded` and the histogram `videoDecode` are decoded frames and their decode latency. With `gui.videoEncoding` on, the per-window video counters `videoCommits`, `videoFallbacks`, `videoCommitsDropped` and `videoPictures` count what the app decoded and what it fell back from (`GuiStats` and `WindowVideo` say what each counts). |
@@ -95,6 +97,22 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
   later starts go without. `pocketnix control logcat | grep -E 'VM running|GPU'`
   shows each launch and fallback with its `guestRam=`, so a crosvm death
   under the GPU and guest RAM together shows both.
+
+## The shell
+
+`pocketnix control knob shell true` puts the main screen's terminals and guest windows in one
+strip, in the running app, and `false` brings the tabs back. Where the focus is and where a
+window opened can be read without the screen:
+
+```bash
+pocketnix control knob shell true
+pocketnix control shell | jq -c '.columns[].windows[]'
+pocketnix control shell-go launcher
+pocketnix control wait '^shell .* focus=launcher$'
+```
+
+`select`, `paste` and `reopen` take the strip to their tab too. A window with `live` false keeps
+its place while it's away: its feature hasn't listed it yet, or it has a task of its own.
 
 ## The video backend and per-window video
 

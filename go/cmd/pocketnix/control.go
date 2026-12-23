@@ -66,6 +66,14 @@ commands:
   paste --tab <id>
         show the tab and paste the phone's clipboard into it, as a selection's
         Paste does; needs the app in the foreground
+  shell
+        the shell's strip of terminals and windows as JSON, left to right,
+        with where its focus is; "on" is false while the shell is off
+        (knob shell true turns it on)
+  shell-go <id>|launcher|next|previous
+        move the strip's focus as a person would: to a window by its id in
+        shell's JSON (a terminal's is its tab id), to the launcher, or one
+        page right or left
   offers
         the guest listeners offered as port forwards this boot, one
         "port=<guest> state=<offered|dismissed|allowed> phone=<port|->" line each
@@ -264,6 +272,25 @@ func runControl(args []string) error {
 			return errUsage
 		}
 		_, err := c.call("paste", strconv.Itoa(*tab))
+		return err
+	case "shell":
+		if err := parseArgs(sub, rest, 0); err != nil {
+			return err
+		}
+		out, err := c.shell()
+		if err != nil {
+			return err
+		}
+		fmt.Println(out)
+	case "shell-go":
+		if err := parseArgs(sub, rest, 1); err != nil {
+			return err
+		}
+		if sub.Arg(0) == "" {
+			sub.Usage()
+			return errUsage
+		}
+		_, err := c.call("shell-go", sub.Arg(0))
 		return err
 	case "offers":
 		if err := parseArgs(sub, rest, 0); err != nil {
@@ -595,6 +622,19 @@ func (c control) offers() (string, error) {
 	out, err := url.QueryUnescape(res["offers"])
 	if err != nil {
 		return "", fmt.Errorf("offers: %w", err)
+	}
+	return out, nil
+}
+
+// shell reads the shell's strip, one line of JSON.
+func (c control) shell() (string, error) {
+	res, err := c.call("shell", "")
+	if err != nil {
+		return "", err
+	}
+	out, err := url.QueryUnescape(res["shell"])
+	if err != nil {
+		return "", fmt.Errorf("shell: %w", err)
 	}
 	return out, nil
 }

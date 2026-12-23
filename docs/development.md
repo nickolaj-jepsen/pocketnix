@@ -242,6 +242,11 @@ never from the CLI. A before-boot knob that changes on a
 running VM stops it, sets the value and starts it, and the same value restarts
 nothing.
 
+With the `shell` knob on, the main screen is one strip of terminals and guest
+windows. `pocketnix control shell` prints it as JSON and `pocketnix control
+shell-go` moves its focus as a person would, so an order or a focus can be
+checked on a locked phone, where nothing is drawn.
+
 To have a guest's [jobs](configuration.md#jobs) run now, force the Android job that wakes the app
 for them. Its id says which conditions it covers (`GuestJob.phoneJob`), and the dump's `jobs` line
 what is due:
