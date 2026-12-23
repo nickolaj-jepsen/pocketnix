@@ -49,7 +49,6 @@ internal class TerminalPage(
     /** Where the terminal is in [view]; the strip alone decides its width. */
     val place = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
     private var flags = PageFlags()
-    private var shown: TerminalModel? = null
     private var menu: ContextMenu? = null
     private var drawn = false
     private var picturing = false
@@ -77,8 +76,8 @@ internal class TerminalPage(
             controller.redraw()
         }
         follow(settings.keepScreenOnFlow, "screen") { keepScreenOn() }
-        // Not when another view took the tab, which would get it back for a page nobody sees.
-        follow(terminal.tabs.tabs, "tab") { if (current()?.model !== shown) showTab() }
+        // Not a tab another view took, which would then lose it to a page nobody sees.
+        follow(terminal.tabs.tabs, "tab") { if (controller.model != null) showTab() }
     }
 
     private fun <T> follow(flow: StateFlow<T>, what: String, action: (T) -> Unit) {
@@ -91,7 +90,6 @@ internal class TerminalPage(
         val tab = current() ?: return
         // Each show scrolls to the bottom.
         if (controller.model !== tab.model) controller.show(tab, focus = false)
-        shown = tab.model
     }
 
     private fun keepScreenOn() {

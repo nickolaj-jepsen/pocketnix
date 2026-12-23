@@ -141,6 +141,19 @@ class TerminalPageTest {
     }
 
     @Test
+    fun aReopenedTabStaysWithThePageThatShowsIt() {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend)
+        val shows = page(tab)
+        page(tab, ContextWrapper(null))
+        shows.flags(shown)
+        backend.sink.onExit(0, null)
+        tab.drainOutput()
+        val again = tabs.reopen(tab.id, QuietBackend())!!
+        assertSame(engine.made.first(), tabs.surfaces.surfaceOf(again.model))
+    }
+
+    @Test
     fun aReleasedPageLetsGoOfItsTabForGood() {
         val tab = open()
         val page = page(tab)
