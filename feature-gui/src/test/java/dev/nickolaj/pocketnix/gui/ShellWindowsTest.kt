@@ -16,10 +16,11 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -34,7 +35,7 @@ import org.junit.Test
 /** Where a real [GuiSession] shows its windows with the shell on and off, against a compositor on a fake agent and a fake Android. */
 class ShellWindowsTest {
     private val files = Files.createTempDirectory("shell-windows").toFile()
-    private val main = Executors.newSingleThreadExecutor()
+    private val main = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue())
     private val tasks = FakeTasks()
     private val monitors = OneMonitor()
 
@@ -192,7 +193,10 @@ class ShellWindowsTest {
         idle()
     }
 
-    private fun idle() = main.submit {}.get(TIMEOUT_S, TimeUnit.SECONDS)
+    /** Waits out the main thread's work, and what that posts in turn. */
+    private fun idle() {
+        while (!main.submit(Callable { main.queue.isEmpty() }).get(TIMEOUT_S, TimeUnit.SECONDS)) Unit
+    }
 
     private fun next(q: LinkedBlockingQueue<Int>): Int = checkNotNull(q.poll(TIMEOUT_S, TimeUnit.SECONDS)) { "nothing was picked" }
 
