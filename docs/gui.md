@@ -49,7 +49,7 @@ other, with the launcher last. It's meant to give both one way to move, open and
 close, where tabs and Android tasks each have their own.
 
 - A window opens in the strip, beside the terminal that started it, and not as a
-  task or a tab. Its menu still moves it to its own window.
+  task or a tab. "Pop out" in its menu gives it a task of its own.
 - A swipe from the screen's left or right edge moves the strip, as does one along
   the bar. The `shell.edges` knob leaves the edges to Android and the apps.
 - A swipe up on the bar opens the overview.

@@ -41,7 +41,7 @@ class WindowMenuTest {
             override val canShowOnMonitor = true
         }
         val labels = labels(stripWindowMenu(leaving, 1, newWindow = null) {})
-        assertEquals(listOf("Full screen", "Move to its own window", "Show on monitor", "Close"), labels.takeLast(4))
+        assertEquals(listOf("Full screen", "Pop out", "Show on monitor", "Close"), labels.takeLast(4))
         assertFalse("New window" in labels)
     }
 

@@ -28,6 +28,7 @@ import dev.nickolaj.pocketnix.coreui.PagedMenu
 const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_TO_SHELL = "Move to shell"
 const val MOVE_OUT = "Move to its own window"
+const val POP_OUT = "Pop out"
 const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
 const val FULL_SCREEN = "Full screen"
@@ -56,7 +57,7 @@ internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?,
     val full = gui.fullscreen(id)
     val where = buildList {
         add(MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) })
-        if (gui.canMoveOut) add(MenuAction(MOVE_OUT) { gui.move(id, "") })
+        if (gui.canMoveOut) add(MenuAction(POP_OUT) { gui.move(id, "") })
         if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
     }
     return listOfNotNull(newWindow?.let { MenuAction("New window", run = it) }) + windowMenu(gui, id, where, close = close)
