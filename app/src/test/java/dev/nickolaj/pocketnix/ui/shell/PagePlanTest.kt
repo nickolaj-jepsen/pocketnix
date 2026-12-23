@@ -50,13 +50,6 @@ class PagePlanTest {
     }
 
     @Test
-    fun nothingIsFocusedWithoutTheWindowsFocus() {
-        val i = rest.copy(windowFocus = false)
-        assertEquals(emptySet<Int>(), i.focused())
-        assertEquals(setOf(4), i.visible())
-    }
-
-    @Test
     fun aStoppedActivityShowsAndFocusesNothing() {
         val i = rest.copy(started = false, moving = true, drawn = emptySet())
         assertEquals(emptySet<Int>(), i.focused())

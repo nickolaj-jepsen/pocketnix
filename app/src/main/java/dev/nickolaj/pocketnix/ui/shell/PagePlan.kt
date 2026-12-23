@@ -25,15 +25,13 @@ data class PageInputs(
     /** The settled page is to have the whole screen. */
     val fullscreen: Boolean = false,
     /** The activity is started. */
-    val started: Boolean = true,
-    /** The activity's window has the focus. */
-    val windowFocus: Boolean = true
+    val started: Boolean = true
 )
 
 /** The pages that are to have a live view, and what each is told. A page that isn't in it is let go. */
 fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
     PageFlags(
-        focused = page == i.settled && i.started && i.windowFocus && !i.overview,
+        focused = page == i.settled && i.started && !i.overview,
         visible = i.started && (page == i.settled || i.moving || i.overview || page !in i.drawn),
         fullscreen = page == i.settled && i.fullscreen
     )
