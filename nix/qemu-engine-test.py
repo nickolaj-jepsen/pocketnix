@@ -37,7 +37,10 @@ NAME, ADDRESS = "q2.pocketnix.test", "192.0.2.77"
 LONG = 1800
 # The guest's nameserver comes with dhcpcd's lease, and dhcpcd starts after resolvconf.service, about
 # when the agent says Hello, which doesn't wait for the network: under TCG the lease can take minutes.
-LEASE = 600
+LEASE = 1200
+# On a busy machine dhcpcd can need longer than systemd's default to start, and systemd then kills and
+# restarts it, lease and all, for as long as the machine is busy.
+SLOW_START = "systemd.default_timeout_start_sec=600"
 HOLD_LOGINS = base64.b64encode(b"[Service]\nExecStartPre=/run/current-system/sw/bin/sleep 120\n").decode()
 T0 = time.monotonic()
 
@@ -164,7 +167,7 @@ class Vm:
         con, qmp = socket.socketpair(), socket.socketpair()
         values |= {"consoleFd": con[1].fileno(), "qmpFd": qmp[1].fileno()}
         env = dict(ENV, SLIRP_RESOLV_CONF=f"{RUN}/resolv.conf", LD_LIBRARY_PATH=ENV["SLIRP_LIB"])
-        self.qemu = subprocess.Popen([ENV["QEMU"], *with_cmdline(render(ARGV["qemu"], values), cmdline)], stdin=subprocess.DEVNULL, env=env,
+        self.qemu = subprocess.Popen([ENV["QEMU"], *with_cmdline(render(ARGV["qemu"], values), f"{SLOW_START} {cmdline}")], stdin=subprocess.DEVNULL, env=env,
                                      pass_fds=[self.memfd, con[1].fileno(), qmp[1].fileno()])
         con[1].close()
         qmp[1].close()
@@ -288,6 +291,8 @@ def main():
         fail(f"activation's clock read {activated}, launched at {vm.launched}")
     rc, _ = vm.con.run(f"timeout {LEASE} sh -c 'until grep -q ^nameserver /etc/resolv.conf; do sleep 1; done'", "LEASE")
     if rc:
+        _, out = vm.con.run("systemctl status --no-pager -l dhcpcd; journalctl -b --no-pager -o short-monotonic -u dhcpcd | tail -n 60; ip addr", "DHCPCD")
+        log(out)
         fail(f"the guest's resolv.conf had no nameserver from the DHCP lease within {LEASE} s: rc {rc}")
     log("the guest's resolv.conf has the lease's nameserver")
     rc, out = vm.con.run(f"getent ahostsv4 {NAME}", "DNS")
