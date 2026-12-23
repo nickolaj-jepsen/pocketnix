@@ -152,6 +152,7 @@ class GuestSessionsTest {
         runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { job.join() } }
         assertEquals(listOf("s-1"), sessions.owedCloses("A"))
         assertEquals(emptyList<Tab>(), harness.onHost { ptyTabs() })
+        assertFalse(sessions.restored.value)
     }
 
     @Test
@@ -391,6 +392,58 @@ class GuestSessionsTest {
             sessions.ensureTab()
         }
         awaitIds("s-9")
+    }
+
+    private fun awaitTabs() = harness.awaitTrue("a tab") { ptyTabs().isNotEmpty() }
+
+    @Test
+    fun theSessionsAreRestoredOnceTheListedOnesHaveTabs() {
+        val guest = guest()
+        guest.live = listOf("s-9")
+        connect(guest)
+        assertFalse(sessions.restored.value)
+        linkUp()
+        harness.awaitTrue("the restore") { sessions.restored.value }
+        assertEquals(listOf("s-9"), harness.onHost { ptyTabs().map { it.agentId } })
+    }
+
+    @Test
+    fun aFailedListLeavesTheSessionsUnrestored() {
+        val guest = guest()
+        guest.listFails = true
+        connect(guest)
+        linkUp()
+        awaitTabs()
+        assertFalse(harness.onHost { sessions.restored.value })
+    }
+
+    @Test
+    fun anAgentThatCannotKeepSessionsHasNoneToRestore() {
+        connect(guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1)))
+        linkUp()
+        assertTrue(harness.onHost { sessions.restored.value })
+    }
+
+    @Test
+    fun aLinkGoneBeforeTheRestoreLeavesTheSessionsUnrestored() {
+        dialer = guest().dialer
+        linkUp()
+        assertFalse(harness.onHost { sessions.restored.value })
+    }
+
+    @Test
+    fun aNewLinksListHasToArriveAgain() {
+        val guest = guest()
+        connect(guest)
+        linkUp()
+        harness.awaitTrue("the restore") { sessions.restored.value }
+        guest.listFails = true
+        val before = guest.listed.get()
+        linkUp()
+        assertFalse(harness.onHost { sessions.restored.value })
+        harness.awaitTrue("the second list asked for") { guest.listed.get() > before }
+        assertTrue(harness.onHost { harness.control.request(Wire.TYPE_PING) })
+        assertFalse(harness.onHost { sessions.restored.value })
     }
 
     @Test

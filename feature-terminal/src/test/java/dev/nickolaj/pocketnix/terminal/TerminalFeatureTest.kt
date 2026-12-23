@@ -317,6 +317,18 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun aSwitchLeavesTheNextGuestsSessionsUnrestoredUntilItsList() {
+        val b = guest(tabIds = listOf("b-1"))
+        val switching = Switching("A" to guest(tabIds = listOf("a-1")))
+        harness.awaitTrue("the first guest's restore") { switching.terminal.restored.value }
+        b.listFails = true
+        switching.switchTo("B" to b)
+        assertFalse(harness.onHost { switching.terminal.restored.value })
+        harness.awaitTrue("the next guest's tab") { switching.tabIds() == listOf("b-1") }
+        assertFalse(harness.onHost { switching.terminal.restored.value })
+    }
+
+    @Test
     fun aSwitchSendsNoCloseToEitherAgentForALostTabOrALiveOne() {
         val a = guest(tabIds = listOf("a-1", "a-2"))
         val b = guest(tabIds = listOf("b-1"))

@@ -42,6 +42,9 @@ internal class FakeGuest(
     /** The sessions request's whole answer, instead of [live]'s. */
     @Volatile var listing: JSONArray? = null
 
+    /** Whether its sessions request is refused. */
+    @Volatile var listFails = false
+
     /** How often it was asked for its sessions. */
     val listed = AtomicInteger()
     val ptys = LinkedBlockingQueue<JSONObject>()
@@ -76,6 +79,10 @@ internal class FakeGuest(
                         if (req.optString("type") == Wire.TYPE_PING) c.send(JSONObject().put("type", Wire.TYPE_PONG).put("id", req.getInt("id")))
                         if (req.optString("type") != Wire.TYPE_SESSIONS) continue
                         listed.incrementAndGet()
+                        if (listFails) {
+                            c.send(JSONObject().put("type", Wire.TYPE_ERROR).put("id", req.getInt("id")).put("code", Wire.CODE_BUSY).put("message", "busy"))
+                            continue
+                        }
                         val sessions = listing ?: JSONArray(live.map { JSONObject().put("tab", it).put("profile", "shell").put("end", 0) })
                         c.send(JSONObject().put("type", Wire.TYPE_SESSIONS).put("id", req.getInt("id")).put("sessions", sessions))
                     }

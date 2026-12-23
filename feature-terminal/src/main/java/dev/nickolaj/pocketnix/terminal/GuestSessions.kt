@@ -9,7 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -34,6 +36,14 @@ class GuestSessions(
 
     // The restore under way.
     private var restoring: Job? = null
+
+    private val _restored = MutableStateFlow(false)
+
+    /**
+     * Whether every session the guest's agent keeps has its tab, so that one without a tab is gone: the agent listed them
+     * on this link, or keeps none. False from a new link or guest until then, and after a list that failed.
+     */
+    val restored: StateFlow<Boolean> = _restored.asStateFlow()
 
     private val link: ControlChannel.Link.Up? get() = control.link.value as? ControlChannel.Link.Up
 
@@ -72,16 +82,27 @@ class GuestSessions(
      * running tab gets a first one, if [firstTab] says so by then. Cancelled, it does nothing more.
      */
     fun linkUp(scope: CoroutineScope) {
-        if (link?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
-            openFirst()
-            return
-        }
         // One at a time: two would each give a listed session a tab, or reattach a tab twice.
         val previous = restoring
+        previous?.cancel()
+        _restored.value = false
+        val up = link
+        if (up?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
+            openFirst()
+            // Without a link nothing is known of the agent.
+            _restored.value = up != null
+            return
+        }
         restoring = scope.launch {
-            previous?.cancelAndJoin()
+            previous?.join()
             restore()
         }
+    }
+
+    /** Another guest is active: whose sessions have tabs isn't known until its link is up. */
+    fun guestChanged() {
+        restoring?.cancel()
+        _restored.value = false
     }
 
     /**
@@ -122,6 +143,8 @@ class GuestSessions(
         val continued = continueTabs(live)
         val opened = openUnshown(live)
         if (!hadRunning && continued + opened == 0) openFirst()
+        // An agent lost meanwhile left listed sessions without a tab.
+        _restored.value = reachable() != null
     }
 
     /** Continues each dropped tab on its session, or ends it as gone when [live] lacks that; how many continue. */
