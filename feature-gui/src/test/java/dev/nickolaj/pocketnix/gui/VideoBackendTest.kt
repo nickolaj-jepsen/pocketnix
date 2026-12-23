@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import android.content.res.Resources
 import android.util.DisplayMetrics
 import android.view.SurfaceControl
+import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Frames
@@ -11,11 +12,16 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -256,6 +262,67 @@ class VideoBackendTest {
         s.conn.output.close()
         assertNoStream(a, before)
         assertTrue(backend.windowTitles().isEmpty())
+    }
+
+    /** A bridge that said `ended` and hung up, which a write hears of before that was read. */
+    private class HungUp(answer: String) : AgentStream {
+        private val written = CountDownLatch(1)
+        private val closed = CountDownLatch(1)
+        private val sent = ByteArrayOutputStream().apply {
+            write("$answer\n".toByteArray())
+            Frames.write(this, GuiWire.JSON, """{"type":"ended"}""".toByteArray())
+        }.toByteArray()
+
+        override val input = object : InputStream() {
+            private val answerEnd = answer.length + 1
+            private var at = 0
+
+            override fun read(): Int = ByteArray(1).let { if (read(it, 0, 1) < 0) -1 else it[0].toInt() and 0xff }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (at == answerEnd) {
+                    written.await()
+                    // Whoever failed to write has its chance to close this first.
+                    if (closed.await(200, TimeUnit.MILLISECONDS)) throw IOException("the stream is closed")
+                }
+                val n = minOf(len, (if (at < answerEnd) answerEnd else sent.size) - at)
+                if (n == 0) return -1
+                sent.copyInto(b, off, at, at + n)
+                at += n
+                return n
+            }
+        }
+
+        override val output = object : OutputStream() {
+            private var hello = true
+
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (hello) {
+                    hello = b[off + len - 1] != '\n'.code.toByte()
+                    return
+                }
+                written.countDown()
+                throw IOException("broken pipe")
+            }
+        }
+
+        override fun shutdownOutput() {}
+        override fun close() = closed.countDown()
+    }
+
+    @Test
+    fun endedIsHeardThoughAWriteFailedBeforeItWasRead() {
+        val dials = AtomicInteger()
+        val answer = """{"type":"hello","version":1,"agent":"fake","width":500,"height":1000,"scale":1.0,"codec":"h264","instance":"i-1"}"""
+        backend.start({ HungUp(answer).also { dials.incrementAndGet() } }, false)
+        backend.open()
+        // The first write is the keyboard layout's, right after the answer.
+        viewIs(1000, 2000)
+        waitFor("the tab to go") { backend.tabWindows.value.isEmpty() }
+        Thread.sleep(600)
+        assertEquals("a redial", 1, dials.get())
     }
 
     @Test

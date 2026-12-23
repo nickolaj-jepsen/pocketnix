@@ -11,6 +11,7 @@ import java.io.EOFException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /**
  * The one GUI stream: dials it, says hello, and hands the compositor's
@@ -216,12 +217,23 @@ internal class FrameWriter(private val s: AgentStream, name: String) {
                 if (f === CLOSE) return
             }
         } catch (e: IOException) {
-            // The reader sees the same connection end.
+            // The reader sees the same connection end, after what the other side sent before it did.
+            awaitClose()
             runCatching { s.close() }
+        }
+    }
+
+    /** Returns once the link has [close]d this, or after [DRAIN_MS]: a reader whose side never ends would hold up the redial. */
+    private fun awaitClose() {
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DRAIN_MS)
+        while (true) {
+            val f = queue.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS) ?: return
+            if (f === CLOSE) return
         }
     }
 
     private companion object {
         val CLOSE = ByteArray(0)
+        const val DRAIN_MS = 2_000L
     }
 }
