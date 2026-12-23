@@ -65,6 +65,9 @@ jobs:
         with:
           name: pocketnix
           skipPush: true
+      # Builds before the checks that boot a guest, whose timeouts a compiler beside them can use up.
+      - run: nix run .#check -- --no-gradle -- -L
+      # The rest of the flake's outputs, and any check the first step left out.
       - run: nix flake check -L
       # Even after another check failed, but only once the library is built: the cache is keyed
       # by its inputs, so a save never replaces it.
