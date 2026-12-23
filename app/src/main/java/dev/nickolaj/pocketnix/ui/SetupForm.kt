@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -40,6 +41,16 @@ import dev.nickolaj.pocketnix.coreui.Draw
 
 /** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
 internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
+
+/** What stands between the guest and a start by [verdict]: the setup's steps, or [prompts] alone. In a column, which the caller scrolls. */
+@Composable
+internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>) {
+    val steps = (verdict as? Verdict.NeedsSetup)?.steps.orEmpty()
+    if (steps.isNotEmpty()) return SetupSteps(steps, prompts)
+    val listed = prompts.filter { it.text.isNotEmpty() }
+    if (listed.isNotEmpty()) Requirements(listed)
+    for (p in prompts) p.content?.let { key(p.requirement.id) { it.Draw() } }
+}
 
 @Composable
 internal fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier = Modifier) {
@@ -151,7 +162,9 @@ internal fun CommandBlock(command: String) {
             Text(command, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
         TextButton(onClick = {
-            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb command", command))
+            guard("copying an adb command") {
+                context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb command", command))
+            }
         }) { Text("Copy") }
     }
 }

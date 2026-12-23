@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.TabEntry
@@ -70,7 +69,6 @@ fun MainScreen(vm: Vm) {
     val prompts by ui.requirements.collectAsState()
     val verdict by vm.readiness.verdict.collectAsState()
     val missing = verdict.unmet
-    val steps = (verdict as? Verdict.NeedsSetup)?.steps.orEmpty()
 
     // A dialog lasts as long as the screen it opened on.
     DisposableEffect(ui) { onDispose { ui.dialogs.value.forEach { it.dismiss() } } }
@@ -107,15 +105,7 @@ fun MainScreen(vm: Vm) {
         for (b in banners) BannerLine(b)
         val requirementsShow = showsRequirements(status.phase, missing)
         if (requirementsShow) {
-            val listed = prompts.filter { it.text.isNotEmpty() }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                if (steps.isNotEmpty()) {
-                    SetupSteps(steps, prompts)
-                } else {
-                    if (listed.isNotEmpty()) Requirements(listed)
-                    for (p in prompts) p.content?.let { key(p.requirement.id) { it.Draw() } }
-                }
-            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) { GuestNeeds(verdict, prompts) }
         }
         TabRow(tabs)
         val shown = tabs.firstOrNull { it.selected }?.content as? TabSurface
