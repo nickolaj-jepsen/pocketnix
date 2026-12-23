@@ -112,6 +112,18 @@ class StripReducerTest {
     }
 
     @Test
+    fun windowsThatWereThereBeforeTheStripNeitherTakeTheFocusNorAskToBeSeen() {
+        val opened = Windows("phone", setOf(TERMINAL, WINDOW), listOf(term("t3"), term("t4", Origin.First), win("w1", by = "s-t1"), win("w2")), emptySet(), complete = true, existing = true)
+        val s = empty.terminals(term("t1", Origin.Restored)).go("t1").reduce(opened.copy(kinds = setOf(WINDOW)))
+        assertEquals(listOf("t1", "w1", "w2"), s.row)
+        assertEquals("t1", s.front)
+        assertEquals(emptySet<WindowKey>(), s.unseen)
+        val started = empty.reduce(opened)
+        assertEquals(listOf("t3", "t4", "w1", "w2"), started.row)
+        assertEquals(Focus.Launcher, started.focus)
+    }
+
+    @Test
     fun aLaunchedWindowTakesTheFocus() {
         val s = empty.reduce(Launch("l1")).guest(win("w1", launch = "l1"))
         assertEquals("w1", s.front)

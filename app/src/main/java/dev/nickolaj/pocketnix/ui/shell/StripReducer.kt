@@ -37,7 +37,7 @@ private fun Strip.windows(e: StripEvent.Windows): Strip {
 
     val live = columns.flatMap { it.windows }.mapNotNullTo(HashSet()) { it.key }
     var s = places { p -> seen[p.key]?.let { p.copy(saved = it.saved.ifEmpty { p.saved }, app = it.app) } ?: p }
-    for (n in seen.values) if (n.key !in live) s = s.arrive(n, e.complete, nextColumn, ::gone)
+    for (n in seen.values) if (n.key !in live) s = s.arrive(n, e, nextColumn, ::gone)
     s = s.places { p ->
         when {
             !gone(p) -> p
@@ -50,27 +50,28 @@ private fun Strip.windows(e: StripEvent.Windows): Strip {
 
 private fun Place.isSaved(kind: WindowKind, saved: String) = saved.isNotEmpty() && this.kind == kind && this.saved == saved
 
-/** Puts the new window [n] in its place and decides whether it takes the focus. Columns from [batch] on came with it. */
-private fun Strip.arrive(n: Seen, complete: Boolean, batch: Long, gone: (Place) -> Boolean): Strip {
+/** Puts the new window [n] of [list] in its place and decides whether it takes the focus. Columns from [batch] on came with it. */
+private fun Strip.arrive(n: Seen, list: StripEvent.Windows, batch: Long, gone: (Place) -> Boolean): Strip {
     val back = columns.firstNotNullOfOrNull { c -> c.windows.firstOrNull { it.isSaved(n.key.kind, n.saved) && gone(it) } }
     val from = n.origin as? Origin.Guest
     val placed = if (back != null) {
         places { p -> if (p === back) p.copy(key = n.key, app = n.app, opener = from?.terminal ?: p.opener) else p }
     } else {
         val place = Place(n.key.kind, n.saved, n.key, n.app, from?.terminal.orEmpty())
-        copy(columns = columns.toMutableList().apply { add(spotFor(n, batch), Column(ColumnId(nextColumn), listOf(place))) }, nextColumn = nextColumn + 1)
+        copy(columns = columns.toMutableList().apply { add(spotFor(n, list, batch), Column(ColumnId(nextColumn), listOf(place))) }, nextColumn = nextColumn + 1)
     }
     val wasFocused = remembered?.isSaved(n.key.kind, n.saved) == true
+    val isNew = back == null && !list.existing
     val takesFocus = wasFocused ||
         when (n.origin) {
-            Origin.User -> true
-            Origin.First -> focus == Focus.Launcher
+            Origin.User -> !list.existing
+            Origin.First -> !list.existing && focus == Focus.Launcher
             Origin.Restored -> false
-            is Origin.Guest -> back == null && complete && follows(n, n.origin)
+            is Origin.Guest -> isNew && list.complete && follows(n, n.origin)
         }
     return when {
         takesFocus -> placed.copy(remembered = remembered.takeUnless { wasFocused }).wish(n.key)
-        from != null && back == null -> placed.copy(unseen = placed.unseen + n.key)
+        from != null && isNew -> placed.copy(unseen = placed.unseen + n.key)
         else -> placed
     }
 }
@@ -88,15 +89,15 @@ private fun Place.isOpenedBy(terminal: String) = terminal.isNotEmpty() && opener
 
 private fun Place.sameApp(n: Seen) = app.isNotEmpty() && app == n.app
 
-/** The index for the column of the new window [n]. */
-private fun Strip.spotFor(n: Seen, batch: Long): Int {
+/** The index for the column of the new window [n] of [list]. */
+private fun Strip.spotFor(n: Seen, list: StripEvent.Windows, batch: Long): Int {
     val opener = (n.origin as? Origin.Guest)?.terminal.orEmpty()
     val terminal = columns.indexOfFirst { c -> c.windows.any { it.isSaved(WindowKind.TERMINAL, opener) } }
     if (terminal >= 0) {
         return after(terminal) { c -> c.windows.any { it.isOpenedBy(opener) } }
     }
-    // Nobody asked for a restored window just now, so it has nothing to do with the focused one.
-    if (n.origin == Origin.Restored || focusedPlace?.sameApp(n) != true) return columns.size
+    // Nobody asked for one of these just now, so it has nothing to do with the focused one.
+    if (n.origin == Origin.Restored || list.existing || focusedPlace?.sameApp(n) != true) return columns.size
     val focused = columns.indexOfFirst { Focus.On(it.id) == focus }
     return after(focused) { c -> c.id.n >= batch && c.windows.any { it.sameApp(n) } }
 }

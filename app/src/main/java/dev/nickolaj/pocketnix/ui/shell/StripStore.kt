@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import android.util.Log
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -164,13 +163,13 @@ class StripStore(
         return saved != null
     }
 
-    /** Takes the lists that changed. [existing] windows were there before the strip, so none is one just opened. */
+    /** Takes the lists that changed, whose windows are [existing] when the strip starts with them. */
     private fun take(existing: Boolean = false) {
         val host = _strip.value.host
         val new = sources.mapIndexedNotNull { i, source -> source.value.takeIf { it.host == host && it !== taken[i] }?.also { taken[i] = it } }
         if (new.isEmpty()) return
         _entries.value += entriesOf(new)
-        for (list in new) change(list.event().let { if (existing) it.restored() else it })
+        for (list in new) change(list.event(existing))
         _entries.value = entriesOf(taken.filterNotNull())
         val w = awaited ?: return
         if (_strip.value.columnOf(w.key) == null) return
@@ -178,8 +177,6 @@ class StripStore(
         // The person's move was counted when they picked it.
         if (w.moves == _strip.value.moves) change(StripEvent.Go(Target.Window(w.key), By.GUEST))
     }
-
-    private fun StripEvent.Windows.restored() = copy(seen = seen.map { if (it.origin is Origin.Guest) it else it.copy(origin = Origin.Restored) })
 
     private fun entriesOf(lists: List<WindowList>) = lists.flatMap { l -> l.entries.filter { it.key.host == l.host && it.key.kind in l.kinds } }.distinctBy { it.key }.associateBy { it.key }
 

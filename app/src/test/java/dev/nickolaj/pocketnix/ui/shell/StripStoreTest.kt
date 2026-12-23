@@ -277,6 +277,20 @@ class StripStoreTest {
     }
 
     @Test
+    fun turnedOnItStaysAtTheRememberedTerminalThoughThatOpenedWindowsMeanwhile() {
+        on.value = false
+        val tab = onMain { open().also { listed(it) } }
+        onMain { shown(window(7, tab = "s-${tab.id}"), window(8)) }
+        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-${tab.id}"}]}]}""")
+        val store = store()
+        onMain { on.value = true }
+        await("the strip") { store.row.size == 3 }
+        assertEquals(listOf("${tab.id}", "abc/7", "abc/8"), store.row)
+        assertEquals("${tab.id}", store.front)
+        assertEquals("windows that aren't new", emptySet<WindowKey>(), store.strip.value.unseen)
+    }
+
+    @Test
     fun whatWasSentBeforeTheStripWasLoadedIsNotLost() {
         val tab = onMain { open(Origin.Restored).also { listed(it) } }
         val store = store { it.send(StripEvent.Go(Target.Window(key(tab)), By.USER)) }
