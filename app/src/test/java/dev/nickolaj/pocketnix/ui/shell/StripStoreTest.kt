@@ -75,8 +75,15 @@ class StripStoreTest {
         override fun close() = Unit
     }
 
-    /** A save waits for [StripStore.flush] unless [saveDelayMs] is short. */
-    private fun store(saveDelayMs: Long = 600_000, folder: (String) -> File? = { folders[it] }, first: (StripStore) -> Unit = {}) = onMain { StripStore(scope, main, on, listOf(terminals, windows), guest, folder, tabs, { guiWindows }, saveDelayMs).also(first) }
+    /**
+     * A store that has started, if it's [on]: it does that a few turns of [main] later, and what's listed by then was there
+     * before it. [first] comes ahead of the start. A save waits for [StripStore.flush] unless [saveDelayMs] is short.
+     */
+    private fun store(saveDelayMs: Long = 600_000, folder: (String) -> File? = { folders[it] }, first: (StripStore) -> Unit = {}): StripStore {
+        val store = onMain { StripStore(scope, main, on, listOf(terminals, windows), guest, folder, tabs, { guiWindows }, saveDelayMs).also(first) }
+        if (on.value) await("the start") { tabs.led }
+        return store
+    }
 
     private fun <T> onMain(block: () -> T): T = runBlocking { withContext(main) { block() } }
 
