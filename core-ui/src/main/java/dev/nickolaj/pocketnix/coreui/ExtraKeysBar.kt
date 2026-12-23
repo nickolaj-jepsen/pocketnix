@@ -110,8 +110,8 @@ private class BarColors(val content: Color, background: Color, pill: Color?) {
 /**
  * The extra keys, one module row to a page of a swipeable pill, beside a pill
  * of Enter, the phone keyboard and the composer. Tap a key, swipe up for its
- * popup, hold to repeat; [ExtraKeys.ARROWS] opens the arrow pad. [background]
- * is what the bar is drawn over.
+ * popup, hold to repeat, slide off to cancel; [ExtraKeys.ARROWS] opens the
+ * arrow pad. [background] is what the bar is drawn over.
  */
 @Composable
 fun ExtraKeysBar(
@@ -209,37 +209,37 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, revision: Int, onKey: (
                 }
             }
             .pointerInput(key) {
-                val swipe = 24.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    var swiped = false
-                    var repeated = false
-                    var cancelled = false
+                    // A small key is touched past its edges too, from where a finger may still roll.
+                    val slop = viewConfiguration.touchSlop
+                    val touch = KeyTouch(
+                        width = size.width.toFloat(),
+                        height = size.height.toFloat(),
+                        downY = down.position.y,
+                        popup = key.popup != null,
+                        swipe = 24.dp.toPx(),
+                        slackX = extendedTouchPadding.width + slop,
+                        slackY = extendedTouchPadding.height + slop
+                    )
                     // Holding a key that isn't a modifier repeats it, as a hardware key would.
-                    val repeat = if (action !is KeyAction.Toggle) scope.repeatKey(key.key, onKey) { repeated = true } else null
+                    val repeat = if (action !is KeyAction.Toggle) scope.repeatKey(key.key, onKey, touch::repeated) else null
                     // The gesture is cancelled when the key changes under the finger (a live config push).
                     try {
                         while (true) {
                             // The final pass sees the pager's consumption of a sideways swipe, which is no key press.
-                            val event = awaitPointerEvent(PointerEventPass.Final)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.isConsumed) {
-                                cancelled = true
-                                break
-                            }
-                            if (down.position.y - change.position.y > swipe && key.popup != null) {
-                                swiped = true
-                                repeat?.cancel()
-                            }
-                            if (!change.pressed) break
+                            val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) touch.cancel() else touch.moved(change.position.x, change.position.y)
+                            if (!touch.holds) repeat?.cancel()
+                            if (change.isConsumed || !change.pressed) break
                         }
                     } finally {
                         repeat?.cancel()
                     }
-                    when {
-                        cancelled -> {}
-                        swiped -> onKey(key.popup!!)
-                        !repeated -> onKey(key.key)
+                    when (touch.lifted()) {
+                        KeyTouch.Key.ITSELF -> onKey(key.key)
+                        KeyTouch.Key.POPUP -> key.popup?.let(onKey)
+                        null -> {}
                     }
                 }
             },
