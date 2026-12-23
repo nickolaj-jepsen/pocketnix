@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.content.Context
 import android.view.View
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -40,19 +41,33 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.PagedMenu
+import dev.nickolaj.pocketnix.coreui.ShellPage
 import dev.nickolaj.pocketnix.coreui.TabSurface
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CoroutineScope
 
-/** The terminal's composables: one view per screen, showing the selected tab, and what goes with it. */
+/** The terminal's composables: one view per screen, showing the selected tab, or a page per tab in the shell's strip, and what goes with them. */
 internal class TerminalTabs(
     private val terminal: TerminalFeature,
     private val ui: TerminalUi,
     private val control: ControlChannel,
     private val settings: TerminalSettings,
-    private val actions: TerminalActions
+    private val actions: TerminalActions,
+    /** The app's, which the pages' own scopes come from. */
+    private val scope: CoroutineScope,
+    /** Runs something on the main thread later, for a view. */
+    private val post: (View, () -> Unit) -> Unit = { view, run -> view.post(run) }
 ) {
-    // The screen's controller, made with its first draw and gone with the activity.
+    // What the palette acts on: the screen's one controller, made with its first draw and gone with the
+    // activity, or that of the shell's page that had the focus last.
     private var controller by mutableStateOf<TerminalController?>(null)
+
+    private val pages = LinkedHashSet<TerminalPage>()
+    private var focusedPage: TerminalPage? = null
+
+    // Whose pages share the modifiers.
+    private var pagesContext = WeakReference<Context>(null)
 
     /** The extra keys' modifiers, one state for every terminal on the screen; a new screen starts with none on. */
     var modifiers = Modifiers()
@@ -63,19 +78,54 @@ internal class TerminalTabs(
         private set
 
     /** The one view every terminal tab shows in. */
-    val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { Footer() })
+    val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { controller?.let { Keys(it) } })
 
     /** The tab strip's "new tab" control. */
     val newTab: FeatureContent = ComposeContent { NewTabButton() }
 
     /** The command palette. */
     fun palette(dismiss: () -> Unit): FeatureContent = ComposeContent {
-        controller?.let { PaletteDialog(terminal, control, it, dismiss) }
+        val c = controller
+        if (c != null) PaletteDialog(terminal, control, c, dismiss) else LaunchedEffect(Unit) { dismiss() }
     }
 
     /** Asks for [tab]'s new title. */
     fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent = ComposeContent {
         RenameDialog(tab.title, onDismiss = dismiss) { terminal.tabs.rename(tab.id, it) }
+    }
+
+    /** Tab [tab]'s page in the shell's strip. The pages of one activity have to be opened with the same context. */
+    fun page(tab: Int): ShellPage = ShellPage { context, host ->
+        if (pagesContext.get() !== context) {
+            modifiers = Modifiers()
+            modifiersChanged()
+            pagesContext = WeakReference(context)
+        }
+        TerminalPage(context, host, tab, terminal, this, settings, actions, scope, post).also { pages += it }
+    }
+
+    /** Whether tab [tab]'s page is the one the person works in. */
+    fun isFocused(tab: Int): Boolean = focusedPage?.tab == tab
+
+    fun pageFocused(page: TerminalPage) {
+        focusedPage = page
+        controller = page.controller
+    }
+
+    fun pageUnfocused(page: TerminalPage) {
+        if (focusedPage === page) focusedPage = null
+    }
+
+    fun pageReleased(page: TerminalPage) {
+        pageUnfocused(page)
+        if (controller === page.controller) controller = null
+        pages -= page
+        if (pages.isEmpty()) ui.closeComposer()
+    }
+
+    /** The text size was changed in [from], which the other live pages follow. */
+    fun textSizeChanged(from: TerminalPage, px: Int) {
+        for (p in pages) if (p !== from) guard("the text size") { p.controller.setTextSize(px) }
     }
 
     fun modifiersChanged() {
@@ -113,7 +163,7 @@ internal class TerminalTabs(
         LaunchedEffect(selected, tabs, shown) { if (shown) c.show(terminal.tabs.current()) }
         LaunchedEffect(typeface) { c.setTypeface(typeface) }
         LaunchedEffect(themeRevision) { c.redraw() }
-        LaunchedEffect(keepScreenOn) { c.view?.keepScreenOn = keepScreenOn }
+        LaunchedEffect(keepScreenOn) { c.keepScreenOn = keepScreenOn }
         AndroidView(
             factory = { c.create().also { c.show(terminal.tabs.current()) } },
             // Hidden rather than removed: the controller keeps its one view.
@@ -132,9 +182,9 @@ internal class TerminalTabs(
         }
     }
 
+    /** The extra keys for [c], and the composer while it's open. */
     @Composable
-    private fun Footer() {
-        val c = controller ?: return
+    fun Keys(c: TerminalController) {
         val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
         ExtraKeysBar(

@@ -1,0 +1,272 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.content.Context
+import android.content.ContextWrapper
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.KnobValues
+import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageHost
+import dev.nickolaj.pocketnix.engine.ConsoleLog
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A tab as a page of the strip: whose the tab is, what the page does with its flags, and what the pages share. */
+class TerminalPageTest {
+    // The app's main thread runs what it's given at once too, when that comes from itself.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val harness = FeatureHarness()
+    private val cache = Files.createTempDirectory("terminal-page").toFile()
+    private val engine = FakeEngine("fake")
+    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { engine })
+    private val feature = TerminalFeature(tabs, FontCache(cache, "test"), harness.control, { null }, "test", { null }, {})
+    private val keepScreenOn = MutableStateFlow(false)
+    private val knobs = object : KnobValues by FeatureHarness.DefaultKnobs {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Any> get(knob: Knob<T>): T = if (knob.id == "keepScreenOn") keepScreenOn.value as T else knob.default
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = keepScreenOn as StateFlow<T>
+    }
+    private val settings = TerminalSettings(
+        knobs,
+        Knob("textSize", KnobType.INT, 20, Visibility.Always, KnobScope.LIVE, perGuest = false),
+        Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
+    )
+    private val actions = TerminalActions(ContextWrapper(null), scope, harness.control, NoLinks)
+    private val ui = TerminalUi(feature, harness.control, scope, settings, actions, MutableStateFlow(0), MutableStateFlow(EngineCapabilities.REMOTE))
+    private val posted = mutableListOf<() -> Unit>()
+    private val screen = TerminalTabs(feature, ui, harness.control, settings, actions, scope) { _, run -> posted += run }
+    private val activity = ContextWrapper(null)
+
+    private val shown = PageFlags(visible = true)
+    private val focused = PageFlags(focused = true, visible = true)
+
+    private class Host : PageHost {
+        var drawn = 0
+
+        override fun drawn() {
+            drawn++
+        }
+
+        override fun fullscreen(on: Boolean) = Unit
+    }
+
+    private val host = Host()
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        harness.close()
+        cache.deleteRecursively()
+    }
+
+    private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
+
+    private fun page(tab: Tab, context: Context = activity) = screen.page(tab.id).open(context, host) as TerminalPage
+
+    @Test
+    fun aPageHasItsTabFromTheStartButIsNotOnScreen() {
+        val tab = open()
+        page(tab)
+        assertSame(tab.model, engine.made.single().model)
+        assertNull(tabs.surfaces.surfaceOf(tab.model))
+    }
+
+    @Test
+    fun pagesOfDifferentTabsLiveSideBySide() {
+        val one = open()
+        val two = open()
+        page(one).flags(shown)
+        page(two).flags(shown)
+        val (first, second) = engine.made
+        assertSame(first, tabs.surfaces.surfaceOf(one.model))
+        assertSame(second, tabs.surfaces.surfaceOf(two.model))
+    }
+
+    @Test
+    fun aTabAnotherViewTookComesBackWhenThePageShows() {
+        val tab = open()
+        val first = page(tab)
+        first.flags(shown)
+        first.flags(PageFlags())
+        page(tab, ContextWrapper(null)).flags(shown)
+        val (left, taken) = engine.made
+        assertNull(left.model)
+        // A change of the tabs is no reason to take it from who shows it.
+        open()
+        assertSame(tab.model, taken.model)
+        first.flags(shown)
+        assertSame(left, tabs.surfaces.surfaceOf(tab.model))
+        assertNull(taken.model)
+    }
+
+    @Test
+    fun aPageThatStillHasItsTabIsNotDrawnAnewForItsFocus() {
+        val page = page(open())
+        page.flags(shown)
+        val before = engine.made.single().draws
+        page.flags(focused)
+        assertEquals(before, engine.made.single().draws)
+    }
+
+    @Test
+    fun aReopenedTabStaysOnItsPage() {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend)
+        page(tab).flags(shown)
+        backend.sink.onExit(0, null)
+        tab.drainOutput()
+        val again = tabs.reopen(tab.id, QuietBackend())!!
+        assertNotSame(tab.model, again.model)
+        assertSame(engine.made.single(), tabs.surfaces.surfaceOf(again.model))
+    }
+
+    @Test
+    fun aReleasedPageLetsGoOfItsTabForGood() {
+        val tab = open()
+        val page = page(tab)
+        page.flags(focused)
+        page.release()
+        page.release()
+        page.flags(focused)
+        assertNull(engine.made.single().model)
+        assertFalse(screen.isFocused(tab.id))
+    }
+
+    @Test
+    fun theScreenStaysOnOnlyWhileThePageShows() {
+        val page = page(open())
+        keepScreenOn.value = true
+        assertFalse(page.controller.keepScreenOn)
+        page.flags(shown)
+        assertTrue(page.controller.keepScreenOn)
+        keepScreenOn.value = false
+        assertFalse(page.controller.keepScreenOn)
+        keepScreenOn.value = true
+        page.flags(PageFlags())
+        assertFalse(page.controller.keepScreenOn)
+    }
+
+    @Test
+    fun theStripHearsOfTheFirstPictureOnceAndOutsideTheDraw() {
+        page(open())
+        val client = engine.made.single().client!!
+        client.drawn()
+        client.drawn()
+        assertEquals(0, host.drawn)
+        posted.forEach { it() }
+        assertEquals(1, host.drawn)
+    }
+
+    @Test
+    fun theStripHearsNothingOfAPageItReleased() {
+        val page = page(open())
+        engine.made.single().client!!.drawn()
+        page.release()
+        posted.forEach { it() }
+        assertEquals(0, host.drawn)
+    }
+
+    @Test
+    fun aPageWithoutASizeAnswersThatThereIsNoPicture() {
+        val answers = mutableListOf<Any?>()
+        page(open()).still(0.5f) { answers += it }
+        assertEquals(listOf<Any?>(null), answers)
+    }
+
+    @Test
+    fun aPinchInOnePageSizesTheTextOfTheOthers() {
+        val left = page(open())
+        page(open())
+        val (from, other) = engine.made
+        from.client!!.onScale(2f)
+        // The view is gone before the pinch's delay is over.
+        left.release()
+        assertEquals(40, other.textPx)
+    }
+
+    @Test
+    fun onlyTheFocusedPageMayHaveTheKeysAndASelection() {
+        val tab = open()
+        val page = page(tab)
+        assertFalse(page.controller.active)
+        page.flags(focused)
+        assertTrue(page.controller.active)
+        assertTrue(screen.isFocused(tab.id))
+        engine.made.single().selecting = true
+        page.flags(shown)
+        assertFalse(page.controller.active)
+        assertFalse(screen.isFocused(tab.id))
+        assertFalse(engine.made.single().selecting)
+    }
+
+    @Test
+    fun theFocusPassesInEitherOrder() {
+        val one = open()
+        val two = open()
+        val first = page(one)
+        val second = page(two)
+        first.flags(focused)
+        second.flags(focused)
+        first.flags(shown)
+        assertTrue(screen.isFocused(two.id))
+        second.flags(shown)
+        first.flags(focused)
+        assertTrue(screen.isFocused(one.id))
+    }
+
+    @Test
+    fun endingASelectionSaysWhetherThereWasOne() {
+        val page = page(open())
+        assertFalse(page.endSelection())
+        engine.made.single().selecting = true
+        assertTrue(page.endSelection())
+    }
+
+    @Test
+    fun theKeyboardTakesFromTheTerminalsBottom() {
+        val page = page(open())
+        page.covered(300)
+        assertEquals(300, page.place.bottomMargin)
+        page.covered(0)
+        assertEquals(0, page.place.bottomMargin)
+    }
+
+    @Test
+    fun theModifiersAreOneStateForAnActivitysPagesAndNewForTheNext() {
+        val first = page(open())
+        first.controller.modifiers.tap(Modifier.CTRL)
+        assertTrue(page(open()).controller.modifiers.active(Modifier.CTRL))
+        assertFalse(page(open(), ContextWrapper(null)).controller.modifiers.active(Modifier.CTRL))
+    }
+
+    @Test
+    fun theComposerClosesWithTheLastPage() {
+        val first = page(open())
+        val second = page(open())
+        ui.toggleComposer()
+        first.release()
+        assertTrue(ui.composerOpen.value)
+        second.release()
+        assertFalse(ui.composerOpen.value)
+    }
+}

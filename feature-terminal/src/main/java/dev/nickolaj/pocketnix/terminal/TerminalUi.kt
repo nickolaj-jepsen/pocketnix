@@ -9,9 +9,14 @@ import dev.nickolaj.pocketnix.core.MenuPlacement
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
+import dev.nickolaj.pocketnix.coreui.ShellPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +29,7 @@ const val RENAME = "Rename…"
 const val NEW_TAB = "New tab"
 const val REOPEN = "Reopen"
 const val SHARE_TRANSCRIPT = "Share transcript"
+const val CLOSE = "Close"
 
 const val MENU_REOPEN_ENDED = "terminal.reopen-ended"
 const val MENU_COMMANDS = "terminal.commands"
@@ -32,6 +38,12 @@ const val STATUS_COMPOSER = "terminal.composer"
 
 /** The tab strip's "new tab" control. */
 const val TAB_NEW = "terminal.new-tab"
+
+/** Every terminal's [WindowEntry.app], so that a new one opens beside the one it was asked for in. No guest app has it. */
+const val TERMINAL_APP = "pocketnix.terminal"
+
+/** The console's [WindowKey.id]. */
+private const val CONSOLE_WINDOW = "console"
 
 /** Terminal tab [id]'s entry in the tab strip. */
 fun terminalTabEntry(id: Int) = "terminal.tab:$id"
@@ -75,29 +87,39 @@ fun TerminalFeature.chipMenu(tab: Tab, canOpen: Boolean, shareTranscript: (Tab) 
     )
 }
 
-/** The terminal's ⋮ entries and status bar button; with no [terminal] on the agent, only what isn't about one. */
+/** The command palette and the composer, which act on the terminal in front. */
+private fun toolEntries(agentUp: Boolean, composerOpen: Boolean, commands: () -> Unit, toggleComposer: () -> Unit) = listOf(
+    MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands),
+    MenuEntry(STATUS_COMPOSER, if (composerOpen) "Keys" else "Compose", placement = MenuPlacement.STATUS_BAR, run = toggleComposer)
+)
+
+/**
+ * The terminal's ⋮ entries and status bar button; with no [terminal] on the agent, only what isn't about one, and without
+ * [tools] neither the palette nor the composer.
+ */
 fun terminalMenuEntries(
     endedTabs: Boolean,
     agentUp: Boolean,
     keepScreenOn: Boolean,
     composerOpen: Boolean,
     terminal: Boolean = true,
+    tools: Boolean = true,
     reopenEnded: () -> Unit = {},
     commands: () -> Unit = {},
     toggleKeepScreenOn: () -> Unit = {},
     toggleComposer: () -> Unit = {}
 ): List<MenuEntry> = buildList {
-    if (terminal) {
-        add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
-        add(MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands))
-    }
+    if (terminal) add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
+    if (terminal && tools) addAll(toolEntries(agentUp, composerOpen, commands, toggleComposer))
     add(MenuEntry(MENU_KEEP_SCREEN_ON, if (keepScreenOn) "✓ Keep screen on" else "Keep screen on", run = toggleKeepScreenOn))
-    if (terminal) add(MenuEntry(STATUS_COMPOSER, if (composerOpen) "Keys" else "Compose", placement = MenuPlacement.STATUS_BAR, run = toggleComposer))
 }
 
 /**
  * The terminal's part of the main screen: its tabs and their dialogs. Tabs
  * and their entries outlive the link, as the tabs run on their own streams.
+ *
+ * In the shell the command palette and the composer are in the focused terminal's
+ * own menu ([windows]) rather than among [menuEntries], which show beside any window.
  */
 class TerminalUi(
     private val feature: TerminalFeature,
@@ -108,11 +130,13 @@ class TerminalUi(
     /** The window shown in place of the selected terminal, 0 for none. */
     shownWindow: StateFlow<Int>,
     /** The active engine's. */
-    capabilities: StateFlow<EngineCapabilities>
+    private val capabilities: StateFlow<EngineCapabilities>,
+    /** Whether the main screen is the shell. */
+    shell: StateFlow<Boolean> = MutableStateFlow(false)
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
-    private val screen = TerminalTabs(feature, this, control, settings, actions)
+    private val screen = TerminalTabs(feature, this, control, settings, actions, scope)
     private val _composerOpen = MutableStateFlow(false)
 
     /** Whether the composer shows under the extra keys. */
@@ -129,15 +153,18 @@ class TerminalUi(
 
     override val dialogs: StateFlow<List<FeatureDialog>> get() = open.list
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(tabs.tabs, tabs.revision, control.link, settings.keepScreenOnFlow, composerOpen) { list, _, link, keepOn, composer ->
+    private val ended = combine(tabs.tabs, tabs.revision) { list, _ -> list.any { it.ended } }
+
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(ended, control.link, settings.keepScreenOnFlow, composerOpen, shell) { ended, link, keepOn, composer, inShell ->
         terminalMenuEntries(
-            endedTabs = list.any { it.ended },
+            endedTabs = ended,
             agentUp = link is ControlChannel.Link.Up,
             keepScreenOn = keepOn,
             composerOpen = composer,
-            terminal = (link as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_TERMINAL) != false,
+            terminal = link.servesTerminal(),
+            tools = !inShell,
             reopenEnded = feature::reopenEndedTabs,
-            commands = { open.show("terminal.palette", screen::palette) },
+            commands = ::openPalette,
             toggleKeepScreenOn = { settings.keepScreenOn = !settings.keepScreenOn },
             toggleComposer = ::toggleComposer
         )
@@ -150,19 +177,71 @@ class TerminalUi(
 
     private fun entry(tab: Tab, selected: Boolean) = TabEntry(
         id = terminalTabEntry(tab.id),
-        title = tab.title + if (tab.ended) " (ended)" else "",
+        title = shownTitle(tab),
         content = screen.surface,
-        menu = {
-            feature.chipMenu(tab, control.link.value is ControlChannel.Link.Up, screen::shareTranscript) {
-                open.show("terminal.rename") { screen.rename(tab, it) }
-            }
-        },
+        menu = { chipMenu(tab) },
         mark = if (tab.attention) "● " else "",
         markDescription = if (tab.attention) "needs attention" else "",
         selected = selected,
         close = if (tab.kind != Tab.Kind.Console) ({ close(tab) }) else null,
         select = { tabs.select(tab.id) }
     )
+
+    // A tab's stays the same over the entries' updates and a reopen, so that its view does too.
+    private val pages = HashMap<Int, ShellPage>()
+
+    // Read here and not from what the flows hand over, which can be from different moments: a complete list of older tabs would lose places.
+    override val windows: StateFlow<WindowList> = combine(listOf(tabs.tabs, tabs.revision, tabs.consoleOpen, feature.restored, feature.guest, capabilities)) { windowList() }
+        .stateIn(scope, SharingStarted.Eagerly, WindowList())
+
+    private fun windowList(): WindowList {
+        val all = tabs.all()
+        pages.keys.retainAll(all.mapTo(HashSet()) { it.id })
+        val host = feature.guest.value
+        val consoleShows = tabs.consoleOpen.value && capabilities.value.console
+        return WindowList(
+            host = host,
+            kinds = setOf(WindowKind.TERMINAL, WindowKind.CONSOLE),
+            entries = all.mapNotNull { tab ->
+                when (tab.kind) {
+                    Tab.Kind.Console -> window(tab, WindowKey(host, WindowKind.CONSOLE, CONSOLE_WINDOW)).takeIf { consoleShows }
+                    is Tab.Kind.Pty -> window(tab, WindowKey(tab.host, WindowKind.TERMINAL, tab.id.toString()))
+                }
+            },
+            complete = feature.restored.value
+        )
+    }
+
+    private fun window(tab: Tab, key: WindowKey) = WindowEntry(
+        key = key,
+        saved = tab.agentId,
+        app = if (tab.kind == Tab.Kind.Console) "" else TERMINAL_APP,
+        title = shownTitle(tab),
+        origin = tab.origin,
+        attention = tab.attention,
+        page = pages.getOrPut(tab.id) { screen.page(tab.id) },
+        menu = { windowMenu(tab) },
+        close = { closeWindow(tab) }
+    )
+
+    private fun windowMenu(tab: Tab): List<MenuEntry> {
+        val link = control.link.value
+        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, composerOpen.value, ::openPalette, ::toggleComposer) else emptyList()
+        return chipMenu(tab) + tools + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
+    }
+
+    private fun closeWindow(tab: Tab) = if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)
+
+    private fun shownTitle(tab: Tab) = tab.title + if (tab.ended) " (ended)" else ""
+
+    private fun chipMenu(tab: Tab) = feature.chipMenu(tab, control.link.value is ControlChannel.Link.Up, screen::shareTranscript) {
+        open.show("terminal.rename") { screen.rename(tab, it) }
+    }
+
+    private fun openPalette() = open.show("terminal.palette", screen::palette)
+
+    // An agent not heard from yet counts as one that does.
+    private fun ControlChannel.Link.servesTerminal() = (this as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_TERMINAL) != false
 
     private fun close(tab: Tab) {
         if (!tab.model.running) return tabs.close(tab.id)

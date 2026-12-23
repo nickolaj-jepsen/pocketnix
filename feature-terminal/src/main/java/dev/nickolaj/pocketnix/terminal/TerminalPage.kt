@@ -1,0 +1,208 @@
+package dev.nickolaj.pocketnix.terminal
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageHost
+import dev.nickolaj.pocketnix.coreui.PageView
+import dev.nickolaj.pocketnix.coreui.PagedMenu
+import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Tab [tab] as a page of the shell's strip, in a view of its own. It stays the tab's over a reopen. A tab that another
+ * view took comes back once this page shows or has the focus.
+ */
+internal class TerminalPage(
+    private val context: Context,
+    private val host: PageHost,
+    /** The [Tab.id]. */
+    val tab: Int,
+    private val terminal: TerminalFeature,
+    private val screen: TerminalTabs,
+    private val settings: TerminalSettings,
+    private val actions: TerminalActions,
+    scope: CoroutineScope,
+    private val post: (View, () -> Unit) -> Unit
+) : PageView {
+    private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, screen::modifiersChanged)
+    private val root = FrameLayout(context)
+
+    /** Where the terminal is in [view]; the strip alone decides its width. */
+    val place = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+    private var flags = PageFlags()
+    private var shown: TerminalModel? = null
+    private var menu: ContextMenu? = null
+    private var drawn = false
+    private var picturing = false
+    private var released = false
+
+    override val view: View get() = root
+    override val footer: @Composable () -> Unit = { screen.Keys(controller) }
+    override val keepsKeyboard get() = true
+
+    init {
+        controller.visible = false
+        controller.active = false
+        controller.keepScreenOn = false
+        controller.onOpenLink = actions::open
+        controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
+        controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
+        controller.onDrawn = ::onDrawn
+        root.addView(controller.create(), place)
+        // Before the tab, whose size in cells they decide.
+        controller.setTypeface(terminal.typeface.value)
+        showTab()
+        follow(terminal.typeface, "font") { controller.setTypeface(it) }
+        follow(terminal.themeRevision, "colours") {
+            // It shows below the terminal while the keyboard goes away.
+            root.setBackgroundColor(terminal.background)
+            controller.redraw()
+        }
+        follow(settings.keepScreenOnFlow, "screen") { keepScreenOn() }
+        // Not when another view took the tab, which would get it back for a page nobody sees.
+        follow(terminal.tabs.tabs, "tab") { if (current()?.model !== shown) showTab() }
+    }
+
+    private fun <T> follow(flow: StateFlow<T>, what: String, action: (T) -> Unit) {
+        jobs.launch { flow.collect { guard("the terminal page's $what") { action(it) } } }
+    }
+
+    private fun current(): Tab? = terminal.tabs.all().firstOrNull { it.id == tab }
+
+    private fun showTab() {
+        val tab = current() ?: return
+        // Each show scrolls to the bottom.
+        if (controller.model !== tab.model) controller.show(tab, focus = false)
+        shown = tab.model
+    }
+
+    private fun keepScreenOn() {
+        controller.keepScreenOn = flags.visible && settings.keepScreenOn
+    }
+
+    private fun onDrawn() {
+        if (drawn || picturing) return
+        drawn = true
+        // Out of the draw, where the strip couldn't change its views.
+        post(root) { if (!released) guard("the terminal page's first picture") { host.drawn() } }
+    }
+
+    override fun flags(f: PageFlags) = guard("the terminal page's flags") {
+        if (released) return@guard
+        val old = flags
+        flags = f
+        controller.visible = f.visible
+        controller.active = f.focused
+        keepScreenOn()
+        if (f.visible || f.focused) showTab()
+        if (f.focused && !old.focused) {
+            screen.pageFocused(this)
+            controller.focus()
+        } else if (!f.focused && old.focused) {
+            screen.pageUnfocused(this)
+            // Both are in windows of their own, which would stay over whatever comes in front.
+            controller.clearSelection()
+            menu?.dismiss()
+        }
+    }
+
+    override fun covered(px: Int) = guard("the terminal page's height") {
+        val bottom = px.coerceAtLeast(0)
+        if (released || place.bottomMargin == bottom) return@guard
+        place.bottomMargin = bottom
+        controller.view?.layoutParams = place
+    }
+
+    override fun still(scale: Float, done: (Bitmap?) -> Unit) {
+        val picture = guard("the terminal page's picture", null) { picture(scale) }
+        guard("the terminal page's picture") { done(picture) }
+    }
+
+    private fun picture(scale: Float): Bitmap? {
+        val width = (root.width * scale).toInt()
+        val height = (root.height * scale).toInt()
+        if (controller.model == null || width <= 0 || height <= 0) return null
+        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        picturing = true
+        try {
+            root.draw(Canvas(picture).apply { scale(scale, scale) })
+        } finally {
+            picturing = false
+        }
+        return picture
+    }
+
+    override fun toggleKeyboard() = guard("the terminal page's keyboard") { controller.toggleKeyboard() }
+
+    override fun endSelection(): Boolean = guard("ending the selection", false) { controller.clearSelection() }
+
+    override fun release() {
+        if (released) return
+        released = true
+        jobs.cancel()
+        guard("releasing the terminal page") {
+            menu?.dismiss()
+            screen.pageReleased(this)
+        }
+        guard("releasing the terminal") { controller.release() }
+    }
+
+    private fun openMenu(x: Int, y: Int) {
+        if (released) return
+        val m = menu ?: ContextMenu(context).also {
+            menu = it
+            root.addView(it.view, it.place)
+        }
+        m.open(x, y)
+    }
+
+    /** Drops from a point in the page, where its [view] is. */
+    private inner class ContextMenu(context: Context) {
+        private var open by mutableStateOf(false)
+        val place = FrameLayout.LayoutParams(1, 1)
+        val view = ComposeView(context).apply {
+            setContent {
+                PocketnixTheme {
+                    Box { PagedMenu(open, onDismiss = ::dismiss, items = ::items) }
+                }
+            }
+        }
+
+        // Built during composition.
+        private fun items(): List<MenuAction> = guard("building the terminal's menu", emptyList()) {
+            val tab = current() ?: return@guard emptyList()
+            actions.menu(tab, controller.storedSelection(), controller::jumpToPrompt.takeIf { controller.jumpsToPrompts })
+        }
+
+        fun open(x: Int, y: Int) {
+            place.leftMargin = x
+            place.topMargin = y
+            view.layoutParams = place
+            open = true
+        }
+
+        fun dismiss() = guard("closing the terminal's menu") {
+            open = false
+            controller.clearStoredSelection()
+        }
+    }
+}
