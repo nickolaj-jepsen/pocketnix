@@ -182,8 +182,7 @@ class TerminalFeature(
         val tab = tabs.all().firstOrNull { it.id == id } ?: error("no tab $id")
         tabs.select(id)
         while (true) {
-            val surface = tabs.surface
-            if (surface != null && surface.model === tab.model && surface.view.isLaidOut) return surface
+            tabs.surfaces.surfaceOf(tab.model)?.takeIf { it.view.isLaidOut }?.let { return it }
             delay(SHOWN_POLL_MS)
         }
     }

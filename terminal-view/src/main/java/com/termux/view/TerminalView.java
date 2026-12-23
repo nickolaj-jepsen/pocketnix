@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place; not final, so the adapter can time onDraw.
+// Modified by the pocketnix project, 2026-12-23: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place; not final, so the adapter can time onDraw; a session can be detached.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -232,7 +232,7 @@ public class TerminalView extends View {
 
                     @Override
                     public void run() {
-                        if (mouseTrackingAtStartOfFling != mEmulator.isMouseTrackingActive()) {
+                        if (mEmulator == null || mouseTrackingAtStartOfFling != mEmulator.isMouseTrackingActive()) {
                             mScroller.abortAnimation();
                             return;
                         }
@@ -369,6 +369,18 @@ public class TerminalView extends View {
         setVerticalScrollBarEnabled(true);
 
         return true;
+    }
+
+    /** Lets go of the session, which another view may then show; until the next {@link #attachSession} this one is blank. */
+    public void detachSession() {
+        if (mTextSelectionCursorController != null) mTextSelectionCursorController.end();
+        mScroller.abortAnimation();
+        mCursorBlinker.stop();
+        mTermSession = null;
+        mEmulator = null;
+        mCombiningAccent = 0;
+        setTopRow(0, false);
+        invalidate();
     }
 
     @Override
@@ -1478,7 +1490,7 @@ public class TerminalView extends View {
     }
 
     public void startTextSelectionMode(MotionEvent event) {
-        if (!requestFocus()) {
+        if (mEmulator == null || !requestFocus()) {
             return;
         }
 

@@ -15,7 +15,7 @@ interface TerminalEngine {
     /** A model over [backend], which starts at its first resize; [scrollbackRows] bounds its scrollback, [version] answers a program's XTVERSION. */
     fun model(backend: TerminalBackend, scrollbackRows: Int, version: String): TerminalModel
 
-    /** The view tabs show in, one per screen. */
+    /** A view for a tab to show in. */
     fun surface(context: Context, client: TerminalSurface.Client): TerminalSurface
 }
 

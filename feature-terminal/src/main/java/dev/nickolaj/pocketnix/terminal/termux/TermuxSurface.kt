@@ -39,6 +39,12 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         terminal.attachSession(model.session)
     }
 
+    override fun detach() {
+        (model as? TermuxModel)?.cursorBlink = null
+        model = null
+        terminal.detachSession()
+    }
+
     override fun screenChanged() = terminal.onScreenUpdated()
 
     override fun setTextSize(px: Int) = terminal.setTextSize(px)
@@ -56,6 +62,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
     override val storedSelection: String? get() = terminal.storedSelectedText
 
     override fun clearStoredSelection() = terminal.unsetStoredSelectedText()
+
+    override fun clearSelection(): Boolean = terminal.isSelectingText.also { if (it) terminal.stopTextSelectionMode() }
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
 

@@ -194,7 +194,7 @@ class ControlProvider : ContentProvider() {
                     menu(out, extras) {
                         val tab = tab(vm, id)
                         // The screen's surface, while it shows this tab, as the menu on the screen offers it.
-                        val surface = terminal.tabs.surface?.takeIf { it.model === tab.model && it.jumpsToPrompts }
+                        val surface = terminal.tabs.surfaces.surfaceOf(tab.model)?.takeIf { it.jumpsToPrompts }
                         actions().menu(tab, null, surface?.let { it::jumpToPrompt })
                     }
                 }

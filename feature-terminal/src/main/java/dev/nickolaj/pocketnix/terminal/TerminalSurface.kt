@@ -13,11 +13,14 @@ import dev.nickolaj.pocketnix.coreui.Modifier
 interface TerminalSurface {
     val view: View
 
-    /** The model shown, null before the first [attach]. */
+    /** The model shown, null before the first [attach] and after a [detach]. */
     val model: TerminalModel?
 
-    /** Shows [model], sized to the view once that has a size. */
+    /** Shows [model], sized to the view once that has a size; through [TerminalSurfaces.attach], so that no other surface has it. */
     fun attach(model: TerminalModel)
+
+    /** Lets go of the model, which neither gets this view's input or size nor is drawn by it any more; the view is blank. */
+    fun detach()
 
     /** The attached model's text changed. */
     fun screenChanged()
@@ -41,6 +44,9 @@ interface TerminalSurface {
     val storedSelection: String?
 
     fun clearStoredSelection()
+
+    /** Ends the selection being made, without copying it; false when there was none. */
+    fun clearSelection(): Boolean
 
     /**
      * Selects from one cell to another, inclusive, as dragging the handles would,

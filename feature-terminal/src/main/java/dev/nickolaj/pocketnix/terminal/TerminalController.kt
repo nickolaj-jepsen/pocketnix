@@ -15,9 +15,8 @@ import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
 
 /**
- * Wires the screen's [TerminalSurface]s, one per engine in one view, to the tabs:
- * shows the selected tab in its engine's, feeds it extra keys, and holds the
- * modifier state the view reads.
+ * One view that shows a tab, in a [TerminalSurface] per engine: feeds it extra keys
+ * and the state of [modifiers], which other controllers may share.
  */
 internal class TerminalController(
     private val context: Context,
@@ -32,6 +31,13 @@ internal class TerminalController(
 
     /** The one showing. */
     private var surface: TerminalSurface? = null
+
+    /** Whether the view is on screen, as [TerminalSurfaces.setVisible]. */
+    var visible = true
+        set(on) {
+            field = on
+            surface?.let { tabs.surfaces.setVisible(it, on) }
+        }
 
     /** The view all the surfaces are in, while there is one. */
     val view: View? get() = container
@@ -51,6 +57,9 @@ internal class TerminalController(
     fun clearStoredSelection() {
         surface?.clearStoredSelection()
     }
+
+    /** See [TerminalSurface.clearSelection]. */
+    fun clearSelection(): Boolean = surface?.clearSelection() == true
 
     private val client = Client()
 
@@ -80,7 +89,7 @@ internal class TerminalController(
 
     /** Detaches the view, which [Tabs] outlives along with the activity it belongs to. */
     fun release() {
-        if (tabs.surface === surface) tabs.surface = null
+        for (s in surfaces.values) guard("detaching the terminal") { tabs.surfaces.detach(s) }
         view?.removeCallbacks(applyTextSize)
         if (textSizePending) settings.textSize = textSize
         textSizePending = false
@@ -102,18 +111,22 @@ internal class TerminalController(
         surfaces.values.forEach { it.setTextSize(textSize) }
     }
 
-    fun show(tab: Tab) {
+    /** Shows [tab], which leaves any other controller's view, and with [focus] gives it the keys. */
+    fun show(tab: Tab, focus: Boolean = true) {
         val s = surfaceFor(tab.engine) ?: return
         if (surface !== s) {
-            surface?.view?.visibility = View.GONE
+            surface?.let {
+                it.view.visibility = View.GONE
+                tabs.surfaces.setVisible(it, false)
+            }
             s.view.visibility = View.VISIBLE
             surface = s
-            tabs.surface = s
         }
-        if (s.model !== tab.model) s.attach(tab.model)
-        s.screenChanged()
+        tabs.surfaces.attach(s, tab.model)
+        tabs.surfaces.redraw(tab.model)
+        tabs.surfaces.setVisible(s, visible)
         // Otherwise a hardware keyboard types into whichever button was last focused.
-        s.view.requestFocus()
+        if (focus) s.view.requestFocus()
     }
 
     fun setTypeface(t: Typeface?) {

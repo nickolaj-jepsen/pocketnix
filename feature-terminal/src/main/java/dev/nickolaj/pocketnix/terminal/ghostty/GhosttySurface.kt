@@ -16,6 +16,8 @@ internal class GhosttySurface(context: Context, client: TerminalSurface.Client) 
 
     override fun attach(model: TerminalModel) = terminal.attach(model as GhosttyModel)
 
+    override fun detach() = terminal.detach()
+
     override fun screenChanged() = terminal.screenChanged()
 
     override fun setTextSize(px: Int) = terminal.setTextSize(px)
@@ -33,6 +35,8 @@ internal class GhosttySurface(context: Context, client: TerminalSurface.Client) 
     override fun clearStoredSelection() {
         terminal.selection.stored = null
     }
+
+    override fun clearSelection(): Boolean = terminal.selection.active.also { terminal.selection.stop() }
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
 

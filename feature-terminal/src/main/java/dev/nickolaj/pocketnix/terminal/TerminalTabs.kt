@@ -53,7 +53,14 @@ internal class TerminalTabs(
 ) {
     // The screen's controller, made with its first draw and gone with the activity.
     private var controller by mutableStateOf<TerminalController?>(null)
-    private var modifierRevision by mutableIntStateOf(0)
+
+    /** The extra keys' modifiers, one state for every terminal on the screen; a new screen starts with none on. */
+    var modifiers = Modifiers()
+        private set
+
+    /** Bumped when [modifiers] change, for the extra keys to redraw. */
+    var modifierRevision by mutableIntStateOf(0)
+        private set
 
     /** The one view every terminal tab shows in. */
     val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { Footer() })
@@ -71,6 +78,10 @@ internal class TerminalTabs(
         RenameDialog(tab.title, onDismiss = dismiss) { terminal.tabs.rename(tab.id, it) }
     }
 
+    fun modifiersChanged() {
+        modifierRevision++
+    }
+
     fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
 
     @Composable
@@ -79,7 +90,8 @@ internal class TerminalTabs(
         // Where the context menu opens, in the view's pixels; null while it's closed.
         var menuAt by remember { mutableStateOf<IntOffset?>(null) }
         val c = remember {
-            TerminalController(context, terminal.tabs, settings, Modifiers()) { modifierRevision++ }.apply {
+            modifiers = Modifiers()
+            TerminalController(context, terminal.tabs, settings, modifiers, ::modifiersChanged).apply {
                 onOpenLink = actions::open
                 onContextMenu = { x, y -> menuAt = IntOffset(x.toInt(), y.toInt()) }
                 controller = this

@@ -69,8 +69,8 @@ class Tabs(
     /** What runs a new terminal tab; asked at each. */
     private val tabEngine: () -> TerminalEngine = { engine }
 ) {
-    /** The view showing a tab; set while the screen has one. */
-    @Volatile var surface: TerminalSurface? = null
+    /** The views tabs show in, while a screen has any. */
+    val surfaces = TerminalSurfaces()
 
     /** Told when a tab asks for attention, and when that's been seen. */
     interface Alerts {
@@ -98,9 +98,10 @@ class Tabs(
         shown = true
         if (_selectedWindow.value == 0) {
             seen(current())
-            // Output that arrived while hidden wasn't drawn.
-            redraw(current().model)
+            surfaces.redraw(current().model)
         }
+        // Output that arrived while hidden wasn't drawn.
+        surfaces.redrawStale()
     }
 
     /** That screen's `onStop`, on the main thread. */
@@ -125,11 +126,6 @@ class Tabs(
         it.listener = Events(it)
         it.setTheme(palette)
         it.resize(80, 24, 1, 1)
-    }
-
-    private fun redraw(model: TerminalModel) {
-        val s = surface ?: return
-        if (s.model === model) s.screenChanged()
     }
 
     private val _tabs = MutableStateFlow(listOf(console))
@@ -272,7 +268,7 @@ class Tabs(
     private inner class Events(private val model: TerminalModel) : TerminalModel.Listener {
         override fun screenChanged() {
             // Hidden or locked, a redraw per output batch is battery for nothing.
-            if (shown) redraw(model)
+            if (shown) surfaces.redraw(model) else surfaces.markStale(model)
         }
 
         override fun titleChanged() {
@@ -289,9 +285,7 @@ class Tabs(
 
         override fun notify(title: String?, body: String) = attention(model, title, body)
 
-        override fun colorsChanged() {
-            surface?.view?.invalidate()
-        }
+        override fun colorsChanged() = surfaces.invalidate()
     }
 
     private companion object {

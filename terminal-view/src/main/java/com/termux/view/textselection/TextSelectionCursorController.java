@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-11-04: Copy, Paste and More go to the view's client.
+// Modified by the pocketnix project, 2026-12-23: Copy, Paste and More go to the view's client; it can be ended at once, and outlives the view's session.
 package com.termux.view.textselection;
 
 import android.content.ClipboardManager;
@@ -65,6 +65,14 @@ public class TextSelectionCursorController implements CursorController {
             return false;
         }
 
+        end();
+        return true;
+    }
+
+    /** As {@link #hide()}, however soon after {@link #show}. */
+    public void end() {
+        if (!isActive()) return;
+
         mStartHandle.hide();
         mEndHandle.hide();
 
@@ -75,8 +83,6 @@ public class TextSelectionCursorController implements CursorController {
 
         mSelX1 = mSelY1 = mSelX2 = mSelY2 = -1;
         mIsSelectingText = false;
-
-        return true;
     }
 
     @Override
@@ -219,6 +225,8 @@ public class TextSelectionCursorController implements CursorController {
 
     @Override
     public void updatePosition(TextSelectionHandleView handle, int x, int y) {
+        // A handle's drag can outlast its selection.
+        if (terminalView.mEmulator == null) return;
         TerminalBuffer screen = terminalView.mEmulator.getScreen();
         final int scrollRows = screen.getActiveRows() - terminalView.mEmulator.mRows;
         if (handle == mStartHandle) {

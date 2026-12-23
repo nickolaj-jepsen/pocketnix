@@ -122,6 +122,15 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         invalidate()
     }
 
+    fun detach() {
+        selection.stop()
+        scroller.abortAnimation()
+        model = null
+        combiningAccent = 0
+        updateBlink()
+        invalidate()
+    }
+
     fun screenChanged() {
         if (!isAttachedToWindow) return
         // Output brings the view back to the bottom, but not from under a selection.
@@ -182,7 +191,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         m.counters.drew(start)
     }
 
-    private fun updateBlink() = blink.update(isAttachedToWindow && isShown && hasWindowFocus() && isFocused && grid.cursorVisible && grid.cursorBlinking && grid.cursorRow >= 0)
+    private fun updateBlink() = blink.update(model != null && isAttachedToWindow && isShown && hasWindowFocus() && isFocused && grid.cursorVisible && grid.cursorBlinking && grid.cursorRow >= 0)
 
     // A frame is what changed, and may not hold it all: a row per call at the least, so this ends.
     private fun pump() {
