@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,8 +47,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** The apps the launcher shows for [query], by name. */
 fun AppCatalog.matching(query: String): List<AppEntry> = apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
 
-/** What the keyboard's Go opens of [found], the apps the launcher shows for [query]: the first, which is any app while the query is blank. */
-internal fun goTarget(query: String, found: List<AppEntry>): AppEntry? = found.firstOrNull().takeIf { query.isNotBlank() }
+/** What the keyboard's Go opens for [query]: the app the launcher shows first. Null when it finds none, and for a blank query, which finds them all. */
+internal fun AppCatalog.goTarget(query: String): AppEntry? = if (query.isBlank()) null else matching(query).firstOrNull()
 
 /** The picture of icon [key] as it was cached at [size] pixels; null when there's none. Reads a file. */
 fun AppCatalog.picture(key: String, size: Int): Bitmap? = icon(key, size)?.let { runCatching { BitmapFactory.decodeFile(it.path) }.getOrNull() }
@@ -101,6 +102,15 @@ internal fun rememberNixpkgsRunner(gui: GuiSession, guest: ManagedGuest, open: (
     return runner
 }
 
+/** How [runner]'s work goes, or went until that's dismissed, while no search shows it. */
+@Composable
+internal fun NixpkgsStatus(runner: NixpkgsRunner, text: String) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f))
+        if (!runner.running) TextButton({ runner.status = null }) { Text("Dismiss") }
+    }
+}
+
 /** Runs nixpkgs packages ad hoc: fetched into the guest, then launched or opened in a tab. */
 internal class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val open: (AppEntry, String, Boolean) -> Unit, val runInTab: (String) -> Unit) {
     val ask = PlanAsk()
@@ -112,7 +122,14 @@ internal class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val o
         status = "Fetching ${pkg.attr}…"
         try {
             var u = guest.run(pkg.attr, false)
-            u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.run(pkg.attr, true) else return }
+            u.blocked?.let { plan ->
+                if (ask.ask(plan)) {
+                    u = guest.run(pkg.attr, true)
+                } else {
+                    status = null
+                    return
+                }
+            }
             val r = u.run?.takeIf { it.pkg == pkg.attr && u.error == null }
             if (r == null) {
                 status = u.error ?: "${pkg.attr} didn't fetch"

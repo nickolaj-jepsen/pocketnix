@@ -114,9 +114,9 @@ class AppCatalogTest {
     @Test
     fun goOpensTheFirstAppOfASearchAndNothingWithoutOne() {
         val c = catalog()
-        c.update(listOf(foot, calc, hidden))
-        assertEquals(calc, goTarget("cal", c.matching("cal")))
-        assertNull(goTarget("panel", c.matching("panel")))
-        assertNull(goTarget(" ", c.matching(" ")))
+        c.update(listOf(AppEntry("b", "Notes"), hidden, AppEntry("a", "Audio notes"), calc))
+        assertEquals("a", c.goTarget("note")?.id)
+        assertNull(c.goTarget("panel"))
+        assertNull(c.goTarget(" "))
     }
 }

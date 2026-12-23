@@ -98,6 +98,7 @@ fun LauncherList(
             // An app's id is never empty.
             item(key = "") { Box(Modifier.padding(bottom = 16.dp)) { header() } }
             if (note != null) item { Text(note, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            runner.status?.takeIf { query.isBlank() }?.let { status -> item { NixpkgsStatus(runner, status) } }
             items(apps, key = { it.id }) { app -> AppRow(gui, app, revision, start, pin) }
             if (query.isNotBlank()) {
                 if (packages) {
@@ -110,7 +111,7 @@ fun LauncherList(
         if (searches) {
             LauncherSearch(query, { query = it }) {
                 // What nixpkgs has isn't opened this way: that would start a download.
-                goTarget(query, apps)?.let { app -> guard("launcher: open ${app.id}") { start(app, "", false) } } ?: focus.clearFocus()
+                gui.catalog.goTarget(query)?.let { app -> guard("launcher: open ${app.id}") { start(app, "", false) } } ?: focus.clearFocus()
             }
         }
     }
