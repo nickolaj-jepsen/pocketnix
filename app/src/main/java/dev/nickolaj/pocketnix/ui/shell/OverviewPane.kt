@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,9 +51,9 @@ import kotlinx.coroutines.launch
 /** How many tiles fill the pane's row: a new terminal and the apps beside it. */
 private const val TILES = 5
 
-/** What stands under the zoomed strip: search, and a few apps. [close] ends the overview once something was opened. */
+/** What stands under the zoomed strip: search, and a few apps. [close] ends the overview once something was opened. It starts over when it's no longer [open]. */
 @Composable
-internal fun OverviewPane(vm: Vm, close: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Modifier = Modifier) {
     val gui = remember(vm) { vm.features.requireFeature<GuiFeature>() }
     val session = gui.session
     val context = LocalContext.current
@@ -64,6 +65,8 @@ internal fun OverviewPane(vm: Vm, close: () -> Unit, modifier: Modifier = Modifi
     val found = remember(revision, query) { session.catalog.matching(query) }
     val quick = remember(revision) { session.catalog.quick(TILES - 1) }
 
+    LaunchedEffect(open) { if (!open) query = "" }
+
     fun opened() {
         query = ""
         scope.launch {
@@ -73,7 +76,7 @@ internal fun OverviewPane(vm: Vm, close: () -> Unit, modifier: Modifier = Modifi
         }
     }
 
-    val open: (AppEntry, String, Boolean) -> Unit = { app, action, newWindow ->
+    val launch: (AppEntry, String, Boolean) -> Unit = { app, action, newWindow ->
         vm.appOpener.open(app, action, newWindow, toLauncher = true)
         opened()
     }
@@ -93,13 +96,13 @@ internal fun OverviewPane(vm: Vm, close: () -> Unit, modifier: Modifier = Modifi
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { Glyph { plusGlyph(it) } }
                             }
                         }
-                        for (app in quick) AppTile(session, app, open, pin, Modifier.weight(1f))
+                        for (app in quick) AppTile(session, app, launch, pin, Modifier.weight(1f))
                         repeat(TILES - 1 - quick.size) { Box(Modifier.weight(1f)) }
                     }
 
                     found.isEmpty() -> Text(NO_MATCH, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                    else -> LazyRow { items(found, key = { it.id }) { app -> AppTile(session, app, open, pin, Modifier.fillParentMaxWidth(1f / TILES)) } }
+                    else -> LazyRow { items(found, key = { it.id }) { app -> AppTile(session, app, launch, pin, Modifier.fillParentMaxWidth(1f / TILES)) } }
                 }
             }
         }

@@ -52,5 +52,25 @@ internal fun overviewPlan(height: Int, density: Float): OverviewPlan {
     return OverviewPlan(top, top + cards)
 }
 
+/** How the strip's pages stand between the shell and the overview. */
+data class StripZoom(
+    /** Their lower edge, in pixels below the strip's top. */
+    val bottom: Int = 0,
+    /** They're smaller than at full size. */
+    val out: Boolean = false,
+    /** [StripMotion.leansOut]. */
+    val leansOut: Boolean = false
+)
+
+/** How the overview's pane is drawn: [strong] or faint, and without its upper [hidden] pixels. */
+internal data class PaneLook(val shown: Boolean, val strong: Boolean, val hidden: Int)
+
+/** The pane, whose top is at [top], comes out from under the pages, faint until letting go would open the overview. [searching], it lies over them. */
+internal fun paneLook(overview: Boolean, searching: Boolean, zoom: StripZoom, top: Int) = PaneLook(
+    shown = overview || zoom.out,
+    strong = zoom.leansOut,
+    hidden = if (searching) 0 else (zoom.bottom - top).coerceAtLeast(0)
+)
+
 /** The search field and a row of apps. */
 private const val PANE_DP = 156

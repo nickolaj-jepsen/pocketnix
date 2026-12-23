@@ -18,6 +18,8 @@ data class PageInputs(
     val overview: Boolean = false,
     /** The pages are smaller than at rest outside the overview: it's open, or closing. */
     val zoomed: Boolean = false,
+    /** A finger holds the strip, and the settled page had the focus when it came. */
+    val kept: Boolean = false,
     /** The pages of guest windows, whose buffers are what limits how many can live. */
     val guests: Set<Int> = emptySet(),
     /** The pages that have a live view now. */
@@ -33,9 +35,10 @@ data class PageInputs(
 /** The pages that are to have a live view, the most needed first, and what each is told. A page that isn't in it is let go. */
 fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
     PageFlags(
-        // Out of the overview to another page, the old one mustn't have the focus back on the way.
+        // Out of the overview to another page, the old one mustn't have the focus back on the way. Under a finger it keeps
+        // the one it has, as that may come back: losing it ends a terminal's selection.
         // Also while the activity is stopped: it would come back as a landing, which takes the keyboard and the composer's focus.
-        focused = page == i.settled && !i.overview && (!i.zoomed || i.target == page),
+        focused = page == i.settled && !i.overview && (!i.zoomed || i.kept || i.target == page),
         visible = i.started && (page == i.settled || i.moving || i.overview || page !in i.drawn),
         // Also out of sight: an app told otherwise leaves full screen for good.
         fullscreen = page in i.fullscreen

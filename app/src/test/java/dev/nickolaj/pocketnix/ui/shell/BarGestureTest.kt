@@ -3,13 +3,13 @@ package dev.nickolaj.pocketnix.ui.shell
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** At density 2: a finger may stray 20 px, and a swipe up or down is 48. */
+/** At density 2: a finger may stray 20 px, a swipe down is 48, and so is what a sideways one may wobble. A flick is 700 px a second. */
 class BarGestureTest {
     private val g = BarGesture(2f)
 
     private fun tap(x: Float, now: Long): BarAction {
         g.down(x, 20f)
-        return g.up(x, now)
+        return g.up(x, 20f, now)
     }
 
     @Test
@@ -17,44 +17,90 @@ class BarGestureTest {
         g.down(100f, 20f)
         assertEquals(BarAction.None, g.move(119f, 20f))
         assertEquals(BarAction.Grab, g.move(125f, 20f))
-        assertEquals(BarAction.Drag(-30f), g.move(95f, 60f))
-        assertEquals(BarAction.Release, g.up(95f, 0))
+        assertEquals(BarAction.Drag(-30f, 0f), g.move(95f, 20f))
+        assertEquals(BarAction.Release(-900f, 0f, down = false), g.up(95f, 20f, 0, vx = -900f))
     }
 
     @Test
-    fun aSwipeUpOpensTheOverviewOnce() {
+    fun aSwipeUpCountsFromWhereItWasTakenAndPansInTheSameDrag() {
         g.down(100f, 60f)
-        assertEquals(BarAction.None, g.move(100f, 12f))
-        assertEquals(BarAction.Overview, g.move(100f, 11f))
-        assertEquals(BarAction.None, g.move(200f, -50f))
-        assertEquals(BarAction.None, g.up(200f, 0))
+        assertEquals(BarAction.None, g.move(100f, 41f))
+        assertEquals(BarAction.Grab, g.move(100f, 30f))
+        assertEquals(BarAction.Drag(0f, 50f), g.move(100f, -20f))
+        assertEquals(BarAction.Drag(-200f, 50f), g.move(-100f, -20f))
+        assertEquals("back again", BarAction.Drag(0f, 0f), g.move(100f, 30f))
+        assertEquals(BarAction.Release(10f, 800f, down = false), g.up(100f, 30f, 0, vx = 10f, vy = -800f))
     }
 
     @Test
-    fun aSwipeUpThatStopsShortIsNoTap() {
+    fun aWobbleInASidewaysSwipeHasNoHeight() {
         g.down(100f, 60f)
-        assertEquals(BarAction.None, g.move(100f, 25f))
-        assertEquals(BarAction.None, g.up(100f, 0))
-        g.down(100f, 60f)
-        g.move(100f, 25f)
-        g.move(100f, 60f)
-        assertEquals("nor when the finger comes back", BarAction.None, g.up(100f, 0))
+        g.move(130f, 60f)
+        assertEquals(BarAction.Drag(100f, 0f), g.move(230f, 12f))
+        assertEquals(BarAction.Drag(100f, 0f), g.move(230f, 108f))
+        assertEquals("nor speed", BarAction.Release(900f, 0f, down = false), g.up(230f, 12f, 0, vx = 900f, vy = -800f))
     }
 
     @Test
-    fun aSwipeDownPutsAwayOnce() {
+    fun aSidewaysSwipeThatGoesOnUpHasItsHeightFromTheWobbleOn() {
+        g.down(100f, 60f)
+        g.move(130f, 60f)
+        assertEquals(BarAction.Drag(100f, 10f), g.move(230f, 2f))
+        assertEquals(BarAction.Release(0f, 800f, down = false), g.up(230f, 2f, 0, vy = -800f))
+    }
+
+    @Test
+    fun aSwipeDownIsKnownOnceTheFingerIsUp() {
         g.down(100f, 20f)
-        assertEquals(BarAction.None, g.move(100f, 68f))
-        assertEquals(BarAction.Down, g.move(100f, 69f))
-        assertEquals(BarAction.None, g.move(200f, 60f))
-        assertEquals(BarAction.None, g.up(100f, 0))
+        assertEquals(BarAction.Grab, g.move(100f, 41f))
+        assertEquals(BarAction.Drag(0f, -49f), g.move(100f, 90f))
+        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 90f, 0))
+    }
+
+    @Test
+    fun aSwipeDownIsTakenBackByGoingUpAgain() {
+        g.down(100f, 20f)
+        g.move(100f, 41f)
+        g.move(100f, 120f)
+        g.move(100f, 80f)
+        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(100f, 80f, 0))
+        g.down(100f, 20f)
+        g.move(100f, 41f)
+        g.move(100f, 120f)
+        assertEquals("by its speed too", BarAction.Release(0f, 701f, down = false), g.up(100f, 120f, 0, vy = -701f))
+    }
+
+    @Test
+    fun aFlickDownIsOneHoweverShort() {
+        g.down(100f, 20f)
+        g.move(100f, 41f)
+        assertEquals(BarAction.Release(0f, -701f, down = true), g.up(100f, 41f, 0, vy = 701f))
+    }
+
+    @Test
+    fun aSidewaysSwipeThatEndsLowPutsNothingAway() {
+        g.down(100f, 20f)
+        g.move(130f, 20f)
+        g.move(300f, 150f)
+        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(300f, 150f, 0))
+    }
+
+    @Test
+    fun aSecondFingerSettlesADragOnly() {
+        g.down(100f, 20f)
+        assertEquals(BarAction.None, g.secondFinger())
+        g.down(100f, 60f)
+        g.move(100f, 30f)
+        assertEquals(BarAction.Settle, g.secondFinger())
+        assertEquals("and the rest does nothing", BarAction.None, g.move(100f, -100f))
+        assertEquals(BarAction.None, g.up(100f, -100f, 0))
     }
 
     @Test
     fun aTouchThatStaysIsATap() {
         g.down(100f, 20f)
         g.move(110f, 25f)
-        assertEquals(BarAction.Tap, g.up(110f, 0))
+        assertEquals(BarAction.Tap, g.up(110f, 25f, 0))
     }
 
     @Test
@@ -77,7 +123,7 @@ class BarGestureTest {
         tap(100f, 1000)
         g.down(100f, 20f)
         g.move(150f, 20f)
-        g.up(150f, 1100)
+        g.up(150f, 20f, 1100)
         assertEquals(BarAction.Tap, tap(100f, 1200))
     }
 
@@ -88,6 +134,6 @@ class BarGestureTest {
         g.down(100f, 20f)
         g.move(150f, 20f)
         assertEquals(BarAction.Cancel, g.cancel())
-        assertEquals(BarAction.None, g.up(150f, 0))
+        assertEquals(BarAction.None, g.up(150f, 20f, 0))
     }
 }

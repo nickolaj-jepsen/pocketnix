@@ -75,6 +75,7 @@ class StripViewTest {
     private val focuses = ArrayList<String>()
     private val told = ArrayList<String>()
     private val fronts = ArrayList<Front>()
+    private val zooms = ArrayList<StripZoom>()
     private var strip = Strip("phone")
 
     private val callbacks = object : StripCallbacks {
@@ -89,7 +90,13 @@ class StripViewTest {
 
         override fun close(key: WindowKey) {}
 
-        override fun leaveOverview() {}
+        override fun overview(open: Boolean, to: Focus) {
+            told += "overview ${if (open) "opens" else "closes"} at ${name(to)}"
+        }
+
+        override fun zoom(zoom: StripZoom) {
+            zooms += zoom
+        }
 
         override fun fullscreen(key: WindowKey, on: Boolean) = send(StripEvent.Fullscreen(key, on))
 
@@ -363,6 +370,92 @@ class StripViewTest {
         view.overview = false
         assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
         assertEquals(PageFlags(), page("a").flags)
+    }
+
+    // --- The drag up and down: without a size, the way to the overview is 72 px, and a page 4 px from the next ---
+
+    @Test
+    fun aDragUpOpensTheOverviewOnThePageItWentTo() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(-3f, 60f)
+        assertFalse(view.overview)
+        view.release(0f)
+        assertTrue(view.overview)
+        assertEquals(listOf("held", "overview opens at c", "keyboard goes", "settled c"), told)
+        assertEquals("c", strip.focusedKey?.id)
+        assertEquals(PageFlags(visible = true), page("c").flags)
+    }
+
+    @Test
+    fun aDragUpAndBackChangesNothing() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(0f, 60f)
+        assertTrue(zooms.last().leansOut)
+        view.drag(0f, 0f)
+        view.release(0f)
+        assertFalse(view.overview)
+        assertEquals(StripZoom(), zooms.last())
+        assertEquals(listOf("held", "settled b"), told)
+    }
+
+    @Test
+    fun thePageKeepsItsFocusUntilADragUpIsLetGo() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(0f, 60f)
+        assertTrue(page("b").flags.focused)
+        view.drag(0f, 0f)
+        view.release(0f)
+        assertTrue(page("b").flags.focused)
+        assertEquals("it never got it anew", emptyList<String>(), focuses)
+        view.grab()
+        view.drag(0f, 60f)
+        view.release(0f)
+        assertFalse(page("b").flags.focused)
+    }
+
+    @Test
+    fun aDragUpThatIsTakenAwayOrCutOffEndsAtThePage() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(-3f, 60f)
+        view.cancel()
+        assertFalse(view.overview)
+        view.grab()
+        view.drag(-3f, 60f)
+        view.started = false
+        assertFalse(view.overview)
+        assertEquals(StripZoom(), zooms.last())
+        assertEquals("b", strip.focusedKey?.id)
+    }
+
+    @Test
+    fun aDragDownClosesTheOverviewOnThePageInTheMiddle() {
+        start("abc", at = "b")
+        view.overview = true
+        told.clear()
+        view.grab(30f)
+        view.drag(3f, -11f)
+        view.release(0f)
+        assertFalse(view.overview)
+        assertEquals(listOf("held", "overview closes at a", "keyboard stays", "settled a"), told)
+        assertTrue(page("a").flags.focused)
+    }
+
+    @Test
+    fun aDragDownAndBackUpKeepsTheOverview() {
+        start("abc", at = "b")
+        view.overview = true
+        told.clear()
+        view.grab(30f)
+        view.drag(0f, -20f)
+        view.drag(0f, -5f)
+        view.release(0f)
+        assertTrue(view.overview)
+        assertEquals(listOf("held", "settled b"), told)
+        assertFalse(page("b").flags.focused)
     }
 
     @Test

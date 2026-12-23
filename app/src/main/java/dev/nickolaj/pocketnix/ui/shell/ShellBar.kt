@@ -61,8 +61,10 @@ import dev.nickolaj.pocketnix.coreui.overviewGlyph
 /** What the bar asks for. The first four are [StripView]'s of the same names. */
 interface BarActions {
     fun grab()
-    fun drag(dx: Float)
-    fun release(vx: Float)
+    fun drag(dx: Float, up: Float)
+
+    /** [down] puts away what is open: [BackOrder.swipeDown]. */
+    fun release(vx: Float, up: Float, down: Boolean)
     fun cancel()
 
     /** Goes to page [page] of [Strip.stops]. */
@@ -75,8 +77,6 @@ interface BarActions {
     /** Opens the overview, or closes it. */
     fun overview()
 
-    /** Puts away what is open: [BackOrder.swipeDown]. */
-    fun down()
     fun keyboard()
 
     /** The menu is about to open. */
@@ -84,11 +84,12 @@ interface BarActions {
 }
 
 /**
- * The shell's bar: the title and the ticks of [state], and its buttons. A swipe along any of it moves the strip and one up
- * opens the overview; one down puts it or the keyboard away. [menu] is read each time the menu opens; [keyboard] is false where there's nothing to type into.
+ * The shell's bar: the title and the ticks of [state], and its buttons. A drag along any of it moves the strip and one up
+ * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button. [menu] is read each
+ * time the menu opens; [keyboard] is false where there's nothing to type into.
  */
 @Composable
-fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, keyboard: Boolean = true) {
+fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true) {
     val shown by rememberUpdatedState(state)
     val act by rememberUpdatedState(actions)
     val places = remember { BarPlaces() }
@@ -113,7 +114,7 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
                 TickRow(state, places)
             }
             if (keyboard) BarButton("Keyboard", { act.keyboard() }) { keyboardOutlineGlyph(it) }
-            BarButton("Overview", { act.overview() }, lit = state.overview) { overviewGlyph(it) }
+            BarButton("Overview", { act.overview() }, lit = lit) { overviewGlyph(it) }
             Box {
                 var open by remember { mutableStateOf(false) }
                 BarButton("Window menu", {
@@ -189,6 +190,9 @@ private class BarPlaces {
         return part?.takeIf { it.isAttached }?.let(b::localBoundingBoxOf)
     }
 
+    /** Where [at] is in the window, in which the bar itself moves with the keyboard. */
+    fun inWindow(at: Offset): Offset = bar?.takeIf { it.isAttached }?.localToWindow(at) ?: at
+
     fun onButton(at: Offset): Boolean = bounds(title)?.let { at.x > it.right } ?: true
 
     /** How far right of the first tick [at] is, in pixels; null well above the ticks. */
@@ -200,8 +204,9 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
     awaitEachGesture {
         // Before the buttons get it: a swipe that begins on one is the bar's.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
-        gesture.down(down.position.x, down.position.y)
+        val from = places.inWindow(down.position)
+        val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, from) }
+        gesture.down(from.x, from.y)
         var dragging = false
         var taken = false
         fun act(action: BarAction, at: Offset) = guard("bar: $action") {
@@ -213,22 +218,22 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                     actions().grab()
                 }
 
-                is BarAction.Drag -> actions().drag(action.dx)
+                is BarAction.Drag -> actions().drag(action.dx, action.up)
 
-                BarAction.Release -> {
+                is BarAction.Release -> {
                     dragging = false
-                    actions().release(velocity.calculateVelocity().x)
+                    actions().release(action.vx, action.up, action.down)
+                }
+
+                BarAction.Settle -> {
+                    dragging = false
+                    actions().release(0f, 0f, down = false)
                 }
 
                 BarAction.Cancel -> {
                     dragging = false
                     actions().cancel()
                 }
-
-                // Which would close an open one.
-                BarAction.Overview -> if (!state().overview) actions().overview()
-
-                BarAction.Down -> actions().down()
 
                 BarAction.Tap, BarAction.DoubleTap -> {
                     val page = places.alongTicks(at)?.let { barSpots(state()).pageAt(it / density) }
@@ -253,14 +258,17 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                     act(gesture.cancel(), at)
                     break
                 }
-                velocity.addPosition(change.uptimeMillis, at)
                 if (event.changes.count { it.pressed } > 1) {
-                    gesture.cancel()
-                    if (dragging) guard("bar: a second finger") { actions().release(0f) }
-                    dragging = false
+                    act(gesture.secondFinger(), at)
                     break
                 }
-                val action = if (change.pressed) gesture.move(at.x, at.y) else gesture.up(at.x, change.uptimeMillis)
+                val on = places.inWindow(at)
+                velocity.addPosition(change.uptimeMillis, on)
+                val action = if (change.pressed) {
+                    gesture.move(on.x, on.y)
+                } else {
+                    velocity.calculateVelocity().let { gesture.up(on.x, on.y, change.uptimeMillis, it.x, it.y) }
+                }
                 if (action != BarAction.None && action != BarAction.Tap && action != BarAction.DoubleTap) taken = true
                 if (taken) change.consume()
                 act(action, at)

@@ -66,6 +66,19 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun thePaneComesOutFromUnderThePagesAndIsFaintUntilTheOverviewWouldOpen() {
+        assertFalse(paneLook(overview = false, searching = false, StripZoom(bottom = 700), top = 500).shown)
+        assertEquals(PaneLook(shown = true, strong = false, hidden = 150), paneLook(overview = false, searching = false, StripZoom(bottom = 650, out = true), top = 500))
+        assertEquals(PaneLook(shown = true, strong = true, hidden = 100), paneLook(overview = false, searching = false, StripZoom(bottom = 600, out = true, leansOut = true), top = 500))
+        assertEquals(PaneLook(shown = true, strong = true, hidden = 0), paneLook(overview = true, searching = false, StripZoom(bottom = 490, out = true, leansOut = true), top = 500))
+    }
+
+    @Test
+    fun thePaneLiesOverThePagesWhileItIsSearched() {
+        assertEquals(PaneLook(shown = true, strong = true, hidden = 0), paneLook(overview = true, searching = true, StripZoom(bottom = 500, out = true, leansOut = true), top = 0))
+    }
+
+    @Test
     fun aLowScreenStillHasRoomForTheCaptions() {
         assertEquals(OverviewPlan(cards = 68, pane = 428), overviewPlan(600, 2f))
     }

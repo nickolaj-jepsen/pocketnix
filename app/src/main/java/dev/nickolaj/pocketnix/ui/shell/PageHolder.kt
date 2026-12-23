@@ -67,6 +67,9 @@ internal class PageHolder(
     val drawn: Boolean get() = launcher != null || life.drawn
     val leaving: Boolean get() = life.leaving
 
+    /** The last [flags] gave it the focus. */
+    val focused: Boolean get() = told?.focused == true
+
     /** Its page couldn't be made. The strip clears it once the page isn't wanted, so it's tried again then. */
     var failed = false
 

@@ -1,6 +1,8 @@
 package dev.nickolaj.pocketnix.ui.shell
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
+import android.os.Looper
 import android.util.Log
 import android.view.Gravity
 import android.view.InputDevice
@@ -40,6 +42,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
@@ -112,6 +116,16 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     /** The keyboard came up in the overview, for its search field. */
     private var searching by mutableStateOf(false)
 
+    /** Letting go of the strip now would open the overview, or it's open. */
+    private var leansOut by mutableStateOf(false)
+
+    /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
+    private var paneMade by mutableStateOf(false)
+    private var zoom = StripZoom()
+
+    /** The overview was closed from its search, which covered the pages: the pane is gone at once. */
+    private var searchLeft = false
+
     private val callbacks = object : StripCallbacks {
         override fun held() = store.send(StripEvent.Held)
 
@@ -124,7 +138,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         override fun close(key: WindowKey) = closeWindow(key)
 
-        override fun leaveOverview() = showOverview(false)
+        override fun overview(open: Boolean, to: Focus) = showOverview(open, to)
+
+        override fun zoom(zoom: StripZoom) {
+            this@ShellRoot.zoom = zoom
+            showPane()
+        }
 
         override fun fullscreen(key: WindowKey, on: Boolean) = store.send(StripEvent.Fullscreen(key, on))
 
@@ -136,11 +155,24 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private val barActions = object : BarActions {
-        override fun grab() = strip.grab()
+        /** What this drag puts away when it ends as a swipe down. */
+        private var away = BackOrder.Step.DONE
 
-        override fun drag(dx: Float) = strip.drag(dx)
+        // The keyboard goes before the overview, which stays as it is then.
+        private val zooms get() = !overview || away == BackOrder.Step.CLOSE_OVERVIEW
 
-        override fun release(vx: Float) = strip.release(vx)
+        override fun grab() {
+            away = BackOrder.swipeDown(overview, revealed, keyboard.target > 0)
+            strip.grab(BarGesture.WAY_DOWN_DP * density)
+        }
+
+        override fun drag(dx: Float, up: Float) = strip.drag(dx, if (zooms) up else 0f)
+
+        override fun release(vx: Float, up: Float, down: Boolean) {
+            strip.release(vx, if (zooms) up else 0f)
+            // The strip has closed the overview itself, or left it open.
+            if (down && away != BackOrder.Step.CLOSE_OVERVIEW) take(away)
+        }
 
         override fun cancel() = strip.cancel()
 
@@ -155,8 +187,6 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         override fun overview() = showOverview(!overview)
 
-        override fun down() = take(BackOrder.swipeDown(overview, revealed, keyboard.target > 0))
-
         override fun keyboard() {
             val p = page.takeIf { !overview }
             if (p != null) p.toggleKeyboard() else hideKeyboard()
@@ -167,14 +197,15 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private var strip = newStrip()
-    private val pane = composed(R.id.shell_pane) {
+    private val paneContent = composed(R.id.shell_pane) {
         val close = { guard("shell: closing the overview") { closeOverview() } }
         // Over the pages while it's searched: the keyboard leaves no room under them.
         val behind = if (searching) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
         // Takes the touches, which would go to the pages it covers.
         val touches = if (searching) Modifier.pointerInput(Unit) {} else Modifier
-        if (overview) Box(Modifier.fillMaxSize().background(behind).then(touches), Alignment.BottomCenter) { OverviewPane(vm, close, Modifier.fillMaxWidth()) }
+        if (paneMade) Box(Modifier.fillMaxSize().background(behind).then(touches), Alignment.BottomCenter) { OverviewPane(vm, overview, close, Modifier.fillMaxWidth()) }
     }
+    private val pane = Pane()
     private val barView = composed(R.id.shell_bar) { Bar() }
     private val footer = composed(R.id.shell_footer) {
         val p = page
@@ -198,7 +229,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         addView(banners, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
         // Dialogs have windows of their own.
         addView(dialogs, LayoutParams(0, 0))
-        pane.visibility = GONE
+        pane.addView(paneContent)
+        // Not gone: it's laid out by the time a swipe shows it.
+        pane.visibility = INVISIBLE
         footer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             // Not now: it lays the page in front out again, and this is a layout.
             if (bottom - top != oldBottom - oldTop) post { guard("shell: the footer's height") { update() } }
@@ -224,7 +257,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // Over a page it has nothing behind it that it could be a part of.
         val shape = RoundedCornerShape(if (revealed) FLOATING_CORNER_DP.dp else 0.dp).copy(bottomStart = SQUARE, bottomEnd = SQUARE)
         Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            ShellBar(bar, barActions, ::menu, keyboard = chrome.keyboard)
+            ShellBar(bar, barActions, ::menu, lit = leansOut, keyboard = chrome.keyboard)
             // Takes the touches, which would go to the page under it.
             Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { gap.toDp() }).pointerInput(Unit) {})
         }
@@ -258,6 +291,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             strip.edges = it
             update()
         }
+        Looper.myQueue().addIdleHandler {
+            paneMade = true
+            false
+        }
     }
 
     private fun show() {
@@ -277,20 +314,46 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         update()
     }
 
-    private fun showOverview(open: Boolean) {
+    /** Closed, the strip goes [to] a page. */
+    private fun showOverview(open: Boolean, to: Focus = store.strip.value.focus) {
         if (overview == open) return
         overview = open
+        searchLeft = searching
         searching = false
         // Off to another page, the bar stays while the strip flies from one with the whole screen.
-        revealed = !open && front?.let { it.fullscreen && it.at != store.strip.value.focus } == true
+        revealed = !open && front?.let { it.fullscreen && it.at != to } == true
         strip.overview = open
         hideKeyboard()
-        if (open) {
-            pane.alpha = 0f
-            pane.animate().alpha(1f)
-        }
         bar = barState(store.strip.value, store.entries.value, open)
         update()
+    }
+
+    private inner class Pane : FrameLayout(activity) {
+        private var taking = false
+
+        // Before the overview is open and once it closes, the touches are the strip's.
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) taking = overview
+            return taking && super.dispatchTouchEvent(e)
+        }
+    }
+
+    /** Draws the pane as the strip's zoom has it. It changes nothing about the layout, as it can come in one. */
+    private fun showPane() {
+        val look = paneLook(overview, searching, zoom, pane.top)
+        if (overview || !zoom.out) searchLeft = false
+        val shown = look.shown && !searchLeft
+        if (shown) paneMade = true
+        if (shown != pane.isVisible) {
+            pane.animate().cancel()
+            pane.alpha = if (leansOut) 1f else PANE_FAINT
+            pane.isInvisible = !shown
+        }
+        pane.clipBounds = if (look.hidden > 0) Rect(0, look.hidden, pane.width, pane.height.coerceAtLeast(look.hidden)) else null
+        if (look.strong != leansOut) {
+            leansOut = look.strong
+            pane.animate().alpha(if (leansOut) 1f else PANE_FAINT).setDuration(PANE_FADE_MS)
+        }
     }
 
     /** Goes to guest window [key], now or once it's there. */
@@ -378,7 +441,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         )
         if (true in placed) requestLayout()
         barView.visibility = if (chrome.bar) VISIBLE else GONE
-        pane.visibility = if (overview) VISIBLE else GONE
+        showPane()
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
         keyboard.taken?.let { strip.covered = if (overview || it == 0) 0 else coveredHeight(it, footerHeight, now.padding.bottom) }
@@ -419,6 +482,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // The pane may stand elsewhere, and the strip was laid out before it.
+        guard("shell: layout") { showPane() }
+    }
+
     private fun systemBars(i: ShellInsets) {
         val controller = controller ?: return
         if (i.hideStatusBar != hidStatusBar) {
@@ -443,7 +512,16 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
                 return@guard true
             }
 
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> reveal.stop()
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                reveal.stop()
+                // Wherever it came down: the pages and the pane would take it for a touch of their own.
+                if (strip.dragging) {
+                    strip.release(0f)
+                    return@guard true
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> reveal.stop()
         }
         false
     }
@@ -461,9 +539,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         }
     }
 
-    // A page that scrolls mustn't keep the bar from coming.
+    // A page that scrolls mustn't keep the bar from coming. And Compose asks for the whole of a drag on the bar, which would
+    // hide a second finger from here.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        if (!disallowIntercept || !reveal.waiting) super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        if (!disallowIntercept || !(reveal.waiting || strip.dragging)) super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     /** A key before any view gets it; whether it's the shell's. */
@@ -581,6 +660,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private companion object {
         const val TAG = "shell"
         const val FLOATING_CORNER_DP = 24
+
+        /** How strong the overview's pane is until letting go would open it. */
+        const val PANE_FAINT = 0.4f
+        const val PANE_FADE_MS = 150L
         val SQUARE = CornerSize(0)
 
         /** The status bar, or a freeform window's caption. */

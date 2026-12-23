@@ -58,6 +58,14 @@ class PagePlanTest {
     }
 
     @Test
+    fun aPageShrunkUnderAFingerKeepsTheFocusItHad() {
+        val held = rest.copy(zoomed = true, moving = true, position = 4.6f)
+        assertEquals(setOf(4), held.copy(kept = true).focused())
+        assertEquals("let go into the overview", emptySet<Int>(), held.copy(kept = false, overview = true, target = 5).focused())
+        assertEquals("let go to another page", emptySet<Int>(), held.copy(kept = false, target = 5).focused())
+    }
+
+    @Test
     fun aStoppedActivityShowsNothingAndKeepsTheFocus() {
         val i = rest.copy(started = false, moving = true, drawn = emptySet())
         assertEquals(rest.focused(), i.focused())

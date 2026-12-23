@@ -10,19 +10,17 @@ sealed interface BarAction {
     /** The strip is grabbed; the drags that follow count from here. */
     data object Grab : BarAction
 
-    /** The finger is [dx] pixels from where it was at [Grab]. */
-    data class Drag(val dx: Float) : BarAction
+    /** The finger is [dx] pixels from where it was at [Grab], and [up] pixels over it. */
+    data class Drag(val dx: Float, val up: Float) : BarAction
 
-    /** The strip is let go, at the finger's speed. */
-    data object Release : BarAction
+    /** The strip is let go at these speeds, in pixels a second. [down] for a swipe down, which puts away what is open. */
+    data class Release(val vx: Float, val up: Float, val down: Boolean) : BarAction
+
+    /** The strip is let go, at no speed: a second finger came. */
+    data object Settle : BarAction
 
     /** The touch was taken away in a drag. */
     data object Cancel : BarAction
-
-    data object Overview : BarAction
-
-    /** A swipe down, which puts away what is open. */
-    data object Down : BarAction
 
     data object Tap : BarAction
 
@@ -32,20 +30,18 @@ sealed interface BarAction {
 
 /** Reads the touches on the bar, one at a time. Pixels, and milliseconds of one clock. */
 class BarGesture(private val density: Float) {
-    private enum class State { IDLE, DOWN, DRAGGING, DONE }
+    private enum class State { IDLE, DOWN, DRAGGING }
 
+    private val drag = StripDrag(density)
     private var state = State.IDLE
     private var downX = 0f
     private var downY = 0f
 
-    // The finger has been further from where it came down than a tap's may.
-    private var strayed = false
     private var tapX = 0f
     private var tapAt: Long? = null
 
     fun down(x: Float, y: Float) {
         state = State.DOWN
-        strayed = false
         downX = x
         downY = y
     }
@@ -53,42 +49,29 @@ class BarGesture(private val density: Float) {
     fun move(x: Float, y: Float): BarAction {
         val dx = x - downX
         val dy = y - downY
-        val slop = SLOP_DP * density
-        if (hypot(dx, dy) > slop) strayed = true
         return when {
-            state == State.DRAGGING -> BarAction.Drag(dx)
+            state == State.DRAGGING -> BarAction.Drag(drag.along(x), drag.up(y))
 
-            state != State.DOWN || hypot(dx, dy) <= slop -> BarAction.None
+            state != State.DOWN || hypot(dx, dy) <= SLOP_DP * density -> BarAction.None
 
-            abs(dx) >= abs(dy) -> {
+            else -> {
                 state = State.DRAGGING
-                downX = x
+                drag.begin(x, y, sideways = abs(dx) >= abs(dy))
                 BarAction.Grab
             }
-
-            dy > SWIPE_DOWN_DP * density -> {
-                state = State.DONE
-                BarAction.Down
-            }
-
-            -dy > SWIPE_UP_DP * density -> {
-                state = State.DONE
-                BarAction.Overview
-            }
-
-            else -> BarAction.None
         }
     }
 
-    fun up(x: Float, now: Long): BarAction {
+    /** The finger is up, at [vx] and [vy] pixels a second. */
+    fun up(x: Float, y: Float, now: Long, vx: Float = 0f, vy: Float = 0f): BarAction {
         val was = state
         state = State.IDLE
         val first = tapAt
         tapAt = null
         return when {
-            was == State.DRAGGING -> BarAction.Release
+            was == State.DRAGGING -> BarAction.Release(vx, drag.upSpeed(y, vy), down = isDown(y, vx, vy))
 
-            was != State.DOWN || strayed || abs(x - downX) > SLOP_DP * density -> BarAction.None
+            was != State.DOWN || hypot(x - downX, y - downY) > SLOP_DP * density -> BarAction.None
 
             first != null && now - first <= DOUBLE_TAP_MS && abs(x - tapX) <= DOUBLE_TAP_SLOP_DP * density -> BarAction.DoubleTap
 
@@ -100,17 +83,28 @@ class BarGesture(private val density: Float) {
         }
     }
 
-    fun cancel(): BarAction {
+    private fun isDown(y: Float, vx: Float, vy: Float): Boolean {
+        val flick = StripMotion.carry(vy, vx, density)
+        return !drag.sideways && flick >= 0 && flick - drag.up(y) > SWIPE_DOWN_DP * density
+    }
+
+    fun secondFinger(): BarAction = end(BarAction.Settle)
+
+    fun cancel(): BarAction = end(BarAction.Cancel)
+
+    private fun end(ofDrag: BarAction): BarAction {
         val was = state
         state = State.IDLE
         tapAt = null
-        return if (was == State.DRAGGING) BarAction.Cancel else BarAction.None
+        return if (was == State.DRAGGING) ofDrag else BarAction.None
     }
 
     companion object {
         const val SLOP_DP = 10
-        const val SWIPE_UP_DP = 24
         const val SWIPE_DOWN_DP = 24
+
+        /** How far a finger on the bar goes down to take the pages out of the overview, in dp: there's little screen under it. */
+        const val WAY_DOWN_DP = 72
         const val DOUBLE_TAP_MS = 300L
         const val DOUBLE_TAP_SLOP_DP = 48
     }

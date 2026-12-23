@@ -56,11 +56,16 @@ same way.
 
 - A swipe from the screen's left or right edge moves the strip, as does one along
   the bar. The `shell.edges` knob leaves the edges to Android and the apps.
-- A swipe up on the bar opens the overview, which zooms out to show the pages side by
-  side. There, a swipe or a flick up on a page closes it, and one down closes the
-  overview.
-- A swipe down on the bar puts away what is open: the keyboard first, then the
-  overview, then a bar that was swiped in over the full screen.
+- A drag up on the bar shrinks the page under the finger, into the overview, which has
+  the pages side by side. Going sideways in the same drag moves the strip too. Letting
+  go decides, by how far and how fast the finger went: the overview or the page, and
+  which one. Until then nothing has happened, and going back takes it back. The
+  overview's button lights up once letting go would open it.
+- In the overview, a swipe or a flick up on a page closes it, and a drag down, on the
+  pages or on the bar, brings the page in the middle back to full size. The pages
+  beside one that closed slide together.
+- A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
+  first, then the overview, then a bar that was swiped in over the full screen.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
   Other pages don't show the state. A tap on it opens the details, from where the

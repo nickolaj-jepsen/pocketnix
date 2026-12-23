@@ -45,8 +45,11 @@ interface StripCallbacks {
     /** The person swiped a page of the overview up to close it. */
     fun close(key: WindowKey)
 
-    /** The person swiped down in the overview to close it. */
-    fun leaveOverview()
+    /** The person's drag opened or closed the overview. [StripView.overview] has it already, and the strip is about to go [to] a page. */
+    fun overview(open: Boolean, to: Focus)
+
+    /** The pages came nearer the overview, or went further from it. Can come in a layout. */
+    fun zoom(zoom: StripZoom)
 
     /** The window asks to have the whole screen, or to give it back: [StripEvent.Fullscreen]. */
     fun fullscreen(key: WindowKey, on: Boolean)
@@ -104,6 +107,11 @@ class StripView(
 
     private var landedOn: PageHolder? = null
     private var toldFront: Front? = null
+    private var toldZoom = StripZoom()
+
+    // The page in front had the focus when the finger took the strip.
+    private var kept = false
+    private var zoomedOut = false
 
     // What a swipe up in the overview began on: only the page it finds first, though that one may go under the finger.
     private var lifting = false
@@ -138,20 +146,25 @@ class StripView(
             exclude()
         }
 
-    /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down asks to close the overview. No page has the focus. */
-    var overview = false
+    /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down closes the overview. No page has the focus. */
+    var overview: Boolean
+        get() = zoomedOut
         set(v) {
-            if (field == v) return
-            field = v
-            if (v) {
-                // Keys mustn't go on to the page that had them.
-                requestFocus()
-            } else {
-                lifted = null
-                for (p in pages) p.putBack()
-            }
+            if (zoomedOut == v) return
+            turn(v)
             if (stops.isNotEmpty()) fly(motion.target ?: rested)
         }
+
+    private fun turn(out: Boolean) {
+        zoomedOut = out
+        if (out) {
+            // Keys mustn't go on to the page that had them.
+            requestFocus()
+        } else {
+            lifted = null
+            for (p in pages) p.putBack()
+        }
+    }
 
     /** How far below the pages' place the overview's pages begin, in pixels: [StripCaptions.ROOM_DP] of it are the captions'. */
     var overviewTop = 0
@@ -172,6 +185,9 @@ class StripView(
 
     /** Whether a finger or a flight moves it. */
     val moving: Boolean get() = motion.moving
+
+    /** Whether a finger does. */
+    val dragging: Boolean get() = motion.dragging
 
     init {
         // The view focus is its own when no page may have it, or Android would look for another view to give it to.
@@ -303,6 +319,8 @@ class StripView(
             overviewTop.toFloat()
         )
         motion.pitch = geometry.pitch
+        // A low screen leaves so little that a touch would do.
+        motion.way = geometry.way.coerceAtLeast(BarGesture.WAY_DOWN_DP * density)
     }
 
     private fun exclude() {
@@ -324,6 +342,11 @@ class StripView(
             p.translationY = geometry.translationY(motion.zoom) + p.lifted
         }
         invalidate()
+        val zoom = StripZoom(laid.page.top + geometry.bottom(motion.zoom).roundToInt(), motion.zoom < 1f, motion.leansOut)
+        if (zoom != toldZoom) {
+            toldZoom = zoom
+            callbacks.zoom(zoom)
+        }
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -427,6 +450,7 @@ class StripView(
                 moving = motion.moving,
                 overview = overview,
                 zoomed = motion.zoom < 1f,
+                kept = motion.dragging && kept,
                 guests = guests,
                 warm = live,
                 drawn = indexes { it.drawn },
@@ -549,11 +573,12 @@ class StripView(
         plan()
     }
 
-    /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. */
-    fun grab() {
+    /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. For [down] see [StripMotion.grab]. */
+    fun grab(down: Float = motion.way) {
         if (stops.isEmpty() || !started || released) return
         letDown()
-        motion.grab()
+        kept = pages[rested].focused
+        motion.grab(down)
         if (!holding) {
             // First: until it's known, [show] would send the strip on to where it was going.
             holding = true
@@ -562,20 +587,26 @@ class StripView(
         plan()
     }
 
-    /** The finger is [dx] pixels from where it was at [grab]. */
-    fun drag(dx: Float) {
+    /** The finger is [dx] pixels from where it was at [grab], and [up] pixels over it. */
+    fun drag(dx: Float, up: Float = 0f) {
         if (!motion.dragging) return
-        motion.drag(dx)
+        motion.drag(dx, up)
         place()
         plan()
     }
 
-    /** The finger let go at [vx] pixels a second; 0 for a second finger, which ends a drag too. */
-    fun release(vx: Float) {
+    /** The finger let go at [vx] pixels a second along the strip and [up] upwards; 0 for a second finger, which ends a drag too. */
+    fun release(vx: Float, up: Float = 0f) {
         if (!motion.dragging) return
-        val from = motion.position
-        val to = motion.release(vx, System.nanoTime())
-        Log.i(TAG, "let go at $from with $vx px/s: to page $to of ${stops.size}")
+        val from = "${motion.position} and zoom ${motion.zoom} with $vx,$up px/s"
+        val to = motion.release(vx, System.nanoTime(), up)
+        val out = motion.leansOut
+        Log.i(TAG, "let go at $from: to page $to of ${stops.size}${if (out) " in the overview" else ""}")
+        if (out != zoomedOut) {
+            turn(out)
+            // First: with animations off the flight is over at once, and what comes of its landing asks for the overview.
+            callbacks.overview(out, stops[to])
+        }
         flying()
     }
 
@@ -607,7 +638,7 @@ class StripView(
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> touch.move(e.x - laid.page.left, e.y)
             MotionEvent.ACTION_POINTER_DOWN -> touch.secondFinger()
-            MotionEvent.ACTION_UP -> touch.up(e.y, speed { yVelocity }, geometry.height * motion.zoom / CLOSE_PART)
+            MotionEvent.ACTION_UP -> touch.up(e.y, speed { xVelocity }, speed { yVelocity }, geometry.height * motion.zoom / CLOSE_PART)
             MotionEvent.ACTION_CANCEL -> touch.cancel()
             else -> StripAction.None
         }
@@ -623,9 +654,9 @@ class StripView(
 
             StripAction.Grab -> grab()
 
-            is StripAction.Drag -> drag(action.dx)
+            is StripAction.Drag -> drag(action.dx, action.up)
 
-            StripAction.Release -> release(speed { xVelocity })
+            is StripAction.Release -> release(action.vx, action.up)
 
             StripAction.Settle -> release(0f)
 
@@ -639,11 +670,6 @@ class StripView(
                 val at = pageAt(action.x, action.y)?.let(stops::get)
                 release(0f)
                 at?.let(callbacks::go)
-            }
-
-            StripAction.Leave -> {
-                release(0f)
-                callbacks.leaveOverview()
             }
         }
     }
