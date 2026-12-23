@@ -290,21 +290,47 @@ class TerminalPageTest {
         val one = open()
         val two = open()
         val first = page(one)
-        first.draft.value = "git status"
-        assertEquals("", page(two).draft.value)
+        first.draft.text.value = "git status"
+        assertEquals("", page(two).draft.text.value)
         first.release()
-        assertEquals("git status", page(one).draft.value)
+        assertEquals("git status", page(one).draft.text.value)
     }
 
     @Test
     fun aClosedTerminalsUnsentTextIsForgotten() {
         val tab = open()
         val other = open()
-        page(tab).draft.value = "one"
-        page(other).draft.value = "two"
-        screen.keepDrafts(setOf(other.id))
-        assertEquals("", screen.draft(tab.id).value)
-        assertEquals("two", screen.draft(other.id).value)
+        page(tab).draft.text.value = "one"
+        page(other).draft.text.value = "two"
+        screen.keepDrafts(listOf(other))
+        assertEquals("", screen.draft(tab.id).text.value)
+        assertEquals("two", screen.draft(other.id).text.value)
+    }
+
+    private fun session(id: String) = TabSession("desk", "shell", null, "test", { null }, { _, _, _ -> }, existing = id)
+
+    @Test
+    fun unsentTextWaitsForASessionThatLeavesTheScreen() {
+        val tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), session("s1"))
+        page(tab).draft.text.value = "git status"
+        tabs.releaseAll()
+        screen.keepDrafts(tabs.all())
+        val other = tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), session("s2"))
+        val again = tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), session("s1"))
+        screen.keepDrafts(tabs.all())
+        assertEquals("git status", page(again).draft.text.value)
+        assertEquals("", page(other).draft.text.value)
+    }
+
+    @Test
+    fun unsentTextGoesWithASessionThatIsClosed() {
+        val tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), session("s1"))
+        page(tab).draft.text.value = "git status"
+        tabs.close(tab.id)
+        screen.keepDrafts(tabs.all())
+        val again = tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), session("s1"))
+        screen.keepDrafts(tabs.all())
+        assertEquals("", page(again).draft.text.value)
     }
 
     @Test

@@ -147,7 +147,7 @@ class Tabs(
 
     private val _selected = MutableStateFlow(console.id)
 
-    /** The selected tab's id, or [NO_TAB], which only [follow] sets. */
+    /** The selected tab's id, or [NO_TAB], from [follow] or while [led]. */
     val selected: StateFlow<Int> = _selected.asStateFlow()
 
     /** Bumped when a title, a session's running state or its [Tab.agentId] changes, for the tab row to redraw. */
@@ -156,6 +156,9 @@ class Tabs(
 
     /** A tab's [Tab.agentId] arrived; from any thread. */
     internal fun idKnown() = _revision.update { it + 1 }
+
+    /** Whether the screen decides by [follow] what a closed tab gives way to. */
+    var led = false
 
     private val _selectedWindow = MutableStateFlow(0)
 
@@ -272,7 +275,9 @@ class Tabs(
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
-        if (_selected.value == id) show(remaining.last())
+        if (_selected.value != id) return
+        // Shown for a moment, the last tab would count as seen.
+        if (led) _selected.value = NO_TAB else show(remaining.last())
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */

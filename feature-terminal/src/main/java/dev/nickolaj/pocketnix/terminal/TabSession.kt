@@ -34,6 +34,9 @@ class TabSession internal constructor(
     /** The agent's id for the session (`POCKETNIX_TAB`), "" until it answers and once it no longer has the session. */
     val agentId: String get() = synchronized(lock) { stream?.agentTab ?: lastId }
 
+    /** Whether its tab was closed, and not only taken off the screen. */
+    internal val closedForGood: Boolean get() = synchronized(lock) { closed }
+
     /** Whether no stream carries the session and the agent may still hold it, so the next [attach] continues it. */
     val canContinue: Boolean get() = synchronized(lock) { held != null && !closed }
 

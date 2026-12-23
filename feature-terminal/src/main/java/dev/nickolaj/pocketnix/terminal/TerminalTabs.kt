@@ -18,7 +18,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,7 +71,16 @@ internal class TerminalTabs(
     private var pagesContext = WeakReference<Context>(null)
 
     // Outlive the pages, which go and come back with the strip's position.
-    private val drafts = HashMap<Int, MutableState<String>>()
+    private val drafts = HashMap<Int, Draft>()
+
+    /** Those of sessions no tab shows now, as another guest is active: a tab that shows one again has another id. By guest and [TabSession.agentId]. */
+    private val awayDrafts = HashMap<Pair<String, String>, Draft>()
+
+    /** What the person has written in a terminal's composer and not sent. */
+    class Draft(var session: TabSession?) {
+        val text = mutableStateOf("")
+        val place = ComposerPlace()
+    }
 
     /** The extra keys' modifiers, one state for every terminal on the screen; a new screen starts with none on. */
     var modifiers = Modifiers()
@@ -114,12 +122,25 @@ internal class TerminalTabs(
         focusedPage?.controller?.showKeyboard()
     }
 
-    /** What the person has written for tab [tab] in the composer and not sent. */
-    fun draft(tab: Int): MutableState<String> = drafts.getOrPut(tab) { mutableStateOf("") }
+    /** Tab [tab]'s, as long as it's open. */
+    fun draft(tab: Int): Draft = drafts.getOrPut(tab) { Draft(sessionOf(tab)) }
 
-    /** Forgets the drafts of all tabs but [tabs]. */
-    fun keepDrafts(tabs: Set<Int>) {
-        drafts.keys.retainAll(tabs)
+    private fun sessionOf(tab: Int) = terminal.tabs.all().firstOrNull { it.id == tab }?.session
+
+    /** The tabs are now [tabs]: the drafts of closed ones are forgotten, and those of a session that comes back are its new tab's. */
+    fun keepDrafts(tabs: List<Tab>) {
+        val sessions = tabs.associate { it.id to it.session }
+        for ((id, draft) in drafts.toMap()) {
+            if (id in sessions) {
+                draft.session = sessions[id]
+                continue
+            }
+            drafts -= id
+            val s = draft.session ?: continue
+            if (draft.text.value.isNotEmpty() && !s.closedForGood && s.agentId.isNotEmpty()) awayDrafts[s.guest to s.agentId] = draft
+        }
+        if (awayDrafts.isEmpty()) return
+        for (tab in tabs) awayDrafts.remove(tab.host to tab.agentId)?.let { drafts[tab.id] = it.apply { session = tab.session } }
     }
 
     /** Whether tab [tab]'s page is the one the person works in. */
@@ -202,7 +223,7 @@ internal class TerminalTabs(
 
     /** The extra keys for [c], and the composer while it's open, with [draft] or else a text of the screen's. */
     @Composable
-    fun Keys(c: TerminalController, draft: MutableState<String>? = null) {
+    fun Keys(c: TerminalController, draft: Draft? = null) {
         val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
         ExtraKeysBar(
@@ -213,7 +234,7 @@ internal class TerminalTabs(
             onKeyboard = c::toggleKeyboard,
             onCompose = ui::toggleComposer
         )
-        if (composerOpen) Composer(c, draft ?: rememberSaveable { mutableStateOf("") })
+        if (composerOpen) Composer(c, draft?.text ?: rememberSaveable { mutableStateOf("") }, draft?.place)
     }
 
     @Composable

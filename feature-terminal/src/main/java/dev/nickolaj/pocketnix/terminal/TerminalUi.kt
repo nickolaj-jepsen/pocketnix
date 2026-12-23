@@ -196,9 +196,8 @@ class TerminalUi(
 
     private fun windowList(): WindowList {
         val all = tabs.all()
-        val ids = all.mapTo(HashSet()) { it.id }
-        pages.keys.retainAll(ids)
-        screen.keepDrafts(ids)
+        pages.keys.retainAll(all.mapTo(HashSet()) { it.id })
+        screen.keepDrafts(all)
         val host = feature.guest.value
         val consoleShows = tabs.consoleOpen.value && capabilities.value.console
         return WindowList(

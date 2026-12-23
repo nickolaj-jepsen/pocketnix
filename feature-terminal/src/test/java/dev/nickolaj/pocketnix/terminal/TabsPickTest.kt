@@ -69,6 +69,20 @@ class TabsPickTest {
     }
 
     @Test
+    fun aClosedTabLeavesTheOthersUnseenWhileTheScreenLeads() {
+        val first = open()
+        val backend = QuietBackend()
+        val last = open(backend = backend)
+        tabs.screenStarted()
+        tabs.led = true
+        tabs.follow(first.id, 0)
+        ring(last, backend)
+        tabs.close(first.id)
+        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+        assertTrue(last.attention)
+    }
+
+    @Test
     fun theConsoleThatReleasedTabsGiveWayToIsNoPick() {
         open()
         tabs.releaseAll()
