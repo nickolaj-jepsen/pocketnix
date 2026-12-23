@@ -33,6 +33,7 @@ class BarGesture(private val density: Float) {
     private enum class State { IDLE, DOWN, DRAGGING }
 
     private val drag = StripDrag(density)
+    private val pull = Pull(density)
     private var state = State.IDLE
     private var downX = 0f
     private var downY = 0f
@@ -50,13 +51,17 @@ class BarGesture(private val density: Float) {
         val dx = x - downX
         val dy = y - downY
         return when {
-            state == State.DRAGGING -> BarAction.Drag(drag.along(x), drag.up(y))
+            state == State.DRAGGING -> {
+                pull.to(drag.up(y))
+                BarAction.Drag(drag.along(x), drag.up(y))
+            }
 
             state != State.DOWN || hypot(dx, dy) <= SLOP_DP * density -> BarAction.None
 
             else -> {
                 state = State.DRAGGING
                 drag.begin(x, y, sideways = abs(dx) >= abs(dy))
+                pull.begin(-dy)
                 BarAction.Grab
             }
         }
@@ -84,8 +89,9 @@ class BarGesture(private val density: Float) {
     }
 
     private fun isDown(y: Float, vx: Float, vy: Float): Boolean {
-        val flick = StripMotion.carry(vy, vx, density)
-        return !drag.sideways && flick >= 0 && flick - drag.up(y) > SWIPE_DOWN_DP * density
+        pull.to(drag.up(y))
+        // Never against the flick, however far the finger had gone.
+        return !drag.sideways && StripMotion.carry(vy, vx, density) >= 0 && pull.end(0f - vy, vx) < -SWIPE_DOWN_DP * density
     }
 
     fun secondFinger(): BarAction = end(BarAction.Settle)

@@ -37,6 +37,7 @@ class StripMotion(private val density: Float) {
     private var grabbedOut = 0f
     private var pulled = 0f
     private var wayDown = 1f
+    private val pull = Pull(density)
 
     // The finger has gone far enough for the other zoom.
     private var turned = false
@@ -111,6 +112,7 @@ class StripMotion(private val density: Float) {
         flight = null
         turned = false
         pulled = 0f
+        pull.begin()
         wayDown = down
         val out = (1 - zoom) / (1 - OVERVIEW)
         grabbedOut = if (out > 1) 1 + (out - 1) / RESISTANCE else out
@@ -125,6 +127,7 @@ class StripMotion(private val density: Float) {
     /** The finger is [dx] pixels from where it was at [grab], and [up] pixels over it. */
     fun drag(dx: Float, up: Float = 0f) {
         val from = grabbed ?: return
+        pull.to(up)
         pulled = up / wayFor(up)
         turned = turn(pulled) >= if (turned) TURN_BACK else TURN
         val out = (grabbedOut + pulled).coerceAtLeast(0f)
@@ -140,8 +143,8 @@ class StripMotion(private val density: Float) {
 
     private fun wayFor(up: Float) = (if (up < 0) wayDown else way).coerceAtLeast(1f)
 
-    /** What of [pull] goes to the other zoom. */
-    private fun turn(pull: Float) = if (restZoom < 1f) -pull else pull
+    /** What of [up] goes to the other zoom. */
+    private fun turn(up: Float) = if (restZoom < 1f) -up else up
 
     /**
      * The finger let go at [vx] pixels a second along the strip and [up] upwards. Returns the page the strip flies to, any
@@ -149,13 +152,14 @@ class StripMotion(private val density: Float) {
      */
     fun release(vx: Float, now: Long, up: Float = 0f): Int {
         val from = grabbed ?: return target ?: position.roundToInt()
-        val v = if (carry(vx, up, density) != 0f) -vx / step() else 0f
+        // The pages go no further down than full size: a speed that way takes nothing from the one sideways.
+        val v = if (carry(vx, if (give(up) == 0f) 0f else up / STEEP, density) != 0f) -vx / step() else 0f
         val to = if (v == 0f) position.roundToInt() else flingTarget(from, v)
-        val length = wayFor(if (pulled != 0f) pulled else up)
-        val flick = turn(carry(up, vx, density) / length)
+        val flick = turn(carry(up, vx, density))
+        val end = pull.end(up, vx)
         // Never against the flick, however far the finger had gone.
-        if (flick != 0f) turned = flick > 0 && (turned || turn(pulled) + flick > TURN)
-        val zooming = if (up.isFinite()) -(1 - OVERVIEW) * up / length * give(up) else 0f
+        if (flick != 0f) turned = flick > 0 && (turned || turn(end / wayFor(end)) > TURN)
+        val zooming = if (up.isFinite()) -(1 - OVERVIEW) * up / wayFor(if (pulled != 0f) pulled else up) * give(up) else 0f
         fly(to, v, now, if (leansOut) OVERVIEW else 1f, zooming)
         return to.coerceIn(0, last)
     }
@@ -266,6 +270,9 @@ class StripMotion(private val density: Float) {
         /** The part of the way between the zooms after which it goes to the other one, and the part under which it no longer does. */
         const val TURN = 1 / 3f
         const val TURN_BACK = 1 / 4f
+
+        /** How many times faster up or down than sideways a finger goes when its speed sideways is only a slant. */
+        const val STEEP = 2f
 
         /** How much further a finger at [speed] pixels a second counts as gone. 0 when it's slow, or goes faster [across]. */
         fun carry(speed: Float, across: Float, density: Float): Float = if (speed.isFinite() && abs(speed) >= MIN_FLING_DP * density && !(abs(across) > abs(speed))) speed * PROJECTION_S else 0f

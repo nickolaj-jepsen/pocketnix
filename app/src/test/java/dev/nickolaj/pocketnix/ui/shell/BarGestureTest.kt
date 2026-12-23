@@ -71,6 +71,22 @@ class BarGestureTest {
     }
 
     @Test
+    fun aPullUpThatHurriesBackPutsNothingAway() {
+        g.down(100f, 300f)
+        g.move(100f, 270f)
+        g.move(100f, 70f)
+        assertEquals("still over its start", BarAction.Release(0f, -2000f, down = false), g.up(100f, 150f, 0, vy = 2000f))
+        g.down(100f, 300f)
+        g.move(100f, 270f)
+        g.move(100f, 70f)
+        assertEquals("just past it", BarAction.Release(0f, -2000f, down = false), g.up(100f, 280f, 0, vy = 2000f))
+        g.down(100f, 300f)
+        g.move(100f, 270f)
+        g.move(100f, 70f)
+        assertEquals("well past it", BarAction.Release(0f, -2000f, down = true), g.up(100f, 300f, 0, vy = 2000f))
+    }
+
+    @Test
     fun aFlickDownIsOneHoweverShort() {
         g.down(100f, 20f)
         g.move(100f, 41f)

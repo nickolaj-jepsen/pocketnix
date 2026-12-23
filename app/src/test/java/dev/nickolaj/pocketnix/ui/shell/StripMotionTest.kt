@@ -331,15 +331,57 @@ class StripMotionTest {
     }
 
     @Test
-    fun onlyTheFasterDirectionIsAFling() {
+    fun aPullsSpeedSidewaysCountsUnlessItIsOnlyASlant() {
         val along = pulling()
         along.drag(-10f, 10f)
         assertEquals(2, along.release(-2000f, 0, up = 1500f))
         assertFalse(along.leansOut)
         val up = pulling()
         up.drag(-10f, 10f)
-        assertEquals(1, up.release(-1500f, 0, up = 2000f))
+        assertEquals("both", 2, up.release(-1500f, 0, up = 2000f))
         assertTrue(up.leansOut)
+        val slanted = pulling()
+        slanted.drag(-10f, 10f)
+        assertEquals(1, slanted.release(-900f, 0, up = 2000f))
+        assertTrue(slanted.leansOut)
+    }
+
+    @Test
+    fun aSwipeSidewaysThatDropsStillGoesToTheNextPage() {
+        val m = pulling()
+        m.drag(-120f, -12f)
+        assertEquals(2, m.release(-800f, 0, up = -2000f))
+        assertFalse(m.leansOut)
+    }
+
+    @Test
+    fun aSwipeDownThatHurriesBackOpensNothing() {
+        for (speed in listOf(701f, 4000f)) {
+            val m = pulling(down = 144f)
+            m.drag(0f, -100f)
+            m.drag(0f, -10f)
+            m.release(0f, 0, up = speed)
+            assertFalse("at $speed", m.leansOut)
+        }
+        val past = pulling(down = 144f)
+        past.drag(0f, -100f)
+        past.drag(0f, 21f)
+        past.release(0f, 0, up = 701f)
+        assertTrue("well past its start", past.leansOut)
+    }
+
+    @Test
+    fun aFlickCountsByTheWayItGoes() {
+        // The flick counts for 126 px, which is less than half of the way up but most of the 144 down.
+        val m = pulling(down = 144f)
+        m.way = 450f
+        m.drag(0f, -10f)
+        m.release(0f, 0, up = 701f)
+        assertFalse(m.leansOut)
+        val down = pulling(overview = true, down = 144f)
+        down.drag(0f, 2f)
+        down.release(0f, 0, up = -701f)
+        assertFalse(down.leansOut)
     }
 
     @Test
