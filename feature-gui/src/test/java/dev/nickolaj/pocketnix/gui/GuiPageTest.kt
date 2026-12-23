@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import java.util.concurrent.CopyOnWriteArrayList
@@ -63,6 +64,10 @@ class GuiPageTest {
 
     @Test
     fun aReleasedPageAnswersForItsStill() {
+        val silent = object : GuiBackend by gui {
+            override fun still(h: WindowHost, scale: Float, done: (Bitmap?) -> Unit) {}
+        }
+        val page = GuiPage(silent, window) {}
         page.release()
         var answers = 0
         page.still(0.5f) { answers++ }
