@@ -36,9 +36,10 @@ JSON to --out and prints the report. A directory keeps the runs it has, so
 --reps 1 turn about into two directories makes back-to-back pairs. On a phone
 (the default), the guest's client runs over --ssh while the phone's CPU, the
 app's own stats and the battery are sampled over adb; the phone must be
-unlocked, with the debug app's VM running and GUI on. --local runs the desktop
-tier instead: a compositor and a stand-in app (pocketnix-gui-bench sink) on
-this machine.
+unlocked, with the debug app's VM running and GUI on. A run brings its window to
+the front of the app, and fails if it can't: leave the phone alone. --local runs
+the desktop tier instead: a compositor and a stand-in app (pocketnix-gui-bench
+sink) on this machine.
 
 report summarizes a run directory, against a baseline's when given.
 
@@ -46,7 +47,8 @@ run flags:
   --out <dir>          where the runs go (default bench-<time>)
   --reps <n>           runs per workload (3)
   --duration <dur>     each run's measured window (10s)
-  --warmup <dur>       drawing before it (3s)
+  --warmup <dur>       drawing before it (3s); on a phone a few seconds more, for
+                       the client's window to come to the front
   --quick              one short run each, for iterating: --reps 1
                        --duration 5s --warmup 2s
   --cooldown <dur>     the longest wait before a run for the phone to stop
@@ -194,6 +196,9 @@ func benchWorkloads(o benchOpts, knobs map[string]string) error {
 		return err
 	}
 	defer t.close()
+	if !o.local && !o.video {
+		o.warmup += frontTimes.warmup
+	}
 
 	for rep := 1; rep <= o.reps; rep++ {
 		for i, w := range o.workloads {
@@ -524,14 +529,37 @@ func (p *phone) run(args []string) (map[string]any, error) {
 	} else if locked {
 		return nil, errors.New("the phone locked")
 	}
-	// A window opens as its own task only while a pocketnix window shows.
+	// A window draws only while the app's main screen shows it.
 	if _, err := amStart(p.dev, p.o.pkg, actionStart); err != nil {
 		return nil, err
 	}
 	time.Sleep(time.Second)
 	before := p.conditions()
 
-	cmd := exec.CommandContext(p.o.ctx, p.ssh[0], append(p.ssh[1:], guestCommand(p.guestBin, args, p.o.video))...)
+	ctx, cancel := context.WithCancel(p.o.ctx)
+	defer cancel()
+	// inFront is closed once the window to measure is in front, or frontErr says why not.
+	inFront := make(chan struct{})
+	var frontErr error
+	if p.o.video {
+		if err := p.ctl.bringToFront(ctx, isDesktop); err != nil {
+			return nil, fmt.Errorf("the video desktop: %w", err)
+		}
+		close(inFront)
+	} else {
+		had, err := p.ctl.strip()
+		if err != nil {
+			return nil, err
+		}
+		go func() {
+			defer close(inFront)
+			if frontErr = p.ctl.bringToFront(ctx, newBenchClient(had)); frontErr != nil {
+				cancel()
+			}
+		}()
+	}
+
+	cmd := exec.CommandContext(ctx, p.ssh[0], append(p.ssh[1:], guestCommand(p.guestBin, args, p.o.video))...)
 	var mu sync.Mutex
 	var s0, s1 androidSample
 	var app0, app1 map[string]any
@@ -559,7 +587,14 @@ func (p *phone) run(args []string) (map[string]any, error) {
 		}()
 		wg.Wait()
 	}
+	measuring, late := false, false
 	res, err := clientRun(cmd, func() {
+		late = !closedWithin(inFront, frontTimes.late)
+		if late || frontErr != nil {
+			cancel()
+			return
+		}
+		measuring = true
 		sample(&s0, &app0)
 		power = startPower(p.dev)
 		clocks = startClocks(p.dev, p.o.pkg)
@@ -567,12 +602,22 @@ func (p *phone) run(args []string) (map[string]any, error) {
 			taps = startTaps(p.dev)
 		}
 	}, func() {
+		if !measuring {
+			return
+		}
 		taps.stop()
 		power.stop()
 		clocked = clocks.stop()
 		sample(&s1, &app1)
 	})
-	if err != nil {
+	cancel()
+	<-inFront
+	switch {
+	case late:
+		return nil, errFrontLate
+	case frontErr != nil && !errors.Is(frontErr, context.Canceled):
+		return nil, frontErr
+	case err != nil:
 		return nil, err
 	}
 	if sampleErr != nil {

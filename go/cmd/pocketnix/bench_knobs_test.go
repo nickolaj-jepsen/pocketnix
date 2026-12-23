@@ -12,10 +12,21 @@ import (
 )
 
 // benchDevice is a phone a bench run can run on, with a GUI up; client is the
-// script standing in for the guest's client, after it logged the knob's value.
+// script standing in for the guest's client, after it logged the knob's value
+// and its window opened in front.
 func benchDevice(t *testing.T, up bool, client string) (*fakeDevice, []string) {
+	return benchDeviceOpening(t, up, showStrip(fakeWindow("i-1/1", "Editor", false), fakeWindow("i-1/2", benchClientTitle, true)), client)
+}
+
+// benchDeviceOpening is benchDevice with a script of its own for the client's window.
+func benchDeviceOpening(t *testing.T, up bool, opens, client string) (*fakeDevice, []string) {
 	_, d := knobDevice(t, up)
 	putFile(filepath.Join(d.state, "control", "gui"), "connected=true ready=true")
+	d.setStrip(fakeWindow("i-1/1", "Editor", true))
+	// The fake client has no warm-up for its window to come to the front in.
+	was := frontTimes
+	frontTimes.late = time.Minute
+	t.Cleanup(func() { frontTimes = was })
 	d.can("dumpsys power | grep -m1 mWakefulness=", "mWakefulness=Awake\n", 0)
 	d.can("dumpsys window | grep -E 'mDreamingLockscreen=|isKeyguardShowing=|mShowingLockscreen=' || true", "", 0)
 	d.can("settings get global stay_on_while_plugged_in", "0\n", 0)
@@ -28,7 +39,7 @@ func benchDevice(t *testing.T, up bool, client string) (*fakeDevice, []string) {
 test*) exit 0 ;;
 esac
 echo "client audio=$(cat "$FAKE_ADB_STATE/control/knob-audio" 2>/dev/null)" >>"$FAKE_ADB_STATE/events"
-`+client+`
+`+opens+client+`
 echo MEASURE-START >&2
 echo MEASURE-END >&2
 echo '{"frames":1}'
