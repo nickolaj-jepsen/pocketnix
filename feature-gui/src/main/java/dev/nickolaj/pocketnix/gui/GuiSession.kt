@@ -584,8 +584,9 @@ class GuiSession internal constructor(
         link.send(Gui.presented(window, seq))
     }
 
-    private fun drawn(r: WindowRenderer) = onMain("a window's first picture") {
-        synchronized(lock) { views.values.firstOrNull { it.renderer === r }?.host }?.drawn()
+    /** [h] hears of [r]'s first picture, unless another host or layer shows the window by now. */
+    private fun drawn(h: WindowHost, r: WindowRenderer) = onMain("window ${h.windowId.u}: first picture") {
+        if (synchronized(lock) { views[h.windowId]?.let { it.host === h && it.renderer === r } } == true) h.drawn()
     }
 
     /**
@@ -820,7 +821,7 @@ class GuiSession internal constructor(
                 return@guard
             }
             old?.destroy()
-            WindowRenderer(parent, id, lock, ::presented, { redraw(it, first = false) }, ::drawn).also {
+            WindowRenderer(parent, id, lock, ::presented, { redraw(it, first = false) }, { drawn(h, it) }).also {
                 v.renderer = it
                 it.resize(t, width, height)
                 t.apply()
