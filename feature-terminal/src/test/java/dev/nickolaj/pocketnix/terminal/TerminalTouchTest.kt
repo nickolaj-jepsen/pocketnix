@@ -1,0 +1,88 @@
+package dev.nickolaj.pocketnix.terminal
+
+import dev.nickolaj.pocketnix.terminal.ghostty.TerminalTouch
+import dev.nickolaj.pocketnix.terminal.ghostty.flingRange
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TerminalTouchTest {
+    private val touch = TerminalTouch(300).apply { down(0) }
+
+    @Test
+    fun aDragScrollsWholeRowsAndKeepsTheRest() {
+        assertEquals(0, touch.drag(15f, 20))
+        assertEquals(1, touch.drag(15f, 20))
+        assertEquals(-1, touch.drag(-30f, 20))
+        assertFalse(touch.clicks)
+        assertTrue(touch.flings)
+    }
+
+    @Test
+    fun aNewTouchStartsAfresh() {
+        touch.drag(15f, 20)
+        touch.down(0)
+        assertTrue(touch.clicks)
+        assertEquals(0, touch.drag(15f, 20))
+    }
+
+    @Test
+    fun aPinchNeitherScrollsNorFlingsNorClicks() {
+        touch.pinched()
+        assertEquals(0, touch.drag(100f, 20))
+        assertFalse(touch.flings)
+        assertFalse(touch.clicks)
+    }
+
+    @Test
+    fun aTapActsAtOnceAndADoubleTapOnce() {
+        assertTrue(touch.taps(1000))
+        touch.down(0)
+        assertFalse(touch.taps(1200))
+        touch.down(0)
+        assertTrue(touch.taps(1301))
+    }
+
+    @Test
+    fun aProgramGetsBothClicksOfADoubleTap() {
+        assertTrue(touch.clicks)
+        touch.taps(1000)
+        touch.down(0)
+        assertTrue(touch.clicks)
+    }
+
+    @Test
+    fun aTouchThatStopsAFlingIsNoTap() {
+        for (left in listOf(30, -30)) {
+            touch.down(left)
+            assertFalse(touch.taps(1000))
+            assertFalse(touch.clicks)
+            assertTrue("it may fling again", touch.flings)
+        }
+    }
+
+    @Test
+    fun aFlingOnItsLastRowDoesNotCostATap() {
+        touch.down(-1)
+        assertTrue(touch.clicks)
+        assertTrue(touch.taps(1000))
+    }
+
+    @Test
+    fun aLongPressIsNoClick() {
+        touch.longPressed()
+        assertFalse(touch.clicks)
+    }
+
+    @Test
+    fun aFlingEndsAtTheOldestRowButNotWhereTheBottomWas() {
+        assertEquals(-40, flingRange(topRow = -10, scrollOffset = 40).first)
+        assertTrue(flingRange(topRow = -10, scrollOffset = 40).last > 10)
+    }
+
+    @Test
+    fun aFlingHasNowhereToGoWithoutScrollback() {
+        assertEquals(0..0, flingRange(topRow = 0, scrollOffset = 0))
+    }
+}

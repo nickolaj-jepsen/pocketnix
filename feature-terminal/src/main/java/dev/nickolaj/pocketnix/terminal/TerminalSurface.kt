@@ -71,7 +71,11 @@ interface TerminalSurface {
         /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */
         fun onScale(scale: Float): Float
 
-        /** A tap at view-relative pixels: every one outside a selection, whether or not the program also got it as a click ([TerminalModel.mouseTracking]). */
+        /**
+         * A tap at view-relative pixels, outside a selection, whether or not the program also got it as a click
+         * ([TerminalModel.mouseTracking]). The second of a double tap is none, and an engine may leave out one that only
+         * stopped a fling.
+         */
         fun onTap(x: Float, y: Float)
 
         /** A key before the terminal sees it; true if it's been used. */

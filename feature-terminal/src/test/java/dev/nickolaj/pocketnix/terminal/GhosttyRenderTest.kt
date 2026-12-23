@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.terminal.ghostty.CellAttr
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyGrid
@@ -347,6 +348,52 @@ class GhosttyRenderTest {
         render()
         assertEquals(0, grid.topRow)
         assertEquals(bottom, grid.lines[0].shown())
+    }
+
+    /** Prints two screens of numbered lines and scrolls back three rows; the first row then shown. */
+    private fun scrolledBack(): String {
+        for (i in 1..ROWS * 2) feed("line $i\r\n")
+        model.scroll(-3)
+        render()
+        assertEquals(-3, grid.topRow)
+        return grid.lines[0].shown()
+    }
+
+    @Test
+    fun aScrolledBackViewKeepsItsRowsAsTheKeyboardShrinksIt() {
+        val first = scrolledBack()
+        model.resize(COLUMNS, ROWS - 1, CELL_WIDTH, CELL_HEIGHT)
+        feed("more\r\n")
+        render()
+        assertEquals(first, grid.lines[0].shown())
+    }
+
+    @Test
+    fun aScrollSentAsKeysIsNoTyping() {
+        scrolledBack()
+        assertTrue(model.scrollKey(KeyEvent.KEYCODE_DPAD_UP))
+        render()
+        assertEquals(-3, grid.topRow)
+    }
+
+    @Test
+    fun aResetGoesToTheBottom() {
+        for (reset in listOf({ feed("\u001bc") }, { model.reset() })) {
+            scrolledBack()
+            reset()
+            render()
+            assertEquals(0, grid.topRow)
+        }
+    }
+
+    @Test
+    fun aPromptJumpedToStaysAtTheTopAsOutputArrives() {
+        feed("\u001b]133;A\u0007prompt\r\n")
+        for (i in 1..ROWS * 2) feed("line $i\r\n")
+        model.scrollToPrompt(-1)
+        for (i in 1..ROWS) feed("more $i\r\n")
+        render()
+        assertEquals("prompt", grid.lines[0].shown())
     }
 
     @Test

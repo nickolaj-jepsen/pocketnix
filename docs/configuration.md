@@ -54,6 +54,8 @@ On the phone:
 
 - Volume-down held is Ctrl, volume-up held is Termux's Fn (W/A/S/D arrows,
   1 to 0 for F1 to F10).
+- Scrolled back, a terminal stays on the rows you read while programs print.
+  Typing or pasting goes to the newest ones.
 - The composer sends text through the phone keyboard with autocorrect and
   dictation, as a bracketed paste.
 - A bell, OSC 9 or OSC 777 notification in a background tab marks it

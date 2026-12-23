@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-23: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place; not final, so the adapter can time onDraw; a session can be detached.
+// Modified by the pocketnix project, 2026-12-24: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client; cell and link lookup; output keeps a scrolled-back view in place; a touch stops a fling and a pinch does not scroll; not final, so the adapter can time onDraw; a session can be detached.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -189,6 +189,11 @@ public class TerminalView extends View {
             @Override
             public boolean onScroll(MotionEvent e, float distanceX, float distanceY) {
                 if (mEmulator == null) return true;
+                if (mGestureRecognizer.isInProgress()) {
+                    // No click either, once the fingers lift.
+                    scrolledWithFinger = true;
+                    return true;
+                }
                 if (mEmulator.isMouseTrackingActive() && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
                     // If moving with mouse pointer while pressing button, report that instead of scroll.
                     // This means that we never report moving with button press-events for touch input,
@@ -216,9 +221,6 @@ public class TerminalView extends View {
             @Override
             public boolean onFling(final MotionEvent e2, float velocityX, float velocityY) {
                 if (mEmulator == null) return true;
-                // Do not start scrolling until last fling has been taken care of:
-                if (!mScroller.isFinished()) return true;
-
                 final boolean mouseTrackingAtStartOfFling = mEmulator.isMouseTrackingActive();
                 float SCALE = 0.25f;
                 if (mouseTrackingAtStartOfFling) {
@@ -251,6 +253,7 @@ public class TerminalView extends View {
 
             @Override
             public boolean onDown(float x, float y) {
+                mScroller.abortAnimation();
                 // Why is true not returned here?
                 // https://developer.android.com/training/gestures/detector.html#detect-a-subset-of-supported-gestures
                 // Although setting this to true still does not solve the following errors when long pressing in terminal view text area

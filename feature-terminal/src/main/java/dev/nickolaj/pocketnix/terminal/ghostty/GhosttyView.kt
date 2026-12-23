@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -28,8 +29,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Draws a [GhosttyModel] on a Canvas and takes its input, gesture for gesture as
- * the Termux view does for its own: this is what a tab with the other engine has to
+ * Draws a [GhosttyModel] on a Canvas and takes its input, much as the Termux view
+ * does for its own: this is what a tab with the other engine has to
  * feel like. Its one clock is the cursor's blink, which runs only while it's on
  * screen and focused, so detached or hidden it does nothing.
  */
@@ -51,8 +52,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     private var sizedCellHeight = 0
     private var combiningAccent = 0
     private val scroller = Scroller(context)
-    private var scrollRemainder = 0f
-    private var scrolledWithFinger = false
+    private var fling: Fling? = null
+    private val touch = TerminalTouch(ViewConfiguration.getDoubleTapTimeout().toLong())
     private var scaleFactor = 1f
 
     // A drag's wheel events stay at the cell it began on.
@@ -69,27 +70,22 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean = onFlung(e2, velocityY)
 
+            override fun onSingleTapUp(e: MotionEvent): Boolean = onTapped(e)
+
             override fun onLongPress(e: MotionEvent) = onLongPressed(e)
-        },
-        null,
-        true
+        }
     ).apply {
-        setOnDoubleTapListener(
-            object : GestureDetector.OnDoubleTapListener {
-                override fun onSingleTapConfirmed(e: MotionEvent): Boolean = onTapped(e)
-
-                // Not a tap: it may go on to be a pinch.
-                override fun onDoubleTap(e: MotionEvent) = false
-
-                override fun onDoubleTapEvent(e: MotionEvent) = true
-            }
-        )
+        // The detector takes the listener above for one, and then swallows a drag begun soon after a tap.
+        setOnDoubleTapListener(null)
     }
 
     private val scales = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScaleBegin(detector: ScaleGestureDetector) = true
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                touch.pinched()
+                return true
+            }
 
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 if (model == null || selection.active) return true
@@ -98,8 +94,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             }
         }
     ).apply { isQuickScaleEnabled = false }
-
-    private var afterLongPress = false
 
     private val blinkTick: Runnable = Runnable {
         blink.tick()
@@ -124,7 +118,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     fun detach() {
         selection.stop()
-        scroller.abortAnimation()
+        stopFling()
         model = null
         combiningAccent = 0
         updateBlink()
@@ -245,7 +239,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     private fun onTapped(e: MotionEvent): Boolean {
-        if (model == null) return true
+        if (model == null || !touch.taps(e.eventTime)) return true
         if (selection.active) {
             selection.stop()
             return true
@@ -256,15 +250,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     private fun onLifted(e: MotionEvent) {
-        scrollRemainder = 0f
         val m = model ?: return
-        // A quick click when the program wants one: no waiting to see if it's a double tap.
-        if (m.mouseTracking && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && !scrolledWithFinger) {
+        if (m.mouseTracking && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && touch.clicks) {
             sendMouse(e, MOUSE_PRESS, MOUSE_LEFT)
             sendMouse(e, MOUSE_RELEASE, MOUSE_LEFT)
-            return
         }
-        scrolledWithFinger = false
     }
 
     private fun onDrag(e: MotionEvent, dy: Float): Boolean {
@@ -273,56 +263,65 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (m.mouseTracking && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
             sendMouse(e, MOUSE_MOTION, MOUSE_LEFT)
         } else {
-            scrolledWithFinger = true
-            val distance = dy + scrollRemainder
-            val rows = dragRows(distance, renderer.lineSpacing)
-            scrollRemainder = distance - rows * renderer.lineSpacing
-            scrollBy(e, rows)
+            scrollBy(e, touch.drag(dy, renderer.lineSpacing))
         }
         return true
     }
 
     private fun onFlung(e: MotionEvent, velocityY: Float): Boolean {
         val m = model ?: return true
-        if (!scroller.isFinished) return true
-        val tracking = m.mouseTracking
-        val velocity = -(velocityY * FLING_SCALE).toInt()
+        if (!touch.flings) return true
+        stopFling()
         // The edges are where the terminal is now, not where it was drawn last.
         pump()
-        val top = if (tracking) -grid.rows / 2 else -grid.scrollOffset
-        val bottom = if (tracking) grid.rows / 2 else -grid.topRow
-        scroller.fling(0, 0, 0, velocity, 0, 0, top, bottom)
-        post(
-            object : Runnable {
-                private var lastY = 0
-
-                override fun run() {
-                    if (!isAttachedToWindow || model !== m || tracking != m.mouseTracking) {
-                        scroller.abortAnimation()
-                        return
-                    }
-                    if (scroller.isFinished) return
-                    val more = scroller.computeScrollOffset()
-                    val y = scroller.currY
-                    // Output since the start has moved the bottom on, so reaching it is no count of rows.
-                    if (!tracking && velocity > 0 && y == bottom) {
-                        if (m.scrollToBottom()) invalidate()
-                    } else {
-                        scrollBy(e, y - lastY)
-                    }
-                    lastY = y
-                    if (more) post(this)
-                }
-            }
-        )
+        val tracking = m.mouseTracking
+        val range = if (tracking) -grid.rows / 2..grid.rows / 2 else flingRange(grid.topRow, grid.scrollOffset)
+        scroller.fling(0, 0, 0, -(velocityY * FLING_SCALE).toInt(), 0, 0, range.first, range.last)
+        fling = Fling(m, e, tracking).also(::post)
         return true
+    }
+
+    /** Ends the fling that runs; the rows it had left, 0 without one. */
+    private fun stopFling(): Int {
+        fling?.let(::removeCallbacks)
+        fling = null
+        val left = if (scroller.isFinished) 0 else scroller.finalY - scroller.currY
+        scroller.abortAnimation()
+        return left
+    }
+
+    /** Scrolls [m] on as [scroller] says, by rows and not to one: output moves the rows on meanwhile. */
+    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val tracking: Boolean) : Runnable {
+        private val alternate = m.alternateScreen
+        private val returns = m.returnsToBottom
+        private var lastY = 0
+
+        // Another screen, or a view that typing brought back to the bottom, isn't the one that was flung.
+        private fun goesOn() = isAttachedToWindow && model === m && tracking == m.mouseTracking && alternate == m.alternateScreen && returns == m.returnsToBottom
+
+        override fun run() {
+            if (scroller.isFinished) return
+            if (!goesOn()) {
+                stopFling()
+                return
+            }
+            val more = scroller.computeScrollOffset()
+            val rows = scroller.currY - lastY
+            lastY = scroller.currY
+            scrollBy(e, rows)
+            if (!tracking && rows > 0 && grid.topRow == 0) {
+                stopFling()
+            } else if (more) {
+                post(this)
+            }
+        }
     }
 
     private fun onLongPressed(e: MotionEvent) {
         if (model == null || scales.isInProgress || selection.active) return
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (requestFocus()) selection.startWord(viewportRowAt(e.y), columnAt(e.x))
-        afterLongPress = true
+        touch.longPressed()
     }
 
     private fun scrollBy(e: MotionEvent, rowsDown: Int) {
@@ -334,7 +333,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             m.mouseTracking -> repeat(rows) { sendWheel(e, up) }
 
             // What makes less scroll, which takes the alternate screen without a mouse.
-            m.alternateScreen -> repeat(rows) { m.key(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
+            m.alternateScreen -> repeat(rows) { m.scrollKey(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
 
             else -> {
                 m.scroll(rowsDown)
@@ -372,6 +371,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val m = model ?: return true
+        if (event.action == MotionEvent.ACTION_DOWN) touch.down(stopFling())
         if (selection.active) {
             selection.touched(event)
             recognize(event)
@@ -398,14 +398,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     private fun recognize(event: MotionEvent) {
-        gestures.onTouchEvent(event)
+        // Before the tap, which would end the selection that makes this no click.
+        if (event.action == MotionEvent.ACTION_UP) onLifted(event)
+        // Before the scroll, so that it knows of a pinch.
         scales.onTouchEvent(event)
-        when (event.action) {
-            MotionEvent.ACTION_DOWN -> afterLongPress = false
-
-            // Not after a long press: lifting the finger then doesn't move vim's cursor.
-            MotionEvent.ACTION_UP -> if (!afterLongPress) onLifted(event)
-        }
+        gestures.onTouchEvent(event)
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
@@ -547,9 +544,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             down.recycle()
             return true
         }
-        if (!m.key(keyCode, keyMeta)) return false
-        scroller.abortAnimation()
-        return true
+        return m.key(keyCode, keyMeta)
     }
 
     private fun inputCodePoint(source: Int, typed: Int, controlFromEvent: Boolean, leftAltFromEvent: Boolean) {
@@ -583,7 +578,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             }
         }
         if (!Character.isValidCodePoint(codePoint)) return
-        scroller.abortAnimation()
         // Left Alt is an escape first, which readline's Alt+B and Alt+F read.
         m.write((if (alt) "\u001b" else "") + String(Character.toChars(codePoint)))
     }
@@ -627,7 +621,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        scroller.abortAnimation()
+        stopFling()
         selection.stop()
         blink.update(false)
     }

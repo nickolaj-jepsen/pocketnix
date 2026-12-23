@@ -37,6 +37,10 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
     private val run = SessionRun(engine, backend, counters) { listener }
     override val running: Boolean get() = run.running
 
+    /** How often [scrollToBottom] ran. */
+    internal var returnsToBottom = 0
+        private set
+
     @Volatile override var title: String? = null
         private set
 
@@ -152,7 +156,7 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
 
     override fun write(text: String) = sendTyped(text.toByteArray())
 
-    // Shows what's typed. The alternate screen has no scrollback, so a scroll sent there as arrow keys moves nothing.
+    // Shows what's typed.
     private fun sendTyped(bytes: ByteArray) {
         run.send(bytes)
         if (scrollToBottom()) run.viewMoved()
@@ -169,9 +173,13 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
         return true
     }
 
-    override fun key(keyCode: Int, metaState: Int): Boolean {
-        val code = native(null) { GhosttyNative.key(it, keyCode, metaState) } ?: return false
-        sendTyped(code)
+    override fun key(keyCode: Int, metaState: Int): Boolean = key(keyCode, metaState, ::sendTyped)
+
+    /** Up or down for a scroll, which isn't typing. */
+    internal fun scrollKey(keyCode: Int) = key(keyCode, 0, run::send)
+
+    private inline fun key(keyCode: Int, metaState: Int, send: (ByteArray) -> Unit): Boolean {
+        send(native(null) { GhosttyNative.key(it, keyCode, metaState) } ?: return false)
         return true
     }
 
@@ -221,7 +229,11 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
 
     internal fun scroll(rows: Int) = native(Unit) { GhosttyNative.scroll(it, rows) }
 
-    internal fun scrollToBottom(): Boolean = native(false, GhosttyNative::scrollToBottom)
+    /** Shows the newest rows, unless there's a selection; true if the view moved. */
+    internal fun scrollToBottom(): Boolean {
+        returnsToBottom++
+        return native(false, GhosttyNative::scrollToBottom)
+    }
 
     internal fun scrollToPrompt(delta: Int) = native(Unit) { GhosttyNative.scrollToPrompt(it, delta) }
 
