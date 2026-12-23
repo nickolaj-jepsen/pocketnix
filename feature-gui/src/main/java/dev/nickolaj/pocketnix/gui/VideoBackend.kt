@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
@@ -130,6 +131,9 @@ class VideoBackend internal constructor(
     /** The tab's message: what refused the stream, or that it's on its way; null over a picture. */
     @Volatile private var message: String? = null
 
+    /** The user has it full screen. */
+    @Volatile private var fullscreen = false
+
     /** The host showing the desktop; main thread. */
     private var host: WindowHost? = null
 
@@ -168,7 +172,7 @@ class VideoBackend internal constructor(
     override fun open() {
         opened = true
         if (!link.connected) status(CONNECTING)
-        _tabWindows.value = listOf(WindowTab(Video.WINDOW, DESKTOP_TAB, TITLE, host = guest().id))
+        _tabWindows.value = listOf(WindowTab(Video.WINDOW, DESKTOP_TAB, TITLE, host = guest().id, kind = WindowKind.DESKTOP))
         selectTab(Video.WINDOW)
         dial()
     }
@@ -206,6 +210,7 @@ class VideoBackend internal constructor(
         opened = false
         dialed = false
         message = null
+        fullscreen = false
         _tabWindows.value = emptyList()
     }
 
@@ -291,8 +296,13 @@ class VideoBackend internal constructor(
 
     override fun tabView(context: Context, id: Int): View = desktopView(context, null).view
 
+    override fun pageView(context: Context, page: PageHost, window: WindowTab): PageWindow = desktopView(context, page).also { t ->
+        // Later: the page is still being made here, and the strip has yet to get it.
+        onMain("desktop: full screen") { if (host === t) t.fullscreen(fullscreen) }
+    }
+
     /** The desktop's view on [page] of the shell's strip, or in a terminal tab for null; its `view` goes to [release] after. */
-    internal fun desktopView(context: Context, page: PageHost?): VideoTabView {
+    private fun desktopView(context: Context, page: PageHost?): VideoTabView {
         val t = VideoTabView(context, this, Video.WINDOW, page)
         host?.dismiss()
         host = t
@@ -311,6 +321,15 @@ class VideoBackend internal constructor(
     }
 
     override fun surfaceOf(id: Int): WindowSurface? = host?.surface
+
+    override fun typing(id: Int): Boolean = textInput.isIn(id)
+
+    override fun fullscreen(id: Int): Boolean = fullscreen
+
+    override fun setFullscreen(id: Int, on: Boolean) = guard("desktop: full screen") {
+        fullscreen = on
+        host?.fullscreen(on)
+    }
 
     // It has no window but this one to go to.
     override fun move(id: Int, tab: String) {}
@@ -433,8 +452,8 @@ class VideoBackend internal constructor(
 }
 
 /** The desktop in the main screen: in a terminal tab, shown in place of the TerminalView while its tab is selected, or on [page] of the shell's strip. */
-internal class VideoTabView(context: Context, session: VideoBackend, override val windowId: Int, page: PageHost?) : WindowHost {
-    val view: FrameLayout = FrameLayout(context)
+internal class VideoTabView(context: Context, session: VideoBackend, override val windowId: Int, page: PageHost?) : PageWindow {
+    override val view: FrameLayout = FrameLayout(context)
     private var bound = true
     private var released = false
     private val presence = ViewPresence("desktop", view, page) { bound }
@@ -454,8 +473,7 @@ internal class VideoTabView(context: Context, session: VideoBackend, override va
         view.addView(note, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
-    /** What the strip says of the page. */
-    fun flags(f: PageFlags) = presence.flags(f)
+    override fun flags(f: PageFlags) = presence.flags(f)
 
     /** The tab's message over the picture; null for none. */
     fun message(text: String?) {

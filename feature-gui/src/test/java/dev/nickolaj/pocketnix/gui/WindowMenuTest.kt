@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -23,6 +24,32 @@ class WindowMenuTest {
         assertTrue(labels.any { it.startsWith("Size: ") })
         assertTrue(labels.any { it.startsWith("Input: ") })
         assertEquals(listOf("Reset to config", "Show on monitor", "Close"), labels.takeLast(3))
+    }
+
+    @Test
+    fun aStripWindowsMenuLeavesTheKeyboardToTheBar() {
+        val labels = labels(stripWindowMenu(gui, 1, newWindow = {}) {})
+        assertEquals("New window", labels.first())
+        assertEquals(listOf("Full screen", "Close"), labels.takeLast(2))
+        assertFalse("Keyboard" in labels)
+    }
+
+    @Test
+    fun aStripWindowThatCanLeaveSaysWhereTo() {
+        val leaving = object : GuiBackend by gui {
+            override val canMoveOut = true
+            override val canShowOnMonitor = true
+        }
+        val labels = labels(stripWindowMenu(leaving, 1, newWindow = null) {})
+        assertEquals(listOf("Full screen", "Move to its own window", "Show on monitor", "Close"), labels.takeLast(4))
+        assertFalse("New window" in labels)
+    }
+
+    @Test
+    fun aFullScreenWindowsMenuLeavesIt() {
+        stripWindowMenu(gui, 1, newWindow = null) {}.first { it.label == "Full screen" }.run()
+        assertTrue(gui.fullscreen(1))
+        assertTrue("Leave full screen" in labels(stripWindowMenu(gui, 1, newWindow = null) {}))
     }
 
     @Test

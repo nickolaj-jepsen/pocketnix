@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Requirement
+import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -313,5 +314,32 @@ class ShellWindowsTest : SessionRig() {
         guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
         session.guestChanged()
         assertEquals("desk" to false, session.windows.value.let { it.host to it.complete })
+    }
+
+    @Test
+    fun aPageHearsWhetherItsWindowIsFullScreen() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        settle { json(JSONObject().put("type", "toplevel-request").put("id", FOOT).put("request", "fullscreen")) }
+        val page = Host(FOOT)
+        val whileMade = main.submit(Callable { session.bindTab(page, FOOT, "i-1") to page.fullscreen.toList() })
+        assertEquals("bound, but not told yet", true to emptyList<Boolean>(), whileMade.get(TIMEOUT_S, TimeUnit.SECONDS))
+        idle()
+        assertEquals(listOf(true), page.fullscreen)
+        session.setFullscreen(FOOT, false)
+        assertEquals(listOf(true, false), page.fullscreen)
+        assertFalse(session.fullscreen(FOOT))
+    }
+
+    @Test
+    fun onlyWhatShowsAWindowGetsItsStill() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        var asked = 0
+        session.still(Host(FOOT), 0.5f) {
+            assertNull(it)
+            asked++
+        }
+        assertEquals("answered at once", 1, asked)
     }
 }

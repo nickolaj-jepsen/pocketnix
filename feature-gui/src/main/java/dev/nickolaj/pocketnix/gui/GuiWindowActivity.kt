@@ -298,7 +298,7 @@ class GuiWindowActivity :
             } else if (gui.canShowOnMonitor) {
                 add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
             }
-            if (fullscreen) add(MenuAction("Leave full screen") { fullscreen(false) })
+            if (fullscreen) add(MenuAction(LEAVE_FULL_SCREEN) { fullscreen(false) })
             // Only a running shell tab has an id the guest knows.
             add(
                 MenuAction(

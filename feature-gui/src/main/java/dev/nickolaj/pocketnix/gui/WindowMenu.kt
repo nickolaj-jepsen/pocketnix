@@ -29,6 +29,8 @@ const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_OUT = "Move to its own window"
 const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
+const val FULL_SCREEN = "Full screen"
+const val LEAVE_FULL_SCREEN = "Leave full screen"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
@@ -43,6 +45,21 @@ fun windowMenu(
     onMonitor: Boolean = false,
     close: () -> Unit = { gui.requestClose(id) }
 ): List<MenuAction> = (if (onMonitor) emptyList() else phoneSettings(gui, id)) + extra + MenuAction("Close", run = close)
+
+/**
+ * Window [id]'s menu on a page of the shell's strip, whose bar has the
+ * keyboard's button: [newWindow] of its app, null where there's none to
+ * start, then [windowMenu] with where it shows.
+ */
+internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?, close: () -> Unit): List<MenuAction> {
+    val full = gui.fullscreen(id)
+    val where = buildList {
+        add(MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) })
+        if (gui.canMoveOut) add(MenuAction(MOVE_OUT) { gui.move(id, "") })
+        if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
+    }
+    return listOfNotNull(newWindow?.let { MenuAction("New window", run = it) }) + windowMenu(gui, id, where, close = close)
+}
 
 private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
     val app = gui.appKey(id)

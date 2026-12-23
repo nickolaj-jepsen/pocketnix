@@ -1,10 +1,12 @@
 package dev.nickolaj.pocketnix.gui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.SurfaceControl
 import android.view.View
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
+import dev.nickolaj.pocketnix.coreui.PageHost
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 
@@ -61,11 +63,26 @@ interface GuiBackend {
     /** The view showing window [id] in a tab, until [release]. */
     fun tabView(context: Context, id: Int): View
 
-    /** Gives back a [tabView]. */
+    /** What shows [window] on [page] of the shell's strip, until [release] of its view. */
+    fun pageView(context: Context, page: PageHost, window: WindowTab): PageWindow
+
+    /** Gives back the view of a [tabView] or a [pageView]. Can be called again. */
     fun release(view: View)
 
     /** The surface showing window [id], or null while none does. */
     fun surfaceOf(id: Int): WindowSurface?
+
+    /** Hands [done] a picture of what [h] shows at [scale], on the main thread; null when there's none to take, as of what's in video. */
+    fun still(h: WindowHost, scale: Float, done: (Bitmap?) -> Unit) = done(null)
+
+    /** Whether a text input in window [id] has the focus. */
+    fun typing(id: Int): Boolean
+
+    /** Whether window [id] is to be full screen, as its app or the user last asked. Main thread only. */
+    fun fullscreen(id: Int): Boolean
+
+    /** The user takes window [id] in or out of full screen, which what shows it hears. Main thread only. */
+    fun setFullscreen(id: Int, on: Boolean)
 
     /** Moves window [id] to [tab], or with an empty [tab] to a window of its own where [canMoveOut]. */
     fun move(id: Int, tab: String)

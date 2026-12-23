@@ -2,6 +2,8 @@ package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.serves
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,18 @@ class GuiBackends(val wayland: GuiSession, val video: GuiBackend, scope: Corouti
             wayland.selectTab = v
             video.selectTab = v
         }
+
+    /** The strip's name for window [id], as [selectTab] has it; null for one that isn't in the main screen. */
+    fun keyOf(id: Int): WindowKey? = active.value.tabWindows.value.firstOrNull { it.id == id }?.key
+
+    /** The window the strip knows as [key], as the terminal's tabs have it; 0 for one that isn't in the main screen. */
+    fun windowOf(key: WindowKey): Int = of(key.kind).tabWindows.value.firstOrNull { it.key == key }?.id ?: 0
+
+    /** The user takes window [key] in or out of full screen; its page tells the strip. Main thread only. */
+    fun setFullscreen(key: WindowKey, on: Boolean) = windowOf(key).let { if (it != 0) of(key.kind).setFullscreen(it, on) }
+
+    /** The backend that has the windows of [kind]. */
+    internal fun of(kind: WindowKind): GuiBackend = if (kind == WindowKind.DESKTOP) video else wayland
 
     /** Makes the backend named [id] the active one, and returns it. */
     fun activate(id: String): GuiBackend = (if (id == VIDEO) video else wayland).also { _active.value = it }

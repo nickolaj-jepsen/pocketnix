@@ -18,6 +18,7 @@ import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.guestLifecycle
+import dev.nickolaj.pocketnix.coreui.PageHost
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -611,16 +612,17 @@ class GuiSession internal constructor(
         }
     }
 
-    /**
-     * Hands [done] a picture of window [id] at [scale], on the main thread;
-     * null when there's none to take, as while any of it is in video.
-     */
-    fun still(id: Int, scale: Float, done: (Bitmap?) -> Unit) = guard("window ${id.u}: still") {
-        renderThread.execute {
-            // The lock is held until it's drawn: a surface's pixels are used again as soon as a commit replaces them.
-            val picture = guard("window ${id.u}: still", null) { synchronized(lock) { stillOf(id, scale)?.bitmap() } }
-            onMain("window ${id.u}: still") { done(picture) }
+    override fun still(h: WindowHost, scale: Float, done: (Bitmap?) -> Unit) {
+        val id = h.windowId
+        val asked = views[id]?.host === h && guard("window ${id.u}: still", false) {
+            renderThread.execute {
+                // The lock is held until it's drawn: a surface's pixels are used again as soon as a commit replaces them.
+                val picture = guard("window ${id.u}: still", null) { synchronized(lock) { stillOf(id, scale)?.bitmap() } }
+                onMain("window ${id.u}: still") { done(picture) }
+            }
+            true
         }
+        if (!asked) done(null)
     }
 
     /** Under [lock], as the picture is to be drawn. */
@@ -781,7 +783,10 @@ class GuiSession internal constructor(
 
     /** Binds a view in the main screen to window [id] of [instance], null for any; false when that window is gone or has a task of its own. */
     internal fun bindTab(h: WindowHost, id: Int, instance: String? = null): Boolean = guard("window ${id.u}: bind a tab", false) {
-        bindHost(h, id) { (instance == null || instance == state.instance) && inApp(it) }
+        if (!bindHost(h, id) { (instance == null || instance == state.instance) && inApp(it) }) return@guard false
+        // Later: a page is still being made here, and the strip has yet to get it.
+        onMain("window ${id.u}: full screen") { views[id]?.takeIf { it.host === h }?.let { h.fullscreen(it.fullscreen) } }
+        true
     }
 
     /** Makes [h] what shows window [id], if [ok] for the window; the host it had stops showing it. */
@@ -910,13 +915,20 @@ class GuiSession internal constructor(
 
     private fun appKey(t: GuiMessage.Toplevel?): String = t?.app?.ifEmpty { t.appId }.orEmpty()
 
-    /** Whether window [id] is to be full screen; main thread only. */
-    internal fun fullscreen(id: Int): Boolean = views[id]?.fullscreen == true
+    override fun fullscreen(id: Int): Boolean = views[id]?.fullscreen == true
 
     /** The user took window [id] in or out of full screen; main thread only. */
     internal fun fullscreenChanged(id: Int, on: Boolean) {
         views[id]?.fullscreen = on
     }
+
+    override fun setFullscreen(id: Int, on: Boolean) = guard("window ${id.u}: full screen") {
+        val v = views[id] ?: return@guard
+        v.fullscreen = on
+        v.host?.fullscreen(on)
+    }
+
+    override fun typing(id: Int): Boolean = textInput.isIn(id)
 
     /** Whether window [id]'s client has a wl_touch, so Touch mode can reach it. */
     override fun hasTouch(id: Int): Boolean = inputRead { state.windows[id]?.toplevel?.touch } == true
@@ -971,7 +983,8 @@ class GuiSession internal constructor(
     /** A view showing tab window [id], for the terminal screen while that tab is selected; [release] it after. */
     override fun tabView(context: Context, id: Int): android.view.View = TabWindowView(context, this, id).let { t -> t.view.also { it.tag = t } }
 
-    /** Ends what [tabView] made. */
+    override fun pageView(context: Context, page: PageHost, window: WindowTab): PageWindow = TabWindowView(context, this, window.id, page, window.instance).also { it.view.tag = it }
+
     override fun release(view: android.view.View) {
         (view.tag as? TabWindowView)?.release()
     }

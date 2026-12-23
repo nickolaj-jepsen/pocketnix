@@ -191,6 +191,15 @@ fun appGone(name: String): String = "$name is no longer installed in the guest."
 /** The splash when the guest, which this phone [boots] or only connects to, still needs [missing] (requirement ids). */
 fun cantStart(boots: Boolean, missing: List<String>): SplashStatus = SplashStatus("${if (boots) "The VM can't start" else "Can't connect"} yet (${missing.joinToString()}): pocketnix shows what's missing.", failed = true)
 
+/** Why [name]'s launch ended without a window. */
+fun launchFailed(name: String, why: LaunchState.Failed): SplashStatus = when (why.reason) {
+    LaunchState.UNKNOWN -> SplashStatus(appGone(name), failed = true)
+    LaunchState.CLOSED -> SplashStatus("$name opened and closed its window while pocketnix was away.", failed = true, canRetry = true)
+    LaunchState.SWITCHED -> SplashStatus("Another guest became active before $name started.", failed = true, canRetry = true)
+    LaunchState.TIMEOUT -> SplashStatus("$name opened no window. ${why.message}".trim(), failed = true, canRetry = true)
+    else -> SplashStatus("$name couldn't start. ${why.message}".trim(), failed = true, canRetry = true)
+}
+
 /**
  * The splash's line for launching [name]: [guest] booting or connecting, the GUI stream
  * connecting, the app starting, or why none of it worked. [guiEnabled] is
@@ -206,27 +215,13 @@ fun splashStatus(
     launch: LaunchState,
     guiSwitch: String = MODULE_GUI_SWITCH
 ): SplashStatus = when {
-    launch is LaunchState.Failed -> when (launch.reason) {
-        LaunchState.UNKNOWN -> SplashStatus(appGone(name), failed = true)
-        LaunchState.CLOSED -> SplashStatus("$name opened and closed its window while pocketnix was away.", failed = true, canRetry = true)
-        LaunchState.SWITCHED -> SplashStatus("Another guest became active before $name started.", failed = true, canRetry = true)
-        LaunchState.TIMEOUT -> SplashStatus("$name opened no window. ${launch.message}".trim(), failed = true, canRetry = true)
-        else -> SplashStatus("$name couldn't start. ${launch.message}".trim(), failed = true, canRetry = true)
-    }
-
+    launch is LaunchState.Failed -> launchFailed(name, launch)
     launch.ended -> SplashStatus("Opening $name…")
-
     guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true)
-
     guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true)
-
     guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
-
     guest.phase !is VmPhase.Running -> SplashStatus(guest.long)
-
     guiEnabled == false -> SplashStatus(guiOffHint(guiSwitch), failed = true)
-
     !guiReady -> SplashStatus("Connecting to the guest's display…")
-
     else -> SplashStatus("Starting $name…")
 }

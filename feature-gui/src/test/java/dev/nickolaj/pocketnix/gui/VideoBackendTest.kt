@@ -109,6 +109,7 @@ class VideoBackendTest {
     private var guest: GuestRecord = GuestRecord.Local("test", "avf")
     private val backend = VideoBackend(PhoneContext(), "test", { guest }, NoOverrides) { _, _ -> output }
 
+    private val toldFullscreen = CopyOnWriteArrayList<Boolean>()
     private val host = object : WindowHost {
         override val windowId = Video.WINDOW
         override val surface: WindowSurface? = null
@@ -117,7 +118,9 @@ class VideoBackendTest {
         override fun settingsChanged() {}
         override fun cursor(name: String) {}
         override fun minimize() {}
-        override fun fullscreen(on: Boolean) {}
+        override fun fullscreen(on: Boolean) {
+            toldFullscreen += on
+        }
     }
 
     @After
@@ -162,6 +165,17 @@ class VideoBackendTest {
         backend.open()
         guest = GuestRecord.Local("test", "avf")
         assertEquals(listOf("desk"), backend.tabWindows.value.map { it.host })
+    }
+
+    @Test
+    fun aDesktopStaysFullScreenUntilItEnds() {
+        backend.open()
+        backend.bindForTest(host)
+        backend.setFullscreen(Video.WINDOW, true)
+        assertEquals(listOf(true), toldFullscreen)
+        assertTrue(backend.fullscreen(Video.WINDOW))
+        backend.stop(closeWindows = true)
+        assertFalse(backend.fullscreen(Video.WINDOW))
     }
 
     @Test

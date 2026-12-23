@@ -20,6 +20,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.coreui.PageHost
 import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
@@ -622,11 +623,11 @@ class GuiFeatureLifecycleTest {
     }
 }
 
-/** A `video` backend that only counts its starts and stops. */
+/** A `video` backend that counts its starts and stops, and has the windows and the text input it's given. */
 internal class FakeVideo : GuiBackend {
     val starts = AtomicInteger()
     val closes = AtomicInteger()
-    override val tabWindows: StateFlow<List<WindowTab>> = MutableStateFlow(emptyList())
+    override val tabWindows = MutableStateFlow<List<WindowTab>>(emptyList())
     override val ready: StateFlow<Boolean> = MutableStateFlow(false)
     override val launcher: GuiLauncher? = null
     override val canMoveOut = false
@@ -643,7 +644,21 @@ internal class FakeVideo : GuiBackend {
     }
 
     override fun tabView(context: Context, id: Int) = error("not picked")
-    override fun release(view: View) {}
+    override fun pageView(context: Context, page: PageHost, window: WindowTab) = error("not picked")
+    override fun release(view: View) {
+        released++
+    }
+
+    /** The window with the text input. */
+    var typingIn = 0
+    var released = 0
+    val fullscreen = HashSet<Int>()
+    override fun typing(id: Int) = id == typingIn
+    override fun fullscreen(id: Int) = id in fullscreen
+    override fun setFullscreen(id: Int, on: Boolean) {
+        if (on) fullscreen += id else fullscreen -= id
+    }
+
     override fun surfaceOf(id: Int): WindowSurface? = null
     override fun move(id: Int, tab: String) {}
     override fun requestClose(id: Int) {}

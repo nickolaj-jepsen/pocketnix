@@ -1,5 +1,11 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.widget.FrameLayout
+import dev.nickolaj.pocketnix.core.Origin
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.coreui.PageFlags
+
 /** A guest window: [tab] is the agent id of the terminal tab it follows, or was started from. */
 data class WindowTab(
     val id: Int,
@@ -14,10 +20,25 @@ data class WindowTab(
     /** The compositor that numbered it: [id]s start over with the next one. */
     val instance: String = "",
     /** It was there before the connection that brought it, and wasn't being waited for. */
-    val restored: Boolean = false
-)
+    val restored: Boolean = false,
+    val kind: WindowKind = WindowKind.WINDOW
+) {
+    /** What the shell's strip knows it by, and finds it again by after the app restarts. */
+    val key: WindowKey get() = WindowKey(host, kind, if (kind == WindowKind.DESKTOP) kind.wire else windowKeyId(instance, id))
 
-/** What names window [id] of compositor [instance] outside it: [id]s start over with the next compositor. */
+    /** What opened it, for the strip. */
+    val origin: Origin
+        get() = when {
+            // Only the app opens the desktop.
+            kind == WindowKind.DESKTOP -> Origin.User
+
+            restored -> Origin.Restored
+
+            else -> Origin.Guest(terminal = tab, launch = launch)
+        }
+}
+
+/** The [WindowKey.id] of window [id] of compositor [instance]: [id]s start over with the next compositor. */
 fun windowKeyId(instance: String, id: Int): String = "$instance/${id.u}"
 
 /** The guest's windows at one moment: read one by one, a window on its way from one list to the other would look closed. */
@@ -83,4 +104,12 @@ interface WindowHost {
 
     /** The window's first picture is on screen, since [surface] got its layer: a surface that went and came back tells again. */
     fun drawn() {}
+}
+
+/** A [WindowHost] in the main screen, on a page of the shell's strip. */
+interface PageWindow : WindowHost {
+    val view: FrameLayout
+
+    /** What the strip says of the page. */
+    fun flags(f: PageFlags)
 }

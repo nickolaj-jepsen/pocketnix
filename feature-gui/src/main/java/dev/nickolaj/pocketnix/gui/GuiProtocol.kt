@@ -178,6 +178,9 @@ data class TextInputState(
 ) {
     val active: Boolean get() = window != 0 && session != 0
 
+    /** Whether it's a text input of window [id] that has the focus. */
+    fun isIn(id: Int): Boolean = active && window == id
+
     companion object {
         val NONE = TextInputState(0, 0, 0, null, 0, 0, "normal", emptySet(), null)
     }

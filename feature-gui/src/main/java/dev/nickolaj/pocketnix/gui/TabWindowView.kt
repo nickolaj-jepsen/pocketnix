@@ -21,8 +21,8 @@ internal class TabWindowView(
     page: PageHost? = null,
     /** The compositor that numbered the window, as a page may outlive it; null for any. */
     instance: String? = null
-) : WindowHost {
-    val view: FrameLayout = FrameLayout(context)
+) : PageWindow {
+    override val view: FrameLayout = FrameLayout(context)
     private var bound = false
     private var released = false
     private val presence = ViewPresence("tab window ${windowId.u}", view, page) { bound }
@@ -35,8 +35,7 @@ internal class TabWindowView(
         presence.show(surface)
     }
 
-    /** What the strip says of the page. */
-    fun flags(f: PageFlags) = presence.flags(f)
+    override fun flags(f: PageFlags) = presence.flags(f)
 
     /** Lets go of the window, unless another view has it by now. Can be called again. */
     fun release() = guard("tab window ${windowId.u}: release") {
