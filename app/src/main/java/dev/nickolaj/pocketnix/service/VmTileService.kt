@@ -11,10 +11,7 @@ import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
-import dev.nickolaj.pocketnix.core.requireFeature
-import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.StopActivity
-import dev.nickolaj.pocketnix.gui.stopOrAsk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,8 +54,10 @@ class VmTileService : TileService() {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE))
             }
 
-            // Open GUI windows close with it: that asks first.
-            TileTap.STOP -> stopOrAsk(requireFeature<GuiFeature>().backend.windowTitles(), vm::stop) {
+            // Only an activity can ask.
+            TileTap.STOP -> if (vm.stopQuestion() == null) {
+                vm.stop()
+            } else {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))
             }
 

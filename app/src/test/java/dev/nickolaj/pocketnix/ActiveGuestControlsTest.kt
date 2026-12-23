@@ -5,7 +5,6 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.gui.stopOrAsk
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.provision.diskInUse
 import dev.nickolaj.pocketnix.service.hostNotice
@@ -18,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -200,21 +200,25 @@ class ActiveGuestControlsTest {
     }
 
     @Test
-    fun aStopWithoutPowerAsksAboutDisconnecting() {
-        assertTrue(stopQuestion(emptyList(), power = false, name = "Desk").contains("Desk"))
-        assertFalse(stopQuestion(emptyList(), power = false, name = "Desk") == stopQuestion(emptyList(), power = true, name = "Desk"))
+    fun aStopThatLosesNothingIsNotAskedAbout() {
+        for (power in listOf(true, false)) assertNull(stopQuestion(emptyList(), terminals = false, power = power, keepsTerminals = true, name = "Desk"))
     }
 
     @Test
-    fun aStopWithNoWindowsOpenSkipsItsQuestion() {
-        var stopped = 0
-        var asked: List<String>? = null
-        stopOrAsk(emptyList(), stop = { stopped++ }, ask = { asked = it })
-        assertEquals(1, stopped)
-        assertNull(asked)
-        stopOrAsk(listOf("Firefox"), stop = { stopped++ }, ask = { asked = it })
-        assertEquals("not stopped before it's answered", 1, stopped)
-        assertEquals(listOf("Firefox"), asked)
+    fun aStopWithATerminalRunningOrAWindowOpenIsAskedAbout() {
+        for (power in listOf(true, false)) {
+            assertNotNull(stopQuestion(emptyList(), terminals = true, power = power, keepsTerminals = true, name = "Desk"))
+            assertTrue("Firefox" in stopQuestion(listOf("Firefox"), terminals = false, power = power, keepsTerminals = true, name = "Desk")!!)
+        }
+    }
+
+    @Test
+    fun aStopWithoutPowerAsksAboutDisconnecting() {
+        for (keeps in listOf(true, false)) {
+            val question = stopQuestion(emptyList(), terminals = true, power = false, keepsTerminals = keeps, name = "Desk")!!
+            assertTrue(question, "Disconnect from Desk" in question)
+            assertEquals(question, keeps, "come back" in question)
+        }
     }
 
     @Test

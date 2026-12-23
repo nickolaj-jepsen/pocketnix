@@ -9,9 +9,8 @@ import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
 
-/** Stops the active guest, asking first while GUI windows are open, since they close with it. */
+/** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
 class StopActivity :
     Activity(),
     Helper {
@@ -19,18 +18,18 @@ class StopActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val windows = requireFeature<GuiFeature>().backend.windowTitles()
-        stopOrAsk(windows, stop = {
+        val question = vm.stopQuestion()
+        if (question == null) {
             vm.stop()
             finish()
-        }) {
-            AlertDialog.Builder(this)
-                .setMessage(stopQuestion(windows, vm.active.capabilities.value.power, vm.active.guest.value.name))
-                .setPositiveButton("Stop") { _, _ -> guard("stop") { vm.stop() } }
-                .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener { finish() }
-                .show()
+            return
         }
+        AlertDialog.Builder(this)
+            .setMessage(question)
+            .setPositiveButton(if (vm.active.capabilities.value.power) "Stop" else "Disconnect") { _, _ -> guard("stop") { vm.stop() } }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { finish() }
+            .show()
     }
 
     companion object {
@@ -38,15 +37,19 @@ class StopActivity :
     }
 }
 
-/** Runs [stop] at once with no GUI windows open, since nothing closes with the guest but tabs, else [ask] about the open [titles]. */
-inline fun stopOrAsk(titles: List<String>, stop: () -> Unit, ask: (List<String>) -> Unit) = if (titles.isEmpty()) stop() else ask(titles)
-
 /**
- * The question before stopping guest [name], naming the open windows [titles]:
- * without [power] over it a stop only disconnects, and it stays up.
+ * What to ask before stopping guest [name], or null to stop it at once, with none of its windows open ([titles]) and no
+ * terminal running ([terminals]). Without [power] over it a stop only disconnects, and it stays up; what runs in its
+ * terminals goes on too where its agent is known to keep them ([keepsTerminals]).
  */
-fun stopQuestion(titles: List<String>, power: Boolean, name: String): String {
-    val what = if (power) "Stop the VM? The guest shuts down and every tab ends." else "Disconnect from $name? It keeps running, and every tab ends."
+fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keepsTerminals: Boolean, name: String): String? {
+    if (titles.isEmpty() && !terminals) return null
+    val what = when {
+        power -> "Stop the VM? The guest shuts down and every tab ends."
+        !terminals -> "Disconnect from $name? It keeps running."
+        keepsTerminals -> "Disconnect from $name? It keeps running, and so does what runs in its terminals. They come back when you connect again."
+        else -> "Disconnect from $name? It keeps running, but its tabs end, and what runs in them may too."
+    }
     return "$what ${closingWindows(titles)}".trim()
 }
 

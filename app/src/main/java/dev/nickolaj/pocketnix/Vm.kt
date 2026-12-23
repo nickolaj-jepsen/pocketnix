@@ -485,6 +485,9 @@ class Vm internal constructor(
     /** Stops the active guest: see [ActiveGuest.stop]. */
     fun stop() = active.stop()
 
+    /** What to ask before a [stop] that a person pressed; null to stop at once, with no window open and no terminal running. */
+    fun stopQuestion(): String? = parts.stopQuestion(active.capabilities.value.power, active.guest.value.name)
+
     /** The VM's own part of the main screen. */
     val appUi = AppUi(this, app, scope, parts::windowTitles, ::checkpointBlocked, parts::showConsole)
 

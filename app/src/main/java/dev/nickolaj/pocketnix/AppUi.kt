@@ -29,8 +29,6 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
-import dev.nickolaj.pocketnix.gui.stopOrAsk
-import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.ui.AboutDialog
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.CheckpointDialog
@@ -369,9 +367,10 @@ class AppUi(
         confirm(question(checkpointTime(taken.at)), yes)
     }
 
-    /** Stops the VM, asking first while GUI windows are open ([stopOrAsk]). */
-    fun askStop() = stopOrAsk(windowTitles(), vm::stop) { titles ->
-        confirm(stopQuestion(titles, vm.active.capabilities.value.power, vm.active.guest.value.name), vm::stop)
+    /** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
+    fun askStop() {
+        val question = vm.stopQuestion() ?: return vm.stop()
+        confirm(question, vm::stop)
     }
 
     private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }

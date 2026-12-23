@@ -427,6 +427,19 @@ class GuestSessionsTest {
     }
 
     @Test
+    fun onlyALinkedAgentThatReattachesIsKnownToKeepSessions() {
+        assertFalse("no link", sessions.kept)
+        connect(guest())
+        assertTrue(sessions.kept)
+    }
+
+    @Test
+    fun anAgentBelowReattachIsNotSaidToKeepSessions() {
+        connect(guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1)))
+        assertFalse(sessions.kept)
+    }
+
+    @Test
     fun aLinkGoneBeforeTheRestoreLeavesTheSessionsUnrestored() {
         dialer = guest().dialer
         linkUp()

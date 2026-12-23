@@ -177,7 +177,8 @@ sequenceDiagram
   guest's console. The first boot grows the root filesystem to fill the disk.
 - Once the agent connects, a terminal opens as `pocketnix.guest.user`.
 - Start and stop the VM from the app, its notification, or the Quick Settings
-  tile. Stop shuts the guest down cleanly.
+  tile. Stop shuts the guest down cleanly. It asks first while a terminal runs
+  or a window is open.
 
 ## 5. Reach it from your desktop
 
@@ -322,7 +323,8 @@ at another machine asks the same question.
 
 Switching guests under ⋮ → Guests ends the tabs and windows of the one you leave. A
 VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
-the app's connection, and the phone's Reboot, boot menu, console and System and
+the app's connection: what runs in its terminals goes on, and they come back when you
+connect again. The phone's Reboot, boot menu, console and System and
 updates aren't offered, since they'd be about the phone's VM.
 
 ### Watching a machine

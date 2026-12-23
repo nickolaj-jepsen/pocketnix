@@ -67,6 +67,9 @@ class TerminalFeature(
     /** [GuestSessions.restored]. */
     val restored: StateFlow<Boolean> get() = sessions.restored
 
+    /** [GuestSessions.kept]. */
+    val keepsSessions: Boolean get() = sessions.kept
+
     private val _guest = MutableStateFlow(guestId())
 
     /** The id of the guest whose tabs [tabs] has. It changes last in a switch, once [tabs] and [restored] have let go of the old guest's. */

@@ -48,6 +48,7 @@ import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
 import dev.nickolaj.pocketnix.gui.PrefsOverrideStore
 import dev.nickolaj.pocketnix.gui.VideoBackend
+import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.host.StorageBalloon
@@ -338,7 +339,12 @@ internal class AppFeatures(
     val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.revision, backends.stripWindows) { _, _, _ -> }
 
     /** A terminal tab's session runs in the active guest, or a window of it is open. */
-    fun inUse(): Boolean = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running } || windowTitles().isNotEmpty()
+    fun inUse(): Boolean = terminalRuns() || windowTitles().isNotEmpty()
+
+    private fun terminalRuns() = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
+
+    /** [Vm.stopQuestion] for the active guest, [name], which the app has [power] over or not. */
+    fun stopQuestion(power: Boolean, name: String): String? = stopQuestion(windowTitles(), terminalRuns(), power, terminal.keepsSessions, name)
 
     /** [TerminalFeature.ensureTab]. */
     fun ensureTab() = terminal.ensureTab()

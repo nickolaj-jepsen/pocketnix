@@ -18,7 +18,7 @@ internal fun Context.keeperNotification(text: String, stopLabel: String?): Notif
         .setOngoing(true)
         .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityIntent(), PendingIntent.FLAG_IMMUTABLE))
     if (stopLabel != null) {
-        // A stop with GUI windows open needs confirming, which only an activity can.
+        // A stop may need confirming, which only an activity can.
         val stop = PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE)
         builder.addAction(Notification.Action.Builder(null, stopLabel, stop).build())
     }

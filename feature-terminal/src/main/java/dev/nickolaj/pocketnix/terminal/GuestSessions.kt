@@ -47,6 +47,9 @@ class GuestSessions(
 
     private val link: ControlChannel.Link.Up? get() = control.link.value as? ControlChannel.Link.Up
 
+    /** Whether the agent runs a session on without a stream, for a tab to continue it later; false while there is no link to say so. */
+    val kept: Boolean get() = link?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) == true
+
     // An agent known not to serve terminals counts as none.
     private fun reachable(): AgentDialer? = if (link?.serves(Wire.FEATURE_TERMINAL) == false) null else dialer()
 
