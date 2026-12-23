@@ -1,9 +1,9 @@
 # GUI apps
 
-Wayland apps in the guest can show as Android windows next to the terminal.
-Android is the window manager: every guest window is an Android task (a
-freeform window when docked) or a tab beside a terminal. There is no
-pocketnix desktop. The [shell](#the-shell), an optional setting, changes that.
+Wayland apps in the guest show beside the terminals. The app's main screen, the
+[shell](#the-shell), is one strip of pages: every terminal and guest window, with
+the launcher last. A window can also have an Android task of its own (a freeform
+window when docked).
 
 ```nix
 pocketnix.guest.gui = {
@@ -21,45 +21,61 @@ own.
 
 ## Launching
 
-- A second launcher icon, "pocketnix apps", appears once the guest has GUI on.
-  It lists the `.desktop` files your system and user profiles already have.
-- The list and icons are cached, so the launcher and pinned shortcuts work
-  with the VM off. Tapping one boots the VM behind a splash.
-- Apps can be pinned to the home screen.
+- The launcher, the strip's last page, lists the `.desktop` files your system and
+  user profiles already have. The overview has the last ones you opened, and searches
+  them all.
+- A tap on an app with an open window goes to that window. A long press has **New
+  window**, the app's own actions and **Add to home screen**.
+- The list and icons are cached, so the launcher and home screen icons work with the
+  VM off. Tapping an app boots the VM. The launcher shows how far it is; a home
+  screen icon shows a splash until the window opens.
 
 ## Where windows go
 
 ```mermaid
 flowchart LR
-  launcher[started from the launcher] --> task[its own Android task]
-  tab[started in a terminal tab] --> beside[a tab next to that terminal]
-  bg[started over ssh, a timer, D-Bus<br/>with pocketnix in the background] --> notif[a notification that opens it]
+  launcher[started from the launcher] --> front[a page of the strip, in front]
+  terminal[started in a terminal] --> beside[a page beside that terminal]
+  other[started over ssh, a timer, D-Bus] --> last[a page at the strip's end]
 ```
 
-- A window's menu moves it between a tab and its own task.
+- A new window comes to the front if you're still waiting for it in the launcher, or
+  are at the terminal or the app that opened it. Otherwise a dot in the bar marks its
+  page.
+- With pocketnix in the background, a notification opens the window.
+- **Pop out** in a window's menu gives it an Android task of its own, and **Move to
+  shell** in that task's menu brings it back.
 - Dialogs draw inside their parent's window, never as Recents cards.
 - Single-instance apps (Firefox, anything D-Bus-activated) open wherever their
   running process is.
 
 ## The shell
 
-With the `shell` knob on ("New shell" in the settings), the
-main screen is one strip of pages: every terminal and guest window beside each
-other, with the launcher last. It's meant to give both one way to move, open and
-close, where tabs and Android tasks each have their own.
+Terminals and guest windows are pages of one strip, and move, open and close the
+same way.
 
-- A window opens in the strip, beside the terminal that started it, and not as a
-  task or a tab. "Pop out" in its menu gives it a task of its own.
 - A swipe from the screen's left or right edge moves the strip, as does one along
   the bar. The `shell.edges` knob leaves the edges to Android and the apps.
-- A swipe up on the bar opens the overview.
+- A swipe up on the bar opens the overview, which zooms out to show the pages side by
+  side. A swipe up on a page there closes it.
+- The launcher has the guest's name and state, with the buttons that start and stop
+  it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
+  Other pages don't show the state. A tap on it opens the details, from where the
+  console opens too.
+- Banners, such as one about an agent that is late, lie over the top of the page in
+  front. The launcher has them among its own content.
+- The extra keys show above the on-screen keyboard and go away with it. So does the
+  composer, which **Compose** in a terminal's menu opens.
 - Back goes one page to the left, and leaves the app at the first. It never closes
   a window or reaches the app in it. Android's Back button closes the keyboard
-  first; its Back gesture leaves the keyboard as it is.
+  first; its Back gesture leaves the keyboard as it is, but before Android 16 it
+  closes the keyboard first too.
 - An app with the full screen gets the edges too. A swipe up from the bottom
   brings the bar, and Back or a touch on the app takes it away.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
   the guest; `ShellKeys` has the keys.
+- The colours follow Android's light or dark setting. A terminal keeps its own
+  ([`theme.colors`](configuration.md#terminal)).
 - The order is kept for each guest over a restart of the app, but not over one of
   the guest.
 
@@ -86,18 +102,23 @@ close, where tabs and Android tasks each have their own.
   without a text field, typed text becomes key events.
 - The terminal's extra keys row shows above the keyboard in windows too.
 - The guest's keyboard layout follows Android's hardware keyboard layout.
-- Back moves the window to the back and sends nothing to the app.
+- Back is never sent to the app. In the strip it goes one page to the left
+  ([The shell](#the-shell)), and a popped-out window goes to the back.
 
 ## Window controls
 
-- A slim bar along the bottom of each window: keyboard, title, and the
-  window menu. Fullscreen apps hide it until a swipe up from the bottom edge.
-- Docked, Android's own caption bar stays as well. Apps that accept
-  server-side decorations get none drawn.
+- The bar along the bottom has the title, a tick for each page of the strip, and
+  buttons for the keyboard, the overview and the menu (⋮). The menu has the window's
+  own entries, then the app's.
+- A popped-out window has a slim bar of its own: keyboard, title, and the window's
+  menu.
+- Fullscreen apps hide either bar until a swipe up from the bottom edge.
+- Docked, a popped-out window keeps Android's own caption bar as well. Apps that
+  accept server-side decorations get none drawn.
 
 ## On a monitor
 
-With a monitor attached, a window's menu, or its tab's, has **Show on monitor**.
+With a monitor attached, a window's menu has **Show on monitor**.
 The window fills the monitor, and the phone becomes its trackpad and keyboard:
 
 - One finger moves the cursor and a tap clicks. A long press right-clicks, or
@@ -111,8 +132,8 @@ The window fills the monitor, and the phone becomes its trackpad and keyboard:
   the trackpad back.
 
 Unplugging the monitor, or **Show on phone** in the menu, brings the window back
-to the phone with its app still running. Plugging in again moves nothing by
-itself.
+to the phone with its app still running, in an Android task of its own; **Move to
+shell** puts it back in the strip. Plugging in again moves nothing by itself.
 
 One window at a time shows on a monitor, and a window the app opens meanwhile
 shows on the phone. For several windows there, run a nested desktop (below): it's
@@ -130,14 +151,14 @@ frame rate cap for windows nobody touches (`--animation-rate` in the
 sway, labwc or Plasma can run nested as an ordinary client, in one window.
 
 A guest whose `pocketnix.guest.gui.backends` has `video` can also show a whole
-desktop as video in a tab ([the video protocol](video-protocol.md)). The
+desktop as video in a page of the strip ([the video protocol](video-protocol.md)). The
 `gui.backend` setting picks it on a guest that offers both, and a guest with
 `video` alone uses it without asking.
 
 ⋮ → Desktop opens it, and that's when it starts, not with the guest. Its apps
 start from its own bar, and a pinned app of such a guest opens the desktop.
-Switching tabs or losing the link leaves it running, costing no encoding while
-it's out of view, and the app comes back to it. The tab's × asks, then ends the
+Going to another page or losing the link leaves it running, costing no encoding
+while it's out of view, and the app comes back to it. Closing it asks, then ends the
 desktop and every app in it.
 
 Pointer and Trackpad work as they do for a window, and pinch zooms the picture.

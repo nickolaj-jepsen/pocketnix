@@ -170,9 +170,9 @@ other than frame callbacks pausing while no app is connected.
 
 | message | fields | meaning |
 |---|---|---|
-| `toplevel` | `id`, `window`, `parent`, `title`, `appId`, `app`, `launch`, `tab`, `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `scale`, `decoration`, `touch` | A toplevel mapped, or its metadata changed. Sent whole every time. `window`: the window it draws in, its own `id` for a window. `parent`: the parent toplevel's id, 0 for a window. `app`: the app-list entry it belongs to (see Which entry a toplevel is). `launch`: the launch it was bound to when it first mapped (see Binding a window to a launch), kept for the toplevel's life. `tab`: where the window goes (see Where a window goes); `""` for a dialog. `width`/`height`: the window geometry's current size. Min/max: 0 for none. `scale`: the scale those pixel sizes were computed with, the window's (so the app recovers the client's logical minimum as `minWidth / scale`, to within a pixel). `decoration`: `"client"` or `"server"` (the xdg-decoration mode in effect). `touch`: whether the toplevel's client has a `wl_touch` (see Touch). Strings may be empty. |
+| `toplevel` | `id`, `window`, `parent`, `title`, `appId`, `app`, `launch`, `tab`, `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `scale`, `decoration`, `touch` | A toplevel mapped, or its metadata changed. Sent whole every time. `window`: the window it draws in, its own `id` for a window. `parent`: the parent toplevel's id, 0 for a window. `app`: the app-list entry it belongs to (see Which entry a toplevel is). `launch`: the launch it was bound to when it first mapped (see Binding a window to a launch), kept for the toplevel's life. `tab`: the terminal the window belongs to (see Where a window goes); `""` for a dialog. `width`/`height`: the window geometry's current size. Min/max: 0 for none. `scale`: the scale those pixel sizes were computed with, the window's (so the app recovers the client's logical minimum as `minWidth / scale`, to within a pixel). `decoration`: `"client"` or `"server"` (the xdg-decoration mode in effect). `touch`: whether the toplevel's client has a `wl_touch` (see Touch). Strings may be empty. |
 | `toplevel-removed` | `id` | The toplevel was unmapped or destroyed. For a window, the app forgets the window and every surface and dialog in it. For a dialog, it forgets the dialog and the surfaces whose `toplevel` is `id`. If it maps again it's announced again, with the same id, followed by FULL commits. |
-| `toplevel-request` | `id`, `request` | The client asked for `minimize`, `maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `move` or `resize`. Advisory; the app may ignore any of them. Never sent for a dialog. A full screen or maximize request (or its undoing) made before the app knew the toplevel, as a client starting full screen makes before its first commit, follows its first `toplevel` message on a connection; only the last of each pair is kept. The app remembers full screen for a window it has no activity for yet. |
+| `toplevel-request` | `id`, `request` | The client asked for `minimize`, `maximize`, `unmaximize`, `fullscreen`, `unfullscreen`, `move` or `resize`. Advisory; the app may ignore any of them. Never sent for a dialog. A full screen or maximize request (or its undoing) made before the app knew the toplevel, as a client starting full screen makes before its first commit, follows its first `toplevel` message on a connection; only the last of each pair is kept. The app remembers full screen for a window it doesn't show yet. |
 | `surface` | `id`, `window`, `toplevel`, `role`, `parent` | A surface joined a window, before its first commit. `toplevel`: the toplevel whose tree it's in (its own id for a toplevel's root surface; a popup belongs to the toplevel it was opened from). `role`: `"toplevel"`, `"subsurface"` or `"popup"`. `parent`: the parent surface's id (0 for a toplevel's root surface, a dialog's included). |
 | `surface-removed` | `id` | Drop the layer and its content. |
 | `cursor` | `window`, `name` | The pointer's cursor over `window`. `name` is a cursor-shape-v1 name (`"default"`, `"text"`, `"pointer"`, `"grab"`, `"ew-resize"`, …) or `"hidden"`. A client-drawn cursor surface comes as `"default"` (CURSOR_IMAGE is reserved). |
@@ -858,7 +858,7 @@ When a new list changes a toplevel's `app`, the compositor sends its
 - **`icon`** (app → compositor), `{"type":"icon","icon":"<key>","size":<px>}`:
   render that key at `size` × `size` pixels, `size` from 16 to 512 (the
   compositor clamps others). After each `apps`, the app asks for every key it
-  lacks at every size it draws (the launcher grid, a shortcut, the splash),
+  lacks at every size it draws (the launcher, a shortcut, the splash),
   in pixels for the display. Requests a connection didn't answer are lost
   with it; the app asks again on the next.
 - **ICON (`0x03`)**, compositor → app: `[size u16][keyLength u8][key][png]`.
@@ -879,9 +879,9 @@ When a new list changes a toplevel's `app`, the compositor sends its
 
 ## Launching
 
-A tap opens the window's Activity at once, on a splash. The app sends
-`launch`; the compositor starts the app and binds the window it maps to the
-launch, and the Activity then shows that window.
+A tap on an app shows at once that it's starting. The app sends `launch`; the
+compositor starts the app and binds the window it maps to the launch, and
+pocketnix then shows that window.
 
 ### Messages
 
@@ -890,10 +890,10 @@ launch, and the Activity then shows that window.
     `[A-Za-z0-9_-]` and unique (a random UUID). A malformed `id` is a
     protocol error.
   - `app`: an entry's `id`. `action`: one of its actions' ids, or `""`.
-  - `tab`: where its windows go, as in `toplevel.tab`: `""` for their own
-    task.
+  - `tab`: the terminal its windows belong to, as in `toplevel.tab`: `""` for
+    none.
 - **`launch-cancel`** (app → compositor), `{"type":"launch-cancel","id":"…"}`:
-  the app stopped waiting (the user closed the splash). If no window has been
+  the app stopped waiting (the user cancelled). If no window has been
   bound to the launch yet, the compositor stops its scope; a window that maps
   later anyway isn't bound to it.
 - **`launch-started`** (compositor → app), `{"type":"launch-started","id":"…"}`:
@@ -970,8 +970,8 @@ A toplevel nothing matches has `launch` `""`. A dialog never binds a launch.
     Activations with any other token are dropped, so a background app can't
     steal focus.
 - The app brings the window forward when Android lets it (pocketnix in the
-  foreground) and otherwise ignores it. A launch's `activate` arrives while
-  its splash is showing, which is in the foreground.
+  foreground) and otherwise ignores it. A launch's `activate` usually arrives
+  while the user waits for it there.
 
 ### Resending a launch
 
@@ -995,13 +995,13 @@ earlier launch, so they start afresh.
 
 ### `tab`
 
-A window's `tab` is `""` for its own Android task, or a tab id: then it shows
-as a tab in the terminal screen, after that tab, or at the end of the tab
-bar when the app has no such tab (it closed, or the id is from before an
-agent restart). The compositor decides it when the window first maps:
+A window's `tab` is the id of the terminal tab it belongs to, or `""` for none.
+The app decides where it shows ([GUI apps](gui.md#where-windows-go)), and may have
+no such tab (it closed, or the id is from before an agent restart). The compositor
+decides it when the window first maps:
 
 1. A window bound to a launch takes the launch's `tab`, whatever its
-   environment says. A launcher tap gives its own task even to a
+   environment says. A launcher tap leaves it `""`, even for a
    single-instance app first started from a tab.
 2. Otherwise `POCKETNIX_TAB` from the client's own `/proc/<pid>/environ` (pid
    from `SO_PEERCRED`), read once per client.
@@ -1016,12 +1016,11 @@ compositor treats the value as opaque but takes only 1–64 characters from
 ### Moving a window
 
 `move` (app → compositor), `{"type":"move","id":<window>,"tab":"…"}`: the
-user moved the window between its own task (`""`) and a tab (the id of the
-tab it now follows). The compositor stores the new `tab` for the toplevel's
-life, across reconnects, and sends its `toplevel` again. The app moves the
-window when that `toplevel` arrives, so a move and a replay take one path.
-It doesn't change where the client's later windows go. A `move` for a dialog
-or an unknown id is ignored.
+window now belongs to the tab with that id, or to none (`""`). The compositor
+stores the new `tab` for the toplevel's life, across reconnects, and sends its
+`toplevel` again. A `move` doesn't change where the client's later windows
+go, and one for a dialog or an unknown id is ignored. The app sends none:
+popping a window out of the strip doesn't change its `tab`.
 
 ## Content hash
 

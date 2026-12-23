@@ -13,7 +13,7 @@ To reach a machine you already have instead of running a VM on the phone, see
    If it offers emulation instead, there's nothing to grant: the same guest runs
    under QEMU without a computer. Expect a boot to take minutes.
 3. Fill in the setup form. The app downloads and configures NixOS, then opens a
-   [shell tab](#4-first-boot). Use Configure to change your choices later.
+   [terminal](#4-first-boot). Use Configure to change your choices later.
 
 You don't need a Nix installation for this route. If you already have the CLI,
 `pocketnix provision` without `--image` starts this setup over adb instead.
@@ -173,9 +173,9 @@ sequenceDiagram
 
 ## 4. First boot
 
-- The app opens the console tab and shows the boot. The first boot grows the
-  root filesystem to fill the disk.
-- Once the agent connects, a shell tab opens as `pocketnix.guest.user`.
+- The app's launcher shows how far the boot is, and its Console button opens the
+  guest's console. The first boot grows the root filesystem to fill the disk.
+- Once the agent connects, a terminal opens as `pocketnix.guest.user`.
 - Start and stop the VM from the app, its notification, or the Quick Settings
   tile. Stop shuts the guest down cleanly.
 
@@ -311,9 +311,9 @@ Add a machine from the first screen's "Connect to a machine", or later from
 3. A terminal tab opens on the machine.
 
 If the machine refuses the key, a banner says so and has a button to copy it again;
-Connect tries again. If the agent isn't running there, or the connection drops, a banner
-says what the last try found after a few seconds, and the app keeps trying: at once when it
-comes back to the front or the network changes.
+**Try again** in the launcher connects once more. If the agent isn't running there, or the
+connection drops, a banner says what the last try found after a few seconds, and the app
+keeps trying: at once when it comes back to the front or the network changes.
 
 A key that later differs from the pinned one is refused, with the old and new
 fingerprints side by side. Confirming re-pins it, and until you do nothing is
@@ -322,7 +322,7 @@ at another machine asks the same question.
 
 Switching guests under ⋮ → Guests ends the tabs and windows of the one you leave. A
 VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
-the app's connection, and the phone's Reboot, boot menu, console tab and System and
+the app's connection, and the phone's Reboot, boot menu, console and System and
 updates aren't offered, since they'd be about the phone's VM.
 
 ### Watching a machine

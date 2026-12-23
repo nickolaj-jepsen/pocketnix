@@ -56,7 +56,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 | `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `Checkpoint`, a copy of it to go back to, whose every step a kill of the app may follow, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
-| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity`/`MainScreen`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `JobRunner` with `GuestJobService`, which start the VM for the guest's jobs, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity` with the shell (`ShellRoot`), `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `JobRunner` with `GuestJobService`, which start the VM for the guest's jobs, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
 - Feature modules depend on `:core` and `:core-ui`, never on each other;
   `:feature-terminal` also on the vendored terminal modules. Engine modules
@@ -66,8 +66,8 @@ more of the agent's stream kinds on the app side, and each engine has one.
   `nix/module-deps.nix`.
 - Package and component class names stay `dev.nickolaj.pocketnix.*` whatever
   module holds them, since they are wire names (`ControlActivity`, the
-  `AppsLauncher` alias, the tile, `BootReceiver`, `GuiWindowActivity` behind
-  pinned shortcuts, the provider authorities). Each module's `namespace` is
+  tile, `BootReceiver`, `GuiWindowActivity` behind pinned shortcuts, the
+  provider authorities). Each module's `namespace` is
   `dev.nickolaj.pocketnix.` plus the module's name with `-` read as `.`
   (`:core-ui` → `dev.nickolaj.pocketnix.core.ui`), since a hyphen is no valid
   package name; it names only the module's R and BuildConfig. A library's
@@ -131,9 +131,9 @@ agent and the app each list theirs.
   predicate's to decide.
 - UI: `Feature.ui` (`core.FeatureUi`) contributes to the main screen, which
   draws the union. No contributor can state its place among the others', so
-  `mainUiOrder` in `:app` holds it. With the `shell` knob on, the main screen is
-  `ShellRoot` instead of `MainScreen`: it shows `FeatureUi.windows` in place of the tabs,
-  and their order is `StripStore`'s, as the person can change it.
+  `mainUiOrder` in `:app` holds it. The main screen is `ShellRoot`, a strip of
+  the `FeatureUi.windows`; their order is `StripStore`'s, as it follows where each
+  window came from and is kept for each guest.
 - What a feature keeps of the active guest beyond its link follows a switch
   through `core.GuestScoped`.
 - Activities and providers in a feature module reach their feature through the
@@ -315,8 +315,6 @@ stateDiagram-v2
   - Documents: there is one root, the active guest's. A remote's document ids
     name it, so a grant another app kept fails while another guest is active,
     rather than reaching the same path there.
-  - The apps launcher's icon follows the active guest's config: there is one
-    alias for the app.
   - A SAF tree permission is released only when no guest's list names the URI.
   - Notification channels are shared. A notification carries its guest: a
     remote's tag names it, so another guest's same id can't replace it. An answer

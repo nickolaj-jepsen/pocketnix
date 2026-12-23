@@ -242,10 +242,10 @@ never from the CLI. A before-boot knob that changes on a
 running VM stops it, sets the value and starts it, and the same value restarts
 nothing.
 
-With the `shell` knob on, the main screen is one strip of terminals and guest
-windows. `pocketnix control shell` prints it as JSON and `pocketnix control
-shell-go` moves its focus as a person would, so an order or a focus can be
-checked on a locked phone, where nothing is drawn.
+The main screen is one strip of terminals and guest windows. `pocketnix control
+shell` prints it as JSON and `pocketnix control shell-go` moves its focus as a
+person would, so an order or a focus can be checked on a locked phone, where
+nothing is drawn.
 
 To have a guest's [jobs](configuration.md#jobs) run now, force the Android job that wakes the app
 for them. Its id says which conditions it covers (`GuestJob.phoneJob`), and the dump's `jobs` line
@@ -408,8 +408,8 @@ pocketnix deploy --remove compositor
   once the deployed binary has stayed up for `deploySettle`. A dropped ssh isn't
   a failure until `deployReconnect` runs out.
 - If the deployed agent doesn't come up, ssh goes with it, and `--remove` can't
-  reach the guest either. Restart the VM from the app, or reboot from its console
-  tab: the drop-in lives in `/run`, so the guest's own agent comes back.
+  reach the guest either. Restart the VM from the app, or reboot from its
+  console: the drop-in lives in `/run`, so the guest's own agent comes back.
 - Only `pocketnix-agent` changes. The user units that run `pocketnix-guest`
   keep the system's package.
 - [Pushing from a desktop](updates.md#pushing-from-a-desktop) has the ssh host
@@ -544,9 +544,7 @@ rules the phone out:
    and so does a guest with no GUI, which is how setup leaves it without
    `--es services gui`. `pocketnix doctor -h` has `--gpu-apps`, for the GPU step.
 
-   To bring pocketnix forward, repeat the `am start` of `MainActivity`. The app
-   has two launcher entries, so `resolve-activity` opens the system's chooser
-   instead.
+   To bring pocketnix forward, repeat the `am start` of `MainActivity`.
 
 `--record` covers the doctor runs only. Setup and boot reach no video, but their
 lines stay in the phone's log, and the next bundle's `logcat.txt` picks them up

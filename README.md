@@ -7,8 +7,8 @@ set the guest up for you, or you can build it from your own flake. It runs under
 the Android Virtualization Framework (AVF) where supported, or more slowly
 under QEMU. You can also use the app to connect to another Linux machine.
 
-- An Android app that runs the VM in the background, with terminal tabs, extra
-  keys, a command palette and a Quick Settings tile.
+- An Android app that runs the VM in the background, with terminals side by side in a strip,
+  extra keys, a command palette and a Quick Settings tile.
 - A NixOS module that builds the bootable image and the guest agent.
 - A CLI that provisions a phone over adb and injects secrets into the image.
 - Integration with Android: notifications, `xdg-open`, the clipboard, the share
@@ -16,7 +16,7 @@ under QEMU. You can also use the app to connect to another Linux machine.
 - Setup from the app: it downloads a NixOS image and configures it (user,
   services, packages), no Nix knowledge needed. Or provision your own flake.
 - Updates and rollbacks from the app. Your own flake's updates arrive built.
-- Optional Wayland apps shown as Android windows.
+- Optional Wayland apps, beside the terminals or in Android windows of their own.
 - An optional [sandbox](docs/configuration.md#sandbox) for agents and other commands: review what
   one changed in a project before it reaches your files.
 
@@ -41,7 +41,7 @@ under QEMU. You can also use the app to connect to another Linux machine.
 - [Updates](docs/updates.md): build host, published path, rollback, boot recovery
 - [Backup and restore](docs/recovery.md): move your guest files to a fresh guest
 - [Move a task](docs/task-move.md) (experimental): a worktree and its Claude Code conversation, to another machine and back
-- [GUI apps](docs/gui.md): Wayland apps as Android windows
+- [GUI apps](docs/gui.md): the main screen, and Wayland apps beside the terminals
 - [Architecture](docs/architecture.md): how the pieces fit, and why
 - [Development](docs/development.md): building, testing, releasing
 - [GUI protocol](docs/gui-protocol.md): the compositor-to-app wire format

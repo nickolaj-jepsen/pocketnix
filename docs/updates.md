@@ -129,8 +129,9 @@ prunes, there is none.
 
 - systemd-boot doesn't wait (the module's `boot.loader.timeout`).
 - "Start with boot menu" in the app taps a key on the console during boot, so
-  systemd-boot shows its menu in the console tab. Pick an older generation
-  there: the menu lists only those pruning kept (see Old generations).
+  systemd-boot shows its menu in the console, which the app opens. Pick an
+  older generation there: the menu lists only those pruning kept (see Old
+  generations).
 - The app offers this when the agent is late to connect.
 - A checkpoint from before the change goes back further, files included: see
   the next section.

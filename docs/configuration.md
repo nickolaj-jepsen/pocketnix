@@ -25,7 +25,8 @@ This page shows them by topic.
 pocketnix.guest = {
   user = "alice";
   terminal = {
-    # Kinds of tab, in the "+" menu. Each runs `$SHELL -l [-c command]`.
+    # Kinds of tab, in the menu beside the launcher's New terminal. Each runs
+    # `$SHELL -l [-c command]`.
     profiles = {
       shell = {};
       tmux.command = "tmux new-session -A -s main";
@@ -55,8 +56,8 @@ On the phone:
   1 to 0 for F1 to F10).
 - The composer sends text through the phone keyboard with autocorrect and
   dictation, as a bracketed paste.
-- A bell, OSC 9 or OSC 777 notification in a background tab badges it and
-  posts an Android notification.
+- A bell, OSC 9 or OSC 777 notification in a background tab marks it
+  with a dot in the bar and posts an Android notification.
 - A hyperlink a program printed (OSC 8, as `ls --hyperlink` prints) is
   underlined, and a tap on it opens it, unless the program reads the mouse;
   other taps bring up the keyboard. Only `http`, `https` and `file` links
@@ -315,7 +316,7 @@ A job the phone boots the guest for may start before the network is up, hence
 
 - The app learns of jobs when it connects, so start the guest once after adding one.
 - Android lets the app start the VM from the background only with unrestricted battery
-  use. The app asks for it above the tabs once a guest has jobs. It starts none without it,
+  use. The app asks for it in a banner once a guest has jobs. It starts none without it,
   nor with "Stay awake while the guest inhibits sleep" off, as the phone could then
   fall asleep in the middle and leave the VM on.
 - After the phone restarts, nothing runs before its first unlock. A force-stop of the
