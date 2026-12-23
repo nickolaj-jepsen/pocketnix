@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
 import android.util.Log
 import android.view.Choreographer
@@ -79,6 +80,7 @@ class StripView(
     private val launcherHolder = PageHolder(activity, null, density, colors, owner, launcher)
 
     private val captions = StripCaptions(activity, density, ::invalidate)
+    private val backdrop = Paint()
 
     private var strip: Strip? = null
     private var stops: List<Focus> = emptyList()
@@ -307,7 +309,17 @@ class StripView(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (motion.zoom < 1f && !released) guard("strip: captions") { caption(canvas) }
+        if (released) return
+        if (motion.zoom < 1f) guard("strip: captions") { caption(canvas) }
+        if (pages.withIndex().none { (i, p) -> p.full && geometry.onScreen(i, motion.position, motion.zoom) }) guard("strip: sides") { clearSides(canvas) }
+    }
+
+    /** The pages next to the one in front reach under what's beside it: Android's buttons, or a cutout. */
+    private fun clearSides(canvas: Canvas) {
+        backdrop.color = colors.backdrop
+        val r = laid.page
+        if (r.left > 0) canvas.drawRect(0f, 0f, r.left.toFloat(), height.toFloat(), backdrop)
+        if (r.right > 0) canvas.drawRect((width - r.right).toFloat(), 0f, width.toFloat(), height.toFloat(), backdrop)
     }
 
     /** Names the pages, over each. */
