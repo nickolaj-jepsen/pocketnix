@@ -12,6 +12,8 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.MenuAction
@@ -26,6 +28,11 @@ import dev.nickolaj.pocketnix.terminal.RENAME
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.chipMenu
+import dev.nickolaj.pocketnix.ui.shell.By
+import dev.nickolaj.pocketnix.ui.shell.Focus
+import dev.nickolaj.pocketnix.ui.shell.Strip
+import dev.nickolaj.pocketnix.ui.shell.StripEvent
+import dev.nickolaj.pocketnix.ui.shell.Target
 import java.io.FileNotFoundException
 import java.net.URLEncoder
 import kotlin.concurrent.thread
@@ -95,6 +102,64 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
     return settings[knob].toString()
 }
 
+/** A strip has a guest from its start until the shell is turned off. */
+private val Strip.on: Boolean get() = host.isNotEmpty()
+
+/**
+ * The shell's [strip] as JSON: whether it's on, its guest's id as host, whether the launcher has the focus and whether a
+ * finger holds the strip, then its columns from left to right, each with its windows. A window that isn't live is away: it
+ * has only its kind and its saved id, and a column of nothing else isn't shown. id is what [stripTarget] takes, and
+ * [entries] have the titles.
+ */
+internal fun stripJson(strip: Strip, entries: Map<WindowKey, WindowEntry>): String {
+    val columns = strip.columns.map { c ->
+        val windows = c.windows.map { p ->
+            val key = p.key
+            JSONObject().put("kind", p.kind.wire).put("saved", peerText(p.saved, Int.MAX_VALUE)).put("live", key != null).apply {
+                if (key == null) return@apply
+                put("id", peerText(key.id, Int.MAX_VALUE))
+                put("title", peerText(entries[key]?.title.orEmpty(), Int.MAX_VALUE))
+                put("focused", key == strip.focusedKey)
+                put("unseen", key in strip.unseen)
+                put("fullscreen", key in strip.fullscreen)
+            }
+        }
+        JSONObject().put("windows", JSONArray(windows))
+    }
+    return JSONObject()
+        .put("on", strip.on)
+        .put("host", strip.host)
+        .put("launcher", strip.on && strip.focus == Focus.Launcher)
+        .put("held", strip.held)
+        .put("columns", JSONArray(columns))
+        .toString()
+}
+
+/** The control dump's line on [strip]; its focus is a window's id, as [stripTarget] takes it. */
+internal fun stripLine(strip: Strip): String = if (strip.on) {
+    "shell on=true host=${strip.host} held=${strip.held} columns=${strip.shown.size} unseen=${strip.unseen.size} focus=${strip.focusedKey?.id ?: STRIP_LAUNCHER}"
+} else {
+    "shell on=false"
+}
+
+/**
+ * Where [to] points in [strip]: the launcher, a step to the next or previous page, or the live window with that id, which is
+ * a terminal's tab id.
+ *
+ * @throws IllegalStateException when the shell is off or has no such window
+ */
+internal fun stripTarget(strip: Strip, to: String): Target {
+    if (!strip.on) error("the shell is off: the ${KnobRegistry.shell.id} knob turns it on")
+    return when (to) {
+        STRIP_LAUNCHER -> Target.Launcher
+        "next" -> Target.Step(1)
+        "previous" -> Target.Step(-1)
+        else -> strip.columns.flatMap { it.windows }.firstNotNullOfOrNull { p -> p.key?.takeIf { it.id == to } }?.let(Target::Window) ?: error("no window $to in the strip")
+    }
+}
+
+private const val STRIP_LAUNCHER = "launcher"
+
 /**
  * Debug builds' scripted checks over adb, answered to the caller rather
  * than in logcat, so they work with the phone locked too. `pocketnix
@@ -122,7 +187,7 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  *   one URL per line, newest first
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal
  *   tab its user title; an empty one clears it
- * - `--method reopen --arg <tab id>`: starts an ended terminal tab again
+ * - `--method reopen --arg <tab id>`: starts an ended terminal tab again; in the shell the strip goes to it
  * - `--method close --arg <tab id>`: closes a terminal tab as its × does,
  *   hanging up what still runs in it
  * - `--method drop`: ends every terminal tab's stream as a lost link
@@ -135,6 +200,8 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
  * - `--method paste --arg <tab id>`: shows the tab and pastes the phone's clipboard
  *   into it as the selection's Paste does; the same applies, and Android lets only
  *   the app in the foreground read the clipboard
+ * - `--method shell`: the shell's strip as `shell` ([stripJson])
+ * - `--method shell-go --arg <window id|launcher|next|previous>`: moves the strip as the person would ([stripTarget])
  * - `--method offers`: the port forward offers as `offers`, one
  *   [ForwardOffers.describe] line per known guest port
  * - `--method offer --arg <guest port> --extra answer:s:<allow|dismiss>`:
@@ -223,7 +290,10 @@ class ControlProvider : ContentProvider() {
                 "reopen" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("reopen needs a tab id"))) }
                     if (!t.ended) error("tab ${t.id} hasn't ended")
-                    onMain { terminal.reopenTab(t.id) } ?: error("the agent can't be reached")
+                    onMain {
+                        terminal.reopenTab(t.id) ?: error("the agent can't be reached")
+                        if (vm.strip.strip.value.on) terminal.tabs.select(t.id)
+                    }
                 }
 
                 "close" -> {
@@ -252,6 +322,10 @@ class ControlProvider : ContentProvider() {
                     runBlocking { withTimeoutOrNull(SELECT_TIMEOUT_MS) { withContext(Dispatchers.Main) { terminal.debugPaste(id) } } }
                         ?: error("tab $id wasn't on a screen within $SELECT_TIMEOUT_MS ms")
                 }
+
+                "shell" -> out.putString("shell", URLEncoder.encode(onMain { stripJson(vm.strip.strip.value, vm.strip.entries.value) }, "UTF-8"))
+
+                "shell-go" -> onMain { vm.strip.send(StripEvent.Go(stripTarget(vm.strip.strip.value, arg ?: error("shell-go needs a target")), By.USER)) }
 
                 "offers" -> out.putString("offers", encode(vm.features.requireFeature<ForwardFeature>().offers.value.describe()))
 

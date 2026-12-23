@@ -396,7 +396,7 @@ internal class AppFeatures(
     /**
      * The control dump: the VM's own line, the guests and the local VM's state
      * behind them, which process that runs in, the watched guests' links ([Watches.dump]), [checkpoint]'s line, [jobs]' and [sshKey]'s, then the terminal background and where it came from, what
-     * the last launch ([Launched]) gave the VM and the guest sound's stream, the features' lines
+     * the last launch ([Launched]) gave the VM and the guest sound's stream, the shell's strip ([stripLine]), the features' lines
      * ([featureLines]), the updates' log's last [lines], the last [lines] of
      * every tab's transcript (only tab [only]'s if given) and, for all tabs,
      * the GUI windows. On the main thread.
@@ -418,6 +418,7 @@ internal class AppFeatures(
         add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
         // The CLI's dumpReboots reads this line.
         add("guest reboots=${engine.guestReboots}")
+        add(stripLine(vm().strip.strip.value))
         limiterKill?.let { add("limiter kill at=${it.timestamp} description=${it.description}") }
         addAll(featureLines)
         for (line in managed.log(lines)) add("|log| $line")
