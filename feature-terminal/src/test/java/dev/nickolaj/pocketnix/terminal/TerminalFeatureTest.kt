@@ -222,6 +222,14 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun anAgentWithoutTheTerminalFeatureHasNoSessionsToRestore() {
+        val guest = guest(features = Protocol.FEATURES - Wire.FEATURE_TERMINAL)
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        harness.awaitTrue("the restore") { terminal.restored.value }
+    }
+
+    @Test
     fun aTabOpensWhileTheLinkIsDown() {
         val guest = guest(refuse = { h -> if (h.optString("stream") == Wire.STREAM_CONTROL) Refusal("no", Wire.CODE_DISABLED) else null })
         val terminal = feature(guest)

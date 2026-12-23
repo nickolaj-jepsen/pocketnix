@@ -98,16 +98,18 @@ class TerminalFeature(
     private val unserved: Boolean get() = (control.link.value as? ControlChannel.Link.Up)?.serves(id) == false
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
-        if (unserved) return
-        scope.launch {
-            host.control.config.map { it?.theme }.collect { theme ->
-                if (theme == null || theme == applied) return@collect
-                applied = theme
-                applyColors(theme.colors, "module")
-                saveColors(theme.colors)
-                loadFont(theme.font, theme.fontSha256)
+        if (!unserved) {
+            scope.launch {
+                host.control.config.map { it?.theme }.collect { theme ->
+                    if (theme == null || theme == applied) return@collect
+                    applied = theme
+                    applyColors(theme.colors, "module")
+                    saveColors(theme.colors)
+                    loadFont(theme.font, theme.fontSha256)
+                }
             }
         }
+        // Also for an agent without terminals, which has no session to restore.
         sessions.linkUp(scope)
     }
 
