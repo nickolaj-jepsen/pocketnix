@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Typeface
 import android.view.KeyEvent
@@ -63,11 +64,19 @@ internal class TerminalController(
 
     private val client = Client()
 
-    fun create(): View = FrameLayout(context).also { frame ->
+    fun create(): View = Container().also { frame ->
         frame.keepScreenOn = settings.keepScreenOn
-        // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
-        frame.viewTreeObserver.addOnWindowFocusChangeListener { focused -> if (!focused) releaseHeld() }
         container = frame
+    }
+
+    // Not a listener on the window, which would keep every released controller for as long as the window lives.
+    @SuppressLint("ViewConstructor")
+    private inner class Container : FrameLayout(context) {
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
+            if (!hasWindowFocus) releaseHeld()
+        }
     }
 
     // A surface's view takes time and memory, so an engine no tab has shown has none.
