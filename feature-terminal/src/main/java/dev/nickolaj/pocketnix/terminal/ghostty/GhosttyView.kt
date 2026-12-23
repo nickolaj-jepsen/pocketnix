@@ -315,7 +315,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     private fun onLongPressed(e: MotionEvent) {
-        if (scales.isInProgress || selection.active) return
+        if (model == null || scales.isInProgress || selection.active) return
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (requestFocus()) selection.startWord(viewportRowAt(e.y), columnAt(e.x))
         afterLongPress = true
