@@ -40,6 +40,9 @@ internal interface VideoOutput {
     /** Show the picture under [parent], scaled to [width] × [height]; main thread. [drawn] hears of a new [parent]'s first picture, on any thread. */
     fun attach(parent: SurfaceControl, width: Int, height: Int, drawn: () -> Unit)
 
+    /** Whether anyone can see the view, from its [attach] on, which starts as seen: unseen, answer nothing; main thread. */
+    fun visible(on: Boolean)
+
     /** The view went: answer nothing until the next [attach]; main thread. */
     fun detach()
 
@@ -400,7 +403,9 @@ class VideoBackend internal constructor(
     }
 
     override fun windowState(h: WindowHost, s: WindowState) {
-        if (h !== host || !s.visible) return
+        if (h !== host) return
+        output.visible(s.visible)
+        if (!s.visible) return
         // A host's first state may be all that says the view's size: the surface may not have attached yet.
         view = s.width to s.height
         val ask = StreamAsk.of(s.width, s.height, s.scale)

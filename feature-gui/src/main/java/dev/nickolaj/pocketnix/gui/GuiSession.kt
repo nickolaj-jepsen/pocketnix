@@ -485,7 +485,7 @@ class GuiSession internal constructor(
                 video.forget(dropped.map { it.id })
                 for (w in windows) closeWindow(w.id)
                 setReady(true)
-                launches.ready()
+                launches.ready(synchronized(lock) { state.windows.values.associate { it.toplevel.app to it.id } })
                 launchPending()
             }
 
@@ -1113,24 +1113,26 @@ class GuiSession internal constructor(
     /**
      * Opens app-list entry [entry]: brings its newest window forward, unless
      * there's none or the user asked for a [newWindow] or an [action]; else
-     * starts the guest if it's off and launches it. Without [tell], [launched]
-     * doesn't hear of it. Main thread only.
+     * starts the guest if it's off and launches it. While a replay may still
+     * bring its window, the shell decides that at the replay's end. Without
+     * [tell], [launched] doesn't hear of it. Main thread only.
      */
     fun openApp(entry: String, action: String = "", newWindow: Boolean = false, tell: Boolean = true): AppOpening {
-        val open = if (newWindow || action.isNotEmpty()) null else synchronized(lock) { state.windows.values.lastOrNull { it.toplevel.app == entry }?.id }
+        val any = !newWindow && action.isEmpty()
+        val open = if (any) synchronized(lock) { state.windows.values.lastOrNull { it.toplevel.app == entry && !(shell && views[it.id]?.replaying == true) }?.id } else null
         if (open != null) {
             raise(open)
             return AppOpening.Raised(open)
         }
         val missing = app.guestLifecycle.startIfReady()
-        return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action, tell)) else AppOpening.Missing(missing)
+        return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action, tell, reuse = shell && any)) else AppOpening.Missing(missing)
     }
 
     /** Starts entry [app]; it becomes a recent app. */
-    internal fun launch(app: String, action: String, tell: Boolean = true): Launch {
+    internal fun launch(app: String, action: String, tell: Boolean = true, reuse: Boolean = false): Launch {
         catalog.launched(app)
         shortcuts.update()
-        return launches.start(app, action).also { if (tell) launched(it.id) }
+        return launches.start(app, action, reuse = reuse).also { if (tell) launched(it.id) }
     }
 
     /** The app-list entry toplevel [window] belongs to, if the list has it. */

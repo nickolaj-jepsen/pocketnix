@@ -39,6 +39,9 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
     // The decoder's thread from here on.
     private var layer: SurfaceControl? = null
 
+    /** Whether [layer] can be seen. */
+    private var visible = true
+
     /** Hears of [layer]'s first picture. */
     private var first: FirstPicture? = null
     private var viewWidth = 0
@@ -88,7 +91,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         GuiStats.add("videoUnits")
         GuiStats.add("videoBytes", unit.data.size.toLong())
         if (unit.keyframe) GuiStats.add("videoKeyframes")
-        if (layer == null) {
+        if (layer == null || !visible) {
             flow.dropped(unit.seq)
             return@post
         }
@@ -135,6 +138,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         post("attach") {
             releaseLayer()
             layer = made
+            visible = true
             first = FirstPicture(drawn)
             viewWidth = width
             viewHeight = height
@@ -146,16 +150,28 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         }
     }
 
+    override fun visible(on: Boolean) = post("visible") {
+        if (visible == on) return@post
+        visible = on
+        if (layer == null) return@post
+        // The last picture stays on the layer.
+        if (on) flow.show() else hide()
+    }
+
     override fun detach() {
         parent = null
         post("detach") {
-            epoch++
-            flow.hide()
-            stopDecoder()
-            needKeyframe = true
-            keyframeAsked = false
+            hide()
             releaseLayer()
         }
+    }
+
+    private fun hide() {
+        epoch++
+        flow.hide()
+        stopDecoder()
+        needKeyframe = true
+        keyframeAsked = false
     }
 
     private fun releaseLayer() {

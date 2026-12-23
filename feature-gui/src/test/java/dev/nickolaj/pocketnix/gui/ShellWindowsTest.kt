@@ -272,6 +272,15 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
+    fun anAppOpenedBeforeTheReplayGoesToItsWindow() {
+        session.shell = true
+        val launch = (session.openApp("foot") as AppOpening.Launched).launch
+        connect { toplevel(FOOT, "one", app = "foot").toplevel(TERM, "two", app = "foot") }
+        awaitTrue("the window") { launch.state.value == LaunchState.Activated(TERM) }
+        assertFalse(heard.any { it.optString("type") == "launch" })
+    }
+
+    @Test
     fun aNewWindowOrAnActionLaunchesAnOpenApp() {
         connect { toplevel(FOOT, "one", app = "foot") }
         assertTrue(session.openApp("foot", newWindow = true) is AppOpening.Launched)

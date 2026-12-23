@@ -41,6 +41,21 @@ class LaunchesTest {
     }
 
     @Test
+    fun aTapBeforeTheReplayGoesToTheWindowItsAppHas() {
+        val open = launches.start("foot", reuse = true)
+        val another = launches.start("foot")
+        val none = launches.start("gtk", reuse = true)
+        launches.connected("i1")
+        launches.ready(mapOf("foot" to 7))
+        assertEquals(LaunchState.Activated(7), open.state.value)
+        assertEquals(LaunchState.Pending, another.state.value)
+        assertEquals(LaunchState.Pending, none.state.value)
+        assertEquals("i1", another.sentTo)
+        assertEquals("i1", none.sentTo)
+        assertNull(open.sentTo)
+    }
+
+    @Test
     fun aLaunchStillWaitingIsSentAgainAfterEveryReplay() {
         connect()
         launches.ready()

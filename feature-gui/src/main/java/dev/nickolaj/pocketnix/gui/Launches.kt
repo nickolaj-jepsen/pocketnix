@@ -44,7 +44,14 @@ sealed interface LaunchState {
 }
 
 /** One start of app-list entry [app], with [action] ("" for none), its windows going to [tab]. */
-class Launch internal constructor(val id: String, val app: String, val action: String, val tab: String) {
+class Launch internal constructor(
+    val id: String,
+    val app: String,
+    val action: String,
+    val tab: String,
+    /** A window the app already has will do. */
+    internal val reuse: Boolean = false
+) {
     private val _state = MutableStateFlow<LaunchState>(LaunchState.Pending)
     val state: StateFlow<LaunchState> = _state.asStateFlow()
 
@@ -84,8 +91,8 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
     // Cancelled while disconnected after reaching [instance]: told after the next replay of that instance.
     private val cancelLater = LinkedHashSet<String>()
 
-    @Synchronized fun start(app: String, action: String = "", tab: String = ""): Launch {
-        val l = Launch(newId(), app, action, tab)
+    @Synchronized fun start(app: String, action: String = "", tab: String = "", reuse: Boolean = false): Launch {
+        val l = Launch(newId(), app, action, tab, reuse)
         launches[l.id] = l
         if (ready) sendLaunch(l)
         return l
@@ -132,12 +139,20 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
         for (l in launches.values.toList()) l.set(LaunchState.Failed(LaunchState.SWITCHED, ""))
     }
 
-    /** The replay ended: tells of cancels it missed and sends every launch still waiting. */
-    @Synchronized fun ready() {
+    /**
+     * The replay ended: tells of cancels it missed and sends every launch still waiting. One that was never sent and may
+     * [Launch.reuse] a window ends with the one its app has in [open], the newest window of each app.
+     */
+    @Synchronized fun ready(open: Map<String, Int> = emptyMap()) {
         ready = true
         for (id in cancelLater) send(Gui.launchCancel(id))
         cancelLater.clear()
-        for (l in launches.values) if (!l.state.value.ended) sendLaunch(l)
+        // A copy: who follows one may forget it as it hears.
+        for (l in launches.values.toList()) {
+            if (l.state.value.ended) continue
+            val window = if (l.reuse && l.sentTo == null) open[l.app] else null
+            if (window != null) l.set(LaunchState.Activated(window)) else sendLaunch(l)
+        }
     }
 
     /** A toplevel arrived; returns the launch it ended, if this was a window naming a launch that waited. */

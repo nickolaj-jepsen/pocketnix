@@ -68,6 +68,7 @@ class VideoBackendTest {
         }
     }.also { agents += it }
 
+    @Volatile private var seen = true
     private val output = object : VideoOutput {
         override fun streamStarted(width: Int, height: Int) {
             outputs += "started ${width}x$height"
@@ -86,6 +87,9 @@ class VideoBackendTest {
         }
 
         override fun attach(parent: SurfaceControl, width: Int, height: Int, drawn: () -> Unit) {}
+        override fun visible(on: Boolean) {
+            seen = on
+        }
         override fun detach() {}
         override fun describe() = "fake"
     }
@@ -381,6 +385,15 @@ class VideoBackendTest {
         backend.send(Gui.key(Video.WINDOW, 30, true))
         s.next(GuiWire.KEY)
         assertNull(generateSequence { s.received.poll() }.firstOrNull { it.type == GuiWire.JSON && JSONObject(String(it.payload)).optString("type") == "output" })
+    }
+
+    @Test
+    fun aViewOutOfSightIsUnseenUntilItIsBack() {
+        up()
+        backend.windowState(host, WindowState(Video.WINDOW, 1000, 2000, 2f, focused = false, visible = false, maximized = true))
+        assertFalse(seen)
+        viewIs(1000, 2000)
+        assertTrue(seen)
     }
 
     @Test
