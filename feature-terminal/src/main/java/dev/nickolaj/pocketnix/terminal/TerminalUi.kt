@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.content.Context
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -112,11 +113,12 @@ class TerminalUi(
     settings: TerminalSettings,
     actions: TerminalActions,
     /** The active engine's. */
-    private val capabilities: StateFlow<EngineCapabilities>
+    private val capabilities: StateFlow<EngineCapabilities>,
+    density: (Context) -> Float = { it.resources.displayMetrics.density }
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
-    private val screen = TerminalPages(feature, this, control, settings, actions, scope)
+    private val screen = TerminalPages(feature, this, control, settings, actions, scope, density)
     private val _composerOpen = MutableStateFlow(false)
 
     /** Whether the composer shows under the extra keys. */

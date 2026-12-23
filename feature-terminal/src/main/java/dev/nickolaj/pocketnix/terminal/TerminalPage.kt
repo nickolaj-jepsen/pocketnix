@@ -40,6 +40,7 @@ internal class TerminalPage(
     private val settings: TerminalSettings,
     private val actions: TerminalActions,
     scope: CoroutineScope,
+    density: Float,
     private val post: (View, () -> Unit) -> Unit
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
@@ -49,8 +50,15 @@ internal class TerminalPage(
     /** See [TerminalPages.draft]. */
     val draft = screen.draft(tab)
 
-    /** Where the terminal is in [view]; the strip alone decides its width. */
-    val place = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
+    private val gapBelow = (GAP_Y_DP * density).toInt()
+
+    /** Where the terminal is in [view]: clear of the frame's border and rounded corners. */
+    val place = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+        leftMargin = (GAP_X_DP * density).toInt()
+        rightMargin = leftMargin
+        topMargin = gapBelow
+        bottomMargin = gapBelow
+    }
     private var flags = PageFlags()
     private var menu: ContextMenu? = null
     private var drawn = false
@@ -73,7 +81,7 @@ internal class TerminalPage(
         showTab()
         follow(terminal.typeface, "font") { controller.setTypeface(it) }
         follow(terminal.themeRevision, "colours") {
-            // It shows below the terminal while the keyboard goes away.
+            // It shows around the terminal, and below it while the keyboard goes away.
             root.setBackgroundColor(terminal.background)
             controller.redraw()
         }
@@ -125,7 +133,7 @@ internal class TerminalPage(
     }
 
     override fun covered(px: Int) = guard("the terminal page's height") {
-        val bottom = px.coerceAtLeast(0)
+        val bottom = px.coerceAtLeast(0) + gapBelow
         if (released || place.bottomMargin == bottom) return@guard
         place.bottomMargin = bottom
         controller.view?.layoutParams = place
@@ -174,7 +182,7 @@ internal class TerminalPage(
         m.open(x, y)
     }
 
-    /** Drops from a point in the page, where its [view] is. */
+    /** Drops from a point in the terminal, where its [view] is. */
     private inner class ContextMenu(context: Context) {
         private var open by mutableStateOf(false)
         val place = FrameLayout.LayoutParams(1, 1)
@@ -193,8 +201,8 @@ internal class TerminalPage(
         }
 
         fun open(x: Int, y: Int) {
-            place.leftMargin = x
-            place.topMargin = y
+            place.leftMargin = this@TerminalPage.place.leftMargin + x
+            place.topMargin = this@TerminalPage.place.topMargin + y
             view.layoutParams = place
             open = true
         }
@@ -203,5 +211,11 @@ internal class TerminalPage(
             open = false
             controller.clearStoredSelection()
         }
+    }
+
+    private companion object {
+        // Together they keep the first cell out of the corner's arc, which is round over 16 dp.
+        const val GAP_X_DP = 6
+        const val GAP_Y_DP = 4
     }
 }

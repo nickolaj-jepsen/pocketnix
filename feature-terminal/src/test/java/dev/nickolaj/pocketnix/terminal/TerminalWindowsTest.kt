@@ -54,7 +54,7 @@ class TerminalWindowsTest {
         Knob("textSize", KnobType.INT, 20, Visibility.Always, KnobScope.LIVE, perGuest = false),
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities) }
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { 1f }) }
 
     @After
     fun tearDown() {

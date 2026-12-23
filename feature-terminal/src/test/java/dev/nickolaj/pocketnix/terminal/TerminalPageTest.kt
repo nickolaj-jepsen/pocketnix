@@ -54,7 +54,7 @@ class TerminalPageTest {
     private val actions = TerminalActions(ContextWrapper(null), scope, harness.control, NoLinks)
     private val ui = TerminalUi(feature, harness.control, scope, settings, actions, MutableStateFlow(EngineCapabilities.REMOTE))
     private val posted = mutableListOf<() -> Unit>()
-    private val screen = TerminalPages(feature, ui, harness.control, settings, actions, scope) { _, run -> posted += run }
+    private val screen = TerminalPages(feature, ui, harness.control, settings, actions, scope, { 2f }) { _, run -> posted += run }
     private val activity = ContextWrapper(null)
 
     private val shown = PageFlags(visible = true)
@@ -258,10 +258,17 @@ class TerminalPageTest {
     @Test
     fun theKeyboardTakesFromTheTerminalsBottom() {
         val page = page(open())
+        assertEquals(8, page.place.bottomMargin)
         page.covered(300)
-        assertEquals(300, page.place.bottomMargin)
+        assertEquals(308, page.place.bottomMargin)
         page.covered(0)
-        assertEquals(0, page.place.bottomMargin)
+        assertEquals(8, page.place.bottomMargin)
+    }
+
+    @Test
+    fun theTerminalStandsClearOfTheFramesCorners() {
+        val place = page(open()).place
+        assertEquals(listOf(12, 8, 12), listOf(place.leftMargin, place.topMargin, place.rightMargin))
     }
 
     @Test

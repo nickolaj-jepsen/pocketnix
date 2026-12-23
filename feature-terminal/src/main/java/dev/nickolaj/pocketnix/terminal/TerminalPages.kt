@@ -36,6 +36,7 @@ internal class TerminalPages(
     private val actions: TerminalActions,
     /** The app's, which the pages' own scopes come from. */
     private val scope: CoroutineScope,
+    private val density: (Context) -> Float,
     /** Runs something on the main thread later, for a view. */
     private val post: (View, () -> Unit) -> Unit = { view, run -> view.post(run) }
 ) {
@@ -86,7 +87,7 @@ internal class TerminalPages(
             modifiersChanged()
             pagesContext = WeakReference(context)
         }
-        TerminalPage(context, host, tab, terminal, this, settings, actions, scope, post).also { pages += it }
+        TerminalPage(context, host, tab, terminal, this, settings, actions, scope, density(context), post).also { pages += it }
     }
 
     /** Opens the keyboard for the page the person works in. */
