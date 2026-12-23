@@ -48,7 +48,12 @@ class MainActivity : ComponentActivity() {
         val inShell = vm.settings[KnobRegistry.shell]
         lifecycleScope.launch {
             vm.settings.flow(KnobRegistry.shell).first { it != inShell }
-            guard("changing the main screen") { recreate() }
+            guard("changing the main screen") {
+                // The new activity gets the same intent, whose notification was answered by this one.
+                intent.removeExtra(TabAlerts.EXTRA_TAB)
+                intent.removeExtra(GuestNotificationReceiver.EXTRA_ID)
+                recreate()
+            }
         }
         // Through the feature: making it applies the saved terminal colours.
         systemBars(dark = if (inShell) resources.configuration.isNightModeActive else isDarkBackground(terminal.background))
