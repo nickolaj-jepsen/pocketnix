@@ -7,7 +7,6 @@ import android.util.Log
 import android.view.PointerIcon
 import android.view.SurfaceControl
 import android.view.View
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
@@ -15,6 +14,8 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageHost
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -284,12 +285,16 @@ class VideoBackend internal constructor(
 
     // --- The tab ---
 
-    override fun tabView(context: Context, id: Int): View {
-        val t = VideoTabView(context, this, id)
+    override fun tabView(context: Context, id: Int): View = desktopView(context, null).view
+
+    /** The desktop's view on [page] of the shell's strip, or in a terminal tab for null; its `view` goes to [release] after. */
+    internal fun desktopView(context: Context, page: PageHost?): VideoTabView {
+        val t = VideoTabView(context, this, Video.WINDOW, page)
         host?.dismiss()
         host = t
         t.message(message)
-        return t.view.also { it.tag = t }
+        t.view.tag = t
+        return t
     }
 
     override fun release(view: View) {
@@ -423,48 +428,30 @@ class VideoBackend internal constructor(
     }
 }
 
-/** The desktop in a terminal tab, shown in place of the TerminalView while its tab is selected. */
-internal class VideoTabView(context: Context, private val session: VideoBackend, override val windowId: Int) : WindowHost {
+/** The desktop in the main screen: in a terminal tab, shown in place of the TerminalView while its tab is selected, or on [page] of the shell's strip. */
+internal class VideoTabView(context: Context, session: VideoBackend, override val windowId: Int, page: PageHost?) : WindowHost {
     val view: FrameLayout = FrameLayout(context)
     private var bound = true
+    private var released = false
+    private val presence = ViewPresence("desktop", view, page) { bound }
     private val note = TextView(context).apply {
         setTextColor(android.graphics.Color.WHITE)
         gravity = android.view.Gravity.CENTER
         visibility = View.GONE
     }
 
-    override val surface: WindowSurface = WindowSurface(context, session, this, { bound }) { attached ->
-        WindowSurface.Flags(focused = attached && view.hasWindowFocus(), visible = attached, maximized = true)
-    }
-
-    private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        guard("desktop: focus") {
-            surface.ime.windowFocus(focused)
-            surface.pushState()
-            if (focused && bound) surface.input.focused()
-        }
-    }
+    override val surface: WindowSurface = WindowSurface(context, session, this, { bound }, mayType = { presence.focused }, flags = presence::windowFlags)
 
     init {
-        val s = surface.view
-        s.setOnKeyListener { _, _, e -> guard("desktop: key", false) { bound && surface.key(e) } }
         // The picture has the cursor in it.
-        s.pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+        surface.view.pointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
         view.setBackgroundColor(android.graphics.Color.BLACK)
-        view.addView(surface.root)
+        presence.show(surface)
         view.addView(note, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {
-                v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
-                // Keys go to the focused view: take it from the terminal once Compose has placed this.
-                s.post { s.requestFocus() }
-            }
-
-            override fun onViewDetachedFromWindow(v: View) {
-                v.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
-            }
-        })
     }
+
+    /** What the strip says of the page. */
+    fun flags(f: PageFlags) = presence.flags(f)
 
     /** The tab's message over the picture; null for none. */
     fun message(text: String?) {
@@ -472,8 +459,10 @@ internal class VideoTabView(context: Context, private val session: VideoBackend,
         note.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
-    /** The tab stopped showing. */
+    /** Stopped showing. Can be called again. */
     fun release() = guard("desktop: release") {
+        if (released) return@guard
+        released = true
         surface.release()
         bound = false
     }
@@ -489,8 +478,10 @@ internal class VideoTabView(context: Context, private val session: VideoBackend,
 
     override fun cursor(name: String) {}
 
-    // A tab has nothing to minimize to, and is no place for full screen.
+    // There's nothing to minimize to.
     override fun minimize() {}
 
-    override fun fullscreen(on: Boolean) {}
+    override fun fullscreen(on: Boolean) = presence.fullscreen(on)
+
+    override fun drawn() = presence.drawn()
 }

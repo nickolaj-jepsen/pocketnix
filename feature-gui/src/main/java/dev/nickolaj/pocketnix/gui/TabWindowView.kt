@@ -3,65 +3,44 @@ package dev.nickolaj.pocketnix.gui
 import android.content.Context
 import android.graphics.Color
 import android.view.PointerIcon
-import android.view.View
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageHost
 
 /**
- * A guest window in a terminal tab, shown in place of the TerminalView
- * while its tab is selected: what [GuiWindowActivity] does for a window
- * with its own task. Made when the tab shows and [release]d when it stops
- * showing; the window itself stays in the session.
+ * A guest window in the main screen: in a terminal tab, shown in place of the
+ * TerminalView while its tab is selected, or on [page] of the shell's strip.
+ * It's what [GuiWindowActivity] is for a window with its own task. Made when
+ * it's to show and [release]d after; the window itself stays in the session.
  */
-internal class TabWindowView(context: Context, private val session: GuiSession, override val windowId: Int) : WindowHost {
+internal class TabWindowView(context: Context, private val session: GuiSession, override val windowId: Int, page: PageHost? = null) : WindowHost {
     val view: FrameLayout = FrameLayout(context)
     private var bound = false
+    private var released = false
+    private val presence = ViewPresence("tab window ${windowId.u}", view, page) { bound }
 
-    override val surface: WindowSurface = WindowSurface(context, session, this, { bound }) { attached ->
-        WindowSurface.Flags(
-            focused = attached && view.hasWindowFocus(),
-            visible = attached,
-            // Tiled into the terminal screen: no shadows or rounded corners to draw.
-            maximized = true
-        )
-    }
-
-    private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        guard("tab window ${windowId.u}: focus") {
-            surface.ime.windowFocus(focused)
-            surface.pushState()
-            if (focused && bound) surface.input.focused()
-        }
-    }
+    override val surface: WindowSurface = WindowSurface(context, session, this, { bound }, mayType = { presence.focused }, flags = presence::windowFlags)
 
     init {
         bound = session.bindTab(this, windowId)
-        val s = surface.view
-        s.setOnKeyListener { _, _, e -> guard("tab window ${windowId.u}: key", false) { bound && surface.key(e) } }
         view.setBackgroundColor(Color.BLACK)
-        view.addView(surface.root)
-        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {
-                v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
-                // Keys go to the focused view: take it from the terminal once Compose has placed this.
-                s.post { s.requestFocus() }
-            }
-
-            override fun onViewDetachedFromWindow(v: View) {
-                v.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
-            }
-        })
+        presence.show(surface)
     }
 
-    /** The tab stopped showing. */
+    /** What the strip says of the page. */
+    fun flags(f: PageFlags) = presence.flags(f)
+
+    /** Lets go of the window, unless another view has it by now. Can be called again. */
     fun release() = guard("tab window ${windowId.u}: release") {
+        if (released) return@guard
+        released = true
         surface.release()
         if (bound) session.unbind(this, userClosed = false)
         bound = false
     }
 
-    // The tab bar drops the tab, and with it this view.
+    // The main screen drops the tab or page, and with it this view.
     override fun dismiss() {
         bound = false
     }
@@ -76,8 +55,10 @@ internal class TabWindowView(context: Context, private val session: GuiSession, 
         surface.cursor(name)
     }
 
-    // A tab has nothing to minimize to, and is no place for full screen.
+    // There's nothing to minimize to.
     override fun minimize() {}
 
-    override fun fullscreen(on: Boolean) {}
+    override fun fullscreen(on: Boolean) = presence.fullscreen(on)
+
+    override fun drawn() = presence.drawn()
 }

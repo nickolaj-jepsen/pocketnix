@@ -43,7 +43,9 @@ internal class WindowIme(
     private val input: WindowInput,
     private val zoom: Zoom,
     /** Whether the window shows in [view], so the IME can place things at its text cursor. */
-    private val anchored: Boolean = true
+    private val anchored: Boolean = true,
+    /** Whether the window may take the view focus, and show or hide the keyboard ([WindowKeyboard]). */
+    mayType: () -> Boolean = { true }
 ) {
     private val imm = view.context.getSystemService(InputMethodManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -62,15 +64,28 @@ internal class WindowIme(
     private var generation = 0
     private var batch = 0
 
-    // The keyboard was opened with the button, so a session's end leaves it up.
-    private var userOpened = false
+    private val keyboard = WindowKeyboard(
+        object : WindowKeyboard.Phone {
+            override val up get() = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+            override val windowFocused get() = view.hasWindowFocus()
+            override fun focusView() {
+                if (!view.isFocused) view.requestFocus()
+            }
 
-    // Whether the keyboard was up when the window lost focus mid-session: the session that
-    // follows focus coming back gets that, not a fresh keyboard, as Android's own fields do.
-    private var restore: Boolean? = null
+            override fun show() {
+                imm.showSoftInput(view, 0)
+            }
 
-    // The keyboard button's show (or hide) waiting for window focus.
-    private var pendingKeyboard: Boolean? = null
+            override fun hide() {
+                imm.hideSoftInputFromWindow(view.windowToken, 0)
+            }
+
+            override fun post(block: () -> Unit) {
+                main.post { guard("window ${window.u}: keyboard", block) }
+            }
+        },
+        mayType
+    )
     private var extractToken = -1
     private var monitorCursor = false
     private var reported = IntArray(4) { -2 }
@@ -86,9 +101,7 @@ internal class WindowIme(
                 main.removeCallbacks(resync)
                 model.reset(if (s.text != null) TextInputModel.Target.CLIENT else TextInputModel.Target.BLIND, s)
                 restart()
-                if (!view.isFocused) view.requestFocus()
-                if (restore != false) imm.showSoftInput(view, 0)
-                restore = null
+                keyboard.sessionStarted()
             } else {
                 state = s
                 when (model.client(s)) {
@@ -114,7 +127,7 @@ internal class WindowIme(
             main.removeCallbacks(resync)
             model.reset(TextInputModel.Target.KEYS)
             restart()
-            if (!userOpened) imm.hideSoftInputFromWindow(view.windowToken, 0)
+            keyboard.sessionEnded()
         }
     }
 
@@ -145,42 +158,19 @@ internal class WindowIme(
      * From a menu, whose popup holds window focus and so the IME, it
      * happens once focus is back.
      */
-    fun toggleKeyboard() {
-        val show = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != true
-        if (view.hasWindowFocus()) keyboard(show) else pendingKeyboard = show
-    }
+    fun toggleKeyboard() = keyboard.toggle()
 
-    private fun keyboard(show: Boolean) {
-        if (!show) {
-            userOpened = false
-            imm.hideSoftInputFromWindow(view.windowToken, 0)
-            return
-        }
-        userOpened = true
-        restore = null
-        if (!view.isFocused) view.requestFocus()
-        imm.showSoftInput(view, 0)
-    }
-
-    /** The keyboard went away, by any means: a session's end hides it again. */
-    fun keyboardHidden() {
-        userOpened = false
-    }
+    /** The keyboard went away, by any means. */
+    fun keyboardHidden() = keyboard.hidden()
 
     /** The window gained or lost Android's window focus. */
-    fun windowFocus(focused: Boolean) {
-        if (!focused && state.active) restore = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-        val show = pendingKeyboard ?: return
-        if (!focused) return
-        pendingKeyboard = null
-        // Posted: while focus listeners run, the IMM may not serve the view yet.
-        main.post { guard("window ${window.u}: keyboard") { if (view.hasWindowFocus()) keyboard(show) } }
-    }
+    fun windowFocus(focused: Boolean) = keyboard.windowFocus(focused, inSession = state.active)
 
-    /** A touch went down on the window: a text field it focuses brings the keyboard up. */
-    fun touched() {
-        restore = null
-    }
+    /** The window's page in the shell gained or lost the strip's focus. */
+    fun pageFocus(focused: Boolean) = keyboard.pageFocus(focused)
+
+    /** A touch went down on the window. */
+    fun touched() = keyboard.touched()
 
     // --- Keys ---
 

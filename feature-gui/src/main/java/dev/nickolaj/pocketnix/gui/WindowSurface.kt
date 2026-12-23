@@ -35,6 +35,8 @@ class WindowSurface internal constructor(
     private val bound: () -> Boolean,
     /** Set when [root] goes on a monitor, with the phone as its trackpad and keyboard. */
     private val remote: Remote? = null,
+    /** Whether the window may take the view focus, and show or hide the phone keyboard. */
+    private val mayType: () -> Boolean = { true },
     /** The host's part of the `window` message, given whether the surface exists. */
     private val flags: (attached: Boolean) -> Flags
 ) {
@@ -66,7 +68,7 @@ class WindowSurface internal constructor(
     var scale = remote?.monitor?.scale ?: density
         private set
     internal val input = WindowInput(id, session::send, { scale }, zoom)
-    internal val ime = WindowIme(remote?.pad ?: view, id, session, input, zoom, anchored = remote == null)
+    internal val ime = WindowIme(remote?.pad ?: view, id, session, input, zoom, anchored = remote == null, mayType)
 
     /** The view's size in pixels: the window's, before zoom. */
     var width = 0
@@ -173,7 +175,7 @@ class WindowSurface internal constructor(
             defaultFocusHighlightEnabled = false
             setOnTouchListener { v, e ->
                 // The listener consumes the touch, so the view never takes focus itself.
-                if (!v.isFocused) v.requestFocus()
+                if (!v.isFocused && mayType()) v.requestFocus()
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
                 guard("window ${id.u}: touch", false) { bound() && touch(e) }
             }
