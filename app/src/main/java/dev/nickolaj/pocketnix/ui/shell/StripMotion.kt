@@ -1,0 +1,147 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sign
+
+/**
+ * The strip's motion: it follows a finger, then springs to a page. Positions are [StripGeometry]'s. Times are in
+ * nanoseconds of one clock, which the caller reads.
+ */
+class StripMotion(private val density: Float) {
+    var position = 0f
+        private set
+    var zoom = 1f
+        private set
+
+    /** [StripGeometry.pitch]. */
+    var pitch = 1f
+
+    /** The index of the last page. */
+    var last = 0
+        private set
+
+    // Where the strip would be under the finger if its ends didn't resist, at the start of the drag.
+    private var grabbed: Float? = null
+    private var flight: Flight? = null
+    private var restZoom = 1f
+
+    val dragging: Boolean get() = grabbed != null
+    val moving: Boolean get() = dragging || flight != null
+
+    /** The page it flies to; null under a finger and at rest. */
+    val target: Int? get() = flight?.to
+
+    // Critically damped: it passes the target only with a fling's speed.
+    private data class Flight(val from: Float, val speed: Float, val to: Int, val zoomFrom: Float, val zoomTo: Float, val start: Long) {
+        fun seconds(now: Long) = ((now - start) / 1e9f).coerceAtLeast(0f)
+
+        fun position(t: Float) = to + (from - to + push * t) * exp(-STIFFNESS * t)
+
+        fun speed(t: Float) = (speed - STIFFNESS * push * t) * exp(-STIFFNESS * t)
+
+        fun zoom(t: Float) = zoomTo + (zoomFrom - zoomTo) * (1 + STIFFNESS * t) * exp(-STIFFNESS * t)
+
+        private val push get() = speed + STIFFNESS * (from - to)
+    }
+
+    private fun step() = (pitch * zoom).coerceAtLeast(1f)
+
+    /** A finger takes the strip, at rest or in flight. */
+    fun grab() {
+        flight = null
+        grabbed = when {
+            position < 0 -> position / RESISTANCE
+            position > last -> last + (position - last) / RESISTANCE
+            else -> position
+        }
+    }
+
+    /** The finger is [dx] pixels from where it was at [grab]. */
+    fun drag(dx: Float) {
+        val p = (grabbed ?: return) - dx / step()
+        position = when {
+            p < 0 -> p * RESISTANCE
+            p > last -> last + (p - last) * RESISTANCE
+            else -> p
+        }
+    }
+
+    /** The finger let go at [vx] pixels a second. Returns the page the strip flies to, any number of pages away. */
+    fun release(vx: Float, now: Long): Int {
+        val from = grabbed ?: return target ?: position.roundToInt()
+        val v = if (abs(vx) >= MIN_FLING_DP * density && vx.isFinite()) -vx / step() else 0f
+        val to = if (v == 0f) position.roundToInt() else flingTarget(from, v)
+        fly(to, v, now, restZoom)
+        return to.coerceIn(0, last)
+    }
+
+    private fun flingTarget(from: Float, v: Float): Int {
+        val projected = (position + v * PROJECTION_S).roundToInt()
+        // Never back against the fling, however far the finger had gone the other way.
+        val to = if (v > 0) maxOf(projected, ceil(position).toInt()) else minOf(projected, floor(position).toInt())
+        // A fling always gets somewhere, though the finger caught the strip a hair before the page it came from.
+        return if (to == from.roundToInt() && sign(position - from) == sign(v)) to + sign(v).toInt() else to
+    }
+
+    /** The touch was taken away: back to where it was grabbed. Returns that page. */
+    fun cancel(now: Long): Int {
+        val to = (grabbed ?: return target ?: position.roundToInt()).roundToInt().coerceIn(0, last)
+        fly(to, 0f, now, restZoom)
+        return to
+    }
+
+    /** Springs to page [to] and [zoomTo], from any finger and at the speed it has. */
+    fun go(to: Int, now: Long, zoomTo: Float = restZoom) = fly(to, flight?.let { it.speed(it.seconds(now)) } ?: 0f, now, zoomTo)
+
+    private fun fly(to: Int, speed: Float, now: Long, zoomTo: Float) {
+        grabbed = null
+        restZoom = zoomTo
+        flight = Flight(position, speed, to.coerceIn(0, last), zoom, zoomTo, now)
+    }
+
+    /** Rests on page [to] at once. */
+    fun jump(to: Int) {
+        grabbed = null
+        flight = null
+        position = to.coerceIn(0, last).toFloat()
+        zoom = restZoom
+    }
+
+    /** Moves the flight on to [now]. False once it's at rest, or when nothing flies. */
+    fun frame(now: Long): Boolean {
+        val f = flight ?: return false
+        val t = f.seconds(now)
+        position = f.position(t)
+        zoom = f.zoom(t)
+        val there = t > MIN_FLIGHT_S && abs(position - f.to) * step() < REST_PX && abs(zoom - f.zoomTo) < REST_ZOOM
+        if (there || t > MAX_FLIGHT_S) jump(f.to)
+        return flight != null
+    }
+
+    /** The pages changed: they are [last] + 1, and what stood under the finger is [by] further on ([reanchor]). */
+    fun pagesChanged(last: Int, by: Int) {
+        this.last = last.coerceAtLeast(0)
+        position += by
+        grabbed = grabbed?.plus(by)
+        flight = flight?.let { it.copy(from = it.from + by, to = (it.to + by).coerceIn(0, this.last)) }
+        if (!moving) position = position.coerceIn(0f, this.last.toFloat())
+    }
+
+    companion object {
+        /** How much of the finger's way the strip follows past its ends. */
+        const val RESISTANCE = 0.25f
+        const val MIN_FLING_DP = 350
+
+        /** How long a fling is taken to go on at its speed, to choose the page. */
+        const val PROJECTION_S = 0.18f
+        private const val STIFFNESS = 16f
+        private const val MIN_FLIGHT_S = 0.1f
+        private const val MAX_FLIGHT_S = 1.5f
+        private const val REST_PX = 0.5f
+        private const val REST_ZOOM = 0.001f
+    }
+}

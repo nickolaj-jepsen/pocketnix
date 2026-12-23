@@ -1,0 +1,78 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StripGeometryTest {
+    // In the overview a page is 600 x 1200, with a pitch of 606, its top at 100.
+    private val g = StripGeometry(width = 1000f, height = 2000f, gap = 10f, count = 4, overviewTop = 100f)
+
+    @Test
+    fun aPageStandsAPitchFromTheNext() {
+        assertEquals(0f, g.translationX(1, 1f, 1f), 0.01f)
+        assertEquals(1010f, g.translationX(2, 1f, 1f), 0.01f)
+        assertEquals(-505f, g.translationX(1, 1.5f, 1f), 0.01f)
+    }
+
+    @Test
+    fun zoomedOutPagesStandCloser() {
+        assertEquals(606f, g.translationX(2, 1f, 0.6f), 0.01f)
+    }
+
+    @Test
+    fun theOverviewsPagesStandUnderItsTop() {
+        assertEquals(0f, g.translationY(1f), 0.01f)
+        // Scaled about its middle alone, the page's top edge would be at 400.
+        assertEquals(-300f, g.translationY(0.6f), 0.01f)
+    }
+
+    @Test
+    fun aPageIsOnScreenWhileAPartOfItIs() {
+        assertTrue(g.onScreen(1, 1f, 1f))
+        assertFalse(g.onScreen(2, 1f, 1f))
+        assertTrue(g.onScreen(2, 1.02f, 1f))
+        assertTrue(g.onScreen(2, 1f, 0.6f))
+        assertFalse(g.onScreen(3, 1f, 0.6f))
+        assertFalse(g.onScreen(4, 3.5f, 1f))
+    }
+
+    @Test
+    fun aPointInTheOverviewHitsThePageThere() {
+        assertEquals(1, g.pageAt(500f, 700f, 1f, 0.6f))
+        assertEquals(2, g.pageAt(900f, 700f, 1f, 0.6f))
+        assertEquals("the caption", 0, g.pageAt(100f, 50f, 1f, 0.6f))
+    }
+
+    @Test
+    fun aPointBelowThePagesOrPastTheEndsHitsNone() {
+        assertNull(g.pageAt(500f, 1301f, 1f, 0.6f))
+        assertNull(g.pageAt(100f, 700f, 0f, 0.6f))
+        assertNull(g.pageAt(900f, 700f, 3f, 0.6f))
+    }
+
+    @Test
+    fun aStripWithoutASizeHasNothingToHit() {
+        assertNull(StripGeometry(0f, 0f, 0f, 3).pageAt(0f, 0f, 0f, 1f))
+    }
+
+    @Test
+    fun anInsertToTheLeftMovesThePositionAlong() {
+        assertEquals(1, reanchor(1.4f, listOf("a", "b", "c"), listOf("a", "x", "b", "c")))
+        assertEquals(0, reanchor(1.4f, listOf("a", "b", "c"), listOf("a", "b", "x", "c")))
+    }
+
+    @Test
+    fun aPageThatWentLeavesItsPlaceToItsLeftThenItsRight() {
+        assertEquals(-1, reanchor(1f, listOf("a", "b", "c"), listOf("a", "c")))
+        assertEquals(0, reanchor(0f, listOf("a", "b"), listOf("b")))
+    }
+
+    @Test
+    fun aWholeNewStripStartsAtItsFirstPage() {
+        assertEquals(-2, reanchor(2f, listOf("a", "b", "c"), listOf("x")))
+        assertEquals(0, reanchor(2f, emptyList<String>(), listOf("x")))
+    }
+}

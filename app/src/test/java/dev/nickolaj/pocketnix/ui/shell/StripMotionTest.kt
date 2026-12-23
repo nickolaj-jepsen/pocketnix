@@ -1,0 +1,212 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StripMotionTest {
+    private fun motion(at: Int = 0, last: Int = 5) = StripMotion(density = 2f).apply {
+        pitch = 1000f
+        pagesChanged(last, 0)
+        jump(at)
+    }
+
+    /** Runs the flight in frames of 10 ms, from 0 on, and hands every position to [each]. */
+    private fun StripMotion.land(each: (Float) -> Unit = {}): Long {
+        var now = 0L
+        while (frame(now)) {
+            each(position)
+            now += 10_000_000
+            assertTrue("still flying at $position", now < 5_000_000_000)
+        }
+        return now
+    }
+
+    private fun dragged(from: Int, dx: Float) = motion(from).apply {
+        grab()
+        drag(dx)
+    }
+
+    @Test
+    fun theStripFollowsTheFinger() {
+        val m = dragged(1, -400f)
+        assertEquals(1.4f, m.position, 0.001f)
+        m.drag(250f)
+        assertEquals(0.75f, m.position, 0.001f)
+    }
+
+    @Test
+    fun aZoomedOutStripFollowsTheFinger() {
+        val m = motion(1)
+        m.go(1, 0, 0.5f)
+        m.land()
+        m.grab()
+        m.drag(-250f)
+        assertEquals(1.5f, m.position, 0.001f)
+    }
+
+    @Test
+    fun theEndsResist() {
+        assertEquals(-0.1f, dragged(0, 400f).position, 0.001f)
+        assertEquals(5.1f, dragged(5, -400f).position, 0.001f)
+    }
+
+    @Test
+    fun aStripCaughtPastItsEndDoesNotJump() {
+        val m = dragged(0, 400f)
+        m.grab()
+        m.drag(0f)
+        assertEquals(-0.1f, m.position, 0.001f)
+    }
+
+    @Test
+    fun withoutAFlingItGoesToTheNearestPage() {
+        assertEquals(1, dragged(1, -400f).release(0f, 0))
+        assertEquals(2, dragged(1, -600f).release(0f, 0))
+        // 350 dp a second at this density is 700 px.
+        assertEquals(1, dragged(1, -400f).release(-699f, 0))
+    }
+
+    @Test
+    fun aFlingGoesToTheNextPageHoweverShortTheDrag() {
+        assertEquals(2, dragged(1, -30f).release(-701f, 0))
+        assertEquals(0, dragged(1, 30f).release(701f, 0))
+    }
+
+    @Test
+    fun aHardFlingCrossesSeveralPages() {
+        // 0.3 of a page dragged and 15 pages a second for 0.18 s.
+        assertEquals(3, dragged(0, -300f).release(-15_000f, 0))
+        assertEquals(5, dragged(0, -300f).release(-90_000f, 0))
+    }
+
+    @Test
+    fun aFlingBackEndsWhereTheDragBegan() {
+        assertEquals(1, dragged(1, -900f).release(701f, 0))
+    }
+
+    @Test
+    fun aFlingFromAHairBeforeThePageStillGetsPastIt() {
+        val m = motion(1)
+        m.go(2, 0)
+        var now = 0L
+        while (m.position < 1.98f) {
+            now += 10_000_000
+            m.frame(now)
+        }
+        assertTrue(m.moving)
+        m.grab()
+        m.drag(-5f)
+        assertEquals(3, m.release(-701f, 0))
+    }
+
+    @Test
+    fun aSpeedThatIsNoNumberIsNoFling() {
+        assertEquals(1, dragged(1, -100f).release(Float.NaN, 0))
+    }
+
+    @Test
+    fun aCancelledDragGoesBack() {
+        val m = dragged(1, -900f)
+        assertEquals(1, m.cancel(0))
+        m.land()
+        assertEquals(1f, m.position, 0f)
+    }
+
+    @Test
+    fun theSpringEndsAtRestOnItsPage() {
+        val m = motion()
+        m.go(3, 0, 0.6f)
+        assertEquals(3, m.target)
+        assertTrue(m.moving)
+        val took = m.land()
+        assertEquals(3f, m.position, 0f)
+        assertEquals(0.6f, m.zoom, 0f)
+        assertFalse(m.moving)
+        assertNull(m.target)
+        assertTrue("$took", took in 300_000_000..1_500_000_000)
+    }
+
+    @Test
+    fun theSpringDoesNotPassItsPageByItself() {
+        val m = motion()
+        m.go(2, 0)
+        var before = 0f
+        m.land {
+            assertTrue("$before then $it", it in before..2f)
+            before = it
+        }
+    }
+
+    @Test
+    fun aNewTargetKeepsTheSpeed() {
+        val m = motion()
+        m.go(1, 0)
+        m.frame(50_000_000)
+        val at = m.position
+        m.go(2, 50_000_000)
+        assertEquals(at, m.position, 0f)
+        m.frame(51_000_000)
+        // The spring to page 1 does 5.7 pages a second there; one from a standstill would have moved a tenth of this.
+        assertEquals(0.0059f, m.position - at, 0.0005f)
+    }
+
+    @Test
+    fun aFingerCatchesAFlyingStrip() {
+        val m = motion()
+        m.go(4, 0)
+        m.frame(50_000_000)
+        val at = m.position
+        m.grab()
+        assertTrue(m.dragging)
+        assertFalse(m.frame(60_000_000))
+        assertEquals(at, m.position, 0f)
+    }
+
+    @Test
+    fun aCaughtZoomGoesOnWhereItWasGoing() {
+        val m = motion(1)
+        m.go(1, 0, 0.6f)
+        m.frame(50_000_000)
+        m.grab()
+        m.release(0f, 0)
+        m.land()
+        assertEquals(0.6f, m.zoom, 0f)
+    }
+
+    @Test
+    fun aPageInsertedToTheLeftDoesNotMoveWhatTheFingerHolds() {
+        val m = dragged(1, -400f)
+        m.pagesChanged(last = 6, by = 1)
+        assertEquals(2.4f, m.position, 0.001f)
+        m.drag(-500f)
+        assertEquals(2.5f, m.position, 0.001f)
+    }
+
+    @Test
+    fun aFlightKeepsItsPageWhenOneIsInsertedToTheLeft() {
+        val m = motion()
+        m.go(2, 0)
+        m.pagesChanged(last = 6, by = 1)
+        m.land()
+        assertEquals(3f, m.position, 0f)
+    }
+
+    @Test
+    fun aStripAtRestStaysWithinFewerPages() {
+        val m = motion(at = 5)
+        m.pagesChanged(last = 2, by = 0)
+        assertEquals(2f, m.position, 0f)
+    }
+
+    @Test
+    fun aStripWithoutASizeCanBeDragged() {
+        val m = StripMotion(1f)
+        m.pitch = 0f
+        m.grab()
+        m.drag(-10f)
+        assertEquals(0, m.release(-5000f, 0))
+    }
+}

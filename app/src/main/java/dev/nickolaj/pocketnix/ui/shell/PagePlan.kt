@@ -1,0 +1,68 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import dev.nickolaj.pocketnix.coreui.PageFlags
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/** What decides which pages have a live view. Pages are indexes in [Strip.stops]. */
+data class PageInputs(
+    val count: Int,
+    /** The page the strip last came to rest on. */
+    val settled: Int,
+    val position: Float,
+    /** [StripMotion.target]. */
+    val target: Int? = null,
+    val moving: Boolean = false,
+    val overview: Boolean = false,
+    /** The pages of guest windows, whose buffers are what limits how many can live. */
+    val guests: Set<Int> = emptySet(),
+    /** The pages that have a live view now. */
+    val warm: Set<Int> = emptySet(),
+    /** Those of [warm] that have their first picture. */
+    val drawn: Set<Int> = emptySet(),
+    /** The settled page is to have the whole screen. */
+    val fullscreen: Boolean = false,
+    /** The activity is started. */
+    val started: Boolean = true,
+    /** The activity's window has the focus. */
+    val windowFocus: Boolean = true
+)
+
+/** The pages that are to have a live view, and what each is told. A page that isn't in it is let go. */
+fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
+    PageFlags(
+        focused = page == i.settled && i.started && i.windowFocus && !i.overview,
+        visible = i.started && (page == i.settled || i.moving || i.overview || page !in i.drawn),
+        fullscreen = page == i.settled && i.fullscreen
+    )
+}
+
+private fun warmPages(i: PageInputs): Set<Int> {
+    val landing = i.target ?: if (i.moving) i.position.roundToInt() else i.settled
+    // Pages a fling only passes show their stills.
+    val passing = abs(landing - i.position) > PASSING
+    val wanted = buildList {
+        add(landing)
+        add(i.settled)
+        if (i.moving && !passing) {
+            add(floor(i.position).toInt())
+            add(ceil(i.position).toInt())
+        }
+        add(landing + 1)
+        add(landing - 1)
+        // Letting one go takes a still, which would cost the motion a frame.
+        if (i.moving) addAll(i.warm.sortedBy { abs(it - i.position) })
+    }
+    val warm = LinkedHashSet<Int>()
+    for (page in wanted) {
+        if (page in 0 until i.count && (page !in i.guests || warm.count { it in i.guests } < MAX_GUEST_PAGES)) warm += page
+    }
+    return warm
+}
+
+/** A full-screen guest window's buffers take tens of megabytes, and the app's process may hold the VM. */
+const val MAX_GUEST_PAGES = 3
+
+private const val PASSING = 1.5f

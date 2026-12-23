@@ -1,0 +1,50 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Where the strip's pages stand, in pixels. A page is an index in [Strip.stops], laid out over the whole strip and only
+ * moved and scaled about its middle. A position counts pages: 1.5 is half way between the second and the third.
+ */
+data class StripGeometry(
+    val width: Float,
+    val height: Float,
+    /** Between two pages at full size. */
+    val gap: Float,
+    val count: Int,
+    /** What stands over the pages in the overview. */
+    val overviewTop: Float = 0f
+) {
+    /** From one page to the next at full size. */
+    val pitch: Float get() = width + gap
+
+    fun translationX(page: Int, position: Float, zoom: Float): Float = (page - position) * pitch * zoom
+
+    /** Takes the pages' top edge to [overviewTop] as [zoom] goes to [OVERVIEW_ZOOM]. */
+    fun translationY(zoom: Float): Float = top(zoom) - height * (1 - zoom) / 2
+
+    private fun top(zoom: Float) = overviewTop * (1 - zoom) / (1 - OVERVIEW_ZOOM)
+
+    fun onScreen(page: Int, position: Float, zoom: Float): Boolean = page in 0 until count && abs(translationX(page, position, zoom)) < width * (1 + zoom) / 2
+
+    /** The page at a point, with what stands over it; null below the pages and past the ends. */
+    fun pageAt(x: Float, y: Float, position: Float, zoom: Float): Int? {
+        val step = pitch * zoom
+        if (step <= 0 || y >= top(zoom) + height * zoom) return null
+        return (position + (x - width / 2) / step).roundToInt().takeIf { it in 0 until count }
+    }
+
+    companion object {
+        const val OVERVIEW_ZOOM = 0.6f
+        const val GAP_DP = 4
+    }
+}
+
+/** How many pages to add to [position] so that the page nearest it stays put when the pages [before] become [after]. One that went leaves its place to the one on its left, else its right. */
+fun <T> reanchor(position: Float, before: List<T>, after: List<T>): Int {
+    if (before.isEmpty() || after.isEmpty()) return 0
+    val at = position.roundToInt().coerceIn(before.indices)
+    val stayed = (at downTo 0).firstOrNull { before[it] in after } ?: (at until before.size).firstOrNull { before[it] in after }
+    return (if (stayed == null) 0 else after.indexOf(before[stayed])) - at
+}
