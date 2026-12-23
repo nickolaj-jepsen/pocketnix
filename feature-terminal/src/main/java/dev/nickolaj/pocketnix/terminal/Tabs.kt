@@ -50,6 +50,9 @@ class Tab(
     /** [TabSession.agentId], "" for the console. */
     val agentId: String get() = session?.agentId.orEmpty()
 
+    /** [TabSession.guest], "" for the console. */
+    val host: String get() = session?.guest.orEmpty()
+
     /** Rang or notified while nobody watched it; cleared when it's shown. */
     @Volatile var attention = false
         internal set
@@ -164,6 +167,16 @@ class Tabs(
     /** The last [Pick], null before the first: a selection someone made, not one that a closed or restored tab brought about. */
     val picks: StateFlow<Pick?> = _picks.asStateFlow()
 
+    private val _consoleOpen = MutableStateFlow(false)
+
+    /** Whether the console is one of the shell's windows: from its [select] until [closeConsole], or another guest's tabs. */
+    val consoleOpen: StateFlow<Boolean> = _consoleOpen.asStateFlow()
+
+    /** Ends [consoleOpen]; the console itself goes on. */
+    fun closeConsole() {
+        _consoleOpen.value = false
+    }
+
     private fun picked(tab: Int?, window: Int, byGuest: Boolean) = _picks.update { Pick((it?.seq ?: 0) + 1, tab, window, byGuest) }
 
     /** A tab of [kind] on [backend], the first stream of [session], selected; a [Pick] when its [origin] is the person. */
@@ -211,6 +224,7 @@ class Tabs(
     /** Shows tab [id], picked by the person. */
     fun select(id: Int) {
         show(_tabs.value.firstOrNull { it.id == id } ?: return)
+        if (id == console.id) _consoleOpen.value = true
         picked(id, 0, byGuest = false)
     }
 
@@ -275,6 +289,7 @@ class Tabs(
         for (tab in released) tab.model.disconnect()
         _tabs.value -= released.toSet()
         for (tab in released) alerts?.seen(tab)
+        closeConsole()
         if (_selected.value != NO_TAB && selectedTab() == null) show(_tabs.value.last())
     }
 

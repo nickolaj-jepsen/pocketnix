@@ -7,6 +7,8 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
  * the agent holds of it between them.
  */
 class TabSession internal constructor(
+    /** The id of the guest it runs in. */
+    val guest: String,
     private val profile: String,
     private val command: String?,
     private val appVersion: String,

@@ -67,6 +67,11 @@ class TerminalFeature(
     /** [GuestSessions.restored]. */
     val restored: StateFlow<Boolean> get() = sessions.restored
 
+    private val _guest = MutableStateFlow(guestId())
+
+    /** The id of the guest whose tabs [tabs] has. It changes last in a switch, once [tabs] and [restored] have let go of the old guest's. */
+    val guest: StateFlow<String> = _guest.asStateFlow()
+
     override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
 
     private val _typeface = MutableStateFlow<Typeface?>(null)
@@ -125,6 +130,7 @@ class TerminalFeature(
         // The old guest's sessions go on in its agent, and come back as tabs when it is attached again.
         sessions.guestChanged()
         tabs.releaseAll()
+        _guest.value = guest.id
         _typeface.value = null
         val saved = savedColors()
         applyColors(saved.orEmpty(), if (saved != null) "saved" else "default")
