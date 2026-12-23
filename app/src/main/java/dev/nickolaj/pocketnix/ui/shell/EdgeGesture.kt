@@ -9,6 +9,9 @@ class EdgeGesture(private val density: Float) {
     private var downX = 0f
     private var downY = 0f
 
+    /** The touch under way may yet become an edge swipe. */
+    val waiting: Boolean get() = inward != 0
+
     /** A touch began. [enabled] is false with the edges' setting off and while the page has the whole screen; a mouse is no [finger]. */
     fun down(x: Float, y: Float, width: Float, finger: Boolean, enabled: Boolean) {
         val zone = EDGE_DP * density
