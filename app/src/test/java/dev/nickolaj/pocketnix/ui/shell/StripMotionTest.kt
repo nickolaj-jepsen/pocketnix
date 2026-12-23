@@ -237,6 +237,228 @@ class StripMotionTest {
         assertEquals(0.6f, m.zoom, 0f)
     }
 
+    // --- Up and down: 300 px to the overview, of which a third opens it, and 144 down on the bar ---
+
+    private fun pulling(from: Int = 1, overview: Boolean = false, down: Float = 300f) = motion(from).apply {
+        way = 300f
+        go(from, 0, if (overview) 0.6f else 1f)
+        jump(from)
+        grab(down)
+    }
+
+    @Test
+    fun thePagesShrinkAsTheFingerGoesUp() {
+        val m = pulling()
+        m.drag(0f, 150f)
+        assertEquals(0.8f, m.zoom, 0.001f)
+        m.drag(0f, 300f)
+        assertEquals(0.6f, m.zoom, 0.001f)
+        m.drag(0f, 420f)
+        assertEquals("past the end it resists", 0.56f, m.zoom, 0.001f)
+        m.drag(0f, -200f)
+        assertEquals("no larger than full size", 1f, m.zoom, 0f)
+    }
+
+    @Test
+    fun aThirdOfTheWayUpOpensTheOverview() {
+        val m = pulling()
+        m.drag(0f, 99f)
+        assertFalse(m.leansOut)
+        m.drag(0f, 101f)
+        assertTrue(m.leansOut)
+        assertEquals(1, m.release(0f, 0))
+        assertTrue(m.leansOut)
+        m.land()
+        assertEquals(0.6f, m.zoom, 0f)
+        assertEquals(1f, m.position, 0f)
+    }
+
+    @Test
+    fun upThenBackCancels() {
+        val m = pulling()
+        m.drag(0f, 250f)
+        m.drag(0f, 76f)
+        assertTrue("not yet a quarter", m.leansOut)
+        m.drag(0f, 74f)
+        assertFalse(m.leansOut)
+        m.drag(0f, 99f)
+        assertFalse("a third again", m.leansOut)
+        m.release(0f, 0)
+        m.land()
+        assertEquals(1f, m.zoom, 0f)
+    }
+
+    @Test
+    fun upAndSidewaysLandsOnTheNeighbourInTheOverview() {
+        val m = pulling()
+        // At a zoom of 0.6 a page is 600 px from the next.
+        m.drag(-360f, 300f)
+        assertEquals(1.6f, m.position, 0.001f)
+        assertEquals(2, m.release(0f, 0))
+        m.land()
+        assertEquals(2f, m.position, 0f)
+        assertEquals(0.6f, m.zoom, 0f)
+    }
+
+    @Test
+    fun aZoomInADragLeavesThePageUnderTheFinger() {
+        val m = pulling()
+        m.drag(-100f, 0f)
+        assertEquals(-100f, (1 - m.position) * 1000 * m.zoom, 0.01f)
+        m.drag(-100f, 200f)
+        assertEquals(-100f, (1 - m.position) * 1000 * m.zoom, 0.01f)
+    }
+
+    @Test
+    fun aFlickUpOpensHoweverShort() {
+        // 350 dp a second at this density is 700 px, which count for 126.
+        val m = pulling()
+        m.drag(0f, 10f)
+        m.release(0f, 0, up = 701f)
+        assertTrue(m.leansOut)
+        val slow = pulling()
+        slow.drag(0f, 10f)
+        slow.release(0f, 0, up = 699f)
+        assertFalse(slow.leansOut)
+    }
+
+    @Test
+    fun aFlickBackDownDoesNotOpenHoweverFarItWas() {
+        val m = pulling()
+        m.drag(0f, 290f)
+        m.release(0f, 0, up = -701f)
+        assertFalse(m.leansOut)
+    }
+
+    @Test
+    fun onlyTheFasterDirectionIsAFling() {
+        val along = pulling()
+        along.drag(-10f, 10f)
+        assertEquals(2, along.release(-2000f, 0, up = 1500f))
+        assertFalse(along.leansOut)
+        val up = pulling()
+        up.drag(-10f, 10f)
+        assertEquals(1, up.release(-1500f, 0, up = 2000f))
+        assertTrue(up.leansOut)
+    }
+
+    @Test
+    fun aSidewaysFlingPastTheThirdGoesToTheNextPageOfTheOverview() {
+        val m = pulling()
+        m.drag(-10f, 120f)
+        assertEquals(2, m.release(-2000f, 0, up = 500f))
+        assertTrue(m.leansOut)
+    }
+
+    @Test
+    fun aThirdOfTheShorterWayDownCloses() {
+        val m = pulling(overview = true, down = 144f)
+        m.drag(0f, -72f)
+        assertEquals(0.8f, m.zoom, 0.001f)
+        assertFalse(m.leansOut)
+        m.release(0f, 0)
+        m.land()
+        assertEquals(1f, m.zoom, 0f)
+    }
+
+    @Test
+    fun downThenBackUpKeepsTheOverview() {
+        val m = pulling(overview = true, down = 144f)
+        m.drag(0f, -100f)
+        m.drag(0f, -10f)
+        assertTrue(m.leansOut)
+        m.release(0f, 0)
+        m.land()
+        assertEquals(0.6f, m.zoom, 0f)
+        val flicked = pulling(overview = true, down = 144f)
+        flicked.drag(0f, -100f)
+        flicked.release(0f, 0, up = 701f)
+        assertTrue("flicked back", flicked.leansOut)
+    }
+
+    @Test
+    fun aPullTakenAwayGoesBackToItsPageAndZoom() {
+        val m = pulling()
+        m.drag(-900f, 290f)
+        assertEquals(1, m.cancel(0))
+        assertFalse(m.leansOut)
+        m.land()
+        assertEquals(1f, m.position, 0f)
+        assertEquals(1f, m.zoom, 0f)
+    }
+
+    @Test
+    fun aZoomCaughtInFlightDoesNotJump() {
+        val m = pulling()
+        m.go(1, 0, 0.6f)
+        m.frame(80_000_000)
+        val at = m.zoom
+        assertTrue("$at", at in 0.65f..0.95f)
+        m.grab(144f)
+        m.drag(0f, 0f)
+        assertEquals(at, m.zoom, 0.0001f)
+        m.drag(0f, 30f)
+        assertEquals(at - 0.04f, m.zoom, 0.0001f)
+        assertTrue("goes on where it was going", m.leansOut)
+        m.drag(0f, -50f)
+        assertFalse(m.leansOut)
+    }
+
+    @Test
+    fun aZoomCaughtPastItsEndDoesNotJump() {
+        val m = pulling()
+        m.drag(0f, 420f)
+        m.grab()
+        m.drag(0f, 0f)
+        assertEquals(0.56f, m.zoom, 0.0001f)
+    }
+
+    @Test
+    fun theZoomGoesOnAtTheFingersSpeed() {
+        val m = pulling()
+        m.drag(0f, 150f)
+        m.release(0f, 0, up = 900f)
+        m.frame(1_000_000)
+        // 3 ways of 0.4 a second; from a standstill it would be a fortieth of this.
+        assertEquals(0.0012f, 0.8f - m.zoom, 0.0001f)
+    }
+
+    @Test
+    fun aNewZoomInFlightKeepsTheSpeed() {
+        val m = pulling()
+        m.go(1, 0, 0.6f)
+        m.frame(49_000_000)
+        val before = m.zoom
+        m.frame(50_000_000)
+        val at = m.zoom
+        m.go(1, 50_000_000, 0.6f)
+        m.frame(51_000_000)
+        assertEquals(before - at, at - m.zoom, 0.0003f)
+    }
+
+    @Test
+    fun aHardFlickNeverMakesThePagesLargerThanFull() {
+        val m = pulling(overview = true, down = 144f)
+        m.drag(0f, -100f)
+        m.release(0f, 0, up = -20_000f)
+        var now = 0L
+        while (m.frame(now)) {
+            assertTrue("${m.zoom}", m.zoom <= 1f)
+            now += 10_000_000
+        }
+        assertEquals(1f, m.zoom, 0f)
+    }
+
+    @Test
+    fun aHeightThatIsNoSpeedStillGoesByPosition() {
+        val m = pulling()
+        m.drag(0f, 200f)
+        m.release(Float.NaN, 0, up = Float.NaN)
+        assertTrue(m.leansOut)
+        m.land()
+        assertEquals(0.6f, m.zoom, 0f)
+    }
+
     @Test
     fun aPageInsertedToTheLeftDoesNotMoveWhatTheFingerHolds() {
         val m = dragged(1, -400f)

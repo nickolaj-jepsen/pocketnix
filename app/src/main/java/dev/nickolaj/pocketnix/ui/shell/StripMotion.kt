@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
- * The strip's motion: it follows a finger, then springs to a page. Positions are [StripGeometry]'s. Times are in
+ * The strip's motion: it follows a finger, then springs to a page, at full size or in the overview. Positions are [StripGeometry]'s. Times are in
  * nanoseconds of one clock, which the caller reads.
  */
 class StripMotion(private val density: Float) {
@@ -20,6 +20,9 @@ class StripMotion(private val density: Float) {
     /** [StripGeometry.pitch]. */
     var pitch = 1f
 
+    /** How far a finger goes up to take the pages from full size to the overview, in pixels. */
+    var way = 1f
+
     /** The index of the last page. */
     var last = 0
         private set
@@ -29,6 +32,14 @@ class StripMotion(private val density: Float) {
 
     // The page the drag began on. A page inserted beside it can part it from [grabbed], which goes with the one under the finger.
     private var home = 0
+
+    // How far it was on its way to the overview at the start of the drag, and how much further the finger took it: 1 is all of it.
+    private var grabbedOut = 0f
+    private var pulled = 0f
+    private var wayDown = 1f
+
+    // The finger has gone far enough for the other zoom.
+    private var turned = false
     private var flight: Flight? = null
     private var slide: Slide? = null
     private var restZoom = 1f
@@ -45,27 +56,35 @@ class StripMotion(private val density: Float) {
     /** The page it flies to; null under a finger and at rest. */
     val target: Int? get() = flight?.to
 
+    /** Let go of slowly now, it goes to the overview. Without a finger: it's there, or flies there. */
+    val leansOut: Boolean get() = (restZoom < 1f) != turned
+
     /** What is left of the flight is too little to be caught: a touch now is meant for the page. */
     val nearlyThere: Boolean
         get() {
             val f = flight ?: return false
             val near = NEAR_DP * density
             // By its speed too: a fling passes its page before it comes back to it.
-            val speed = f.speed(f.seconds(clock)) / STIFFNESS
-            return maxOf(abs(position - f.to), abs(speed)) * step() < near && abs(zoom - f.zoomTo) * pitch < near
+            val t = f.seconds(clock)
+            val speed = f.speed(t) / STIFFNESS
+            val zooming = f.zoomSpeed(t) / STIFFNESS
+            return maxOf(abs(position - f.to), abs(speed)) * step() < near && maxOf(abs(zoom - f.zoomTo), abs(zooming)) * pitch < near
         }
 
     // Critically damped: it passes the target only with a fling's speed.
-    private data class Flight(val from: Float, val speed: Float, val to: Int, val zoomFrom: Float, val zoomTo: Float, val start: Long) {
+    private data class Flight(val from: Float, val speed: Float, val to: Int, val zoomFrom: Float, val zoomSpeed: Float, val zoomTo: Float, val start: Long) {
         fun seconds(now: Long) = ((now - start) / 1e9f).coerceAtLeast(0f)
 
         fun position(t: Float) = to + (from - to + push * t) * exp(-STIFFNESS * t)
 
         fun speed(t: Float) = (speed - STIFFNESS * push * t) * exp(-STIFFNESS * t)
 
-        fun zoom(t: Float) = zoomTo + (zoomFrom - zoomTo) * (1 + STIFFNESS * t) * exp(-STIFFNESS * t)
+        fun zoom(t: Float) = zoomTo + (zoomFrom - zoomTo + zoomPush * t) * exp(-STIFFNESS * t)
+
+        fun zoomSpeed(t: Float) = (zoomSpeed - STIFFNESS * zoomPush * t) * exp(-STIFFNESS * t)
 
         private val push get() = speed + STIFFNESS * (from - to)
+        private val zoomPush get() = zoomSpeed + STIFFNESS * (zoomFrom - zoomTo)
     }
 
     /** Pages that begin [from] pages from their places. */
@@ -87,9 +106,14 @@ class StripMotion(private val density: Float) {
 
     private fun step() = (pitch * zoom).coerceAtLeast(1f)
 
-    /** A finger takes the strip, at rest or in flight. */
-    fun grab() {
+    /** A finger takes the strip, at rest or in flight. [down] is [way] for a finger that goes down from here. */
+    fun grab(down: Float = way) {
         flight = null
+        turned = false
+        pulled = 0f
+        wayDown = down
+        val out = (1 - zoom) / (1 - OVERVIEW)
+        grabbedOut = if (out > 1) 1 + (out - 1) / RESISTANCE else out
         grabbed = when {
             position < 0 -> position / RESISTANCE
             position > last -> last + (position - last) / RESISTANCE
@@ -98,9 +122,15 @@ class StripMotion(private val density: Float) {
         home = position.roundToInt().coerceIn(0, last)
     }
 
-    /** The finger is [dx] pixels from where it was at [grab]. */
-    fun drag(dx: Float) {
-        val p = (grabbed ?: return) - dx / step()
+    /** The finger is [dx] pixels from where it was at [grab], and [up] pixels over it. */
+    fun drag(dx: Float, up: Float = 0f) {
+        val from = grabbed ?: return
+        pulled = up / wayFor(up)
+        turned = turn(pulled) >= if (turned) TURN_BACK else TURN
+        val out = (grabbedOut + pulled).coerceAtLeast(0f)
+        zoom = 1 - (1 - OVERVIEW) * if (out > 1) 1 + (out - 1) * RESISTANCE else out
+        // After the zoom: the page under the finger stays there.
+        val p = from - dx / step()
         position = when {
             p < 0 -> p * RESISTANCE
             p > last -> last + (p - last) * RESISTANCE
@@ -108,13 +138,36 @@ class StripMotion(private val density: Float) {
         }
     }
 
-    /** The finger let go at [vx] pixels a second. Returns the page the strip flies to, any number of pages away. */
-    fun release(vx: Float, now: Long): Int {
+    private fun wayFor(up: Float) = (if (up < 0) wayDown else way).coerceAtLeast(1f)
+
+    /** What of [pull] goes to the other zoom. */
+    private fun turn(pull: Float) = if (restZoom < 1f) -pull else pull
+
+    /**
+     * The finger let go at [vx] pixels a second along the strip and [up] upwards. Returns the page the strip flies to, any
+     * number of pages away; [leansOut] tells the zoom.
+     */
+    fun release(vx: Float, now: Long, up: Float = 0f): Int {
         val from = grabbed ?: return target ?: position.roundToInt()
-        val v = if (abs(vx) >= MIN_FLING_DP * density && vx.isFinite()) -vx / step() else 0f
+        val v = if (carry(vx, up, density) != 0f) -vx / step() else 0f
         val to = if (v == 0f) position.roundToInt() else flingTarget(from, v)
-        fly(to, v, now, restZoom)
+        val length = wayFor(if (pulled != 0f) pulled else up)
+        val flick = turn(carry(up, vx, density) / length)
+        // Never against the flick, however far the finger had gone.
+        if (flick != 0f) turned = flick > 0 && (turned || turn(pulled) + flick > TURN)
+        val zooming = if (up.isFinite()) -(1 - OVERVIEW) * up / length * give(up) else 0f
+        fly(to, v, now, if (leansOut) OVERVIEW else 1f, zooming)
         return to.coerceIn(0, last)
+    }
+
+    /** How much of a finger's speed the zoom has. */
+    private fun give(up: Float): Float {
+        val out = grabbedOut + pulled
+        return when {
+            out < 0 || (out == 0f && up < 0) -> 0f
+            out > 1 || (out == 1f && up > 0) -> RESISTANCE
+            else -> 1f
+        }
     }
 
     private fun flingTarget(from: Float, v: Float): Int {
@@ -134,18 +187,27 @@ class StripMotion(private val density: Float) {
     }
 
     /** Springs to page [to] and [zoomTo], from any finger and at the speed it has. */
-    fun go(to: Int, now: Long, zoomTo: Float = restZoom) = fly(to, flight?.let { it.speed(it.seconds(now)) } ?: 0f, now, zoomTo)
+    fun go(to: Int, now: Long, zoomTo: Float = restZoom) {
+        val f = flight
+        val t = f?.seconds(now) ?: 0f
+        fly(to, f?.speed(t) ?: 0f, now, zoomTo, f?.zoomSpeed(t) ?: 0f)
+    }
 
-    private fun fly(to: Int, speed: Float, now: Long, zoomTo: Float) {
+    private fun fly(to: Int, speed: Float, now: Long, zoomTo: Float, zoomSpeed: Float = 0f) {
         grabbed = null
+        turned = false
         restZoom = zoomTo
         clock = now
-        flight = Flight(position, speed, to.coerceIn(0, last), zoom, zoomTo, now)
+        // Any faster it would go past, and the pages grow over their full size.
+        val most = STIFFNESS * (zoomTo - zoom)
+        val zooming = if (sign(zoomSpeed) == sign(most) && abs(zoomSpeed) > abs(most)) most else zoomSpeed
+        flight = Flight(position, speed, to.coerceIn(0, last), zoom, zooming, zoomTo, now)
     }
 
     /** Rests on page [to] at once. */
     fun jump(to: Int) {
         grabbed = null
+        turned = false
         flight = null
         position = to.coerceIn(0, last).toFloat()
         zoom = restZoom
@@ -182,7 +244,8 @@ class StripMotion(private val density: Float) {
         flight = flight?.let { f ->
             val to = moved(f.to)
             // Another distance to go needs a new spring: this one would jump.
-            if (to == f.to + by) f.copy(from = f.from + by, to = to) else Flight(position, f.speed(f.seconds(clock)), to, zoom, f.zoomTo, clock)
+            val t = f.seconds(clock)
+            if (to == f.to + by) f.copy(from = f.from + by, to = to) else Flight(position, f.speed(t), to, zoom, f.zoomSpeed(t), f.zoomTo, clock)
         }
         if (!moving) position = position.coerceIn(0f, last.toFloat())
         val went = sliding || !after.containsAll(before)
@@ -197,8 +260,17 @@ class StripMotion(private val density: Float) {
         const val RESISTANCE = 0.25f
         const val MIN_FLING_DP = 350
 
-        /** How long a fling is taken to go on at its speed, to choose the page. */
+        /** How long a fling is taken to go on at its speed, to choose the page and the zoom. */
         const val PROJECTION_S = 0.18f
+
+        /** The part of the way between the zooms after which it goes to the other one, and the part under which it no longer does. */
+        const val TURN = 1 / 3f
+        const val TURN_BACK = 1 / 4f
+
+        /** How much further a finger at [speed] pixels a second counts as gone. 0 when it's slow, or goes faster [across]. */
+        fun carry(speed: Float, across: Float, density: Float): Float = if (speed.isFinite() && abs(speed) >= MIN_FLING_DP * density && !(abs(across) > abs(speed))) speed * PROJECTION_S else 0f
+
+        private const val OVERVIEW = StripGeometry.OVERVIEW_ZOOM
 
         /** How near a page, in pages, a strip caught in flight counts as there. */
         private const val LANDING = 0.1f

@@ -30,6 +30,13 @@ class StripGeometryTest {
     }
 
     @Test
+    fun thePagesLowerEdgeRisesByTheWayToTheOverview() {
+        assertEquals(2000f, g.bottom(1f), 0.01f)
+        assertEquals(1300f, g.bottom(0.6f), 0.01f)
+        assertEquals(700f, g.way, 0.01f)
+    }
+
+    @Test
     fun aPageIsOnScreenWhileAPartOfItIs() {
         assertTrue(g.onScreen(1, 1f, 1f))
         assertFalse(g.onScreen(2, 1f, 1f))

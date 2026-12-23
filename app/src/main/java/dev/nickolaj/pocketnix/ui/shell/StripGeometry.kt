@@ -24,6 +24,12 @@ data class StripGeometry(
     /** Takes the pages' top edge to [overviewTop] as [zoom] goes to [OVERVIEW_ZOOM]. */
     fun translationY(zoom: Float): Float = top(zoom) - height * (1 - zoom) / 2
 
+    /** The pages' lower edge, below the top of their place. */
+    fun bottom(zoom: Float): Float = top(zoom) + height * zoom
+
+    /** How far that edge goes between the shell and the overview. */
+    val way: Float get() = bottom(1f) - bottom(OVERVIEW_ZOOM)
+
     private fun top(zoom: Float) = overviewTop * (1 - zoom) / (1 - OVERVIEW_ZOOM)
 
     /** How far the strip is on its way to the overview: 0 in the shell, 1 there. */
@@ -34,7 +40,7 @@ data class StripGeometry(
     /** The page at a point, with what stands over it; null below the pages and past the ends. */
     fun pageAt(x: Float, y: Float, position: Float, zoom: Float): Int? {
         val step = pitch * zoom
-        if (step <= 0 || y >= top(zoom) + height * zoom) return null
+        if (step <= 0 || y >= bottom(zoom)) return null
         return (position + (x - width / 2) / step).roundToInt().takeIf { it in 0 until count }
     }
 
