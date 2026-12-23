@@ -109,6 +109,9 @@ class StripView(
     private var toldFront: Front? = null
     private var toldZoom = StripZoom()
 
+    // The finger that drags the strip is on the bar.
+    private var byBar = false
+
     // The page in front had the focus when the finger took the strip.
     private var kept = false
     private var zoomedOut = false
@@ -575,9 +578,18 @@ class StripView(
         plan()
     }
 
-    /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. For [down] see [StripMotion.grab]. */
+    /**
+     * A finger on the bar takes the strip, unless one on the strip has it. Then come [drag]s, and [release] or [cancel].
+     * For [down] see [StripMotion.grab].
+     */
     fun grab(down: Float = motion.way) {
+        if (motion.dragging && !byBar) return
+        take(down, bar = true)
+    }
+
+    private fun take(down: Float = motion.way, bar: Boolean = false) {
         if (stops.isEmpty() || !started || released) return
+        byBar = bar
         letDown()
         kept = pages[rested].focused
         motion.grab(down)
@@ -591,6 +603,10 @@ class StripView(
 
     /** The finger is [dx] pixels from where it was at [grab], and [up] pixels over it. */
     fun drag(dx: Float, up: Float = 0f) {
+        if (byBar) pull(dx, up)
+    }
+
+    private fun pull(dx: Float, up: Float) {
         if (!motion.dragging) return
         motion.drag(dx, up)
         place()
@@ -599,6 +615,13 @@ class StripView(
 
     /** The finger let go at [vx] pixels a second along the strip and [up] upwards; 0 for a second finger, which ends a drag too. */
     fun release(vx: Float, up: Float = 0f) {
+        if (byBar) letGo(vx, up)
+    }
+
+    /** Ends any finger's drag, by where it is. */
+    fun settle() = letGo(0f)
+
+    private fun letGo(vx: Float, up: Float = 0f) {
         if (!motion.dragging) return
         val from = "${motion.position} and zoom ${motion.zoom} with $vx,$up px/s"
         val to = motion.release(vx, System.nanoTime(), up)
@@ -614,6 +637,10 @@ class StripView(
 
     /** The touch was taken away: back to where it began. */
     fun cancel() {
+        if (byBar) takeBack()
+    }
+
+    private fun takeBack() {
         if (!motion.dragging) return
         motion.cancel(System.nanoTime())
         flying()
@@ -650,19 +677,21 @@ class StripView(
         return action
     }
 
-    private fun act(action: StripAction) {
+    /** Does what a touch on the strip asks for, but not while a finger on the bar drags it. */
+    internal fun act(action: StripAction) {
+        if (motion.dragging && byBar) return
         when (action) {
             StripAction.None -> {}
 
-            StripAction.Grab -> grab()
+            StripAction.Grab -> take()
 
-            is StripAction.Drag -> drag(action.dx, action.up)
+            is StripAction.Drag -> pull(action.dx, action.up)
 
-            is StripAction.Release -> release(action.vx, action.up)
+            is StripAction.Release -> letGo(action.vx, action.up)
 
-            StripAction.Settle -> release(0f)
+            StripAction.Settle -> settle()
 
-            StripAction.Cancel -> cancel()
+            StripAction.Cancel -> takeBack()
 
             is StripAction.Lift -> lift(action)
 
@@ -670,7 +699,7 @@ class StripView(
 
             is StripAction.Tap -> {
                 val at = pageAt(action.x, action.y)?.let(stops::get)
-                release(0f)
+                settle()
                 at?.let(callbacks::go)
             }
         }
@@ -704,7 +733,7 @@ class StripView(
             lifting = true
             lifted = pageAt(l.x, l.y)?.let(pages::get)
             // Not before: it moves the pages, where animations are off.
-            release(0f)
+            settle()
         }
         val page = lifted ?: return
         // One that can't be closed resists.

@@ -516,7 +516,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
                 reveal.stop()
                 // Wherever it came down: the pages and the pane would take it for a touch of their own.
                 if (strip.dragging) {
-                    strip.release(0f)
+                    strip.settle()
                     return@guard true
                 }
             }

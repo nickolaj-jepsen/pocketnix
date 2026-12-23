@@ -459,6 +459,46 @@ class StripViewTest {
     }
 
     @Test
+    fun aFingerOnTheStripAndOneOnTheBarDoNotBothDragIt() {
+        start("abc", at = "b")
+        view.overview = true
+        told.clear()
+        view.grab(30f)
+        view.act(StripAction.Grab)
+        view.act(StripAction.Drag(-3f, -60f))
+        view.act(StripAction.Release(0f))
+        view.act(StripAction.Tap(0f, 0f))
+        assertTrue("the bar's was first", view.dragging)
+        assertEquals(listOf("held"), told)
+        view.release(0f)
+        assertTrue(view.overview)
+        view.act(StripAction.Grab)
+        view.grab(30f)
+        view.drag(-3f, -60f)
+        view.release(0f)
+        view.cancel()
+        assertTrue("the strip's was first", view.dragging)
+        view.act(StripAction.Release(0f))
+        assertFalse(view.dragging)
+        assertTrue(view.overview)
+    }
+
+    @Test
+    fun aPageWithTheWholeScreenEndsLowerUntilTheOverviewIsOpen() {
+        view.room(Sides(bottom = 100), Sides())
+        start("abc", at = "b")
+        page("b").askFullscreen(true)
+        view.grab()
+        view.drag(0f, 18f)
+        assertEquals("a tenth smaller", 90, zooms.last().bottom)
+        view.drag(0f, 60f)
+        assertEquals(67, zooms.last().bottom)
+        view.release(0f)
+        assertTrue(view.overview)
+        assertEquals(0, zooms.last().bottom)
+    }
+
+    @Test
     fun aPageThatCannotBeMadeIsTriedAgainOnceItWasOutOfReach() {
         broken += "c"
         start("abcde", at = "b")
