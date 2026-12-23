@@ -3,6 +3,8 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.audio.AudioFeature
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
 import dev.nickolaj.pocketnix.files.FilesFeature
 import dev.nickolaj.pocketnix.forward.ForwardFeature
@@ -11,12 +13,15 @@ import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
+import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.nio.file.Files
 import kotlin.reflect.KClass
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,5 +71,39 @@ class AppFeaturesTest {
         assertTrue(running.first(), Regex("^state=\\S+ phase=Running").containsMatchIn(running.first()))
         assertTrue(running.toString(), "vm process=app" in running)
         assertTrue(running.toString(), running.any { Regex("^gui connected=(true|false) ready=(true|false)").containsMatchIn(it) })
+    }
+
+    /** Loses the streams of the active guest's terminals, once one runs there, and waits for their end, which the JVM's Handler never delivers. */
+    private fun loseTerminals() {
+        // Its notifications need a manager, which the JVM has none of.
+        val tabs = rig.vm.features.requireFeature<TerminalFeature>().tabs.apply { alerts = null }
+        fun ptys() = tabs.all().filter { it.kind is Tab.Kind.Pty }
+        rig.await("a terminal") { ptys().any { it.agentId.isNotEmpty() } }
+        rig.onMain { tabs.disconnectAll() }
+        rig.await("the terminals' end") { ptys().onEach { (it.model as TermuxModel).drainOutput() }.all { it.ended } }
+    }
+
+    @Test
+    fun aStopAsksAboutATerminalWhoseStreamWasLost() {
+        rig.boot()
+        loseTerminals()
+        assertNotNull(rig.onMain { rig.vm.stopQuestion() })
+        rig.onMain { rig.local.state.value = VmState.Stopped }
+        rig.await("the stop") { rig.vm.stopQuestion() == null }
+    }
+
+    /** It goes on there whether this disconnects or not. */
+    @Test
+    fun aDisconnectDoesNotAskAboutATerminalWhoseStreamWasLost() {
+        val desk = RigAgent()
+        try {
+            rig.vm.features.requireFeature<TerminalFeature>().tabs.alerts = null
+            rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+            rig.awaitUp()
+            loseTerminals()
+            assertNull(rig.onMain { rig.vm.stopQuestion() })
+        } finally {
+            desk.close()
+        }
     }
 }

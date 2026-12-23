@@ -303,6 +303,41 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun aLostTabsSessionRunsDetachedUntilTheGuestStops() {
+        val guest = guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val tab = harness.onHost { terminal.running().single() }
+        harness.awaitTrue("the session's id") { tab.agentId.isNotEmpty() }
+        assertFalse("its stream carries it", harness.onHost { terminal.runsDetached })
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the tab's end") {
+            tab.drainOutput()
+            tab.ended
+        }
+        assertTrue(harness.onHost { terminal.runsDetached })
+
+        harness.running.value = false
+        harness.awaitTrue("the guest's stop") { !terminal.runsDetached }
+        assertEquals("the tab stays", listOf(tab), harness.onHost { terminal.tabs.all().filter { it.kind is Tab.Kind.Pty } })
+    }
+
+    @Test
+    fun aClosedTabsSessionDoesNotRunDetached() {
+        val guest = guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val tab = harness.onHost { terminal.running().single() }
+        harness.awaitTrue("the session's id") { tab.agentId.isNotEmpty() }
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the lost stream") { terminal.runsDetached }
+        harness.onHost { terminal.tabs.close(tab.id) }
+        assertFalse(harness.onHost { terminal.runsDetached })
+    }
+
+    @Test
     fun aSwitchAwayAndBackFindsTheSameSessionsAttached() {
         val a = guest(tabIds = listOf("a-1", "a-2"))
         val b = guest(tabIds = listOf("b-1"))

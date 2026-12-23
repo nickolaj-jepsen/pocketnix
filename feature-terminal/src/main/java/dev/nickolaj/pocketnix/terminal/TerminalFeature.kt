@@ -70,6 +70,12 @@ class TerminalFeature(
     /** [GuestSessions.kept]. */
     val keepsSessions: Boolean get() = sessions.kept
 
+    // Set by the guest's stop, which on the phone took the sessions along; the next link's restore says what is left.
+    private var stopped = false
+
+    /** Whether the agent may still run the session of a tab whose stream was lost, for the next link to continue: a stop of the guest would end it. */
+    val runsDetached: Boolean get() = !stopped && tabs.all().any { it.session?.canContinue == true }
+
     private val _guest = MutableStateFlow(guestId())
 
     /** The id of the guest whose tabs [tabs] has. It changes last in a switch, once [tabs] and [restored] have let go of the old guest's. */
@@ -103,6 +109,7 @@ class TerminalFeature(
     private val unserved: Boolean get() = (control.link.value as? ControlChannel.Link.Up)?.serves(id) == false
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
+        stopped = false
         if (!unserved) {
             scope.launch {
                 host.control.config.map { it?.theme }.collect { theme ->
@@ -120,6 +127,7 @@ class TerminalFeature(
 
     override fun detach(closeWindows: Boolean) {
         if (!closeWindows) return
+        stopped = true
         applied = null
         tabs.disconnectAll()
     }

@@ -343,8 +343,11 @@ internal class AppFeatures(
 
     private fun terminalRuns() = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
 
-    /** [Vm.stopQuestion] for the active guest, [name], which the app has [power] over or not. */
-    fun stopQuestion(power: Boolean, name: String): String? = stopQuestion(windowTitles(), terminalRuns(), power, terminal.keepsSessions, name)
+    /**
+     * [Vm.stopQuestion] for the active guest, [name], which the app has [power] over or not: only with it does a stop end
+     * what runs in a terminal whose stream was lost.
+     */
+    fun stopQuestion(power: Boolean, name: String): String? = stopQuestion(windowTitles(), terminalRuns() || (power && terminal.runsDetached), power, terminal.keepsSessions, name)
 
     /** [TerminalFeature.ensureTab]. */
     fun ensureTab() = terminal.ensureTab()
