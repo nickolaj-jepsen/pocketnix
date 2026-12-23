@@ -30,6 +30,7 @@ class StripMotion(private val density: Float) {
     // The page the drag began on. A page inserted beside it can part it from [grabbed], which goes with the one under the finger.
     private var home = 0
     private var flight: Flight? = null
+    private var slide: Slide? = null
     private var restZoom = 1f
 
     // When [position] and [zoom] were right.
@@ -37,6 +38,9 @@ class StripMotion(private val density: Float) {
 
     val dragging: Boolean get() = grabbed != null
     val moving: Boolean get() = dragging || flight != null
+
+    /** Pages still slide to where one that went has left room. They do so at rest and under a finger too. */
+    val sliding: Boolean get() = slide != null
 
     /** The page it flies to; null under a finger and at rest. */
     val target: Int? get() = flight?.to
@@ -62,6 +66,23 @@ class StripMotion(private val density: Float) {
         fun zoom(t: Float) = zoomTo + (zoomFrom - zoomTo) * (1 + STIFFNESS * t) * exp(-STIFFNESS * t)
 
         private val push get() = speed + STIFFNESS * (from - to)
+    }
+
+    /** Pages that begin [from] pages from their places. */
+    private data class Slide(val from: List<Float>, val start: Long, val now: Long = start) {
+        private val left: Float get() = ((now - start) / 1e9f).coerceAtLeast(0f).let { (1 + STIFFNESS * it) * exp(-STIFFNESS * it) }
+
+        fun shift(page: Int) = (from.getOrNull(page) ?: 0f) * left
+
+        fun over(step: Float) = from.indices.all { abs(shift(it)) * step < REST_PX }
+    }
+
+    /** How far [page] stands from its place, in pages. */
+    fun shift(page: Int): Float = slide?.shift(page) ?: 0f
+
+    /** Puts pages that slide in their places. */
+    fun stopSliding() {
+        slide = null
     }
 
     private fun step() = (pitch * zoom).coerceAtLeast(1f)
@@ -130,20 +151,28 @@ class StripMotion(private val density: Float) {
         zoom = restZoom
     }
 
-    /** Moves the flight on to [now]. False once it's at rest, or when nothing flies. */
+    /** Moves what flies or slides on to [now]. False once nothing does. */
     fun frame(now: Long): Boolean {
-        val f = flight ?: return false
+        slide = slide?.copy(now = now)?.takeUnless { it.over(step()) }
+        flight?.let { fly(it, now) }
+        return flight != null || sliding
+    }
+
+    private fun fly(f: Flight, now: Long) {
         val t = f.seconds(now)
         clock = now
         position = f.position(t)
         zoom = f.zoom(t)
         val there = t > MIN_FLIGHT_S && abs(position - f.to) * step() < REST_PX && abs(zoom - f.zoomTo) < REST_ZOOM
         if (there || t > MAX_FLIGHT_S) jump(f.to)
-        return flight != null
     }
 
-    /** The pages [before] became [after]. What stands in front stays put, and a flight and a [cancel] still end on the page they had. */
-    fun <T> pagesChanged(before: List<T>, after: List<T>) {
+    /**
+     * The pages [before] became [after]. What stands in front stays put, and a flight and a [cancel] still end on the page
+     * they had. With [slideAt], the time now, the pages beside one that went slide together from where they stand.
+     */
+    fun <T> pagesChanged(before: List<T>, after: List<T>, slideAt: Long? = null) {
+        val stood = before.indices.map { it - position + shift(it) }
         fun moved(page: Int) = (page + reanchor(page.toFloat(), before, after)).coerceIn(0, last)
         last = after.lastIndex.coerceAtLeast(0)
         val by = reanchor(position, before, after)
@@ -156,6 +185,11 @@ class StripMotion(private val density: Float) {
             if (to == f.to + by) f.copy(from = f.from + by, to = to) else Flight(position, f.speed(f.seconds(clock)), to, zoom, f.zoomTo, clock)
         }
         if (!moving) position = position.coerceIn(0f, last.toFloat())
+        val went = sliding || !after.containsAll(before)
+        slide = null
+        if (slideAt == null || !went) return
+        val from = after.mapIndexed { i, page -> before.indexOf(page).let { if (it < 0) 0f else stood[it] - (i - position) } }
+        if (from.any { it != 0f }) slide = Slide(from, slideAt)
     }
 
     companion object {

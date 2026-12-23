@@ -119,7 +119,11 @@ class StripView(
         set(v) {
             if (field == v) return
             field = v
-            if (!v) finish()
+            if (!v) {
+                finish()
+                motion.stopSliding()
+                place()
+            }
             plan()
         }
 
@@ -206,7 +210,8 @@ class StripView(
         hold(next, entries)
         if (before != stops) {
             if (!fresh) rested += reanchor(rested.toFloat(), before, stops)
-            motion.pagesChanged(if (fresh) emptyList() else before, stops)
+            motion.pagesChanged(if (fresh) emptyList() else before, stops, System.nanoTime().takeIf { motion.zoom < 1f && animates })
+            if (motion.sliding) tick()
             measureStrip()
         }
         val focus = stops.indexOf(next.focus).coerceAtLeast(0)
@@ -315,7 +320,7 @@ class StripView(
             p.scaleX = motion.zoom
             p.scaleY = motion.zoom
             p.zoom(motion.zoom)
-            p.translationX = geometry.translationX(i, motion.position, motion.zoom)
+            p.translationX = geometry.translationX(i, motion.position - motion.shift(i), motion.zoom)
             p.translationY = geometry.translationY(motion.zoom) + p.lifted
         }
         invalidate()
@@ -457,6 +462,9 @@ class StripView(
 
     private val restZoom get() = if (overview) StripGeometry.OVERVIEW_ZOOM else 1f
 
+    /** Somebody would see it move. */
+    private val animates get() = started && width > 0 && ValueAnimator.areAnimatorsEnabled()
+
     private val frame = Choreographer.FrameCallback { now ->
         ticking = false
         if (guard("strip: frame", false) { step(now) }) tick()
@@ -474,13 +482,18 @@ class StripView(
         Choreographer.getInstance().removeFrameCallback(frame)
     }
 
-    /** One frame of a flight; whether it goes on. */
+    /** One frame of a flight, or of pages that slide; whether it goes on. */
     private fun step(now: Long): Boolean {
-        if (motion.target == null) return false
-        val flying = motion.frame(now)
+        val flew = motion.target != null
+        if (!flew && !motion.sliding) return false
+        val more = motion.frame(now)
         place()
-        if (flying) plan() else rest()
-        return flying
+        if (motion.target != null) {
+            plan()
+        } else if (flew) {
+            rest()
+        }
+        return more
     }
 
     /** Takes the strip to page [i], and to the zoom [overview] asks for. */
@@ -492,11 +505,10 @@ class StripView(
     /** A flight has begun: runs it, or ends it at once where nobody would see it. */
     private fun flying() {
         val to = motion.target ?: return
-        if (started && width > 0 && ValueAnimator.areAnimatorsEnabled()) {
+        if (animates) {
             tick()
             plan()
         } else {
-            stopTicking()
             motion.jump(to)
             place()
             rest()
@@ -507,7 +519,6 @@ class StripView(
     private fun finish() {
         if (!motion.moving) return
         val to = if (motion.dragging) motion.cancel(System.nanoTime()) else motion.target ?: rested
-        stopTicking()
         motion.jump(to)
         place()
         rest()
@@ -541,7 +552,6 @@ class StripView(
     /** A finger takes the strip: here, or on the bar. Then come [drag]s, and [release] or [cancel]. */
     fun grab() {
         if (stops.isEmpty() || !started || released) return
-        stopTicking()
         letDown()
         motion.grab()
         if (!holding) {

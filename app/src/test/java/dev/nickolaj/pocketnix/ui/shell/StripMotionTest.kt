@@ -297,6 +297,74 @@ class StripMotionTest {
     }
 
     @Test
+    fun theLeftNeighbourSlidesToWhereTheMiddlePageWas() {
+        val m = motion(at = 2)
+        m.pagesChanged(listOf(0, 1, 2, 3, 4, 5), listOf(0, 1, 3, 4, 5), slideAt = 0)
+        assertEquals(1f, m.position, 0f)
+        assertFalse("the strip rests", m.moving)
+        assertEquals("from its old place", -1f, m.shift(1), 0f)
+        assertEquals("the right one stands", 0f, m.shift(2), 0f)
+        var before = -1f
+        val took = m.land {
+            assertTrue("$before then ${m.shift(1)}", m.shift(1) in before..0f)
+            before = m.shift(1)
+        }
+        assertFalse(m.sliding)
+        assertEquals(0f, m.shift(1), 0f)
+        assertTrue("$took", took in 200_000_000..800_000_000)
+    }
+
+    @Test
+    fun theRightNeighbourSlidesInWhenAPageOnItsLeftWent() {
+        val m = motion(at = 1)
+        m.pagesChanged(listOf(0, 1, 2, 3), listOf(0, 1, 3), slideAt = 0)
+        assertEquals(listOf(0f, 0f, 1f), (0..2).map(m::shift))
+    }
+
+    @Test
+    fun aSecondPageThatGoesTakesTheSlideOnFromWhereItIs() {
+        val m = motion(at = 1)
+        m.pagesChanged(listOf(0, 1, 2, 3, 4), listOf(0, 1, 3, 4), slideAt = 0)
+        m.frame(50_000_000)
+        val left = m.shift(3)
+        assertTrue("$left", left in 0.1f..0.9f)
+        m.pagesChanged(listOf(0, 1, 3, 4), listOf(0, 1, 4), slideAt = 50_000_000)
+        assertEquals(1 + left, m.shift(2), 0.001f)
+    }
+
+    @Test
+    fun aPageThatComesDuringASlideDoesNotEndIt() {
+        val m = motion(at = 1)
+        m.pagesChanged(listOf(0, 1, 2, 3), listOf(0, 1, 3), slideAt = 0)
+        m.frame(50_000_000)
+        val at = m.shift(2)
+        m.pagesChanged(listOf(0, 1, 3), listOf(0, 1, 3, 9), slideAt = 50_000_000)
+        assertEquals(at, m.shift(2), 0.001f)
+    }
+
+    @Test
+    fun aSlideGoesOnUnderAFinger() {
+        val m = motion(at = 1)
+        m.pagesChanged(listOf(0, 1, 2, 3), listOf(0, 1, 3), slideAt = 0)
+        m.frame(50_000_000)
+        val at = m.shift(2)
+        m.grab()
+        assertEquals(at, m.shift(2), 0f)
+        assertTrue(m.frame(60_000_000))
+        assertTrue(m.shift(2) < at)
+        assertTrue(m.dragging)
+    }
+
+    @Test
+    fun aPageThatComesOrAnUnwatchedChangeSlidesNothing() {
+        val m = motion(at = 1)
+        m.pagesChanged(listOf(0, 1, 2), listOf(0, 1, 9, 2), slideAt = 0)
+        assertFalse(m.sliding)
+        m.pagesChanged(listOf(0, 1, 9, 2), listOf(0, 1, 2))
+        assertFalse(m.sliding)
+    }
+
+    @Test
     fun aStripWithoutASizeCanBeDragged() {
         val m = StripMotion(1f)
         m.pitch = 0f
