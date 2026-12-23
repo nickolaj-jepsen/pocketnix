@@ -38,6 +38,9 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
 
     // The decoder's thread from here on.
     private var layer: SurfaceControl? = null
+
+    /** Hears of [layer]'s first picture. */
+    private var first: FirstPicture? = null
     private var viewWidth = 0
     private var viewHeight = 0
     private var streamWidth = 0
@@ -117,7 +120,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         send(Video.keyframe())
     }
 
-    override fun attach(parent: SurfaceControl, width: Int, height: Int) {
+    override fun attach(parent: SurfaceControl, width: Int, height: Int, drawn: () -> Unit) {
         if (this.parent === parent) {
             post("resize") {
                 viewWidth = width
@@ -132,6 +135,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         post("attach") {
             releaseLayer()
             layer = made
+            first = FirstPicture(drawn)
             viewWidth = width
             viewHeight = height
             crop = null
@@ -241,6 +245,10 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
                 GuiStats.record("videoPresent", System.nanoTime() - queued)
                 GuiStats.shown(Video.WINDOW, queued)
             }
+        }
+        first?.run {
+            put()
+            sent { t.addTransactionCommittedListener(onThread, it) }
         }
         t.apply()
         GuiStats.add("videoShown")

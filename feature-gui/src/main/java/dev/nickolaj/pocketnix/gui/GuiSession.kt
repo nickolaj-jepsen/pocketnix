@@ -583,6 +583,10 @@ class GuiSession internal constructor(
         link.send(Gui.presented(window, seq))
     }
 
+    private fun drawn(r: WindowRenderer) = onMain("a window's first picture") {
+        synchronized(lock) { views.values.firstOrNull { it.renderer === r }?.host }?.drawn()
+    }
+
     /**
      * Draws every surface of the window [r] shows, on the render thread:
      * its [first] frame, acknowledging the window's commits so far, or else
@@ -795,7 +799,7 @@ class GuiSession internal constructor(
                 return@guard
             }
             old?.destroy()
-            WindowRenderer(parent, id, lock, ::presented) { redraw(it, first = false) }.also {
+            WindowRenderer(parent, id, lock, ::presented, { redraw(it, first = false) }, ::drawn).also {
                 v.renderer = it
                 it.resize(t, width, height)
                 t.apply()

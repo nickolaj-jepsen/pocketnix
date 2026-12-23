@@ -75,4 +75,7 @@ interface WindowHost {
 
     /** The client asked to enter or leave full screen. */
     fun fullscreen(on: Boolean)
+
+    /** The window's first picture is on screen, since [surface] got its layer: a surface that went and came back tells again. */
+    fun drawn() {}
 }

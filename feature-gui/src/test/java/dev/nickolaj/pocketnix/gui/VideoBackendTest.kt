@@ -84,7 +84,7 @@ class VideoBackendTest {
             outputs += "ended"
         }
 
-        override fun attach(parent: SurfaceControl, width: Int, height: Int) {}
+        override fun attach(parent: SurfaceControl, width: Int, height: Int, drawn: () -> Unit) {}
         override fun detach() {}
         override fun describe() = "fake"
     }

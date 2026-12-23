@@ -34,8 +34,8 @@ internal interface VideoOutput {
     /** The stream ended; the last picture stays up. */
     fun streamEnded()
 
-    /** Show the picture under [parent], scaled to [width] × [height]; main thread. */
-    fun attach(parent: SurfaceControl, width: Int, height: Int)
+    /** Show the picture under [parent], scaled to [width] × [height]; main thread. [drawn] hears of a new [parent]'s first picture, on any thread. */
+    fun attach(parent: SurfaceControl, width: Int, height: Int, drawn: () -> Unit)
 
     /** The view went: answer nothing until the next [attach]; main thread. */
     fun detach()
@@ -364,7 +364,7 @@ class VideoBackend internal constructor(
     override fun attach(h: WindowHost, parent: SurfaceControl, width: Int, height: Int) = guard("desktop: attach") {
         if (h !== host) return@guard
         view = width to height
-        output.attach(parent, width, height)
+        output.attach(parent, width, height) { onMain("desktop: first picture") { if (h === host) h.drawn() } }
     }
 
     override fun detach(h: WindowHost) = guard("desktop: detach") {

@@ -11,6 +11,24 @@ import dev.nickolaj.pocketnix.core.guard
 import java.time.Duration
 import java.util.function.Consumer
 
+/** Tells [drawn], once, that the first transaction with a picture in it is on screen. */
+internal class FirstPicture(private val drawn: () -> Unit) {
+    private var put = false
+    private var told = false
+
+    /** The transaction being built has a picture. */
+    fun put() {
+        put = true
+    }
+
+    /** The transaction is about to be applied: [onCommitted] adds a listener to it, if it's the first with a picture. */
+    fun sent(onCommitted: (SurfaceControl.TransactionCommittedListener) -> Unit) {
+        if (!put || told) return
+        told = true
+        onCommitted { drawn() }
+    }
+}
+
 /**
  * One window on screen: a root layer under the window's SurfaceView, and a
  * child layer per guest surface, fed from a few HardwareBuffers each, or a
@@ -25,8 +43,11 @@ internal class WindowRenderer(
     /** The window's commits up to a seq are on screen. */
     private val presented: (window: Int, seq: Int) -> Unit,
     /** A buffer came free while [behind]: render every surface again. */
-    private val onReleased: (WindowRenderer) -> Unit
+    private val onReleased: (WindowRenderer) -> Unit,
+    /** The window's first picture here is on screen; from SurfaceFlinger's threads too. */
+    drawn: (WindowRenderer) -> Unit
 ) {
+    private val first = FirstPicture { guard("window ${window.u}: drawn") { drawn(this) } }
     private val root = SurfaceControl.Builder().setName("gui-window-${window.u}").setParent(parent).build()
     private val layers = HashMap<Int, Layer>()
     private var destroyed = false
@@ -95,6 +116,7 @@ internal class WindowRenderer(
             deferred = seq
             if (deferredReceived == 0L) deferredReceived = receivedNs
         }
+        first.sent { t.addTransactionCommittedListener(Runnable::run, it) }
         acknowledge(t)
     }
 
@@ -153,6 +175,8 @@ internal class WindowRenderer(
         t.setDataSpace(l.sc, Avc.DATASPACE)
         t.setOpaque(l.sc, true)
         place(t, l, s)
+        first.put()
+        first.sent { t.addTransactionCommittedListener(Runnable::run, it) }
     }
 
     private fun layer(s: GuiState.Surface): Layer = layers.getOrPut(s.id) { Layer(SurfaceControl.Builder().setName("gui-surface-${s.id.u}").setParent(root).build()) }
@@ -212,6 +236,7 @@ internal class WindowRenderer(
             t.setDamageRegion(l.sc, region(s.damage.since(l.shown), s.content.width, s.content.height))
             t.setOpaque(l.sc, s.content.format == GuiWire.FORMAT_RGBX8888)
             l.shown = current
+            first.put()
         }
         place(t, l, s)
         return true
