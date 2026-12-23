@@ -32,6 +32,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
@@ -45,6 +46,7 @@ import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
 import dev.nickolaj.pocketnix.ui.MainUi
+import dev.nickolaj.pocketnix.ui.shell.AppOpener
 import dev.nickolaj.pocketnix.ui.shell.StripStore
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
@@ -490,6 +492,13 @@ class Vm internal constructor(
 
     /** The shell's windows, in its order; empty while [KnobRegistry.shell] is off. */
     val strip = StripStore(scope, posted, settings.flow(KnobRegistry.shell), ui.windows, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, parts.tabs, parts::guestWindows)
+
+    /** Opens the guest's apps for the shell's launcher page and its overview. */
+    internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->
+        AppOpener(scope, strip.strip, strip::send, ::startIfReady, gui.wayland::openApp, gui.wayland.launches, gui::keyOf) {
+            gui.active.first { it.launcher == null }::open
+        }
+    }
 
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope
