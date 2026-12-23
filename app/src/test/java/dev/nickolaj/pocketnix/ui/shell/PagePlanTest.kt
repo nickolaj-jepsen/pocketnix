@@ -95,4 +95,42 @@ class PagePlanTest {
     fun aStripWithoutPagesHasNoneWarm() {
         assertEquals(emptySet<Int>(), PageInputs(count = 0, settled = 0, position = 0f).warm())
     }
+
+    @Test
+    fun thePlanNamesTheLandingPageFirst() {
+        assertEquals(8, rest.copy(settled = 0, position = 2f, moving = true, target = 8).warm().first())
+    }
+
+    @Test
+    fun pagesOpenInTheOrderTheyAreNeeded() {
+        assertEquals(PageSteps(open = listOf(5, 4, 6)), pageSteps(listOf(5, 4, 6), live = emptySet(), leaving = emptySet(), guests = all))
+    }
+
+    @Test
+    fun aGuestWindowWaitsUntilALeavingOneIsGone() {
+        val wanted = listOf(5, 6, 4)
+        assertEquals(PageSteps(leave = listOf(3)), pageSteps(wanted, live = setOf(3, 4, 5), leaving = emptySet(), guests = all))
+        assertEquals(PageSteps(), pageSteps(wanted, live = setOf(3, 4, 5), leaving = setOf(3), guests = all))
+        assertEquals(PageSteps(open = listOf(6)), pageSteps(wanted, live = setOf(4, 5), leaving = emptySet(), guests = all))
+    }
+
+    @Test
+    fun ofTwoGuestWindowsForOnePlaceTheMoreNeededOpens() {
+        assertEquals(listOf(8), pageSteps(listOf(8, 9, 0), live = setOf(0, 1), leaving = setOf(1), guests = all).open)
+    }
+
+    @Test
+    fun aTerminalOpensBesideThreeGuestWindows() {
+        assertEquals(listOf(6), pageSteps(listOf(5, 6, 4), live = setOf(3, 4, 5), leaving = setOf(3), guests = all - 6).open)
+    }
+
+    @Test
+    fun aLeavingPageThatIsWantedAgainStays() {
+        assertEquals(PageSteps(stay = listOf(3)), pageSteps(listOf(4, 3, 5), live = setOf(3, 4, 5), leaving = setOf(3), guests = all))
+    }
+
+    @Test
+    fun aStoppedActivityOpensNothingButLetsGo() {
+        assertEquals(PageSteps(leave = listOf(1)), pageSteps(listOf(4, 5), live = setOf(1, 4), leaving = emptySet(), guests = all, started = false))
+    }
 }

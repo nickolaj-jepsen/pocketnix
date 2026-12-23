@@ -28,7 +28,7 @@ data class PageInputs(
     val started: Boolean = true
 )
 
-/** The pages that are to have a live view, and what each is told. A page that isn't in it is let go. */
+/** The pages that are to have a live view, the most needed first, and what each is told. A page that isn't in it is let go. */
 fun pagePlan(i: PageInputs): Map<Int, PageFlags> = warmPages(i).associateWith { page ->
     PageFlags(
         focused = page == i.settled && i.started && !i.overview,
@@ -64,3 +64,23 @@ private fun warmPages(i: PageInputs): Set<Int> {
 const val MAX_GUEST_PAGES = 3
 
 private const val PASSING = 1.5f
+
+/** What takes the live pages one step towards a [pagePlan]. */
+data class PageSteps(
+    /** To be let go once they've handed over a still. */
+    val leave: List<Int> = emptyList(),
+    /** Were leaving, and are wanted again. */
+    val stay: List<Int> = emptyList(),
+    /** To be given a live view now, in this order. */
+    val open: List<Int> = emptyList()
+)
+
+/**
+ * The next step for the pages [wanted], the most needed first. [leaving] are those of [live] that still have to hand over
+ * their still: they hold their buffers until then, so a guest window over [MAX_GUEST_PAGES] waits for one of them to be gone.
+ */
+fun pageSteps(wanted: Collection<Int>, live: Set<Int>, leaving: Set<Int>, guests: Set<Int>, started: Boolean = true): PageSteps {
+    var room = MAX_GUEST_PAGES - live.count { it in guests }
+    val open = if (started) wanted.filter { it !in live && (it !in guests || room-- > 0) } else emptyList()
+    return PageSteps(live.filter { it !in wanted && it !in leaving }, leaving.filter { it in wanted }, open)
+}
