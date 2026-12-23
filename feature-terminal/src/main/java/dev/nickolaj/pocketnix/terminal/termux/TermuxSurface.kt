@@ -26,23 +26,32 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
     // the view mustn't start its blinker, which would root it in the Choreographer.
     private val cursorBlink: (Boolean) -> Unit = { if (terminal.isAttachedToWindow) setCursorBlink(it) }
 
+    // As cursorBlink.
+    private val typed: () -> Unit = terminal::returnToBottom
+
     override val view: View get() = terminal
 
     override var model: TerminalModel? = null
         private set
 
     override fun attach(model: TerminalModel) {
-        (this.model as? TermuxModel)?.cursorBlink = null
+        (this.model as? TermuxModel)?.let(::leave)
         this.model = model
         model as TermuxModel
         model.cursorBlink = WeakReference(cursorBlink)
+        model.typed = WeakReference(typed)
         terminal.attachSession(model.session)
     }
 
     override fun detach() {
-        (model as? TermuxModel)?.cursorBlink = null
+        (model as? TermuxModel)?.let(::leave)
         model = null
         terminal.detachSession()
+    }
+
+    private fun leave(model: TermuxModel) {
+        model.cursorBlink = null
+        model.typed = null
     }
 
     override fun screenChanged() = terminal.onScreenUpdated()

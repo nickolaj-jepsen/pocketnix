@@ -27,6 +27,9 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
     /** The view showing this model, told when the emulator's cursor state changes, as its blinker must follow. */
     internal var cursorBlink: WeakReference<(Boolean) -> Unit>? = null
 
+    /** The view showing this model, told of what is typed or pasted here and not in the view, which tells itself. */
+    internal var typed: WeakReference<() -> Unit>? = null
+
     override var listener: TerminalModel.Listener? = null
     override val counters = TerminalCounters()
     private val run = SessionRun(Engine(), backend, counters) { listener }
@@ -41,20 +44,23 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
         if (first) palette?.let(::applyTheme)
     }
 
-    override fun write(text: String) = session.write(text)
+    override fun write(text: String) {
+        session.write(text)
+        if (running) typed?.get()?.invoke()
+    }
 
     override fun paste(text: String, submit: Boolean): Boolean {
         val emulator = session.emulator ?: return false
         if (!running) return false
         if (text.isEmpty() && !submit) return true
-        session.write(Paste.encode(text, emulator.isBracketedPasteMode, submit))
+        write(Paste.encode(text, emulator.isBracketedPasteMode, submit))
         return true
     }
 
     override fun key(keyCode: Int, metaState: Int): Boolean {
         val emulator = session.emulator ?: return false
         val code = KeyHandler.getCode(keyCode, keyMods(metaState), emulator.isCursorKeysApplicationMode, emulator.isKeypadApplicationMode) ?: return false
-        session.write(code)
+        write(code)
         return true
     }
 

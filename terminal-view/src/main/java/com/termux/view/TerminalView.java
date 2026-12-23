@@ -1045,7 +1045,7 @@ public class TerminalView extends View {
     }
 
     /** Typing shows what's typed. Not for a scroll sent as arrow keys, which a program's own screen answers. */
-    private void returnToBottom() {
+    public void returnToBottom() {
         if (mEmulator != null && mTopRow != 0 && !isSelectingText()) {
             setTopRow(0);
             invalidate();

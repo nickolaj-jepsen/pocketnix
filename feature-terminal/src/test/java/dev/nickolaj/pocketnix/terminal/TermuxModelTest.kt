@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.lang.ref.WeakReference
@@ -31,6 +32,23 @@ class TermuxModelTest {
         Idle.sink.onOutput(hide, 0, hide.size)
         model.drainOutput()
         assertEquals(listOf(false), states)
+    }
+
+    @Test
+    fun theViewShowingItHearsOfWhatIsTypedPastTheView() {
+        val model = TermuxEngine.model(Idle, 100, "test") as TermuxModel
+        model.resize(80, 24, 10, 20)
+        var typed = 0
+        val hear: () -> Unit = { typed++ }
+        model.typed = WeakReference(hear)
+        model.write("a")
+        assertEquals("text", 1, typed)
+        model.key(KeyEvent.KEYCODE_DPAD_LEFT)
+        assertEquals("a key", 2, typed)
+        model.paste("pasted", submit = false)
+        assertEquals("a paste", 3, typed)
+        model.paste("", submit = false)
+        assertEquals("nothing pasted", 3, typed)
     }
 
     @Test
