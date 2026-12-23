@@ -15,6 +15,9 @@ interface FeatureUi {
     val tabEntries: StateFlow<List<TabEntry>>
     val dialogs: StateFlow<List<FeatureDialog>>
     val requirements: StateFlow<List<RequirementPrompt>>
+
+    /** The feature's windows for the shell's strip. */
+    val windows: StateFlow<WindowList>
 }
 
 /** A labelled action; [run] is called on the main thread. */

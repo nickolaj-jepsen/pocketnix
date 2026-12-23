@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.MenuPlacement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.toAction
@@ -48,6 +49,9 @@ class MainUi(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUi
     val tabEntries: StateFlow<List<TabEntry>> = union(scope, contributors.map { it.tabEntries }, order.tabs)
     val dialogs: StateFlow<List<FeatureDialog>> = union(scope, contributors.map { it.dialogs })
     val requirements: StateFlow<List<RequirementPrompt>> = union(scope, contributors.map { it.requirements })
+
+    /** Each contributor's windows, apart: whether one is missing or gone is for its own list to say. */
+    val windows: List<StateFlow<WindowList>> = contributors.map { it.windows }
 
     /** The ⋮ menu now, for a menu to show; choosing an entry calls [run] on it, inside [guard]. */
     fun menu(run: (MenuEntry) -> Unit = { it.run() }): List<MenuAction> = menuEntries.value.map { e -> MenuAction(e.label, e.enabled, e.children.map { it.toAction() }) { guard("menu: ${e.label}") { run(e) } } }

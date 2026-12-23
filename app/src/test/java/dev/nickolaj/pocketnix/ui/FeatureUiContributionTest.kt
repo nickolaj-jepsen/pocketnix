@@ -9,9 +9,14 @@ import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.TabEntry
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.WindowList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
@@ -37,6 +42,7 @@ class FeatureUiContributionTest {
         private val tabs = MutableStateFlow(emptyList<TabEntry>())
         private val dialogs = MutableStateFlow(emptyList<FeatureDialog>())
         private val prompts = MutableStateFlow(emptyList<RequirementPrompt>())
+        private val windows = MutableStateFlow(WindowList())
 
         override val ui = object : FeatureUi {
             override val banners = this@Fake.banners
@@ -44,6 +50,7 @@ class FeatureUiContributionTest {
             override val tabEntries = tabs
             override val dialogs = this@Fake.dialogs
             override val requirements = prompts
+            override val windows = this@Fake.windows
         }
 
         override fun attach(host: FeatureHost, scope: CoroutineScope) {
@@ -57,6 +64,8 @@ class FeatureUiContributionTest {
             tabs.value = listOf(TabEntry(id, "tab of $id", content, select = {}))
             dialogs.value = listOf(FeatureDialog(id, content) {})
             prompts.value = listOf(RequirementPrompt(Requirement(id, false, "fix of $id"), "prompt of $id", null))
+            val key = WindowKey("local", WindowKind.TERMINAL, id)
+            windows.value = WindowList("local", setOf(key.kind), listOf(WindowEntry(key, id, "", "window of $id", Origin.User, page = content)))
         }
 
         override fun detach(closeWindows: Boolean) {
@@ -65,6 +74,7 @@ class FeatureUiContributionTest {
             tabs.value = emptyList()
             dialogs.value = emptyList()
             prompts.value = emptyList()
+            windows.value = WindowList()
         }
     }
 
@@ -74,10 +84,11 @@ class FeatureUiContributionTest {
         ui.menuEntries.value.map { it.id },
         ui.tabEntries.value.map { it.id },
         ui.dialogs.value.map { it.id },
-        ui.requirements.value.map { it.requirement.id }
+        ui.requirements.value.map { it.requirement.id },
+        ui.windows.flatMap { list -> list.value.entries.map { it.key.id } }
     )
 
-    private fun everyKind(vararg ids: String) = List(5) { ids.toList() }
+    private fun everyKind(vararg ids: String) = List(6) { ids.toList() }
 
     private fun mainUi(vararg features: Feature) = MainUi(harness.scope, features.mapNotNull { it.ui })
 

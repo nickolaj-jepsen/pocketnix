@@ -12,6 +12,7 @@ open class NoFeatureUi : FeatureUi {
     override val tabEntries: StateFlow<List<TabEntry>> = MutableStateFlow(emptyList())
     override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
     override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
+    override val windows: StateFlow<WindowList> = MutableStateFlow(WindowList())
 }
 
 /** The dialogs a feature has open: the state behind [FeatureUi.dialogs]. Each id shows at most once. */
