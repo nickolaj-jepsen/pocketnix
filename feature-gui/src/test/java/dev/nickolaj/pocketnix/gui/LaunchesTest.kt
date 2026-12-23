@@ -56,6 +56,15 @@ class LaunchesTest {
     }
 
     @Test
+    fun aLaunchJustAfterTheReplayGoesToTheWindowItsAppHas() {
+        connect()
+        launches.ready()
+        assertEquals(LaunchState.Activated(7), launches.start("foot", reuse = true, open = 7).state.value)
+        assertEquals("i1", launches.start("foot", reuse = true).sentTo)
+        assertEquals("i1", launches.start("foot", open = 7).sentTo)
+    }
+
+    @Test
     fun aLaunchStillWaitingIsSentAgainAfterEveryReplay() {
         connect()
         launches.ready()

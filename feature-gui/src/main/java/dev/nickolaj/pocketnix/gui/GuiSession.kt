@@ -1128,11 +1128,17 @@ class GuiSession internal constructor(
         return if (missing.isEmpty()) AppOpening.Launched(launch(entry, action, tell, reuse = shell && any)) else AppOpening.Missing(missing)
     }
 
+    /** Under [lock]. */
+    private fun newestWindow(app: String): Int? = state.windows.values.lastOrNull { it.toplevel.app == app }?.id
+
     /** Starts entry [app]; it becomes a recent app. */
     internal fun launch(app: String, action: String, tell: Boolean = true, reuse: Boolean = false): Launch {
         catalog.launched(app)
         shortcuts.update()
-        return launches.start(app, action, reuse = reuse).also { if (tell) launched(it.id) }
+        // Under the lock, as the replay can end since [openApp] looked for a window.
+        val launch = synchronized(lock) { launches.start(app, action, reuse = reuse, open = if (reuse) newestWindow(app) else null) }
+        if (tell) launched(launch.id)
+        return launch
     }
 
     /** The app-list entry toplevel [window] belongs to, if the list has it. */

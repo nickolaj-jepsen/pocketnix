@@ -91,10 +91,11 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
     // Cancelled while disconnected after reaching [instance]: told after the next replay of that instance.
     private val cancelLater = LinkedHashSet<String>()
 
-    @Synchronized fun start(app: String, action: String = "", tab: String = "", reuse: Boolean = false): Launch {
+    /** With [reuse], [open], the app's newest window, will do: at once, or a newer one after the replay under way. */
+    @Synchronized fun start(app: String, action: String = "", tab: String = "", reuse: Boolean = false, open: Int? = null): Launch {
         val l = Launch(newId(), app, action, tab, reuse)
         launches[l.id] = l
-        if (ready) sendLaunch(l)
+        if (ready) sendOrReuse(l, open)
         return l
     }
 
@@ -150,8 +151,7 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
         // A copy: who follows one may forget it as it hears.
         for (l in launches.values.toList()) {
             if (l.state.value.ended) continue
-            val window = if (l.reuse && l.sentTo == null) open[l.app] else null
-            if (window != null) l.set(LaunchState.Activated(window)) else sendLaunch(l)
+            sendOrReuse(l, open[l.app])
         }
     }
 
@@ -174,6 +174,10 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
 
     /** Returns the launch [m] ended, if any. */
     @Synchronized fun failed(m: GuiMessage.LaunchFailed): Launch? = launches[m.id]?.takeIf { it.set(LaunchState.Failed(m.reason, peerText(m.message))) }
+
+    private fun sendOrReuse(l: Launch, open: Int?) {
+        if (open != null && l.reuse && l.sentTo == null) l.set(LaunchState.Activated(open)) else sendLaunch(l)
+    }
 
     private fun sendLaunch(l: Launch) {
         l.sentTo = instance
