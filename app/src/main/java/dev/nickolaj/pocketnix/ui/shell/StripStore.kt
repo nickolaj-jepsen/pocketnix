@@ -129,7 +129,7 @@ class StripStore(
         running = false
         flush()
         val focused = _strip.value.focusedKey
-        val window = guiWindows().firstOrNull { keyOf(it) == focused }
+        val window = guiWindows().firstOrNull { it.key == focused }
         val tab = focused?.let(::tabOf) ?: tabs.all().lastOrNull { window != null && it.agentId == window.tab } ?: tabs.all().last()
         change(StripEvent.Load("", null))
         taken.fill(null)
@@ -186,7 +186,7 @@ class StripStore(
         val pick = tabs.picks.value?.takeIf { it.seq != picked } ?: return
         picked = pick.seq
         val key = when (val id = pick.tab) {
-            null -> guiWindows().firstOrNull { it.id == pick.window }?.let(::keyOf)
+            null -> guiWindows().firstOrNull { it.id == pick.window }?.key
             else -> tabs.all().firstOrNull { it.id == id }?.let(::keyOf)
         }
         if (key?.host != _strip.value.host) return
@@ -195,13 +195,13 @@ class StripStore(
     }
 
     /** What the tabs show: a guest window, or else a tab. */
-    private fun selected(): WindowKey = guiWindows().firstOrNull { it.id == tabs.selectedWindow.value }?.let(::keyOf) ?: keyOf(tabs.current())
+    private fun selected(): WindowKey = guiWindows().firstOrNull { it.id == tabs.selectedWindow.value }?.key ?: keyOf(tabs.current())
 
-    /** The features make their windows' keys the same way. */
-    private fun keyOf(tab: Tab) = if (tab.kind == Tab.Kind.Console) WindowKey(guest.value.id, WindowKind.CONSOLE, "console") else WindowKey(guest.value.id, WindowKind.TERMINAL, "${tab.id}")
-
-    /** Only the desktop has no compositor's instance. */
-    private fun keyOf(w: WindowTab) = if (w.instance.isEmpty()) WindowKey(w.host, WindowKind.DESKTOP, "desktop") else WindowKey(w.host, WindowKind.WINDOW, "${w.instance}/${w.id.toUInt()}")
+    /** The terminals' feature makes its windows' keys the same way. The console has no session, so no guest of its own. */
+    private fun keyOf(tab: Tab): WindowKey {
+        val host = tab.host.ifEmpty { guest.value.id }
+        return if (tab.kind == Tab.Kind.Console) WindowKey(host, WindowKind.CONSOLE, "console") else WindowKey(host, WindowKind.TERMINAL, "${tab.id}")
+    }
 
     private fun tabOf(key: WindowKey): Tab? = tabs.all().firstOrNull { keyOf(it) == key }
 
@@ -209,7 +209,7 @@ class StripStore(
     private fun follow() {
         val focused = _strip.value.focusedKey
         val tab = focused?.let(::tabOf)?.id
-        val window = guiWindows().firstOrNull { keyOf(it) == focused }?.id ?: 0
+        val window = guiWindows().firstOrNull { it.key == focused }?.id ?: 0
         if (tabs.selected.value != (tab ?: Tabs.NO_TAB) || tabs.selectedWindow.value != window) tabs.follow(tab, window)
     }
 

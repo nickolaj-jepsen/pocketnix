@@ -211,7 +211,7 @@ class StripStoreTest {
     fun theDesktopIsPickedAndFollowedAsAWindow() {
         val store = store()
         onMain {
-            guiWindows = listOf(WindowTab(1, "desktop", "Desktop", host = "local"))
+            guiWindows = listOf(WindowTab(1, "desktop", "Desktop", host = "local", kind = DESKTOP))
             windows.value = WindowList("local", setOf(WINDOW, DESKTOP), listOf(entry(WindowKey("local", DESKTOP, "desktop"), "desktop", Origin.Restored)), complete = true)
         }
         await("the desktop") { store.row == listOf("desktop") }

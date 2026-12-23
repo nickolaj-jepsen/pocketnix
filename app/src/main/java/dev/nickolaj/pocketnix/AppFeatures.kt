@@ -282,7 +282,7 @@ internal class AppFeatures(
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         guestId = { guests.active.value.id },
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities) },
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities, settings.flow(KnobRegistry.shell)) },
         firstTab = { guests.active.value !is GuestRecord.Local || !vm().jobs.unattended }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
