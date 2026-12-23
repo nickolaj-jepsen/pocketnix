@@ -13,6 +13,7 @@ import androidx.annotation.VisibleForTesting
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.GuiConfig
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
@@ -55,11 +56,14 @@ internal interface VideoOutput {
 class VideoBackend internal constructor(
     private val app: Context,
     private val appVersion: String,
+    /** The active guest, whose desktop this is. */
+    private val guest: () -> GuestRecord,
     overrides: OverrideStore,
     makeOutput: (send: (ByteArray) -> Unit, failed: (String) -> Unit) -> VideoOutput
 ) : GuiBackend,
     WindowSession {
-    constructor(app: Context, appVersion: String, overrides: OverrideStore) : this(app, appVersion, overrides, ::VideoPipeline)
+    constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest)) :
+        this(app, appVersion, guest, overrides, ::VideoPipeline)
 
     override val launcher: GuiLauncher? get() = null
     override val canMoveOut: Boolean get() = false
@@ -164,7 +168,7 @@ class VideoBackend internal constructor(
     override fun open() {
         opened = true
         if (!link.connected) status(CONNECTING)
-        _tabWindows.value = listOf(WindowTab(Video.WINDOW, DESKTOP_TAB, TITLE))
+        _tabWindows.value = listOf(WindowTab(Video.WINDOW, DESKTOP_TAB, TITLE, host = guest().id))
         selectTab(Video.WINDOW)
         dial()
     }

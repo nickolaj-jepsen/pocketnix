@@ -317,7 +317,7 @@ internal class AppFeatures(
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
     private val session = GuiSession(app, appVersion, { guests.active.value })
-    private val backends = GuiBackends(session, VideoBackend(app, appVersion, PrefsOverrideStore(app) { guests.active.value }), scope)
+    private val backends = GuiBackends(session, VideoBackend(app, appVersion, { guests.active.value }), scope)
 
     // A window that just left its tab may still be selected for a moment.
     private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, backends.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }

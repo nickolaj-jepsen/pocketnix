@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.GuestRecord
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
@@ -105,7 +106,8 @@ class VideoBackendTest {
         override fun save(app: String, o: AppOverride?) {}
     }
 
-    private val backend = VideoBackend(PhoneContext(), "test", NoOverrides) { _, _ -> output }
+    private var guest: GuestRecord = GuestRecord.Local("test", "avf")
+    private val backend = VideoBackend(PhoneContext(), "test", { guest }, NoOverrides) { _, _ -> output }
 
     private val host = object : WindowHost {
         override val windowId = Video.WINDOW
@@ -152,6 +154,14 @@ class VideoBackendTest {
         val s = stream()
         waitFor("the answer") { backend.ready.value }
         return a to s
+    }
+
+    @Test
+    fun theDesktopKeepsTheGuestItWasOpenedIn() {
+        guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
+        backend.open()
+        guest = GuestRecord.Local("test", "avf")
+        assertEquals(listOf("desk"), backend.tabWindows.value.map { it.host })
     }
 
     @Test
