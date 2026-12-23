@@ -3,7 +3,7 @@
 Wayland apps in the guest can show as Android windows next to the terminal.
 Android is the window manager: every guest window is an Android task (a
 freeform window when docked) or a tab beside a terminal. There is no
-pocketnix desktop. The [shell](#the-shell), a setting of debug builds, changes that.
+pocketnix desktop. The [shell](#the-shell), an optional setting, changes that.
 
 ```nix
 pocketnix.guest.gui = {
@@ -43,7 +43,7 @@ flowchart LR
 
 ## The shell
 
-With the `shell` knob on ("New shell" in the settings' developer section), the
+With the `shell` knob on ("New shell" in the settings), the
 main screen is one strip of pages: every terminal and guest window beside each
 other, with the launcher last. It's meant to give both one way to move, open and
 close, where tabs and Android tasks each have their own.

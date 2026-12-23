@@ -105,10 +105,10 @@ object KnobRegistry {
     )
 
     /** The main screen is one strip of terminals and guest windows instead of tabs. */
-    val shell = Knob("shell", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+    val shell = Knob("shell", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
 
     /** With [shell], a swipe from a side of the screen moves the strip; off leaves both sides to the guest. */
-    val shellEdges = Knob("shell.edges", KnobType.BOOL, true, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
+    val shellEdges = Knob("shell.edges", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = false)
 
     // The knobs that are the app's own, not a feature's.
     private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks, shell, shellEdges)
@@ -139,11 +139,11 @@ object KnobRegistry {
             "Terminal for new tabs",
             choiceLabels = mapOf(GhosttyEngine.id to "Ghostty (default)", TermuxEngine.id to "Termux (the earlier terminal)")
         ),
+        KnobRow(shell, "New shell"),
+        KnobRow(shellEdges, "Swipe from the screen's edges", onlyWith = shell),
         KnobRow(releaseUrl, "Release files URL", developer = true),
         KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
-        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true),
-        KnobRow(shell, "New shell", developer = true),
-        KnobRow(shellEdges, "Swipe from the screen's edges", onlyWith = shell, developer = true)
+        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
     )
 
     /**

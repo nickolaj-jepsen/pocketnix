@@ -193,24 +193,26 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun theShellIsOffUntilADebugBuildTurnsItOn() {
-        val s = settings()
-        assertFalse(s[KnobRegistry.shell])
-        assertEquals("true", setKnob(s, "shell", "true"))
-        assertTrue(s[KnobRegistry.shell])
-        assertFalse("the same stored value in a release", settings(debug = false)[KnobRegistry.shell])
+    fun theShellIsOffUntilTurnedOnInDebugAndRelease() {
+        for (debug in listOf(true, false)) {
+            val s = settings(debug = debug)
+            assertFalse("debug=$debug", s[KnobRegistry.shell])
+            s[KnobRegistry.shell] = true
+            assertTrue("debug=$debug", s[KnobRegistry.shell])
+            s[KnobRegistry.shell] = false
+        }
     }
 
     @Test
-    fun theShellsRowsAreADevelopersAndTheEdgesOnlyShowWithIt() {
-        val rows = KnobRegistry.rows.associateBy { it.knob.id }
-        assertEquals("New shell", rows.getValue("shell").label)
-        assertTrue(rows.getValue("shell").developer)
-        assertTrue(rows.getValue("shell.edges").developer)
-        assertEquals("shell", rows.getValue("shell.edges").onlyWith?.id)
-        val release = KnobRegistry.rows.shown(local = true, settings(debug = false)::visible).map { it.knob.id }
-        assertFalse("shell" in release)
-        assertFalse("shell.edges" in release)
+    fun aReleaseShowsTheShellsRowsOutsideTheDeveloperSection() {
+        val release = settings(debug = false)
+        for (local in listOf(true, false)) {
+            val rows = KnobRegistry.rows.shown(local, release::visible).associateBy { it.knob.id }
+            assertEquals("New shell", rows.getValue("shell").label)
+            assertFalse(rows.getValue("shell").developer)
+            assertFalse(rows.getValue("shell.edges").developer)
+            assertEquals("shell", rows.getValue("shell.edges").onlyWith?.id)
+        }
     }
 
     @Test
