@@ -52,6 +52,7 @@ import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.feature.gui.R
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -266,8 +267,13 @@ internal class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val o
 }
 
 @Composable
-internal fun NixpkgsResults(guest: ManagedGuest, runner: NixpkgsRunner, query: String) {
-    val scope = rememberCoroutineScope()
+internal fun NixpkgsResults(
+    guest: ManagedGuest,
+    runner: NixpkgsRunner,
+    query: String,
+    /** Where [runner] works: what it does ends with this. */
+    scope: CoroutineScope = rememberCoroutineScope()
+) {
     var all by remember { mutableStateOf<PackageSearch?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {

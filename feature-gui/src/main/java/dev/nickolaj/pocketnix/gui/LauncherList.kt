@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,9 +66,12 @@ fun LauncherList(
 ) {
     val revision by gui.catalog.revision.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    val searches = packages || remember(revision) { gui.catalog.apps.any { !it.noDisplay } }
+    // A query is never left without the field to clear it in.
+    val searches = packages || query.isNotEmpty() || remember(revision) { gui.catalog.apps.any { !it.noDisplay } }
     val apps = remember(revision, query) { gui.catalog.matching(query) }
     val runner = rememberNixpkgsRunner(gui, guest, open, runInTab)
+    // Not the results' own: opening an app scrolls those away, which would end a fetch.
+    val fetching = rememberCoroutineScope()
     // What was found shows above the keyboard, whatever the header's height.
     val firstFound = if (note == null) 1 else 2
     LaunchedEffect(query) { list.scrollToItem(if (query.isBlank()) 0 else firstFound) }
@@ -79,7 +83,7 @@ fun LauncherList(
             items(apps, key = { it.id }) { app -> AppRow(gui, app, revision, open, pin) }
             if (query.isNotBlank()) {
                 if (packages) {
-                    item { NixpkgsResults(guest, runner, query) }
+                    item { NixpkgsResults(guest, runner, query, fetching) }
                 } else if (apps.isEmpty()) {
                     item { Text(NO_MATCH, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
