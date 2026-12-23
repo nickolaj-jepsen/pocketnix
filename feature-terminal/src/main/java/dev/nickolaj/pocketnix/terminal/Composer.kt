@@ -10,9 +10,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,11 +20,11 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A native text field above the keys, for the IME's autocorrect and
- * dictation; its text goes to the terminal as a bracketed paste.
+ * dictation; its text, [draft], goes to the terminal as a bracketed paste.
  */
 @Composable
-internal fun Composer(controller: TerminalController) {
-    var text by rememberSaveable { mutableStateOf("") }
+internal fun Composer(controller: TerminalController, draft: MutableState<String>) {
+    var text by draft
 
     // Kept when no running tab took it, so a dictated paragraph isn't lost to an ended tab.
     fun send(submit: Boolean) {

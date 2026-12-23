@@ -286,6 +286,28 @@ class TerminalPageTest {
     }
 
     @Test
+    fun unsentTextStaysWithItsTerminal() {
+        val one = open()
+        val two = open()
+        val first = page(one)
+        first.draft.value = "git status"
+        assertEquals("", page(two).draft.value)
+        first.release()
+        assertEquals("git status", page(one).draft.value)
+    }
+
+    @Test
+    fun aClosedTerminalsUnsentTextIsForgotten() {
+        val tab = open()
+        val other = open()
+        page(tab).draft.value = "one"
+        page(other).draft.value = "two"
+        screen.keepDrafts(setOf(other.id))
+        assertEquals("", screen.draft(tab.id).value)
+        assertEquals("two", screen.draft(other.id).value)
+    }
+
+    @Test
     fun theComposerClosesWithTheLastPage() {
         val first = page(open())
         val second = page(open())

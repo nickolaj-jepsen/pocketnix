@@ -46,6 +46,9 @@ internal class TerminalPage(
     val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, active = false, onModifiersChanged = screen::modifiersChanged)
     private val root = FrameLayout(context)
 
+    /** See [TerminalTabs.draft]. */
+    val draft = screen.draft(tab)
+
     /** Where the terminal is in [view]; the strip alone decides its width. */
     val place = FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
     private var flags = PageFlags()
@@ -55,7 +58,7 @@ internal class TerminalPage(
     private var released = false
 
     override val view: View get() = root
-    override val footer: @Composable () -> Unit = { screen.Keys(controller) }
+    override val footer: @Composable () -> Unit = { screen.Keys(controller, draft) }
     override val keepsKeyboard get() = true
 
     init {

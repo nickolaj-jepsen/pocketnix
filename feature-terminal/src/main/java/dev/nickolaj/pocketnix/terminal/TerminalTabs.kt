@@ -18,11 +18,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,9 @@ internal class TerminalTabs(
     // Whose pages share the modifiers.
     private var pagesContext = WeakReference<Context>(null)
 
+    // Outlive the pages, which go and come back with the strip's position.
+    private val drafts = HashMap<Int, MutableState<String>>()
+
     /** The extra keys' modifiers, one state for every terminal on the screen; a new screen starts with none on. */
     var modifiers = Modifiers()
         private set
@@ -102,6 +107,14 @@ internal class TerminalTabs(
             pagesContext = WeakReference(context)
         }
         TerminalPage(context, host, tab, terminal, this, settings, actions, scope, post).also { pages += it }
+    }
+
+    /** What the person has written for tab [tab] in the composer and not sent. */
+    fun draft(tab: Int): MutableState<String> = drafts.getOrPut(tab) { mutableStateOf("") }
+
+    /** Forgets the drafts of all tabs but [tabs]. */
+    fun keepDrafts(tabs: Set<Int>) {
+        drafts.keys.retainAll(tabs)
     }
 
     /** Whether tab [tab]'s page is the one the person works in. */
@@ -182,9 +195,9 @@ internal class TerminalTabs(
         }
     }
 
-    /** The extra keys for [c], and the composer while it's open. */
+    /** The extra keys for [c], and the composer while it's open, with [draft] or else a text of the screen's. */
     @Composable
-    fun Keys(c: TerminalController) {
+    fun Keys(c: TerminalController, draft: MutableState<String>? = null) {
         val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
         ExtraKeysBar(
@@ -195,7 +208,7 @@ internal class TerminalTabs(
             onKeyboard = c::toggleKeyboard,
             onCompose = ui::toggleComposer
         )
-        if (composerOpen) Composer(c)
+        if (composerOpen) Composer(c, draft ?: rememberSaveable { mutableStateOf("") })
     }
 
     @Composable
