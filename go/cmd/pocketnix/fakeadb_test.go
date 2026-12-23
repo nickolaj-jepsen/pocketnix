@@ -19,6 +19,23 @@ import (
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
 )
 
+// fakeBinaryEnv names a build of this test binary for the fakes to run instead of the running one:
+// a test starts them many times over, and one with the race detector starts and runs far slower.
+// nix/go.nix sets it.
+const fakeBinaryEnv = "POCKETNIX_TEST_FAKE_BINARY"
+
+func fakeBinary(t *testing.T) string {
+	t.Helper()
+	if p := os.Getenv(fakeBinaryEnv); p != "" {
+		return p
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
 // The test binary doubles as a fake adb: tests put a symlink named adb to it
 // first on PATH, and it simulates a device plus the app's providers in the
 // directory $FAKE_ADB_STATE.
@@ -732,12 +749,8 @@ type fakeDevice struct {
 
 func newFakeDevice(t *testing.T) *fakeDevice {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := t.TempDir()
-	if err := os.Symlink(exe, filepath.Join(bin, "adb")); err != nil {
+	if err := os.Symlink(fakeBinary(t), filepath.Join(bin, "adb")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

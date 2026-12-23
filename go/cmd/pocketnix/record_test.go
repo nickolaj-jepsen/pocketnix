@@ -116,12 +116,8 @@ func recordDevice(t *testing.T) *fakeDevice {
 // addFakeBin puts the test binary first on PATH under name; TestMain picks the fake by it.
 func addFakeBin(t *testing.T, name string) string {
 	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	bin := t.TempDir()
-	if err := os.Symlink(exe, filepath.Join(bin, name)); err != nil {
+	if err := os.Symlink(fakeBinary(t), filepath.Join(bin, name)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

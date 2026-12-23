@@ -101,7 +101,11 @@ in
       checkPhase = ''
         runHook preCheck
         export GOFLAGS=''${GOFLAGS//-trimpath/}
-        GORACE=atexit_sleep_ms=0 go test -race -vet=off -p $NIX_BUILD_CORES ${lib.optionalString (tags != []) "-tags=${lib.concatStringsSep "," tags} "}-ldflags="''${ldflags[*]}" ./...
+        # The CLI tests' fake adb, without the race detector (fakeBinaryEnv).
+        export POCKETNIX_TEST_FAKE_BINARY=$TMPDIR/pocketnix-test-fake
+        go test -vet=off -c ${lib.optionalString (tags != []) "-tags=${lib.concatStringsSep "," tags} "}-o "$POCKETNIX_TEST_FAKE_BINARY" ./cmd/pocketnix
+        # Go's own limit is per package, and too short for the CLI's on a busy CI runner.
+        GORACE=atexit_sleep_ms=0 go test -race -timeout 30m -vet=off -p $NIX_BUILD_CORES ${lib.optionalString (tags != []) "-tags=${lib.concatStringsSep "," tags} "}-ldflags="''${ldflags[*]}" ./...
         runHook postCheck
       '';
     })
