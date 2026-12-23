@@ -260,6 +260,19 @@ class TerminalPageTest {
     }
 
     @Test
+    fun aKeyHeldInTheFocusedPageStaysHeldWhileANeighbourComesAndGoes() {
+        val page = page(open())
+        page.flags(focused)
+        page.controller.modifiers.hold(Modifier.CTRL, true)
+        val neighbour = page(open())
+        neighbour.flags(shown)
+        neighbour.flags(PageFlags())
+        assertTrue(page.controller.modifiers.active(Modifier.CTRL))
+        page.flags(shown)
+        assertFalse(page.controller.modifiers.active(Modifier.CTRL))
+    }
+
+    @Test
     fun theComposerClosesWithTheLastPage() {
         val first = page(open())
         val second = page(open())

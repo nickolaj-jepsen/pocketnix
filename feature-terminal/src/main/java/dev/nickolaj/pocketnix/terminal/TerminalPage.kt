@@ -43,7 +43,7 @@ internal class TerminalPage(
     private val post: (View, () -> Unit) -> Unit
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, screen::modifiersChanged)
+    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, active = false, onModifiersChanged = screen::modifiersChanged)
     private val root = FrameLayout(context)
 
     /** Where the terminal is in [view]; the strip alone decides its width. */
@@ -61,7 +61,6 @@ internal class TerminalPage(
 
     init {
         controller.visible = false
-        controller.active = false
         controller.keepScreenOn = false
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }

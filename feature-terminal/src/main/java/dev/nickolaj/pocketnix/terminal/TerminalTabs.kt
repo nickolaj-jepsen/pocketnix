@@ -141,7 +141,7 @@ internal class TerminalTabs(
         var menuAt by remember { mutableStateOf<IntOffset?>(null) }
         val c = remember {
             modifiers = Modifiers()
-            TerminalController(context, terminal.tabs, settings, modifiers, ::modifiersChanged).apply {
+            TerminalController(context, terminal.tabs, settings, modifiers, onModifiersChanged = ::modifiersChanged).apply {
                 onOpenLink = actions::open
                 onContextMenu = { x, y -> menuAt = IntOffset(x.toInt(), y.toInt()) }
                 controller = this

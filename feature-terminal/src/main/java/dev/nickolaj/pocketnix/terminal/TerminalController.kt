@@ -25,6 +25,8 @@ internal class TerminalController(
     private val tabs: Tabs,
     private val settings: TerminalSettings,
     val modifiers: Modifiers,
+    /** Whether it starts out [active]. */
+    active: Boolean = true,
     private val onModifiersChanged: () -> Unit
 ) {
     private var container: FrameLayout? = null
@@ -42,8 +44,10 @@ internal class TerminalController(
         }
 
     /** Whether the view is the one the person works in. Otherwise it takes neither the view focus nor keys, and leaves the keyboard alone. */
-    var active = true
+    var active = active
         set(on) {
+            // Told again, it mustn't let go of a key held in another view, which shares [modifiers].
+            if (field == on) return
             field = on
             container?.descendantFocusability = focusability()
             if (!on) releaseHeld()
