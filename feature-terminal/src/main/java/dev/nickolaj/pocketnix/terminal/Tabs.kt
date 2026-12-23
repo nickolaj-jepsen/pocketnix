@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.terminal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,9 @@ class Tab(
     /** What made [model]; it stays for the tab's whole life, across a reopen. */
     val engine: TerminalEngine,
     /** What [model] runs on in the guest, across reattaches; null for the console. */
-    val session: TabSession? = null
+    val session: TabSession? = null,
+    /** How the tab came to be; a reopen keeps it. */
+    val origin: Origin = Origin.User
 ) {
     sealed interface Kind {
         /** The hvc0 console: always there, never closed, the way in when the agent isn't. */
@@ -51,6 +54,12 @@ class Tab(
     @Volatile var attention = false
         internal set
 }
+
+/**
+ * A tab or guest window picked to be shown: a terminal [tab], or guest [window] with a null [tab]. [byGuest] is whether a
+ * guest program asked for it rather than the person. [seq] is another at each pick, so the same one can be picked twice.
+ */
+data class Pick(val seq: Long, val tab: Int?, val window: Int, val byGuest: Boolean)
 
 /** A terminal tab's title: the [user]'s, else the shell's [osc] title, else the [profile]'s name; blank counts as unset. */
 fun tabTitle(user: String, osc: String?, profile: String): String = user.ifBlank { null } ?: osc?.takeIf { it.isNotBlank() } ?: profile
@@ -97,8 +106,10 @@ class Tabs(
         screensStarted++
         shown = true
         if (_selectedWindow.value == 0) {
-            seen(current())
-            surfaces.redraw(current().model)
+            selectedTab()?.let {
+                seen(it)
+                surfaces.redraw(it.model)
+            }
         }
         // Output that arrived while hidden wasn't drawn.
         surfaces.redrawStale()
@@ -132,6 +143,8 @@ class Tabs(
     val tabs: StateFlow<List<Tab>> = _tabs.asStateFlow()
 
     private val _selected = MutableStateFlow(console.id)
+
+    /** The selected tab's id, or [NO_TAB], which only [follow] sets. */
     val selected: StateFlow<Int> = _selected.asStateFlow()
 
     /** Bumped when a title or a session's running state changes, for the tab row to redraw. */
@@ -143,12 +156,20 @@ class Tabs(
     /** The guest window shown in place of the selected terminal, or 0. */
     val selectedWindow: StateFlow<Int> = _selectedWindow.asStateFlow()
 
-    /** A tab of [kind] on [backend], the first stream of [session], selected. */
-    fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, session: TabSession? = null): Tab {
+    private val _picks = MutableStateFlow<Pick?>(null)
+
+    /** The last [Pick], null before the first: a selection someone made, not one that a closed or restored tab brought about. */
+    val picks: StateFlow<Pick?> = _picks.asStateFlow()
+
+    private fun picked(tab: Int?, window: Int, byGuest: Boolean) = _picks.update { Pick((it?.seq ?: 0) + 1, tab, window, byGuest) }
+
+    /** A tab of [kind] on [backend], the first stream of [session], selected; a [Pick] when its [origin] is the person. */
+    fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, session: TabSession? = null, origin: Origin = Origin.User): Tab {
         val engine = tabEngine()
-        val tab = Tab(nextId++, kind, model(engine, backend), engine, session)
+        val tab = Tab(nextId++, kind, model(engine, backend), engine, session, origin)
         _tabs.update { it + tab }
-        select(tab.id)
+        show(tab)
+        if (origin == Origin.User) picked(tab.id, 0, byGuest = false)
         return tab
     }
 
@@ -160,7 +181,7 @@ class Tabs(
      */
     fun reopen(id: Int, backend: TerminalBackend, session: TabSession? = null): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, session).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, session, old.origin).apply { userTitle = old.userTitle }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -184,25 +205,43 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
-    /** Shows tab [id]. */
+    /** Shows tab [id], picked by the person. */
     fun select(id: Int) {
-        val tab = _tabs.value.firstOrNull { it.id == id } ?: return
-        _selected.value = id
+        show(_tabs.value.firstOrNull { it.id == id } ?: return)
+        picked(id, 0, byGuest = false)
+    }
+
+    /** Shows guest window [id] in its tab, picked by the person, or by a guest program with [byGuest]. */
+    fun selectWindow(id: Int, byGuest: Boolean = false) {
+        _selectedWindow.value = id
+        picked(null, id, byGuest)
+    }
+
+    /**
+     * The screen shows terminal [tab], guest [window], or neither (null and 0) by a choice of its own: no [Pick]. With
+     * no tab shown, every one's bell asks for attention.
+     */
+    fun follow(tab: Int?, window: Int) {
+        val followed = _tabs.value.firstOrNull { it.id == tab }
+        _selected.value = followed?.id ?: NO_TAB
+        _selectedWindow.value = window
+        if (shown && window == 0) followed?.let(::seen)
+    }
+
+    private fun show(tab: Tab) {
+        _selected.value = tab.id
         _selectedWindow.value = 0
         if (shown) seen(tab)
     }
 
-    /** Shows guest window [id] in its tab. */
-    fun selectWindow(id: Int) {
-        _selectedWindow.value = id
-    }
+    private fun selectedTab(): Tab? = _tabs.value.firstOrNull { it.id == _selected.value }
 
     /** The guest windows in tabs are now [ids]: a selected one that left gives way to its terminal. */
     fun windowsChanged(ids: Collection<Int>) {
         val w = _selectedWindow.value
         if (w == 0 || w in ids) return
         _selectedWindow.value = 0
-        if (shown) seen(current())
+        if (shown) selectedTab()?.let(::seen)
     }
 
     /** The running terminal tabs a guest window can follow: those the agent gave an id. */
@@ -216,7 +255,7 @@ class Tabs(
         val remaining = _tabs.value - tab
         _tabs.value = remaining
         alerts?.seen(tab)
-        if (_selected.value == id) select(remaining.last().id)
+        if (_selected.value == id) show(remaining.last())
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
@@ -233,7 +272,7 @@ class Tabs(
         for (tab in released) tab.model.disconnect()
         _tabs.value -= released.toSet()
         for (tab in released) alerts?.seen(tab)
-        if (_tabs.value.none { it.id == _selected.value }) select(_tabs.value.last().id)
+        if (_selected.value != NO_TAB && selectedTab() == null) show(_tabs.value.last())
     }
 
     private fun seen(tab: Tab) {
@@ -261,7 +300,8 @@ class Tabs(
         return model.paste(text, submit = false)
     }
 
-    fun current(): Tab = _tabs.value.firstOrNull { it.id == _selected.value } ?: console
+    /** The selected tab, or the console when none is. */
+    fun current(): Tab = selectedTab() ?: console
 
     fun all(): List<Tab> = _tabs.value
 
@@ -288,8 +328,11 @@ class Tabs(
         override fun colorsChanged() = surfaces.invalidate()
     }
 
-    private companion object {
-        const val TRANSCRIPT_ROWS = 5000
+    companion object {
+        /** No tab's id. */
+        const val NO_TAB = -1
+
+        private const val TRANSCRIPT_ROWS = 5000
     }
 }
 

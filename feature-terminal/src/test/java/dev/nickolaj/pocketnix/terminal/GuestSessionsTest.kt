@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -390,6 +391,19 @@ class GuestSessionsTest {
             sessions.ensureTab()
         }
         awaitIds("s-9")
+    }
+
+    @Test
+    fun aTabSaysHowItCameToBe() {
+        val guest = guest(tabIds = listOf("s-1", "s-2"))
+        connect(guest)
+        linkUp()
+        awaitIds("s-1")
+        opened(guest)
+        guest.live = listOf("s-1", "s-2", "s-9")
+        linkUp()
+        awaitIds("s-1", "s-2", "s-9")
+        assertEquals(listOf(Origin.First, Origin.User, Origin.Restored), harness.onHost { ptyTabs().map { it.origin } })
     }
 
     @Test

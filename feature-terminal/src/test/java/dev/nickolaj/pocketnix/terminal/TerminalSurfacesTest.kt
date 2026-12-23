@@ -9,23 +9,11 @@ import org.junit.Test
 
 /** Several surfaces at once: who has a model, and when each is drawn. */
 class TerminalSurfacesTest {
-    private class Quiet : TerminalBackend {
-        lateinit var sink: TerminalBackend.Sink
-
-        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
-            this.sink = sink
-        }
-
-        override fun write(data: ByteArray, offset: Int, count: Int) = Unit
-        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = Unit
-        override fun close() = Unit
-    }
-
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
     private val surfaces = tabs.surfaces
-    private val guest = Quiet()
+    private val guest = QuietBackend()
     private val tab = tabs.open(Tab.Kind.Pty("shell"), guest)
-    private val other = tabs.open(Tab.Kind.Pty("shell"), Quiet())
+    private val other = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
     private val first = FakeSurface()
     private val second = FakeSurface()
 

@@ -4,6 +4,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Origin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,14 +46,13 @@ class GuestSessions(
     }
 
     /** A new tab running [profile], or [command] when set; null while the agent can't be reached. */
-    fun open(profile: String? = null, command: String? = null): Tab? {
-        val name = profile ?: control.config.value?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
-        return open(Tab.Kind.Pty(name, command), null)
-    }
+    fun open(profile: String? = null, command: String? = null): Tab? = open(Tab.Kind.Pty(profile ?: defaultProfile(), command), null, Origin.User)
 
-    private fun open(kind: Tab.Kind.Pty, existing: String?): Tab? {
+    private fun defaultProfile() = control.config.value?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
+
+    private fun open(kind: Tab.Kind.Pty, existing: String?, origin: Origin): Tab? {
         val session = session(kind, existing)
-        return tabs.open(kind, session.attach() ?: return null, session)
+        return tabs.open(kind, session.attach() ?: return null, session, origin)
     }
 
     /**
@@ -100,7 +100,7 @@ class GuestSessions(
 
     // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
     private fun openFirst() {
-        if (firstTab() && !anyRunning()) open()
+        if (firstTab() && !anyRunning()) open(Tab.Kind.Pty(defaultProfile()), null, Origin.First)
     }
 
     private fun anyRunning() = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
@@ -137,7 +137,7 @@ class GuestSessions(
         val shown = tabs.all().mapTo(HashSet()) { it.agentId }
         val unshown = live.filter { shown.add(it.tab) }
         if (unshown.size > Wire.MAX_SESSIONS) Log.w(TAG, "sessions: no tab for ${unshown[Wire.MAX_SESSIONS].tab} and the rest, past ${Wire.MAX_SESSIONS}")
-        return unshown.take(Wire.MAX_SESSIONS).count { open(Tab.Kind.Pty(it.profile.ifEmpty { "shell" }, it.command.ifEmpty { null }), it.tab) != null }
+        return unshown.take(Wire.MAX_SESSIONS).count { open(Tab.Kind.Pty(it.profile.ifEmpty { "shell" }, it.command.ifEmpty { null }), it.tab, Origin.Restored) != null }
     }
 
     private class Live(val tab: String, val profile: String, val command: String)
