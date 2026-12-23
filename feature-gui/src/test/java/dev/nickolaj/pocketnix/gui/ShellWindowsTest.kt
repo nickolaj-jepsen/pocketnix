@@ -1,213 +1,25 @@
 package dev.nickolaj.pocketnix.gui
 
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.Resources
-import android.util.DisplayMetrics
-import dev.nickolaj.pocketnix.agent.FakeAgent
-import dev.nickolaj.pocketnix.agent.FakeConn
-import dev.nickolaj.pocketnix.agent.Frames
-import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
-import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
-import dev.nickolaj.pocketnix.core.VmState
-import java.io.Closeable
-import java.io.File
-import java.io.IOException
-import java.nio.file.Files
-import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Where a real [GuiSession] shows its windows with the shell on and off, against a compositor on a fake agent and a fake Android. */
-class ShellWindowsTest {
-    private val files = Files.createTempDirectory("shell-windows").toFile()
-    private val main = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue())
-    private val tasks = FakeTasks()
-    private val monitors = OneMonitor()
-
-    @Volatile private var guest: GuestRecord = GuestRecord.Local("test", "avf")
-
-    @Volatile private var missing = emptyList<Requirement>()
-    private val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks) { main.execute(it) }
-
-    private val picked = LinkedBlockingQueue<Int>()
-    private val pickedByGuest = LinkedBlockingQueue<Int>()
-
-    private val conns = LinkedBlockingQueue<FakeConn>()
-
-    /** The app's JSON messages. */
-    private val heard = CopyOnWriteArrayList<JSONObject>()
-    private val agent = FakeAgent { c ->
-        try {
-            Frames.read(c.input)
-            conns.put(c)
-            while (true) {
-                val f = Frames.read(c.input) ?: break
-                if (f.type == GuiWire.JSON) heard += JSONObject(String(f.payload))
-            }
-        } catch (_: IOException) {
-        }
-    }
-    private lateinit var conn: FakeConn
-    private var marks = 0
-
-    init {
-        session.selectTab = { picked.put(it) }
-        session.guestSelectTab = { pickedByGuest.put(it) }
-    }
-
-    private inner class Phone :
-        ContextWrapper(null),
-        GuestLifecycle {
-        override fun getApplicationContext(): Context = this
-        override fun getFilesDir(): File = files
-
-        @Suppress("DEPRECATION")
-        override fun getResources(): Resources = object : Resources(null, null, null) {
-            override fun getDisplayMetrics() = DisplayMetrics()
-        }
-
-        override fun startIfReady(): List<Requirement> = missing
-        override val state: StateFlow<VmState> get() = error("not asked")
-        override val status: StateFlow<GuestStatus> get() = error("not asked")
-        override val guests: StateFlow<List<GuestRecord>> get() = error("not asked")
-        override fun activate(id: String) = error("not asked")
-        override fun switchBlocked() = error("not asked")
-    }
-
-    private object NoOverrides : OverrideStore {
-        override fun load(): Map<String, AppOverride> = emptyMap()
-        override fun save(app: String, o: AppOverride?) {}
-    }
-
-    private class FakeTasks : WindowTasks {
-        @Volatile override var visible = true
-        val opened = CopyOnWriteArrayList<Int>()
-        val removed = CopyOnWriteArrayList<Int>()
-
-        /** The windows whose notification is up, and whether it leads to the main screen. */
-        val notified = ConcurrentHashMap<Int, Boolean>()
-
-        override fun open(instance: String, id: Int) {
-            opened += id
-        }
-
-        override fun has(id: Int, taskId: Int) = false
-        override fun toFront(taskId: Int) = false
-        override fun remove(id: Int, taskId: Int) {
-            removed += id
-        }
-
-        override fun notify(instance: String, id: Int, title: String, inApp: Boolean) {
-            notified[id] = inApp
-        }
-
-        override fun unnotify(id: Int) {
-            notified -= id
-        }
-
-        override fun showMainScreen() {}
-    }
-
-    private class OneMonitor : Monitors {
-        override fun first() = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 60000)
-        override fun of(displayId: Int) = first()
-        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) = Closeable {}
-    }
-
-    private class Host(override val windowId: Int) : WindowHost {
-        @Volatile var dismissed = false
-        override val surface: WindowSurface? = null
-        override fun dismiss() {
-            dismissed = true
-        }
-
-        override fun toplevelChanged() {}
-        override fun settingsChanged() {}
-        override fun cursor(name: String) {}
-        override fun minimize() {}
-        override fun fullscreen(on: Boolean) {}
-    }
-
-    @After
-    fun tearDown() {
-        session.stop(closeWindows = true)
-        session.close()
-        agent.close()
-        main.shutdownNow()
-        files.deleteRecursively()
-    }
-
-    private fun awaitTrue(what: String, done: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_S)
-        while (!done()) {
-            assertTrue("timed out waiting for $what", System.nanoTime() < deadline)
-            Thread.sleep(5)
-        }
-    }
-
-    /** Connects, with [replay] as what the guest already has. */
-    private fun connect(instance: String = "i-1", replay: CompositorFrames.() -> Unit = {}) {
-        session.start(agent.dialer, hashes = false)
-        accept(instance, replay)
-    }
-
-    private fun accept(instance: String, replay: CompositorFrames.() -> Unit = {}) {
-        conn = checkNotNull(conns.poll(TIMEOUT_S, TimeUnit.SECONDS)) { "no connection" }
-        guest {
-            hello(instance)
-            replay()
-            ready()
-        }
-        awaitTrue("the replay") { session.windows.value.complete }
-        settle {}
-    }
-
-    private fun guest(build: CompositorFrames.() -> Unit) = conn.output.run {
-        write(CompositorFrames().apply(build).bytes())
-        flush()
-    }
-
-    /** Sends [build], then waits until the session and its main thread are done with it. */
-    private fun settle(build: CompositorFrames.() -> Unit) {
-        val mark = "mark-${++marks}"
-        guest {
-            build()
-            json(JSONObject().put("type", "apps").put("apps", JSONArray().put(JSONObject().put("id", mark).put("name", mark))))
-        }
-        awaitTrue("the session") { session.catalog.app(mark) != null }
-        idle()
-    }
-
-    /** Waits out the main thread's work, and what that posts in turn. */
-    private fun idle() {
-        while (!main.submit(Callable { main.queue.isEmpty() }).get(TIMEOUT_S, TimeUnit.SECONDS)) Unit
-    }
-
-    private fun next(q: LinkedBlockingQueue<Int>): Int = checkNotNull(q.poll(TIMEOUT_S, TimeUnit.SECONDS)) { "nothing was picked" }
-
+/** Where a real [GuiSession] shows its windows with the shell on and off. */
+class ShellWindowsTest : SessionRig() {
     private fun inApp() = session.windows.value.inApp.map { it.id }
 
     private fun ownTask() = session.windows.value.ownTask.map { it.id }
@@ -247,6 +59,7 @@ class ShellWindowsTest {
         tasks.visible = false
         settle { toplevel(TERM, "term") }
         assertEquals("only the new one, for the main screen", mapOf(TERM to true), tasks.notified)
+        assertEquals("the compositor its tap names", mapOf(TERM to "i-1"), tasks.notifiers)
     }
 
     @Test
@@ -468,11 +281,37 @@ class ShellWindowsTest {
         assertEquals(AppOpening.Missing(missing), session.openApp("foot"))
     }
 
-    private companion object {
-        const val FOOT = 4
-        const val TERM = 5
-        const val WAITING = 6
-        const val SURFACE = 40
-        const val TIMEOUT_S = 10L
+    @Test
+    fun aWindowTheUserWaitedForIsNotRestoredByAReconnect() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        val launch = session.launch("term", "")
+        conn.output.close()
+        awaitTrue("the drop") { !session.windows.value.complete }
+        accept("i-1") { toplevel(FOOT, "foot").toplevel(TERM, "term", launch = launch.id).toplevel(WAITING, "other", launch = "elsewhere") }
+        assertEquals(listOf(FOOT to true, TERM to false, WAITING to true), session.windows.value.inApp.map { it.id to it.restored })
+    }
+
+    @Test
+    fun aReplaysWindowsComeAllAtOnce() {
+        session.shell = true
+        connect { toplevel(FOOT, "foot") }
+        conn.output.close()
+        awaitTrue("the drop") { !session.windows.value.complete }
+        begin("i-1") { toplevel(FOOT, "foot").toplevel(TERM, "term") }
+        awaitTrue("the replay so far") { session.tabWindows.value.map { it.id } == listOf(FOOT, TERM) }
+        assertEquals(listOf(FOOT), inApp())
+        assertFalse(session.windows.value.complete)
+        guest { ready() }
+        awaitTrue("the replay's end") { session.windows.value.complete }
+        assertEquals(listOf(FOOT, TERM), inApp())
+    }
+
+    @Test
+    fun anotherGuestsListIsNotCompleteByTheLastOnes() {
+        connect { toplevel(FOOT, "foot") }
+        guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
+        session.guestChanged()
+        assertEquals("desk" to false, session.windows.value.let { it.host to it.complete })
     }
 }

@@ -102,9 +102,9 @@ class GuiSession internal constructor(
     /** The windows shown as terminal tabs, in the order they mapped. */
     override val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
 
-    private val _windows = MutableStateFlow(GuiWindows())
+    private val _windows = MutableStateFlow(GuiWindows(guest().id))
 
-    /** Every window, and where it shows. */
+    /** Every window, and where it shows. One that comes with a replay is in it once the replay is over, with all the others. */
     val windows: StateFlow<GuiWindows> = _windows.asStateFlow()
 
     // The windows the user took out of the shell's strip, under [lock]; empty while [shell] is off.
@@ -165,12 +165,15 @@ class GuiSession internal constructor(
         /** The guest and the compositor instance it's a window of. */
         val guest: String,
         val instance: String,
-        /** It came with a replay: it was there before this connection. */
-        val restored: Boolean
+        /** The connection's replay brought it, and isn't over. */
+        var replaying: Boolean
     ) {
+        /** It was there before this connection, and no one here waited for it. */
+        @Volatile var restored = replaying
+
         @Volatile var host: WindowHost? = null
 
-        /** Under [lock]. */
+        /** Under [lock], as [replaying] is. */
         var renderer: WindowRenderer? = null
 
         /** The last `window` message, re-sent on every connect; written on the main thread only. */
@@ -265,6 +268,7 @@ class GuiSession internal constructor(
         catalog.moveTo(catalogDir())
         appSettings.reload()
         shortcuts.update()
+        synchronized(lock) { publish() }
     }
 
     // The guest the stream goes to: the active one can change before the link's thread is done with it.
@@ -375,9 +379,10 @@ class GuiSession internal constructor(
                     inShell = shell
                     if (!msg.isDialog) oldTab = state.windows[msg.id]?.toplevel?.tab
                     val new = state.toplevel(msg).also {
-                        if (it) views[msg.id] = View(msg.id, streamGuest, state.instance.orEmpty(), restored = !_ready.value)
+                        if (it) views[msg.id] = View(msg.id, streamGuest, state.instance.orEmpty(), replaying = !_ready.value)
                     }
                     val ended = launches.toplevel(msg)
+                    if (ended != null) views[msg.id]?.restored = false
                     // Its splash binds it once it sees the launch end; see disown for a splash that's gone.
                     if (new && !inShell && ended != null && owners.containsKey(ended.id)) views[msg.id]?.claimed = true
                     if (!msg.isDialog) publish()
@@ -688,9 +693,18 @@ class GuiSession internal constructor(
     private fun publish() {
         // An id can come back for another window.
         popped.retainAll(state.windows.keys)
-        val (inApp, ownTask) = state.windows.values.partition(::inApp).let { (a, b) -> a.map(::tab) to b.map(::tab) }
-        _tabWindows.value = inApp
-        _windows.value = GuiWindows(inApp, ownTask, complete = _ready.value)
+        val ready = _ready.value
+        val host = guest().id
+        val (inApp, ownTask) = state.windows.values.partition(::inApp)
+        fun told(w: GuiState.Window) = ready || views[w.id]?.replaying != true
+        _tabWindows.value = inApp.map(::tab)
+        _windows.value = GuiWindows(
+            host,
+            inApp.filter(::told).map(::tab),
+            ownTask.filter(::told).map(::tab),
+            // A link to the guest before this one says nothing of this one's.
+            complete = ready && streamGuest == host
+        )
     }
 
     private fun tab(w: GuiState.Window): WindowTab {
@@ -710,7 +724,10 @@ class GuiSession internal constructor(
     private fun setReady(on: Boolean) {
         // Outside the lock: on the main thread, who collects it runs inside the assignment.
         _ready.value = on
-        synchronized(lock) { publish() }
+        synchronized(lock) {
+            if (on) for (v in views.values) v.replaying = false
+            publish()
+        }
     }
 
     private fun toplevelChanged(id: Int) = onMain("window ${id.u}: title") { views[id]?.host?.toplevelChanged() }

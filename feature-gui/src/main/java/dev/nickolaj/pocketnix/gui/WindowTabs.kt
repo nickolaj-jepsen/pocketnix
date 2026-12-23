@@ -13,7 +13,7 @@ data class WindowTab(
     val host: String = "",
     /** The compositor that numbered it: [id]s start over with the next one. */
     val instance: String = "",
-    /** It was there before the connection that brought it. */
+    /** It was there before the connection that brought it, and wasn't being waited for. */
     val restored: Boolean = false
 )
 
@@ -22,11 +22,13 @@ fun windowKeyId(instance: String, id: Int): String = "$instance/${id.u}"
 
 /** The guest's windows at one moment: read one by one, a window on its way from one list to the other would look closed. */
 data class GuiWindows(
+    /** The id of the active guest, whose windows these are but for those a switch has yet to close. */
+    val host: String,
     /** Shown in the main screen, in the order they mapped. */
     val inApp: List<WindowTab> = emptyList(),
     /** Shown in a task of their own. */
     val ownTask: List<WindowTab> = emptyList(),
-    /** The guest has told of all it has; without it, a window that isn't here may still exist. */
+    /** [host] has told of all it has; without it, a window that isn't here may still exist. */
     val complete: Boolean = false
 )
 
