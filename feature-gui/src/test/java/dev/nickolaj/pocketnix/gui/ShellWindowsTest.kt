@@ -17,12 +17,20 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -374,6 +382,28 @@ class ShellWindowsTest {
         connect(instance = "i-2") { toplevel(FOOT, "foot") }
         assertFalse(session.bindTab(Host(FOOT), FOOT, "i-1"))
         assertTrue(session.bindTab(Host(FOOT), FOOT, "i-2"))
+    }
+
+    @Test
+    fun whoHearsOfReadyHoldsUpNoOneElse() {
+        val asked = CountDownLatch(1)
+        val free = CompletableFuture<Boolean>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        try {
+            scope.launch {
+                session.ready.first { it }
+                // Another thread asks the session something meanwhile, as input does.
+                thread {
+                    session.windowTitles()
+                    asked.countDown()
+                }
+                free.complete(asked.await(TIMEOUT_S / 2, TimeUnit.SECONDS))
+            }
+            connect()
+            assertTrue(free.get(TIMEOUT_S, TimeUnit.SECONDS))
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

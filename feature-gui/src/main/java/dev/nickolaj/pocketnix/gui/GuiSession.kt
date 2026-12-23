@@ -705,9 +705,10 @@ class GuiSession internal constructor(
         )
     }
 
-    private fun setReady(on: Boolean) = synchronized(lock) {
+    private fun setReady(on: Boolean) {
+        // Outside the lock: on the main thread, who collects it runs inside the assignment.
         _ready.value = on
-        publish()
+        synchronized(lock) { publish() }
     }
 
     private fun toplevelChanged(id: Int) = onMain("window ${id.u}: title") { views[id]?.host?.toplevelChanged() }
