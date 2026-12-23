@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 
-// The key bar's icons, drawn in a square canvas so they need no icon library.
+// The key bar's and the shell bar's icons, drawn in a square canvas so they need no icon library.
 
 private fun DrawScope.line(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
@@ -104,4 +104,27 @@ internal fun DrawScope.chevronGlyph(color: Color, degrees: Float) = rotate(degre
         color,
         style = line(w * 0.09f)
     )
+}
+
+/** A card with an edge of a neighbour on each side. */
+fun DrawScope.overviewGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawRoundRect(color, Offset(w / 3, w * 0.21f), Size(w / 3, w * 0.58f), CornerRadius(w * 0.08f), style)
+    for (x in listOf(w / 6, w * 5 / 6)) drawLine(color, Offset(x, w / 3), Offset(x, w * 2 / 3), style.width, StrokeCap.Round)
+}
+
+/** ⋮: three dots over each other. */
+fun DrawScope.menuGlyph(color: Color) {
+    val w = size.width
+    for (y in listOf(0.23f, 0.5f, 0.77f)) drawCircle(color, w * 0.08f, Offset(w / 2, w * y))
+}
+
+/** An outlined keyboard: three keys over a space bar. [keyboardGlyph] is the filled one. */
+fun DrawScope.keyboardOutlineGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawRoundRect(color, Offset(w / 8, w / 4), Size(w * 3 / 4, w / 2), CornerRadius(w * 0.08f), style)
+    for (x in listOf(0.29f, 0.46f, 0.63f)) drawCircle(color, style.width / 2, Offset(w * x, w * 0.42f))
+    drawLine(color, Offset(w / 3, w * 0.58f), Offset(w * 2 / 3, w * 0.58f), style.width, StrokeCap.Round)
 }
