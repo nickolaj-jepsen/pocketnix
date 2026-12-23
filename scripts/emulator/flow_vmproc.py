@@ -60,7 +60,7 @@ def foreground():
 def action(name): adb("shell", "am", "start", "-n", f"{PKG}/dev.nickolaj.pocketnix.ControlActivity", "-a", f"dev.nickolaj.pocketnix.action.{name}", "--ez", "open", "false")
 def app(): adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
 def console():
-    """The console tab's lines that say something."""
+    """The console's lines that say something."""
     return [l for l in re.findall(r"^\|\w+\| (.*)$", dump(400), re.M) if re.search(r"\w{4}", l)]
 def stopped(what):
     until(f"{what}: Stopped", said(r"state=Stopped"), 90)

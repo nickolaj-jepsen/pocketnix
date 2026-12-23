@@ -170,9 +170,9 @@ def untouched(what, *machines, seconds=20):
 def guests():
     app()
     if find("Add a machine", True) is None:
-        # A question that has just popped up covers the menu, and leaves when the shade opens.
+        # A question that has just popped up covers the top of the screen, and leaves when the shade opens.
         shade(True); shade(False)
-        tap("⋮"); tap("Guests"); wait("Add a machine", True); time.sleep(0.5)
+        tap("Window menu"); tap("Guests"); wait("Add a machine", True); time.sleep(0.5)
 def done():
     tap("Done"); gone("Add a machine")
 def row(m):

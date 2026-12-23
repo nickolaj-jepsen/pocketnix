@@ -74,12 +74,15 @@ tap("Review"); wait("Trust this machine?"); tap("Trust and connect"); gone("Trus
 # The key isn't authorized yet.
 wait("refused the app's SSH key", timeout=60); time.sleep(1); shot("key-refused"); t = " | ".join(texts())
 ok("a refused key says so", "Copy key" in t)
+ok("a machine has no console to open", "Console" not in t)
 g = json.loads(adb("shell", "run-as", PKG, "cat", "files/guests.json")); rec = [x for x in g["guests"] if x["kind"] == "remote"][0]
 ok("pinned the shown key", rec.get("hostKey") == fp1, rec.get("hostKey"))
 authorize()
-tap("Connect"); d = await_dump(r"state=Running.*link=Up"); ok("connected", True, d.splitlines()[0][:60])
-time.sleep(2); shot("connected"); t = texts(); open(f"{E}/connected.txt", "w").write(" | ".join(t))
-ok("no console tab", "console" not in t)
+tap("Try again"); d = await_dump(r"state=Running.*link=Up"); ok("connected", True, d.splitlines()[0][:60])
+# The first terminal takes the focus from the launcher.
+kinds = wait_strip("a first terminal", lambda k: "terminal" in k)
+ok("the strip has the first terminal alone", kinds == ["terminal"], str(kinds))
+time.sleep(2); shot("connected"); to_launcher(); t = texts(); open(f"{E}/connected.txt", "w").write(" | ".join(t))
 ok("Disconnect", "Disconnect" in t)
 tab = ctl("tab", "--timeout", "60s", "sh -c 'echo r4-$((6*7)); uname -n'").strip().splitlines()[-1]; print("tab", tab)
 w = ctl("wait", "--tab", tab, "--timeout", "60s", "--lines", "40", "^r4-42$"); hn = os.uname().nodename
@@ -106,9 +109,9 @@ m = re.search(r"^\|\d+\| footpid=(\d+)", ctl("dump", "--tab", tab, "--lines", "6
 ok("found the window's pid", m is not None)
 if m: ctl("type", "--tab", tab, f"kill {m.group(1)}")
 
-# A changed key.
-tap("Disconnect"); wait("Disconnect from", False)
-tap("Yes"); await_dump(r"state=Stopped")
+# A changed key. Only an open window makes Disconnect ask first.
+wait_strip("the window goes", lambda k: "window" not in k)
+to_launcher(); tap("Disconnect"); await_dump(r"state=Stopped")
 subprocess.run(["bash", f"{HERE}/machine.sh", "rekey"], check=True)
 fp1new = open(f"{M}/fp2298.new").read().strip()
 tap("Connect"); wait("This machine's key changed"); time.sleep(1); shot("changed"); t = " | ".join(texts()); open(f"{E}/changed.txt", "w").write(t)
@@ -147,7 +150,7 @@ def radio_of(name):
     return a - 90, (b + d) // 2
 def guests_open():
     if find("Add a machine", True) is None:
-        tap("⋮"); tap("Guests"); wait("Add a machine", True); time.sleep(1)
+        tap("Window menu"); tap("Guests"); wait("Add a machine", True); time.sleep(1)
 def active(): return re.search(r"guests active=(\S+) all=(\S+)", dump()).groups()
 def remove_of(name):
     top = int(re.findall(r"\d+", wait(name, True).get("bounds"))[3])

@@ -57,6 +57,11 @@ marked=0
 mark() { marked=$(wev_log | wc -l); }
 since_mark() { wev_log | tail -n "+$((marked + 1))"; }
 seen() { grep -qE "$1" <<<"$(since_mark)"; }
+# The window's page has the focus. A window that no terminal and no launch opened is the last page before the launcher.
+in_front() {
+  pocketnix control shell-go launcher && pocketnix control shell-go previous &&
+    grep -qE "^shell .* focus=.*/$(id)$" <<<"$(pocketnix control dump --lines 1)"
+}
 tap_text() { python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import ui; ui.tap(sys.argv[2])' "$here" "$1"; }
 
 # The trackpad's cursor shows on the overlay at wev's last pointer position: white edged with black,
@@ -74,16 +79,23 @@ keyboard_down() { grep -q mInputShown=false <<<"$(adb shell dumpsys input_method
 
 unit=$(guest-client wev wev) || fail "guest-client wev"
 shown() { grep -qvE '(width|height)=0,' <<<"$(size)"; }
-until_ok 60 shown || fail "wev has no window"
+until_ok 60 in_front || fail "wev has no window in the strip"
+until_ok 20 shown || fail "wev's window has no size"
 # The terminal's keyboard may still be closing, which resizes the window in steps.
 settled() {
   local was
   keyboard_down && was=$(size) && sleep 2 && [ "$(size)" = "$was" ]
 }
 until_ok 30 settled || fail "the window's size doesn't settle"
-window_id=$(id) before=$(size)
+window_id=$(id)
 task() { sed -nE 's/.*GuiWindowActivity[^ ]* t([0-9]+).*/\1/p' <<<"$(adb shell dumpsys activity activities)" | sort -u; }
-task_id=$(task)
+# Moved to the monitor from the strip, it would come back from there to a task of its own, with another size.
+tap_text "Window menu" || fail "no menu in the shell's bar"
+tap_text "Pop out" || fail "the menu doesn't pop the window out"
+popped_out() { [[ $(window) == *" host=GuiWindowActivity shown=true "* ]] && shown; }
+until_ok 20 popped_out || fail "the window has no task of its own"
+until_ok 30 settled || fail "the popped-out window's size doesn't settle"
+before=$(size) task_id=$(task)
 [[ $task_id =~ ^[0-9]+$ ]] || fail "not one task shows the window: $task_id"
 read -r w h < <(adb shell wm size | sed -n 's/^Physical size: \([0-9]*\)x\([0-9]*\).*/\1 \2/p')
 

@@ -39,11 +39,12 @@ out = adb("shell", f"cat /data/data/{PKG}/files/qemu/qemu.log /data/data/{PKG}/f
 ok("release: no error from the children", "rror" not in out, out[:200])
 time.sleep(30)
 ok("release: they stay up", len(children()) == 2)
-tap("Stop"); wait("Yes", True); shot("release-qemu-stop"); tap("Yes")
+# With no window open it doesn't ask.
+tap("Stop"); shot("release-qemu-stop")
 end = time.time() + 60
 while time.time() < end and children(): time.sleep(2)
 ok("release: Stop ends both, without a guest to ask", not children())
-wait("Start", True, 60); ok("release: back to Start", "Failed" not in " ".join(texts()), str(texts())[:120])
+wait("Start", True, 60); ok("release: back to Start", "The VM failed" not in texts(), str(texts())[:120])
 ok("release: no crash", PKG not in adb("logcat", "-d", "-b", "crash"))
 print("EXIT", 1 if fails else 0)
 sys.exit(1 if fails else 0)

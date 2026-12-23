@@ -1,4 +1,5 @@
 """UI driving over uiautomator, with the environment boot.sh writes."""
+import json
 import os
 import re
 import subprocess
@@ -69,6 +70,25 @@ def scroll_to(text):
         # Above where a keyboard may be, which would take the swipe as typing.
         adb("shell", "input", "swipe", "540", "1400", "540", "400", "300")
         time.sleep(1)
+def control(*a):
+    """`pocketnix control` on the debug app."""
+    r = subprocess.run([os.environ["POCKETNIX_BIN"], "control", "--serial", SERIAL, *a], capture_output=True, text=True, timeout=60)
+    if r.returncode: raise RuntimeError(f"control {a}: {r.stderr}")
+    return r.stdout
+def strip_kinds():
+    """The kinds of the windows in the shell's strip, from left to right."""
+    return [w["kind"] for c in json.loads(control("shell"))["columns"] for w in c["windows"] if w["live"]]
+def wait_strip(what, ready, timeout=60):
+    """Waits until ready() holds for the strip's kinds."""
+    end = time.time() + timeout
+    while not ready(kinds := strip_kinds()):
+        if time.time() > end: raise RuntimeError(f"{what}: the strip has {kinds}")
+        time.sleep(1)
+    return kinds
+def to_launcher():
+    """Goes to the launcher, the one page with the guest's state and what connects, starts and stops it."""
+    control("shell-go", "launcher")
+    time.sleep(1)
 def shot(name):
     with open(f"{OUT}/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True).stdout)

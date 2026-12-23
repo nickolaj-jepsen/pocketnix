@@ -67,4 +67,6 @@ done
 adb shell pm list features >"$avd/logs/features.txt"
 echo "virtualization_framework: $(grep -c virtualization_framework "$avd/logs/features.txt" || true)"
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$s" 0; done
+# Android's own hint covers the app the first time it hides the status bar.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell input keyevent 82 || true
