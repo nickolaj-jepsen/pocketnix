@@ -134,7 +134,7 @@ object KnobRegistry {
         KnobRow(
             terminalEngine,
             "Terminal for new tabs",
-            choiceLabels = mapOf(GhosttyEngine.id to "Ghostty (default)", TermuxEngine.id to "Termux (the earlier terminal)")
+            choiceLabels = mapOf(GhosttyEngine.id to "Ghostty", TermuxEngine.id to "Termux")
         ),
         KnobRow(shellEdges, "Swipe from the screen's edges"),
         KnobRow(releaseUrl, "Release files URL", developer = true),
