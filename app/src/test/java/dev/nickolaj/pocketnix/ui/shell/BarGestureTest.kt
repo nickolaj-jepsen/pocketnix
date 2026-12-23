@@ -31,6 +31,17 @@ class BarGestureTest {
     }
 
     @Test
+    fun aSwipeUpThatStopsShortIsNoTap() {
+        g.down(100f, 60f)
+        assertEquals(BarAction.None, g.move(100f, 25f))
+        assertEquals(BarAction.None, g.up(100f, 0))
+        g.down(100f, 60f)
+        g.move(100f, 25f)
+        g.move(100f, 60f)
+        assertEquals("nor when the finger comes back", BarAction.None, g.up(100f, 0))
+    }
+
+    @Test
     fun aSwipeDownDoesNothing() {
         g.down(100f, 20f)
         assertEquals(BarAction.None, g.move(100f, 60f))

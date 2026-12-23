@@ -34,11 +34,15 @@ class BarGesture(private val density: Float) {
     private var state = State.IDLE
     private var downX = 0f
     private var downY = 0f
+
+    // The finger has been further from where it came down than a tap's may.
+    private var strayed = false
     private var tapX = 0f
     private var tapAt: Long? = null
 
     fun down(x: Float, y: Float) {
         state = State.DOWN
+        strayed = false
         downX = x
         downY = y
     }
@@ -47,6 +51,7 @@ class BarGesture(private val density: Float) {
         val dx = x - downX
         val dy = y - downY
         val slop = SLOP_DP * density
+        if (hypot(dx, dy) > slop) strayed = true
         return when {
             state == State.DRAGGING -> BarAction.Drag(dx)
 
@@ -80,7 +85,7 @@ class BarGesture(private val density: Float) {
         return when {
             was == State.DRAGGING -> BarAction.Release
 
-            was != State.DOWN || abs(x - downX) > SLOP_DP * density -> BarAction.None
+            was != State.DOWN || strayed || abs(x - downX) > SLOP_DP * density -> BarAction.None
 
             first != null && now - first <= DOUBLE_TAP_MS && abs(x - tapX) <= DOUBLE_TAP_SLOP_DP * density -> BarAction.DoubleTap
 
