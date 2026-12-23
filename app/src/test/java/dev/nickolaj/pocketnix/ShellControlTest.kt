@@ -71,6 +71,15 @@ class ShellControlTest {
         assertEquals(Target.Step(-1), stripTarget(strip, "previous"))
     }
 
+    /** A guest's compositor chooses the first part of its windows' ids. */
+    @Test
+    fun aWindowIsReachedByItsIdAsPrinted() {
+        val odd = WindowKey("local", WindowKind.WINDOW, "i\u001b-2/1")
+        val strip = Strip("local", listOf(Column(ColumnId(1), listOf(Place(WindowKind.WINDOW, "i\u001b-2/1", odd)))), Focus.On(ColumnId(1)))
+        assertTrue(stripLine(strip).endsWith(" focus=i-2/1"))
+        assertEquals(Target.Window(odd), stripTarget(strip, "i-2/1"))
+    }
+
     @Test
     fun aWindowThatIsAwayOrAStripThatIsOffIsNoTarget() {
         assertThrows(IllegalStateException::class.java) { stripTarget(strip, "i-0/9") }

@@ -105,6 +105,9 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
 /** A strip has a guest from its start until the shell is turned off. */
 private val Strip.on: Boolean get() = host.isNotEmpty()
 
+/** The window's id as the control commands print and take it: a guest's compositor chose part of it. */
+private val WindowKey.printed: String get() = peerText(id, Int.MAX_VALUE)
+
 /**
  * The shell's [strip] as JSON: whether it's on, its guest's id as host, whether the launcher has the focus and whether a
  * finger holds the strip, then its columns from left to right, each with its windows. A window that isn't live is away: it
@@ -117,7 +120,7 @@ internal fun stripJson(strip: Strip, entries: Map<WindowKey, WindowEntry>): Stri
             val key = p.key
             JSONObject().put("kind", p.kind.wire).put("saved", peerText(p.saved, Int.MAX_VALUE)).put("live", key != null).apply {
                 if (key == null) return@apply
-                put("id", peerText(key.id, Int.MAX_VALUE))
+                put("id", key.printed)
                 put("title", peerText(entries[key]?.title.orEmpty(), Int.MAX_VALUE))
                 put("focused", key == strip.focusedKey)
                 put("unseen", key in strip.unseen)
@@ -135,9 +138,9 @@ internal fun stripJson(strip: Strip, entries: Map<WindowKey, WindowEntry>): Stri
         .toString()
 }
 
-/** The control dump's line on [strip]; its focus is a window's id, as [stripTarget] takes it. */
+/** The control dump's line on [strip]: columns counts the shown ones, and focus is a window's id, as [stripTarget] takes it. */
 internal fun stripLine(strip: Strip): String = if (strip.on) {
-    "shell on=true host=${strip.host} held=${strip.held} columns=${strip.shown.size} unseen=${strip.unseen.size} focus=${strip.focusedKey?.id ?: STRIP_LAUNCHER}"
+    "shell on=true host=${strip.host} held=${strip.held} columns=${strip.shown.size} unseen=${strip.unseen.size} focus=${strip.focusedKey?.printed ?: STRIP_LAUNCHER}"
 } else {
     "shell on=false"
 }
@@ -154,7 +157,7 @@ internal fun stripTarget(strip: Strip, to: String): Target {
         STRIP_LAUNCHER -> Target.Launcher
         "next" -> Target.Step(1)
         "previous" -> Target.Step(-1)
-        else -> strip.columns.flatMap { it.windows }.firstNotNullOfOrNull { p -> p.key?.takeIf { it.id == to } }?.let(Target::Window) ?: error("no window $to in the strip")
+        else -> strip.columns.flatMap { it.windows }.firstNotNullOfOrNull { p -> p.key?.takeIf { it.printed == to } }?.let(Target::Window) ?: error("no window $to in the strip")
     }
 }
 
