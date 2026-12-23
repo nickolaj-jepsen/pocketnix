@@ -21,13 +21,12 @@ import dev.nickolaj.pocketnix.coreui.toAction
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.ForwardOffers
 import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
-import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.provision.requireAdbCaller
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.RENAME
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.terminal.chipMenu
+import dev.nickolaj.pocketnix.terminal.tabEntries
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.Focus
 import dev.nickolaj.pocketnix.ui.shell.Strip
@@ -102,14 +101,11 @@ private fun <T : Any> storeText(settings: Settings, knob: Knob<T>, text: String)
     return settings[knob].toString()
 }
 
-/** A strip has a guest from its start until the shell is turned off. */
-private val Strip.on: Boolean get() = host.isNotEmpty()
-
 /** The window's id as the control commands print and take it: a guest's compositor chose part of it. */
 private val WindowKey.printed: String get() = peerText(id, Int.MAX_VALUE)
 
 /**
- * The shell's [strip] as JSON: whether it's on, its guest's id as host, whether the launcher has the focus and whether a
+ * The shell's [strip] as JSON: its guest's id as host, whether the launcher has the focus and whether a
  * finger holds the strip, then its columns from left to right, each with its windows. A window that isn't live is away: it
  * has only its kind and its saved id, and a column of nothing else isn't shown. id is what [stripTarget] takes, and
  * [entries] have the titles.
@@ -130,47 +126,39 @@ internal fun stripJson(strip: Strip, entries: Map<WindowKey, WindowEntry>): Stri
         JSONObject().put("windows", JSONArray(windows))
     }
     return JSONObject()
-        .put("on", strip.on)
         .put("host", strip.host)
-        .put("launcher", strip.on && strip.focus == Focus.Launcher)
+        .put("launcher", strip.focus == Focus.Launcher)
         .put("held", strip.held)
         .put("columns", JSONArray(columns))
         .toString()
 }
 
 /** The control dump's line on [strip]: columns counts the shown ones, and focus is a window's id, as [stripTarget] takes it. */
-internal fun stripLine(strip: Strip): String = if (strip.on) {
-    "shell on=true host=${strip.host} held=${strip.held} columns=${strip.shown.size} unseen=${strip.unseen.size} focus=${strip.focusedKey?.printed ?: STRIP_LAUNCHER}"
-} else {
-    "shell on=false"
-}
+internal fun stripLine(strip: Strip): String = "shell host=${strip.host} held=${strip.held} columns=${strip.shown.size} unseen=${strip.unseen.size} focus=${strip.focusedKey?.printed ?: STRIP_LAUNCHER}"
 
 /**
  * Where [to] points in [strip]: the launcher, a step to the next or previous page, or the live window with that id, which is
  * a terminal's tab id.
  *
- * @throws IllegalStateException when the shell is off or has no such window
+ * @throws IllegalStateException when it has no such window
  */
-internal fun stripTarget(strip: Strip, to: String): Target {
-    if (!strip.on) error("the shell is off: the ${KnobRegistry.shell.id} knob turns it on")
-    return when (to) {
-        STRIP_LAUNCHER -> Target.Launcher
-        "next" -> Target.Step(1)
-        "previous" -> Target.Step(-1)
-        else -> strip.columns.flatMap { it.windows }.firstNotNullOfOrNull { p -> p.key?.takeIf { it.printed == to } }?.let(Target::Window) ?: error("no window $to in the strip")
-    }
+internal fun stripTarget(strip: Strip, to: String): Target = when (to) {
+    STRIP_LAUNCHER -> Target.Launcher
+    "next" -> Target.Step(1)
+    "previous" -> Target.Step(-1)
+    else -> strip.columns.flatMap { it.windows }.firstNotNullOfOrNull { p -> p.key?.takeIf { it.printed == to } }?.let(Target::Window) ?: error("no window $to in the strip")
 }
 
 private const val STRIP_LAUNCHER = "launcher"
 
 /**
- * Starts ended tab [id] again; in the shell, whose [strip] this is, it's picked too.
+ * Starts ended tab [id] again, and picks it.
  *
  * @throws IllegalStateException when it can't start
  */
-internal fun reopen(terminal: TerminalFeature, strip: Strip, id: Int) {
+internal fun reopen(terminal: TerminalFeature, id: Int) {
     terminal.reopenTab(id) ?: error("the agent can't be reached")
-    if (strip.on) terminal.tabs.select(id)
+    terminal.tabs.select(id)
 }
 
 /**
@@ -191,18 +179,19 @@ internal fun reopen(terminal: TerminalFeature, strip: Strip, id: Int) {
  *   the tab's context menu (`TerminalActions.menu`, with no selection), or the
  *   page the labels lead to, as `entries`: `<label>\t<enabled|disabled>`
  *   lines; a path ending at an action runs it
- * - `--method chip-menu --arg <tab id> [--extra label0:s:<label> …]`: the
- *   same for the tab's long-press menu (`chipMenu`); Rename… asks on the
- *   screen, so it answers an error here
+ * - `--method window-menu --arg <tab id> [--extra label0:s:<label> …]`: the
+ *   same for the tab's own entries in its window menu (`tabEntries`), without the
+ *   Commands, Compose and Close beside them; Rename… asks on the screen, so it answers
+ *   an error here
  * - `--method main-menu [--extra label0:s:<label> …]`: the same for the ⋮
- *   menu (`MainUi.menu`); entries that open a dialog or ask first answer an error
+ *   menu (`MainUi.menuEntries`); entries that open a dialog or ask first answer an error
  * - `--method links --arg <tab id>`: the tab's Open link… list as `links`,
  *   one URL per line, newest first
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal
  *   tab its user title; an empty one clears it
- * - `--method reopen --arg <tab id>`: starts an ended terminal tab again; in the shell the strip goes to it
- * - `--method close --arg <tab id>`: closes a terminal tab as its × does,
- *   hanging up what still runs in it
+ * - `--method reopen --arg <tab id>`: starts an ended terminal tab again, and the strip goes to it
+ * - `--method close --arg <tab id>`: closes a terminal tab, hanging up
+ *   what still runs in it
  * - `--method drop`: ends every terminal tab's stream as a lost link
  *   (`Tabs.disconnectAll`), the app and the guest running on
  * - `--method select --arg <tab id> --extra r0:i:<row> --extra c0:i:<column>
@@ -279,17 +268,17 @@ class ControlProvider : ContentProvider() {
                     }
                 }
 
-                "chip-menu" -> {
-                    val id = tabId(arg ?: error("chip-menu needs a tab id"))
+                "window-menu" -> {
+                    val id = tabId(arg ?: error("window-menu needs a tab id"))
                     var asked = false
-                    menu(out, extras) { terminal.chipMenu(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()::shareTranscript) { asked = true }.map { it.toAction() } }
+                    menu(out, extras) { terminal.tabEntries(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()::shareTranscript) { asked = true }.map { it.toAction() } }
                     if (asked) error("$RENAME asks on the screen: use rename")
                 }
 
                 "main-menu" -> {
                     var screenOnly: String? = null
                     menu(out, extras) {
-                        vm.ui.menu { entry -> if (entry.id in SCRIPTABLE_MENU) entry.run() else screenOnly = entry.label }
+                        vm.ui.menuEntries.value.map { e -> e.copy(run = { if (e.id in SCRIPTABLE_MENU) e.run() else screenOnly = e.label }).toAction() }
                     }
                     screenOnly?.let { error("$it needs the screen") }
                 }
@@ -303,7 +292,7 @@ class ControlProvider : ContentProvider() {
                 "reopen" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("reopen needs a tab id"))) }
                     if (!t.ended) error("tab ${t.id} hasn't ended")
-                    onMain { reopen(terminal, vm.strip.strip.value, t.id) }
+                    onMain { reopen(terminal, t.id) }
                 }
 
                 "close" -> {
@@ -502,6 +491,6 @@ class ControlProvider : ContentProvider() {
         const val OFFER_POLL_MS = 50L
 
         // The ⋮ entries that act without the screen: the others open a dialog or ask first.
-        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_MOVE_OUT, MENU_DESKTOP)
+        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_DESKTOP)
     }
 }

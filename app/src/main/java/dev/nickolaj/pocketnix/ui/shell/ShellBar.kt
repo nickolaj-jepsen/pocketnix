@@ -75,6 +75,9 @@ interface BarActions {
     /** Opens the overview, or closes it. */
     fun overview()
     fun keyboard()
+
+    /** The menu is about to open. */
+    fun menuOpens()
 }
 
 /**
@@ -110,7 +113,10 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
             BarButton("Overview", { act.overview() }, lit = state.overview) { overviewGlyph(it) }
             Box {
                 var open by remember { mutableStateOf(false) }
-                BarButton("Window menu", { open = true }) { menuGlyph(it) }
+                BarButton("Window menu", {
+                    act.menuOpens()
+                    open = true
+                }) { menuGlyph(it) }
                 PagedMenu(open, onDismiss = { open = false }) { guard("building the window menu", emptyList()) { menu() } }
             }
         }

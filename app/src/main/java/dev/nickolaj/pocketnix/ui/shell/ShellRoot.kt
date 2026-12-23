@@ -157,6 +157,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             val p = page.takeIf { !overview }
             if (p != null) p.toggleKeyboard() else hideKeyboard()
         }
+
+        // A grant or a pushed disk tells nobody.
+        override fun menuOpens() = guard("shell: readiness") { vm.readiness.check() }
     }
 
     private var strip = newStrip()
@@ -179,7 +182,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             }
         }
     }
-    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, Modifier.fillMaxWidth()) }
+    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, ::closeOverview, Modifier.fillMaxWidth()) }
     private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
     init {
@@ -234,7 +237,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun menu(): List<MenuAction> {
         val window = store.strip.value.focusedKey?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        return shellMenu(own, vm.ui.statusEntries.value, vm.ui.menuEntries.value).map { it.toAction() }
+        return (own.orEmpty() + vm.ui.menuEntries.value).map { it.toAction() }
     }
 
     // --- The strip ---

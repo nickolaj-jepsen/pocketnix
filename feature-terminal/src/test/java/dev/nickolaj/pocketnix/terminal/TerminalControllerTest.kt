@@ -19,9 +19,7 @@ import org.junit.Test
 /** One view among several: which tab it has, when it's drawn, and what it leaves behind. */
 class TerminalControllerTest {
     private val plain = FakeEngine("plain")
-    private val other = FakeEngine("other")
-    private var next = plain
-    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { next })
+    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { plain })
     private val modifiers = Modifiers()
     private val settings = TerminalSettings(
         FeatureHarness.DefaultKnobs,
@@ -31,16 +29,13 @@ class TerminalControllerTest {
 
     private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers) {}.also { it.create() }
 
-    private fun open(engine: FakeEngine = plain): Tab {
-        next = engine
-        return tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
-    }
+    private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
 
     @Test
     fun aTabMovesToTheControllerThatShowsItLast() {
         val tab = open()
-        val first = controller()
-        val second = controller()
+        val first = controller().apply { visible = true }
+        val second = controller().apply { visible = true }
         first.show(tab)
         second.show(tab)
         val (left, taken) = plain.made
@@ -51,20 +46,17 @@ class TerminalControllerTest {
     }
 
     @Test
-    fun aReleasedControllerLeavesNoSurfaceOfEitherEngine() {
+    fun aReleasedControllerLeavesNoSurface() {
         val c = controller()
-        c.show(open(plain))
-        c.show(open(other))
+        c.show(open())
         c.release()
         assertNull(plain.made.single().model)
-        assertNull(other.made.single().model)
     }
 
     @Test
     fun aHiddenControllersTabIsDrawnOnceItIsVisible() {
         val c = controller()
-        c.visible = false
-        c.show(open(), focus = false)
+        c.show(open())
         val surface = plain.made.single()
         assertEquals(0, surface.draws)
         c.visible = true
@@ -72,41 +64,26 @@ class TerminalControllerTest {
     }
 
     @Test
-    fun onlyTheShownEnginesSurfaceIsOnScreen() {
-        val before = open(plain)
-        val after = open(other)
-        val c = controller()
-        c.show(before)
-        c.show(after)
-        assertNull(tabs.surfaces.surfaceOf(before.model))
-        assertSame(other.made.single(), tabs.surfaces.surfaceOf(after.model))
-        c.show(before)
-        assertSame(plain.made.single(), tabs.surfaces.surfaceOf(before.model))
-    }
-
-    @Test
     fun aHeldKeyIsLetGoWhenTheViewIsNoLongerTheActiveOne() {
-        val c = controller()
+        val c = controller().apply { active = true }
         modifiers.hold(Modifier.CTRL, true)
         c.active = false
         assertFalse(modifiers.active(Modifier.CTRL))
     }
 
     @Test
-    fun aTextSizeFromAnotherViewReachesEverySurfaceAndIsNotTold() {
+    fun aTextSizeFromAnotherViewReachesTheSurfaceAndIsNotTold() {
         val told = mutableListOf<Int>()
         val c = controller().apply { onTextSize = { told += it } }
-        c.show(open(plain))
-        c.show(open(other))
+        c.show(open())
         c.setTextSize(31)
         assertEquals(31, plain.made.single().textPx)
-        assertEquals(31, other.made.single().textPx)
         assertEquals(emptyList<Int>(), told)
     }
 
     @Test
     fun aHeldKeyIsLetGoWhenTheWindowLosesFocus() {
-        val view = controller().view!!
+        val view = controller().apply { active = true }.view!!
         modifiers.hold(Modifier.CTRL, true)
         view.onWindowFocusChanged(true)
         assertTrue(modifiers.active(Modifier.CTRL))

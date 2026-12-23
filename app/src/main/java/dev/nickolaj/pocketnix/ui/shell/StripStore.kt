@@ -7,7 +7,7 @@ import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.gui.WindowTab
+import dev.nickolaj.pocketnix.gui.GuiWindow
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import java.io.File
@@ -17,32 +17,29 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The active guest's [Strip], which outlives the activity that shows it. While [on], it has the windows of [sources],
- * goes where [Tabs.picks] point, keeps the tabs' selection on its own focus, and keeps each guest's order in a
- * [StripFile]. While off, it's empty and does nothing. Main thread only.
+ * The active guest's [Strip], which outlives the activity that shows it. It has the windows of [sources], goes where
+ * [Tabs.picks] point, keeps the tabs' selection on its own focus, and keeps each guest's order in a [StripFile].
+ * Main thread only.
  */
 class StripStore(
     private val scope: CoroutineScope,
     /** The main thread, but always later: a switch of guests is then seen once every feature has followed it. */
     private val posted: CoroutineDispatcher,
-    private val on: StateFlow<Boolean>,
     private val sources: List<StateFlow<WindowList>>,
     private val guest: StateFlow<GuestRecord>,
     /** Where a guest's files are, by its id; null once it's removed. Any thread. */
     private val folder: (host: String) -> File?,
     private val tabs: Tabs,
-    /** The guest windows in the main screen now. */
-    private val guiWindows: () -> List<WindowTab>,
+    /** The guest windows for the strip now. */
+    private val guiWindows: () -> List<GuiWindow>,
     private val saveDelayMs: Long = SAVE_DELAY_MS
 ) {
     private val _strip = MutableStateFlow(Strip(""))
@@ -61,8 +58,8 @@ class StripStore(
     /** What [strip] last took of each of [sources]. */
     private val taken = arrayOfNulls<WindowList>(sources.size)
 
-    /** The [dev.nickolaj.pocketnix.terminal.Pick.seq] last seen to; null for one from before the shell was turned on. */
-    private var picked: Long? = if (on.value) pickNow() else null
+    /** The [dev.nickolaj.pocketnix.terminal.Pick.seq] last seen to. */
+    private var picked = tabs.picks.value?.seq ?: 0
 
     /** A window the person picked before it was here: the strip forgets its own wish for another's. */
     private var awaited: Wish? = null
@@ -80,33 +77,19 @@ class StripStore(
 
     init {
         scope.launch(posted) {
-            on.collectLatest { shell ->
-                if (shell) {
-                    guard("starting the strip", ::start)
-                    coroutineScope {
-                        for (f in sources + listOf(guest, tabs.picks, tabs.selected, tabs.selectedWindow)) launch { f.collect { guard("the strip") { if (on.value) update() } } }
-                    }
-                } else {
-                    guard("stopping the strip", ::stop)
-                }
-            }
+            guard("starting the strip", ::start)
+            for (f in sources + listOf(guest, tabs.picks, tabs.selected, tabs.selectedWindow)) launch { f.collect { guard("the strip") { update() } } }
         }
     }
 
-    /** Changes [strip] by [e]; nothing while the shell is off. */
+    /** Changes [strip] by [e]. */
     fun send(e: StripEvent) {
-        guard("the strip") {
-            when {
-                !on.value -> {}
-                running -> update(e)
-                else -> early += e
-            }
-        }
+        guard("the strip") { if (running) update(e) else early += e }
     }
 
     /** Takes what the lists and picks have by now, which otherwise comes a moment later. */
     fun catchUp() {
-        guard("the strip") { if (on.value && running) update() }
+        guard("the strip") { if (running) update() }
     }
 
     /** Writes an order that isn't saved yet, before it returns. */
@@ -115,39 +98,11 @@ class StripStore(
     }
 
     private fun start() {
-        picked = picked ?: pickNow()
-        val selected = selected()
         load()
-        val order = _strip.value
-        take(existing = true)
-        // The console is selected for want of another tab, and has no window until someone opens it. With an order to come
-        // back, a selected window that isn't listed yet would take the focus from the remembered one later.
-        val canGo = selected in _entries.value || (order.columns.isEmpty() && selected.kind != WindowKind.CONSOLE)
-        if (canGo && _strip.value.focus == Focus.Launcher && !leftAtLauncher(order)) change(StripEvent.Go(Target.Window(selected), By.GUEST))
         running = true
-        tabs.led = true
         early.forEach(::change)
         early.clear()
         update()
-    }
-
-    /** Whether the person left [order] at the launcher, and a window of it still has its place. */
-    private fun leftAtLauncher(order: Strip) = order.remembered == null && _strip.value.columns.any { c -> order.columns.any { it.id == c.id } }
-
-    private fun stop() {
-        early.clear()
-        picked = null
-        if (!running) return
-        running = false
-        tabs.led = false
-        flush()
-        val focused = _strip.value.focusedKey
-        val window = guiWindows().firstOrNull { it.key == focused }
-        val tab = focused?.let(::tabOf) ?: tabs.all().lastOrNull { window != null && it.agentId == window.tab } ?: tabs.all().last()
-        change(StripEvent.Load("", null))
-        taken.fill(null)
-        _entries.value = emptyMap()
-        tabs.follow(tab.id, window?.id ?: 0)
     }
 
     private fun update(e: StripEvent? = null) {
@@ -177,13 +132,13 @@ class StripStore(
         kept = _strip.value.saved()
     }
 
-    /** Takes the lists that changed, whose windows are [existing] when the strip starts with them. */
-    private fun take(existing: Boolean = false) {
+    /** Takes the lists that changed. */
+    private fun take() {
         val host = _strip.value.host
         val new = sources.mapIndexedNotNull { i, source -> source.value.takeIf { it.host == host && it !== taken[i] }?.also { taken[i] = it } }
         if (new.isEmpty()) return
         _entries.value += entriesOf(new)
-        for (list in new) change(list.event(existing))
+        for (list in new) change(list.event())
         _entries.value = entriesOf(taken.filterNotNull())
         val w = awaited ?: return
         if (_strip.value.columnOf(w.key) == null) return
@@ -193,8 +148,6 @@ class StripStore(
     }
 
     private fun entriesOf(lists: List<WindowList>) = lists.flatMap { l -> l.entries.filter { it.key.host == l.host && it.key.kind in l.kinds } }.distinctBy { it.key }.associateBy { it.key }
-
-    private fun pickNow() = tabs.picks.value?.seq ?: 0
 
     private fun takePick() {
         val pick = tabs.picks.value?.takeIf { it.seq != picked } ?: return
@@ -207,9 +160,6 @@ class StripStore(
         change(StripEvent.Go(Target.Window(key), if (pick.byGuest) By.GUEST else By.USER))
         if (!pick.byGuest) awaited = Wish(key, _strip.value.moves).takeIf { _strip.value.columnOf(key) == null }
     }
-
-    /** What the tabs show: a guest window, or else a tab. */
-    private fun selected(): WindowKey = guiWindows().firstOrNull { it.id == tabs.selectedWindow.value }?.key ?: keyOf(tabs.current())
 
     /** The terminals' feature makes its windows' keys the same way. The console has no session, so no guest of its own. */
     private fun keyOf(tab: Tab): WindowKey {

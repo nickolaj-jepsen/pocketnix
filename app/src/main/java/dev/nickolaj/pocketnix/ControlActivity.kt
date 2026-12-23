@@ -34,7 +34,7 @@ class ControlActivity : Activity() {
 
             ACTION_STOP -> vm.stop()
 
-            // Debug builds: what a launcher tap or pin does, for an app-list entry id.
+            // Debug builds: what a pin does, for an app-list entry id.
             ACTION_LAUNCH -> if (BuildConfig.DEBUG) {
                 val app = intent.getStringExtra(EXTRA_APP).orEmpty()
                 if (validAppId(app)) {

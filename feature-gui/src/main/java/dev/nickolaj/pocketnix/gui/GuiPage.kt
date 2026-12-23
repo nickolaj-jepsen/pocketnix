@@ -7,7 +7,7 @@ import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageView
 
-/** A guest window, or the whole desktop, as a page of the shell's strip: [window], from [gui]'s [GuiBackend.pageView], with the extra keys [keys] draws. */
+/** A guest window, or the whole desktop, as a page of the strip: [window], from [gui]'s [GuiBackend.pageView], with the extra keys [keys] draws. */
 internal class GuiPage(private val gui: GuiBackend, private val window: PageWindow, private val keys: @Composable (WindowSurface) -> Unit) : PageView {
     private val id = window.windowId
     private var covered = 0

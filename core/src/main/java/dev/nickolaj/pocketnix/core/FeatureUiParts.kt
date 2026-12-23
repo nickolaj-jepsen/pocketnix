@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.update
 open class NoFeatureUi : FeatureUi {
     override val banners: StateFlow<List<Banner>> = MutableStateFlow(emptyList())
     override val menuEntries: StateFlow<List<MenuEntry>> = MutableStateFlow(emptyList())
-    override val tabEntries: StateFlow<List<TabEntry>> = MutableStateFlow(emptyList())
     override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
     override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
     override val windows: StateFlow<WindowList> = MutableStateFlow(WindowList())

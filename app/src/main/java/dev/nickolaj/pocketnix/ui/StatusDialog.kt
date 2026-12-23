@@ -89,8 +89,7 @@ internal fun duration(ms: Long): String {
 internal fun statusReport(rows: List<Pair<String, String>>): String = rows.joinToString("\n") { (k, v) -> "$k: $v" }
 
 /**
- * The active guest's state in full, which the status bar's one line cuts:
- * [facts] is read every second while it shows. [showConsole] is null for an
+ * The active guest's state in full: [facts] is read every second while it shows. [showConsole] is null for an
  * engine without a console.
  */
 @Composable

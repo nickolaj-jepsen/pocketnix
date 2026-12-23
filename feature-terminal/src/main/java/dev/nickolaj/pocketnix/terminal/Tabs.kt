@@ -68,9 +68,9 @@ data class Pick(val seq: Long, val tab: Int?, val window: Int, val byGuest: Bool
 fun tabTitle(user: String, osc: String?, profile: String): String = user.ifBlank { null } ?: osc?.takeIf { it.isNotBlank() } ?: profile
 
 /**
- * The open terminal tabs, and which tab the terminal screen shows: a
- * terminal, or a guest window in a tab ([selectedWindow]). The console tab
- * comes first and stays.
+ * The open terminal tabs, and what the shell shows: one of them ([selected]),
+ * a guest window ([selectedWindow]) or neither. The console comes first and
+ * stays.
  */
 class Tabs(
     private val context: Context,
@@ -97,9 +97,9 @@ class Tabs(
     private var screensStarted = 0
 
     /**
-     * Whether the terminal screen is shown, so the selected tab is in view;
-     * not whether the app is in front, which a guest window can be instead
-     * (`AppForeground`). Readable from any thread.
+     * Whether the shell is on screen, so the selected tab is in view; not
+     * whether the app is in front, which a popped-out guest window can be
+     * instead (`AppForeground`). Readable from any thread.
      */
     @Volatile var shown = false
         private set
@@ -147,27 +147,24 @@ class Tabs(
 
     private val _selected = MutableStateFlow(console.id)
 
-    /** The selected tab's id, or [NO_TAB], from [follow] or while [led]. */
+    /** The selected tab's id, or [NO_TAB], as by [follow] or once the selected one closed. */
     val selected: StateFlow<Int> = _selected.asStateFlow()
 
-    /** Bumped when a title, a session's running state or its [Tab.agentId] changes, for the tab row to redraw. */
+    /** Bumped when a title, a session's running state or its [Tab.agentId] changes, which [tabs] doesn't tell. */
     private val _revision = MutableStateFlow(0)
     val revision: StateFlow<Int> = _revision.asStateFlow()
 
     /** A tab's [Tab.agentId] arrived; from any thread. */
     internal fun idKnown() = _revision.update { it + 1 }
 
-    /** Whether the screen decides by [follow] what a closed tab gives way to. */
-    var led = false
-
     private val _selectedWindow = MutableStateFlow(0)
 
-    /** The guest window shown in place of the selected terminal, or 0. */
+    /** The guest window shown instead of a terminal, or 0. */
     val selectedWindow: StateFlow<Int> = _selectedWindow.asStateFlow()
 
     private val _picks = MutableStateFlow<Pick?>(null)
 
-    /** The last [Pick], null before the first: a selection someone made, not one that a closed or restored tab brought about. */
+    /** The last [Pick], null before the first: a selection someone made, not one by [follow] or that a restored tab brought about. */
     val picks: StateFlow<Pick?> = _picks.asStateFlow()
 
     private val _consoleOpen = MutableStateFlow(false)
@@ -231,7 +228,7 @@ class Tabs(
         picked(id, 0, byGuest = false)
     }
 
-    /** Shows guest window [id] in its tab, picked by the person, or by a guest program with [byGuest]. */
+    /** Shows guest window [id], picked by the person, or by a guest program with [byGuest]. */
     fun selectWindow(id: Int, byGuest: Boolean = false) {
         _selectedWindow.value = id
         picked(null, id, byGuest)
@@ -256,28 +253,16 @@ class Tabs(
 
     private fun selectedTab(): Tab? = _tabs.value.firstOrNull { it.id == _selected.value }
 
-    /** The guest windows in tabs are now [ids]: a selected one that left gives way to its terminal. */
-    fun windowsChanged(ids: Collection<Int>) {
-        val w = _selectedWindow.value
-        if (w == 0 || w in ids) return
-        _selectedWindow.value = 0
-        if (shown) selectedTab()?.let(::seen)
-    }
-
-    /** The running terminal tabs a guest window can follow: those the agent gave an id. */
-    fun windowTargets(): List<Tab> = _tabs.value.filter { it.agentId.isNotEmpty() && it.model.running }
-
+    /** Closes tab [id]. What shows after the selected one is the strip's to decide, by [follow]. */
     fun close(id: Int) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (tab.kind == Tab.Kind.Console) return
         tab.model.finish()
         tab.session?.closeForGood()
-        val remaining = _tabs.value - tab
-        _tabs.value = remaining
+        _tabs.value -= tab
         alerts?.seen(tab)
-        if (_selected.value != id) return
-        // Shown for a moment, the last tab would count as seen.
-        if (led) _selected.value = NO_TAB else show(remaining.last())
+        // Not another tab, which would count as seen though it shows only for a moment.
+        if (_selected.value == id) _selected.value = NO_TAB
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
@@ -295,7 +280,7 @@ class Tabs(
         _tabs.value -= released.toSet()
         for (tab in released) alerts?.seen(tab)
         closeConsole()
-        if (_selected.value != NO_TAB && selectedTab() == null) show(_tabs.value.last())
+        if (selectedTab() == null) _selected.value = NO_TAB
     }
 
     private fun seen(tab: Tab) {
@@ -322,9 +307,6 @@ class Tabs(
         val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return false
         return model.paste(text, submit = false)
     }
-
-    /** The selected tab, or the console when none is. */
-    fun current(): Tab = selectedTab() ?: console
 
     fun all(): List<Tab> = _tabs.value
 

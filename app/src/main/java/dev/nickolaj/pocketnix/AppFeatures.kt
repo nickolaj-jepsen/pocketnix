@@ -16,7 +16,6 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
-import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.peerText
@@ -43,18 +42,12 @@ import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.gui.GuiUi
-import dev.nickolaj.pocketnix.gui.MENU_APPS
+import dev.nickolaj.pocketnix.gui.GuiWindow
 import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
-import dev.nickolaj.pocketnix.gui.MENU_MOVE_OUT
 import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
 import dev.nickolaj.pocketnix.gui.PrefsOverrideStore
-import dev.nickolaj.pocketnix.gui.TabStripItem
 import dev.nickolaj.pocketnix.gui.VideoBackend
-import dev.nickolaj.pocketnix.gui.WindowTab
-import dev.nickolaj.pocketnix.gui.WindowTarget
-import dev.nickolaj.pocketnix.gui.tabStrip
-import dev.nickolaj.pocketnix.gui.windowTabEntry
 import dev.nickolaj.pocketnix.host.HostFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.host.StorageBalloon
@@ -65,6 +58,7 @@ import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
+import dev.nickolaj.pocketnix.managed.MENU_UPDATE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.managed.ManagedDialog
 import dev.nickolaj.pocketnix.managed.ManagedFeature
@@ -75,16 +69,13 @@ import dev.nickolaj.pocketnix.managed.ManagedStore
 import dev.nickolaj.pocketnix.managed.ManagedUi
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.managed.SERVICES
-import dev.nickolaj.pocketnix.managed.STATUS_UPDATE
 import dev.nickolaj.pocketnix.managed.SetupCard
 import dev.nickolaj.pocketnix.managed.UpdatesDialog
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.SetupService
 import dev.nickolaj.pocketnix.terminal.FontCache
-import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
-import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalActions
@@ -94,7 +85,6 @@ import dev.nickolaj.pocketnix.terminal.TerminalSettings
 import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.appTabs
 import dev.nickolaj.pocketnix.terminal.terminalEngine
-import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ranked
 import java.io.File
@@ -102,51 +92,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** [stats] with what [AppFeatures.debugStats] adds. */
 internal fun statsJson(stats: JSONObject, launched: Launched?): JSONObject = stats.put("guestRam", launched?.guestRam ?: false).put("gpu", launched?.gpu)
 
-/**
- * The order on screen across contributors, which no contributor can state:
- * the ⋮ menu's and the status bar's, the banners', and the tab strip's from
- * [tabs].
- */
-internal fun mainUiOrder(tabs: (List<TabEntry>) -> List<TabEntry> = { it }) = MainUiOrder(
+/** The order on screen across contributors, which no contributor can state: the ⋮ menu's and the banners'. */
+internal val mainUiOrder = MainUiOrder(
     // A forward's errors have an id each, unnamed here: they come first.
     banners = { list -> list.sortedBy { BANNER_ORDER.indexOf(it.id) } },
-    menu = { ranked(it, MENU_ORDER) { e -> e.id } },
-    tabs = tabs
+    menu = { ranked(it, MENU_ORDER) { e -> e.id } }
 )
 
-/**
- * [entries] as the tab strip shows them: each window after the terminal it
- * follows ([tabStrip]), [terminals] being each tab's id and agent id, and last
- * what's neither.
- */
-internal fun tabStripOrder(entries: List<TabEntry>, terminals: List<Pair<Int, String>>, windows: List<WindowTab>): List<TabEntry> {
-    val strip = tabStrip(terminals, { it.second }, windows).map { item ->
-        when (item) {
-            is TabStripItem.Terminal -> terminalTabEntry(item.tab.first)
-            is TabStripItem.Window -> windowTabEntry(item.window.id)
-        }
-    }
-    return ranked(entries, strip) { it.id }
-}
-
 private val MENU_ORDER = listOf(
-    STATUS_UPDATE,
-    STATUS_COMPOSER,
+    MENU_UPDATE,
     MENU_DESKTOP,
-    MENU_APPS,
-    MENU_MOVE_OUT,
     MENU_REOPEN_ENDED,
-    MENU_COMMANDS,
     MENU_CONFIGURE,
     MENU_UPDATES,
     MENU_CHECKPOINT,
@@ -162,7 +126,7 @@ private val MENU_ORDER = listOf(
 /** How late Android may write the record of a process's end. */
 private const val EXIT_RECORD_MS = 1_000L
 
-private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_REMOTE_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
@@ -282,7 +246,7 @@ internal class AppFeatures(
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         guestId = { guests.active.value.id },
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, shownWindow, vm().active.capabilities, settings.flow(KnobRegistry.shell)) },
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, vm().active.capabilities) },
         firstTab = { guests.active.value !is GuestRecord.Local || !vm().jobs.unattended }
     )
     private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
@@ -320,35 +284,27 @@ internal class AppFeatures(
     private val session = GuiSession(app, appVersion, { guests.active.value })
     private val backends = GuiBackends(session, VideoBackend(app, appVersion, { guests.active.value }), scope)
 
-    // A window that just left its tab may still be selected for a moment.
-    private val shownWindow: StateFlow<Int> = combine(terminal.tabs.selectedWindow, backends.tabWindows) { selected, windows -> selected.takeIf { id -> windows.any { it.id == id } } ?: 0 }
-        .stateIn(scope, SharingStarted.Eagerly, 0)
-
     private val gui = GuiFeature(
         backends,
         KnobRegistry.guiHashes,
         KnobRegistry.guiBackend,
         KnobRegistry.guiVideoEncoding,
-        scope,
         terminal.tabs::selectWindow,
-        terminal.tabs::windowsChanged,
-        { terminal.tabs.windowTargets().map { WindowTarget(it.agentId, it.title) } },
         { command -> terminal.openTab(command = command) != null },
         clipboard::focused,
         ManagedGuestOf(managed),
-        uiOf = { f -> GuiUi(f.backends, app, control, scope, shownWindow, terminal.tabs::selectWindow) }
+        uiOf = { f -> GuiUi(f.backends, app, control, scope) }
     )
 
     init {
-        session.guestSelectTab = { terminal.tabs.selectWindow(it, byGuest = true) }
-        scope.launch { settings.flow(KnobRegistry.shell).collect { session.shell = it } }
+        session.guestSelectWindow = { terminal.tabs.selectWindow(it, byGuest = true) }
     }
 
-    /** What the shell's strip shares with the old main screen: which tab or window is shown. */
+    /** The terminals, and which of them or of the guest windows the strip shows. */
     val tabs: Tabs get() = terminal.tabs
 
-    /** The guest windows in the main screen, over both backends, at this moment. */
-    fun guestWindows(): List<WindowTab> = session.windows.value.inApp + backends.video.tabWindows.value
+    /** The guest windows in the strip, over both backends, at this moment. */
+    fun guestWindows(): List<GuiWindow> = session.windows.value.inApp + backends.video.stripWindows.value
 
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
@@ -358,9 +314,6 @@ internal class AppFeatures(
 
     /** A setup's progress, whose end made the disk. */
     val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup
-
-    /** How the main screen orders what the features contribute: see [mainUiOrder]. */
-    val uiOrder = mainUiOrder { entries -> tabStripOrder(entries, terminal.tabs.all().map { it.id to it.agentId }, backends.tabWindows.value) }
 
     /** The clipboard's consent, for its row in the settings. */
     val clipboardOptIn: Knob<Boolean> get() = clipboard.optIn
@@ -382,7 +335,7 @@ internal class AppFeatures(
     fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
 
     /** Emits when [inUse] may have changed. */
-    val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.revision, backends.tabWindows) { _, _, _ -> }
+    val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.revision, backends.stripWindows) { _, _, _ -> }
 
     /** A terminal tab's session runs in the active guest, or a window of it is open. */
     fun inUse(): Boolean = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running } || windowTitles().isNotEmpty()
@@ -390,7 +343,7 @@ internal class AppFeatures(
     /** [TerminalFeature.ensureTab]. */
     fun ensureTab() = terminal.ensureTab()
 
-    /** Selects the console tab, which a boot menu shows in. */
+    /** Opens the console, which a boot menu shows in, and goes to it. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)
 
     /**

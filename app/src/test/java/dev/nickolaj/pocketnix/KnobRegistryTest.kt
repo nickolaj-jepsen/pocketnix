@@ -193,25 +193,11 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun theShellIsOffUntilTurnedOnInDebugAndRelease() {
-        for (debug in listOf(true, false)) {
-            val s = settings(debug = debug)
-            assertFalse("debug=$debug", s[KnobRegistry.shell])
-            s[KnobRegistry.shell] = true
-            assertTrue("debug=$debug", s[KnobRegistry.shell])
-            s[KnobRegistry.shell] = false
-        }
-    }
-
-    @Test
-    fun aReleaseShowsTheShellsRowsOutsideTheDeveloperSection() {
+    fun aReleaseShowsTheShellsRowOutsideTheDeveloperSection() {
         val release = settings(debug = false)
         for (local in listOf(true, false)) {
             val rows = KnobRegistry.rows.shown(local, release::visible).associateBy { it.knob.id }
-            assertEquals("New shell", rows.getValue("shell").label)
-            assertFalse(rows.getValue("shell").developer)
             assertFalse(rows.getValue("shell.edges").developer)
-            assertEquals("shell", rows.getValue("shell.edges").onlyWith?.id)
         }
     }
 

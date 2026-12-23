@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Which selections are someone's pick, and what a screen that owns the selection sets. */
+/** Which selections are someone's pick, and what is selected without one. */
 class TabsPickTest {
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
 
@@ -60,21 +60,20 @@ class TabsPickTest {
     }
 
     @Test
-    fun theTabAClosedOneGivesWayToIsNoPick() {
-        val first = open()
+    fun theSelectedTabsCloseLeavesNoneSelectedAndIsNoPick() {
+        open()
         val second = open()
         tabs.close(second.id)
-        assertEquals(first.id, tabs.selected.value)
+        assertEquals(Tabs.NO_TAB, tabs.selected.value)
         assertNull(tabs.picks.value)
     }
 
     @Test
-    fun aClosedTabLeavesTheOthersUnseenWhileTheScreenLeads() {
+    fun aClosedTabLeavesTheOthersUnseen() {
         val first = open()
         val backend = QuietBackend()
         val last = open(backend = backend)
         tabs.screenStarted()
-        tabs.led = true
         tabs.follow(first.id, 0)
         ring(last, backend)
         tabs.close(first.id)
@@ -83,19 +82,19 @@ class TabsPickTest {
     }
 
     @Test
-    fun theConsoleThatReleasedTabsGiveWayToIsNoPick() {
+    fun releasedTabsLeaveNoneSelectedAndAreNoPick() {
         open()
         tabs.releaseAll()
-        assertEquals(tabs.console.id, tabs.selected.value)
+        assertEquals(Tabs.NO_TAB, tabs.selected.value)
         assertNull(tabs.picks.value)
     }
 
     @Test
-    fun theTerminalAWindowThatLeftGivesWayToIsNoPick() {
-        tabs.selectWindow(7)
-        tabs.windowsChanged(emptyList())
-        assertEquals(0, tabs.selectedWindow.value)
-        assertEquals(Pick(1, null, 7, byGuest = false), tabs.picks.value)
+    fun theSelectedConsoleStaysSoWhenTheTabsAreReleased() {
+        open()
+        tabs.follow(tabs.console.id, 0)
+        tabs.releaseAll()
+        assertEquals(tabs.console.id, tabs.selected.value)
     }
 
     @Test

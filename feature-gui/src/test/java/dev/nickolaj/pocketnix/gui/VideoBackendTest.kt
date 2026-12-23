@@ -174,7 +174,7 @@ class VideoBackendTest {
         guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
         backend.open()
         guest = GuestRecord.Local("test", "avf")
-        assertEquals(listOf("desk"), backend.tabWindows.value.map { it.host })
+        assertEquals(listOf("desk"), backend.stripWindows.value.map { it.host })
     }
 
     @Test
@@ -195,10 +195,10 @@ class VideoBackendTest {
         viewIs(1000, 2000)
         Thread.sleep(300)
         assertEquals(0, a.connections.get())
-        assertEquals(emptyList<WindowTab>(), backend.tabWindows.value)
+        assertEquals(emptyList<GuiWindow>(), backend.stripWindows.value)
 
         backend.open()
-        assertEquals(listOf(Video.WINDOW), backend.tabWindows.value.map { it.id })
+        assertEquals(listOf(Video.WINDOW), backend.stripWindows.value.map { it.id })
         val s = stream()
         assertEquals(Wire.STREAM_VIDEO, s.hello.getString("stream"))
         assertEquals(500, s.hello.getInt("width"))
@@ -245,12 +245,12 @@ class VideoBackendTest {
     }
 
     @Test
-    fun aDroppedLinkRedialsAndLeavesTheTab() {
+    fun aDroppedLinkRedialsAndLeavesTheWindow() {
         val (_, s) = up()
         s.conn.output.close()
         val again = stream()
         assertEquals(Wire.STREAM_VIDEO, again.hello.getString("stream"))
-        assertEquals(1, backend.tabWindows.value.size)
+        assertEquals(1, backend.stripWindows.value.size)
     }
 
     @Test
@@ -258,7 +258,7 @@ class VideoBackendTest {
         val (a, s) = up()
         val before = a.connections.get()
         s.json("""{"type":"ended"}""")
-        waitFor("the tab to go") { backend.tabWindows.value.isEmpty() }
+        waitFor("the window to go") { backend.stripWindows.value.isEmpty() }
         s.conn.output.close()
         assertNoStream(a, before)
         assertTrue(backend.windowTitles().isEmpty())
@@ -320,7 +320,7 @@ class VideoBackendTest {
         backend.open()
         // The first write is the keyboard layout's, right after the answer.
         viewIs(1000, 2000)
-        waitFor("the tab to go") { backend.tabWindows.value.isEmpty() }
+        waitFor("the window to go") { backend.stripWindows.value.isEmpty() }
         Thread.sleep(600)
         assertEquals("a redial", 1, dials.get())
     }
@@ -334,7 +334,7 @@ class VideoBackendTest {
         viewIs(1000, 2000)
         waitFor("the refusal") { backend.dump().any { "no sway" in it } }
         assertNoStream(a, 1)
-        assertEquals("the tab stays to show why", 1, backend.tabWindows.value.size)
+        assertEquals("the window stays to show why", 1, backend.stripWindows.value.size)
 
         // Opening again dials again.
         backend.open()
@@ -350,7 +350,7 @@ class VideoBackendTest {
         viewIs(1000, 2000)
         waitFor("the refusal") { backend.dump().any { "no shared codec" in it } }
         backend.requestClose(Video.WINDOW)
-        assertTrue(backend.tabWindows.value.isEmpty())
+        assertTrue(backend.stripWindows.value.isEmpty())
         assertNoStream(a, 1)
     }
 
@@ -360,7 +360,7 @@ class VideoBackendTest {
         backend.start(a.dialer, false)
         backend.open()
         backend.requestClose(Video.WINDOW)
-        assertTrue(backend.tabWindows.value.isEmpty())
+        assertTrue(backend.stripWindows.value.isEmpty())
         viewIs(1000, 2000)
         assertNoStream(a, 0)
     }
@@ -370,7 +370,7 @@ class VideoBackendTest {
         val (a, s) = up()
         val before = a.connections.get()
         backend.requestClose(Video.WINDOW)
-        assertTrue(backend.tabWindows.value.isEmpty())
+        assertTrue(backend.stripWindows.value.isEmpty())
         assertNotNull(s.nextJson("close"))
         s.conn.output.close()
         assertNoStream(a, before)
@@ -412,16 +412,16 @@ class VideoBackendTest {
     fun leavingAndStoppingWithoutClosingWindowsKeepsItOpen() {
         val (a, _) = up()
         backend.stop(closeWindows = false)
-        assertEquals(1, backend.tabWindows.value.size)
+        assertEquals(1, backend.stripWindows.value.size)
         backend.start(a.dialer, false)
         assertNotNull(stream())
     }
 
     @Test
-    fun aStoppedGuestEndsTheTab() {
+    fun aStoppedGuestEndsTheWindow() {
         up()
         backend.stop(closeWindows = true)
-        assertTrue(backend.tabWindows.value.isEmpty())
+        assertTrue(backend.stripWindows.value.isEmpty())
     }
 
     @Test

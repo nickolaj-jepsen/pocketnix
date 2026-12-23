@@ -13,7 +13,7 @@ import dev.nickolaj.pocketnix.core.WindowKind.TERMINAL
 import dev.nickolaj.pocketnix.core.WindowKind.WINDOW
 import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.gui.WindowTab
+import dev.nickolaj.pocketnix.gui.GuiWindow
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
@@ -50,13 +50,12 @@ class StripStoreTest {
     private val phone = GuestRecord.Local("phone", "avf")
     private val desk = GuestRecord.Remote("desk", "desk", GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null)
 
-    private val on = MutableStateFlow(true)
     private val guest = MutableStateFlow<GuestRecord>(phone)
     private val folders = ConcurrentHashMap(mapOf("local" to File(root, "local"), "desk" to File(root, "desk")))
     private val terminals = MutableStateFlow(WindowList())
     private val windows = MutableStateFlow(WindowList())
 
-    @Volatile private var guiWindows = emptyList<WindowTab>()
+    @Volatile private var guiWindows = emptyList<GuiWindow>()
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
 
     @After
@@ -76,12 +75,12 @@ class StripStoreTest {
     }
 
     /**
-     * A store that has started, if it's [on]: it does that a few turns of [main] later, and what's listed by then was there
-     * before it. [first] comes ahead of the start. A save waits for [StripStore.flush] unless [saveDelayMs] is short.
+     * A store that has started, which it does a few turns of [main] later. [first] comes ahead of that. A save waits for
+     * [StripStore.flush] unless [saveDelayMs] is short.
      */
     private fun store(saveDelayMs: Long = 600_000, folder: (String) -> File? = { folders[it] }, first: (StripStore) -> Unit = {}): StripStore {
-        val store = onMain { StripStore(scope, main, on, listOf(terminals, windows), guest, folder, tabs, { guiWindows }, saveDelayMs).also(first) }
-        if (on.value) await("the start") { tabs.led }
+        val store = onMain { StripStore(scope, main, listOf(terminals, windows), guest, folder, tabs, { guiWindows }, saveDelayMs).also(first) }
+        await("the start") { store.strip.value.host == guest.value.id }
         return store
     }
 
@@ -106,10 +105,10 @@ class StripStoreTest {
         terminals.value = WindowList(host, setOf(TERMINAL, CONSOLE), of.map { entry(key(it, host), "s-${it.id}", it.origin) }, complete = complete)
     }
 
-    private fun window(id: Int, tab: String = "", host: String = "local") = WindowTab(id, tab, "w$id", host = host, instance = "abc")
+    private fun window(id: Int, tab: String = "", host: String = "local") = GuiWindow(id, tab, "w$id", host = host, instance = "abc")
 
-    /** The windows' list, with [of] in it, which the main screen has too. */
-    private fun shown(vararg of: WindowTab, host: String = "local", complete: Boolean = true) {
+    /** The windows' list, with [of] in it, which the store is also asked for by itself. */
+    private fun shown(vararg of: GuiWindow, host: String = "local", complete: Boolean = true) {
         guiWindows = of.toList()
         windows.value = WindowList(host, setOf(WINDOW, DESKTOP), of.map { entry(WindowKey(host, WINDOW, "abc/${it.id}"), "abc/${it.id}", Origin.Guest(it.tab, "")) }, complete = complete)
     }
@@ -235,7 +234,7 @@ class StripStoreTest {
     fun theDesktopIsPickedAndFollowedAsAWindow() {
         val store = store()
         onMain {
-            guiWindows = listOf(WindowTab(1, "desktop", "Desktop", host = "local", kind = DESKTOP))
+            guiWindows = listOf(GuiWindow(1, "desktop", "Desktop", host = "local", kind = DESKTOP))
             windows.value = WindowList("local", setOf(WINDOW, DESKTOP), listOf(entry(WindowKey("local", DESKTOP, "desktop"), "desktop", Origin.Restored)), complete = true)
         }
         await("the desktop") { store.row == listOf("desktop") }
@@ -247,7 +246,6 @@ class StripStoreTest {
     @Test
     fun aPickedConsoleGetsTheFocusOnceItsWindowIsThere() {
         val store = store()
-        await("the start") { store.strip.value.host == "local" }
         onMain { tabs.select(tabs.console.id) }
         await("the pick") { store.strip.value.moves == 1L }
         onMain { terminals.value = WindowList("local", setOf(TERMINAL, CONSOLE), listOf(entry(WindowKey("local", CONSOLE, "console"), "", Origin.User)), complete = true) }
@@ -258,7 +256,6 @@ class StripStoreTest {
     @Test
     fun aPickedWindowIsAwaitedThoughAnotherTookTheStripsWish() {
         val store = store()
-        await("the start") { store.strip.value.host == "local" }
         guiWindows = listOf(window(7), window(8))
         onMain { tabs.selectWindow(7) }
         await("the pick") { store.strip.value.moves == 1L }
@@ -271,93 +268,7 @@ class StripStoreTest {
         assertEquals("abc/7", store.front)
     }
 
-    // --- Turning it on and off ---
-
-    @Test
-    fun turnedOnWithoutASavedOrderItGoesToTheSelectedTabAndNotToAnOldPick() {
-        on.value = false
-        val store = store()
-        val (one, two) = onMain { listOf(open(), open()).also { listed(*it.toTypedArray()) } }
-        onMain { tabs.select(two.id) }
-        // The tabs' own choice after the pick.
-        onMain { tabs.follow(one.id, 0) }
-        onMain { on.value = true }
-        await("the strip") { store.row.size == 2 }
-        assertEquals("${one.id}", store.front)
-        assertEquals(0, store.strip.value.moves)
-        assertEquals(one.id, tabs.selected.value)
-    }
-
-    @Test
-    fun turnedOnWithASavedOrderItGoesWhereItWasThoughNewerTabsAreThere() {
-        on.value = false
-        val (one, two) = onMain { listOf(open(), open()).also { listed(*it.toTypedArray()) } }
-        save("local", """{"version":1,"focused":1,"columns":[{"windows":[{"kind":"terminal","id":"s-${two.id}"}]},{"windows":[{"kind":"terminal","id":"s-${one.id}"}]}]}""")
-        val store = store()
-        onMain { on.value = true }
-        await("the strip") { store.row.size == 2 }
-        assertEquals(listOf("${two.id}", "${one.id}"), store.row)
-        assertEquals("${one.id}", store.front)
-    }
-
-    @Test
-    fun turnedOnItStaysAtTheRememberedTerminalThoughThatOpenedWindowsMeanwhile() {
-        on.value = false
-        val tab = onMain { open().also { listed(it) } }
-        onMain { shown(window(7, tab = "s-${tab.id}"), window(8)) }
-        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-${tab.id}"}]}]}""")
-        val store = store()
-        onMain { on.value = true }
-        await("the strip") { store.row.size == 3 }
-        assertEquals(listOf("${tab.id}", "abc/7", "abc/8"), store.row)
-        assertEquals("${tab.id}", store.front)
-        assertEquals("windows that aren't new", emptySet<WindowKey>(), store.strip.value.unseen)
-    }
-
-    @Test
-    fun turnedOnWithTheRememberedTerminalGoneItGoesToTheSelectedTab() {
-        on.value = false
-        val (one, two) = onMain { listOf(open(), open()).also { listed(*it.toTypedArray()) } }
-        onMain { tabs.follow(one.id, 0) }
-        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"gone"}]},{"windows":[{"kind":"terminal","id":"s-${two.id}"}]}]}""")
-        val store = store()
-        onMain { on.value = true }
-        await("the strip") { store.row.size == 2 }
-        assertEquals("${one.id}", store.front)
-        assertEquals(one.id, tabs.selected.value)
-        assertEquals(0, store.strip.value.moves)
-    }
-
-    @Test
-    fun turnedOnWhereItWasLeftAtTheLauncherItStaysThereWhileAnyOfItsWindowsIs() {
-        on.value = false
-        val tab = onMain { open().also { listed(it) } }
-        val order = { id: String -> """{"version":1,"focused":null,"columns":[{"windows":[{"kind":"terminal","id":"$id"}]}]}""" }
-        save("local", order("s-${tab.id}"))
-        val store = store()
-        onMain { on.value = true }
-        await("the strip") { store.row.size == 1 }
-        assertEquals(Focus.Launcher, store.strip.value.focus)
-
-        onMain { on.value = false }
-        await("the end") { !tabs.led }
-        save("local", order("gone"))
-        onMain { on.value = true }
-        await("the strip again") { store.row.size == 1 }
-        assertEquals("${tab.id}", store.front)
-    }
-
-    @Test
-    fun turnedOnBeforeTheRememberedTerminalIsBackItGoesThereOnceItIs() {
-        on.value = false
-        val one = onMain { open().also { listed(it, complete = false) } }
-        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-${one.id + 1}"}]}]}""")
-        val store = store()
-        onMain { on.value = true }
-        await("the selected terminal") { store.front == "${one.id}" }
-        val two = onMain { open(Origin.Restored).also { listed(one, it) } }
-        await("the remembered terminal") { store.front == "${two.id}" }
-    }
+    // --- The start ---
 
     @Test
     fun whatWasSentBeforeTheStripWasLoadedIsNotLost() {
@@ -367,49 +278,22 @@ class StripStoreTest {
         assertEquals("${tab.id}", store.front)
     }
 
+    /** An agent that answers at once can have its terminals listed by then. */
     @Test
-    fun whileOffItIsEmptyAndLeavesTheTabsAlone() {
-        on.value = false
+    fun whatIsListedBeforeTheStartIsTakenAsItWouldBeLater() {
+        val tab = onMain { open(Origin.First).also { listed(it) } }
         val store = store()
-        val tab = onMain { open().also { listed(it) } }
-        onMain { store.send(StripEvent.Go(Target.Launcher, By.USER)) }
-        onMain { store.flush() }
-        assertEquals(Strip(""), store.strip.value)
-        assertEquals(emptyMap<WindowKey, WindowEntry>(), store.entries.value)
+        await("the first terminal") { store.front == "${tab.id}" }
+        assertEquals(0, store.strip.value.moves)
         assertEquals(tab.id, tabs.selected.value)
-        assertNull(saved("local"))
     }
 
     @Test
-    fun turnedOffItSelectsATabAgainAndKeepsTheOrder() {
-        val store = store()
-        val tab = onMain { open().also { listed(it) } }
-        await("the terminal") { store.front == "${tab.id}" }
-        onMain { store.send(StripEvent.Go(Target.Launcher, By.USER)) }
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
-        val picks = tabs.picks.value
-        onMain {
-            on.value = false
-            // Leaving the shell may take windows out of the lists before the store hears of it.
-            listed()
-        }
-        await("the selection") { tabs.selected.value == tab.id }
-        assertEquals(picks, tabs.picks.value)
-        assertEquals(emptyList<Column>(), store.strip.value.columns)
-        assertEquals(listOf(column(TERMINAL, "s-${tab.id}")), saved("local")?.columns)
-    }
-
-    @Test
-    fun turnedOffOnAWindowItLeavesThatSelectedOverATab() {
-        val store = store()
-        val tab = onMain { open().also { listed(it) } }
-        onMain { shown(window(7)) }
-        await("the windows") { store.row.size == 2 }
-        onMain { tabs.selectWindow(7) }
-        await("the window") { store.front == "abc/7" }
-        onMain { on.value = false }
-        await("the selection") { tabs.selected.value == tab.id }
-        assertEquals(7, tabs.selectedWindow.value)
+    fun aPickBeforeTheStartIsFollowed() {
+        val one = onMain { open(Origin.Restored).also { listed(it, open(Origin.Restored)) } }
+        val store = store { tabs.select(one.id) }
+        await("the pick") { store.front == "${one.id}" }
+        assertEquals(1, store.strip.value.moves)
     }
 
     // --- The file ---
@@ -422,6 +306,27 @@ class StripStoreTest {
         await("the terminals") { store.row.size == 2 }
         assertEquals(listOf("2", "1"), store.row)
         assertEquals("2", store.front)
+    }
+
+    @Test
+    fun aGuestLeftAtTheLauncherComesBackThere() {
+        save("local", """{"version":1,"focused":null,"columns":[{"windows":[{"kind":"terminal","id":"s-1"}]}]}""")
+        val store = store()
+        onMain { open(Origin.Restored).also { listed(it) } }
+        await("the terminal") { store.row == listOf("1") }
+        assertEquals(Focus.Launcher, store.strip.value.focus)
+        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+    }
+
+    @Test
+    fun theRememberedTerminalHasTheFocusOnceItIsBack() {
+        save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-2"}]}]}""")
+        val store = store()
+        val one = onMain { open(Origin.Restored).also { listed(it, complete = false) } }
+        await("the other terminal") { store.row == listOf("${one.id}") }
+        assertEquals(Focus.Launcher, store.strip.value.focus)
+        val two = onMain { open(Origin.Restored).also { listed(one, it) } }
+        await("the remembered terminal") { store.front == "${two.id}" }
     }
 
     @Test

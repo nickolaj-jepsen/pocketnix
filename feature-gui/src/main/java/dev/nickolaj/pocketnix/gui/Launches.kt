@@ -43,12 +43,11 @@ sealed interface LaunchState {
     }
 }
 
-/** One start of app-list entry [app], with [action] ("" for none), its windows going to [tab]. */
+/** One start of app-list entry [app], with [action] ("" for none). */
 class Launch internal constructor(
     val id: String,
     val app: String,
     val action: String,
-    val tab: String,
     /** A window the app already has will do. */
     internal val reuse: Boolean = false
 ) {
@@ -92,8 +91,8 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
     private val cancelLater = LinkedHashSet<String>()
 
     /** With [reuse], [open], the app's newest window, will do: at once, or a newer one after the replay under way. */
-    @Synchronized fun start(app: String, action: String = "", tab: String = "", reuse: Boolean = false, open: Int? = null): Launch {
-        val l = Launch(newId(), app, action, tab, reuse)
+    @Synchronized fun start(app: String, action: String = "", reuse: Boolean = false, open: Int? = null): Launch {
+        val l = Launch(newId(), app, action, reuse)
         launches[l.id] = l
         if (ready) sendOrReuse(l, open)
         return l
@@ -181,7 +180,7 @@ class Launches(private val send: (ByteArray) -> Unit, private val newId: () -> S
 
     private fun sendLaunch(l: Launch) {
         l.sentTo = instance
-        send(Gui.launch(l.id, l.app, l.action, l.tab))
+        send(Gui.launch(l.id, l.app, l.action))
     }
 }
 

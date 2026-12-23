@@ -12,7 +12,6 @@ import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
-import dev.nickolaj.pocketnix.core.TabEntry
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -39,7 +38,6 @@ class FeatureUiContributionTest {
         private val content = object : FeatureContent {}
         private val banners = MutableStateFlow(emptyList<Banner>())
         private val menu = MutableStateFlow(emptyList<MenuEntry>())
-        private val tabs = MutableStateFlow(emptyList<TabEntry>())
         private val dialogs = MutableStateFlow(emptyList<FeatureDialog>())
         private val prompts = MutableStateFlow(emptyList<RequirementPrompt>())
         private val windows = MutableStateFlow(WindowList())
@@ -47,7 +45,6 @@ class FeatureUiContributionTest {
         override val ui = object : FeatureUi {
             override val banners = this@Fake.banners
             override val menuEntries = menu
-            override val tabEntries = tabs
             override val dialogs = this@Fake.dialogs
             override val requirements = prompts
             override val windows = this@Fake.windows
@@ -61,7 +58,6 @@ class FeatureUiContributionTest {
         fun contribute() {
             banners.value = listOf(Banner(id, "banner of $id"))
             menu.value = listOf(MenuEntry(id, "entry of $id") {})
-            tabs.value = listOf(TabEntry(id, "tab of $id", content, select = {}))
             dialogs.value = listOf(FeatureDialog(id, content) {})
             prompts.value = listOf(RequirementPrompt(Requirement(id, false, "fix of $id"), "prompt of $id", null))
             val key = WindowKey("local", WindowKind.TERMINAL, id)
@@ -71,7 +67,6 @@ class FeatureUiContributionTest {
         override fun detach(closeWindows: Boolean) {
             banners.value = emptyList()
             menu.value = emptyList()
-            tabs.value = emptyList()
             dialogs.value = emptyList()
             prompts.value = emptyList()
             windows.value = WindowList()
@@ -82,13 +77,12 @@ class FeatureUiContributionTest {
     private fun shown(ui: MainUi) = listOf(
         ui.banners.value.map { it.id },
         ui.menuEntries.value.map { it.id },
-        ui.tabEntries.value.map { it.id },
         ui.dialogs.value.map { it.id },
         ui.requirements.value.map { it.requirement.id },
         ui.windows.flatMap { list -> list.value.entries.map { it.key.id } }
     )
 
-    private fun everyKind(vararg ids: String) = List(6) { ids.toList() }
+    private fun everyKind(vararg ids: String) = List(5) { ids.toList() }
 
     private fun mainUi(vararg features: Feature) = MainUi(harness.scope, features.mapNotNull { it.ui })
 

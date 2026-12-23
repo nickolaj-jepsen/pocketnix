@@ -705,8 +705,8 @@ func (s *smoker) counters() (map[string]float64, error) {
 	return st.Counters, nil
 }
 
-// front brings the app's main screen forward: a window opens as its own
-// task only while a pocketnix window shows.
+// front brings the app's main screen forward: a launch opens only on a shown
+// display.
 func (s *smoker) front() error {
 	// START leaves a running VM as it is.
 	_, err := amStart(s.dev, s.pkg, actionStart)

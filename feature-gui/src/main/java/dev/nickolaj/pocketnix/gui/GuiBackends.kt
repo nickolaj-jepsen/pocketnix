@@ -19,23 +19,23 @@ class GuiBackends(val wayland: GuiSession, val video: GuiBackend, scope: Corouti
     /** The backend [GuiFeature] last chose; `wayland` before it has. */
     val active: StateFlow<GuiBackend> = _active.asStateFlow()
 
-    /** The windows shown as tabs, of whichever backend has any. */
-    val tabWindows: StateFlow<List<WindowTab>> = combine(wayland.tabWindows, video.tabWindows) { w, v -> w + v }
+    /** The windows in the strip, of whichever backend has any. */
+    val stripWindows: StateFlow<List<GuiWindow>> = combine(wayland.stripWindows, video.stripWindows) { w, v -> w + v }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** Selects a window's tab in the terminal screen. */
-    var selectTab: (Int) -> Unit
-        get() = wayland.selectTab
+    /** The user chose a window in the strip. */
+    var selectWindow: (Int) -> Unit
+        get() = wayland.selectWindow
         set(v) {
-            wayland.selectTab = v
-            video.selectTab = v
+            wayland.selectWindow = v
+            video.selectWindow = v
         }
 
-    /** The strip's name for window [id], as [selectTab] has it; null for one that isn't in the main screen. */
-    fun keyOf(id: Int): WindowKey? = active.value.tabWindows.value.firstOrNull { it.id == id }?.key
+    /** The strip's name for window [id], as [selectWindow] has it; null for one that isn't in it. */
+    fun keyOf(id: Int): WindowKey? = active.value.stripWindows.value.firstOrNull { it.id == id }?.key
 
-    /** The window the strip knows as [key], as the terminal's tabs have it; 0 for one that isn't in the main screen. */
-    fun windowOf(key: WindowKey): Int = of(key.kind).tabWindows.value.firstOrNull { it.key == key }?.id ?: 0
+    /** The window the strip knows as [key], as [selectWindow] has it; 0 for one that isn't in the strip. */
+    fun windowOf(key: WindowKey): Int = of(key.kind).stripWindows.value.firstOrNull { it.key == key }?.id ?: 0
 
     /** The user takes window [key] in or out of full screen; its page tells the strip. Main thread only. */
     fun setFullscreen(key: WindowKey, on: Boolean) = windowOf(key).let { if (it != 0) of(key.kind).setFullscreen(it, on) }

@@ -4,7 +4,6 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.cantStart
-import dev.nickolaj.pocketnix.gui.launcherStatus
 import dev.nickolaj.pocketnix.gui.noAppsHint
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.notificationText
@@ -20,31 +19,30 @@ class GuestStatusTest {
     /** A word each surface has to use for a phase, where the two kinds of guest differ in it or it carries a reason. */
     private class Row(val phase: VmPhase, val local: Says, val remote: Says)
 
-    private class Says(val status: String, val notification: String, val tile: String, val launcher: String, val splash: String)
+    private class Says(val status: String, val notification: String, val tile: String, val splash: String)
 
-    private fun all(word: String) = Says(word, word, word, word, word)
+    private fun all(word: String) = Says(word, word, word, word)
 
     private val table = listOf(
-        Row(VmPhase.Stopped, Says("Stopped", "Stopped", "Stopped", "VM is off", "VM is stopped"), Says("Stopped", "Stopped", "Stopped", "Not connected. Tapping an app connects", "Not connected to this machine")),
-        Row(VmPhase.Starting, Says("Starting", "Starting", "Starting", "VM is starting", "Starting the VM"), all("Connecting")),
-        Row(VmPhase.Booting, Says("Booting", "Booting", "Booting", "VM is starting", "Starting the VM"), Says("Waiting for the agent", "Waiting for the agent", "Waiting for the agent", "Connecting", "Connecting")),
-        Row(VmPhase.AgentLate, Says("no agent yet", "console tab", "No agent yet", "console tab", "console tab"), Says("reach the agent", "can't be reached", "No agent yet", "can't be reached", "can't be reached")),
-        Row(VmPhase.Running("box"), Says("box", "box", "box", "box", "Foot"), Says("box", "box", "box", "box", "Foot")),
+        Row(VmPhase.Stopped, Says("Stopped", "Stopped", "Stopped", "VM is stopped"), Says("Stopped", "Stopped", "Stopped", "Not connected to this machine")),
+        Row(VmPhase.Starting, Says("Starting", "Starting", "Starting", "Starting the VM"), all("Connecting")),
+        Row(VmPhase.Booting, Says("Booting", "Booting", "Booting", "Starting the VM"), Says("Waiting for the agent", "Waiting for the agent", "Waiting for the agent", "Connecting")),
+        Row(VmPhase.AgentLate, Says("no agent yet", "the console", "No agent yet", "console shows"), Says("reach the agent", "can't be reached", "No agent yet", "can't be reached")),
+        Row(VmPhase.Running("box"), Says("box", "box", "box", "Foot"), Says("box", "box", "box", "Foot")),
         Row(VmPhase.Refused("too old"), all("too old"), all("too old")),
-        Row(VmPhase.Stopping, Says("Stopping", "Stopping", "Stopping", "VM is stopping", "VM is stopping"), Says("Stopping", "Stopping", "Stopping", "Disconnecting", "Disconnecting")),
-        Row(VmPhase.Failed("no route"), Says("no route", "no route", "Failed", "VM failed: no route", "VM failed: no route"), Says("no route", "no route", "Failed", "no route", "no route"))
+        Row(VmPhase.Stopping, Says("Stopping", "Stopping", "Stopping", "VM is stopping"), Says("Stopping", "Stopping", "Stopping", "Disconnecting")),
+        Row(VmPhase.Failed("no route"), Says("no route", "no route", "Failed", "VM failed: no route"), Says("no route", "no route", "Failed", "no route"))
     )
 
     private fun surfaces(s: GuestStatus) = mapOf(
         "status line" to statusText(s),
         "notification" to notificationText(s),
         "tile" to tileSubtitle(s),
-        "launcher" to launcherStatus(s, guiEnabled = true),
         "splash" to splashStatus("Foot", s, guiEnabled = true, guiReady = true, LaunchState.Pending).text
     )
 
     private fun check(phase: VmPhase, boots: Boolean, says: Says) {
-        val want = mapOf("status line" to says.status, "notification" to says.notification, "tile" to says.tile, "launcher" to says.launcher, "splash" to says.splash)
+        val want = mapOf("status line" to says.status, "notification" to says.notification, "tile" to says.tile, "splash" to says.splash)
         val got = surfaces(GuestStatus(phase, boots))
         for ((surface, word) in want) assertTrue("$surface in $phase, boots=$boots: ${got[surface]}", got.getValue(surface).contains(word))
     }

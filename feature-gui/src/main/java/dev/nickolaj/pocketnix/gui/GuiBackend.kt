@@ -13,12 +13,12 @@ import org.json.JSONObject
 /**
  * One way of showing the guest's GUI: what the main screen, the tile and the
  * window hosts need of it. The `gui.backend` knob picks among those the agent
- * advertises. [GuiSession] is `wayland`, each guest window an Android window;
+ * advertises. [GuiSession] is `wayland`, each guest window a page of its own;
  * `video` is the whole desktop as one (docs/video-protocol.md).
  */
 interface GuiBackend {
-    /** The windows shown as tabs, in tab order. */
-    val tabWindows: StateFlow<List<WindowTab>>
+    /** The windows in the strip, in the order they mapped. */
+    val stripWindows: StateFlow<List<GuiWindow>>
 
     /** Whether the backend's stream is up and has told the guest's state. */
     val ready: StateFlow<Boolean>
@@ -26,7 +26,7 @@ interface GuiBackend {
     /** The launcher's parts; null for a backend whose apps start inside it. */
     val launcher: GuiLauncher?
 
-    /** Whether a window can leave its tab for an Android window of its own. */
+    /** Whether a window can leave the strip for an Android window of its own ([popOut]). */
     val canMoveOut: Boolean
 
     /** Whether a monitor is attached that [showOnMonitor] can show a window on. */
@@ -38,8 +38,8 @@ interface GuiBackend {
     /** Per-app window settings; a backend with one window keeps them under its one key. */
     val appSettings: AppSettings
 
-    /** Selects a window's tab in the terminal screen. */
-    var selectTab: (Int) -> Unit
+    /** The user chose a window in the strip. */
+    var selectWindow: (Int) -> Unit
 
     /** Takes the module's GUI settings; null with none. */
     fun config(c: GuiConfig?)
@@ -60,13 +60,10 @@ interface GuiBackend {
     /** Ends the stream; [closeWindows] when the guest's windows end with it, as in [dev.nickolaj.pocketnix.core.Feature.detach]. */
     fun stop(closeWindows: Boolean)
 
-    /** The view showing window [id] in a tab, until [release]. */
-    fun tabView(context: Context, id: Int): View
+    /** What shows [window] on [page] of the strip, until [release] of its view. */
+    fun pageView(context: Context, page: PageHost, window: GuiWindow): PageWindow
 
-    /** What shows [window] on [page] of the shell's strip, until [release] of its view. */
-    fun pageView(context: Context, page: PageHost, window: WindowTab): PageWindow
-
-    /** Gives back the view of a [tabView] or a [pageView]. Can be called again. */
+    /** Gives back the view of a [pageView]. Can be called again. */
     fun release(view: View)
 
     /** The surface showing window [id], or null while none does. */
@@ -84,10 +81,10 @@ interface GuiBackend {
     /** The user takes window [id] in or out of full screen, which what shows it hears. Main thread only. */
     fun setFullscreen(id: Int, on: Boolean)
 
-    /** Moves window [id] to [tab], or with an empty [tab] to a window of its own where [canMoveOut]. */
-    fun move(id: Int, tab: String)
+    /** Takes window [id] out of the strip, to an Android window of its own; nothing for one that's out, or without [canMoveOut]. */
+    fun popOut(id: Int) {}
 
-    /** Shows window [id] on the monitor, out of its tab if it's in one, in place of a window already there. */
+    /** Shows window [id] on the monitor, out of the strip if it's in it, in place of a window already there. */
     fun showOnMonitor(id: Int) {}
 
     /**

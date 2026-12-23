@@ -51,9 +51,9 @@ internal interface VideoOutput {
 }
 
 /**
- * The guest's whole desktop as one tab, on a `video` stream
+ * The guest's whole desktop as one window, on a `video` stream
  * (docs/video-protocol.md). The stream opens when the user opens the desktop,
- * as that starts it, once a view has given it a size. Leaving the tab or a
+ * as that starts it, once a view has given it a size. Leaving its page or a
  * dropped link keeps it running and redials; only [requestClose], the bridge's
  * `ended` or a refusal stop the redials, until [open].
  */
@@ -75,10 +75,10 @@ class VideoBackend internal constructor(
     override val drawsCursor: Boolean get() = false
     override val appSettings = AppSettings(overrides)
 
-    @Volatile override var selectTab: (Int) -> Unit = {}
+    @Volatile override var selectWindow: (Int) -> Unit = {}
 
-    private val _tabWindows = MutableStateFlow<List<WindowTab>>(emptyList())
-    override val tabWindows: StateFlow<List<WindowTab>> = _tabWindows.asStateFlow()
+    private val _stripWindows = MutableStateFlow<List<GuiWindow>>(emptyList())
+    override val stripWindows: StateFlow<List<GuiWindow>> = _stripWindows.asStateFlow()
     private val _ready = MutableStateFlow(false)
     override val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
@@ -131,7 +131,7 @@ class VideoBackend internal constructor(
     /** A `close` is on its way, and its stream hasn't ended. */
     @Volatile private var closing = false
 
-    /** The tab's message: what refused the stream, or that it's on its way; null over a picture. */
+    /** What the page says: what refused the stream, or that it's on its way; null over a picture. */
     @Volatile private var message: String? = null
 
     /** The user has it full screen. */
@@ -175,8 +175,8 @@ class VideoBackend internal constructor(
     override fun open() {
         opened = true
         if (!link.connected) status(CONNECTING)
-        _tabWindows.value = listOf(WindowTab(Video.WINDOW, DESKTOP_TAB, TITLE, host = guest().id, kind = WindowKind.DESKTOP))
-        selectTab(Video.WINDOW)
+        _stripWindows.value = listOf(GuiWindow(Video.WINDOW, "", TITLE, host = guest().id, kind = WindowKind.DESKTOP))
+        selectWindow(Video.WINDOW)
         dial()
     }
 
@@ -214,7 +214,7 @@ class VideoBackend internal constructor(
         dialed = false
         message = null
         fullscreen = false
-        _tabWindows.value = emptyList()
+        _stripWindows.value = emptyList()
     }
 
     override fun guestChanged() {
@@ -288,34 +288,28 @@ class VideoBackend internal constructor(
 
     private fun status(text: String?) {
         message = text
-        onMain("desktop: status") { (host as? VideoTabView)?.message(text) }
+        onMain("desktop: status") { (host as? VideoPageView)?.message(text) }
     }
 
     private fun onMain(what: String, block: () -> Unit) {
         main.post { guard(what, block) }
     }
 
-    // --- The tab ---
+    // --- The page ---
 
-    override fun tabView(context: Context, id: Int): View = desktopView(context, null).view
-
-    override fun pageView(context: Context, page: PageHost, window: WindowTab): PageWindow = desktopView(context, page).also { t ->
-        // Later: the page is still being made here, and the strip has yet to get it.
-        onMain("desktop: full screen") { if (host === t) t.fullscreen(fullscreen) }
-    }
-
-    /** The desktop's view on [page] of the shell's strip, or in a terminal tab for null; its `view` goes to [release] after. */
-    private fun desktopView(context: Context, page: PageHost?): VideoTabView {
-        val t = VideoTabView(context, this, Video.WINDOW, page)
+    override fun pageView(context: Context, page: PageHost, window: GuiWindow): PageWindow {
+        val t = VideoPageView(context, this, window.id, page)
         host?.dismiss()
         host = t
         t.message(message)
         t.view.tag = t
+        // Later: the page is still being made here, and the strip has yet to get it.
+        onMain("desktop: full screen") { if (host === t) t.fullscreen(fullscreen) }
         return t
     }
 
     override fun release(view: View) {
-        val t = view.tag as? VideoTabView ?: return
+        val t = view.tag as? VideoPageView ?: return
         t.release()
         if (host === t) {
             output.detach()
@@ -333,9 +327,6 @@ class VideoBackend internal constructor(
         fullscreen = on
         host?.fullscreen(on)
     }
-
-    // It has no window but this one to go to.
-    override fun move(id: Int, tab: String) {}
 
     /**
      * Ends the desktop and its apps: a `close` on the stream that's up or one
@@ -444,9 +435,8 @@ class VideoBackend internal constructor(
         const val TAG = "VideoBackend"
         const val TITLE = "Desktop"
 
-        /** The settings' key for the one window, and its tab's terminal: no agent id looks like this, so the tab goes last. */
+        /** The settings' key for the one window. */
         const val DESKTOP_APP = "desktop"
-        const val DESKTOP_TAB = "desktop"
         const val CONNECTING = "Connecting to the desktop…"
         const val CLOSE_TIMEOUT_MS = 5_000L
         const val MIN_LOGICAL_SIDE = 100
@@ -456,8 +446,8 @@ class VideoBackend internal constructor(
     }
 }
 
-/** The desktop in the main screen: in a terminal tab, shown in place of the TerminalView while its tab is selected, or on [page] of the shell's strip. */
-internal class VideoTabView(context: Context, session: VideoBackend, override val windowId: Int, page: PageHost?) : PageWindow {
+/** The desktop on [page] of the strip. */
+internal class VideoPageView(context: Context, session: VideoBackend, override val windowId: Int, page: PageHost) : PageWindow {
     override val view: FrameLayout = FrameLayout(context)
     private var bound = true
     private var released = false
@@ -480,7 +470,7 @@ internal class VideoTabView(context: Context, session: VideoBackend, override va
 
     override fun flags(f: PageFlags) = presence.flags(f)
 
-    /** The tab's message over the picture; null for none. */
+    /** Says [text] over the picture; null for nothing. */
     fun message(text: String?) {
         note.text = text
         note.visibility = if (text == null) View.GONE else View.VISIBLE
@@ -494,7 +484,7 @@ internal class VideoTabView(context: Context, session: VideoBackend, override va
         bound = false
     }
 
-    // Another view took the tab, or the tab bar dropped it.
+    // Another page took the desktop, or the strip dropped this one.
     override fun dismiss() {
         bound = false
     }

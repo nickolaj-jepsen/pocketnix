@@ -8,17 +8,15 @@ import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 
 /**
- * Whether a window's view in the main screen shows and has the focus. A page
- * of the shell's strip ([page] set) hears it through [flags], and until then
- * has neither. A terminal tab's view shows while it's attached, and takes the
- * view focus as it is. Main thread only.
+ * Whether a window's view on [page] of the strip shows and has the focus: it
+ * hears so through [flags], and until then does neither. Main thread only.
  */
-internal class ViewPresence(private val what: String, private val view: FrameLayout, private val page: PageHost?, private val bound: () -> Boolean) {
-    private var pageFlags: PageFlags? = page?.let { PageFlags() }
+internal class ViewPresence(private val what: String, private val view: FrameLayout, private val page: PageHost, private val bound: () -> Boolean) {
+    private var pageFlags = PageFlags()
     private lateinit var surface: WindowSurface
 
     /** Whether the window may take the view focus, and show or hide the keyboard. */
-    val focused: Boolean get() = pageFlags?.focused != false
+    val focused: Boolean get() = pageFlags.focused
 
     private val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
         guard("$what: focus") {
@@ -39,7 +37,7 @@ internal class ViewPresence(private val what: String, private val view: FrameLay
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
-                // Keys go to the focused view: take it from the terminal once this has been placed.
+                // Keys go to the focused view: take that focus once this has been placed.
                 s.view.post { guard("$what: view focus") { if (focused) s.view.requestFocus() } }
             }
 
@@ -49,9 +47,9 @@ internal class ViewPresence(private val what: String, private val view: FrameLay
         })
     }
 
-    /** The strip's word on the page; nothing for a tab's view. */
+    /** The strip's word on the page. */
     fun flags(f: PageFlags) = guard("$what: flags") {
-        val old = pageFlags ?: return@guard
+        val old = pageFlags
         if (f == old) return@guard
         pageFlags = f
         if (f.focused != old.focused) surface.ime.pageFocus(f.focused)
@@ -60,23 +58,18 @@ internal class ViewPresence(private val what: String, private val view: FrameLay
         if (f.focused && !old.focused && bound() && view.hasWindowFocus()) surface.input.focused()
     }
 
-    /** The client asks for full screen, which a tab is no place for. */
-    fun fullscreen(on: Boolean) {
-        page?.fullscreen(on)
-    }
+    fun fullscreen(on: Boolean) = page.fullscreen(on)
 
-    fun drawn() {
-        page?.drawn()
-    }
+    fun drawn() = page.drawn()
 
     companion object {
-        /** What the guest hears of a window, from its [page]'s flags, or null for a terminal tab's, and its view's state. */
-        fun windowFlags(page: PageFlags?, attached: Boolean, windowFocus: Boolean) = WindowSurface.Flags(
-            focused = attached && windowFocus && page?.focused != false,
-            visible = attached && page?.visible != false,
+        /** What the guest hears of a window, from its [page]'s flags and its view's state. */
+        fun windowFlags(page: PageFlags, attached: Boolean, windowFocus: Boolean) = WindowSurface.Flags(
+            focused = attached && windowFocus && page.focused,
+            visible = attached && page.visible,
             // Tiled into the main screen: no shadows or rounded corners to draw.
             maximized = true,
-            fullscreen = page?.fullscreen == true
+            fullscreen = page.fullscreen
         )
     }
 }

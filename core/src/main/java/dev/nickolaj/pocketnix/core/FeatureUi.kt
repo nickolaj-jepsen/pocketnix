@@ -12,18 +12,17 @@ import kotlinx.coroutines.flow.StateFlow
 interface FeatureUi {
     val banners: StateFlow<List<Banner>>
     val menuEntries: StateFlow<List<MenuEntry>>
-    val tabEntries: StateFlow<List<TabEntry>>
     val dialogs: StateFlow<List<FeatureDialog>>
     val requirements: StateFlow<List<RequirementPrompt>>
 
-    /** The feature's windows for the shell's strip. */
+    /** The feature's windows for the strip. */
     val windows: StateFlow<WindowList>
 }
 
 /** A labelled action; [run] is called on the main thread. */
 data class UiAction(val label: String, val run: () -> Unit)
 
-/** A message strip above the tabs; [text] is cut off after [maxLines]. */
+/** A message over the main screen; [text] is cut off after [maxLines]. */
 data class Banner(
     val id: String,
     val text: String,
@@ -31,47 +30,16 @@ data class Banner(
     val maxLines: Int = Int.MAX_VALUE
 )
 
-/** Where the main screen shows a [MenuEntry]. */
-enum class MenuPlacement {
-    /** The main ⋮ menu. */
-    MENU,
-
-    /** A button in the status bar. */
-    STATUS_BAR
-}
-
 /**
  * An entry in a menu. One with [children] opens them as a page of their own
- * instead of calling [run]; children's [placement] is ignored.
+ * instead of calling [run].
  */
 data class MenuEntry(
     val id: String,
     val label: String,
     val enabled: Boolean = true,
-    val placement: MenuPlacement = MenuPlacement.MENU,
     val children: List<MenuEntry> = emptyList(),
     val run: () -> Unit = {}
-)
-
-/**
- * A tab in the tab strip: a terminal, a guest window, the console. The
- * feature draws its [content] and contributes its tab menu. At most one entry
- * across the features is [selected].
- */
-data class TabEntry(
-    val id: String,
-    val title: String,
-    val content: FeatureContent,
-    /** The tab's menu, read each time it opens. */
-    val menu: () -> List<MenuEntry> = { emptyList() },
-    /** A glyph before [title]; empty for none. */
-    val mark: String = "",
-    /** What [mark] means, for a screen reader. */
-    val markDescription: String = "",
-    val selected: Boolean = false,
-    /** Closes the tab, or asks first; null when it can't be closed. */
-    val close: (() -> Unit)? = null,
-    val select: () -> Unit
 )
 
 /** A dialog the feature wants shown until [dismiss]; [content] is drawn by `:core-ui`. */

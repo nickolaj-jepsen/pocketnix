@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TabMenuTest {
-    private fun chip(console: Boolean = false, ended: Boolean = false, canOpen: Boolean = true, reopen: () -> Unit = {}) = tabMenu(console, ended, canOpen, rename = {}, newTab = {}, shareTranscript = {}, reopen = reopen)
+    private fun menu(console: Boolean = false, ended: Boolean = false, canOpen: Boolean = true, reopen: () -> Unit = {}) = tabMenu(console, ended, canOpen, rename = {}, newTab = {}, shareTranscript = {}, reopen = reopen)
 
     private fun List<MenuEntry>.labels() = map { it.label }.toSet()
 
@@ -13,13 +13,13 @@ class TabMenuTest {
 
     @Test
     fun aRunningTabCanBeRenamedSharedOrJoinedByANewOne() {
-        assertEquals(setOf("Rename…", "New tab", "Share transcript"), chip().labels())
+        assertEquals(setOf("Rename…", "New tab", "Share transcript"), menu().labels())
     }
 
     @Test
     fun anEndedTabCanBeReopened() {
         var reopened = false
-        val items = chip(ended = true, reopen = { reopened = true })
+        val items = menu(ended = true, reopen = { reopened = true })
         assertEquals(setOf("Reopen", "Rename…", "New tab", "Share transcript"), items.labels())
         items.entry("Reopen").run()
         assertEquals(true, reopened)
@@ -27,12 +27,12 @@ class TabMenuTest {
 
     @Test
     fun theConsoleOnlyShares() {
-        assertEquals(setOf("Share transcript"), chip(console = true).labels())
+        assertEquals(setOf("Share transcript"), menu(console = true).labels())
     }
 
     @Test
     fun withoutTheAgentNothingOpens() {
-        val items = chip(ended = true, canOpen = false)
+        val items = menu(ended = true, canOpen = false)
         assertEquals(false, items.entry("Reopen").enabled)
         assertEquals(false, items.entry("New tab").enabled)
         assertEquals(true, items.entry("Rename…").enabled)
@@ -40,6 +40,6 @@ class TabMenuTest {
 
     @Test
     fun aThrowingActionDoesNotEscape() {
-        chip(ended = true, reopen = { throw IllegalStateException("boom") }).entry("Reopen").run()
+        menu(ended = true, reopen = { throw IllegalStateException("boom") }).entry("Reopen").run()
     }
 }

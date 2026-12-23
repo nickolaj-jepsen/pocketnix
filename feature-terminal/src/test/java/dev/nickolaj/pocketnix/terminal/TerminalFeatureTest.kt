@@ -4,8 +4,6 @@ import android.content.ContextWrapper
 import android.graphics.Typeface
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
-import dev.nickolaj.pocketnix.agent.FakeConn
-import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
@@ -14,11 +12,9 @@ import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean

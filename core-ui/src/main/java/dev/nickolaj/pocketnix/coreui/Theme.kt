@@ -7,7 +7,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
-/** The Material theme of the launcher and GUI windows: the system's dynamic colours. */
+/** The app's Material theme: the system's dynamic colours. */
 @Composable
 fun PocketnixTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current

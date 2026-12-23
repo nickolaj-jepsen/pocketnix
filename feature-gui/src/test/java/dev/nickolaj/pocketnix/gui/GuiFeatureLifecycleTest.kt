@@ -34,6 +34,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -70,8 +71,8 @@ class GuiFeatureLifecycleTest {
         monitors
     )
 
-    // What the terminal heard: each list of windows in tabs, and the window to select.
-    private val tabs = CopyOnWriteArrayList<List<Int>>()
+    // Each list of windows in the strip, and the window to select.
+    private val shown = CopyOnWriteArrayList<List<Int>>()
     private val selected = LinkedBlockingQueue<Int>()
 
     /** What's left of a phone in JVM tests: system services are null there, and a Handler runs nothing. */
@@ -128,7 +129,7 @@ class GuiFeatureLifecycleTest {
 
     /**
      * A guest pushing [config] on its control stream until [hangUp], and
-     * replaying window "foot" and window "term", in tab "aaaa", on every gui
+     * replaying window "foot" and window "term", started in tab "aaaa", on every gui
      * stream, as a compositor outliving the agent does. Its control Hello
      * waits while [hangUp] holds the agent down.
      */
@@ -139,9 +140,8 @@ class GuiFeatureLifecycleTest {
         /** The id of each launch sent on a gui stream. */
         val launches = LinkedBlockingQueue<String>()
 
-        /** Each `output` and `move` sent on a gui stream. */
+        /** Each `output` sent on a gui stream. */
         val outputs = LinkedBlockingQueue<JSONObject>()
-        val moves = LinkedBlockingQueue<JSONObject>()
         val guiOpen = AtomicInteger()
 
         @Volatile private var drop = CountDownLatch(1)
@@ -189,7 +189,6 @@ class GuiFeatureLifecycleTest {
                     when (msg.optString("type")) {
                         "launch" -> launches.put(msg.getString("id"))
                         "output" -> outputs.put(msg)
-                        "move" -> moves.put(msg)
                     }
                 }
             } finally {
@@ -227,7 +226,7 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, videoKnob, harness.scope, { selected.put(it) }, { tabs.add(it) }, { emptyList() }, { false }, {}, NoManagedGuest)
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, videoKnob, { selected.put(it) }, { false }, {}, NoManagedGuest)
 
     private val video = FakeVideo()
     private val backendKnob = Knob("gui.backend", KnobType.ENUM, GuiBackends.WAYLAND, Visibility.Always, KnobScope.LIVE, perGuest = true, values = GuiBackends.IDS)
@@ -258,6 +257,7 @@ class GuiFeatureLifecycleTest {
     /** Hosts the feature on [guest] until its windows have arrived. */
     private fun showWindows(guest: Guest): Attaches {
         val attaches = Attaches()
+        harness.scope.launch { session.stripWindows.collect { ws -> shown.add(ws.map { it.id }) } }
         harness.start(guest.agent.dialer, listOf(attaches, feature()))
         awaitWindows()
         return attaches
@@ -278,7 +278,7 @@ class GuiFeatureLifecycleTest {
         harness.awaitTrue("the gui stream's end") { guest.guiOpen.get() == 0 }
     }
 
-    private fun tabWindowEverWentAway() = tabs.dropWhile { it.isEmpty() }.any { it.isEmpty() }
+    private fun aWindowEverWentAway() = shown.dropWhile { it.isEmpty() }.any { it.isEmpty() }
 
     @After
     fun tearDown() {
@@ -299,7 +299,7 @@ class GuiFeatureLifecycleTest {
     fun anAgentRestartKeepsTheWindows() {
         val guest = Guest()
         val attaches = showWindows(guest)
-        harness.awaitTrue("the tab") { tabs.lastOrNull() == listOf(TERM) }
+        harness.awaitTrue("the strip") { shown.lastOrNull() == listOf(FOOT, TERM) }
 
         restartAgent(guest, attaches)
         assertFalse("nothing to show until the replay", session.ready.value)
@@ -309,18 +309,18 @@ class GuiFeatureLifecycleTest {
         harness.awaitTrue("the next attach") { attaches.count.get() == 2 }
         harness.awaitTrue("the replay") { session.ready.value }
         assertEquals(setOf("foot", "term"), session.windowTitles().toSet())
-        assertFalse(tabWindowEverWentAway())
+        assertFalse(aWindowEverWentAway())
     }
 
     @Test
     fun aStoppedGuestClosesTheWindows() {
         val guest = Guest()
         showWindows(guest)
-        harness.awaitTrue("the tab") { tabs.lastOrNull() == listOf(TERM) }
+        harness.awaitTrue("the strip") { shown.lastOrNull() == listOf(FOOT, TERM) }
 
         harness.running.value = false
         harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
-        harness.awaitTrue("the tab's end") { tabs.last().isEmpty() }
+        harness.awaitTrue("the strip's end of them") { shown.last().isEmpty() }
         harness.awaitTrue("the gui stream's end") { guest.guiOpen.get() == 0 }
     }
 
@@ -333,7 +333,7 @@ class GuiFeatureLifecycleTest {
 
         harness.running.value = false
         harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
-        harness.awaitTrue("the tab's end") { tabs.last().isEmpty() }
+        harness.awaitTrue("the strip's end of them") { shown.last().isEmpty() }
         assertFalse(session.ready.value)
     }
 
@@ -500,31 +500,19 @@ class GuiFeatureLifecycleTest {
     }
 
     @Test
-    fun dockingATabsWindowMovesItOutOfItsTab() {
+    fun dockingAWindowTakesItOutOfTheStrip() {
         val guest = Guest()
         dock(guest, TERM)
-        val move = checkNotNull(guest.moves.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no move" }
-        assertEquals(TERM, move.getInt("id"))
-        assertEquals("", move.getString("tab"))
+        assertEquals(listOf(TERM), session.windows.value.ownTask.map { it.id })
         assertEquals("docks as its activity binds", WIDE, session.monitorOf(TERM))
     }
 
     @Test
-    fun aTabsWindowWhoseMoveWasLostStaysOffTheMonitor() {
-        val guest = Guest()
-        val attaches = dock(guest, TERM)
-        assertNextOutput(guest, 2560)
-        restartAgent(guest, attaches)
-        guest.back()
-        assertNextOutput(guest, PHONE_WIDTH)
-    }
-
-    @Test
-    fun aDockedWindowThatMovesIntoATabUndocks() {
+    fun aDockedWindowThatGoesBackToTheStripUndocks() {
         val guest = Guest()
         dock(guest, FOOT)
         assertNextOutput(guest, 2560)
-        guest.compositor { toplevel(FOOT, "foot", tab = "aaaa") }
+        session.popIn(FOOT)
         assertNextOutput(guest, PHONE_WIDTH)
     }
 
@@ -605,9 +593,9 @@ class GuiFeatureLifecycleTest {
     }
 
     @Test
-    fun aWindowsTabIsSelectedInTheTerminal() {
+    fun aChosenWindowIsSelected() {
         feature()
-        session.selectTab(TERM)
+        session.selectWindow(TERM)
         assertEquals(TERM, selected.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
@@ -627,13 +615,13 @@ class GuiFeatureLifecycleTest {
 internal class FakeVideo : GuiBackend {
     val starts = AtomicInteger()
     val closes = AtomicInteger()
-    override val tabWindows = MutableStateFlow<List<WindowTab>>(emptyList())
+    override val stripWindows = MutableStateFlow<List<GuiWindow>>(emptyList())
     override val ready: StateFlow<Boolean> = MutableStateFlow(false)
     override val launcher: GuiLauncher? = null
     override val canMoveOut = false
     override val closeEndsDesktop = true
     override val appSettings get() = error("not picked")
-    override var selectTab: (Int) -> Unit = {}
+    override var selectWindow: (Int) -> Unit = {}
     override fun config(c: GuiConfig?) {}
     override fun start(dialer: AgentDialer, hashes: Boolean) {
         starts.incrementAndGet()
@@ -643,8 +631,7 @@ internal class FakeVideo : GuiBackend {
         if (closeWindows) closes.incrementAndGet()
     }
 
-    override fun tabView(context: Context, id: Int) = error("not picked")
-    override fun pageView(context: Context, page: PageHost, window: WindowTab) = error("not picked")
+    override fun pageView(context: Context, page: PageHost, window: GuiWindow) = error("not picked")
     override fun release(view: View) {
         released++
     }
@@ -660,7 +647,6 @@ internal class FakeVideo : GuiBackend {
     }
 
     override fun surfaceOf(id: Int): WindowSurface? = null
-    override fun move(id: Int, tab: String) {}
     override fun requestClose(id: Int) {}
     override fun windowTitles() = emptyList<String>()
     override fun appKey(id: Int) = ""

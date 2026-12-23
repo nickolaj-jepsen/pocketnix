@@ -20,9 +20,6 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** A running terminal tab a guest window can move into: [agentId] is its id in the guest. */
-data class WindowTarget(val agentId: String, val title: String)
-
 /** A package of nixpkgs the launcher can offer. */
 data class GuestPackage(val attr: String, val version: String, val description: String)
 
@@ -70,14 +67,8 @@ class GuiFeature(
     private val backendKnob: Knob<String>,
     /** The `wayland` backend offers VIDEO commits, from its next dial. */
     private val videoEncoding: Knob<Boolean>,
-    /** Outlives the attaches: the windows a detach closes still leave their tabs. */
-    scope: CoroutineScope,
-    /** Selects a window's tab in the terminal screen. */
+    /** The user chose a window in the strip. */
     selectWindow: (Int) -> Unit,
-    /** The windows shown as tabs are now these. */
-    windowsChanged: (List<Int>) -> Unit,
-    /** The terminal tabs a window can move into now. */
-    val windowTargets: () -> List<WindowTarget>,
     /** Runs a command in a new terminal tab; false while the agent can't be reached. */
     val runInTab: (String) -> Boolean,
     /** A window gained focus and can read Android's clipboard, null where it's empty. The read shows Android's notice, so only who wants the clip calls it. */
@@ -107,8 +98,7 @@ class GuiFeature(
     }
 
     init {
-        backends.selectTab = selectWindow
-        scope.launch { backends.tabWindows.collect { ws -> windowsChanged(ws.map { it.id }) } }
+        backends.selectWindow = selectWindow
     }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
@@ -140,12 +130,6 @@ class GuiFeature(
 
                     else -> now.stop(closeWindows = false)
                 }
-            }
-        }
-        scope.launch {
-            // Only a config the agent sent says anything: none arrives while the VM is off.
-            combine(config.map { cfg -> cfg?.let { it.gui?.enable == true } }, backends.active) { on, active -> on?.let { it && active.launcher != null } }.distinctUntilChanged().collect { on ->
-                if (on != null) session.shortcuts.setLauncherEnabled(on)
             }
         }
         scope.launch {

@@ -8,7 +8,6 @@ import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
-import dev.nickolaj.pocketnix.core.MenuPlacement
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.Requirement
@@ -26,7 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 const val CONFIGURE = "Configure"
 const val MENU_CONFIGURE = "managed.configure"
 const val MENU_UPDATES = "managed.updates"
-const val STATUS_UPDATE = "managed.update"
+const val MENU_UPDATE = "managed.update"
 const val BANNER_UPDATES = "managed.updates"
 
 // A log line it quotes may be any length.
@@ -43,7 +42,7 @@ class ManagedScreens(
 )
 
 /**
- * The managed feature's ⋮ entries, and the status bar's button while an update is
+ * The managed feature's entries in the main menu, with one of its own for an update that is
  * [updateAvailable]: none unless the app looks after this guest's [system].
  */
 fun managedMenuEntries(
@@ -57,7 +56,7 @@ fun managedMenuEntries(
     emptyList()
 } else {
     buildList {
-        if (updateAvailable) add(MenuEntry(STATUS_UPDATE, "Update", placement = MenuPlacement.STATUS_BAR, run = updates))
+        if (updateAvailable) add(MenuEntry(MENU_UPDATE, "Update", run = updates))
         if (managed) add(MenuEntry(MENU_CONFIGURE, CONFIGURE, enabled = agentUp, run = configure))
         add(MenuEntry(MENU_UPDATES, "System and updates", enabled = agentUp, run = updates))
     }

@@ -21,32 +21,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Where a real [GuiSession] shows its windows with the shell on and off. */
+/** Where a real [GuiSession] shows its windows. */
 class ShellWindowsTest : SessionRig() {
     private fun inApp() = session.windows.value.inApp.map { it.id }
 
     private fun ownTask() = session.windows.value.ownTask.map { it.id }
 
     @Test
-    fun aNewWindowOpensATaskWithTheShellOff() {
-        connect()
-        settle { toplevel(FOOT, "foot") }
-        assertEquals(listOf(FOOT), tasks.opened)
-        assertEquals(listOf(FOOT), ownTask())
-        assertEquals(emptyList<WindowTab>(), session.tabWindows.value)
-    }
-
-    @Test
-    fun aTerminalsNewWindowIsPickedWithTheShellOff() {
-        connect()
-        settle { toplevel(FOOT, "foot", tab = "aaaa") }
-        assertEquals(FOOT, next(picked))
-        assertEquals(listOf(FOOT), inApp())
-    }
-
-    @Test
-    fun aNewWindowInTheShellOpensNoTaskAndIsNotPicked() {
-        session.shell = true
+    fun aNewWindowOpensNoTaskAndIsNotPicked() {
         connect()
         settle { toplevel(FOOT, "foot").toplevel(TERM, "term", tab = "aaaa") }
         assertEquals(emptyList<Int>(), tasks.opened)
@@ -56,8 +38,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aNewShellWindowNotifiesWhilePocketnixIsHidden() {
-        session.shell = true
+    fun aNewWindowNotifiesWhilePocketnixIsHidden() {
         connect { toplevel(FOOT, "foot") }
         tasks.visible = false
         settle { toplevel(TERM, "term") }
@@ -67,48 +48,42 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun bindingAWindowTakesBackItsNotification() {
-        session.shell = true
         connect()
         tasks.visible = false
         settle { toplevel(FOOT, "foot") }
-        assertTrue(session.bindTab(Host(FOOT), FOOT))
+        assertTrue(session.bindPage(Host(FOOT), FOOT, "i-1"))
         assertEquals(emptyMap<Int, Boolean>(), tasks.notified)
     }
 
     @Test
-    fun aPoppedOutWindowGetsATaskAndNoMoveReachesTheGuest() {
-        session.shell = true
+    fun aPoppedOutWindowGetsATask() {
         connect { toplevel(FOOT, "foot", tab = "aaaa").toplevel(TERM, "term") }
-        session.move(FOOT, "")
+        session.popOut(FOOT)
         idle()
         assertEquals(listOf(FOOT), tasks.opened)
         assertEquals(listOf(TERM), inApp())
         assertEquals(listOf(FOOT), ownTask())
-        assertFalse("the strip can't bind it", session.bindTab(Host(FOOT), FOOT))
+        assertFalse("the strip can't bind it", session.bindPage(Host(FOOT), FOOT, "i-1"))
         assertTrue(session.bind(Host(FOOT), 7, "i-1", FOOT))
-        session.requestClose(TERM)
-        awaitTrue("the close, sent after") { heard.any { it.optString("type") == "close" } }
-        assertFalse(heard.any { it.optString("type") == "move" })
     }
 
     @Test
     fun aWindowMovedBackIsPickedAndItsTaskEnds() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         session.popOut(FOOT)
         idle()
         val activity = Host(FOOT)
         assertTrue(session.bind(activity, 7, "i-1", FOOT))
-        session.move(FOOT, "aaaa")
+        session.popIn(FOOT)
         assertEquals(FOOT, next(picked))
+        assertNull(pickedByGuest.poll())
         assertTrue(activity.dismissed)
         assertEquals(listOf(FOOT), inApp())
-        assertTrue(session.bindTab(Host(FOOT), FOOT))
+        assertTrue(session.bindPage(Host(FOOT), FOOT, "i-1"))
     }
 
     @Test
     fun aPoppedOutWindowStaysOutOverAReconnect() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         session.popOut(FOOT)
         conn.output.close()
@@ -119,8 +94,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aNewCompositorsWindowOfAPoppedOutIdIsInTheShell() {
-        session.shell = true
+    fun aNewCompositorsWindowOfAPoppedOutIdIsInTheStrip() {
         connect { toplevel(FOOT, "foot") }
         session.popOut(FOOT)
         conn.output.close()
@@ -131,33 +105,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun turningTheShellOnTakesInWhatHasNoTask() {
-        connect { toplevel(FOOT, "foot").toplevel(TERM, "term", tab = "aaaa").toplevel(WAITING, "waiting") }
-        assertTrue(session.bind(Host(FOOT), 7, "i-1", FOOT))
-        session.shell = true
-        assertEquals(listOf(TERM, WAITING), inApp())
-        assertEquals(listOf(FOOT), ownTask())
-    }
-
-    @Test
-    fun turningTheShellOffGivesEachWindowItsOldPlace() {
-        session.shell = true
-        connect { toplevel(FOOT, "foot").toplevel(TERM, "term", tab = "aaaa") }
-        session.popOut(TERM)
-        idle()
-        val activity = Host(TERM)
-        assertTrue(session.bind(activity, 7, "i-1", TERM))
-        tasks.opened.clear()
-        session.shell = false
-        idle()
-        assertEquals(listOf(FOOT), tasks.opened)
-        assertTrue("its terminal's tab has it", activity.dismissed)
-        assertEquals(listOf(TERM), session.tabWindows.value.map { it.id })
-    }
-
-    @Test
     fun aGuestsActivationIsNotTheUsersPick() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         guest { json(JSONObject().put("type", "activate").put("window", FOOT)) }
         assertEquals(FOOT, next(pickedByGuest))
@@ -165,8 +113,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aDockedWindowPopsOutOfTheShell() {
-        session.shell = true
+    fun aDockedWindowPopsOutOfTheStrip() {
         connect { toplevel(FOOT, "foot") }
         session.showOnMonitor(FOOT)
         idle()
@@ -178,12 +125,11 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aLateUnbindLeavesTheNewerHost() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         val old = Host(FOOT)
         val new = Host(FOOT)
-        assertTrue(session.bindTab(old, FOOT))
-        assertTrue(session.bindTab(new, FOOT))
+        assertTrue(session.bindPage(old, FOOT, "i-1"))
+        assertTrue(session.bindPage(new, FOOT, "i-1"))
         assertTrue(old.dismissed)
         session.unbind(old, userClosed = false)
         session.unbind(old, userClosed = false)
@@ -194,10 +140,9 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aPageOfAnEarlierCompositorsWindowBindsNoOther() {
-        session.shell = true
         connect(instance = "i-2") { toplevel(FOOT, "foot") }
-        assertFalse(session.bindTab(Host(FOOT), FOOT, "i-1"))
-        assertTrue(session.bindTab(Host(FOOT), FOOT, "i-2"))
+        assertFalse(session.bindPage(Host(FOOT), FOOT, "i-1"))
+        assertTrue(session.bindPage(Host(FOOT), FOOT, "i-2"))
     }
 
     @Test
@@ -226,13 +171,14 @@ class ShellWindowsTest : SessionRig() {
     fun aWindowSaysWhatOpenedItAndWhere() {
         connect { toplevel(FOOT, "foot", app = "foot.desktop") }
         settle { toplevel(TERM, "term", app = "term.desktop", launch = "l-1", tab = "aaaa") }
+        session.popOut(FOOT)
         val local = GuestRecord.LOCAL_ID
         assertEquals(
-            listOf(WindowTab(TERM, "aaaa", "term", app = "term.desktop", launch = "l-1", host = local, instance = "i-1", restored = false)),
+            listOf(GuiWindow(TERM, "aaaa", "term", app = "term.desktop", launch = "l-1", host = local, instance = "i-1", restored = false)),
             session.windows.value.inApp
         )
         assertEquals(
-            listOf(WindowTab(FOOT, "", "foot", app = "foot.desktop", launch = "", host = local, instance = "i-1", restored = true)),
+            listOf(GuiWindow(FOOT, "", "foot", app = "foot.desktop", launch = "", host = local, instance = "i-1", restored = true)),
             session.windows.value.ownTask
         )
     }
@@ -242,7 +188,7 @@ class ShellWindowsTest : SessionRig() {
         connect { toplevel(FOOT, "foot") }
         guest = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "h", 1, "", "", null)
         settle { toplevel(FOOT, "renamed").toplevel(TERM, "term") }
-        assertEquals(listOf("renamed" to GuestRecord.LOCAL_ID, "term" to GuestRecord.LOCAL_ID), session.windows.value.ownTask.map { it.title to it.host })
+        assertEquals(listOf("renamed" to GuestRecord.LOCAL_ID, "term" to GuestRecord.LOCAL_ID), session.windows.value.inApp.map { it.title to it.host })
     }
 
     @Test
@@ -257,7 +203,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun openingAnAppRaisesItsNewestWindow() {
-        session.shell = true
         connect { toplevel(FOOT, "one", app = "foot").toplevel(TERM, "two", app = "foot").toplevel(WAITING, "other", app = "gtk") }
         assertEquals(AppOpening.Raised(TERM), session.openApp("foot"))
         assertEquals(TERM, next(picked))
@@ -273,7 +218,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun anAppOpenedBeforeTheReplayGoesToItsWindow() {
-        session.shell = true
         val launch = (session.openApp("foot") as AppOpening.Launched).launch
         connect { toplevel(FOOT, "one", app = "foot").toplevel(TERM, "two", app = "foot") }
         awaitTrue("the window") { launch.state.value == LaunchState.Activated(TERM) }
@@ -295,7 +239,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aWindowTheUserWaitedForIsNotRestoredByAReconnect() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         val launch = session.launch("term", "")
         conn.output.close()
@@ -306,12 +249,11 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aReplaysWindowsComeAllAtOnce() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         conn.output.close()
         awaitTrue("the drop") { !session.windows.value.complete }
         begin("i-1") { toplevel(FOOT, "foot").toplevel(TERM, "term") }
-        awaitTrue("the replay so far") { session.tabWindows.value.map { it.id } == listOf(FOOT, TERM) }
+        awaitTrue("the replay so far") { session.stripWindows.value.map { it.id } == listOf(FOOT, TERM) }
         assertEquals(listOf(FOOT), inApp())
         assertFalse(session.windows.value.complete)
         guest { ready() }
@@ -321,7 +263,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aStoppedLinksLateEndLeavesTheNextOnesWindows() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         session.disconnected(null)
         settle { toplevel(TERM, "term") }
@@ -339,11 +280,10 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aPageHearsWhetherItsWindowIsFullScreen() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         settle { json(JSONObject().put("type", "toplevel-request").put("id", FOOT).put("request", "fullscreen")) }
         val page = Host(FOOT)
-        val whileMade = main.submit(Callable { session.bindTab(page, FOOT, "i-1") to page.fullscreen.toList() })
+        val whileMade = main.submit(Callable { session.bindPage(page, FOOT, "i-1") to page.fullscreen.toList() })
         assertEquals("bound, but not told yet", true to emptyList<Boolean>(), whileMade.get(TIMEOUT_S, TimeUnit.SECONDS))
         idle()
         assertEquals(listOf(true), page.fullscreen)
@@ -354,7 +294,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun onlyWhatShowsAWindowGetsItsStill() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         var asked = 0
         session.still(Host(FOOT), 0.5f) {
@@ -365,34 +304,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aWindowOfItsOwnMovesToTheShell() {
-        session.shell = true
-        connect { toplevel(FOOT, "foot", tab = "aaaa") }
-        session.popOut(FOOT)
-        idle()
-        assertTrue(session.bind(Host(FOOT), 7, "i-1", FOOT))
-        val move = moveIn(session, FOOT, targets = emptyList())
-        assertEquals("Move to shell", move.label)
-        assertTrue("with no terminal running", move.enabled)
-        move.run()
-        assertEquals(FOOT, next(picked))
-        assertEquals(listOf(FOOT), inApp())
-        assertNull(pickedByGuest.poll())
-    }
-
-    @Test
-    fun aWindowOfItsOwnMovesToARunningTerminalWithTheShellOff() {
-        connect { toplevel(FOOT, "foot") }
-        val move = moveIn(session, FOOT, listOf(WindowTarget("aaaa", "zsh")))
-        assertEquals("Move to a terminal tab", move.label)
-        move.children.single { it.label == "zsh" }.run()
-        awaitTrue("the move") { heard.any { it.optString("type") == "move" && it.optInt("id") == FOOT && it.optString("tab") == "aaaa" } }
-        assertFalse("nowhere to go", moveIn(session, FOOT, targets = emptyList()).enabled)
-    }
-
-    @Test
     fun aWatchedSplashGoesToItsWindowInTheStrip() {
-        session.shell = true
         connect()
         val id = (session.openApp("foot") as AppOpening.Launched).launch.id
         settle { toplevel(FOOT, "foot", app = "foot", launch = id) }
@@ -411,7 +323,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aSplashOutOfSightWaitsUntilPocketnixIsSeen() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         val visible = MutableStateFlow(false)
         val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -427,7 +338,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aSplashOutOfSightEndsWithItsWindow() {
-        session.shell = true
         connect { toplevel(FOOT, "foot") }
         val scope = CoroutineScope(Dispatchers.Unconfined)
         try {
@@ -442,10 +352,9 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aSplashWaitsForTheReplayThatBringsItsWindow() {
-        session.shell = true
         session.start(agent.dialer, hashes = false)
         begin("i-1") { toplevel(FOOT, "foot") }
-        awaitTrue("the window") { session.tabWindows.value.map { it.id } == listOf(FOOT) }
+        awaitTrue("the window") { session.stripWindows.value.map { it.id } == listOf(FOOT) }
         val scope = CoroutineScope(Dispatchers.Unconfined)
         try {
             val done = raisable(scope, MutableStateFlow(true))
@@ -459,7 +368,6 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aSplashTheUserLeftTakesThemNowhere() {
-        session.shell = true
         connect { toplevel(FOOT, "foot").toplevel(TERM, "term") }
         session.raiseLaunched(FOOT, opened = true, watching = false)
         session.raiseLaunched(TERM, opened = false, watching = false)
@@ -469,15 +377,7 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aSplashRaisesAWindowElsewhereWithTheShellOff() {
-        connect { toplevel(FOOT, "foot", tab = "aaaa") }
-        session.raiseLaunched(FOOT, opened = false, watching = false)
-        assertEquals(FOOT, next(picked))
-    }
-
-    @Test
     fun aLaunchIsToldOfButNotARaise() {
-        session.shell = true
         connect { toplevel(FOOT, "one", app = "foot") }
         session.openApp("foot")
         assertEquals(emptyList<String>(), launched)
@@ -487,11 +387,10 @@ class ShellWindowsTest : SessionRig() {
 
     @Test
     fun aStillIsDrawnWhileCommitsGoOnAndShowsNoneOfThem() {
-        session.shell = true
         connect { toplevel(FOOT, "foot", width = 2, height = 1) }
         settle { surface(SURFACE, FOOT).full(SURFACE, FOOT, 2, 1, ByteArray(8) { 9 }) }
         val page = Host(FOOT)
-        assertTrue(session.bindTab(page, FOOT))
+        assertTrue(session.bindPage(page, FOOT, "i-1"))
         val drawing = CompletableFuture<ByteArray>()
         val committed = CountDownLatch(1)
         val drawn = CompletableFuture<List<Byte>>()

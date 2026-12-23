@@ -14,7 +14,7 @@ class TabAlertsTest {
     }
 
     @Test
-    fun bellsPostOnlyWhileTheTerminalScreenIsHiddenAndNotTooOften() {
+    fun bellsPostOnlyWhileTheShellIsHiddenAndNotTooOften() {
         assertEquals(false, shouldNotify(watched = false, screenShown = true, bell = true, sinceLastBellMs = null))
         assertEquals(true, shouldNotify(watched = false, screenShown = false, bell = true, sinceLastBellMs = null))
         assertEquals(false, shouldNotify(watched = false, screenShown = false, bell = true, sinceLastBellMs = 5_000))
@@ -33,7 +33,7 @@ class TabAlertsTest {
 
             override fun seen(tab: Tab) {}
         }
-        // The terminal screen stops when a guest window's activity, in a task of its own, comes in front.
+        // The shell stops when a popped-out window's activity, in a task of its own, comes in front.
         tabs.screenStarted()
         tabs.screenStopped()
         val bell = byteArrayOf(7)

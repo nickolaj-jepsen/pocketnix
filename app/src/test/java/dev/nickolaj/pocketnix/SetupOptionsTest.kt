@@ -5,7 +5,6 @@ import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
-import dev.nickolaj.pocketnix.terminal.TAB_NEW
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import java.io.File
 import java.nio.file.Files
@@ -89,7 +88,7 @@ class SetupOptionsTest {
     private fun assertAllThere(vm: Vm) {
         val menu = vm.ui.menuEntries.value.map { it.id }
         assertTrue(menu.toString(), MENU_SETTINGS in menu && MENU_GUESTS in menu)
-        assertTrue("the new-tab control", vm.ui.tabEntries.value.any { it.id == TAB_NEW })
+        assertEquals("the strip", vm.active.guest.value.id, vm.strip.strip.value.host)
     }
 
     @Test

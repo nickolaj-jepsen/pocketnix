@@ -62,11 +62,14 @@ const val MENU_CHECKPOINT = "app.checkpoint"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
-const val BANNER_REMOTE_FAILED = "app.remote-failed"
+const val BANNER_FAILED = "app.failed"
 const val BANNER_NOT_CONNECTED = "app.not-connected"
 const val BANNER_SLOW_BOOT = "app.slow-boot"
 const val BANNER_CHECKPOINT = "app.checkpoint"
 const val BANNER_JOBS = "app.jobs"
+
+/** The label of a banner's action that opens the console. */
+internal const val ACTION_CONSOLE = "Console"
 
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
 internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
@@ -108,7 +111,7 @@ internal fun checkpointLabel(local: Boolean, disk: Boolean, takenAt: Long?, time
     else -> null
 }
 
-/** What [state] has to say above the tabs: an operation under way, and one that failed until it's read. */
+/** What [state] has to say: an operation under way, and one that failed until it's read. */
 internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}, dismiss: () -> Unit = {}): List<Banner> = buildList {
     val work = state.work
     if (work is Checkpoints.Work.Copying) {
@@ -133,7 +136,7 @@ internal fun jobsBanner(jobs: List<String>, allow: () -> Unit = {}, decline: () 
     )
 }
 
-/** What the app says of the active guest above the tabs, beside a feature's. */
+/** What the app says of the active guest, beside a feature's. */
 internal fun appBanners(
     serviceRefused: Boolean,
     running: Boolean,
@@ -145,24 +148,25 @@ internal fun appBanners(
     slowBoot: Boolean = false,
     /** Opens the guest's checkpoint; null without one. */
     checkpoint: (() -> Unit)? = null,
+    showConsole: () -> Unit = {},
     bootMenu: () -> Unit = {},
     reviewHostKey: () -> Unit = {},
     copySshKey: () -> Unit = {}
 ): List<Banner> = buildList {
+    val console = UiAction(ACTION_CONSOLE, showConsole).takeIf { capabilities.console }
     val hostKey = link.hostKey
     if (hostKey != null) {
         add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey))))
-    } else if (phase is VmPhase.Failed && !capabilities.power) {
-        // The status bar cuts a line this long; on a phone's VM the console tab says more.
-        add(Banner(BANNER_REMOTE_FAILED, phase.message, if (link.keyRefused) listOf(UiAction("Copy key", copySshKey)) else emptyList()))
+    } else if (phase is VmPhase.Failed) {
+        add(Banner(BANNER_FAILED, phase.message, listOfNotNull(console, UiAction("Copy key", copySshKey).takeIf { link.keyRefused })))
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
-        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its tabs."))
+        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals."))
     }
     if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
-            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console tab shows the boot.", listOfNotNull(UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) })))
+            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console shows the boot.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) })))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
             add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?"))
@@ -195,7 +199,7 @@ class AppUi(
     private val windowTitles: () -> List<String>,
     /** Why no checkpoint can be made or gone back to now, or null. */
     private val checkpointBlocker: () -> String? = { null },
-    /** Shows the console tab. */
+    /** Opens the console and goes to it, whether or not the VM runs. */
     val showConsole: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : NoFeatureUi() {
@@ -257,6 +261,7 @@ class AppUi(
             signals,
             slowBoot = slowToBoot(engine),
             checkpoint = if (checkpoint) ::openCheckpoint else null,
+            showConsole = showConsole,
             bootMenu = vm::restartWithBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey

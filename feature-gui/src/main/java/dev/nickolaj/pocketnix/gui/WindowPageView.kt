@@ -9,28 +9,27 @@ import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 
 /**
- * A guest window in the main screen: in a terminal tab, shown in place of the
- * TerminalView while its tab is selected, or on [page] of the shell's strip.
- * It's what [GuiWindowActivity] is for a window with its own task. Made when
- * it's to show and [release]d after; the window itself stays in the session.
+ * A guest window on [page] of the strip: what [GuiWindowActivity] is for a
+ * window with its own task. Made when it's to show and [release]d after; the
+ * window itself stays in the session.
  */
-internal class TabWindowView(
+internal class WindowPageView(
     context: Context,
     private val session: GuiSession,
     override val windowId: Int,
-    page: PageHost? = null,
-    /** The compositor that numbered the window, as a page may outlive it; null for any. */
-    instance: String? = null
+    page: PageHost,
+    /** The compositor that numbered the window, as a page may outlive it. */
+    instance: String
 ) : PageWindow {
     override val view: FrameLayout = FrameLayout(context)
     private var bound = false
     private var released = false
-    private val presence = ViewPresence("tab window ${windowId.u}", view, page) { bound }
+    private val presence = ViewPresence("page of window ${windowId.u}", view, page) { bound }
 
     override val surface: WindowSurface = WindowSurface(context, session, this, { bound }, mayType = { presence.focused }, flags = presence::windowFlags)
 
     init {
-        bound = session.bindTab(this, windowId, instance)
+        bound = session.bindPage(this, windowId, instance)
         view.setBackgroundColor(Color.BLACK)
         presence.show(surface)
     }
@@ -38,7 +37,7 @@ internal class TabWindowView(
     override fun flags(f: PageFlags) = presence.flags(f)
 
     /** Lets go of the window, unless another view has it by now. Can be called again. */
-    fun release() = guard("tab window ${windowId.u}: release") {
+    fun release() = guard("page of window ${windowId.u}: release") {
         if (released) return@guard
         released = true
         surface.release()
@@ -46,7 +45,7 @@ internal class TabWindowView(
         bound = false
     }
 
-    // The main screen drops the tab or page, and with it this view.
+    // The strip drops the page, and with it this view.
     override fun dismiss() {
         bound = false
     }

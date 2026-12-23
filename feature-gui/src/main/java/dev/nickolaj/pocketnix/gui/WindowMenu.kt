@@ -25,9 +25,7 @@ import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 
-const val MOVE_TO_TAB = "Move to a terminal tab"
 const val MOVE_TO_SHELL = "Move to shell"
-const val MOVE_OUT = "Move to its own window"
 const val POP_OUT = "Pop out"
 const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
@@ -49,32 +47,18 @@ fun windowMenu(
 ): List<MenuAction> = (if (onMonitor) emptyList() else phoneSettings(gui, id)) + extra + MenuAction("Close", run = close)
 
 /**
- * Window [id]'s menu on a page of the shell's strip, whose bar has the
- * keyboard's button: [newWindow] of its app, null where there's none to
+ * Window [id]'s menu on a page of the strip, whose bar has the keyboard's
+ * button: [newWindow] of its app, null where there's none to
  * start, then [windowMenu] with where it shows.
  */
 internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?, close: () -> Unit): List<MenuAction> {
     val full = gui.fullscreen(id)
     val where = buildList {
         add(MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) })
-        if (gui.canMoveOut) add(MenuAction(POP_OUT) { gui.move(id, "") })
+        if (gui.canMoveOut) add(MenuAction(POP_OUT) { gui.popOut(id) })
         if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
     }
     return listOfNotNull(newWindow?.let { MenuAction("New window", run = it) }) + windowMenu(gui, id, where, close = close)
-}
-
-/** Takes window [id] from a task of its own to the main screen: to the shell, or without it to one of the running terminals [targets]. */
-internal fun moveIn(gui: GuiSession, id: Int, targets: List<WindowTarget>): MenuAction = if (gui.shell) {
-    MenuAction(MOVE_TO_SHELL) { gui.popIn(id) }
-} else {
-    MenuAction(
-        MOVE_TO_TAB,
-        enabled = targets.isNotEmpty(),
-        children = targets.map { t ->
-            val tab = t.agentId
-            MenuAction(t.title) { gui.move(id, tab) }
-        }
-    )
 }
 
 private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {

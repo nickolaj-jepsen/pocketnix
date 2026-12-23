@@ -24,7 +24,7 @@ data class GuestStatus(val phase: VmPhase, val boots: Boolean) {
             VmPhase.Stopped -> if (boots) "The VM is stopped." else "Not connected to this machine."
             is VmPhase.Failed -> if (boots) "The VM failed: ${phase.message}" else "Connecting failed: ${phase.message}"
             VmPhase.Starting, VmPhase.Booting -> if (boots) "The VM is starting." else "Connecting."
-            VmPhase.AgentLate -> if (boots) "The guest's agent hasn't answered. pocketnix's console tab shows the boot." else "The agent on this machine can't be reached."
+            VmPhase.AgentLate -> if (boots) "The guest's agent hasn't answered. pocketnix's console shows the boot." else "The agent on this machine can't be reached."
             is VmPhase.Running -> phase.host?.let { "Running on $it" } ?: "Running"
             is VmPhase.Refused -> "The guest's agent refused pocketnix: ${phase.reason}"
             VmPhase.Stopping -> if (boots) "The VM is stopping." else "Disconnecting."

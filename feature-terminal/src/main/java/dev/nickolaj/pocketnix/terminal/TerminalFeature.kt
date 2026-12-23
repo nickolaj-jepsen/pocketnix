@@ -87,9 +87,6 @@ class TerminalFeature(
     /** The terminal's background colour; [themeRevision] says when it changed. */
     val background: Int get() = tabs.palette.background
 
-    /** The terminal's text colour; [themeRevision] says when it changed. */
-    val foreground: Int get() = tabs.palette.foreground
-
     /** Where the terminal colours came from: default, saved or module. */
     private var themeSource = "default"
 

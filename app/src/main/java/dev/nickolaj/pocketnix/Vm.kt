@@ -344,7 +344,7 @@ class Vm internal constructor(
     /**
      * Boots the active guest without asking what's missing: an engine that can't
      * start fails with its reason. With [bootMenu], systemd-boot shows its menu in
-     * the console tab (see [BootMenu]), the way back from a generation that
+     * the console (see [BootMenu]), the way back from a generation that
      * won't boot.
      */
     fun start(bootMenu: Boolean = false) {
@@ -489,10 +489,10 @@ class Vm internal constructor(
     val appUi = AppUi(this, app, scope, parts::windowTitles, ::checkpointBlocked, parts::showConsole)
 
     /** The main screen's state: the VM's and the features' contributions. */
-    val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, parts.uiOrder)
+    val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, mainUiOrder)
 
-    /** The shell's windows, in its order; empty while [KnobRegistry.shell] is off. */
-    val strip = StripStore(scope, posted, settings.flow(KnobRegistry.shell), ui.windows, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, parts.tabs, parts::guestWindows)
+    /** The shell's windows, in its order. */
+    val strip = StripStore(scope, posted, ui.windows, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, parts.tabs, parts::guestWindows)
 
     /** Opens the guest's apps for the shell's launcher page and its overview. */
     internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->

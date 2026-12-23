@@ -15,13 +15,11 @@ internal class MonitorDock(
     private val app: Context,
     private val monitors: Monitors,
     private val lock: Any,
-    /** Whether a window shows in the main screen, in no task of its own; null when it's gone. Called under [lock]. */
+    /** Whether a window shows in the strip, in no task of its own; null when it's gone. Called under [lock]. */
     private val inApp: (Int) -> Boolean?,
     private val isConnected: () -> Boolean,
-    /** Whether [moveOutOfTab] has any effect now. */
-    private val canMoveOut: () -> Boolean,
     private val send: (ByteArray) -> Unit,
-    private val moveOutOfTab: (Int) -> Unit,
+    private val popOut: (Int) -> Unit,
     private val activityOf: (Int) -> GuiWindowActivity?
 ) {
     private class Docked(val window: Int, val monitor: Monitor)
@@ -38,21 +36,20 @@ internal class MonitorDock(
 
     /**
      * Shows window [id] on the first monitor, and returns the one there to
-     * the phone. A window in the main screen leaves it first, and takes the
-     * monitor as its activity binds.
+     * the phone. A window in the strip leaves it first, and takes the monitor
+     * as its activity binds.
      */
     fun showOnMonitor(id: Int) = guard("window ${id.u}: show on a monitor") {
         val m = monitors.first() ?: return@guard
-        val tabbed: Boolean
+        val inStrip: Boolean
         val before = synchronized(lock) {
-            tabbed = inApp(id) ?: return@guard
-            if (tabbed && !canMoveOut()) return@guard
+            inStrip = inApp(id) ?: return@guard
             docked.also { docked = Docked(id, m) }
         }
         // A display takes one window: the old one leaves before the new one comes.
         if (before != null && before.window != id) activityOf(before.window)?.undock()
         sendOutput()
-        if (tabbed) moveOutOfTab(id) else activityOf(id)?.dock(m)
+        if (inStrip) popOut(id) else activityOf(id)?.dock(m)
     }
 
     /** The monitor window [id] belongs on, for an activity that binds it; null for the phone. */
@@ -67,9 +64,9 @@ internal class MonitorDock(
         sendOutput()
     }
 
-    /** Under [lock]: drops a docked window still in the main screen or missing after a hello. */
+    /** Under [lock]: drops a docked window that's missing after a hello. */
     fun pruneAfterHello() {
-        docked = docked?.takeIf { inApp(it.window) == false }
+        docked = docked?.takeIf { inApp(it.window) != null }
     }
 
     fun monitorGone(displayId: Int) {

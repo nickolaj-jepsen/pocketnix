@@ -13,13 +13,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.lifecycle.lifecycleScope
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
@@ -27,55 +21,28 @@ import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import dev.nickolaj.pocketnix.ui.MainScreen
-import dev.nickolaj.pocketnix.ui.TerminalChromeTheme
-import dev.nickolaj.pocketnix.ui.isDarkBackground
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
 import dev.nickolaj.pocketnix.ui.shell.isFresh
 import dev.nickolaj.pocketnix.ui.shell.windowLink
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: Vm get() = (applicationContext as PocketnixApp).vm
     private val terminal: TerminalFeature get() = requireFeature()
 
-    /** The screen with [KnobRegistry.shell] on; null with it off, when it's [MainScreen]. */
+    /** The screen; null if it couldn't be made, which mustn't take the process and its VM down. */
     private var shell: ShellRoot? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val inShell = vm.settings[KnobRegistry.shell]
-        lifecycleScope.launch {
-            vm.settings.flow(KnobRegistry.shell).first { it != inShell }
-            guard("changing the main screen") {
-                // The new activity gets the same intent, whose notification was answered by this one.
-                intent.removeExtra(TabAlerts.EXTRA_TAB)
-                intent.removeExtra(GuestNotificationReceiver.EXTRA_ID)
-                recreate()
-            }
-        }
-        // Through the feature: making it applies the saved terminal colours.
-        systemBars(dark = if (inShell) resources.configuration.isNightModeActive else isDarkBackground(terminal.background))
-        // The shell's strip remembers where it was: only a new intent may move it.
-        if (!inShell || isFresh(savedInstanceState != null, intent.flags)) openTab(intent)
+        systemBars(dark = resources.configuration.isNightModeActive)
+        // The strip remembers where it was: only a new intent may move it.
+        if (isFresh(savedInstanceState != null, intent.flags)) openTab(intent)
         guestNotificationOpened(intent)
         // Tab notifications; `pocketnix provision` grants it, this asks otherwise. Asked once.
         if (savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
-        if (inShell) return guard("shell: create") { showShell(savedInstanceState) }
-        setContent {
-            val themeRevision by terminal.themeRevision.collectAsState()
-            // The colours aren't snapshot state: the revision says when they changed.
-            val background = remember(themeRevision) { terminal.background }
-            val foreground = remember(themeRevision) { terminal.foreground }
-            val dark = isDarkBackground(background)
-            LaunchedEffect(dark) { systemBars(dark) }
-            TerminalChromeTheme(background, foreground) {
-                MainScreen(vm)
-            }
-        }
+        guard("shell: create") { showShell(savedInstanceState) }
     }
 
     private fun showShell(saved: Bundle?) {
@@ -109,7 +76,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Android's question about the battery only pauses this, and its settings may have been the way back here.
         vm.jobs.repair()
-        if (shell != null) guard("shell: readiness") { vm.readiness.check() }
+        guard("shell: readiness") { vm.readiness.check() }
     }
 
     override fun onStop() {

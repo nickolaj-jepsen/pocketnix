@@ -91,14 +91,14 @@ internal sealed interface LaunchGuest {
 fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows end."
 
 /**
- * One guest toplevel as an Android window: its own document task, so it has
+ * A guest window popped out of the strip: its own document task, so it has
  * its own Recents card and, docked, its own freeform window. The session
  * owns the window; this only shows it while Android keeps the activity.
  *
- * Opened for an app-list entry instead (a launcher tap, a shortcut), it
+ * Opened for an app instead (a home-screen shortcut, `ControlActivity`), it
  * first shows a splash: it boots the VM if needed, launches the app and
- * becomes the window the launch opens. With [GuiSession.shell] on it gives way
- * to that window in the shell's strip, or to the app's newest if it has one.
+ * gives way to the window the launch opens in the strip, or to the app's newest
+ * if it has one. A popped-out window without an activity it shows itself.
  *
  * On a monitor ([dock]) the window shows in a presentation there, and this
  * is its trackpad, keyboard and menu on the phone.
@@ -193,7 +193,7 @@ class GuiWindowActivity :
         launch = null
         showHere()
         if (gui.fullscreen(id)) fullscreen(true)
-        // It left a tab for the monitor, or Android made this activity anew.
+        // It left the strip for the monitor, or Android made this activity anew.
         gui.monitorOf(id)?.let { m -> guard("window ${id.u}: monitor") { dock(m) } }
     }
 
@@ -304,7 +304,7 @@ class GuiWindowActivity :
                 add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
             }
             if (fullscreen) add(MenuAction(LEAVE_FULL_SCREEN) { fullscreen(false) })
-            add(moveIn(gui, id, feature.windowTargets()))
+            add(MenuAction(MOVE_TO_SHELL) { gui.popIn(id) })
         }
         return windowMenu(gui, id, extra, onMonitor)
     }
@@ -343,9 +343,9 @@ class GuiWindowActivity :
         }
     }
 
-    /** Runs [block] once Android lets this bring another window forward, which only the shell needs: without it, at once. */
+    /** Runs [block] once Android lets this bring another window forward. */
     private fun onceStarted(block: () -> Unit) {
-        if (started || !gui.shell) block() else atStart = block
+        if (started) block() else atStart = block
     }
 
     private fun showSplash() {
@@ -362,7 +362,7 @@ class GuiWindowActivity :
         setTaskDescription(ActivityManager.TaskDescription(label, icon))
     }
 
-    /** Boots the VM if it's off, and launches the app, or in the shell raises it if it's open; again after a failure. */
+    /** Boots the VM if it's off, and launches the app, or raises it if it's open; again after a failure. */
     private fun startLaunch() {
         val t = target ?: return
         watch?.cancel()
@@ -385,8 +385,7 @@ class GuiWindowActivity :
                 return
             }
         }
-        // Without the shell an open app has a task, which Android brings back itself: what gets here is for another window.
-        when (val o = gui.openApp(t.app, t.action, newWindow = t.newWindow || !gui.shell)) {
+        when (val o = gui.openApp(t.app, t.action, newWindow = t.newWindow)) {
             is AppOpening.Raised -> finishAndRemoveTask()
             is AppOpening.Missing -> splash?.show(cantStart(guestLifecycle.status.value.boots, o.requirements.map { it.id }))
             is AppOpening.Launched -> follow(o.launch)
@@ -444,9 +443,8 @@ class GuiWindowActivity :
         }
     }
 
-    /** In the shell, waits while [window] can't be brought forward, as with the screen off: whether the user left the splash shows after. */
+    /** Waits while [window] can't be brought forward, as with the screen off: whether the user left the splash shows after. */
     private suspend fun awaitRaisable(window: Int) {
-        if (!gui.shell) return
         // Posted, so an activity that comes into sight has finished its onStart.
         withContext(Dispatchers.Main) { gui.awaitRaisable(window, AppForeground.process.visible) }
     }
@@ -563,7 +561,7 @@ class GuiWindowActivity :
         super.onDestroy()
     }
 
-    /** The guest unmapped the window, or it moved to a tab: the task goes without the client hearing of it. */
+    /** The guest unmapped the window, or it moved to the strip: the task goes without the client hearing of it. */
     override fun dismiss() {
         closedByGuest = true
         presentationHost.drop()
@@ -633,9 +631,9 @@ class GuiWindowActivity :
         private const val BAR_REVEAL_MS = 4_000L
 
         /**
-         * Launches entry [app] ([action] "" for none) on a splash that becomes
-         * its window. The same entry and action share a task, so a second tap
-         * brings the first forward the way an Android app's icon does;
+         * Launches entry [app] ([action] "" for none) on a splash that gives way
+         * to its window. The same entry and action share a task, so a second tap
+         * while the splash shows brings it forward;
          * [newWindow] always starts another. It's guest [guest]'s app; the
          * local guest's URI names none, as it did before guest records.
          */

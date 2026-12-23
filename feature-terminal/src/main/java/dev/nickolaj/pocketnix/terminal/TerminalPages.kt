@@ -2,54 +2,33 @@ package dev.nickolaj.pocketnix.terminal
 
 import android.content.Context
 import android.view.View
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.Modifiers
-import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.ShellPage
-import dev.nickolaj.pocketnix.coreui.TabSurface
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 
-/** The terminal's composables: one view per screen, showing the selected tab, or a page per tab in the shell's strip, and what goes with them. */
-internal class TerminalTabs(
+/** The terminal's composables: a page per tab in the shell's strip, and what goes with them. */
+internal class TerminalPages(
     private val terminal: TerminalFeature,
     private val ui: TerminalUi,
     private val control: ControlChannel,
@@ -60,8 +39,7 @@ internal class TerminalTabs(
     /** Runs something on the main thread later, for a view. */
     private val post: (View, () -> Unit) -> Unit = { view, run -> view.post(run) }
 ) {
-    // What the palette acts on: the screen's one controller, made with its first draw and gone with the
-    // activity, or that of the shell's page that had the focus last.
+    // What the palette acts on: that of the page that had the focus last, until it's released.
     private var controller by mutableStateOf<TerminalController?>(null)
 
     private val pages = LinkedHashSet<TerminalPage>()
@@ -89,12 +67,6 @@ internal class TerminalTabs(
     /** Bumped when [modifiers] change, for the extra keys to redraw. */
     var modifierRevision by mutableIntStateOf(0)
         private set
-
-    /** The one view every terminal tab shows in. */
-    val surface = TabSurface(key = "terminal", lasting = true, body = { shown -> Body(shown) }, footer = { controller?.let { Keys(it) } })
-
-    /** The tab strip's "new tab" control. */
-    val newTab: FeatureContent = ComposeContent { NewTabButton() }
 
     /** The command palette. */
     fun palette(dismiss: () -> Unit): FeatureContent = ComposeContent {
@@ -173,57 +145,9 @@ internal class TerminalTabs(
 
     fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
 
+    /** The extra keys for [c], and the composer with [draft] while it's open. */
     @Composable
-    private fun Body(shown: Boolean) {
-        val context = LocalContext.current
-        // Where the context menu opens, in the view's pixels; null while it's closed.
-        var menuAt by remember { mutableStateOf<IntOffset?>(null) }
-        val c = remember {
-            modifiers = Modifiers()
-            TerminalController(context, terminal.tabs, settings, modifiers, onModifiersChanged = ::modifiersChanged).apply {
-                onOpenLink = actions::open
-                onContextMenu = { x, y -> menuAt = IntOffset(x.toInt(), y.toInt()) }
-                controller = this
-            }
-        }
-        DisposableEffect(c) {
-            onDispose {
-                c.release()
-                if (controller === c) controller = null
-                // Reopening the app starts with the keys, as a new screen does.
-                ui.closeComposer()
-            }
-        }
-        val tabs by terminal.tabs.tabs.collectAsState()
-        val selected by terminal.tabs.selected.collectAsState()
-        val typeface by terminal.typeface.collectAsState()
-        val themeRevision by terminal.themeRevision.collectAsState()
-        val keepScreenOn by settings.keepScreenOnFlow.collectAsState()
-        LaunchedEffect(selected, tabs, shown) { if (shown) c.show(terminal.tabs.current()) }
-        LaunchedEffect(typeface) { c.setTypeface(typeface) }
-        LaunchedEffect(themeRevision) { c.redraw() }
-        LaunchedEffect(keepScreenOn) { c.keepScreenOn = keepScreenOn }
-        AndroidView(
-            factory = { c.create().also { c.show(terminal.tabs.current()) } },
-            // Hidden rather than removed: the controller keeps its one view.
-            update = { it.visibility = if (shown) View.VISIBLE else View.INVISIBLE },
-            modifier = Modifier.fillMaxSize()
-        )
-        // A zero-size anchor at the touch point: the menu drops from it.
-        Box(Modifier.offset { menuAt ?: IntOffset.Zero }) {
-            PagedMenu(
-                expanded = menuAt != null,
-                onDismiss = {
-                    menuAt = null
-                    c.clearStoredSelection()
-                }
-            ) { actions.menu(terminal.tabs.current(), c.storedSelection(), c::jumpToPrompt.takeIf { c.jumpsToPrompts }) }
-        }
-    }
-
-    /** The extra keys for [c], and the composer while it's open, with [draft] or else a text of the screen's. */
-    @Composable
-    fun Keys(c: TerminalController, draft: Draft? = null) {
+    fun Keys(c: TerminalController, draft: Draft) {
         val config by control.config.collectAsState()
         val composerOpen by ui.composerOpen.collectAsState()
         ExtraKeysBar(
@@ -234,42 +158,7 @@ internal class TerminalTabs(
             onKeyboard = c::toggleKeyboard,
             onCompose = ui::toggleComposer
         )
-        if (composerOpen) Composer(c, draft?.text ?: rememberSaveable { mutableStateOf("") }, draft?.place)
-    }
-
-    @Composable
-    private fun NewTabButton() {
-        val config by control.config.collectAsState()
-        val link by control.link.collectAsState()
-        val profiles = config?.profiles?.map { it.name }.orEmpty()
-        val canOpen = link is ControlChannel.Link.Up
-        var menu by remember { mutableStateOf(false) }
-        Box {
-            // A finger-sized target, as the tab chips' close is.
-            Box(
-                Modifier
-                    .sizeIn(minWidth = 48.dp, minHeight = 40.dp)
-                    .combinedClickable(
-                        enabled = canOpen,
-                        role = Role.Button,
-                        onLongClickLabel = if (profiles.size > 1) "Pick a profile" else null,
-                        onLongClick = { menu = profiles.size > 1 },
-                        onClick = { terminal.openTab(null) }
-                    )
-                    .clearAndSetSemantics { contentDescription = NEW_TAB },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("+", color = LocalContentColor.current.copy(alpha = if (canOpen) 1f else 0.3f), fontSize = 20.sp)
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                for (p in profiles) {
-                    DropdownMenuItem(text = { Text(p) }, onClick = {
-                        menu = false
-                        terminal.openTab(p)
-                    })
-                }
-            }
-        }
+        if (composerOpen) Composer(c, draft.text, draft.place)
     }
 }
 

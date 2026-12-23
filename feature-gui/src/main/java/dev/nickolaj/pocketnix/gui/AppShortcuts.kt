@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
@@ -24,19 +23,21 @@ import kotlin.math.roundToInt
 
 /**
  * Launcher shortcuts for the guest's apps: pins, and the recent apps on the
- * long-press menus of pocketnix's icon and the apps launcher's. Shortcut
- * calls run on their own thread: they are binder calls, and some throw when
- * Android rate-limits an app in the background.
+ * long-press menu of pocketnix's icon. Shortcut calls run on their own
+ * thread: they are binder calls, and some throw when Android rate-limits an
+ * app in the background.
  *
  * The recent apps are the active guest's. A pin is its guest's for good: its id
  * and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]), and it
- * changes only while that guest is active. The apps launcher's icon follows the
- * active guest, as there is one alias for the app.
+ * changes only while that guest is active.
  */
 class AppShortcuts(private val context: Context, private val catalog: AppCatalog, private val guest: () -> GuestRecord, private val iconSize: () -> Int) {
     private val handler = Handler(HandlerThread("gui-shortcuts").apply { start() }.looper)
     private val sm: ShortcutManager get() = context.getSystemService(ShortcutManager::class.java)
     private val syncNow = Runnable { guard("shortcuts: sync") { sync(catalog.apps.associateBy { it.id }) } }
+
+    /** The icon the shortcuts belong to. */
+    private val main: ComponentName get() = ComponentName(context, MAIN_ACTIVITY)
 
     /** What [pin] did. */
     enum class Pin { ASKED, ALREADY, UNSUPPORTED }
@@ -56,18 +57,8 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         val sm = sm
         if (!sm.isRequestPinShortcutSupported) return@guard Pin.UNSUPPORTED
         if (ownPins(sm).any { appOf(it.id) == app.id }) return@guard Pin.ALREADY
-        sm.requestPinShortcut(info(app, shortcutId(guest().id, PIN, app.id), null, 0), null)
+        sm.requestPinShortcut(info(app, shortcutId(guest().id, PIN, app.id), 0), null)
         Pin.ASKED
-    }
-
-    /** Whether the apps launcher's icon is in the app drawer. */
-    val launcherEnabled: Boolean
-        // Null only in JVM tests, which read the real dump.
-        get() = context.packageManager?.getComponentEnabledSetting(launcher) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-
-    /** Shows or hides the apps launcher's icon, as the guest turns GUI on or off. */
-    fun setLauncherEnabled(on: Boolean) {
-        handler.post { setLauncher(on) }
     }
 
     /** Disables [app]'s pins now: a launch found it gone, whatever the cached list says. */
@@ -92,17 +83,6 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     private fun ownPins(sm: ShortcutManager) = guest().id.let { active -> sm.pinnedShortcuts.filter { guestOf(it.id) == active } }
 
-    private fun setLauncher(on: Boolean) {
-        guard("shortcuts: launcher $on") {
-            if (launcherEnabled == on) return@guard
-            Log.i(TAG, "apps launcher ${if (on) "enabled" else "disabled"}")
-            val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            // Without DONT_KILL_APP, Android kills the process, and the VM with it.
-            context.packageManager.setComponentEnabledSetting(launcher, state, PackageManager.DONT_KILL_APP)
-            update()
-        }
-    }
-
     private fun sync(apps: Map<String, AppEntry>) {
         val sm = sm
         val pinned = ownPins(sm)
@@ -115,26 +95,20 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         val back = present.filter { !it.isEnabled }.map { it.id }
         if (back.isNotEmpty()) sm.enableShortcuts(back)
         // Names and icons change with a switch.
-        if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, null, 0) })
+        if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, 0) })
 
         val recent = catalog.recent.filter { !it.noDisplay }.take(RECENT_SHOWN)
         val active = guest().id
-        val activities = listOfNotNull(
-            RECENT_MAIN to ComponentName(context, MAIN_ACTIVITY),
-            (RECENT_APPS to launcher).takeIf { launcherEnabled }
-        )
-        sm.dynamicShortcuts = activities.flatMap { (prefix, activity) ->
-            recent.mapIndexed { rank, app -> info(app, shortcutId(active, prefix, app.id), activity, rank) }
-        }
+        sm.dynamicShortcuts = recent.mapIndexed { rank, app -> info(app, shortcutId(active, RECENT, app.id), rank) }
     }
 
-    private fun info(app: AppEntry, id: String, activity: ComponentName?, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
+    private fun info(app: AppEntry, id: String, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
         .setShortLabel(app.label)
         .setLongLabel(app.label)
         .setIcon(icon(app))
         .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
-        .apply { if (activity != null) setActivity(activity) }
+        .setActivity(main)
         .build()
 
     /** The cached icon centred on an adaptive icon's background, or a generic one. */
@@ -152,13 +126,10 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         return Icon.createWithAdaptiveBitmap(out)
     }
 
-    private val launcher: ComponentName get() = ComponentName(context.packageName, LAUNCHER_ALIAS)
-
     companion object {
         private const val TAG = "AppShortcuts"
         private const val PIN = "app:"
-        private const val RECENT_MAIN = "recent-main:"
-        private const val RECENT_APPS = "recent-apps:"
+        private const val RECENT = "recent-main:"
 
         // Launchers show four on a long-press.
         private const val RECENT_SHOWN = 4
@@ -167,9 +138,6 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         // The icon's share of the adaptive icon: 54dp of 108dp keeps a square's corners inside a round mask.
         private const val ICON_SIDE = 54f
         private const val ADAPTIVE_SIDE = 108f
-
-        /** The activity-alias in the manifest; aliases are named after the code's package, not the application id. */
-        const val LAUNCHER_ALIAS = "dev.nickolaj.pocketnix.AppsLauncher"
 
         /** A shortcut's id: the local guest's are as they were before guest records, so existing pins stay these. */
         internal fun shortcutId(guest: String, kind: String, app: String): String = if (guest == GuestRecord.LOCAL_ID) kind + app else "@$guest/$kind$app"

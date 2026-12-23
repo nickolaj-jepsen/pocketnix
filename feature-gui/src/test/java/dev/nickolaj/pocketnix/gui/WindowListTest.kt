@@ -8,30 +8,23 @@ import dev.nickolaj.pocketnix.core.WindowKind
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
-import org.junit.Before
 import org.junit.Test
 
-/** What the shell's strip hears of the guest's windows. */
+/** What the strip hears of the guest's windows. */
 class WindowListTest : SessionRig() {
     private val video = FakeVideo()
     private val scope = CoroutineScope(main.asCoroutineDispatcher())
     private val backends = GuiBackends(session, video, scope)
-    private val ui = GuiUi(backends, ContextWrapper(null), ControlChannel(scope, "test"), scope, MutableStateFlow(0)) {}
-    private val desktop = WindowTab(Video.WINDOW, "desktop", "Desktop", host = "local", kind = WindowKind.DESKTOP)
+    private val ui = GuiUi(backends, ContextWrapper(null), ControlChannel(scope, "test"), scope)
+    private val desktop = GuiWindow(Video.WINDOW, "", "Desktop", host = "local", kind = WindowKind.DESKTOP)
 
     private fun list() = ui.windows.value
     private fun ids() = list().entries.map { it.key.id }
     private fun awaitIds(vararg ids: String) = awaitTrue("the windows ${ids.toList()}") { ids() == ids.toList() }
-
-    @Before
-    fun shellOn() {
-        session.shell = true
-    }
 
     @Test
     fun aWindowIsKnownByItsCompositorAndId() {
@@ -54,7 +47,7 @@ class WindowListTest : SessionRig() {
     @Test
     fun aWindowInItsOwnTaskIsAway() {
         connect { toplevel(FOOT, "foot").toplevel(TERM, "term") }
-        session.move(FOOT, "")
+        session.popOut(FOOT)
         awaitIds("i-1/5")
         assertEquals(setOf("i-1/4"), list().away)
     }
@@ -71,7 +64,7 @@ class WindowListTest : SessionRig() {
     @Test
     fun theDesktopIsOneWindowTheUserOpened() {
         backends.activate(GuiBackends.VIDEO)
-        video.tabWindows.value = listOf(desktop)
+        video.stripWindows.value = listOf(desktop)
         awaitIds("desktop")
         val d = list().entries.single()
         assertEquals(WindowKey("local", WindowKind.DESKTOP, "desktop") to Origin.User, d.key to d.origin)
@@ -82,7 +75,7 @@ class WindowListTest : SessionRig() {
     @Test
     fun anotherGuestsDesktopIsLeftOut() {
         connect { toplevel(FOOT, "foot") }
-        video.tabWindows.value = listOf(desktop.copy(host = "desk"))
+        video.stripWindows.value = listOf(desktop.copy(host = "desk"))
         settle { toplevel(TERM, "term") }
         awaitIds("i-1/4", "i-1/5")
     }
@@ -112,7 +105,7 @@ class WindowListTest : SessionRig() {
     }
 
     @Test
-    fun theTerminalsWindowNumberAndTheStripsKeyMatch() {
+    fun aWindowsNumberAndTheStripsKeyMatch() {
         connect { toplevel(FOOT, "foot") }
         val key = WindowKey("local", WindowKind.WINDOW, "i-1/4")
         assertEquals(key, backends.keyOf(FOOT))

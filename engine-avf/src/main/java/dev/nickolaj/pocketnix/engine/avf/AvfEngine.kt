@@ -451,8 +451,8 @@ private class ConsolePump(private val source: ConsoleSource, private val console
         try {
             console.append(buffer, 0, count)
         } catch (e: Throwable) {
-            // One tab's trouble: the log and the other tabs still want the VM's output.
-            Log.w(TAG, "a console tab: $e")
+            // One listener's trouble: the log and the others still want the VM's output.
+            Log.w(TAG, "a console listener: $e")
         }
     }
 

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -80,6 +81,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val banners by vm.ui.banners.collectAsState()
     val config by vm.control.config.collectAsState()
     val ready by session.ready.collectAsState()
+    val backend by gui.backends.active.collectAsState()
     val revision by session.catalog.revision.collectAsState()
     val openings by vm.appOpener.openings.collectAsState()
     val told by vm.appOpener.told.collectAsState()
@@ -88,7 +90,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val listed = remember(revision) { session.catalog.apps.isNotEmpty() }
     // Before the agent sends a config, the app's own selections say so.
     val managed = config?.managedFlake != null || (config == null && gui.managedGuest.hasSelections)
-    val header = launcherHeader(status, verdict.unmet, config?.gui?.enable, ready, gui.managedGuest.switchFor(managed), listed, openings)
+    val header = launcherHeader(status, verdict.unmet, config?.gui?.enable, ready, gui.managedGuest.switchFor(managed), listed, desktopOnly = backend.launcher == null, banners, openings)
     val console = vm.appUi.showConsole.takeIf { capabilities.console }
     val list = rememberLazyListState()
 
@@ -114,7 +116,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GuestLine(guest.name, header, { vm.appUi.showStatus() }, { vm.appUi.askStop() })
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
-                if (banners.isNotEmpty()) Column { for (b in banners) BannerLine(b) }
+                if (header.banners.isNotEmpty()) Column { for (b in header.banners) BannerLine(b) }
                 if (header.needs) Column { GuestNeeds(verdict, prompts) }
                 if (header.terminals) {
                     NewTerminal(config?.profiles?.map { it.name }.orEmpty()) { profile -> vm.features.requireFeature<TerminalFeature>().openTab(profile) }
@@ -164,7 +166,10 @@ private fun GuestActions(header: LauncherHeader, animated: Boolean, onStart: () 
     if (header.light == Light.ON) return
     header.failure?.let {
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.errorContainer) {
-            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), fontSize = 15.sp, lineHeight = 21.sp)
+            Column {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), fontSize = 15.sp, lineHeight = 21.sp)
+                for (a in header.failureActions) FailureButton(a, Modifier.align(Alignment.End).padding(end = 8.dp))
+            }
         }
     }
     if (header.light == Light.BUSY) Progress(animated)
@@ -178,6 +183,11 @@ private fun GuestActions(header: LauncherHeader, animated: Boolean, onStart: () 
         if (console != null && showsConsole) BigButton("Console", Modifier.weight(1f), { terminalGlyph(it) }, quiet = true, onClick = console)
         if (stop != null) BigButton(stop, Modifier.weight(1f), { powerGlyph(it) }, quiet = true, onClick = onStop)
     }
+}
+
+@Composable
+private fun FailureButton(action: UiAction, modifier: Modifier) {
+    TextButton({ guard("launcher: ${action.label}") { action.run() } }, modifier, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(action.label) }
 }
 
 /** An endless bar, still while nobody sees it: this page is composed behind the others too. */

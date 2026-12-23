@@ -104,14 +104,11 @@ object KnobRegistry {
         values = TERMINAL_ENGINES.map { it.id }
     )
 
-    /** The main screen is one strip of terminals and guest windows instead of tabs. */
-    val shell = Knob("shell", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
-
-    /** With [shell], a swipe from a side of the screen moves the strip; off leaves both sides to the guest. */
+    /** A swipe from a side of the screen moves the strip; off leaves both sides to the guest. */
     val shellEdges = Knob("shell.edges", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = false)
 
     // The knobs that are the app's own, not a feature's.
-    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks, shell, shellEdges)
+    private val own: List<Knob<*>> = listOf(memoryMb, cpus, network, guestRam, forceNoAvf, vmProcess, startOnBoot, wakeLocks, shellEdges)
 
     /**
      * Every knob of a build with [features], and [more] of the app's that it
@@ -139,8 +136,7 @@ object KnobRegistry {
             "Terminal for new tabs",
             choiceLabels = mapOf(GhosttyEngine.id to "Ghostty (default)", TermuxEngine.id to "Termux (the earlier terminal)")
         ),
-        KnobRow(shell, "New shell"),
-        KnobRow(shellEdges, "Swipe from the screen's edges", onlyWith = shell),
+        KnobRow(shellEdges, "Swipe from the screen's edges"),
         KnobRow(releaseUrl, "Release files URL", developer = true),
         KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
         KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
@@ -166,15 +162,14 @@ object KnobRegistry {
 
 /**
  * [knob]'s settings-dialog row. A [toggle] shows the knob as a switch, its
- * values (on, off); [onlyWith] shows the row only while that switch is on;
- * [localOnly] only for a guest on the phone, as it sizes the VM there;
- * [remoteOnly] only for a guest off it, as it says what leaves the phone.
+ * values (on, off); [localOnly] shows the row only for a guest on the phone,
+ * as it sizes the VM there; [remoteOnly] only for a guest off it, as it says
+ * what leaves the phone.
  */
 data class KnobRow<T : Any>(
     val knob: Knob<T>,
     val label: String,
     val toggle: Pair<T, T>? = null,
-    val onlyWith: Knob<Boolean>? = null,
     val localOnly: Boolean = false,
     val remoteOnly: Boolean = false,
     /** For testing the app rather than using it: the settings put it in a section of its own, folded. */

@@ -52,9 +52,9 @@ class TerminalPageTest {
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
     private val actions = TerminalActions(ContextWrapper(null), scope, harness.control, NoLinks)
-    private val ui = TerminalUi(feature, harness.control, scope, settings, actions, MutableStateFlow(0), MutableStateFlow(EngineCapabilities.REMOTE))
+    private val ui = TerminalUi(feature, harness.control, scope, settings, actions, MutableStateFlow(EngineCapabilities.REMOTE))
     private val posted = mutableListOf<() -> Unit>()
-    private val screen = TerminalTabs(feature, ui, harness.control, settings, actions, scope) { _, run -> posted += run }
+    private val screen = TerminalPages(feature, ui, harness.control, settings, actions, scope) { _, run -> posted += run }
     private val activity = ContextWrapper(null)
 
     private val shown = PageFlags(visible = true)

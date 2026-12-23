@@ -252,17 +252,17 @@ class LocalEngineChoiceTest {
     }
 
     @Test
-    fun aLateAgentUnderQemuStillOffersTheBootMenuAndOnlyThat() {
+    fun aLateAgentUnderQemuStillOffersTheConsoleAndTheBootMenuAndOnlyThose() {
         val late = appBanners(false, true, VmPhase.AgentLate, QemuEngine.CAPABILITIES, slowBoot = true)
         assertEquals(listOf(BANNER_AGENT_LATE), late.map { it.id })
-        assertEquals(listOf("Boot menu"), late.single().actions.map { it.label })
+        assertEquals(listOf("Console", "Boot menu"), late.single().actions.map { it.label })
     }
 
     /** Going back works without the guest, whatever keeps it from answering. */
     @Test
     fun aLateAgentOffersTheCheckpointThereIs() {
         val late = appBanners(false, true, VmPhase.AgentLate, QemuEngine.CAPABILITIES, checkpoint = {})
-        assertEquals(listOf("Boot menu", "Checkpoint"), late.single().actions.map { it.label })
+        assertEquals(listOf("Console", "Boot menu", "Checkpoint"), late.single().actions.map { it.label })
     }
 
     @Test

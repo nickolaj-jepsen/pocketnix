@@ -17,7 +17,7 @@ import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
 
 /**
- * One view that shows a tab, in a [TerminalSurface] per engine: feeds it extra keys
+ * One view that shows a tab, always of the same engine: feeds it extra keys
  * and the state of [modifiers], which other controllers may share.
  */
 internal class TerminalController(
@@ -25,26 +25,23 @@ internal class TerminalController(
     private val tabs: Tabs,
     private val settings: TerminalSettings,
     val modifiers: Modifiers,
-    /** Whether it starts out [active]. */
-    active: Boolean = true,
     private val onModifiersChanged: () -> Unit
 ) {
     private var container: FrameLayout? = null
-    private val surfaces = HashMap<TerminalEngine, TerminalSurface>()
     private var typeface: Typeface? = null
 
-    /** The one showing. */
+    /** Made with the first tab, whose engine it is; null before that. */
     private var surface: TerminalSurface? = null
 
     /** Whether the view is on screen, as [TerminalSurfaces.setVisible]. */
-    var visible = true
+    var visible = false
         set(on) {
             field = on
             surface?.let { tabs.surfaces.setVisible(it, on) }
         }
 
     /** Whether the view is the one the person works in. Otherwise it takes neither the view focus nor keys, and leaves the keyboard alone. */
-    var active = active
+    var active = false
         set(on) {
             // Told again, it mustn't let go of a key held in another view, which shares [modifiers].
             if (field == on) return
@@ -60,13 +57,13 @@ internal class TerminalController(
     private var keyboardAwaitsWindow = false
 
     /** Whether the view keeps the screen on while it shows. */
-    var keepScreenOn = settings.keepScreenOn
+    var keepScreenOn = false
         set(on) {
             field = on
             container?.keepScreenOn = on
         }
 
-    /** The view all the surfaces are in, while there is one. */
+    /** The view the surface is in, while there is one. */
     val view: View? get() = container
 
     /** The model the view has; null before the first [show], and once another view took it. */
@@ -122,9 +119,7 @@ internal class TerminalController(
         override fun dispatchKeyEvent(event: KeyEvent): Boolean = active && super.dispatchKeyEvent(event)
     }
 
-    // A surface's view takes time and memory, so an engine no tab has shown has none.
-    private fun surfaceFor(engine: TerminalEngine): TerminalSurface? {
-        surfaces[engine]?.let { return it }
+    private fun makeSurface(engine: TerminalEngine): TerminalSurface? {
         val frame = container ?: return null
         return engine.surface(context, client).also { s ->
             s.setTextSize(textSize)
@@ -135,19 +130,17 @@ internal class TerminalController(
             // It would grey the whole terminal while a hardware keyboard is used.
             v.defaultFocusHighlightEnabled = false
             v.setOnFocusChangeListener { _, focused -> if (!focused) releaseHeld() }
-            v.visibility = View.GONE
             frame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            surfaces[engine] = s
+            surface = s
         }
     }
 
     /** Detaches the view, which [Tabs] outlives along with the activity it belongs to. */
     fun release() {
-        for (s in surfaces.values) guard("detaching the terminal") { tabs.surfaces.detach(s) }
+        surface?.let { guard("detaching the terminal") { tabs.surfaces.detach(it) } }
         view?.removeCallbacks(applyTextSize)
         if (textSizePending) saveTextSize()
         surface = null
-        surfaces.clear()
         container = null
     }
 
@@ -161,7 +154,7 @@ internal class TerminalController(
     private val applyTextSize = Runnable {
         guard("the text size") {
             saveTextSize()
-            surfaces.values.forEach { it.setTextSize(textSize) }
+            surface?.setTextSize(textSize)
         }
     }
 
@@ -177,36 +170,26 @@ internal class TerminalController(
         view?.removeCallbacks(applyTextSize)
         textSizePending = false
         textSize = px
-        surfaces.values.forEach { it.setTextSize(px) }
+        surface?.setTextSize(px)
     }
 
-    /** Gives the shown tab the view focus. */
+    /** Gives the shown tab the view focus, without which a hardware keyboard types into whichever button was last focused. */
     fun focus() {
         surface?.view?.requestFocus()
     }
 
-    /** Shows [tab], which leaves any other controller's view, and with [focus] gives it the keys. */
-    fun show(tab: Tab, focus: Boolean = true) {
-        val s = surfaceFor(tab.engine) ?: return
-        if (surface !== s) {
-            surface?.let {
-                it.view.visibility = View.GONE
-                tabs.surfaces.setVisible(it, false)
-            }
-            s.view.visibility = View.VISIBLE
-            surface = s
-        }
+    /** Shows [tab], which leaves any other controller's view. */
+    fun show(tab: Tab) {
+        val s = surface ?: makeSurface(tab.engine) ?: return
         tabs.surfaces.attach(s, tab.model)
         tabs.surfaces.redraw(tab.model)
         tabs.surfaces.setVisible(s, visible)
-        // Otherwise a hardware keyboard types into whichever button was last focused.
-        if (focus) focus()
     }
 
     fun setTypeface(t: Typeface?) {
         val shown = t ?: Typeface.MONOSPACE
         typeface = shown
-        surfaces.values.forEach { it.setTypeface(shown) }
+        surface?.setTypeface(shown)
     }
 
     fun redraw() {

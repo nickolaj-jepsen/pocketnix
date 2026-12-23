@@ -36,17 +36,17 @@ internal class TerminalPage(
     /** The [Tab.id]. */
     val tab: Int,
     private val terminal: TerminalFeature,
-    private val screen: TerminalTabs,
+    private val screen: TerminalPages,
     private val settings: TerminalSettings,
     private val actions: TerminalActions,
     scope: CoroutineScope,
     private val post: (View, () -> Unit) -> Unit
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, active = false, onModifiersChanged = screen::modifiersChanged)
+    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, screen::modifiersChanged)
     private val root = FrameLayout(context)
 
-    /** See [TerminalTabs.draft]. */
+    /** See [TerminalPages.draft]. */
     val draft = screen.draft(tab)
 
     /** Where the terminal is in [view]; the strip alone decides its width. */
@@ -62,8 +62,6 @@ internal class TerminalPage(
     override val keepsKeyboard get() = true
 
     init {
-        controller.visible = false
-        controller.keepScreenOn = false
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
         controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
@@ -92,7 +90,7 @@ internal class TerminalPage(
     private fun showTab() {
         val tab = current() ?: return
         // Each show scrolls to the bottom.
-        if (controller.model !== tab.model) controller.show(tab, focus = false)
+        if (controller.model !== tab.model) controller.show(tab)
     }
 
     private fun keepScreenOn() {

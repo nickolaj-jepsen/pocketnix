@@ -128,12 +128,12 @@ class GuiReaderTest {
         }
         assertEquals(
             mapOf("type" to "launch", "id" to "a-1", "app" to "foot", "action" to "new-window", "tab" to ""),
-            fields(Gui.launch("a-1", "foot", "new-window", ""))
+            fields(Gui.launch("a-1", "foot", "new-window"))
         )
         assertEquals(mapOf("type" to "launch-cancel", "id" to "a-1"), fields(Gui.launchCancel("a-1")))
         assertEquals(mapOf("type" to "icon", "icon" to "k1", "size" to 96), fields(Gui.icon("k1", 96)))
         // A u32 id past Int's range stays unsigned.
-        assertEquals(mapOf("type" to "move", "id" to 4294967295L, "tab" to "0123456789abcdef"), fields(Gui.move(-1, "0123456789abcdef")))
+        assertEquals(mapOf("type" to "close", "id" to 4294967295L), fields(Gui.close(-1)))
     }
 
     @Test

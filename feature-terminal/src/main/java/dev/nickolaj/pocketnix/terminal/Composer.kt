@@ -34,7 +34,7 @@ import dev.nickolaj.pocketnix.core.guard
  * dictation; its text, [draft], goes to the terminal as a bracketed paste.
  */
 @Composable
-internal fun Composer(controller: TerminalController, draft: MutableState<String>, place: ComposerPlace? = null) {
+internal fun Composer(controller: TerminalController, draft: MutableState<String>, place: ComposerPlace) {
     var text by draft
     // Starts at the text's end, for a field that comes back to be typed on in.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -51,7 +51,7 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
                 field = it
                 text = it.text
             },
-            modifier = Modifier.weight(1f).let { m -> place?.let { m.keptFocus(controller, it) } ?: m },
+            modifier = Modifier.weight(1f).keptFocus(controller, place),
             maxLines = 4,
             placeholder = { Text("Compose", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) },
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)

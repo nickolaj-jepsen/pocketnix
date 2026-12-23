@@ -56,20 +56,11 @@ class TabsEngineTest {
     fun aTabOfAnotherEngineCanBeSelected() {
         val first = open(TermuxEngine)
         val other = open(Other)
-        assertEquals(other.id, tabs.current().id)
+        assertEquals(other.id, tabs.selected.value)
         tabs.select(first.id)
-        assertEquals(first.id, tabs.current().id)
+        assertEquals(first.id, tabs.selected.value)
         tabs.select(other.id)
-        assertEquals(other.id, tabs.current().id)
-    }
-
-    @Test
-    fun closingTheShownTabGoesToTheLastWhateverItsEngine() {
-        val shown = open(TermuxEngine)
-        val other = open(Other)
-        tabs.select(shown.id)
-        tabs.close(shown.id)
-        assertEquals(other.id, tabs.current().id)
+        assertEquals(other.id, tabs.selected.value)
     }
 
     @Test

@@ -62,8 +62,6 @@ class ShellStripTest {
         root.deleteRecursively()
     }
 
-    private fun turn(on: Boolean) = rig.onMain { rig.vm.settings[KnobRegistry.shell] = on }
-
     /** Boots the guest, whose first terminal opens by itself, and waits for its compositor. */
     private fun boot() {
         rig.boot()
@@ -89,7 +87,7 @@ class ShellStripTest {
 
     private fun go(to: String) = rig.onMain { store.send(StripEvent.Go(stripTarget(store.strip.value, to), By.USER)) }
 
-    /** The terminals' ids in the guest, before the shell is on too. */
+    /** The terminals' ids in the guest. */
     private fun ids() = terminal.tabs.all().map { it.agentId }.filter { it.isNotEmpty() }
 
     private fun focused() = store.strip.value.focusedPlace?.saved ?: "launcher"
@@ -101,17 +99,8 @@ class ShellStripTest {
         assertEquals(places.toList() to focus, rig.onMain { now() })
     }
 
-    /** The old main screen's tabs: id, title, and whether it's the selected one. */
-    private fun oldTabs() = rig.onMain { rig.vm.ui.tabEntries.value.map { Triple(it.id, it.title, it.selected) } }
-
-    private fun awaitOldTabs(vararg tabs: Triple<String, String, Boolean>) {
-        runCatching { rig.await("the old tabs") { rig.vm.ui.tabEntries.value.map { Triple(it.id, it.title, it.selected) } == tabs.toList() } }
-        assertEquals(tabs.toList(), oldTabs())
-    }
-
     @Test
     fun aNewTerminalOpensRightOfTheOneInFrontWithTheFocus() {
-        turn(on = true)
         boot()
         awaitStrip("t-1", focus = "t-1")
         newTerminal()
@@ -126,7 +115,6 @@ class ShellStripTest {
 
     @Test
     fun aGuestWindowOpensRightOfItsTerminalAndTakesTheFocusOnlyFromThere() {
-        turn(on = true)
         boot()
         newTerminal()
         awaitStrip("t-1", "t-2", focus = "t-2")
@@ -139,7 +127,6 @@ class ShellStripTest {
 
     @Test
     fun aClosedWindowPassesTheFocusToItsLeft() {
-        turn(on = true)
         boot()
         window(4, "cube", from = "t-1")
         awaitStrip("t-1", "i-1/4", focus = "i-1/4")
@@ -149,33 +136,7 @@ class ShellStripTest {
         awaitStrip("t-1", "i-1/4", focus = "i-1/4")
         guest("toplevel-removed") { put("id", 4) }
         awaitStrip("t-1", focus = "t-1")
-        assertEquals("the old screen's selection follows", 1 to 0, rig.onMain { terminal.tabs.selected.value to terminal.tabs.selectedWindow.value })
-    }
-
-    @Test
-    fun turningTheShellOffLeavesTheOldTabsAsTheyWere() {
-        boot()
-        newTerminal()
-        rig.await("the second terminal") { ids() == listOf("t-1", "t-2") }
-        window(4, "cube", from = "t-1")
-        val console = Triple("terminal.tab:0", "console", false)
-        val new = Triple("terminal.new-tab", "New tab", false)
-        fun old(selected: String) = arrayOf(
-            console,
-            Triple("terminal.tab:1", "shell", selected == "terminal.tab:1"),
-            Triple("gui.window:4", "cube", selected == "gui.window:4"),
-            Triple("terminal.tab:2", "shell", selected == "terminal.tab:2"),
-            new
-        )
-        awaitOldTabs(*old("terminal.tab:2"))
-
-        turn(on = true)
-        awaitStrip("t-1", "i-1/4", "t-2", focus = "t-2")
-        go("previous")
-        assertEquals("i-1/4", rig.onMain { focused() })
-        turn(on = false)
-        rig.await("the shell to go") { store.strip.value.host.isEmpty() }
-        awaitOldTabs(*old("gui.window:4"))
+        assertEquals("the tabs' selection follows", 1 to 0, rig.onMain { terminal.tabs.selected.value to terminal.tabs.selectedWindow.value })
     }
 
     /** Loses the stream of every terminal, and waits for the end the JVM's Handler never delivers. */
@@ -188,32 +149,17 @@ class ShellStripTest {
 
     @Test
     fun aTabReopenedOverControlTakesTheStripToItsPlace() {
-        turn(on = true)
         boot()
         newTerminal()
         awaitStrip("t-1", "t-2", focus = "t-2")
         loseTerminals()
-        rig.onMain { reopen(terminal, store.strip.value, 1) }
+        rig.onMain { reopen(terminal, 1) }
         awaitStrip("t-1", "t-2", focus = "t-1")
-    }
-
-    @Test
-    fun aTabReopenedOverControlLeavesTheOldScreensSelection() {
-        boot()
-        newTerminal()
-        rig.await("the second terminal") { ids() == listOf("t-1", "t-2") }
-        loseTerminals()
-        val selected = rig.onMain {
-            reopen(terminal, store.strip.value, 1)
-            terminal.tabs.selected.value
-        }
-        assertEquals(2, selected)
     }
 
     /** `select` and `paste` over control show their tab this way. */
     @Test
     fun aSelectedTabTakesTheStripToItsPlace() {
-        turn(on = true)
         boot()
         newTerminal()
         awaitStrip("t-1", "t-2", focus = "t-2")
@@ -223,13 +169,10 @@ class ShellStripTest {
 
     @Test
     fun theDumpHasOneLineOnTheShellAfterWhatTheCliReadsFirst() {
-        fun lines() = rig.onMain { rig.vm.debugDump(null, 1) }
-        assertTrue(lines().toString(), "shell on=false" in lines())
-        turn(on = true)
         boot()
         awaitStrip("t-1", focus = "t-1")
-        val dump = lines()
-        assertEquals(listOf("shell on=true host=local held=false columns=1 unseen=0 focus=1"), dump.filter { it.startsWith("shell ") })
+        val dump = rig.onMain { rig.vm.debugDump(null, 1) }
+        assertEquals(listOf("shell host=local held=false columns=1 unseen=0 focus=1"), dump.filter { it.startsWith("shell ") })
         assertTrue(dump.indexOfFirst { it.startsWith("shell ") } > dump.indexOfFirst { it.startsWith("guest reboots=") })
     }
 }

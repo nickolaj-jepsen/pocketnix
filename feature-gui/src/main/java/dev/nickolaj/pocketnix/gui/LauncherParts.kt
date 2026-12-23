@@ -4,57 +4,38 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.Toast
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PlanAsk
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
-import dev.nickolaj.pocketnix.feature.gui.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -62,65 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * The guest's apps with a search field and, on a managed guest, what nixpkgs has for the query. [open], [pin] and
- * [runInTab] run on the main thread, unguarded. The shell's own look is [LauncherList].
- */
-@Composable
-fun LauncherContent(
-    statuses: StateFlow<GuestStatus>,
-    configs: StateFlow<GuestConfig?>,
-    gui: GuiSession,
-    guest: ManagedGuest,
-    open: (AppEntry, String, Boolean) -> Unit,
-    pin: (AppEntry) -> Unit,
-    runInTab: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val revision by gui.catalog.revision.collectAsState()
-    val status by statuses.collectAsState()
-    val config by configs.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
-    val apps = remember(revision, query) { gui.catalog.matching(query) }
-    val iconSize = remember { gui.iconSize(large = false) }
-    // Before the agent sends a config, the app's own selections say so.
-    val managedGuest = config?.managedFlake != null || (config == null && guest.hasSelections)
-    val guiSwitch = guest.switchFor(managedGuest)
-    Column(modifier.padding(horizontal = 12.dp)) {
-        Text(
-            launcherStatus(status, config?.gui?.enable, guiSwitch),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(vertical = 8.dp)
-        )
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search apps") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        if (gui.catalog.apps.isEmpty()) {
-            Text(
-                noAppsHint(status.boots, guiSwitch),
-                modifier = Modifier.padding(vertical = 24.dp)
-            )
-        }
-        val managed = config?.managedFlake != null && status.phase is VmPhase.Running
-        val runner = rememberNixpkgsRunner(gui, guest, open, runInTab)
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(88.dp),
-            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            items(apps, key = { it.id }) { app -> AppCell(gui, app, iconSize, revision, open, pin) }
-            if (managed && query.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { NixpkgsResults(guest, runner, query) }
-            }
-        }
-    }
-}
-
-/** The apps a launcher shows for [query], by name. */
+/** The apps the launcher shows for [query], by name. */
 fun AppCatalog.matching(query: String): List<AppEntry> = apps.filter { !it.noDisplay && it.matches(query) }.sortedBy { it.label.lowercase() }
 
 /** The picture of icon [key] as it was cached at [size] pixels; null when there's none. Reads a file. */
@@ -133,37 +56,6 @@ internal fun rememberAppIcon(gui: GuiSession, app: AppEntry, size: Int, revision
         value = withContext(Dispatchers.IO) { gui.catalog.picture(app.icon, size)?.asImageBitmap() }
     }
     return icon
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun AppCell(gui: GuiSession, app: AppEntry, iconSize: Int, revision: Int, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val bitmap = rememberAppIcon(gui, app, iconSize, revision)
-    Box {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = { open(app, "", false) }, onLongClick = { menu = true })
-                .padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (bitmap != null) {
-                Image(bitmap, contentDescription = null, modifier = Modifier.size(48.dp))
-            } else {
-                Image(painterResource(R.drawable.ic_guest_app), contentDescription = null, modifier = Modifier.size(48.dp))
-            }
-            Text(
-                app.label,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp)
-            )
-        }
-        AppMenu(app, menu, { menu = false }, open, pin)
-    }
 }
 
 /** What a long press on [app] offers. */
@@ -272,7 +164,7 @@ internal fun NixpkgsResults(
     runner: NixpkgsRunner,
     query: String,
     /** Where [runner] works: what it does ends with this. */
-    scope: CoroutineScope = rememberCoroutineScope()
+    scope: CoroutineScope
 ) {
     var all by remember { mutableStateOf<PackageSearch?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
@@ -300,26 +192,10 @@ internal fun NixpkgsResults(
     }
 }
 
-/**
- * The launcher's line above the apps; [guiEnabled] is the guest config's
- * `gui.enable`, null before one arrived, and [guiSwitch] what turns GUI apps
- * on in this guest.
- */
-fun launcherStatus(status: GuestStatus, guiEnabled: Boolean?, guiSwitch: String = MODULE_GUI_SWITCH): String = when (val phase = status.phase) {
-    VmPhase.Stopped -> if (status.boots) "The VM is off. Tapping an app starts it." else "Not connected. Tapping an app connects."
+/** The launcher's line above the apps of a guest that's off, which this phone [boots] or only connects to. */
+fun launcherOff(boots: Boolean): String = if (boots) "The VM is off. Tapping an app starts it." else "Not connected. Tapping an app connects."
 
-    is VmPhase.Failed -> "${status.long}. Tapping an app ${if (status.boots) "starts it" else "connects"} again."
-
-    is VmPhase.Running -> if (guiEnabled == false) {
-        guiOffHint(guiSwitch)
-    } else {
-        "Apps of ${phase.host ?: "the guest"}"
-    }
-
-    VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping, is VmPhase.Refused -> status.long
-}
-
-/** The launcher's words while it knows no apps of a guest this phone [boots] or only connects to; [guiSwitch] as in [launcherStatus]. */
+/** The launcher's words while it knows no apps of a guest this phone [boots] or only connects to; [guiSwitch] turns GUI apps on in it. */
 fun noAppsHint(boots: Boolean, guiSwitch: String): String = if (boots) {
     "No apps yet. With $guiSwitch on, start the VM once: pocketnix keeps the guest's app list for when it's off."
 } else {

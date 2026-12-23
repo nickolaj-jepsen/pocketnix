@@ -68,8 +68,8 @@ abstract class SessionRig {
     private var marks = 0
 
     init {
-        session.selectTab = { picked.put(it) }
-        session.guestSelectTab = { pickedByGuest.put(it) }
+        session.selectWindow = { picked.put(it) }
+        session.guestSelectWindow = { pickedByGuest.put(it) }
         session.launched = { launched += it }
     }
 

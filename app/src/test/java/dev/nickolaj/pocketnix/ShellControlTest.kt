@@ -42,7 +42,7 @@ class ShellControlTest {
     @Test
     fun theListingHasEveryWindowInOrderAndWhereTheFocusIs() = assertJson(
         """
-        {"on":true,"host":"local","launcher":false,"held":true,"columns":[
+        {"host":"local","launcher":false,"held":true,"columns":[
           {"windows":[{"kind":"terminal","saved":"a1b2","live":true,"id":"3","title":"fish","focused":true,"unseen":false,"fullscreen":false}]},
           {"windows":[{"kind":"window","saved":"i-0/9","live":false}]},
           {"windows":[{"kind":"window","saved":"i-1/4","live":true,"id":"i-1/4","title":"Cube","focused":false,"unseen":true,"fullscreen":true}]}]}
@@ -51,14 +51,8 @@ class ShellControlTest {
     )
 
     @Test
-    fun aShellThatIsOffHasNoFocusAndNoWindows() {
-        assertJson("""{"on":false,"host":"","launcher":false,"held":false,"columns":[]}""", stripJson(Strip(""), emptyMap()))
-        assertEquals("shell on=false", stripLine(Strip("")))
-    }
-
-    @Test
     fun theDumpsLineNamesTheFocusAsTheCliTakesIt() {
-        assertEquals("shell on=true host=local held=true columns=2 unseen=1 focus=3", stripLine(strip))
+        assertEquals("shell host=local held=true columns=2 unseen=1 focus=3", stripLine(strip))
         assertTrue(stripLine(strip.copy(focus = Focus.Launcher)).endsWith(" focus=launcher"))
     }
 
@@ -81,8 +75,7 @@ class ShellControlTest {
     }
 
     @Test
-    fun aWindowThatIsAwayOrAStripThatIsOffIsNoTarget() {
+    fun aWindowThatIsAwayIsNoTarget() {
         assertThrows(IllegalStateException::class.java) { stripTarget(strip, "i-0/9") }
-        assertThrows(IllegalStateException::class.java) { stripTarget(Strip(""), "launcher") }
     }
 }

@@ -47,7 +47,7 @@ import dev.nickolaj.pocketnix.coreui.searchGlyph
 import dev.nickolaj.pocketnix.feature.gui.R
 
 /**
- * The guest's apps one to a line, with a search field below them, in the shell's look. [header] scrolls with the apps,
+ * The guest's apps one to a line, with a search field below them. [header] scrolls with the apps,
  * above them, and so does [note], which says why there are none or that they won't start. With [packages], what nixpkgs
  * has for the query follows them. [open], [pin] and [runInTab] run on the main thread, unguarded.
  */
@@ -96,7 +96,7 @@ fun LauncherList(
 /** What a launcher says when no app matches the query. */
 const val NO_MATCH = "No apps match."
 
-/** The shell's search field for the guest's apps. */
+/** The search field for the guest's apps. */
 @Composable
 fun LauncherSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme

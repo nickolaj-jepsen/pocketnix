@@ -7,7 +7,6 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
-import dev.nickolaj.pocketnix.gui.launcherStatus
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
@@ -77,7 +76,6 @@ class VmPhaseTest {
     fun everySurfaceSaysWhyTheAgentRefused() {
         val refused = local(VmPhase.Refused("too old"))
         assertTrue(statusText(refused).contains("too old"))
-        assertTrue(launcherStatus(refused, guiEnabled = true).contains("too old"))
         assertTrue(splashStatus("Foot", refused, true, true, LaunchState.Pending).text.contains("too old"))
     }
 
@@ -93,7 +91,6 @@ class VmPhaseTest {
     @Test
     fun aManagedGuestsGuiOffHintNamesAnotherSwitch() {
         val running = local(VmPhase.Running("box"))
-        assertNotEquals(launcherStatus(running, guiEnabled = false), launcherStatus(running, guiEnabled = false, guiSwitch = MANAGED_GUI_SWITCH))
         val unmanaged = splashStatus("Foot", running, false, true, LaunchState.Pending)
         val managed = splashStatus("Foot", running, false, true, LaunchState.Pending, guiSwitch = MANAGED_GUI_SWITCH)
         assertTrue(managed.failed)

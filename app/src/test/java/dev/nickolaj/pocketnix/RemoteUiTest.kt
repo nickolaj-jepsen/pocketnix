@@ -11,15 +11,15 @@ import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.service.vmNotice
-import dev.nickolaj.pocketnix.terminal.MENU_COMMANDS
 import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
-import dev.nickolaj.pocketnix.terminal.STATUS_COMPOSER
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.terminalMenuEntries
-import dev.nickolaj.pocketnix.terminal.terminalTabEntry
 import dev.nickolaj.pocketnix.ui.showsHostFolders
 import java.nio.file.Files
 import org.json.JSONObject
@@ -35,7 +35,6 @@ class RemoteUiTest {
     private val phone = RigAgent()
     private val desk = RigAgent()
     private val rig = VmRig(files, phone.dialer)
-    private val console = terminalTabEntry(0)
 
     @After
     fun tearDown() {
@@ -52,15 +51,20 @@ class RemoteUiTest {
 
     private fun menuIds() = rig.vm.ui.menuEntries.value.map { it.id }
 
-    private fun tabIds() = rig.vm.ui.tabEntries.value.map { it.id }
+    private fun showsConsole() = rig.vm.strip.strip.value.focusedKey?.kind == WindowKind.CONSOLE
 
     @Test
-    fun theConsoleTabIsThePhonesOnly() {
-        rig.await("the phone's console tab") { console in tabIds() }
+    fun theConsoleIsThePhonesOnly() {
+        // They need a notification manager, which the JVM has none of.
+        rig.vm.features.requireFeature<TerminalFeature>().tabs.alerts = null
+        rig.onMain { rig.vm.appUi.showConsole() }
+        rig.await("the phone's console") { showsConsole() }
         toDesk()
-        rig.await("it gone on the remote") { console !in tabIds() }
+        rig.onMain { rig.vm.appUi.showConsole() }
+        assertFalse("a remote has none", rig.vm.ui.windows.any { list -> list.value.entries.any { it.key.kind == WindowKind.CONSOLE } })
         rig.onMain { rig.vm.activate(GuestRecord.LOCAL_ID) }
-        rig.await("it back") { console in tabIds() }
+        rig.onMain { rig.vm.appUi.showConsole() }
+        rig.await("it on the phone again") { showsConsole() }
     }
 
     @Test
@@ -104,7 +108,7 @@ class RemoteUiTest {
         rig.await("the question for another") { "sync" in asksForJobs()?.text.orEmpty() }
     }
 
-    /** The guest names them, and the tabs are below. */
+    /** The guest names them, and the banner covers the page. */
     @Test
     fun aGuestWithManyJobsLeavesRoomForTheRest() {
         val text = jobsBanner(List(5_000) { "job-$it" }).single().text
@@ -136,7 +140,7 @@ class RemoteUiTest {
         val b = banners(VmPhase.AgentLate, remote).single { it.id == BANNER_AGENT_LATE }
         assertTrue(b.actions.isEmpty())
         assertFalse(b.text, b.text.contains("console"))
-        assertEquals(listOf("Boot menu"), banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }.actions.map { it.label })
+        assertEquals(listOf("Console", "Boot menu"), banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }.actions.map { it.label })
     }
 
     /** A drop looks the same as an agent that never ran, and neither is "connected". */
@@ -190,20 +194,26 @@ class RemoteUiTest {
     }
 
     @Test
+    fun aFailureGetsABannerThatOffersTheConsoleOnThePhone() {
+        var shown = 0
+        val b = appBanners(false, false, VmPhase.Failed("x"), local, showConsole = { shown++ }).single()
+        assertEquals("x", b.text)
+        b.actions.single { it.label == "Console" }.run()
+        assertEquals(1, shown)
+    }
+
+    @Test
     fun aRemotesFailureGetsABannerAndOffersTheKeyOnlyWhenItWasRefused() {
         val refused = banners(VmPhase.Failed("x"), remote, RemoteSignals(keyRefused = true)).single()
-        assertEquals(BANNER_REMOTE_FAILED, refused.id)
+        assertEquals(BANNER_FAILED, refused.id)
         assertEquals(listOf("Copy key"), refused.actions.map { it.label })
         assertTrue("an unreachable machine has no use for it", banners(VmPhase.Failed("x"), remote).single().actions.isEmpty())
-        assertTrue("the phone's VM keeps to its status line", banners(VmPhase.Failed("x"), local).isEmpty())
     }
 
     @Test
     fun withoutTheTerminalFeatureOnlyWhatIsntAboutOneStays() {
-        val ids = terminalMenuEntries(endedTabs = true, agentUp = true, keepScreenOn = false, composerOpen = false, terminal = false).map { it.id }
+        val ids = terminalMenuEntries(endedTabs = true, agentUp = true, keepScreenOn = false, terminal = false).map { it.id }
         assertEquals(listOf(MENU_KEEP_SCREEN_ON), ids)
-        val all = terminalMenuEntries(endedTabs = true, agentUp = true, keepScreenOn = false, composerOpen = false).map { it.id }
-        assertTrue(MENU_COMMANDS in all && STATUS_COMPOSER in all)
     }
 
     @Test

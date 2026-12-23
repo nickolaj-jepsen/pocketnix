@@ -69,8 +69,7 @@ class StripInvariantsTest {
         if (nextInt(4) == 0) WindowKind.entries.filterTo(HashSet()) { nextBoolean() } else setOf(WindowKind.entries.random(this)),
         List(nextInt(5)) { Seen(key(), id(), id(), origin()) },
         List(nextInt(3)) { id() }.toSet(),
-        nextBoolean(),
-        existing = nextInt(4) == 0
+        nextBoolean()
     )
 
     private fun Random.origin() = when (nextInt(5)) {

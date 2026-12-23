@@ -72,14 +72,11 @@ object Gui {
 
     fun close(window: Int): ByteArray = json(JSONObject().put("type", "close").put("id", window.toUInt().toLong()))
 
-    /** Moves [window] into the terminal tab with agent id [tab], or "" to its own task. */
-    fun move(window: Int, tab: String): ByteArray = json(JSONObject().put("type", "move").put("id", window.toUInt().toLong()).put("tab", tab))
-
     /** Asks for icon [key] rendered at [size] × [size] pixels. */
     fun icon(key: String, size: Int): ByteArray = json(JSONObject().put("type", "icon").put("icon", key).put("size", size))
 
-    /** Starts entry [app] (its [action], or "" for none) as launch [id]; [tab] "" gives its windows their own task. */
-    fun launch(id: String, app: String, action: String, tab: String): ByteArray = json(JSONObject().put("type", "launch").put("id", id).put("app", app).put("action", action).put("tab", tab))
+    /** Starts entry [app] (its [action], or "" for none) as launch [id], from no terminal tab. */
+    fun launch(id: String, app: String, action: String): ByteArray = json(JSONObject().put("type", "launch").put("id", id).put("app", app).put("action", action).put("tab", ""))
 
     fun launchCancel(id: String): ByteArray = json(JSONObject().put("type", "launch-cancel").put("id", id))
 
@@ -251,7 +248,7 @@ sealed interface GuiMessage {
         val app: String = "",
         /** The launch it was bound to when it first mapped, or "". */
         val launch: String = "",
-        /** "" for its own task, else the terminal tab it follows. */
+        /** The agent id of the terminal tab it was started from, or "". */
         val tab: String = "",
         /** The scale its pixel sizes were computed with; 0 from a compositor that didn't say. */
         val scale: Float = 0f,

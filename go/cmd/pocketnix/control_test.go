@@ -445,7 +445,7 @@ func fakeDump(state string, q url.Values) string {
 		if gui, err := os.ReadFile(filepath.Join(state, "control", "gui")); err == nil {
 			apps, _ := os.ReadFile(filepath.Join(state, "control", "apps"))
 			ids := strings.Fields(string(apps))
-			fmt.Fprintf(&out, "gui %s\ngui apps=[%s] recent=[] launcher=true launches=[]\n", strings.TrimSpace(string(gui)), strings.Join(ids, ", "))
+			fmt.Fprintf(&out, "gui %s\ngui apps=[%s] recent=[] launches=[]\n", strings.TrimSpace(string(gui)), strings.Join(ids, ", "))
 			for _, app := range fakeWindows(state) {
 				n, _ := os.ReadFile(filepath.Join(state, "control", "windows", app))
 				fmt.Fprintf(&out, "gui window %s '%s' app=%s launch= tab= host=WindowHost shown=true settings=null min=0x0@1.0 geometry=800x600 zoom=null seq=3 sent=null surfaces=[%s:toplevel:800x600]\n", n, app, app, n)
@@ -627,23 +627,23 @@ func TestControlTypesTextVerbatim(t *testing.T) {
 
 func TestControlMenuTargets(t *testing.T) {
 	for _, c := range []struct {
-		cmd       string
-		tab, chip int
-		main      bool
-		method    string
-		arg       string
+		cmd         string
+		tab, window int
+		main        bool
+		method      string
+		arg         string
 	}{
 		{"menu", 3, -1, false, "menu", "3"},
-		{"menu", -1, 0, false, "chip-menu", "0"},
+		{"menu", -1, 0, false, "window-menu", "0"},
 		{"menu", -1, -1, true, "main-menu", ""},
 		{"links", 3, -1, false, "links", "3"},
 		{"links", -1, 3, false, "", ""},
 		{"menu", 3, 3, false, "", ""},
 		{"menu", -1, -1, false, "", ""},
 	} {
-		method, arg, ok := menuTarget(c.cmd, c.tab, c.chip, c.main)
+		method, arg, ok := menuTarget(c.cmd, c.tab, c.window, c.main)
 		if ok != (c.method != "") || method != c.method || arg != c.arg {
-			t.Errorf("%s tab=%d chip=%d main=%v: got %q %q %v, want %q %q", c.cmd, c.tab, c.chip, c.main, method, arg, ok, c.method, c.arg)
+			t.Errorf("%s tab=%d window=%d main=%v: got %q %q %v, want %q %q", c.cmd, c.tab, c.window, c.main, method, arg, ok, c.method, c.arg)
 		}
 	}
 }
@@ -813,9 +813,9 @@ func TestControlPasteNamesItsTab(t *testing.T) {
 func TestControlShellPrintsTheStrip(t *testing.T) {
 	_, d := testControl(t)
 	if err := runControl([]string{"shell"}); err == nil || !strings.Contains(err.Error(), "unknown method shell") {
-		t.Errorf("an app without a shell: got %v", err)
+		t.Errorf("an app without the method: got %v", err)
 	}
-	want := `{"on":true,"host":"local","launcher":false,"held":false,"columns":[{"windows":[{"kind":"window","id":"i-1/4","title":"a, b} = 'ø'"}]}]}`
+	want := `{"host":"local","launcher":false,"held":false,"columns":[{"windows":[{"kind":"window","id":"i-1/4","title":"a, b} = 'ø'"}]}]}`
 	os.WriteFile(filepath.Join(d.state, "control-shell"), []byte(want), 0o644)
 	out, err := stdoutOf(t, func() error { return runControl([]string{"shell"}) })
 	if err != nil || out != want+"\n" {
@@ -844,23 +844,25 @@ func TestControlShellGoSendsItsTarget(t *testing.T) {
 	}
 }
 
-// An app without the shell has no shell line in its dump.
-func TestControlDumpReadsWithAndWithoutTheShellLine(t *testing.T) {
+// A transcript line that looks like the shell's own isn't taken for it.
+func TestControlDumpReadsTheShellLine(t *testing.T) {
 	c, d := testControl(t)
-	const head = "state=Running phase=Running(host=phone) link=Up host=phone\nguest reboots=2\n"
-	const tail = "tab 1 Pty(profile=shell) 'fish' running=true\n|1| shell on=true focus=1\n"
-	for _, shell := range []string{"", "shell on=true host=local held=false columns=1 unseen=0 focus=1\n"} {
-		d.setDump(head + shell + tail)
-		out, err := c.dump(-1, 0)
-		if err != nil || out != head+shell+tail {
-			t.Errorf("dump: got %q, %v", out, err)
-		}
-		if v := parseVM(out); v.reboots == nil || *v.reboots != 2 {
-			t.Errorf("reboots with shell line %q: got %v, want 2", shell, v.reboots)
-		}
-		if got, want := ownLine(out, regexp.MustCompile(`^shell .*focus=1$`)) != nil, shell != ""; got != want {
-			t.Errorf("a wait for the shell line %q: matched %v, want %v", shell, got, want)
-		}
+	const dump = "state=Running phase=Running(host=phone) link=Up host=phone\nguest reboots=2\n" +
+		"shell host=local held=false columns=1 unseen=0 focus=launcher\n" +
+		"tab 1 Pty(profile=shell) 'fish' running=true\n|1| shell host=local focus=1\n"
+	d.setDump(dump)
+	out, err := c.dump(-1, 0)
+	if err != nil || out != dump {
+		t.Errorf("dump: got %q, %v", out, err)
+	}
+	if v := parseVM(out); v.reboots == nil || *v.reboots != 2 {
+		t.Errorf("reboots: got %v, want 2", v.reboots)
+	}
+	if ownLine(out, regexp.MustCompile(`^shell .*focus=launcher$`)) == nil {
+		t.Error("a wait for the shell line didn't match it")
+	}
+	if l := ownLine(out, regexp.MustCompile(`shell .*focus=1$`)); l != nil {
+		t.Errorf("a wait for the shell line matched %q", l)
 	}
 }
 

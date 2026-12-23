@@ -37,8 +37,8 @@ commands:
         Without --tab, match the dump's own lines instead (state=…,
         engine …, gui window …), never a transcript
   close --tab <id>
-        close a terminal tab, as its × does: what still runs in it gets
-        a hangup
+        close a terminal tab, as Close in its menu does: what still runs in
+        it gets a hangup
   drop
         end every terminal tab's stream as a lost link would, leaving the
         app and the guest running: each tab shows the lost connection, and
@@ -47,11 +47,12 @@ commands:
         open a guest app as the launcher does (<app>: an id from dump's
         apps=), wait for a new window of it (60s; 0 doesn't wait) and
         print its gui window line; it opens only on a shown display
-  menu (--tab <id> | --chip <id> | --main) [<label>...]
+  menu (--tab <id> | --window <id> | --main) [<label>...]
         list a menu, one "<label><TAB><enabled|disabled>" line per entry, or
         the page the labels lead to; labels ending at an action run it (e.g.
-        "Open link…" <url>). --tab: the terminal's context menu; --chip: the
-        tab's long-press menu; --main: the ⋮ menu
+        "Open link…" <url>). --tab: the terminal's context menu; --window: the
+        terminal's own entries in the bar's menu, without Commands,
+        Compose and Close; --main: the app's there
   links --tab <id>
         the terminal's Open link… list, one URL per line, newest first
   rename --tab <id> <title>
@@ -68,8 +69,7 @@ commands:
         Paste does; needs the app in the foreground
   shell
         the shell's strip of terminals and windows as JSON, left to right,
-        with where its focus is; "on" is false while the shell is off
-        (knob shell true turns it on)
+        with where its focus is
   shell-go <id>|launcher|next|previous
         move the strip's focus as a person would: to a window by its id in
         shell's JSON (a terminal's is its tab id), to the launcher, or one
@@ -182,7 +182,7 @@ func runControl(args []string) error {
 		return err
 	case "menu", "links":
 		tab := sub.Int("tab", -1, "")
-		chip := sub.Int("chip", -1, "")
+		window := sub.Int("window", -1, "")
 		main := sub.Bool("main", false, "")
 		n := -1
 		if cmd == "links" {
@@ -191,7 +191,7 @@ func runControl(args []string) error {
 		if err := parseArgs(sub, rest, n); err != nil {
 			return err
 		}
-		method, arg, ok := menuTarget(cmd, *tab, *chip, *main)
+		method, arg, ok := menuTarget(cmd, *tab, *window, *main)
 		if !ok {
 			sub.Usage()
 			return errUsage
@@ -536,9 +536,9 @@ func appUID(dev adb.Device, pkg string) (string, error) {
 
 // menuTarget is the provider method and argument for a menu or links
 // command's target flags; ok is false unless exactly one fits the command.
-func menuTarget(cmd string, tab, chip int, main bool) (method, arg string, ok bool) {
+func menuTarget(cmd string, tab, window int, main bool) (method, arg string, ok bool) {
 	set := 0
-	for _, b := range []bool{tab >= 0, chip >= 0, main} {
+	for _, b := range []bool{tab >= 0, window >= 0, main} {
 		if b {
 			set++
 		}
@@ -550,8 +550,8 @@ func menuTarget(cmd string, tab, chip int, main bool) (method, arg string, ok bo
 		return cmd, strconv.Itoa(tab), true
 	case cmd != "menu":
 		return "", "", false
-	case chip >= 0:
-		return "chip-menu", strconv.Itoa(chip), true
+	case window >= 0:
+		return "window-menu", strconv.Itoa(window), true
 	default:
 		return "main-menu", "", true
 	}

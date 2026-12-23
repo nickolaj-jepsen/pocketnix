@@ -14,9 +14,9 @@ import dev.nickolaj.pocketnix.feature.terminal.R
 
 /**
  * Session-aware tabs: an OSC 9/777 notification from a tab nobody watches,
- * or a bell while the terminal screen isn't shown (the app in the background,
- * or a guest window or the launcher in front), becomes an Android
- * notification that opens that tab. Badges are [Tab.attention].
+ * or a bell while the shell isn't shown (the app in the background, or a
+ * popped-out guest window in front), becomes an Android notification that
+ * opens that tab. The dot in the bar is [Tab.attention].
  */
 class TabAlerts(private val context: Context, private val hostname: () -> String?) : Tabs.Alerts {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -70,7 +70,7 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
         /**
          * A notification asks to be seen, so it posts unless its tab is in
          * view; a bell is noisier (every failed completion rings), so it posts
-         * only while the terminal screen isn't [screenShown], at most once per
+         * only while the shell isn't [screenShown], at most once per
          * [BELL_EVERY_MS] a tab.
          */
         fun shouldNotify(watched: Boolean, screenShown: Boolean, bell: Boolean, sinceLastBellMs: Long?): Boolean = when {

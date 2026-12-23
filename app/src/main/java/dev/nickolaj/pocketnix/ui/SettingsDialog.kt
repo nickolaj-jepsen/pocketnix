@@ -46,7 +46,6 @@ import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.serves
-import dev.nickolaj.pocketnix.core.GuestRam
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
@@ -96,7 +95,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
                     for (section in SettingsSection.entries) {
-                        val shown = rows.filter { settingsSection(it) == section && (it.onlyWith == null || form.isOn(it.onlyWith)) }
+                        val shown = rows.filter { settingsSection(it) == section }
                         val folders = section == SettingsSection.GUEST && showFolders
                         if (shown.isEmpty() && !folders) continue
                         val folded = section == SettingsSection.DEVELOPER && !developerOpen
@@ -221,8 +220,6 @@ internal class KnobForm(private val values: KnobValues) {
     fun edit(row: KnobRow<*>, field: Any) {
         edits[row.knob] = field
     }
-
-    fun isOn(knob: Knob<Boolean>): Boolean = edits[knob] as Boolean? ?: values[knob]
 
     /** Whether every one of [rows] holds a value its knob takes. */
     fun valid(rows: List<KnobRow<*>>): Boolean = rows.all { it.value(field(it)) != null }

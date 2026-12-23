@@ -61,11 +61,11 @@ private fun Strip.arrive(n: Seen, list: StripEvent.Windows, batch: Long, gone: (
         copy(columns = columns.toMutableList().apply { add(spotFor(n, list, batch), Column(ColumnId(nextColumn), listOf(place))) }, nextColumn = nextColumn + 1)
     }
     val wasFocused = remembered?.isSaved(n.key.kind, n.saved) == true
-    val isNew = back == null && !list.existing
+    val isNew = back == null
     val takesFocus = wasFocused ||
         when (n.origin) {
-            Origin.User -> !list.existing
-            Origin.First -> !list.existing && focus == Focus.Launcher
+            Origin.User -> true
+            Origin.First -> focus == Focus.Launcher
             Origin.Restored -> false
             is Origin.Guest -> isNew && list.complete && follows(n, n.origin)
         }
@@ -97,7 +97,7 @@ private fun Strip.spotFor(n: Seen, list: StripEvent.Windows, batch: Long): Int {
         return after(terminal) { c -> c.windows.any { it.isOpenedBy(opener) } }
     }
     // Nobody asked for one of these just now, so it has nothing to do with the focused one.
-    if (n.origin == Origin.Restored || list.existing) return columns.size
+    if (n.origin == Origin.Restored) return columns.size
     val from = focusedPlace
     if (from == null || (n.origin != Origin.User && !from.sameApp(n))) return columns.size
     val focused = columns.indexOfFirst { Focus.On(it.id) == focus }

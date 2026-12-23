@@ -48,7 +48,7 @@ data class Wish(val key: WindowKey, val moves: Long)
 
 /** One guest's windows, in the order the person sees them. Changed only by [reduce]. */
 data class Strip(
-    /** The guest's id. */
+    /** The guest's id; empty until [StripStore] has loaded one. */
     val host: String,
     /** With the columns whose windows are all away, which aren't shown but keep their position: see [shown]. */
     val columns: List<Column> = emptyList(),
@@ -108,8 +108,8 @@ sealed interface StripEvent {
     /** Starts over with [host]'s strip. The windows come with the [Windows] that must follow. */
     data class Load(val host: String, val saved: SavedStrip?) : StripEvent
 
-    /** A [WindowList], whose meaning it has. [existing] windows were open before the strip was: whatever their origin, nobody opened them just now. */
-    data class Windows(val host: String, val kinds: Set<WindowKind>, val seen: List<Seen>, val away: Set<String>, val complete: Boolean, val existing: Boolean = false) : StripEvent
+    /** A [WindowList], whose meaning it has. */
+    data class Windows(val host: String, val kinds: Set<WindowKind>, val seen: List<Seen>, val away: Set<String>, val complete: Boolean) : StripEvent
 
     /** A finger took the strip. */
     data object Held : StripEvent
@@ -125,4 +125,4 @@ sealed interface StripEvent {
     data class Fullscreen(val key: WindowKey, val on: Boolean) : StripEvent
 }
 
-fun WindowList.event(existing: Boolean = false) = StripEvent.Windows(host, kinds, entries.map { Seen(it.key, it.saved, it.app, it.origin) }, away, complete, existing)
+fun WindowList.event() = StripEvent.Windows(host, kinds, entries.map { Seen(it.key, it.saved, it.app, it.origin) }, away, complete)

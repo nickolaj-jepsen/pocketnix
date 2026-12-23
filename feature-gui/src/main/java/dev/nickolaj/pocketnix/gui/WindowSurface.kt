@@ -145,7 +145,7 @@ class WindowSurface internal constructor(
             relayout()
             settingsChanged()
             // Docked moves and resizes come as two sizes in a row (the caption inset lands second), and
-            // the keyboard resizes a tab in steps.
+            // the keyboard resizes a page in steps.
             main.removeCallbacks(push)
             if (resized) main.postDelayed(push, RESIZE_DEBOUNCE_MS) else pushState()
         }

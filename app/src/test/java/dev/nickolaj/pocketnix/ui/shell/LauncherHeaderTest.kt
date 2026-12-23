@@ -1,7 +1,11 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.BANNER_AGENT_LATE
+import dev.nickolaj.pocketnix.BANNER_FAILED
+import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.AppEntry
 import dev.nickolaj.pocketnix.gui.LaunchState
@@ -22,6 +26,8 @@ class LauncherHeaderTest {
         guiEnabled: Boolean? = true,
         guiReady: Boolean = true,
         listed: Boolean = true,
+        desktopOnly: Boolean = false,
+        banners: List<Banner> = emptyList(),
         launch: LaunchState? = null
     ) = launcherHeader(
         GuestStatus(phase, boots),
@@ -30,6 +36,8 @@ class LauncherHeaderTest {
         guiReady,
         "gui.enable",
         listed,
+        desktopOnly,
+        banners,
         listOfNotNull(launch).map { Opening("l1", AppEntry("foot", "Foot"), "", false, it) }
     )
 
@@ -45,7 +53,9 @@ class LauncherHeaderTest {
 
     @Test
     fun aMachineIsConnectedToAndNotStarted() {
-        assertEquals("Connect", header(VmPhase.Stopped, boots = false).start)
+        val h = header(VmPhase.Stopped, boots = false)
+        assertEquals("Not connected. Tapping an app connects.", h.status)
+        assertEquals("Connect", h.start)
         assertEquals("Disconnect", header(VmPhase.Running("box"), boots = false).stop)
     }
 
@@ -105,6 +115,33 @@ class LauncherHeaderTest {
     @Test
     fun anEmptyListSaysHowToFillIt() {
         assertTrue(header(VmPhase.Stopped, listed = false).note!!.contains("gui.enable"))
+    }
+
+    @Test
+    fun aGuestWithADesktopAloneHasNoAppsToWaitFor() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Running("nixos"))) assertNull("$phase", header(phase, listed = false, desktopOnly = true).note)
+    }
+
+    @Test
+    fun aFailureIsSaidOnceAndKeepsWhatIsToDoAboutIt() {
+        val h = header(VmPhase.Failed("refused"), banners = listOf(Banner(BANNER_FAILED, "refused", listOf("Console", "Copy key").map { UiAction(it) {} }), Banner("other", "other")))
+        assertEquals("refused", h.failure)
+        assertEquals(listOf("Copy key"), h.failureActions.map { it.label })
+        assertEquals(listOf("other"), h.banners.map { it.id })
+    }
+
+    @Test
+    fun theConsolesPageShowsNeitherTheFailureNorTheWayToItself() {
+        val late = Banner(BANNER_AGENT_LATE, "late", listOf("Console", "Boot menu").map { UiAction(it) {} })
+        val shown = overConsole(listOf(Banner(BANNER_FAILED, "refused"), late))
+        assertEquals(listOf(BANNER_AGENT_LATE to listOf("Boot menu")), shown.map { b -> b.id to b.actions.map { it.label } })
+    }
+
+    /** The page has a button for that. */
+    @Test
+    fun noBannerOffersTheConsoleASecondTime() {
+        val h = header(VmPhase.AgentLate, banners = listOf(Banner(BANNER_AGENT_LATE, "late", listOf("Console", "Boot menu").map { UiAction(it) {} })))
+        assertEquals(listOf("Boot menu"), h.banners.single().actions.map { it.label })
     }
 
     @Test

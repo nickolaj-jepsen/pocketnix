@@ -36,7 +36,6 @@ class TerminalWindowsTest {
     private val cache = Files.createTempDirectory("terminal-windows").toFile()
     private val guests = mutableListOf<FakeGuest>()
     private val capabilities = MutableStateFlow(EngineCapabilities.REMOTE.copy(console = true))
-    private val shell = MutableStateFlow(true)
 
     @Volatile private var active: Pair<String, FakeGuest>? = null
     private val feature = TerminalFeature(
@@ -55,7 +54,7 @@ class TerminalWindowsTest {
         Knob("textSize", KnobType.INT, 20, Visibility.Always, KnobScope.LIVE, perGuest = false),
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), MutableStateFlow(0), capabilities, shell) }
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities) }
 
     @After
     fun tearDown() {
@@ -198,15 +197,10 @@ class TerminalWindowsTest {
         }
     }
 
-    private fun menuIds() = harness.onHost { ui.menuEntries.value.map { it.id }.toSet() }
-
     @Test
-    fun theAppsMenuHasThePaletteAndTheComposerOnlyOutsideTheShell() {
-        harness.awaitTrue("the shell's menu") { ui.menuEntries.value.isNotEmpty() }
-        assertEquals(setOf(MENU_REOPEN_ENDED, MENU_KEEP_SCREEN_ON), menuIds())
-        shell.value = false
-        harness.awaitTrue("the old menu") { ui.menuEntries.value.size == 4 }
-        assertEquals(setOf(MENU_REOPEN_ENDED, MENU_KEEP_SCREEN_ON, MENU_COMMANDS, STATUS_COMPOSER), menuIds())
+    fun theAppsMenuHasNeitherThePaletteNorTheComposer() {
+        harness.awaitTrue("the app's menu") { ui.menuEntries.value.isNotEmpty() }
+        assertEquals(setOf(MENU_REOPEN_ENDED, MENU_KEEP_SCREEN_ON), harness.onHost { ui.menuEntries.value.map { it.id }.toSet() })
     }
 
     @Test

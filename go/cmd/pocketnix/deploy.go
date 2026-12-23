@@ -783,7 +783,7 @@ echo "restarts $(%[1]s show -P NRestarts %[2]s)"
 }
 
 // deployRecovery is the way back when a restart leaves the guest out of ssh's reach.
-const deployRecovery = "If ssh no longer reaches the guest, restart the VM from the app, or reboot from its console tab: the drop-in lives in /run, so the guest's own system comes back."
+const deployRecovery = "If ssh no longer reaches the guest, restart the VM from the app, or reboot from its console: the drop-in lives in /run, so the guest's own system comes back."
 
 // parseRestarts is an NRestarts value, nil when the guest's systemd doesn't give one.
 func parseRestarts(val string) *int64 {
