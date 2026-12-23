@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.WindowKey
@@ -24,6 +25,7 @@ class AppOpenerTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
     private val foot = AppEntry("foot", "Foot")
     private val strip = MutableStateFlow(Strip("phone"))
+    private val guest = MutableStateFlow<GuestRecord>(GuestRecord.Local("Phone", "avf"))
     private var n = 0
     private val launches = Launches({}) { "l${++n}" }
 
@@ -33,7 +35,7 @@ class AppOpenerTest {
     private var raises = false
     private val desktop = CompletableDeferred<() -> Unit>()
 
-    private val opener = AppOpener(scope, strip, ::send, { missing }, ::openApp, launches, { id -> key("$id").takeIf { strip.value.columnOf(it) != null } }) { desktop.await() }
+    private val opener = AppOpener(scope, strip, ::send, guest, { missing }, ::openApp, launches, { id -> key("$id").takeIf { strip.value.columnOf(it) != null } }) { desktop.await() }
 
     @After fun end() = scope.cancel()
 
@@ -197,6 +199,23 @@ class AppOpenerTest {
         opener.open(foot, "server")
         launches.guestChanged()
         assertEquals(emptyList<String>(), ids())
+    }
+
+    @Test
+    fun aFailedLaunchIsNotShownOnTheNextGuest() {
+        opener.open(foot)
+        launches.failed(GuiMessage.LaunchFailed("l1", LaunchState.EXEC, "no such file"))
+        guest.value = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "10.0.0.2", 22, "me", "", null)
+        assertEquals(emptyList<String>(), ids())
+        assertNull(launches["l1"])
+    }
+
+    @Test
+    fun aFailedLaunchStaysWhenItsGuestIsRenamed() {
+        opener.open(foot)
+        launches.failed(GuiMessage.LaunchFailed("l1", LaunchState.EXEC, "no such file"))
+        guest.value = GuestRecord.Local("My phone", "avf")
+        assertEquals(listOf("l1"), ids())
     }
 
     @Test

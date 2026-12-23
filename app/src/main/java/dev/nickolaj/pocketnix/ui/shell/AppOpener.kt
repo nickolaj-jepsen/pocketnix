@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.guard
@@ -14,6 +15,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +32,8 @@ internal class AppOpener(
     private val scope: CoroutineScope,
     private val strip: StateFlow<Strip>,
     private val send: (StripEvent) -> Unit,
+    /** The active one. */
+    guest: StateFlow<GuestRecord>,
     /** Starts the guest if it's off; what it still needs when it can't. */
     private val startGuest: () -> List<Requirement>,
     /** [dev.nickolaj.pocketnix.gui.GuiSession.openApp]. */
@@ -54,6 +60,13 @@ internal class AppOpener(
     }
 
     private val following = HashMap<String, Following>()
+
+    init {
+        scope.launch {
+            // [LaunchState.SWITCHED] comes only to those that hadn't ended.
+            guest.map { it.id }.distinctUntilChanged().drop(1).collect { guard("launches of another guest") { forgetFailed() } }
+        }
+    }
 
     /**
      * Opens [app] as [openApp] does, or goes on waiting for it if it's on its way. Its window takes the focus only if the
@@ -143,6 +156,10 @@ internal class AppOpener(
 
             else -> _openings.update { all -> all.map { if (it.id == id) it.copy(state = s) else it } }
         }
+    }
+
+    private fun forgetFailed() {
+        for (o in _openings.value) if (o.state is LaunchState.Failed) drop(o.id)
     }
 
     private fun drop(id: String) {

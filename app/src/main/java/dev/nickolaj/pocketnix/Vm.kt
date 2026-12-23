@@ -495,7 +495,7 @@ class Vm internal constructor(
 
     /** Opens the guest's apps for the shell's launcher page and its overview. */
     internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->
-        AppOpener(scope, strip.strip, strip::send, ::startIfReady, gui.wayland::openApp, gui.wayland.launches, gui::keyOf) {
+        AppOpener(scope, strip.strip, strip::send, active.guest, ::startIfReady, gui.wayland::openApp, gui.wayland.launches, gui::keyOf) {
             gui.active.first { it.launcher == null }::open
         }
     }
