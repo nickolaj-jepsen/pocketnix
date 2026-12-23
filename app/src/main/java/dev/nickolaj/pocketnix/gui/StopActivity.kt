@@ -19,8 +19,9 @@ class StopActivity :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val question = vm.stopQuestion()
-        if (question == null) {
-            vm.stop()
+        val step = stopStep(question, recreated = savedInstanceState != null)
+        if (step != StopStep.ASK) {
+            if (step == StopStep.STOP) vm.stop()
             finish()
             return
         }
@@ -35,6 +36,18 @@ class StopActivity :
     companion object {
         fun intent(context: Context): Intent = Intent(context, StopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+}
+
+internal enum class StopStep { ASK, STOP, LEAVE }
+
+/**
+ * What a [StopActivity] does about its [question], null for none. One that Android [recreated], as for a rotation, had
+ * asked and got no answer: with nothing left to lose it still doesn't stop unasked.
+ */
+internal fun stopStep(question: String?, recreated: Boolean): StopStep = when {
+    question != null -> StopStep.ASK
+    recreated -> StopStep.LEAVE
+    else -> StopStep.STOP
 }
 
 /**

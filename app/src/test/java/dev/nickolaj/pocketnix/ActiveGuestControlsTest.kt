@@ -5,7 +5,9 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.gui.StopStep
 import dev.nickolaj.pocketnix.gui.stopQuestion
+import dev.nickolaj.pocketnix.gui.stopStep
 import dev.nickolaj.pocketnix.provision.diskInUse
 import dev.nickolaj.pocketnix.service.hostNotice
 import dev.nickolaj.pocketnix.service.hostText
@@ -210,6 +212,13 @@ class ActiveGuestControlsTest {
             assertNotNull(stopQuestion(emptyList(), terminals = true, power = power, keepsTerminals = true, name = "Desk"))
             assertTrue("Firefox" in stopQuestion(listOf("Firefox"), terminals = false, power = power, keepsTerminals = true, name = "Desk")!!)
         }
+    }
+
+    @Test
+    fun aQuestionLeftUnansweredStopsNothing() {
+        assertEquals(StopStep.STOP, stopStep(question = null, recreated = false))
+        assertEquals(StopStep.LEAVE, stopStep(question = null, recreated = true))
+        for (recreated in listOf(true, false)) assertEquals(StopStep.ASK, stopStep("Stop?", recreated))
     }
 
     @Test
