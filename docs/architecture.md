@@ -131,7 +131,9 @@ agent and the app each list theirs.
   predicate's to decide.
 - UI: `Feature.ui` (`core.FeatureUi`) contributes to the main screen, which
   draws the union. No contributor can state its place among the others', so
-  `mainUiOrder` in `:app` holds it.
+  `mainUiOrder` in `:app` holds it. With the `shell` knob on, the main screen is
+  `ShellRoot` instead of `MainScreen`: it shows `FeatureUi.windows` in place of the tabs,
+  and their order is `StripStore`'s, as the person can change it.
 - What a feature keeps of the active guest beyond its link follows a switch
   through `core.GuestScoped`.
 - Activities and providers in a feature module reach their feature through the

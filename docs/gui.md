@@ -3,7 +3,7 @@
 Wayland apps in the guest can show as Android windows next to the terminal.
 Android is the window manager: every guest window is an Android task (a
 freeform window when docked) or a tab beside a terminal. There is no
-pocketnix desktop.
+pocketnix desktop. The [shell](#the-shell), a setting of debug builds, changes that.
 
 ```nix
 pocketnix.guest.gui = {
@@ -40,6 +40,27 @@ flowchart LR
 - Dialogs draw inside their parent's window, never as Recents cards.
 - Single-instance apps (Firefox, anything D-Bus-activated) open wherever their
   running process is.
+
+## The shell
+
+With the `shell` knob on ("New shell" in the settings' developer section), the
+main screen is one strip of pages: every terminal and guest window beside each
+other, with the launcher last. It's meant to give both one way to move, open and
+close, where tabs and Android tasks each have their own.
+
+- A window opens in the strip, beside the terminal that started it, and not as a
+  task or a tab. Its menu still moves it to its own window.
+- A swipe from the screen's left or right edge moves the strip, as does one along
+  the bar. The `shell.edges` knob leaves the edges to Android and the apps.
+- A swipe up on the bar opens the overview.
+- Back goes one page to the left, and leaves the app at the first. It never closes
+  a window or reaches the app in it.
+- An app with the full screen gets the edges too. A swipe up from the bottom
+  brings the bar, and Back or a touch on the app takes it away.
+- On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
+  the guest; `ShellKeys` has the keys.
+- The order is kept for each guest over a restart of the app, but not over one of
+  the guest.
 
 ## Size
 
