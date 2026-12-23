@@ -1,0 +1,127 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Requirement
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.gui.AppEntry
+import dev.nickolaj.pocketnix.gui.LaunchState
+import dev.nickolaj.pocketnix.gui.SplashStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LauncherHeaderTest {
+    private val disk = Requirement("disk", satisfied = false, fix = "Push a disk image")
+
+    private fun header(
+        phase: VmPhase,
+        boots: Boolean = true,
+        missing: List<Requirement> = emptyList(),
+        guiEnabled: Boolean? = true,
+        guiReady: Boolean = true,
+        listed: Boolean = true,
+        launch: LaunchState? = null
+    ) = launcherHeader(
+        GuestStatus(phase, boots),
+        missing,
+        guiEnabled,
+        guiReady,
+        "gui.enable",
+        listed,
+        listOfNotNull(launch).map { Opening("l1", AppEntry("foot", "Foot"), "", false, it) }
+    )
+
+    @Test
+    fun aStoppedGuestCanBeStarted() {
+        val h = header(VmPhase.Stopped)
+        assertEquals("The VM is off. Tapping an app starts it.", h.status)
+        assertEquals(Light.OFF, h.light)
+        assertEquals("Start", h.start)
+        assertNull(h.stop)
+        assertFalse(h.terminals)
+    }
+
+    @Test
+    fun aMachineIsConnectedToAndNotStarted() {
+        assertEquals("Connect", header(VmPhase.Stopped, boots = false).start)
+        assertEquals("Disconnect", header(VmPhase.Running("box"), boots = false).stop)
+    }
+
+    @Test
+    fun aStartingGuestCanBeStopped() {
+        for (phase in listOf(VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate)) {
+            val h = header(phase)
+            assertEquals("$phase", Light.BUSY, h.light)
+            assertEquals("$phase", "Stop", h.stop)
+            assertNull("$phase", h.start)
+            assertFalse("$phase", h.terminals)
+        }
+    }
+
+    @Test
+    fun aStoppingGuestOffersNeither() {
+        val h = header(VmPhase.Stopping)
+        assertNull(h.start)
+        assertNull(h.stop)
+    }
+
+    @Test
+    fun aRunningGuestOpensTerminals() {
+        val h = header(VmPhase.Running("nixos"))
+        assertEquals("Running · nixos", h.status)
+        assertEquals(Light.ON, h.light)
+        assertEquals("Stop", h.stop)
+        assertNull(h.start)
+        assertTrue(h.terminals)
+        assertNull(h.note)
+    }
+
+    @Test
+    fun whatIsMissingTakesThePlaceOfStart() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("no disk"))) {
+            val h = header(phase, missing = listOf(disk), listed = false)
+            assertTrue("$phase", h.needs)
+            assertNull("$phase", h.start)
+            assertNull("$phase", h.note)
+        }
+    }
+
+    @Test
+    fun whatIsMissingWaitsWhileTheGuestRuns() {
+        assertFalse(header(VmPhase.Running(null), missing = listOf(disk)).needs)
+    }
+
+    @Test
+    fun aFailedStartSaysWhyAndCanBeTriedAgain() {
+        val h = header(VmPhase.Failed("out of memory"))
+        assertEquals("The VM failed", h.status)
+        assertEquals("out of memory", h.failure)
+        assertEquals("Try again", h.start)
+        assertEquals(Light.FAILED, h.light)
+    }
+
+    @Test
+    fun anEmptyListSaysHowToFillIt() {
+        assertTrue(header(VmPhase.Stopped, listed = false).note!!.contains("gui.enable"))
+    }
+
+    @Test
+    fun aGuestWithoutGuiSaysSoThoughItsAppsAreKnown() {
+        assertEquals("GUI apps are off in this guest (gui.enable).", header(VmPhase.Running("nixos"), guiEnabled = false).note)
+    }
+
+    @Test
+    fun aLaunchSaysHowFarItIs() {
+        assertEquals(LaunchLine("l1", "Foot", SplashStatus("Starting the VM…")), header(VmPhase.Booting, launch = LaunchState.Pending).launches.single())
+        assertEquals("Starting Foot…", header(VmPhase.Running("nixos"), launch = LaunchState.Started).launches.single().status.text)
+    }
+
+    @Test
+    fun aFailedLaunchCanBeTriedAgain() {
+        val status = header(VmPhase.Running("nixos"), launch = LaunchState.Failed(LaunchState.EXEC, "no such file")).launches.single().status
+        assertTrue(status.failed)
+        assertTrue(status.canRetry)
+    }
+}

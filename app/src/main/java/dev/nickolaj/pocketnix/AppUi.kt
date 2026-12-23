@@ -196,7 +196,7 @@ class AppUi(
     /** Why no checkpoint can be made or gone back to now, or null. */
     private val checkpointBlocker: () -> String? = { null },
     /** Shows the console tab. */
-    private val showConsole: () -> Unit = {},
+    val showConsole: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
