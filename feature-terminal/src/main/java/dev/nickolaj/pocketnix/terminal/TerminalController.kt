@@ -50,8 +50,14 @@ internal class TerminalController(
             if (field == on) return
             field = on
             container?.descendantFocusability = focusability()
-            if (!on) releaseHeld()
+            if (!on) {
+                releaseHeld()
+                keyboardAwaitsWindow = false
+            }
         }
+
+    // Android ignores a keyboard asked for while a menu still has the window focus.
+    private var keyboardAwaitsWindow = false
 
     /** Whether the view keeps the screen on while it shows. */
     var keepScreenOn = settings.keepScreenOn
@@ -109,6 +115,7 @@ internal class TerminalController(
             super.onWindowFocusChanged(hasWindowFocus)
             // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
             if (!hasWindowFocus) releaseHeld()
+            if (hasWindowFocus && keyboardAwaitsWindow) post { guard("the awaited keyboard") { showKeyboard() } }
         }
 
         // The view focus stays here until something else takes it.
@@ -125,6 +132,8 @@ internal class TerminalController(
             val v = s.view
             v.isFocusable = true
             v.isFocusableInTouchMode = true
+            // It would grey the whole terminal while a hardware keyboard is used.
+            v.defaultFocusHighlightEnabled = false
             v.setOnFocusChangeListener { _, focused -> if (!focused) releaseHeld() }
             v.visibility = View.GONE
             frame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -229,9 +238,17 @@ internal class TerminalController(
         if (v.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
             imm.hideSoftInputFromWindow(v.windowToken, 0)
         } else {
-            v.requestFocus()
-            imm.showSoftInput(v, 0)
+            showKeyboard()
         }
+    }
+
+    /** Opens the keyboard for the terminal, once its window has the focus. */
+    fun showKeyboard() {
+        if (!active) return
+        val v = surface?.view ?: return
+        v.requestFocus()
+        keyboardAwaitsWindow = !v.hasWindowFocus()
+        if (!keyboardAwaitsWindow) context.getSystemService(InputMethodManager::class.java)?.showSoftInput(v, 0)
     }
 
     /**

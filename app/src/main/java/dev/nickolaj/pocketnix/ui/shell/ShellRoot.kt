@@ -172,7 +172,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         if (p != null && chrome.footer) {
             key(p) {
                 CompositionLocalProvider(LocalExtraKeysPill provides MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() }
+                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() }
                 }
             }
         }

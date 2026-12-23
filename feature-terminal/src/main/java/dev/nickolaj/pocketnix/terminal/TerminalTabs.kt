@@ -109,6 +109,11 @@ internal class TerminalTabs(
         TerminalPage(context, host, tab, terminal, this, settings, actions, scope, post).also { pages += it }
     }
 
+    /** Opens the keyboard for the page the person works in. */
+    fun showKeyboard() {
+        focusedPage?.controller?.showKeyboard()
+    }
+
     /** What the person has written for tab [tab] in the composer and not sent. */
     fun draft(tab: Int): MutableState<String> = drafts.getOrPut(tab) { mutableStateOf("") }
 

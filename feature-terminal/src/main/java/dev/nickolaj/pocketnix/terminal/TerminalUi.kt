@@ -228,8 +228,14 @@ class TerminalUi(
 
     private fun windowMenu(tab: Tab): List<MenuEntry> {
         val link = control.link.value
-        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, composerOpen.value, ::openPalette, ::toggleComposer) else emptyList()
+        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, composerOpen.value, ::openPalette, ::toggleComposerInPage) else emptyList()
         return chipMenu(tab) + tools + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
+    }
+
+    // A page shows the composer only above the keyboard.
+    private fun toggleComposerInPage() {
+        toggleComposer()
+        if (composerOpen.value) screen.showKeyboard()
     }
 
     private fun closeWindow(tab: Tab) = guard("closing the terminal") {
