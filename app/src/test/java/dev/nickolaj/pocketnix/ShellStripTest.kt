@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiWire
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import java.nio.file.Files
@@ -177,7 +178,39 @@ class ShellStripTest {
         awaitOldTabs(*old("gui.window:4"))
     }
 
-    /** `select`, `paste` and `reopen` over control show their tab this way. */
+    /** Loses the stream of every terminal, and waits for the end the JVM's Handler never delivers. */
+    private fun loseTerminals() {
+        rig.onMain { terminal.tabs.disconnectAll() }
+        rig.await("the terminals' end") {
+            terminal.tabs.all().filter { it.kind is Tab.Kind.Pty }.onEach { (it.model as TermuxModel).drainOutput() }.all { it.ended }
+        }
+    }
+
+    @Test
+    fun aTabReopenedOverControlTakesTheStripToItsPlace() {
+        turn(on = true)
+        boot()
+        newTerminal()
+        awaitStrip("t-1", "t-2", focus = "t-2")
+        loseTerminals()
+        rig.onMain { reopen(terminal, store.strip.value, 1) }
+        awaitStrip("t-1", "t-2", focus = "t-1")
+    }
+
+    @Test
+    fun aTabReopenedOverControlLeavesTheOldScreensSelection() {
+        boot()
+        newTerminal()
+        rig.await("the second terminal") { ids() == listOf("t-1", "t-2") }
+        loseTerminals()
+        val selected = rig.onMain {
+            reopen(terminal, store.strip.value, 1)
+            terminal.tabs.selected.value
+        }
+        assertEquals(2, selected)
+    }
+
+    /** `select` and `paste` over control show their tab this way. */
     @Test
     fun aSelectedTabTakesTheStripToItsPlace() {
         turn(on = true)

@@ -164,6 +164,16 @@ internal fun stripTarget(strip: Strip, to: String): Target {
 private const val STRIP_LAUNCHER = "launcher"
 
 /**
+ * Starts ended tab [id] again; in the shell, whose [strip] this is, it's picked too.
+ *
+ * @throws IllegalStateException when it can't start
+ */
+internal fun reopen(terminal: TerminalFeature, strip: Strip, id: Int) {
+    terminal.reopenTab(id) ?: error("the agent can't be reached")
+    if (strip.on) terminal.tabs.select(id)
+}
+
+/**
  * Debug builds' scripted checks over adb, answered to the caller rather
  * than in logcat, so they work with the phone locked too. `pocketnix
  * control` wraps them.
@@ -293,10 +303,7 @@ class ControlProvider : ContentProvider() {
                 "reopen" -> {
                     val t = onMain { tab(vm, tabId(arg ?: error("reopen needs a tab id"))) }
                     if (!t.ended) error("tab ${t.id} hasn't ended")
-                    onMain {
-                        terminal.reopenTab(t.id) ?: error("the agent can't be reached")
-                        if (vm.strip.strip.value.on) terminal.tabs.select(t.id)
-                    }
+                    onMain { reopen(terminal, vm.strip.strip.value, t.id) }
                 }
 
                 "close" -> {
