@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.terminal
 
-import android.content.Context
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.Knob
@@ -10,7 +9,6 @@ import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,15 +18,8 @@ import org.junit.Test
 
 /** One view among several: which tab it has, when it's drawn, and what it leaves behind. */
 class TerminalControllerTest {
-    // Termux's models, in surfaces that need no screen.
-    private class Engine(override val id: String) : TerminalEngine by TermuxEngine {
-        val made = mutableListOf<FakeSurface>()
-
-        override fun surface(context: Context, client: TerminalSurface.Client): TerminalSurface = FakeSurface().also { made += it }
-    }
-
-    private val plain = Engine("plain")
-    private val other = Engine("other")
+    private val plain = FakeEngine("plain")
+    private val other = FakeEngine("other")
     private var next = plain
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { next })
     private val modifiers = Modifiers()
@@ -40,7 +31,7 @@ class TerminalControllerTest {
 
     private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers) {}.also { it.create() }
 
-    private fun open(engine: Engine = plain): Tab {
+    private fun open(engine: FakeEngine = plain): Tab {
         next = engine
         return tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
     }
@@ -91,6 +82,26 @@ class TerminalControllerTest {
         assertSame(other.made.single(), tabs.surfaces.surfaceOf(after.model))
         c.show(before)
         assertSame(plain.made.single(), tabs.surfaces.surfaceOf(before.model))
+    }
+
+    @Test
+    fun aHeldKeyIsLetGoWhenTheViewIsNoLongerTheActiveOne() {
+        val c = controller()
+        modifiers.hold(Modifier.CTRL, true)
+        c.active = false
+        assertFalse(modifiers.active(Modifier.CTRL))
+    }
+
+    @Test
+    fun aTextSizeFromAnotherViewReachesEverySurfaceAndIsNotTold() {
+        val told = mutableListOf<Int>()
+        val c = controller().apply { onTextSize = { told += it } }
+        c.show(open(plain))
+        c.show(open(other))
+        c.setTextSize(31)
+        assertEquals(31, plain.made.single().textPx)
+        assertEquals(31, other.made.single().textPx)
+        assertEquals(emptyList<Int>(), told)
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -40,8 +41,26 @@ internal class TerminalController(
             surface?.let { tabs.surfaces.setVisible(it, on) }
         }
 
+    /** Whether the view is the one the person works in. Otherwise it takes neither the view focus nor keys, and leaves the keyboard alone. */
+    var active = true
+        set(on) {
+            field = on
+            container?.descendantFocusability = focusability()
+            if (!on) releaseHeld()
+        }
+
+    /** Whether the view keeps the screen on while it shows. */
+    var keepScreenOn = settings.keepScreenOn
+        set(on) {
+            field = on
+            container?.keepScreenOn = on
+        }
+
     /** The view all the surfaces are in, while there is one. */
     val view: View? get() = container
+
+    /** The model the view has; null before the first [show], and once another view took it. */
+    val model: TerminalModel? get() = surface?.model
 
     private var textSize = settings.textSize.takeIf { it > 0 }
         ?: (DEFAULT_TEXT_DP * context.resources.displayMetrics.density).toInt()
@@ -51,6 +70,12 @@ internal class TerminalController(
 
     /** The terminal's context menu is wanted at view-relative pixels: More… on a selection, or a right-click. */
     var onContextMenu: (x: Float, y: Float) -> Unit = { _, _ -> }
+
+    /** The user changed the text size, to these pixels. */
+    var onTextSize: (px: Int) -> Unit = {}
+
+    /** See [TerminalSurface.Client.drawn]. */
+    var onDrawn: () -> Unit = {}
 
     /** The text selected when More… was chosen, until [clearStoredSelection]. */
     fun storedSelection(): String? = surface?.storedSelection
@@ -65,9 +90,13 @@ internal class TerminalController(
     private val client = Client()
 
     fun create(): View = Container().also { frame ->
-        frame.keepScreenOn = settings.keepScreenOn
+        frame.keepScreenOn = keepScreenOn
+        frame.descendantFocusability = focusability()
         container = frame
     }
+
+    // Blocked at the frame, as the engines' views ask for the focus themselves at a touch.
+    private fun focusability() = if (active) ViewGroup.FOCUS_BEFORE_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
 
     // Not a listener on the window, which would keep every released controller for as long as the window lives.
     @SuppressLint("ViewConstructor")
@@ -77,6 +106,9 @@ internal class TerminalController(
             // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
             if (!hasWindowFocus) releaseHeld()
         }
+
+        // The view focus stays here until something else takes it.
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean = active && super.dispatchKeyEvent(event)
     }
 
     // A surface's view takes time and memory, so an engine no tab has shown has none.
@@ -100,8 +132,7 @@ internal class TerminalController(
     fun release() {
         for (s in surfaces.values) guard("detaching the terminal") { tabs.surfaces.detach(s) }
         view?.removeCallbacks(applyTextSize)
-        if (textSizePending) settings.textSize = textSize
-        textSizePending = false
+        if (textSizePending) saveTextSize()
         surface = null
         surfaces.clear()
         container = null
@@ -115,9 +146,28 @@ internal class TerminalController(
     // A size change reflows the whole scrollback: apply a pinch's at most every [TEXT_SIZE_DELAY_MS].
     private var textSizePending = false
     private val applyTextSize = Runnable {
+        saveTextSize()
+        surfaces.values.forEach { it.setTextSize(textSize) }
+    }
+
+    private fun saveTextSize() {
         textSizePending = false
         settings.textSize = textSize
-        surfaces.values.forEach { it.setTextSize(textSize) }
+        onTextSize(textSize)
+    }
+
+    /** Takes over the text size set in another view. */
+    fun setTextSize(px: Int) {
+        if (px == textSize && !textSizePending) return
+        view?.removeCallbacks(applyTextSize)
+        textSizePending = false
+        textSize = px
+        surfaces.values.forEach { it.setTextSize(px) }
+    }
+
+    /** Gives the shown tab the view focus. */
+    fun focus() {
+        surface?.view?.requestFocus()
     }
 
     /** Shows [tab], which leaves any other controller's view, and with [focus] gives it the keys. */
@@ -135,7 +185,7 @@ internal class TerminalController(
         tabs.surfaces.redraw(tab.model)
         tabs.surfaces.setVisible(s, visible)
         // Otherwise a hardware keyboard types into whichever button was last focused.
-        if (focus) s.view.requestFocus()
+        if (focus) focus()
     }
 
     fun setTypeface(t: Typeface?) {
@@ -167,6 +217,7 @@ internal class TerminalController(
 
     /** Opens the phone keyboard on the current tab, or hides it when it's up. */
     fun toggleKeyboard() {
+        if (!active) return
         val v = surface?.view ?: return
         val imm = context.getSystemService(InputMethodManager::class.java) ?: return
         if (v.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true) {
@@ -192,6 +243,8 @@ internal class TerminalController(
     }
 
     private inner class Client : TerminalSurface.Client {
+        override fun drawn() = onDrawn()
+
         override fun onScale(scale: Float): Float {
             if (scale < 0.9f || scale > 1.1f) {
                 val px = (textSize * scale).toInt().coerceIn(MIN_TEXT_PX, MAX_TEXT_PX)
@@ -213,7 +266,7 @@ internal class TerminalController(
             when (val action = tapAction(s.hyperlinkAt(x, y), s.model?.mouseTracking == true)) {
                 is TapAction.Open -> onOpenLink(action.url)
 
-                TapAction.Keyboard -> {
+                TapAction.Keyboard -> if (active) {
                     s.view.requestFocus()
                     context.getSystemService(InputMethodManager::class.java)?.showSoftInput(s.view, 0)
                 }

@@ -189,6 +189,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             selection.render(grid)
         }
         m.counters.drew(start)
+        client.drawn()
     }
 
     private fun updateBlink() = blink.update(model != null && isAttachedToWindow && isShown && hasWindowFocus() && isFocused && grid.cursorVisible && grid.cursorBlinking && grid.cursorRow >= 0)

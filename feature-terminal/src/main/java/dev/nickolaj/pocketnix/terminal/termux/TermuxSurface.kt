@@ -80,7 +80,10 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun onDraw(canvas: Canvas) {
             val start = System.nanoTime()
             super.onDraw(canvas)
-            model?.counters?.drew(start)
+            model?.let {
+                it.counters.drew(start)
+                client.drawn()
+            }
         }
     }
 

@@ -65,6 +65,9 @@ interface TerminalSurface {
 
     /** What the screen answers for the view. */
     interface Client {
+        /** The attached model was drawn, on screen or into a picture. */
+        fun drawn()
+
         /** A pinch by [scale]: returns the scale still to apply, 1 once it took effect. */
         fun onScale(scale: Float): Float
 
