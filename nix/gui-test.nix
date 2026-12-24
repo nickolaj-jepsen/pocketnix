@@ -287,6 +287,8 @@ in
         terminal.profiles.env.command = ''printf 'wayland:%s ozone:%s tab:%s\n' "$WAYLAND_DISPLAY" "$NIXOS_OZONE_WL" "$POCKETNIX_TAB"'';
       };
       environment.systemPackages = [pkgs.foot];
+      # For the user's own theme, whose changes need its service.
+      programs.dconf.enable = true;
       # Neither root nor the session user: the compositor must refuse it.
       users.users.third.isNormalUser = true;
       virtualisation.memorySize = 2048;
@@ -445,9 +447,10 @@ in
               return json.loads(out)["data"][0]["data"]
 
           # The user's own setting, which the GTK backend reads, counts until the phone has said.
-          phone.succeed("printf \"[org/gnome/desktop/interface]\\ncolor-scheme='prefer-light'\\n\" >/run/theme.ini")
-          phone.succeed(user("sh -c 'mkdir -p ~/.config/dconf /tmp/theme.d && cp /run/theme.ini /tmp/theme.d/'"))
-          phone.succeed(user("sh -c '${pkgs.dconf}/bin/dconf compile ~/.config/dconf/user /tmp/theme.d'"))
+          def own_scheme(value):
+              phone.succeed(user(f"dconf write /org/gnome/desktop/interface/color-scheme \"'{value}'\""))
+
+          own_scheme("prefer-light")
           phone.wait_until_succeeds(user(
               "busctl --user get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings version"
           ), timeout=60)
@@ -456,14 +459,24 @@ in
               "systemd-run --user --unit=theme-signals busctl --user --json=short monitor"
               " --match=\"type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'\""
           ))
-          phone.wait_until_succeeds("journalctl -b _SYSTEMD_USER_UNIT=theme-signals.service | grep -q 'Monitoring bus'", timeout=30)
+          def signalled():
+              out = phone.succeed("journalctl -b -o cat _SYSTEMD_USER_UNIT=theme-signals.service")
+              sent = [json.loads(line)["payload"]["data"] for line in out.splitlines() if line.startswith("{")]
+              return [value["data"] for namespace, key, value in sent if (namespace, key) == ("org.freedesktop.appearance", "color-scheme")]
+
+          def monitoring(_):
+              phone.succeed(user("busctl --user emit /probe org.freedesktop.portal.Settings SettingChanged ssv probe probe u 0"))
+              return "probe" in phone.succeed("journalctl -b -o cat _SYSTEMD_USER_UNIT=theme-signals.service")
+
+          retry(monitoring, timeout_seconds=30)
           phone.succeed(f"""systemd-run --unit=theme-dark {A} host-state '{{"online":true,"dark":true}}'""")
-          phone.wait_until_succeeds(
-              "journalctl -b -o cat _SYSTEMD_USER_UNIT=theme-signals.service | grep '\"color-scheme\"' | grep '\"data\":1' >/dev/null", timeout=30
-          )
+          retry(lambda _: signalled() == [1], timeout_seconds=30)
           assert setting("org.freedesktop.appearance", "color-scheme") == 1
+          # A later change of the user's own, which the portal passes on to running apps, doesn't stand.
+          own_scheme("default")
+          retry(lambda _: signalled() == [1, 0, 1], timeout_seconds=30)
           # Every other key is still the GTK backend's.
-          assert setting("org.gnome.desktop.interface", "color-scheme") == "prefer-light"
+          assert setting("org.gnome.desktop.interface", "color-scheme") == "default"
           phone.succeed("systemctl stop theme-dark")
           assert setting("org.freedesktop.appearance", "color-scheme") == 1, "it stays without the app"
           phone.succeed(f"""systemd-run --unit=theme-light {A} host-state '{{"online":true,"dark":false}}'""")

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -40,6 +41,7 @@ type appearance struct {
 	// hostState is the file the agent keeps [protocol.HostState] in.
 	hostState string
 
+	// mu is held over a signal too, so that the last one sent is of the latest scheme.
 	mu sync.Mutex
 	// scheme is 0 until the phone has said.
 	scheme uint32
@@ -101,15 +103,47 @@ func (a *appearance) refresh() {
 		scheme = preferDark
 	}
 	a.mu.Lock()
-	changed := a.scheme != scheme
-	a.scheme = scheme
-	a.mu.Unlock()
-	if !changed {
+	defer a.mu.Unlock()
+	if a.scheme != scheme {
+		a.scheme = scheme
+		a.signal()
+	}
+}
+
+// signal tells apps the scheme, once the phone has said. The caller holds mu.
+func (a *appearance) signal() {
+	if a.scheme == 0 {
 		return
 	}
-	if err := a.conn.Emit(portalPath, settingsIface+".SettingChanged", appearanceNamespace, colorSchemeKey, dbus.MakeVariant(scheme)); err != nil {
+	if err := a.conn.Emit(portalPath, settingsIface+".SettingChanged", appearanceNamespace, colorSchemeKey, dbus.MakeVariant(a.scheme)); err != nil {
 		log.Printf("signal the theme: %v", err)
 	}
+}
+
+// overrule signals the phone's theme again after another backend has signalled
+// its own: the portal's order of backends holds for reads alone, and it passes
+// on every one's signals.
+func (a *appearance) overrule() error {
+	signals := make(chan *dbus.Signal, 16)
+	a.conn.Signal(signals)
+	err := a.conn.AddMatchSignal(
+		dbus.WithMatchInterface(settingsIface), dbus.WithMatchMember("SettingChanged"),
+		dbus.WithMatchArg(0, appearanceNamespace), dbus.WithMatchArg(1, colorSchemeKey))
+	if err != nil {
+		return err
+	}
+	go func() {
+		for s := range signals {
+			// The bus sends its own signals here too, whatever the match.
+			if s.Name != settingsIface+".SettingChanged" || slices.Contains(a.conn.Names(), s.Sender) {
+				continue
+			}
+			a.mu.Lock()
+			a.signal()
+			a.mu.Unlock()
+		}
+	}()
+	return nil
 }
 
 // follow refreshes on each new state from the agent, for good. The agent's

@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Sends the phone's [state] to the agent: on every connect, then each change
- * once it has held for [debounceMs], but a new theme at once, which the user
- * is there to see. The agent forgets it with the stream.
+ * once it has held for [debounceMs], but a new theme at once and alone, since
+ * the user is there to see it. The agent forgets it with the stream.
  * An agent that refuses host-state (an older one) isn't asked again on that
  * connection.
  */
@@ -30,27 +30,31 @@ class HostStateSync(
             if (link !is ControlChannel.Link.Up) return@collectLatest
             var sent: HostState? = null
             var refused = false
-            state.filterNotNull().collectLatest { st ->
-                if (refused || st == sent) return@collectLatest
-                if (sent != null && st.dark == sent?.dark) delay(debounceMs)
-                // A newer state waits for this answer rather than cancelling it: a refusal must count.
-                withContext(NonCancellable) {
-                    try {
-                        control.call(st.request())
-                        sent = st
-                    } catch (e: AgentException) {
-                        // Only an older agent's refusal is for good; any other waits for the next state.
-                        if (e.code == Wire.CODE_UNKNOWN_REQUEST) {
-                            Log.i(TAG, "the agent takes no host state: ${e.message}")
-                            refused = true
-                        } else {
-                            Log.w(TAG, "host-state refused: ${e.message}")
-                        }
-                    } catch (e: IOException) {
-                        // The stream is down; its reconnect sends again.
-                        Log.w(TAG, "host-state: ${e.message}")
+
+            // A newer state waits for this answer rather than cancelling it: a refusal must count.
+            suspend fun send(st: HostState) = withContext(NonCancellable) {
+                try {
+                    control.call(st.request())
+                    sent = st
+                } catch (e: AgentException) {
+                    // Only an older agent's refusal is for good; any other waits for the next state.
+                    if (e.code == Wire.CODE_UNKNOWN_REQUEST) {
+                        Log.i(TAG, "the agent takes no host state: ${e.message}")
+                        refused = true
+                    } else {
+                        Log.w(TAG, "host-state refused: ${e.message}")
                     }
+                } catch (e: IOException) {
+                    // The stream is down; its reconnect sends again.
+                    Log.w(TAG, "host-state: ${e.message}")
                 }
+            }
+            state.filterNotNull().collectLatest { st ->
+                val last = sent
+                if (last != null && !refused && st.dark != last.dark) send(last.copy(dark = st.dark))
+                if (refused || st == sent) return@collectLatest
+                if (sent != null) delay(debounceMs)
+                send(st)
             }
         }
     }

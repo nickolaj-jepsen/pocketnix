@@ -67,6 +67,9 @@ func portal(args []string) error {
 		if err := conn.Export(s, portalPath, settingsIface); err != nil {
 			return err
 		}
+		if err := s.overrule(); err != nil {
+			return err
+		}
 		go s.follow()
 		serving += " and " + settingsIface
 	}

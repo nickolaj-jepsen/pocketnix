@@ -63,14 +63,16 @@ class HostStateSyncTest {
     }
 
     @Test
-    fun aNewThemeIsSentAtOnce() {
+    fun aNewThemeIsSentAtOnceWithoutWhatHasNotHeld() {
         val got = LinkedBlockingQueue<JSONObject>()
         val state = MutableStateFlow<HostState?>(home.copy(dark = false))
         sync(agent(refuse = false, got), state, debounceMs = 60_000)
         assertEquals(false, got.poll(5, TimeUnit.SECONDS)!!.getBoolean("dark"))
 
-        state.value = home.copy(dark = true)
-        assertEquals(true, got.poll(5, TimeUnit.SECONDS)?.getBoolean("dark"))
+        state.value = home.copy(dark = true, online = false)
+        val themed = got.poll(5, TimeUnit.SECONDS)!!
+        assertEquals(true, themed.getBoolean("dark"))
+        assertEquals("a network that may be back in a moment", true, themed.getBoolean("online"))
     }
 
     @Test

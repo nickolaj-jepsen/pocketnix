@@ -146,6 +146,13 @@ func TestAppearanceFollowsThePhone(t *testing.T) {
 		t.Errorf("light phone: %d, %v", v, err)
 	}
 
+	// Another backend's theme reaches running apps past the portal's order: the phone's follows it.
+	must(t, conn.Emit(portalPath, "org.freedesktop.impl.portal.Settings.SettingChanged",
+		"org.freedesktop.appearance", "color-scheme", dbus.MakeVariant(uint32(1))))
+	if other, phone := nextScheme(t, signals), nextScheme(t, signals); other != 1 || phone != 2 {
+		t.Errorf("another backend's %d is followed by %d", other, phone)
+	}
+
 	// The agent restarts: systemd removes its directory, and the state comes with the app.
 	must(t, os.RemoveAll(dir))
 	must(t, os.Mkdir(dir, 0o755))

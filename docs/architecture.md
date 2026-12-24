@@ -274,7 +274,7 @@ stateDiagram-v2
   that it was cut off. It never starts that run again, as a job that brings the app down would
   do so all night. A VM it booted is the user's for good once they use it.
 - The app reports the phone's state (`HostState` in `go/internal/protocol`)
-  on connect and on changes, debounced. It belongs to the stream that
+  on connect and on changes, debounced but for the theme. It belongs to the stream that
   sent it: without an app the guest is offline and on battery.
 
 ## Guests
