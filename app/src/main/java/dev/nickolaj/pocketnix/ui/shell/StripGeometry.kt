@@ -21,6 +21,19 @@ data class StripGeometry(
 
     fun translationX(page: Int, position: Float, zoom: Float): Float = (page - position) * pitch * zoom
 
+    /**
+     * How much further [page] stands from page [wide], which has the whole screen and so reaches [left] and [right] pixels
+     * past its place: beside it, and in its own place once the strip is there or in the overview.
+     */
+    fun aside(page: Int, wide: Int, left: Float, right: Float, position: Float, zoom: Float): Float {
+        val part = (1 - abs(position - wide)).coerceAtLeast(0f) * (1 - shrunk(zoom))
+        return when {
+            page > wide -> right * part
+            page < wide -> -left * part
+            else -> 0f
+        }
+    }
+
     /** Takes the pages' top edge to [overviewTop] as [zoom] goes to [OVERVIEW_ZOOM]. */
     fun translationY(zoom: Float): Float = top(zoom) - height * (1 - zoom) / 2
 

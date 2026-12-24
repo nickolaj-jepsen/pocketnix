@@ -18,6 +18,15 @@ class StripGeometryTest {
     }
 
     @Test
+    fun thePagesBesideOneWithTheWholeScreenMakeRoomForItsSides() {
+        fun aside(page: Int, position: Float, zoom: Float = 1f) = g.aside(page, wide = 1, left = 30f, right = 100f, position, zoom)
+        assertEquals(listOf(-30f, 0f, 100f), (0..2).map { aside(it, 1f) })
+        assertEquals("half way to the next", 50f, aside(2, 1.5f), 0.01f)
+        assertEquals("there", 0f, aside(2, 2f), 0.01f)
+        assertEquals("in the overview", 0f, aside(2, 1f, 0.6f), 0.01f)
+    }
+
+    @Test
     fun zoomedOutPagesStandCloser() {
         assertEquals(606f, g.translationX(2, 1f, 0.6f), 0.01f)
     }
