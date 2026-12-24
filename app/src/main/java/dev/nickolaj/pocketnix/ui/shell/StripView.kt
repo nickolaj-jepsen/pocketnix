@@ -40,7 +40,7 @@ interface StripCallbacks {
     /** The strip a finger held came to rest: [StripEvent.Settled]. Comes once after [held], unless [StripView.show] ended the hold. */
     fun settled(at: Focus)
 
-    /** The strip rests on [at] at full size: [StripEvent.Landed]. */
+    /** The strip came to rest on [at] at full size: [StripEvent.Landed]. */
     fun landed(at: Focus)
 
     /** The person picked a page in the overview, which stays open until [StripView.overview] says otherwise. */
@@ -230,6 +230,7 @@ class StripView(
     fun show(next: Strip, entries: Map<WindowKey, WindowEntry>) {
         if (released) return
         val before = stops
+        val at = before.getOrNull(rested)
         val fresh = strip?.host != next.host
         strip = next
         stops = next.stops
@@ -258,6 +259,8 @@ class StripView(
             plan()
         } else {
             land()
+            // The page that had the focus went, and the next one stands in its place without a flight.
+            if (stops[rested] != at) landed()
         }
     }
 
@@ -570,7 +573,11 @@ class StripView(
         holding = false
         land()
         if (held) callbacks.settled(at)
-        // It may have sent the strip on.
+        landed()
+    }
+
+    /** Tells of a landing, unless the strip was sent on since. */
+    private fun landed() {
         if (!zoomedOut && !motion.moving) callbacks.landed(stops[rested])
     }
 

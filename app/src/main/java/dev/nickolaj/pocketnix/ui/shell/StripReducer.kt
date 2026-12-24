@@ -11,8 +11,8 @@ fun Strip.reduce(e: StripEvent): Strip = when (e) {
     StripEvent.Held -> copy(held = true)
     is StripEvent.Settled -> if (held) settled(e.at) else this
     is StripEvent.Go -> go(e.to, e.by)
-    StripEvent.Browse -> copy(from = from ?: focus)
-    is StripEvent.Landed -> if (from == null || held || e.at != focus) this else copy(from = null).focusOn(focus)
+    is StripEvent.Browse -> copy(from = focus.takeIf { e.on })
+    is StripEvent.Landed -> if (held || e.at != focus) this else landed()
     is StripEvent.Launch -> if (e.id.isEmpty()) this else copy(launches = launches.filterValues { it == moves } + (e.id to moves))
     is StripEvent.Fullscreen -> copy(fullscreen = if (e.on && columnOf(e.key) != null) fullscreen + e.key else fullscreen - e.key)
 }
@@ -152,6 +152,11 @@ private fun Strip.go(to: Target, by: By): Strip {
     }
 }
 
+private fun Strip.landed(): Strip {
+    val at = (focus as? Focus.On)?.column
+    return copy(from = null, recent = if (at == null) recent else listOf(at) + (recent - at))
+}
+
 private fun Strip.moved() = copy(moves = moves + 1, remembered = null)
 
 /** Focuses window [key], now or once it can be; of two that wait, the later one wins. */
@@ -181,7 +186,7 @@ private fun Strip.granted(): Strip {
 
 /** Focuses [f], one of [Strip.stops]. */
 private fun Strip.focusOn(f: Focus): Strip {
-    val s = copy(focus = f, recent = if (f is Focus.On && from == null) listOf(f.column) + (recent - f.column) else recent)
+    val s = copy(focus = f)
     return s.focusedKey?.let { s.copy(unseen = s.unseen - it) } ?: s
 }
 

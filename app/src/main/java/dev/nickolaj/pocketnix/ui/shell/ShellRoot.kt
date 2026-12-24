@@ -154,7 +154,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun landed(at: Focus) {
             if (typed) page?.showKeyboard()
             typed = false
-            if (store.strip.value.from != null) store.send(StripEvent.Landed(at))
+            store.send(StripEvent.Landed(at))
         }
 
         override fun go(to: Focus) = pick(to)
@@ -406,10 +406,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         showList(false)
         if (overview == open) return
         overview = open
-        if (open) {
-            typed = typed || keyboard.target > 0
-            store.send(StripEvent.Browse)
-        }
+        if (open) typed = typed || keyboard.target > 0
+        store.send(StripEvent.Browse(open))
         searchLeft = searching
         searching = false
         // Off to another page, the bar stays while the strip flies from one with the whole screen.

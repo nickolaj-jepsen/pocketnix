@@ -61,7 +61,7 @@ class StripInvariantsTest {
         6, 7 -> StripEvent.Settled(if (nextBoolean()) s.stops.random(this) else focus())
         8, 9 -> StripEvent.Go(target(), By.entries.random(this))
         10 -> StripEvent.Launch(id())
-        11 -> StripEvent.Browse
+        11 -> StripEvent.Browse(nextBoolean())
         12 -> StripEvent.Landed(if (nextBoolean()) s.focus else focus())
         else -> StripEvent.Fullscreen(key(), nextBoolean())
     }

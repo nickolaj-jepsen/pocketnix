@@ -53,9 +53,9 @@ data class Strip(
     /** With the columns whose windows are all away, which aren't shown but keep their position: see [shown]. */
     val columns: List<Column> = emptyList(),
     val focus: Focus = Focus.Launcher,
-    /** The columns that have had the focus, latest first. The overview's only count once the strip has [StripEvent.Landed]. */
+    /** The columns the strip has [StripEvent.Landed] on, latest first. One it only passes or shows in the overview doesn't count. */
     val recent: List<ColumnId> = emptyList(),
-    /** The page the overview was opened from, until the strip has landed. */
+    /** The page the overview was opened from, while it's open. */
     val from: Focus? = null,
     /** The window that had the focus when the strip was saved, until it's back or the person moves. */
     val remembered: Place? = null,
@@ -82,7 +82,7 @@ data class Strip(
 
     val focusedPlace: Place? get() = (focus as? Focus.On)?.let { f -> columns.firstOrNull { it.id == f.column }?.current }
 
-    /** The column that had the focus before this one, or before the one the overview was opened from. Null when none is left. */
+    /** The column that was used before the one with the focus, or before the one the overview was opened from. Null when none is left. */
     val lastUsed: Focus?
         get() = recent.map { Focus.On(it) }.firstOrNull { it != (from ?: focus) && it in stops }
 
@@ -121,8 +121,8 @@ sealed interface StripEvent {
 
     data class Go(val to: Target, val by: By) : StripEvent
 
-    /** The person opened the overview, where moving is only looking. */
-    data object Browse : StripEvent
+    /** The person opened the overview, where moving is only looking, or closed it. */
+    data class Browse(val on: Boolean) : StripEvent
 
     /** The strip rests on [at] at full size. */
     data class Landed(val at: Focus) : StripEvent

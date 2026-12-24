@@ -67,8 +67,8 @@ same way.
 - The overview's button opens it too. In the overview the same button, now with two
   arrows, goes to the window you used before the one you came from, so pressing it twice
   goes back and forth between two windows. Looking around in the overview doesn't count
-  as using a page. A keyboard that was up when the overview opened comes back on a
-  terminal.
+  as using a page, and neither does passing one on the way to another. A keyboard that was
+  up when the overview opened comes back on a terminal.
 - A tap on the bar's title lists all pages by name, in their order in the strip, with a
   dot at those that want attention. A tap goes to one, and its × closes the window as its
   menu does. **New terminal** and **Launcher** are at the bottom. The keyboard stays as it

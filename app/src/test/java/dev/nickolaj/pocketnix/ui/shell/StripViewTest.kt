@@ -271,8 +271,10 @@ class StripViewTest {
     @Test
     fun theFrontPagesWindowClosingLandsOnItsLeft() {
         start("abc", at = "b")
+        landed.clear()
         windows("ac")
         assertEquals(1, page("b").released)
+        assertEquals(listOf("a"), landed)
         assertEquals(PageFlags(focused = true, visible = true), page("a").flags)
         assertEquals(listOf("keyboard stays"), told)
     }

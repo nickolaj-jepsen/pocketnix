@@ -31,6 +31,10 @@ class StripReducerTest {
 
     private fun Strip.go(id: String, by: By = USER) = reduce(Go(Target.Window(key(id)), by))
 
+    private fun Strip.land() = reduce(StripEvent.Landed(focus))
+
+    private fun Strip.browse() = reduce(StripEvent.Browse(true))
+
     private fun key(id: String) = WindowKey("phone", if (id.startsWith("t")) TERMINAL else WINDOW, id)
 
     /** The live windows left to right. */
@@ -265,46 +269,61 @@ class StripReducerTest {
     @Test
     fun theLastUsedWindowIsTheOneBeforeEvenOverTheLauncher() {
         fun last(s: Strip) = s.reduce(Go(Target.LastUsed, USER)).front
-        val s = two.go("t2")
+        val s = two.land().go("t2").land()
         assertEquals("t1", last(s))
-        val launcher = s.reduce(Go(Target.Launcher, USER))
+        val launcher = s.reduce(Go(Target.Launcher, USER)).land()
         assertEquals("t2", last(launcher))
-        assertEquals("t1", last(launcher.go("t2")))
+        assertEquals("t1", last(launcher.go("t2").land()))
+    }
+
+    @Test
+    fun aPageTheStripOnlyPassesIsNotUsed() {
+        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").land().go("t3").land()
+        val back = s.reduce(Go(Target.Step(-1), USER)).reduce(Go(Target.Step(-1), USER)).land()
+        assertEquals("t1", back.front)
+        assertEquals(s.at("t3"), back.lastUsed)
+    }
+
+    @Test
+    fun lastUsedGoesBackAndForthWithoutWaitingForTheStrip() {
+        val s = two.land().go("t2").land()
+        val there = s.reduce(Go(Target.LastUsed, USER))
+        assertEquals("t1", there.front)
+        assertEquals("t2", there.reduce(Go(Target.LastUsed, USER)).front)
     }
 
     @Test
     fun lookingAroundInTheOverviewLeavesTheLastUsedWindow() {
-        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").go("t2").reduce(StripEvent.Browse)
+        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").land().go("t2").land().browse()
         val looked = s.reduce(Held).reduce(Settled(s.at("t3"))).reduce(Held).reduce(Settled(s.at("t1")))
         assertEquals("t1", looked.front)
         assertEquals("from where the overview was opened", s.at("t1"), looked.lastUsed)
-        val back = looked.go("t2").reduce(StripEvent.Landed(s.at("t2")))
-        assertEquals(s.at("t1"), back.lastUsed)
+        assertEquals(s.at("t1"), looked.go("t2").reduce(StripEvent.Browse(false)).land().lastUsed)
     }
 
     @Test
-    fun theOverviewsLastUsedWindowIsTheOneBeforeOnceTheStripHasLanded() {
-        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").go("t2")
-        fun Strip.twice() = reduce(StripEvent.Browse).reduce(Go(Target.LastUsed, USER)).let { it.reduce(StripEvent.Landed(it.focus)) }
+    fun theOverviewTwiceGoesBackAndForthHoweverSoonItIsPressedAgain() {
+        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").land().go("t2").land()
+        fun Strip.twice() = browse().reduce(Go(Target.LastUsed, USER)).reduce(StripEvent.Browse(false))
         assertEquals("t1", s.twice().front)
-        assertEquals("t2", s.twice().twice().front)
-        val caught = s.reduce(StripEvent.Browse).go("t3").reduce(StripEvent.Browse)
-        assertEquals("a page the strip never landed on doesn't count", s.at("t1"), caught.lastUsed)
+        assertEquals("t2", s.twice().land().twice().front)
+        assertEquals("before the strip has landed", "t2", s.twice().twice().front)
     }
 
     @Test
     fun fromTheLauncherTheLastUsedWindowIsTheLatest() {
-        val s = two.go("t2").reduce(Go(Target.Launcher, USER)).reduce(StripEvent.Browse)
+        val s = two.land().go("t2").land().reduce(Go(Target.Launcher, USER)).land().browse()
         assertEquals(s.at("t2"), s.lastUsed)
         assertEquals(s.at("t2"), s.go("t1").lastUsed)
     }
 
     @Test
     fun aLandingElsewhereOrUnderAFingerIsNotOne() {
-        val s = two.reduce(StripEvent.Browse).go("t2")
+        val s = two.land().go("t2")
         assertEquals(s, s.reduce(StripEvent.Landed(s.at("t1"))))
-        assertEquals(s.at("t1"), s.reduce(Held).reduce(StripEvent.Landed(s.at("t2"))).from)
-        assertNull(s.reduce(StripEvent.Landed(s.at("t2"))).from)
+        val held = s.reduce(Held)
+        assertEquals(held, held.land())
+        assertEquals(s.at("t1"), s.land().lastUsed)
     }
 
     @Test
