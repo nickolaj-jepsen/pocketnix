@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.withSave
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -357,7 +358,7 @@ class StripView(
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
         if (released) return
-        if (motion.zoom < 1f) guard("strip: captions") { caption(canvas) }
+        if (motion.zoom < 1f) guard("strip: captions") { canvas.withSave { caption(this) } }
         if (pages.withIndex().none { (i, p) -> p.full && geometry.onScreen(i, motion.position, motion.zoom) }) guard("strip: sides") { clearSides(canvas) }
     }
 
@@ -372,6 +373,8 @@ class StripView(
     /** Names the pages, over each. */
     private fun caption(canvas: Canvas) {
         val zoom = motion.zoom
+        // Over that is Android's status bar.
+        canvas.clipRect(0, laid.page.top, width, height)
         val margin = FrameDrawable.MARGIN_DP * density * zoom
         for ((i, p) in pages.withIndex()) {
             if (!geometry.onScreen(i, motion.position, zoom)) continue
