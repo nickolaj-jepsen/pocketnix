@@ -5,7 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.VM_CHANNEL
-import dev.nickolaj.pocketnix.core.mainActivityIntent
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.gui.StopActivity
 
 /** The notification of a service that keeps a guest: [text], and a button [stopLabel] that stops the active one, if any. */
@@ -16,7 +16,7 @@ internal fun Context.keeperNotification(text: String, stopLabel: String?): Notif
         .setContentText(text)
         .setStyle(Notification.BigTextStyle().bigText(text))
         .setOngoing(true)
-        .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityIntent(), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE))
     if (stopLabel != null) {
         // A stop may need confirming, which only an activity can.
         val stop = PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE)

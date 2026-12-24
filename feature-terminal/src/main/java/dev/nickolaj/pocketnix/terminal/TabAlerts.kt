@@ -9,7 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
-import dev.nickolaj.pocketnix.core.mainActivityIntent
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.feature.terminal.R
 
 /**
@@ -38,7 +38,7 @@ class TabAlerts(private val context: Context, private val hostname: () -> String
         val open = PendingIntent.getActivity(
             context,
             tab.id,
-            context.mainActivityIntent().putExtra(EXTRA_TAB, tab.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            context.mainActivityNotice().putExtra(EXTRA_TAB, tab.id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val where = listOfNotNull(hostname()?.takeIf { it.isNotEmpty() }, tab.title).joinToString(" · ")

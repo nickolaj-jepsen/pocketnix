@@ -21,6 +21,9 @@ internal class KeyboardRoom {
     /** It's up, or on its way in or out. */
     val typing: Boolean get() = now > 0 || target > 0
 
+    /** It's up or on its way in, and nobody asked to hide it. */
+    val stays: Boolean get() = target > 0 && !hiding
+
     /** What the page in front is laid out for; null on the keyboard's way, when the page is left as it is. One being [hidden] takes nothing any more. */
     val taken: Int?
         get() = when {

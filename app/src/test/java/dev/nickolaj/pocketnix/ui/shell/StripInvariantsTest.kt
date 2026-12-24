@@ -48,13 +48,29 @@ class StripInvariantsTest {
         assertTrue(where, keys.containsAll(s.unseen) && s.focusedKey !in s.unseen)
         assertTrue(where, keys.containsAll(s.fullscreen))
         assertTrue(where, s.recent.all { id -> s.columns.any { it.id == id } })
+        assertTrue(where, s.trail.all { id -> s.columns.any { it.id == id } })
+        assertEquals(where, s.trail.size, s.trail.toSet().size)
+        assertTrue(where, s.before != s.focus && s.before?.let { it in s.stops } != false)
+        assertTrue(where, backs(s, land = false) <= s.columns.size && backs(s, land = true) <= s.columns.size)
         assertTrue(where, s.held || s.wish == null || s.wish?.key !in keys)
         assertTrue(where, s.remembered == null || s.moves == 0L)
         val saved = s.saved()
         assertEquals(where, saved, StripFile.parse(StripFile.format(saved)))
     }
 
-    private fun Random.event(s: Strip): StripEvent = when (nextInt(14)) {
+    /** How many Backs change the page before one leaves the app, when each lands first or none does. */
+    private fun backs(from: Strip, land: Boolean): Int {
+        var s = from
+        var n = 0
+        while (s.before != null && n <= from.columns.size) {
+            s = s.reduce(StripEvent.Go(Target.Back, By.USER))
+            if (land) s = s.reduce(StripEvent.Landed(s.focus))
+            n++
+        }
+        return n
+    }
+
+    private fun Random.event(s: Strip): StripEvent = when (nextInt(15)) {
         0 -> if (nextInt(8) == 0) StripEvent.Load(host(), savedStrip()) else StripEvent.Held
         1, 2, 3, 4 -> windows()
         5 -> StripEvent.Held
@@ -63,6 +79,7 @@ class StripInvariantsTest {
         10 -> StripEvent.Launch(id())
         11 -> StripEvent.Browse(nextBoolean())
         12 -> StripEvent.Landed(if (nextBoolean()) s.focus else focus())
+        13 -> StripEvent.Anew
         else -> StripEvent.Fullscreen(key(), nextBoolean())
     }
 
@@ -81,10 +98,11 @@ class StripInvariantsTest {
         else -> Origin.Guest(id(), id())
     }
 
-    private fun Random.target() = when (nextInt(5)) {
+    private fun Random.target() = when (nextInt(6)) {
         0 -> Target.Step(listOf(-1, 1, 3, Int.MIN_VALUE, Int.MAX_VALUE).random(this))
         1 -> Target.Launcher
         2 -> Target.LastUsed
+        3 -> Target.Back
         else -> Target.Window(key())
     }
 

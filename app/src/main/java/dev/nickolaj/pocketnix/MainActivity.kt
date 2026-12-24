@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import dev.nickolaj.pocketnix.core.EXTRA_NOTICE
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
@@ -22,6 +23,7 @@ import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
+import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.isFresh
 import dev.nickolaj.pocketnix.ui.shell.windowLink
 
@@ -31,6 +33,9 @@ class MainActivity : ComponentActivity() {
 
     /** The screen; null if it couldn't be made, which mustn't take the process and its VM down. */
     private var shell: ShellRoot? = null
+
+    /** Out of sight since it was last in front. */
+    private var away = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +48,7 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
         guard("shell: create") { showShell(savedInstanceState) }
+        if (isFresh(savedInstanceState != null, intent.flags)) cameForward(intent)
     }
 
     private fun showShell(saved: Bundle?) {
@@ -59,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         openTab(intent)
         openWindow(intent)
+        cameForward(intent)
         guestNotificationOpened(intent)
     }
 
@@ -74,12 +81,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        away = false
         // Android's question about the battery only pauses this, and its settings may have been the way back here.
         vm.jobs.repair()
         guard("shell: readiness") { vm.readiness.check() }
     }
 
     override fun onStop() {
+        away = true
         guard("shell: stop") { shell?.stop() }
         terminal.tabs.screenStopped()
         super.onStop()
@@ -133,6 +142,11 @@ class MainActivity : ComponentActivity() {
         val key = windowLink(intent.getStringExtra(EXTRA_WINDOW), vm.active.guest.value.id)
         intent.removeExtra(EXTRA_WINDOW)
         key?.let(s::goTo)
+    }
+
+    /** After the page that [intent] names has the focus. */
+    private fun cameForward(intent: Intent) = guard("a notification brings the app forward") {
+        if (away && intent.getBooleanExtra(EXTRA_NOTICE, false)) vm.strip.send(StripEvent.Anew)
     }
 
     /** A tapped guest notification without a default action is gone, which its program may wait for. */

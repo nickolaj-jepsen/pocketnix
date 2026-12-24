@@ -94,13 +94,23 @@ same way.
   front. The launcher has them among its own content.
 - The extra keys show above the on-screen keyboard and go away with it. So does the
   composer, which **Compose** in a terminal's menu opens.
-- Back goes one page to the left, and leaves the app at the first. It never closes
-  a window or reaches the app in it. Android's Back button closes the keyboard
-  first; its Back gesture leaves the keyboard as it is, but before Android 16 it
-  closes the keyboard first too.
-- An app with the full screen gets the edges too, without a wait. Back leaves the full screen. A swipe
-  up from the bottom brings the bar, which has a button for that as well, and a touch
-  on the app takes the bar away. While a screen reader such as TalkBack has the touches,
+- Back goes to the page you were at before, wherever that is in the strip, and then to
+  the one before that. Each page counts once, so in the end Back leaves the app. The
+  launcher doesn't count, nor does a page that you only passed or saw in the overview.
+  Back never closes a window or reaches the app in it.
+- A notification that brings pocketnix to the front starts afresh: Back from what it
+  opened leaves again. So does a restart of the app.
+- When the page in front closes, you are back where you were too, or on its neighbour if
+  that was nowhere. In the overview it's always the neighbour.
+- In the overview Back returns to the page you opened it from, wherever you have looked
+  since. A swipe down goes to the page in the middle.
+- Android's Back button closes the keyboard first; its Back gesture leaves the keyboard
+  as it is, but before Android 16 it closes the keyboard first too. A terminal that you
+  left with the keyboard open for an app's window or the launcher has it again when Back
+  returns to it.
+- An app with the full screen gets the edges too, without a wait. Back leaves the full
+  screen. A swipe up from the bottom brings the bar, which has a button for that as well,
+  and a touch on the app takes the bar away. While a screen reader such as TalkBack has the touches,
   the bar stays, and the app ends above it.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
   the guest; `ShellKeys` has the keys.
@@ -135,7 +145,7 @@ same way.
   without a text field, typed text becomes key events.
 - The terminal's extra keys row shows above the keyboard in windows too.
 - The guest's keyboard layout follows Android's hardware keyboard layout.
-- Back is never sent to the app. In the strip it goes one page to the left
+- Back is never sent to the app. In the strip it goes to the page you were at before
   ([The shell](#the-shell)), and a popped-out window goes to the back. Either leaves
   the full screen first.
 

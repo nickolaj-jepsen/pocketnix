@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackOrderTest {
-    private fun back(index: Int = 2, selection: Boolean = false, list: Boolean = false, overview: Boolean = false, fullscreen: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, list, overview, fullscreen, keyboard) { selection }
+    private fun back(before: Boolean = true, selection: Boolean = false, list: Boolean = false, overview: Boolean = false, fullscreen: Boolean = false, keyboard: Boolean = false) = BackOrder.step(before, list, overview, fullscreen, keyboard) { selection }
 
     @Test
     fun theListOfPagesClosesBeforeAnything() {
@@ -21,29 +21,29 @@ class BackOrderTest {
         assertEquals(BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true))
         assertEquals("the overview's search", BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true, overview = true))
         assertEquals("a full screen", BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true, fullscreen = true))
-        assertEquals("the first page", BackOrder.Step.HIDE_KEYBOARD, back(index = 0, keyboard = true))
+        assertEquals("no page before it", BackOrder.Step.HIDE_KEYBOARD, back(before = false, keyboard = true))
     }
 
     @Test
     fun theOverviewClosesBeforeTheStripMoves() {
-        assertEquals(BackOrder.Step.CLOSE_OVERVIEW, back(index = 0, overview = true))
+        assertEquals(BackOrder.Step.CLOSE_OVERVIEW, back(before = false, overview = true))
     }
 
     @Test
     fun aFullScreenIsLeftBeforeTheStripMoves() {
         assertEquals(BackOrder.Step.LEAVE_FULLSCREEN, back(fullscreen = true))
-        assertEquals("the first page", BackOrder.Step.LEAVE_FULLSCREEN, back(index = 0, fullscreen = true))
+        assertEquals("no page before it", BackOrder.Step.LEAVE_FULLSCREEN, back(before = false, fullscreen = true))
         assertEquals("the overview over it goes first", BackOrder.Step.CLOSE_OVERVIEW, back(overview = true, fullscreen = true))
     }
 
     @Test
-    fun thenItGoesToThePreviousPage() {
-        assertEquals(BackOrder.Step.PREVIOUS, back(index = 1))
+    fun thenItGoesToThePageBefore() {
+        assertEquals(BackOrder.Step.PREVIOUS, back())
     }
 
     @Test
-    fun atTheFirstPageItLeaves() {
-        assertEquals(BackOrder.Step.LEAVE, back(index = 0))
+    fun withoutOneItLeaves() {
+        assertEquals(BackOrder.Step.LEAVE, back(before = false))
     }
 
     @Test

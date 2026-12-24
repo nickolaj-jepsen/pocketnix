@@ -16,6 +16,8 @@ object BackOrder {
 
         /** The page in front gives back the whole screen. */
         LEAVE_FULLSCREEN,
+
+        /** To the page the person was at before. */
         PREVIOUS,
 
         /** The app goes to the background. */
@@ -23,16 +25,16 @@ object BackOrder {
     }
 
     /**
-     * The step for one Back on page [index] of [Strip.stops]. [endSelection] is the focused page's, and [keyboard] whether
+     * The step for one Back, where [before] tells whether there's a [Strip.before]. [endSelection] is the focused page's, and [keyboard] whether
      * it's up and Back closes it: Android draws the button as doing that, while the gesture passes it by.
      */
-    fun step(index: Int, list: Boolean, overview: Boolean, fullscreen: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
+    fun step(before: Boolean, list: Boolean, overview: Boolean, fullscreen: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
         list -> Step.CLOSE_LIST
         endSelection() -> Step.DONE
         keyboard -> Step.HIDE_KEYBOARD
         overview -> Step.CLOSE_OVERVIEW
         fullscreen -> Step.LEAVE_FULLSCREEN
-        index > 0 -> Step.PREVIOUS
+        before -> Step.PREVIOUS
         else -> Step.LEAVE
     }
 

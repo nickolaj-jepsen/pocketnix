@@ -7,13 +7,24 @@ import dev.nickolaj.pocketnix.core.WindowKind
 /** The strip after [e]. Total: it takes any event in any state, never throws, and has no effects. */
 fun Strip.reduce(e: StripEvent): Strip = when (e) {
     is StripEvent.Load -> load(e.host, e.saved)
+
     is StripEvent.Windows -> if (e.host == host) windows(e) else this
+
     StripEvent.Held -> copy(held = true)
+
     is StripEvent.Settled -> if (held) settled(e.at) else this
+
     is StripEvent.Go -> go(e.to, e.by)
+
     is StripEvent.Browse -> copy(from = focus.takeIf { e.on })
+
     is StripEvent.Landed -> if (held || e.at != focus) this else landed()
+
+    // The page the notification is for may still be on its way, and is then the first.
+    StripEvent.Anew -> copy(trail = if (wish == null) listOfNotNull(column) else emptyList())
+
     is StripEvent.Launch -> if (e.id.isEmpty()) this else copy(launches = launches.filterValues { it == moves } + (e.id to moves))
+
     is StripEvent.Fullscreen -> copy(fullscreen = if (e.on && columnOf(e.key) != null) fullscreen + e.key else fullscreen - e.key)
 }
 
@@ -72,8 +83,14 @@ private fun Strip.arrive(n: Seen, list: StripEvent.Windows, batch: Long, gone: (
             is Origin.Guest -> isNew && list.complete && follows(n, n.origin)
         }
     return when {
-        takesFocus -> placed.copy(remembered = remembered.takeUnless { wasFocused }).wish(n.key)
+        takesFocus -> placed.copy(
+            remembered = remembered.takeUnless { wasFocused },
+            // What stood in for it until it was here is no page the person was at.
+            trail = if (wasFocused) emptyList() else placed.trail
+        ).wish(n.key)
+
         from != null && isNew -> placed.copy(unseen = placed.unseen + n.key)
+
         else -> placed
     }
 }
@@ -132,30 +149,37 @@ private fun Strip.go(to: Target, by: By): Strip {
         is Target.Step -> stops.let { it[(it.indexOf(focus) + to.by.toLong()).coerceIn(0, it.size - 1L).toInt()] }
         Target.Launcher -> Focus.Launcher
         Target.LastUsed -> lastUsed
+        Target.Back -> before
     }
-    return when {
-        by == By.USER -> moved().copy(held = false).granted().let {
-            when {
-                key != null -> it.wish(key)
-                stop != null -> it.focusOn(stop)
-                else -> it
-            }
+    if (to == Target.Back && stop != null) return copy(trail = column?.let { trail - it } ?: trail).go(stop, by)
+    return go(stop, by, key)
+}
+
+private fun Strip.go(stop: Focus?, by: By, key: WindowKey? = null): Strip = when {
+    by == By.USER -> moved().copy(held = false).granted().let {
+        when {
+            key != null -> it.wish(key)
+            stop != null -> it.focusOn(stop)
+            else -> it
         }
-
-        key != null -> wish(key)
-
-        stop == null -> this
-
-        !held -> focusOn(stop)
-
-        else -> columns.firstOrNull { Focus.On(it.id) == stop }?.current?.key?.let(::wish) ?: this
     }
+
+    key != null -> wish(key)
+
+    stop == null -> this
+
+    !held -> focusOn(stop)
+
+    else -> columns.firstOrNull { Focus.On(it.id) == stop }?.current?.key?.let(::wish) ?: this
 }
 
 private fun Strip.landed(): Strip {
-    val at = (focus as? Focus.On)?.column
-    return copy(from = null, recent = if (at == null) recent else listOf(at) + (recent - at))
+    val at = column ?: return copy(from = null)
+    return copy(from = null, recent = listOf(at) + (recent - at), trail = listOf(at) + (trail - at))
 }
+
+/** The column with the focus. */
+private val Strip.column: ColumnId? get() = (focus as? Focus.On)?.column
 
 private fun Strip.moved() = copy(moves = moves + 1, remembered = null)
 
@@ -190,7 +214,7 @@ private fun Strip.focusOn(f: Focus): Strip {
     return s.focusedKey?.let { s.copy(unseen = s.unseen - it) } ?: s
 }
 
-/** Changes every place, drops those [change] makes null, and mends what named them. The focus of a column that went passes to its left, else its right. */
+/** Changes every place, drops those [change] makes null, and mends what named them. The focus of a column that went passes to [Strip.before], or in the overview, or without one, to its left, else its right. */
 private fun Strip.places(change: (Place) -> Place?): Strip {
     val changed = columns.map { c ->
         val (windows, focused) = c.windows.map(change).keep(c.focused)
@@ -200,10 +224,12 @@ private fun Strip.places(change: (Place) -> Place?): Strip {
     val s = copy(
         columns = changed.filterNotNull(),
         recent = recent.filter { id -> changed.any { it?.id == id } },
+        trail = trail.filter { id -> changed.any { it?.id == id } },
         unseen = unseen.filterTo(LinkedHashSet()) { it in live },
         fullscreen = fullscreen.filterTo(LinkedHashSet()) { it in live }
     )
     if (focus in s.stops) return s.focusOn(focus)
+    if (from == null) s.before?.let { return s.focusOn(it) }
     val at = columns.indexOfFirst { Focus.On(it.id) == focus }
     fun shown(i: Int) = changed.getOrNull(i)?.current != null
     val next = (at - 1 downTo 0).firstOrNull(::shown) ?: (at + 1 until changed.size).firstOrNull(::shown)

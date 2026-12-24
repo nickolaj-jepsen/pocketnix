@@ -7,10 +7,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 
 /**
  * Tells the user once when Android's memory limiter killed the app, and so the
@@ -52,7 +52,7 @@ object LimiterKills {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.app_alerts_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle("Android stopped the VM")

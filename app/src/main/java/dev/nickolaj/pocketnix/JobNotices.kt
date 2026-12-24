@@ -5,10 +5,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.peerText
 
 /** How a run of a job ended. Anything but [again] counts as a run, so the job's next is an interval away. */
@@ -79,7 +79,7 @@ class AndroidJobNotices(private val context: Context, private val guestName: () 
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val tag = "$TAG:$job"
         val shown = manager.activeNotifications.firstOrNull { it.tag == tag }?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
-        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(context, if (notice.low) GuestNotifications.CHANNEL_LOW else GuestNotifications.CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(notice.title)

@@ -14,3 +14,9 @@ const val MAIN_ACTIVITY = "dev.nickolaj.pocketnix.MainActivity"
 
 /** An explicit intent for the app's main screen. */
 fun Context.mainActivityIntent(): Intent = Intent().setClassName(this, MAIN_ACTIVITY)
+
+/** On an intent for the main screen that a notification sends: when it brings the app forward, Back leaves the app again. */
+const val EXTRA_NOTICE = "dev.nickolaj.pocketnix.extra.NOTICE"
+
+/** [mainActivityIntent] for a notification. The identifier keeps its PendingIntent apart from one without the extra, which Android would give back. */
+fun Context.mainActivityNotice(): Intent = mainActivityIntent().putExtra(EXTRA_NOTICE, true).setIdentifier("notice")

@@ -8,7 +8,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.core.ForegroundKeeper
 import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.VM_CHANNEL
-import dev.nickolaj.pocketnix.core.mainActivityIntent
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 
@@ -33,7 +33,7 @@ class SetupService : ForegroundKeeper() {
             .setSmallIcon(R.drawable.ic_pocketnix)
             .setContentTitle(getString(R.string.app_name))
             .setOngoing(true)
-            .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityIntent(), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE))
         if (now == null) return builder.setContentText("Setting up…").setProgress(0, 0, true).build()
         // Notification progress takes an int, and these are many GiB of bytes.
         val total = (now.total shr MIB_SHIFT).toInt()

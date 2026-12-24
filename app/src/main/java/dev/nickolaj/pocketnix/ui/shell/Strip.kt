@@ -55,6 +55,8 @@ data class Strip(
     val focus: Focus = Focus.Launcher,
     /** The columns the strip has [StripEvent.Landed] on, latest first. One it only passes or shows in the overview doesn't count. */
     val recent: List<ColumnId> = emptyList(),
+    /** The columns that Back goes through, latest first. Like [recent], but a Back takes the one it leaves out, so repeated ones come to an end. */
+    val trail: List<ColumnId> = emptyList(),
     /** The page the overview was opened from, while it's open. */
     val from: Focus? = null,
     /** The window that had the focus when the strip was saved, until it's back or the person moves. */
@@ -86,6 +88,10 @@ data class Strip(
     val lastUsed: Focus?
         get() = recent.map { Focus.On(it) }.firstOrNull { it != (from ?: focus) && it in stops }
 
+    /** Where Back goes; null when there's no page to go back to. */
+    val before: Focus?
+        get() = trail.map { Focus.On(it) }.firstOrNull { it != focus && it in stops }
+
     /** Where window [key] is; null when it isn't here. */
     fun columnOf(key: WindowKey): Column? = columns.firstOrNull { c -> c.windows.any { it.key == key } }
 }
@@ -102,6 +108,9 @@ sealed interface Target {
     data object Launcher : Target
 
     data object LastUsed : Target
+
+    /** To [Strip.before]. */
+    data object Back : Target
 }
 
 enum class By { USER, GUEST }
@@ -126,6 +135,9 @@ sealed interface StripEvent {
 
     /** The strip rests on [at] at full size. */
     data class Landed(val at: Focus) : StripEvent
+
+    /** A notification brought the app forward: Back is to leave it, and not to go to what was used before. */
+    data object Anew : StripEvent
 
     /** The person started an app; its windows carry [id]. */
     data class Launch(val id: String) : StripEvent

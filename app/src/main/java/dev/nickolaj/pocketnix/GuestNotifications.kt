@@ -13,10 +13,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EXTRA_NOTICE
 import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotices
 import dev.nickolaj.pocketnix.notify.GuestNotification
@@ -59,6 +61,7 @@ class GuestNotifications(
             // Opens the app (a receiver may not start an activity) and tells the guest it was dismissed: see [isNotificationTap].
             val open = Intent().setClassName(context, TAP_ALIAS)
                 .setData(uri(guest, n.id, "open"))
+                .putExtra(EXTRA_NOTICE, true)
                 .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
                 .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -120,7 +123,7 @@ class GuestNotifications(
             val open = if (start != null) {
                 PendingIntent.getActivity(context, id, start, FLAGS)
             } else {
-                PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+                PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
             }
             val n = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(CoreR.drawable.ic_pocketnix)

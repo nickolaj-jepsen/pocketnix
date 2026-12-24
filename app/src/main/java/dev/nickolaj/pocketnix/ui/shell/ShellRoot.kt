@@ -49,6 +49,7 @@ import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.R
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.Draw
@@ -136,6 +137,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     /** The keyboard was asked to come back, and Android hasn't told of it yet. */
     private var returning = false
 
+    /** For [returnsTo]. */
+    private val leftTyping = LeftTyping()
+
+    /** The page a Back is on its way to, when the keyboard is to come back there. */
+    private var returnsTo: Focus? = null
+
     /** Letting go of the strip now would open the overview, or it's open. */
     private var leansOut by mutableStateOf(false)
 
@@ -155,11 +162,13 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun settled(at: Focus) = store.send(StripEvent.Settled(at))
 
         override fun landed(at: Focus) {
-            page?.takeIf { typed }?.let {
+            leftTyping.landed(at)
+            page?.takeIf { typed || at == returnsTo }?.let {
                 it.showKeyboard()
-                returning = it.keepsKeyboard
+                returning = it.keepsKeyboard && !keyboard.stays
             }
             typed = false
+            returnsTo = null
             store.send(StripEvent.Landed(at))
         }
 
@@ -181,6 +190,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun front(front: Front) = frontIs(front)
 
         override fun keyboard(stays: Boolean) {
+            // The overview's search isn't typing on a page.
+            leftTyping.leaving(typing && (typed || !overview))
             if (!stays) hideKeyboard()
         }
     }
@@ -414,8 +425,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun showOverview(open: Boolean, to: Focus = store.strip.value.focus) {
         showList(false)
         if (overview == open) return
+        if (open) typed = typing
         overview = open
-        if (open) typed = typed || returning || keyboard.target > 0
         store.send(StripEvent.Browse(open))
         searchLeft = searching
         searching = false
@@ -513,6 +524,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             if (keyboard.ends(animation)) update()
         }
     }
+
+    /** The keyboard is up on a page, or will be. */
+    private val typing get() = typed || returning || keyboard.stays
 
     private fun hideKeyboard() {
         if (keyboard.target == 0 && !returning) return
@@ -687,8 +701,16 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val s = store.strip.value
         // On the way to another page, the one with the whole screen is behind the person.
         val fullscreen = front?.let { it.fullscreen && it.at == strip.heading } == true
-        val typing = keyboard.target > 0 && !system.backGesture
-        take(BackOrder.step(s.stops.indexOf(s.focus), list, overview, fullscreen, typing) { page?.endSelection() == true })
+        val closes = keyboard.target > 0 && !system.backGesture
+        take(BackOrder.step(s.before != null, list, overview, fullscreen, closes) { page?.endSelection() == true })
+    }
+
+    private fun goBefore() {
+        val s = store.strip.value
+        // Terminals pass the keyboard on as it is, and there the person has put it away.
+        val terminal = front?.at?.let(s::keyAt)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE }
+        returnsTo = s.before?.takeIf { !terminal && it in leftTyping }
+        goTo(Target.Back)
     }
 
     private fun take(step: BackOrder.Step) {
@@ -699,7 +721,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
             BackOrder.Step.HIDE_KEYBOARD -> hideKeyboard()
 
-            BackOrder.Step.CLOSE_OVERVIEW -> showOverview(false)
+            // Wherever the person has looked since.
+            BackOrder.Step.CLOSE_OVERVIEW -> store.strip.value.let { s -> s.from?.takeIf { it != s.focus && it in s.stops }?.let(::pick) ?: showOverview(false) }
 
             BackOrder.Step.HIDE_BAR -> {
                 revealed = false
@@ -712,7 +735,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
                 store.send(StripEvent.Fullscreen(it, false))
             }
 
-            BackOrder.Step.PREVIOUS -> goTo(Target.Step(-1))
+            BackOrder.Step.PREVIOUS -> goBefore()
 
             BackOrder.Step.LEAVE -> activity.moveTaskToBack(true)
         }

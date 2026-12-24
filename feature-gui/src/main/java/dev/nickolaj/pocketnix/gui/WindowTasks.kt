@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityIntent
+import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.feature.gui.R
 
 /** On the main activity's intent: the window a notification opens, as its [windowKeyId]. */
@@ -93,7 +94,7 @@ internal class AndroidWindowTasks(private val app: Context) : WindowTasks {
     private fun mainScreen(): Intent = app.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** The main screen, opened on [window]. The identifier tells its PendingIntent from others for the main screen, which extras don't. */
-    private fun mainScreenOn(window: String): Intent = mainScreen().putExtra(EXTRA_WINDOW, window).setIdentifier(window)
+    private fun mainScreenOn(window: String): Intent = app.mainActivityNotice().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_WINDOW, window).setIdentifier(window)
 
     private companion object {
         const val CHANNEL = "gui-windows"

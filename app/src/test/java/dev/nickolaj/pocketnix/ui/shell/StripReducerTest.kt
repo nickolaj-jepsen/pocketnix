@@ -317,6 +317,82 @@ class StripReducerTest {
         assertEquals(s.at("t2"), s.go("t1").lastUsed)
     }
 
+    private fun Strip.back() = reduce(Go(Target.Back, USER))
+
+    private fun Strip.visit(vararg ids: String) = ids.fold(this) { s, id -> s.go(id).land() }
+
+    private val four = empty.terminals(term("t1"), term("t2"), term("t3"), term("t4")).go("t1").land()
+
+    @Test
+    fun backGoesThroughThePagesVisitedEachOnce() {
+        val s = four.visit("t4", "t2", "t4")
+        val one = s.back()
+        assertEquals("t2", one.front)
+        val two = one.land().back()
+        assertEquals("t1", two.front)
+        assertNull(two.land().before)
+        assertEquals("without waiting for the strip", "t1", s.back().back().front)
+        assertNull(s.back().back().before)
+    }
+
+    @Test
+    fun aPageGoneToAfterABackIsBeforeTheOneItLeftOut() {
+        val s = four.visit("t2", "t3").back().land().visit("t4")
+        assertEquals("t2", s.back().front)
+        assertEquals("t1", s.back().land().back().front)
+    }
+
+    @Test
+    fun backPassesOverTheLauncherAndWhatWasOnlySeen() {
+        val launcher = four.visit("t3").reduce(Go(Target.Launcher, USER)).land()
+        assertEquals("t3", launcher.back().front)
+        assertEquals("a page the strip passes", "t1", four.go("t3").go("t2").land().back().front)
+        val looked = four.visit("t2").browse().go("t4").go("t3")
+        assertEquals("the pages seen in the overview", "t2", looked.reduce(StripEvent.Browse(false)).land().back().front)
+    }
+
+    @Test
+    fun backGoesPastAClosedPage() {
+        val s = four.visit("t2", "t3").terminals(term("t1"), term("t3"), term("t4"))
+        assertEquals("t1", s.back().front)
+    }
+
+    @Test
+    fun backPassesOverAPoppedOutWindowUntilItReturns() {
+        val s = empty.terminals(term("t1")).guest(win("w1")).go("t1").land().visit("w1", "t1")
+        val out = s.guest(away = setOf("w1"))
+        assertNull(out.before)
+        assertEquals("w1", out.guest(win("w1")).back().front)
+    }
+
+    @Test
+    fun closingThePageInFrontGoesBackToWhereThePersonWas() {
+        val s = four.visit("t4")
+        assertEquals("t1", s.terminals(term("t1"), term("t2"), term("t3")).front)
+        val open = s.browse()
+        assertEquals("in the overview its neighbour", "t3", open.terminals(term("t1"), term("t2"), term("t3")).front)
+    }
+
+    @Test
+    fun aNotificationLeavesNothingToGoBackTo() {
+        val s = four.visit("t2")
+        assertNull("for the page in front", s.reduce(StripEvent.Anew).before)
+        assertNull("for another", s.go("t3").reduce(StripEvent.Anew).land().before)
+        val waits = s.go("w1").reduce(StripEvent.Anew)
+        assertNull("for a window that comes later", waits.guest(win("w1")).land().before)
+        assertEquals("the page it opened is one to go back to", "t3", s.go("t3").reduce(StripEvent.Anew).visit("t1").back().front)
+    }
+
+    @Test
+    fun aPageThatStoodInForTheRememberedOneIsNotOneToGoBackTo() {
+        val saved = SavedStrip(listOf(SavedColumn(listOf(SavedWindow(TERMINAL, "s-t1"))), SavedColumn(listOf(SavedWindow(WINDOW, "w1")))), 1)
+        val first = empty.reduce(Load("phone", saved)).terminals(term("t1", Origin.First)).land()
+        assertEquals("t1", first.front)
+        val there = first.guest(win("w1", origin = Origin.Restored))
+        assertEquals("w1", there.front)
+        assertNull(there.land().before)
+    }
+
     @Test
     fun aLandingElsewhereOrUnderAFingerIsNotOne() {
         val s = two.land().go("t2")
