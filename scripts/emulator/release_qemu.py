@@ -39,7 +39,7 @@ out = adb("shell", f"cat /data/data/{PKG}/files/qemu/qemu.log /data/data/{PKG}/f
 ok("release: no error from the children", "rror" not in out, out[:200])
 time.sleep(30)
 ok("release: they stay up", len(children()) == 2)
-# With no window open it doesn't ask.
+# With no window open and no terminal running it doesn't ask.
 tap("Stop"); shot("release-qemu-stop")
 end = time.time() + 60
 while time.time() < end and children(): time.sleep(2)

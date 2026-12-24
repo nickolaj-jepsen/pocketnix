@@ -109,9 +109,10 @@ m = re.search(r"^\|\d+\| footpid=(\d+)", ctl("dump", "--tab", tab, "--lines", "6
 ok("found the window's pid", m is not None)
 if m: ctl("type", "--tab", tab, f"kill {m.group(1)}")
 
-# A changed key. Only an open window makes Disconnect ask first.
+# A changed key. The terminals still run, so Disconnect asks first.
 wait_strip("the window goes", lambda k: "window" not in k)
-to_launcher(); tap("Disconnect"); await_dump(r"state=Stopped")
+to_launcher(); tap("Disconnect"); wait("Disconnect from 10.0.2.2:2298?"); shot("disconnect-question")
+ok("Disconnect asks while a terminal runs", "state=Running" in dump()); tap("Yes"); await_dump(r"state=Stopped")
 subprocess.run(["bash", f"{HERE}/machine.sh", "rekey"], check=True)
 fp1new = open(f"{M}/fp2298.new").read().strip()
 tap("Connect"); wait("This machine's key changed"); time.sleep(1); shot("changed"); t = " | ".join(texts()); open(f"{E}/changed.txt", "w").write(t)
