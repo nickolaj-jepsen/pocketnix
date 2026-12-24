@@ -674,9 +674,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private fun goBack() {
+        strip.arrive()
         val s = store.strip.value
+        // On the way to another page, the one with the whole screen is behind the person.
+        val fullscreen = front?.let { it.fullscreen && it.at == strip.heading } == true
         val typing = keyboard.target > 0 && !system.backGesture
-        take(BackOrder.step(s.stops.indexOf(s.focus), list, overview, front?.fullscreen == true, typing) { page?.endSelection() == true })
+        take(BackOrder.step(s.stops.indexOf(s.focus), list, overview, fullscreen, typing) { page?.endSelection() == true })
     }
 
     private fun take(step: BackOrder.Step) {

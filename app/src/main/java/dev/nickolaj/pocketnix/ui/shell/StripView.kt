@@ -199,6 +199,14 @@ class StripView(
     /** Whether a finger does. */
     val dragging: Boolean get() = motion.dragging
 
+    /** The page it flies to, or last came to rest on. */
+    val heading: Focus? get() = stops.getOrNull(motion.target ?: rested)
+
+    /** Ends a flight whose rest nobody would see, so that what it lands on counts. */
+    fun arrive() {
+        if (motion.nearlyThere) finish()
+    }
+
     init {
         // The view focus is its own when no page may have it, or Android would look for another view to give it to.
         isFocusable = true
@@ -677,7 +685,7 @@ class StripView(
         velocity?.recycle()
         velocity = VelocityTracker.obtain()
         lifting = false
-        if (motion.nearlyThere) finish()
+        arrive()
         val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
         val swipes = edges && pages.getOrNull(rested)?.full != true
         val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger, swipes, motion.moving, overview)
