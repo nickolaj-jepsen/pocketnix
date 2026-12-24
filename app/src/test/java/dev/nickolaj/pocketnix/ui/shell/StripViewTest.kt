@@ -76,6 +76,7 @@ class StripViewTest {
     private val told = ArrayList<String>()
     private val fronts = ArrayList<Front>()
     private val zooms = ArrayList<StripZoom>()
+    private val thresholds = ArrayList<Boolean>()
     private var strip = Strip("phone")
 
     private val callbacks = object : StripCallbacks {
@@ -96,6 +97,10 @@ class StripViewTest {
 
         override fun zoom(zoom: StripZoom) {
             zooms += zoom
+        }
+
+        override fun threshold(past: Boolean) {
+            thresholds += past
         }
 
         override fun fullscreen(key: WindowKey, on: Boolean) = send(StripEvent.Fullscreen(key, on))
@@ -398,6 +403,27 @@ class StripViewTest {
         assertFalse(view.overview)
         assertEquals(StripZoom(), zooms.last())
         assertEquals(listOf("held", "settled b"), told)
+    }
+
+    @Test
+    fun aFingerHearsOfThePointOfTheOverviewBothWaysAndNothingOfALanding() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(0f, 20f)
+        assertEquals(emptyList<Boolean>(), thresholds)
+        view.drag(0f, 60f)
+        view.drag(0f, 65f)
+        assertEquals(listOf(true), thresholds)
+        view.drag(0f, 0f)
+        assertEquals(listOf(true, false), thresholds)
+        view.drag(-10f, 60f)
+        view.release(0f)
+        assertEquals(listOf(true, false, true), thresholds)
+        view.grab(30f)
+        view.drag(0f, -11f)
+        assertEquals("closing it is another thing to do", listOf(true, false, true, true), thresholds)
+        view.cancel()
+        assertEquals(4, thresholds.size)
     }
 
     @Test

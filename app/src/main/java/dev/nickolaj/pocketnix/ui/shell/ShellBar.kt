@@ -63,7 +63,9 @@ import dev.nickolaj.pocketnix.gui.EXIT_FULL_SCREEN
 /** What the bar asks for. The first four are [StripView]'s of the same names. */
 interface BarActions {
     fun grab()
-    fun drag(dx: Float, up: Float)
+
+    /** Let go of slowly now, it's a swipe [down]. */
+    fun drag(dx: Float, up: Float, down: Boolean)
 
     /** [down] puts away what is open: [BackOrder.swipeDown]. */
     fun release(vx: Float, up: Float, down: Boolean)
@@ -89,11 +91,12 @@ interface BarActions {
 
 /**
  * The shell's bar: the title and the ticks of [state], and its buttons. A drag along any of it moves the strip and one up
- * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button. [menu] is read each
+ * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button, and [hides] the
+ * keyboard's: letting go does what it does. [menu] is read each
  * time the menu opens; [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
  */
 @Composable
-fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true, exit: Boolean = false) {
+fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true, hides: Boolean = false, exit: Boolean = false) {
     val shown by rememberUpdatedState(state)
     val act by rememberUpdatedState(actions)
     val places = remember { BarPlaces() }
@@ -118,7 +121,7 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
                 TickRow(state, places)
             }
             if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
-            if (keyboard) BarButton("Keyboard", { act.keyboard() }) { keyboardOutlineGlyph(it) }
+            if (keyboard) BarButton("Keyboard", { act.keyboard() }, lit = hides) { keyboardOutlineGlyph(it) }
             BarButton("Overview", { act.overview() }, lit = lit) { overviewGlyph(it) }
             Box {
                 var open by remember { mutableStateOf(false) }
@@ -223,7 +226,7 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                     actions().grab()
                 }
 
-                is BarAction.Drag -> actions().drag(action.dx, action.up)
+                is BarAction.Drag -> actions().drag(action.dx, action.up, action.down)
 
                 is BarAction.Release -> {
                     dragging = false

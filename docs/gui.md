@@ -61,11 +61,15 @@ same way.
   go decides, by how far and how fast the finger went: the overview or the page, and
   which one. Until then nothing has happened, and going back takes it back. The
   overview's button lights up once letting go would open it.
-- In the overview, a swipe or a flick up on a page closes it, and a drag down, on the
-  pages or on the bar, brings the page in the middle back to full size. The pages
-  beside one that closed slide together.
+- In the overview, a swipe or a flick up on a page closes it: a × on the page says when
+  it has gone far enough. A drag down, on the pages or on the bar, brings the page in the
+  middle back to full size. The pages beside one that closed slide together.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
-  first, then the overview, then a bar that was swiped in over the full screen.
+  first, whose button lights up, then the overview, then a bar that was swiped in over
+  the full screen.
+- At those three points, the overview's, a page's × and the keyboard's, the phone also
+  gives a tick, and another when the finger goes back. Android's setting for touch
+  feedback turns it off.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
   Other pages don't show the state. A tap on it opens the details, from where the

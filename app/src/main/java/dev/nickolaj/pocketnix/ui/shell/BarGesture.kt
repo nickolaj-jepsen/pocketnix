@@ -10,8 +10,8 @@ sealed interface BarAction {
     /** The strip is grabbed; the drags that follow count from here. */
     data object Grab : BarAction
 
-    /** The finger is [dx] pixels from where it was at [Grab], and [up] pixels over it. */
-    data class Drag(val dx: Float, val up: Float) : BarAction
+    /** The finger is [dx] pixels from where it was at [Grab], and [up] pixels over it. Let go of slowly now, it's a swipe [down]. */
+    data class Drag(val dx: Float, val up: Float, val down: Boolean = false) : BarAction
 
     /** The strip is let go at these speeds, in pixels a second. [down] for a swipe down, which puts away what is open. */
     data class Release(val vx: Float, val up: Float, val down: Boolean) : BarAction
@@ -38,6 +38,9 @@ class BarGesture(private val density: Float) {
     private var downX = 0f
     private var downY = 0f
 
+    // Far enough down for a swipe down.
+    private var low = false
+
     private var tapX = 0f
     private var tapAt: Long? = null
 
@@ -52,8 +55,8 @@ class BarGesture(private val density: Float) {
         val dy = y - downY
         return when {
             state == State.DRAGGING -> {
-                pull.to(drag.up(y))
-                BarAction.Drag(drag.along(x), drag.up(y))
+                follow(y)
+                BarAction.Drag(drag.along(x), drag.up(y), low)
             }
 
             state != State.DOWN || hypot(dx, dy) <= SLOP_DP * density -> BarAction.None
@@ -62,6 +65,7 @@ class BarGesture(private val density: Float) {
                 state = State.DRAGGING
                 drag.begin(x, y, sideways = abs(dx) >= abs(dy))
                 pull.begin(-dy)
+                low = false
                 BarAction.Grab
             }
         }
@@ -88,10 +92,23 @@ class BarGesture(private val density: Float) {
         }
     }
 
+    private fun follow(y: Float) {
+        val up = drag.up(y)
+        pull.to(up)
+        low = !drag.sideways && up < -(if (low) SWIPE_BACK_DP else SWIPE_DOWN_DP) * density
+    }
+
     private fun isDown(y: Float, vx: Float, vy: Float): Boolean {
-        pull.to(drag.up(y))
-        // Never against the flick, however far the finger had gone.
-        return !drag.sideways && StripMotion.carry(vy, vx, density) >= 0 && pull.end(0f - vy, vx) < -SWIPE_DOWN_DP * density
+        follow(y)
+        val on = StripMotion.carry(vy, vx, density)
+        return when {
+            drag.sideways -> false
+
+            on == 0f -> low
+
+            // Never against the flick, however far the finger had gone.
+            else -> on > 0 && pull.end(0f - vy, vx) < -SWIPE_DOWN_DP * density
+        }
     }
 
     fun secondFinger(): BarAction = end(BarAction.Settle)
@@ -108,6 +125,9 @@ class BarGesture(private val density: Float) {
     companion object {
         const val SLOP_DP = 10
         const val SWIPE_DOWN_DP = 24
+
+        /** How far down a finger that was past [SWIPE_DOWN_DP] still means it, in dp: less, or one that rests there would change its mind over and over. */
+        const val SWIPE_BACK_DP = 18
 
         /** How far a finger on the bar goes down to take the pages out of the overview, in dp: there's little screen under it. */
         const val WAY_DOWN_DP = 72

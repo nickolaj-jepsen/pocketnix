@@ -52,6 +52,9 @@ interface StripCallbacks {
     /** The pages came nearer the overview, or went further from it. Can come in a layout. */
     fun zoom(zoom: StripZoom)
 
+    /** The finger is [past] the point from which letting go does something else, or back before it. */
+    fun threshold(past: Boolean)
+
     /** The window asks to have the whole screen, or to give it back: [StripEvent.Fullscreen]. */
     fun fullscreen(key: WindowKey, on: Boolean)
 
@@ -613,7 +616,9 @@ class StripView(
 
     private fun pull(dx: Float, up: Float) {
         if (!motion.dragging) return
+        val turned = motion.turned
         motion.drag(dx, up)
+        if (motion.turned != turned) callbacks.threshold(motion.turned)
         place()
         plan()
     }
@@ -668,11 +673,12 @@ class StripView(
     private fun read(e: MotionEvent): StripAction {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) return down(e).also { velocity?.addMovement(e) }
         velocity?.addMovement(e)
+        touch.closeAt = geometry.height * motion.zoom * CLOSE_PART
         val waited = touch.waiting
         val action = when (e.actionMasked) {
             MotionEvent.ACTION_MOVE -> touch.move(e.x - laid.page.left, e.y)
             MotionEvent.ACTION_POINTER_DOWN -> touch.secondFinger()
-            MotionEvent.ACTION_UP -> touch.up(e.y, speed { xVelocity }, speed { yVelocity }, geometry.height * motion.zoom / CLOSE_PART)
+            MotionEvent.ACTION_UP -> touch.up(e.y, speed { xVelocity }, speed { yVelocity })
             MotionEvent.ACTION_CANCEL -> touch.cancel()
             else -> StripAction.None
         }
@@ -737,12 +743,17 @@ class StripView(
         if (!lifting) {
             lifting = true
             lifted = pageAt(l.x, l.y)?.let(pages::get)
+            lifted?.closing = false
             // Not before: it moves the pages, where animations are off.
             settle()
         }
         val page = lifted ?: return
+        val closes = page.entry?.close != null
         // One that can't be closed resists.
-        page.lift(if (page.entry?.close != null) l.dy else l.dy * StripMotion.RESISTANCE)
+        page.lift(if (closes) l.dy else l.dy * StripMotion.RESISTANCE)
+        if (page.closing == (closes && l.far)) return
+        page.closing = !page.closing
+        callbacks.threshold(page.closing)
     }
 
     private fun touched(e: MotionEvent) {
@@ -801,7 +812,7 @@ class StripView(
     private companion object {
         const val TAG = "shell"
 
-        /** A page of the overview is closed once it's up by more than its height through this. */
-        const val CLOSE_PART = 3
+        /** The part of its height after which a page of the overview is closed. */
+        const val CLOSE_PART = 1 / 3f
     }
 }

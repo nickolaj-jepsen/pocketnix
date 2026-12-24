@@ -72,6 +72,14 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
             invalidateSelf()
         }
 
+    /** The page is veiled, with a × on it. */
+    var closing = false
+        set(v) {
+            if (field == v) return
+            field = v
+            invalidateSelf()
+        }
+
     /** Off for a page with the whole screen. */
     var shown = true
         set(v) {
@@ -81,6 +89,7 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         }
 
     override fun draw(canvas: Canvas) = guard("strip: frame") {
+        if (closing) veil(canvas)
         if (!shown) return@guard
         val b = bounds
         val margin = MARGIN_DP * density
@@ -104,6 +113,20 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         canvas.drawRoundRect(left - out, top - out, right + out, bottom + out, corner + out, corner + out, line)
     }
 
+    private fun veil(canvas: Canvas) {
+        backdrop.color = colors.surface
+        backdrop.alpha = VEIL_ALPHA
+        canvas.drawRect(bounds, backdrop)
+        backdrop.alpha = 255
+        val arm = CROSS_DP * density / zoom / 2
+        val x = bounds.exactCenterX()
+        val y = bounds.exactCenterY()
+        line.color = colors.onSurface
+        line.strokeWidth = CROSS_LINE_DP * density / zoom
+        canvas.drawLine(x - arm, y - arm, x + arm, y + arm, line)
+        canvas.drawLine(x - arm, y + arm, x + arm, y - arm, line)
+    }
+
     override fun setAlpha(alpha: Int) {}
 
     override fun setColorFilter(colorFilter: ColorFilter?) {}
@@ -118,5 +141,8 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         /** Material 3's Large corner. */
         const val CORNER_DP = 16
         private const val LINE_DP = 1
+        private const val VEIL_ALPHA = 178
+        private const val CROSS_DP = 32
+        private const val CROSS_LINE_DP = 3
     }
 }

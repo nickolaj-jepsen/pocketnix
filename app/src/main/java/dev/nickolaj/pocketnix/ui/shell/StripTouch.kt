@@ -22,8 +22,8 @@ sealed interface StripAction {
     /** The touch was taken away in a drag. */
     data object Cancel : StripAction
 
-    /** The overview's page at a point is [dy] pixels, never more than 0, from its place. Lets go of a strip that was grabbed. */
-    data class Lift(val x: Float, val y: Float, val dy: Float) : StripAction
+    /** The overview's page at a point is [dy] pixels, never more than 0, from its place; let go of slowly now, it's to be closed when it's [far] enough. Lets go of a strip that was grabbed. */
+    data class Lift(val x: Float, val y: Float, val dy: Float, val far: Boolean = false) : StripAction
 
     /** The lifted page is let go; [close] when it was far enough up to be closed. */
     data class Drop(val close: Boolean) : StripAction
@@ -51,6 +51,12 @@ class StripTouch(private val density: Float) {
     // It has been further from where it began than a tap's may.
     private var strayed = false
 
+    // The lifted page is high enough to be closed.
+    private var far = false
+
+    /** How far up a page of the overview is to be closed, in pixels. */
+    var closeAt = Float.MAX_VALUE
+
     /** The strip has the touch, and no page is to get it. */
     val taken: Boolean get() = state != State.PAGE
 
@@ -64,6 +70,7 @@ class StripTouch(private val density: Float) {
         edge.stop()
         caught = moving && overview
         strayed = false
+        far = false
         state = when {
             overview -> State.CARD
             moving -> State.DRAG
@@ -85,14 +92,14 @@ class StripTouch(private val density: Float) {
             // Up is for a page that is lifted.
             State.DRAG -> StripAction.Drag(drag.along(x), if (closes) drag.up(y).coerceAtMost(0f) else 0f)
 
-            State.LIFT -> StripAction.Lift(downX, downY, dy.coerceAtMost(0f))
+            State.LIFT -> lift(y)
 
             State.CARD -> when {
                 hypot(dx, dy) <= SLOP_DP * density -> StripAction.None
 
                 -dy > abs(dx) -> {
                     state = State.LIFT
-                    StripAction.Lift(downX, downY, dy)
+                    lift(y)
                 }
 
                 else -> grab(x, y, sideways = abs(dx) >= dy)
@@ -100,6 +107,13 @@ class StripTouch(private val density: Float) {
 
             State.SPENT -> StripAction.None
         }
+    }
+
+    private fun lift(y: Float): StripAction {
+        val up = (downY - y).coerceAtLeast(0f)
+        // Lower on the way back, or a finger that rests there would change its mind over and over.
+        far = up > if (far) closeAt * StripMotion.TURN_BACK / StripMotion.TURN else closeAt
+        return StripAction.Lift(downX, downY, 0f - up, far)
     }
 
     private fun grab(x: Float, y: Float, sideways: Boolean): StripAction {
@@ -121,13 +135,16 @@ class StripTouch(private val density: Float) {
         }
     }
 
-    /** The finger is up, at [vx] and [vy] pixels a second. A page flicked up is to be closed, and one lifted by more than [closeAt] that isn't flicked back. */
-    fun up(y: Float, vx: Float, vy: Float, closeAt: Float): StripAction = end { was ->
+    /** The finger is up, at [vx] and [vy] pixels a second. A page flicked up is to be closed, and one that is far enough up and isn't flicked back. */
+    fun up(y: Float, vx: Float, vy: Float): StripAction = end { was ->
         val flick = FLICK_DP * density
         when (was) {
             State.DRAG -> StripAction.Release(vx, if (closes && drag.up(y) <= 0) drag.upSpeed(y, vy) else 0f)
 
-            State.LIFT -> StripAction.Drop(close = y < downY && (vy < -flick || (vy <= flick && downY - y > closeAt)))
+            State.LIFT -> {
+                lift(y)
+                StripAction.Drop(close = y < downY && (vy < -flick || (vy <= flick && far)))
+            }
 
             State.CARD -> if (!strayed) {
                 StripAction.Tap(downX, downY)

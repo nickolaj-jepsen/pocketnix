@@ -39,8 +39,9 @@ class StripMotion(private val density: Float) {
     private var wayDown = 1f
     private val pull = Pull(density)
 
-    // The finger has gone far enough for the other zoom.
-    private var turned = false
+    /** The finger has gone far enough for the other zoom: let go of slowly now, the strip goes there. */
+    var turned = false
+        private set
     private var flight: Flight? = null
     private var slide: Slide? = null
     private var restZoom = 1f

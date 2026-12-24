@@ -83,6 +83,13 @@ internal class PageHolder(
     /** How far it is from its place in the overview, in pixels, up being negative. Set by [lift]. */
     var lifted = 0f
         private set
+
+    /** Let go of now, it's asked to close: it says so. */
+    var closing
+        get() = frame.closing
+        set(v) {
+            frame.closing = v
+        }
     private var lifting: ValueAnimator? = null
     private var thrown: (() -> Unit)? = null
     private val away = Runnable { guard("strip: a page thrown out") { ask() } }
@@ -167,6 +174,7 @@ internal class PageHolder(
         // One thrown out just now is still to close.
         ask()
         stopLift()
+        closing = false
         if (lifted != 0f) glide(0f)
     }
 

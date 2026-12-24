@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Looper
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -128,6 +129,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     /** Letting go of the strip now would open the overview, or it's open. */
     private var leansOut by mutableStateOf(false)
 
+    /** Letting go of the bar now would hide the keyboard. */
+    private var hides by mutableStateOf(false)
+
     /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
     private var paneMade by mutableStateOf(false)
     private var zoom = StripZoom()
@@ -154,6 +158,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             showPane()
         }
 
+        override fun threshold(past: Boolean) = feel(past)
+
         override fun fullscreen(key: WindowKey, on: Boolean) = store.send(StripEvent.Fullscreen(key, on))
 
         override fun front(front: Front) = frontIs(front)
@@ -175,15 +181,25 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             strip.grab(BarGesture.WAY_DOWN_DP * density)
         }
 
-        override fun drag(dx: Float, up: Float) = strip.drag(dx, if (zooms) up else 0f)
+        override fun drag(dx: Float, up: Float, down: Boolean) {
+            strip.drag(dx, if (zooms) up else 0f)
+            val now = down && away == BackOrder.Step.HIDE_KEYBOARD
+            if (now == hides) return
+            hides = now
+            feel(now)
+        }
 
         override fun release(vx: Float, up: Float, down: Boolean) {
+            hides = false
             strip.release(vx, if (zooms) up else 0f)
             // The strip has closed the overview itself, or left it open.
             if (down && away != BackOrder.Step.CLOSE_OVERVIEW) take(away)
         }
 
-        override fun cancel() = strip.cancel()
+        override fun cancel() {
+            hides = false
+            strip.cancel()
+        }
 
         override fun go(page: Int) {
             val s = store.strip.value
@@ -268,7 +284,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // Over a page it has nothing behind it that it could be a part of.
         val shape = RoundedCornerShape(if (revealed) FLOATING_CORNER_DP.dp else 0.dp).copy(bottomStart = SQUARE, bottomEnd = SQUARE)
         Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            ShellBar(bar, barActions, ::menu, lit = leansOut, keyboard = chrome.keyboard, exit = chrome.exit)
+            ShellBar(bar, barActions, ::menu, lit = leansOut, keyboard = chrome.keyboard, hides = hides, exit = chrome.exit)
             // Takes the touches, which would go to the page under it.
             Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { gap.toDp() }).pointerInput(Unit) {})
         }
@@ -323,6 +339,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         front = f
         page = f.page
         update()
+    }
+
+    /** Tells the finger that letting go now does something else, or no longer does. Android leaves it out where the person has haptics off. */
+    private fun feel(past: Boolean) {
+        performHapticFeedback(if (past) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE)
     }
 
     /** Closed, the strip goes [to] a page. */

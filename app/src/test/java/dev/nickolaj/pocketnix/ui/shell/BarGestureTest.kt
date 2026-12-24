@@ -3,7 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** At density 2: a finger may stray 20 px, a swipe down is 48, and so is what a sideways one may wobble. A flick is 700 px a second. */
+/** At density 2: a finger may stray 20 px, a swipe down is 48 and taken back at 36, and 48 is what a sideways one may wobble. A flick is 700 px a second. */
 class BarGestureTest {
     private val g = BarGesture(2f)
 
@@ -53,7 +53,8 @@ class BarGestureTest {
     fun aSwipeDownIsKnownOnceTheFingerIsUp() {
         g.down(100f, 20f)
         assertEquals(BarAction.Grab, g.move(100f, 41f))
-        assertEquals(BarAction.Drag(0f, -49f), g.move(100f, 90f))
+        assertEquals(BarAction.Drag(0f, -47f), g.move(100f, 88f))
+        assertEquals(BarAction.Drag(0f, -49f, down = true), g.move(100f, 90f))
         assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 90f, 0))
     }
 
@@ -62,8 +63,9 @@ class BarGestureTest {
         g.down(100f, 20f)
         g.move(100f, 41f)
         g.move(100f, 120f)
-        g.move(100f, 80f)
-        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(100f, 80f, 0))
+        assertEquals("a slow release does what the last word was", BarAction.Drag(0f, -37f, down = true), g.move(100f, 78f))
+        assertEquals(BarAction.Drag(0f, -35f, down = false), g.move(100f, 76f))
+        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(100f, 76f, 0))
         g.down(100f, 20f)
         g.move(100f, 41f)
         g.move(100f, 120f)
@@ -99,6 +101,17 @@ class BarGestureTest {
         g.move(130f, 20f)
         g.move(300f, 150f)
         assertEquals(BarAction.Release(0f, 0f, down = false), g.up(300f, 150f, 0))
+    }
+
+    @Test
+    fun aSwipeDownThatWaversIsStillOneHalfWayBack() {
+        g.down(100f, 20f)
+        g.move(100f, 41f)
+        g.move(100f, 120f)
+        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 78f, 0))
+        g.down(100f, 20f)
+        g.move(100f, 41f)
+        assertEquals("the next begins anew", BarAction.Release(0f, 0f, down = false), g.up(100f, 78f, 0))
     }
 
     @Test
