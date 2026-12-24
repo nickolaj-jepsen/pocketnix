@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.coreui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -23,7 +24,9 @@ fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAc
     // The page shown, as the path of labels from the top; reset whenever the menu closes.
     var page by remember(expanded) { mutableStateOf<List<String>>(emptyList()) }
     val top = remember(expanded) { if (expanded) items() else emptyList() }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    // One for each page: a page opens at its first entry, and the way back is to where the person was.
+    val scrolls = remember(expanded) { HashMap<List<String>, ScrollState>() }
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, scrollState = scrolls.getOrPut(page) { ScrollState(0) }) {
         var shown = top
         for (label in page) shown = shown.firstOrNull { it.label == label }?.children ?: shown
         if (page.isNotEmpty()) {

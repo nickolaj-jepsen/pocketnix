@@ -10,13 +10,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShellMenuTest {
-    private val ran = ArrayList<String>()
-
-    private fun entry(id: String) = MenuEntry(id, id) { ran += id }
+    private fun entry(id: String) = MenuEntry(id, id) {}
 
     private val app = listOf(entry(MENU_CONSOLE), entry(MENU_GUESTS), entry(MENU_SETTINGS))
 
-    private fun menu(vararg page: String) = shellMenu(page.map(::entry), app, "phone · Stopped") { ran += "went" }
+    private fun menu(vararg page: String) = shellMenu(page.map(::entry), app, "phone · Stopped")
 
     @Test
     fun thePagesEntriesComeFirstAndTheGuestsAreBehindOneRow() {
@@ -29,15 +27,6 @@ class ShellMenuTest {
     @Test
     fun withoutAPageItIsTheGuestAndSettingsWithNoLine() {
         assertEquals(listOf("phone · Stopped" to false, MENU_SETTINGS to false), menu().map { it.label to it.divided })
-    }
-
-    @Test
-    fun onlyAnEntryThatGoesToAPageSaysSo() {
-        val behind = menu().first().children
-        behind.single { it.label == MENU_GUESTS }.run()
-        assertEquals(listOf(MENU_GUESTS), ran)
-        behind.single { it.label == MENU_CONSOLE }.run()
-        assertEquals(listOf(MENU_GUESTS, MENU_CONSOLE, "went"), ran)
     }
 
     @Test

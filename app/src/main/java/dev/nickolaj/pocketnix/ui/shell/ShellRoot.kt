@@ -68,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -292,7 +293,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             }
         }
     }
-    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, ::closeOverview, Modifier.fillMaxWidth()) }
+    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, Modifier.fillMaxWidth()) }
     private val listView = composed(R.id.shell_list) { if (list) PageList(vm, listPlace, listActions) }
     private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
@@ -354,8 +355,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // The overview shows many pages, and none of them is in front.
         val window = store.strip.value.focusedKey?.takeIf { !overview }?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        // The page may take a moment to reach the strip.
-        return shellMenu(own.orEmpty(), vm.ui.menuEntries.value, guestRow(vm.active.guest.value.name, vm.status.value)) { post { guard("shell: closing the overview") { closeOverview() } } }
+        return shellMenu(own.orEmpty(), vm.ui.menuEntries.value, guestRow(vm.active.guest.value.name, vm.status.value))
     }
 
     // --- The strip ---
@@ -367,6 +367,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         fun <T> follow(flow: Flow<T>, take: (T) -> Unit) = scope.launch { flow.collect { guard("shell") { take(it) } } }
         follow(store.strip) { show() }
         follow(store.entries) { show() }
+        // The person asked for a page by other means than the strip's, as in a dialog: to see it, not its card.
+        follow(terminal.tabs.picks.drop(1)) { pick ->
+            // Later: the page may take a moment to reach the strip.
+            if (pick?.byGuest == false) post { guard("shell: closing the overview") { if (overview) closeOverview() } }
+        }
         follow(vm.settings.flow(KnobRegistry.shellEdges)) {
             edges = it
             update()
