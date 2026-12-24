@@ -197,6 +197,9 @@ internal class TerminalPage(
             dy = e.y.coerceIn(terminal.top.toFloat(), maxOf(terminal.top, terminal.bottom - 1).toFloat()) - e.y - terminal.top
         }
 
+        // What lies lower is under the footer, whose keys a touch may have missed.
+        private fun beside(e: MotionEvent, terminal: View) = e.y < terminal.bottom + gapBelow
+
         private fun moved(e: MotionEvent, hand: (MotionEvent) -> Boolean): Boolean {
             val copy = MotionEvent.obtain(e)
             copy.offsetLocation(dx, dy)
@@ -207,12 +210,15 @@ internal class TerminalPage(
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
             val terminal = controller.view ?: return false
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) aim(e, terminal)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                if (!beside(e, terminal)) return false
+                aim(e, terminal)
+            }
             return moved(e, terminal::dispatchTouchEvent)
         }
 
         override fun onGenericMotionEvent(e: MotionEvent): Boolean {
-            val terminal = controller.view ?: return false
+            val terminal = controller.view?.takeIf { beside(e, it) } ?: return false
             aim(e, terminal)
             return moved(e, terminal::dispatchGenericMotionEvent)
         }
