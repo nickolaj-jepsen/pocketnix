@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -122,7 +124,7 @@ internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
     val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value))
     val dismiss = { guard("pages: dismiss") { act.dismiss() } }
 
-    val edges = with(density) { Modifier.padding(start = place.left.toDp(), end = place.right.toDp(), bottom = place.bottom.toDp()) }
+    val edges = with(density) { Modifier.absolutePadding(left = place.left.toDp(), right = place.right.toDp(), bottom = place.bottom.toDp()) }
     Box(Modifier.fillMaxSize().then(with(density) { Modifier.padding(bottom = place.bottom.toDp()) })) {
         Box(
             Modifier
@@ -137,7 +139,7 @@ internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
                 }
         )
     }
-    Box(Modifier.fillMaxSize().then(edges), Alignment.BottomStart) {
+    Box(Modifier.fillMaxSize().then(edges), AbsoluteAlignment.BottomLeft) {
         Surface(
             Modifier
                 .padding(MARGIN)
@@ -197,13 +199,14 @@ private fun PageLine(row: PageRow, session: GuiSession, actions: PageListActions
     }
 }
 
+/** [current] is null for a line that is no page. */
 @Composable
-private fun FixedLine(label: String, modifier: Modifier, current: Boolean = false, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
+private fun FixedLine(label: String, modifier: Modifier, current: Boolean? = null, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
     Row(
         modifier
-            .line(current)
+            .line(current == true)
             .clickable(enabled, role = Role.Button) { guard("pages: $label", onClick) }
-            .semantics { selected = current }
+            .semantics { if (current != null) selected = current }
             .alpha(if (enabled) 1f else DISABLED)
             .heightIn(min = LINE_HEIGHT)
             .padding(horizontal = 12.dp),

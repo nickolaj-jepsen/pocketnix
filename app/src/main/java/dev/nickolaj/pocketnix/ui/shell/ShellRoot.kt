@@ -386,6 +386,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private fun showList(open: Boolean) {
         if (list == open) return
+        // The toolbar and the handles are in windows of their own, which would stay over the list.
+        if (open) page?.endSelection()
         list = open
         listView.visibility = if (open) VISIBLE else GONE
         // A screen reader is to stay in the list and on the bar. The strip itself is no thing to it either way.
