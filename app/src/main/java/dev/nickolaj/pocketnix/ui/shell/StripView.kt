@@ -573,6 +573,8 @@ class StripView(
         for (p in pages) {
             p.full = p === front && p.key != null && p.key in strip?.fullscreen.orEmpty()
             p.covered = if (p === front) covered else 0
+            // Over the next pages, which reach into the room beside theirs.
+            p.translationZ = if (p.full) 1f else 0f
         }
         invalidate()
         plan()
