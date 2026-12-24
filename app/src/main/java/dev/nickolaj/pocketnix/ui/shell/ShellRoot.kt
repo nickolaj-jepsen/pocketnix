@@ -135,6 +135,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     /** The keyboard was up when the overview opened, and comes back once the strip lands on a page that wants it. */
     private var typed = false
 
+    /** The keyboard was asked to come back, and Android hasn't told of it yet. */
+    private var returning = false
+
     /** Letting go of the strip now would open the overview, or it's open. */
     private var leansOut by mutableStateOf(false)
 
@@ -154,7 +157,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun settled(at: Focus) = store.send(StripEvent.Settled(at))
 
         override fun landed(at: Focus) {
-            if (typed) page?.showKeyboard()
+            page?.takeIf { typed }?.let {
+                it.showKeyboard()
+                returning = it.keepsKeyboard
+            }
             typed = false
             store.send(StripEvent.Landed(at))
         }
@@ -408,14 +414,16 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         showList(false)
         if (overview == open) return
         overview = open
-        if (open) typed = typed || keyboard.target > 0
+        if (open) typed = typed || returning || keyboard.target > 0
         store.send(StripEvent.Browse(open))
         searchLeft = searching
         searching = false
         // Off to another page, the bar stays while the strip flies from one with the whole screen.
         revealed = !open && front?.let { it.fullscreen && it.at != to } == true
+        // Before the strip flies back: with animations off that lands at once, and may bring the keyboard in again.
+        if (!open) hideKeyboard()
         strip.overview = open
-        hideKeyboard()
+        if (open) hideKeyboard()
         bar = barState(store.strip.value, store.entries.value, open)
         update()
     }
@@ -481,6 +489,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         )
         val before = keyboard.target
         keyboard.insets(i.keyboard)
+        if (keyboard.target > 0) returning = false
         searching = keyboard.target > 0 && (searching || (overview && before == 0))
         update()
     }
@@ -505,8 +514,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private fun hideKeyboard() {
-        if (keyboard.target == 0) return
+        if (keyboard.target == 0 && !returning) return
+        returning = false
         controller?.hide(WindowInsets.Type.ime())
+        if (keyboard.target == 0) return
         // After: it ends an animation that brings the keyboard in.
         keyboard.hidden()
         update()
