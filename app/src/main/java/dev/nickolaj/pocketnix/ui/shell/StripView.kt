@@ -87,7 +87,7 @@ class StripView(
 
     private val motion = StripMotion(density)
     private val touch = StripTouch(density)
-    private val hold = EdgeHold<MotionEvent>(density)
+    private val hold = EdgeHold<MotionEvent>(density, ::touchable)
     private val holdEnds = Runnable { guard("strip: the edge's touch") { handOn(hold.end()) } }
     private val stills = StillCache<WindowKey, Bitmap>()
     private val holders = HashMap<WindowKey, PageHolder>()
@@ -683,10 +683,13 @@ class StripView(
         return true
     }
 
+    /** The page that a touch goes to. */
+    private fun touchable(): PageHolder? = pages.getOrNull(rested)?.takeIf { !motion.moving && !overview }
+
     private fun holds(e: MotionEvent): Boolean {
         arrive()
         // It catches a strip that moves, and in the overview no page gets a touch.
-        val may = swipes && !motion.moving && !overview
+        val may = swipes && touchable() != null
         if (!hold.down(MotionEvent.obtain(e), e.x - laid.page.left, e.y, geometry.width, finger(e), may)) return false
         postDelayed(holdEnds, (EdgeHold.LONGEST_MS - (SystemClock.uptimeMillis() - e.eventTime)).coerceAtLeast(0))
         return true
@@ -703,7 +706,7 @@ class StripView(
         if (events.isEmpty()) return
         removeCallbacks(holdEnds)
         for (e in events) {
-            super.dispatchTouchEvent(e)
+            if (!hold.lost) super.dispatchTouchEvent(e)
             e.recycle()
         }
     }

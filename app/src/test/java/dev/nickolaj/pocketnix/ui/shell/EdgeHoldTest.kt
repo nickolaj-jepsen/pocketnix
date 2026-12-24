@@ -7,7 +7,8 @@ import org.junit.Test
 
 /** On a page 1000 wide at density 1: an edge is 24 px, and a swipe is one past 12. */
 class EdgeHoldTest {
-    private val hold = EdgeHold<String>(1f)
+    private var page: String? = "page"
+    private val hold = EdgeHold<String>(1f) { page }
 
     private fun down(x: Float, enabled: Boolean = true) = hold.down("down", x, 500f, 1000f, finger = true, enabled = enabled)
 
@@ -47,6 +48,32 @@ class EdgeHoldTest {
         hold.move("a", 994f, 500f)
         assertEquals(listOf("down", "a"), hold.end())
         assertFalse(hold.swipe)
+    }
+
+    @Test
+    fun aTouchWhosePageIsNoLongerThereIsNobodys() {
+        for (now in listOf("another", null)) {
+            page = "page"
+            down(5f)
+            hold.move("a", 6f, 500f)
+            page = now
+            assertEquals("to let go of", listOf("down", "a", "up"), hold.end("up"))
+            assertTrue(hold.lost)
+        }
+        page = "page"
+        down(5f)
+        assertFalse(hold.lost)
+        hold.end("up")
+        assertFalse(hold.lost)
+    }
+
+    @Test
+    fun aSwipeIsTheStripsWhereverItIs() {
+        down(5f)
+        page = null
+        hold.move("a", 40f, 500f)
+        assertTrue(hold.swipe)
+        assertFalse(hold.lost)
     }
 
     @Test
