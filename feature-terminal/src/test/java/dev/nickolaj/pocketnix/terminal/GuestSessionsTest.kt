@@ -12,7 +12,9 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -491,5 +493,51 @@ class GuestSessionsTest {
         linkUp()
         assertFalse(tab.session!!.canContinue)
         assertTrue(tab in tabs.all())
+    }
+
+    @Test
+    fun aGuestWhoseLostTabsAreGoneGetsAFirstTab() {
+        val before = guest()
+        connect(before)
+        lose(opened(before))
+        val again = guest(tabIds = listOf("s-2"))
+        harness.control.stop()
+        connect(again)
+        linkUp()
+        assertFalse(again.nextPty().has("tab"))
+        assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
+    }
+
+    @Test
+    fun aGuestWhoseAgentStoppedKeepingSessionsGetsAFirstTab() {
+        val before = guest()
+        connect(before)
+        lose(opened(before))
+        val again = guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1), tabIds = listOf("s-2"))
+        harness.control.stop()
+        connect(again)
+        linkUp()
+        assertFalse(again.nextPty().has("tab"))
+        assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
+    }
+
+    /** What follows the tabs takes a running one for someone's use of the guest, as the app's jobs do. */
+    @Test
+    fun aGoneTabNeverCountsAsRunning() {
+        val before = guest()
+        connect(before)
+        val tab = opened(before)
+        lose(tab)
+        harness.control.stop()
+        connect(guest(features = Protocol.FEATURES - Wire.FEATURE_TERMINAL))
+        val seen = mutableListOf<Boolean>()
+        harness.onHost {
+            val following = CoroutineScope(Dispatchers.Unconfined).launch { tabs.revision.collect { seen += tab.model.running } }
+            sessions.linkUp(harness.scope)
+            following.cancel()
+        }
+        assertTrue("the end is told", seen.size > 1)
+        assertFalse(true in seen)
+        assertTrue(transcript(tab), PtyEnd.GONE_TEXT in transcript(tab))
     }
 }

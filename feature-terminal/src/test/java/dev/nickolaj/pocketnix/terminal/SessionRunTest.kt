@@ -433,6 +433,24 @@ class SessionRunTest {
     }
 
     @Test
+    fun aSessionResumedOnABackendThatEndsInItsStartHasEndedAtOnce() {
+        val old = Backend()
+        val engine = Engine()
+        val run = run(engine, old)
+        old.sink.onExit(null, "lost")
+        turns.runAll()
+        engine.taken.clear()
+
+        val ended = object : TerminalBackend by QuietBackend() {
+            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, "gone")
+        }
+        assertTrue(run.resume(ended))
+        assertFalse(run.running)
+        turns.runAll()
+        assertEquals("the end is told once", 1, Regex("gone").findAll(engine.taken).count())
+    }
+
+    @Test
     fun inputTheEndedBackendLeftUnsentDoesntReachTheNext() {
         val old = Backend()
         val release = CountDownLatch(1)

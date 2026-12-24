@@ -190,6 +190,8 @@ internal class SessionRun(
         attach = Attach(backend)
         running = true
         start(at)
+        // One that ended in its start ran nothing, so nobody is to see it running.
+        if (attach.exit.get() != null) drainMessage()
         return true
     }
 
