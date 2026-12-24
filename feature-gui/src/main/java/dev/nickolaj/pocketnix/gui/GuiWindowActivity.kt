@@ -25,11 +25,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,7 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.coreui.TouchExploration
 import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import java.util.UUID
 import kotlin.math.max
@@ -134,10 +138,26 @@ class GuiWindowActivity :
     private var barTitle by mutableStateOf("")
     private var fullscreen by mutableStateOf(false)
 
-    // A full-screen window's bar, shown over it for a while after a swipe up from the bottom edge.
+    // A full-screen window's bar was swiped in over it.
     private var barRevealed by mutableStateOf(false)
-    private var menuOpen = false
-    private val hideBar = Runnable { if (!menuOpen) barRevealed = false }
+    private val hiddenBar = object : WindowSurface.HiddenBar {
+        override val shown get() = barRevealed
+
+        override fun show() {
+            barRevealed = true
+        }
+
+        override fun hide() {
+            barRevealed = false
+        }
+    }
+
+    // A full-screen window keeps its bar, as nobody could swipe it in.
+    private var exploring by mutableStateOf(false)
+    private val touchExploration = TouchExploration(this) {
+        exploring = it
+        applyFullscreen()
+    }
 
     /** The bar's keyboard button does this; without it the bar has none. */
     internal var keyboardAction by mutableStateOf<(() -> Unit)?>(null)
@@ -163,7 +183,7 @@ class GuiWindowActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this) { minimize() }
+        onBackPressedDispatcher.addCallback(this) { if (fullscreen && !presentationHost.docked) fullscreen(false) else minimize() }
         // The window's view is a text editor to Android, which would otherwise show the keyboard on opening it.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         target = intent.data?.let(::parseApp)
@@ -237,9 +257,9 @@ class GuiWindowActivity :
 
     /**
      * The window, or its trackpad while it's on a monitor, and the bar under
-     * it; a full-screen window's bar shows over it only while revealed. While
-     * the phone keyboard is up, the extra keys row sits above it in the bar's
-     * place.
+     * it; a full-screen window's bar shows over it only while revealed, but
+     * for a screen reader. While the phone keyboard is up, the extra keys row
+     * sits above it in the bar's place.
      */
     @Composable
     private fun WindowContent(s: WindowSurface, content: View) {
@@ -268,14 +288,14 @@ class GuiWindowActivity :
         } else {
             null
         }
-        val covered = fullscreen && !s.onMonitor
+        val covered = fullscreen && !s.onMonitor && !exploring
         // The fit measures the window as if the keyboard and the row above it weren't there.
         val barPx = if (covered) 0 else with(density) { BAR_HEIGHT.dp.roundToPx() }
         val keyboard = if (typing) max(0, imeBottom - barsBottom) + max(0, typingRowHeight - barPx) else 0
         SideEffect { if (!s.onMonitor) s.keyboardHeight = keyboard }
         LaunchedEffect(typing) { if (!typing) s.ime.keyboardHidden() }
         val bar: @Composable () -> Unit = {
-            WindowBar(barTitle, keyboardAction, typingRow, menu = ::menu, onMenu = ::menuOpened)
+            WindowBar(barTitle, keyboardAction, typingRow, menu = ::menu, onLeaveFullscreen = if (fullscreen && !s.onMonitor) ({ fullscreen(false) }) else null)
         }
         // Edge to edge is enforced: keep the guest's window out from under the bars, cutout, caption and keyboard.
         Column(
@@ -286,12 +306,21 @@ class GuiWindowActivity :
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(factory = { content }, modifier = Modifier.fillMaxSize())
-                if (covered && barRevealed && !typing) Box(Modifier.align(Alignment.BottomCenter)) { bar() }
+                if (covered && barRevealed && !typing) RevealedBar(Modifier.align(Alignment.BottomCenter), bar)
             }
             if (!covered || typing) {
                 Box(Modifier.onSizeChanged { if (typing) typingRowHeight = it.height }) { bar() }
             }
         }
+    }
+
+    /** A full-screen window's [bar], over Android's own that came with the same swipe. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun RevealedBar(modifier: Modifier, bar: @Composable () -> Unit) {
+        val under = WindowInsets.navigationBarsIgnoringVisibility
+        // It takes the touches, which would go to the window and hide it.
+        Box(modifier.background(BAR_BACKGROUND).pointerInput(Unit) {}.windowInsetsPadding(under)) { bar() }
     }
 
     private fun menu(): List<MenuAction> {
@@ -307,18 +336,6 @@ class GuiWindowActivity :
             add(MenuAction(MOVE_TO_SHELL) { gui.popIn(id) })
         }
         return windowMenu(gui, id, extra, onMonitor)
-    }
-
-    private fun menuOpened(open: Boolean) {
-        menuOpen = open
-        handler.removeCallbacks(hideBar)
-        if (!open) handler.postDelayed(hideBar, BAR_REVEAL_MS)
-    }
-
-    private fun revealBar() {
-        barRevealed = true
-        handler.removeCallbacks(hideBar)
-        handler.postDelayed(hideBar, BAR_REVEAL_MS)
     }
 
     // --- A launch's splash ---
@@ -499,6 +516,7 @@ class GuiWindowActivity :
     override fun onStart() {
         super.onStart()
         started = true
+        touchExploration.start()
         surface?.pushState()
         atStart?.let {
             atStart = null
@@ -518,6 +536,7 @@ class GuiWindowActivity :
 
     override fun onStop() {
         started = false
+        touchExploration.stop()
         surface?.pushState()
         super.onStop()
     }
@@ -543,7 +562,6 @@ class GuiWindowActivity :
 
     override fun onDestroy() {
         scope.cancel()
-        handler.removeCallbacks(hideBar)
         launch?.let {
             // Closed while waiting: the user doesn't want it any more.
             if (isFinishing) {
@@ -573,7 +591,7 @@ class GuiWindowActivity :
         if (!presentationHost.docked) moveTaskToBack(true)
     }
 
-    /** Full screen hides the system bars and the window's own, until a swipe up from the bottom edge; on a monitor only the client changes. */
+    /** Full screen hides the system bars and the window's own, until a swipe up from the bottom edge or Back; on a monitor only the client changes. */
     override fun fullscreen(on: Boolean) {
         if (!bound || fullscreen == on) return
         fullscreen = on
@@ -594,7 +612,7 @@ class GuiWindowActivity :
                 it.show(bars)
             }
         }
-        surface?.onEdgeSwipe = if (on) ::revealBar else null
+        surface?.hiddenBar = hiddenBar.takeIf { on && !exploring }
     }
 
     override fun toplevelChanged() {
@@ -628,7 +646,6 @@ class GuiWindowActivity :
         private const val KEY_LAUNCH = "launch"
         private const val GUEST_PARAM = "guest"
         private const val NEW_PARAM = "new"
-        private const val BAR_REVEAL_MS = 4_000L
 
         /**
          * Launches entry [app] ([action] "" for none) on a splash that gives way

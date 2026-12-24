@@ -10,6 +10,9 @@ object BackOrder {
 
         /** Hides the bar that was swiped in over a page with the whole screen. */
         HIDE_BAR,
+
+        /** The page in front gives back the whole screen. */
+        LEAVE_FULLSCREEN,
         PREVIOUS,
 
         /** The app goes to the background. */
@@ -20,11 +23,11 @@ object BackOrder {
      * The step for one Back on page [index] of [Strip.stops]. [endSelection] is the focused page's, and [keyboard] whether
      * it's up and Back closes it: Android draws the button as doing that, while the gesture passes it by.
      */
-    fun step(index: Int, overview: Boolean, barRevealed: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
+    fun step(index: Int, overview: Boolean, fullscreen: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
         endSelection() -> Step.DONE
         keyboard -> Step.HIDE_KEYBOARD
         overview -> Step.CLOSE_OVERVIEW
-        barRevealed -> Step.HIDE_BAR
+        fullscreen -> Step.LEAVE_FULLSCREEN
         index > 0 -> Step.PREVIOUS
         else -> Step.LEAVE
     }

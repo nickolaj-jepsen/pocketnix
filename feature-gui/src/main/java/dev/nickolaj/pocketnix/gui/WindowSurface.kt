@@ -103,16 +103,25 @@ class WindowSurface internal constructor(
             main.postDelayed(push, RESIZE_DEBOUNCE_MS)
         }
 
-    /**
-     * While set, a finger's swipe up from the view's bottom edge calls it.
-     * The app gets the touch until then, as any other, and the input mode
-     * then cancels it.
-     */
-    var onEdgeSwipe: (() -> Unit)? = null
-    private var edge = Edge.NONE
-    private var edgeStartY = 0f
+    /** The bar of a window with the whole screen: over it once it's asked for, until the person is back at the window. */
+    interface HiddenBar {
+        val shown: Boolean
 
-    private enum class Edge { NONE, TRACKING, DONE }
+        fun show()
+
+        fun hide()
+    }
+
+    /**
+     * While set, a finger's swipe up from the view's bottom edge shows it.
+     * The app gets the touch until then, as any other, and the input mode
+     * then cancels it. A touch on the window hides it.
+     */
+    var hiddenBar: HiddenBar? = null
+    private var reveal = RevealGesture(1f)
+
+    // The gesture is the swipe, and the rest of it nobody's.
+    private var revealed = false
 
     private val density: Float get() = view.resources.displayMetrics.densityDpi / 160f
 
@@ -209,9 +218,9 @@ class WindowSurface internal constructor(
 
     private fun touch(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) tapped = true
+        if (reveals(e)) return true
         // A mouse or touchpad reaches the app in every mode.
         if (!finger(e)) return motion(e)
-        if (edgeSwipe(e)) return true
         // A gesture keeps the mode it started in.
         if (e.actionMasked == MotionEvent.ACTION_DOWN || gesture == null) gesture = pick()
         val g = gesture ?: return false
@@ -262,20 +271,23 @@ class WindowSurface internal constructor(
         if (zoom.reset()) place()
     }
 
-    /** Watches one finger for a swipe up from the bottom edge; true once one took the gesture from the app. */
-    private fun edgeSwipe(e: MotionEvent): Boolean {
+    /** Watches for the swipe that shows [hiddenBar]; true once one took the gesture from the app. */
+    private fun reveals(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val zone = EDGE_DP * view.resources.displayMetrics.density +
-                    (view.rootWindowInsets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0)
-                edge = if (onEdgeSwipe != null && e.y >= height - zone) Edge.TRACKING else Edge.NONE
-                edgeStartY = e.y
+                revealed = false
+                reveal.stop()
+                val bar = hiddenBar ?: return false
+                if (bar.shown) return false.also { bar.hide() }
+                reveal = RevealGesture(view.resources.displayMetrics.density)
+                val gestures = view.rootWindowInsets?.getInsets(WindowInsets.Type.mandatorySystemGestures())?.bottom ?: 0
+                reveal.down(e.x, e.y, height.toFloat(), gestures, finger(e))
             }
 
-            MotionEvent.ACTION_POINTER_DOWN -> if (edge == Edge.TRACKING) edge = Edge.NONE
+            MotionEvent.ACTION_POINTER_DOWN -> reveal.stop()
 
-            MotionEvent.ACTION_MOVE -> if (edge == Edge.TRACKING && edgeStartY - e.y > EDGE_DP * view.resources.displayMetrics.density) {
-                edge = Edge.DONE
+            MotionEvent.ACTION_MOVE -> if (reveal.move(e.x, e.y)) {
+                revealed = true
                 // The app has had the touch so far: it ends without effect, as when a system gesture takes it.
                 gesture?.let { g ->
                     val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
@@ -286,16 +298,15 @@ class WindowSurface internal constructor(
                     }
                 }
                 gesture = null
-                onEdgeSwipe?.invoke()
+                hiddenBar?.show()
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val took = edge == Edge.DONE
-                edge = Edge.NONE
-                return took
+                reveal.stop()
+                return revealed.also { revealed = false }
             }
         }
-        return edge == Edge.DONE
+        return revealed
     }
 
     /** A key event for the window; true when it went to the guest. */
@@ -479,9 +490,6 @@ class WindowSurface internal constructor(
 
     private companion object {
         const val RESIZE_DEBOUNCE_MS = 150L
-
-        // How far above the system's own gesture area a swipe may start, and how far up it must go.
-        const val EDGE_DP = 32
 
         // The longest two-finger tap that still right-clicks.
         const val TAP_MS = 300L

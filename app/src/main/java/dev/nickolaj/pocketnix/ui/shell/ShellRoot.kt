@@ -55,8 +55,10 @@ import dev.nickolaj.pocketnix.coreui.LocalExtraKeysPill
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.coreui.TouchExploration
 import dev.nickolaj.pocketnix.coreui.toAction
 import dev.nickolaj.pocketnix.gui.GuiFeature
+import dev.nickolaj.pocketnix.gui.RevealGesture
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -105,13 +107,20 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     // What the composables read.
     private var bar by mutableStateOf(BarState("", 0, 0))
-    private var chrome by mutableStateOf(shellChrome(page = false, fullscreen = false, overview = false, revealed = false, typing = false))
+    private var chrome by mutableStateOf(shellChrome(page = false, fullscreen = false, overview = false, barStays = false, typing = false))
     private var page by mutableStateOf<PageView?>(null)
     private var overview by mutableStateOf(false)
 
     /** The bar was swiped in over a page with the whole screen. */
     private var revealed by mutableStateOf(false)
     private var gap by mutableIntStateOf(0)
+
+    /** A screen reader has the touches: a page with the whole screen keeps the bar, which nobody could swipe in, and ends over it. */
+    private var exploring = false
+    private val touchExploration = TouchExploration(activity) {
+        exploring = it
+        update()
+    }
 
     /** The keyboard came up in the overview, for its search field. */
     private var searching by mutableStateOf(false)
@@ -192,6 +201,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             if (p != null) p.toggleKeyboard() else hideKeyboard()
         }
 
+        override fun leaveFullscreen() = take(BackOrder.Step.LEAVE_FULLSCREEN)
+
         // A grant or a pushed disk tells nobody.
         override fun menuOpens() = guard("shell: readiness") { vm.readiness.check() }
     }
@@ -257,7 +268,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // Over a page it has nothing behind it that it could be a part of.
         val shape = RoundedCornerShape(if (revealed) FLOATING_CORNER_DP.dp else 0.dp).copy(bottomStart = SQUARE, bottomEnd = SQUARE)
         Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            ShellBar(bar, barActions, ::menu, lit = leansOut, keyboard = chrome.keyboard)
+            ShellBar(bar, barActions, ::menu, lit = leansOut, keyboard = chrome.keyboard, exit = chrome.exit)
             // Takes the touches, which would go to the page under it.
             Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { gap.toDp() }).pointerInput(Unit) {})
         }
@@ -424,14 +435,15 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun update() {
         if (disposed) return
         val fullscreen = front?.fullscreen == true
-        chrome = shellChrome(page != null, fullscreen, overview, revealed, typing = keyboard.typing)
+        chrome = shellChrome(page != null, fullscreen, overview, barStays = revealed || exploring, typing = keyboard.typing)
         normal = shellInsets(system, density, fullscreen = false, edges)
         full = shellInsets(system, density, fullscreen = true, edges)
         val now = if (fullscreen) full else normal
         gap = normal.padding.bottom
         systemBars(now)
         strip.excludeEdges = now.excludeEdges
-        strip.room(normal.padding.run { copy(bottom = bottom + barHeight) }, full.padding)
+        val over = normal.padding.bottom + barHeight
+        strip.room(normal.padding.copy(bottom = over), if (exploring) full.padding.copy(bottom = over) else full.padding)
 
         val placed = listOf(
             barView.margins(normal.padding.left, 0, normal.padding.right, 0),
@@ -528,10 +540,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private fun touchBegan(e: MotionEvent) {
         reveal.stop()
-        if (front?.fullscreen != true || overview) return
+        if (front?.fullscreen != true || overview || exploring) return
         if (!revealed) {
             val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
-            reveal.down(e.x, e.y, height.toFloat(), RevealGesture.EDGE_DP * density + system.mandatoryGestures.bottom, finger)
+            reveal.down(e.x, e.y, height.toFloat(), system.mandatoryGestures.bottom, finger)
         } else if (e.y < barView.y) {
             // The person is back at the page.
             revealed = false
@@ -580,7 +592,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun goBack() {
         val s = store.strip.value
         val typing = keyboard.target > 0 && !system.backGesture
-        take(BackOrder.step(s.stops.indexOf(s.focus), overview, revealed, typing) { page?.endSelection() == true })
+        take(BackOrder.step(s.stops.indexOf(s.focus), overview, front?.fullscreen == true, typing) { page?.endSelection() == true })
     }
 
     private fun take(step: BackOrder.Step) {
@@ -596,6 +608,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
                 update()
             }
 
+            BackOrder.Step.LEAVE_FULLSCREEN -> front?.at?.let(store.strip.value::keyAt)?.let {
+                gui.backends.setFullscreen(it, false)
+                // A page without a view passes nothing on.
+                store.send(StripEvent.Fullscreen(it, false))
+            }
+
             BackOrder.Step.PREVIOUS -> goTo(Target.Step(-1))
 
             BackOrder.Step.LEAVE -> activity.moveTaskToBack(true)
@@ -606,12 +624,14 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     fun start() {
         started = true
+        touchExploration.start()
         strip.started = true
         back.start()
     }
 
     fun stop() {
         started = false
+        touchExploration.stop()
         strip.started = false
         back.stop()
         // Android may not tell of the end of a motion that nobody sees.

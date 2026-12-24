@@ -42,7 +42,10 @@ internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean): Sh
 /** How to go to [at]; null when its column is gone, or all its windows are away. */
 internal fun Strip.target(at: Focus): Target? = when (at) {
     Focus.Launcher -> Target.Launcher
-    is Focus.On -> columns.firstOrNull { it.id == at.column }?.current?.key?.let(Target::Window)
+    is Focus.On -> keyAt(at)?.let(Target::Window)
 }
+
+/** The window on page [at]; null for the launcher, and as [target]. */
+internal fun Strip.keyAt(at: Focus): WindowKey? = (at as? Focus.On)?.let { f -> columns.firstOrNull { it.id == f.column }?.current?.key }
 
 private val GUEST_WINDOWS = setOf(WindowKind.WINDOW, WindowKind.DESKTOP)

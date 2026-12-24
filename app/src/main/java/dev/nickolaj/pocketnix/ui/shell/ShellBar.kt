@@ -54,9 +54,11 @@ import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
+import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
 import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.overviewGlyph
+import dev.nickolaj.pocketnix.gui.EXIT_FULL_SCREEN
 
 /** What the bar asks for. The first four are [StripView]'s of the same names. */
 interface BarActions {
@@ -79,6 +81,8 @@ interface BarActions {
 
     fun keyboard()
 
+    fun leaveFullscreen()
+
     /** The menu is about to open. */
     fun menuOpens()
 }
@@ -86,10 +90,10 @@ interface BarActions {
 /**
  * The shell's bar: the title and the ticks of [state], and its buttons. A drag along any of it moves the strip and one up
  * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button. [menu] is read each
- * time the menu opens; [keyboard] is false where there's nothing to type into.
+ * time the menu opens; [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
  */
 @Composable
-fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true) {
+fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true, exit: Boolean = false) {
     val shown by rememberUpdatedState(state)
     val act by rememberUpdatedState(actions)
     val places = remember { BarPlaces() }
@@ -113,6 +117,7 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
                 Text(state.title, color = colors.onSurface, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 TickRow(state, places)
             }
+            if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
             if (keyboard) BarButton("Keyboard", { act.keyboard() }) { keyboardOutlineGlyph(it) }
             BarButton("Overview", { act.overview() }, lit = lit) { overviewGlyph(it) }
             Box {

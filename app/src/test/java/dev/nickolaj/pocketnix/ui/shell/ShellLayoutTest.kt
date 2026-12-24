@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellLayoutTest {
-    private fun chrome(page: Boolean = true, fullscreen: Boolean = false, overview: Boolean = false, revealed: Boolean = false, typing: Boolean = false) = shellChrome(page, fullscreen, overview, revealed, typing)
+    private fun chrome(page: Boolean = true, fullscreen: Boolean = false, overview: Boolean = false, barStays: Boolean = false, typing: Boolean = false) = shellChrome(page, fullscreen, overview, barStays, typing)
 
     @Test
     fun aPageHasTheBarAndItsKeyboardButton() {
@@ -24,8 +24,15 @@ class ShellLayoutTest {
     fun aFullScreenPageShowsTheBarOnlyWhenItIsAskedFor() {
         assertFalse(chrome(fullscreen = true).bar)
         assertFalse(chrome(fullscreen = true, typing = true).bar)
-        assertTrue(chrome(fullscreen = true, revealed = true).bar)
+        assertTrue(chrome(fullscreen = true, barStays = true).bar)
         assertTrue(chrome(fullscreen = true, overview = true).bar)
+    }
+
+    @Test
+    fun theBarOverAFullScreenPageHasTheWayOut() {
+        assertTrue(chrome(fullscreen = true, barStays = true).exit)
+        assertFalse(chrome().exit)
+        assertFalse("the overview has no page in front", chrome(fullscreen = true, overview = true).exit)
     }
 
     @Test

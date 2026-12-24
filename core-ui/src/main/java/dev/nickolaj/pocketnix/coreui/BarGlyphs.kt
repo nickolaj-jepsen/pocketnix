@@ -114,6 +114,25 @@ fun DrawScope.overviewGlyph(color: Color) {
     for (x in listOf(w / 6, w * 5 / 6)) drawLine(color, Offset(x, w / 3), Offset(x, w * 2 / 3), style.width, StrokeCap.Round)
 }
 
+/** Four corners that point at the middle: out of the full screen. */
+fun DrawScope.exitFullscreenGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    for (quarter in 0..3) {
+        rotate(90f * quarter) {
+            drawPath(
+                Path().apply {
+                    moveTo(w * 0.15f, w * 0.35f)
+                    lineTo(w * 0.35f, w * 0.35f)
+                    lineTo(w * 0.35f, w * 0.15f)
+                },
+                color,
+                style = style
+            )
+        }
+    }
+}
+
 /** ⋮: three dots over each other. */
 fun DrawScope.menuGlyph(color: Color) {
     val w = size.width

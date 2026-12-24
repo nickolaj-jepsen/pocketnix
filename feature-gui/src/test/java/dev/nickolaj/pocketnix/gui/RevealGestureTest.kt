@@ -1,14 +1,14 @@
-package dev.nickolaj.pocketnix.ui.shell
+package dev.nickolaj.pocketnix.gui
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** On a screen 2000 high at density 2, where a swipe begins in the lowest 100 px and is taken past 48. */
+/** On a screen 2000 high at density 2, where a swipe begins in the 48 px over the 52 that are Android's, or in those, and is taken past 48. */
 class RevealGestureTest {
     private val g = RevealGesture(2f)
 
-    private fun down(y: Float, finger: Boolean = true) = g.down(500f, y, 2000f, 100f, finger)
+    private fun down(y: Float, finger: Boolean = true) = g.down(500f, y, 2000f, 52, finger)
 
     @Test
     fun aSwipeUpFromTheEdgeIsTakenOnce() {

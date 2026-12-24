@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
+import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
 
 const val MOVE_TO_SHELL = "Move to shell"
 const val POP_OUT = "Pop out"
@@ -31,6 +34,9 @@ const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
 const val FULL_SCREEN = "Full screen"
 const val LEAVE_FULL_SCREEN = "Leave full screen"
+
+/** The button on a full-screen window's bar. */
+const val EXIT_FULL_SCREEN = "Exit full screen"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
@@ -104,8 +110,9 @@ private fun checked(on: Boolean, label: String) = if (on) "✓ $label" else labe
 
 /**
  * The slim bar along the bottom of a window on the phone: the keyboard
- * button, the title and the menu. While [typingRow] is set (the extra keys
- * row, while typing), it shows that in their place.
+ * button, the title, the button for [onLeaveFullscreen] and the menu. While
+ * [typingRow] is set (the extra keys row, while typing), it shows that in
+ * their place.
  */
 @Composable
 fun WindowBar(
@@ -113,7 +120,7 @@ fun WindowBar(
     onKeyboard: (() -> Unit)?,
     typingRow: (@Composable () -> Unit)?,
     menu: () -> List<MenuAction>,
-    onMenu: (open: Boolean) -> Unit = {}
+    onLeaveFullscreen: (() -> Unit)? = null
 ) {
     if (typingRow != null) {
         Box(Modifier.fillMaxWidth().background(BAR_BACKGROUND)) { typingRow() }
@@ -124,7 +131,7 @@ fun WindowBar(
         Modifier.fillMaxWidth().height(BAR_HEIGHT.dp).background(BAR_BACKGROUND),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (onKeyboard != null) BarButton("⌨", "Keyboard") { guard("window bar: keyboard") { onKeyboard() } }
+        if (onKeyboard != null) BarButton("Keyboard", { guard("window bar: keyboard") { onKeyboard() } }) { BarGlyph("⌨") }
         Text(
             title,
             color = BAR_TEXT,
@@ -133,29 +140,31 @@ fun WindowBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(start = if (onKeyboard != null) 2.dp else 16.dp, end = 8.dp)
         )
-        Box {
-            BarButton("⋮", "Window menu") {
-                open = true
-                onMenu(true)
+        if (onLeaveFullscreen != null) {
+            BarButton(EXIT_FULL_SCREEN, { guard("window bar: full screen") { onLeaveFullscreen() } }) {
+                Canvas(Modifier.size(20.dp)) { exitFullscreenGlyph(BAR_TEXT) }
             }
-            PagedMenu(open, onDismiss = {
-                open = false
-                onMenu(false)
-            }, items = menu)
+        }
+        Box {
+            BarButton("Window menu", { open = true }) { BarGlyph("⋮") }
+            PagedMenu(open, onDismiss = { open = false }, items = menu)
         }
     }
 }
 
-/** A glyph with a touch target the bar's full height. */
+/** A [glyph] with a touch target the bar's full height. */
 @Composable
-private fun BarButton(glyph: String, description: String, onClick: () -> Unit) {
+private fun BarButton(description: String, onClick: () -> Unit, glyph: @Composable () -> Unit) {
     Box(
         Modifier.height(BAR_HEIGHT.dp).semantics { contentDescription = description }.clickable(onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(glyph, color = BAR_TEXT, fontSize = 18.sp)
+        glyph()
     }
 }
+
+@Composable
+private fun BarGlyph(text: String) = Text(text, color = BAR_TEXT, fontSize = 18.sp)
 
 const val BAR_HEIGHT = 36
 internal val BAR_BACKGROUND = Color(0xff1e1e1e)

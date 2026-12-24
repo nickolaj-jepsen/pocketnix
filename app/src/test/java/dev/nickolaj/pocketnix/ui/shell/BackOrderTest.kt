@@ -4,17 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackOrderTest {
-    private fun back(index: Int = 2, selection: Boolean = false, overview: Boolean = false, barRevealed: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, overview, barRevealed, keyboard) { selection }
+    private fun back(index: Int = 2, selection: Boolean = false, overview: Boolean = false, fullscreen: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, overview, fullscreen, keyboard) { selection }
 
     @Test
     fun aSelectionEndsFirst() {
-        assertEquals(BackOrder.Step.DONE, back(selection = true, overview = true, barRevealed = true, keyboard = true))
+        assertEquals(BackOrder.Step.DONE, back(selection = true, overview = true, fullscreen = true, keyboard = true))
     }
 
     @Test
     fun theKeyboardClosesBeforeWhatItIsOpenOver() {
         assertEquals(BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true))
         assertEquals("the overview's search", BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true, overview = true))
+        assertEquals("a full screen", BackOrder.Step.HIDE_KEYBOARD, back(keyboard = true, fullscreen = true))
         assertEquals("the first page", BackOrder.Step.HIDE_KEYBOARD, back(index = 0, keyboard = true))
     }
 
@@ -24,8 +25,10 @@ class BackOrderTest {
     }
 
     @Test
-    fun aRevealedBarHidesBeforeTheStripMoves() {
-        assertEquals(BackOrder.Step.HIDE_BAR, back(barRevealed = true))
+    fun aFullScreenIsLeftBeforeTheStripMoves() {
+        assertEquals(BackOrder.Step.LEAVE_FULLSCREEN, back(fullscreen = true))
+        assertEquals("the first page", BackOrder.Step.LEAVE_FULLSCREEN, back(index = 0, fullscreen = true))
+        assertEquals("the overview over it goes first", BackOrder.Step.CLOSE_OVERVIEW, back(overview = true, fullscreen = true))
     }
 
     @Test

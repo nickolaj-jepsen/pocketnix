@@ -78,8 +78,10 @@ same way.
   a window or reaches the app in it. Android's Back button closes the keyboard
   first; its Back gesture leaves the keyboard as it is, but before Android 16 it
   closes the keyboard first too.
-- An app with the full screen gets the edges too. A swipe up from the bottom
-  brings the bar, and Back or a touch on the app takes it away.
+- An app with the full screen gets the edges too. Back leaves the full screen. A swipe
+  up from the bottom brings the bar, which has a button for that as well, and a touch
+  on the app takes the bar away. While a screen reader such as TalkBack has the touches,
+  the bar stays, and the app ends above it.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
   the guest; `ShellKeys` has the keys.
 - The colours follow Android's light or dark setting, and so do most apps
@@ -114,7 +116,8 @@ same way.
 - The terminal's extra keys row shows above the keyboard in windows too.
 - The guest's keyboard layout follows Android's hardware keyboard layout.
 - Back is never sent to the app. In the strip it goes one page to the left
-  ([The shell](#the-shell)), and a popped-out window goes to the back.
+  ([The shell](#the-shell)), and a popped-out window goes to the back. Either leaves
+  the full screen first.
 
 ## Window controls
 
@@ -123,7 +126,8 @@ same way.
   own entries, then the app's.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
-- Fullscreen apps hide either bar until a swipe up from the bottom edge.
+- Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
+  has **Exit full screen**.
 - Docked, a popped-out window keeps Android's own caption bar as well. Apps that
   accept server-side decorations get none drawn.
 

@@ -8,17 +8,21 @@ internal data class ShellChrome(
     /** The extra keys of the page in front. */
     val footer: Boolean,
     /** The bar's keyboard button. */
-    val keyboard: Boolean
+    val keyboard: Boolean,
+    /** The bar's button to leave the full screen. */
+    val exit: Boolean = false
 )
 
 /**
  * [page] is false for the launcher, whose text fields open the keyboard by themselves: a button there only closes it.
- * [revealed] is a bar swiped in over a [fullscreen] page, and [typing] a keyboard that's up or on its way in or out.
+ * [barStays] is a bar over a [fullscreen] page, swiped in or kept for a screen reader, and [typing] a keyboard that's up or on
+ * its way in or out.
  */
-internal fun shellChrome(page: Boolean, fullscreen: Boolean, overview: Boolean, revealed: Boolean, typing: Boolean) = ShellChrome(
-    bar = !fullscreen || overview || revealed,
+internal fun shellChrome(page: Boolean, fullscreen: Boolean, overview: Boolean, barStays: Boolean, typing: Boolean) = ShellChrome(
+    bar = !fullscreen || overview || barStays,
     footer = page && typing && !overview,
-    keyboard = typing || (page && !overview)
+    keyboard = typing || (page && !overview),
+    exit = fullscreen && !overview
 )
 
 /** How far up the bar and the footer stand from their place at the screen's bottom, in pixels. A footer below it has a negative one. */
