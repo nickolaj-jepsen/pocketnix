@@ -32,7 +32,6 @@ const val CLOSE = "Close"
 
 const val MENU_REOPEN_ENDED = "terminal.reopen-ended"
 private const val MENU_COMMANDS = "terminal.commands"
-const val MENU_KEEP_SCREEN_ON = "terminal.keep-screen-on"
 const val MENU_COMPOSER = "terminal.composer"
 
 /** Every terminal's [WindowEntry.app], so that a new one opens beside the one it was asked for in. No guest app has it. */
@@ -86,17 +85,14 @@ private fun toolEntries(agentUp: Boolean, composerOpen: Boolean, commands: () ->
     MenuEntry(MENU_COMPOSER, if (composerOpen) "Keys" else "Compose", run = toggleComposer)
 )
 
-/** The terminal's entries in the main menu; with no [terminal] on the agent, only what isn't about one. */
+/** The terminal's entries in the main menu: none with no [terminal] on the agent. */
 fun terminalMenuEntries(
     endedTabs: Boolean,
     agentUp: Boolean,
-    keepScreenOn: Boolean,
     terminal: Boolean = true,
-    reopenEnded: () -> Unit = {},
-    toggleKeepScreenOn: () -> Unit = {}
+    reopenEnded: () -> Unit = {}
 ): List<MenuEntry> = buildList {
     if (terminal) add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
-    add(MenuEntry(MENU_KEEP_SCREEN_ON, if (keepScreenOn) "✓ Keep screen on" else "Keep screen on", run = toggleKeepScreenOn))
 }
 
 /**
@@ -153,14 +149,12 @@ class TerminalUi(
 
     private val ended = combine(tabs.tabs, tabs.revision) { list, _ -> list.any { it.ended } }
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(ended, control.link, settings.keepScreenOnFlow) { ended, link, keepOn ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(ended, control.link) { ended, link ->
         terminalMenuEntries(
             endedTabs = ended,
             agentUp = link is ControlChannel.Link.Up,
-            keepScreenOn = keepOn,
             terminal = link.servesTerminal(),
-            reopenEnded = feature::reopenEndedTabs,
-            toggleKeepScreenOn = { settings.keepScreenOn = !settings.keepScreenOn }
+            reopenEnded = feature::reopenEndedTabs
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 

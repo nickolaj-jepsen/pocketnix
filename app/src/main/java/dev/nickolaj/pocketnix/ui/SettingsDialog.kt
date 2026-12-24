@@ -85,6 +85,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val form = remember(guest) { KnobForm(s) }
     val showFolders = remember(local, inputs) { showsHostFolders(local, s.lastFeatures) }
     var sharedFolders by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
     var developerOpen by rememberSaveable { mutableStateOf(false) }
     val state by vm.state.collectAsState()
     val stopped = state == VmState.Stopped || state is VmState.Failed
@@ -132,6 +133,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                                 Field(row, field, change)
                             }
                         }
+                        if (section == SettingsSection.APP) TextButton(onClick = { about = true }) { Text("About pocketnix") }
                         if (folders) TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
                     }
                 }
@@ -139,6 +141,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         }
     }
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
+    if (about) AboutDialog(vm.features.app) { about = false }
 }
 
 /** Makes the dialog around it look like a screen of its own: nothing dimmed behind it, and the system bars' icons in the theme's colour. */

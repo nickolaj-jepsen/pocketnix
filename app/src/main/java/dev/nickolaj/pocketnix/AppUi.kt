@@ -29,7 +29,6 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.closingWindows
-import dev.nickolaj.pocketnix.ui.AboutDialog
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.CheckpointDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
@@ -55,7 +54,8 @@ const val MENU_REBOOT = "app.reboot"
 const val MENU_RESTART_BOOT_MENU = "app.restart-boot-menu"
 const val MENU_START_BOOT_MENU = "app.start-boot-menu"
 const val MENU_GUESTS = "app.guests"
-const val MENU_ABOUT = "app.about"
+const val MENU_STATUS = "app.status"
+const val MENU_CONSOLE = "app.console"
 const val MENU_CHECKPOINT = "app.checkpoint"
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
@@ -66,7 +66,7 @@ const val BANNER_SLOW_BOOT = "app.slow-boot"
 const val BANNER_CHECKPOINT = "app.checkpoint"
 const val BANNER_JOBS = "app.jobs"
 
-/** The label of a banner's action that opens the console. */
+/** The label of what opens the console, in the menu and on a banner. */
 internal const val ACTION_CONSOLE = "Console"
 
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
@@ -79,16 +79,20 @@ fun appMenuEntries(
     bootMenu: Boolean,
     canStart: Boolean,
     power: Boolean = true,
+    console: Boolean = true,
     /** The checkpoint entry's label ([checkpointLabel]), or null for none. */
     checkpoint: String? = null,
+    status: () -> Unit = {},
+    showConsole: () -> Unit = {},
     guests: () -> Unit = {},
     settings: () -> Unit = {},
-    about: () -> Unit = {},
     reboot: () -> Unit = {},
     restartBootMenu: () -> Unit = {},
     startBootMenu: () -> Unit = {},
     openCheckpoint: () -> Unit = {}
 ): List<MenuEntry> = buildList {
+    add(MenuEntry(MENU_STATUS, "Status", run = status))
+    if (console) add(MenuEntry(MENU_CONSOLE, ACTION_CONSOLE, run = showConsole))
     if (checkpoint != null) add(MenuEntry(MENU_CHECKPOINT, checkpoint, run = openCheckpoint))
     add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", run = settings))
@@ -98,7 +102,6 @@ fun appMenuEntries(
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
     }
-    add(MenuEntry(MENU_ABOUT, "About", run = about))
 }
 
 /** The menu's way to the local guest's checkpoint, made at [takenAt] or null: none without one or a [disk] to make it of. */
@@ -229,7 +232,7 @@ class AppUi(
     }
 
     /** Opens the active guest's state in full. */
-    fun showStatus() = open.show(DIALOG_STATUS) { dismiss ->
+    fun showStatus() = open.show(MENU_STATUS) { dismiss ->
         ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
     }
 
@@ -286,10 +289,12 @@ class AppUi(
             bootMenu = engine.capabilities.bootMenu,
             canStart = verdict.unmet.isEmpty(),
             power = engine.capabilities.power,
+            console = engine.capabilities.console,
             checkpoint = checkpoint,
+            status = ::showStatus,
+            showConsole = showConsole,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
-            about = { open.show(MENU_ABOUT) { dismiss -> ComposeContent { AboutDialog(vm.features.app, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
             startBootMenu = { vm.start(bootMenu = true) },
@@ -379,6 +384,5 @@ class AppUi(
         const val TAG = "AppUi"
         const val DIALOG_ADD_MACHINE = "app.add-machine"
         const val DIALOG_HOST_KEY = "app.host-key"
-        const val DIALOG_STATUS = "app.status"
     }
 }

@@ -137,11 +137,11 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
             BarButton(overviewLabel(state), { act.overview() }, lit = lit) { if (state.overview && state.lastUsed) swapGlyph(it) else overviewGlyph(it) }
             Box {
                 var open by remember { mutableStateOf(false) }
-                BarButton("Window menu", {
+                BarButton("Menu", {
                     act.menuOpens()
                     open = true
                 }) { menuGlyph(it) }
-                PagedMenu(open, onDismiss = { open = false }) { guard("building the window menu", emptyList()) { menu() } }
+                PagedMenu(open, onDismiss = { open = false }) { guard("building the menu", emptyList()) { menu() } }
             }
         }
     }

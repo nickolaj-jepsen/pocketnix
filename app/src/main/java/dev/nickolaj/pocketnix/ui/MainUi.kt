@@ -33,7 +33,7 @@ fun <T> ranked(list: List<T>, order: List<String>, key: (T) -> String): List<T> 
 class MainUi(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUiOrder = MainUiOrder()) {
     val banners: StateFlow<List<Banner>> = union(scope, contributors.map { it.banners }, order.banners)
 
-    /** The ⋮ menu's entries, but for those of the window in front. */
+    /** The ⋮ menu's entries, but for those of the window in front: the shell puts the guest's behind a row of their own. */
     val menuEntries: StateFlow<List<MenuEntry>> = union(scope, contributors.map { it.menuEntries }, order.menu)
     val dialogs: StateFlow<List<FeatureDialog>> = union(scope, contributors.map { it.dialogs })
     val requirements: StateFlow<List<RequirementPrompt>> = union(scope, contributors.map { it.requirements })

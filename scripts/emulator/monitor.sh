@@ -90,7 +90,7 @@ until_ok 30 settled || fail "the window's size doesn't settle"
 window_id=$(id)
 task() { sed -nE 's/.*GuiWindowActivity[^ ]* t([0-9]+).*/\1/p' <<<"$(adb shell dumpsys activity activities)" | sort -u; }
 # Moved to the monitor from the strip, it would come back from there to a task of its own, with another size.
-tap_text "Window menu" || fail "no menu in the shell's bar"
+tap_text "Menu" || fail "no menu in the shell's bar"
 tap_text "Pop out" || fail "the menu doesn't pop the window out"
 popped_out() { [[ $(window) == *" host=GuiWindowActivity shown=true "* ]] && shown; }
 until_ok 20 popped_out || fail "the window has no task of its own"

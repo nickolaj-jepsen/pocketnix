@@ -35,7 +35,7 @@ attached (`adb devices`). `pocketnix control -h` lists the commands.
 | `wait --tab <id> [--timeout <dur>] [--lines <n>] <regexp>` | Polls the tab until one of its transcript lines matches, then prints the tab's dump. Exits 1 with the last dump if nothing matches in time. |
 | `menu --tab <id> [<label>…]` | Lists the tab's context menu (the one More… and a right-click open, with no selection) as `<label><TAB><enabled\|disabled>` lines, or the page a path of labels leads to (`menu --tab 1 "Open link…"`). A path ending at an action runs it: `menu --tab 1 "Open link…" https://example.org`, `menu --tab 1 "Reset terminal"`. Previous prompt and Next prompt are listed only while the screen shows that tab on the ghostty engine. Open link…'s entries are labelled as shown, so a long URL's label is shortened in the middle. |
 | `menu --window <id> [<label>…]` | The same for the terminal's own entries in the bar's menu, without Commands, Compose and Close (use `close`): `menu --window 2 "New tab"`. Rename… opens a dialog, so it answers an error here: use `rename`. |
-| `menu --main [<label>…]` | The same for the app's entries in the bar's menu (⋮): `menu --main "Reopen ended tabs"`, or `menu --main Desktop` to open a video guest's desktop (`knob gui.backend video` picks that backend). Entries that open a dialog or ask first answer an error. |
+| `menu --main [<label>…]` | The same for the guest's entries in the bar's menu (⋮), which are behind a row of their own on the screen, and Settings. The row is no part of a path here: `menu --main "Reopen ended tabs"`, or `menu --main Desktop` to open a video guest's desktop (`knob gui.backend video` picks that backend). Entries that open a dialog or ask first answer an error. |
 | `links --tab <id>` | Prints the tab's Open link… list, one full URL per line, newest first. |
 | `rename --tab <id> <title>` | Gives a terminal tab its own title, which `dump` and the notifications show; `""` goes back to the shell's title. |
 | `reopen --tab <id>` | Starts an ended terminal tab again, keeping its id, place and title. A tab whose stream was lost (`drop`, a link drop) gets its session back if the agent kept it, its transcript rebuilt from the output the agent kept; any other starts a new session, and the old transcript is gone. The strip goes to it. |
@@ -153,7 +153,7 @@ The machine first has to authorize the key in `run-as dev.nickolaj.pocketnix.deb
 Read the outcome from `dump`: its first line, then `guests active=…`. On a remote the
 console isn't on screen, though `dump` still lists tab 0.
 
-`guest-watch` turns the watch of a remote on or off, as its switch in ⋮ → Guests
+`guest-watch` turns the watch of a remote on or off, as its switch in Guests, behind the guest's row in ⋮,
 does; the dump's `watch <id>` line then says how it's doing (`waiting` until the app
 has been on screen or a guest was up):
 

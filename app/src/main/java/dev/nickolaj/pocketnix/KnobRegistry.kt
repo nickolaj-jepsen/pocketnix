@@ -76,7 +76,7 @@ object KnobRegistry {
 
     val startOnBoot = Knob("startOnBoot", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
-    /** Off by default: the screen is the phone's biggest battery draw. Set from the ⋮ menu. */
+    /** Off by default: the screen is the phone's biggest battery draw. */
     val keepScreenOn = Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
     /** The terminal's text size, set by pinching; 0 before the first pinch. */
@@ -129,6 +129,7 @@ object KnobRegistry {
         KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1, localOnly = true),
         KnobRow(network, "Network", localOnly = true),
         KnobRow(startOnBoot, "Start when the phone boots"),
+        KnobRow(keepScreenOn, "Keep the screen on in terminals"),
         KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
         KnobRow(guiBackend, "GUI backend"),
         KnobRow(

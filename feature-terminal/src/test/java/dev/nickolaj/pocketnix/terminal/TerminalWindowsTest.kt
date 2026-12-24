@@ -200,7 +200,7 @@ class TerminalWindowsTest {
     @Test
     fun theAppsMenuHasNeitherThePaletteNorTheComposer() {
         harness.awaitTrue("the app's menu") { ui.menuEntries.value.isNotEmpty() }
-        assertEquals(setOf(MENU_REOPEN_ENDED, MENU_KEEP_SCREEN_ON), harness.onHost { ui.menuEntries.value.map { it.id }.toSet() })
+        assertEquals(setOf(MENU_REOPEN_ENDED), harness.onHost { ui.menuEntries.value.map { it.id }.toSet() })
     }
 
     @Test

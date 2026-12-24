@@ -52,7 +52,8 @@ commands:
         the page the labels lead to; labels ending at an action run it (e.g.
         "Open link…" <url>). --tab: the terminal's context menu; --window: the
         terminal's own entries in the bar's menu, without Commands,
-        Compose and Close; --main: the app's there
+        Compose and Close; --main: the guest's there
+        and Settings, without the guest's row in the path
   links --tab <id>
         the terminal's Open link… list, one URL per line, newest first
   rename --tab <id> <title>

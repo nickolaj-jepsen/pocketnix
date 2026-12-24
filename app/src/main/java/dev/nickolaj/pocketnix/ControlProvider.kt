@@ -184,7 +184,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  *   Commands, Compose and Close beside them; Rename… asks on the screen, so it answers
  *   an error here
  * - `--method main-menu [--extra label0:s:<label> …]`: the same for the ⋮
- *   menu (`MainUi.menuEntries`); entries that open a dialog or ask first answer an error
+ *   menu's guest row and Settings (`MainUi.menuEntries`), without the row in the path; entries that open a dialog or ask first answer an error
  * - `--method links --arg <tab id>`: the tab's Open link… list as `links`,
  *   one URL per line, newest first
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal
@@ -491,6 +491,6 @@ class ControlProvider : ContentProvider() {
         const val OFFER_POLL_MS = 50L
 
         // The ⋮ entries that act without the screen: the others open a dialog or ask first.
-        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_DESKTOP)
+        val SCRIPTABLE_MENU = setOf(MENU_REOPEN_ENDED, MENU_DESKTOP, MENU_CONSOLE)
     }
 }

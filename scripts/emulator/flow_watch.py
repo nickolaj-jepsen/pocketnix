@@ -172,7 +172,7 @@ def guests():
     if find("Add a machine", True) is None:
         # A question that has just popped up covers the top of the screen, and leaves when the shade opens.
         shade(True); shade(False)
-        tap("Window menu"); tap("Guests"); wait("Add a machine", True); time.sleep(0.5)
+        tap("Menu"); tap(" · ", False); tap("Guests"); wait("Add a machine", True); time.sleep(0.5)
 def done():
     tap("Done"); gone("Add a machine")
 def row(m):

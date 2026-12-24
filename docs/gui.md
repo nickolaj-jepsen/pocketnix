@@ -81,8 +81,8 @@ same way.
   feedback turns it off.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
-  Other pages don't show the state. A tap on it opens the details, from where the
-  console opens too.
+  A tap on it opens the details, from where the console opens too. On other pages the
+  menu has the state.
 - Banners, such as one about an agent that is late, lie over the top of the page in
   front. The launcher has them among its own content.
 - The extra keys show above the on-screen keyboard and go away with it. So does the
@@ -135,8 +135,11 @@ same way.
 ## Window controls
 
 - The bar along the bottom has the title, a tick for each page of the strip, which only
-  shows where you are, and buttons for the keyboard, the overview and the menu (⋮). The
-  menu has the window's own entries, then the app's.
+  shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
+- The menu has the entries of the page in front. Under a line follow a row with the
+  guest's name and state, and **Settings**. Everything about the guest is behind that row:
+  its details, its console, updates, the list of guests, reboot and the like. In the
+  overview and on the launcher the menu has those two alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
@@ -183,8 +186,8 @@ desktop as video in a page of the strip ([the video protocol](video-protocol.md)
 `gui.backend` setting picks it on a guest that offers both, and a guest with
 `video` alone uses it without asking.
 
-⋮ → Desktop opens it, and that's when it starts, not with the guest. Its apps
-start from its own bar, and a pinned app of such a guest opens the desktop.
+**Desktop**, behind the guest's row in ⋮, opens it, and that's when it starts, not
+with the guest. Its apps start from its own bar, and a pinned app of such a guest opens the desktop.
 Going to another page or losing the link leaves it running, costing no encoding
 while it's out of view, and the app comes back to it. Closing it asks, then ends the
 desktop and every app in it.

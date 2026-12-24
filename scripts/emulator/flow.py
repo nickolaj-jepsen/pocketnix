@@ -150,7 +150,7 @@ def radio_of(name):
     return a - 90, (b + d) // 2
 def guests_open():
     if find("Add a machine", True) is None:
-        tap("Window menu"); tap("Guests"); wait("Add a machine", True); time.sleep(1)
+        tap("Menu"); tap(" · ", False); tap("Guests"); wait("Add a machine", True); time.sleep(1)
 def active(): return re.search(r"guests active=(\S+) all=(\S+)", dump()).groups()
 def remove_of(name):
     top = int(re.findall(r"\d+", wait(name, True).get("bounds"))[3])

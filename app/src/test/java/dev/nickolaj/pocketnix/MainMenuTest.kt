@@ -38,7 +38,6 @@ class MainMenuTest {
         updateAvailable: Boolean = false,
         agentUp: Boolean = true,
         endedTabs: Boolean = true,
-        keepScreenOn: Boolean = false,
         running: Boolean = true,
         bootMenu: Boolean = true,
         canStart: Boolean = true,
@@ -47,7 +46,7 @@ class MainMenuTest {
         scope,
         contributing(
             appMenuEntries(agentUp, running, bootMenu, canStart, checkpoint = checkpoint),
-            terminalMenuEntries(endedTabs, agentUp, keepScreenOn),
+            terminalMenuEntries(endedTabs, agentUp),
             managedMenuEntries(managed, agentUp, updateAvailable),
             guiMenuEntries(desktop)
         ),
@@ -61,7 +60,7 @@ class MainMenuTest {
     @Test
     fun theMenuKeepsItsOrderOnScreen() {
         assertEquals(
-            listOf("Update", "Desktop", "Reopen ended tabs", "Configure", "System and updates", "Checkpoint", "Guests", "Settings", "Keep screen on", "Reboot", "Restart with boot menu", "About"),
+            listOf("Update", "Status", "Console", "System and updates", "Configure", "Checkpoint", "Guests", "Desktop", "Reopen ended tabs", "Reboot", "Restart with boot menu", "Settings"),
             menu(desktop = true, managed = true, updateAvailable = true, checkpoint = "Checkpoint").labels()
         )
     }
@@ -112,9 +111,11 @@ class MainMenuTest {
         assertEquals(false, menu(running = false, canStart = false).entry("Start with boot menu").enabled)
     }
 
+    /** On the phone the console shows why a guest won't start, and a machine has none. */
     @Test
-    fun keepScreenOnShowsItsState() {
-        assertEquals(true, "✓ Keep screen on" in menu(keepScreenOn = true).labels())
+    fun theConsoleIsThereWhereTheEngineHasOne() {
+        assertEquals(true, "Console" in menu(running = false).labels())
+        assertEquals(false, "Console" in appMenuEntries(agentUp = true, running = true, bootMenu = false, canStart = true, console = false).map { it.label })
     }
 
     @Test

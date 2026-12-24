@@ -301,7 +301,7 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
 ### Adding it in the app
 
 Add a machine from the first screen's "Connect to a machine", or later from
-⋮ → Guests → Add a machine.
+⋮ → the guest's row → Guests → Add a machine.
 
 1. Fill in the host and user; the port starts at 22. The form shows the line above with
    the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
@@ -321,7 +321,8 @@ fingerprints side by side. Confirming re-pins it, and until you do nothing is
 sent past the key exchange. Editing a guest's host keeps its pin, so pointing it
 at another machine asks the same question.
 
-Switching guests under ⋮ → Guests ends the tabs and windows of the one you leave. A
+Switching guests under Guests, behind the guest's row in ⋮, ends the tabs and windows of
+the one you leave. A
 VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
 the app's connection: what runs in its terminals goes on, and they come back when you
 connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
@@ -331,8 +332,8 @@ they'd be about the phone's VM.
 ### Watching a machine
 
 To get a machine's notifications while you're on another guest, or while nothing
-runs, turn on **Watch when another guest is active** under it in ⋮ → Guests. Their
-buttons answer the machine that sent them, and none of them switches guests. A line
+runs, turn on **Watch when another guest is active** under it in ⋮ → the guest's row →
+Guests. Their buttons answer the machine that sent them, and none of them switches guests. A line
 under the switch says whether the app reaches the machine and which terminals run
 there. If you removed the app's key or the host key changed, the watch stops and the
 line says so: switch to the machine once, or turn the switch off and on.

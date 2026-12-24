@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -17,7 +18,6 @@ import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.service.vmNotice
-import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.terminalMenuEntries
 import dev.nickolaj.pocketnix.ui.showsHostFolders
@@ -211,9 +211,8 @@ class RemoteUiTest {
     }
 
     @Test
-    fun withoutTheTerminalFeatureOnlyWhatIsntAboutOneStays() {
-        val ids = terminalMenuEntries(endedTabs = true, agentUp = true, keepScreenOn = false, terminal = false).map { it.id }
-        assertEquals(listOf(MENU_KEEP_SCREEN_ON), ids)
+    fun withoutTheTerminalFeatureTheMenuHasNothingAboutOne() {
+        assertEquals(emptyList<MenuEntry>(), terminalMenuEntries(endedTabs = true, agentUp = true, terminal = false))
     }
 
     @Test

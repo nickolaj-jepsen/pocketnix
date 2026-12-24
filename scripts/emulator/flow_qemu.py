@@ -152,7 +152,7 @@ def checkpoints(own):
     said("its note names it", json.loads(sh(f"cat {COPY}.json"))["inode"] == stat("%i", COPY))
     said("the disk keeps its balloon mark", there("files/disk.balloon") == mark)
     adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-    tap("Window menu"); wait("Checkpoint (", False); shot(f"qemu-checkpoint-menu-{own}"); tap("Checkpoint (", False)
+    tap("Menu"); tap(" · ", False); wait("Checkpoint (", False); shot(f"qemu-checkpoint-menu-{own}"); tap("Checkpoint (", False)
     wait("Discard changes", True); shot(f"qemu-checkpoint-{own}"); t = " | ".join(texts())
     said("the dialog offers both ways out", "Keep changes" in t and "Discard changes" in t)
     tap("Discard changes"); wait("is lost", False); shot(f"qemu-checkpoint-discard-{own}")

@@ -75,7 +75,6 @@ import dev.nickolaj.pocketnix.managed.UpdatesDialog
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.SetupService
 import dev.nickolaj.pocketnix.terminal.FontCache
-import dev.nickolaj.pocketnix.terminal.MENU_KEEP_SCREEN_ON
 import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.Tabs
@@ -110,18 +109,18 @@ internal val mainUiOrder = MainUiOrder(
 
 private val MENU_ORDER = listOf(
     MENU_UPDATE,
-    MENU_DESKTOP,
-    MENU_REOPEN_ENDED,
-    MENU_CONFIGURE,
+    MENU_STATUS,
+    MENU_CONSOLE,
     MENU_UPDATES,
+    MENU_CONFIGURE,
     MENU_CHECKPOINT,
     MENU_GUESTS,
-    MENU_SETTINGS,
-    MENU_KEEP_SCREEN_ON,
+    MENU_DESKTOP,
+    MENU_REOPEN_ENDED,
     MENU_REBOOT,
     MENU_RESTART_BOOT_MENU,
     MENU_START_BOOT_MENU,
-    MENU_ABOUT
+    MENU_SETTINGS
 )
 
 /** How late Android may write the record of a process's end. */
@@ -174,7 +173,7 @@ private class AndroidManaged(private val context: Context, private val checkpoin
 }
 
 /** What turns GUI apps on in a managed guest, which the user never writes a flake for: the app's switch. */
-internal val MANAGED_GUI_SWITCH = "${SERVICES.first { it.id == "gui" }.label} in ⋮ → $CONFIGURE"
+internal val MANAGED_GUI_SWITCH = "${SERVICES.first { it.id == "gui" }.label} in ⋮ → the guest → $CONFIGURE"
 
 /** [ManagedGuest] on the app's [managed] feature. */
 internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGuest {

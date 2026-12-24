@@ -12,11 +12,7 @@ class TerminalSettings(private val values: KnobValues, private val textSizeKnob:
             values[textSizeKnob] = px
         }
 
-    var keepScreenOn: Boolean
-        get() = values[keepScreenOnKnob]
-        set(on) {
-            values[keepScreenOnKnob] = on
-        }
+    val keepScreenOn: Boolean get() = values[keepScreenOnKnob]
 
     val keepScreenOnFlow: StateFlow<Boolean> get() = values.flow(keepScreenOnKnob)
 }

@@ -57,7 +57,6 @@ import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
 import dev.nickolaj.pocketnix.coreui.TouchExploration
-import dev.nickolaj.pocketnix.coreui.toAction
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.RevealGesture
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
@@ -342,9 +341,11 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private fun menu(): List<MenuAction> {
-        val window = store.strip.value.focusedKey?.let { store.entries.value[it] }
+        // The overview shows many pages, and none of them is in front.
+        val window = store.strip.value.focusedKey?.takeIf { !overview }?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        return (own.orEmpty() + vm.ui.menuEntries.value).map { it.toAction() }
+        // The page may take a moment to reach the strip.
+        return shellMenu(own.orEmpty(), vm.ui.menuEntries.value, guestRow(vm.active.guest.value.name, vm.status.value)) { post { guard("shell: closing the overview") { closeOverview() } } }
     }
 
     // --- The strip ---
