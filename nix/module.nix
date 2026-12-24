@@ -152,7 +152,7 @@ in {
         # Updates: ssh to the build host, nix to fetch, systemd-run to switch, fstrim after pruning.
         path = [config.nix.package config.programs.ssh.package config.systemd.package pkgs.util-linux];
         serviceConfig = {
-          ExecStart = lib.escapeShellArgs ([(lib.getExe' cfg.package "pocketnix-agent") "--guest-socket" guestSocket "--state-dir" "/var/lib/pocketnix" "--host-state" "/run/pocketnix/host.json" "--prune-marker" pruneMarker] ++ lib.optionals cfg.avf.enable ["--storage-balloon" "/"] ++ lib.concatMap (a: ["--listen" a]) cfg.agent.listen);
+          ExecStart = lib.escapeShellArgs ([(lib.getExe' cfg.package "pocketnix-agent") "--guest-socket" guestSocket "--state-dir" "/var/lib/pocketnix" "--host-state" wire.paths.hostState "--prune-marker" pruneMarker] ++ lib.optionals cfg.avf.enable ["--storage-balloon" "/"] ++ lib.concatMap (a: ["--listen" a]) cfg.agent.listen);
           RuntimeDirectory = "pocketnix";
           RuntimeDirectoryMode = "0755";
           StateDirectory = "pocketnix";

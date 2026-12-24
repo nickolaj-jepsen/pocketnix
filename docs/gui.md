@@ -74,8 +74,9 @@ same way.
   brings the bar, and Back or a touch on the app takes it away.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
   the guest; `ShellKeys` has the keys.
-- The colours follow Android's light or dark setting. A terminal keeps its own
-  ([`theme.colors`](configuration.md#terminal)).
+- The colours follow Android's light or dark setting, and so do most apps
+  ([Phone state](configuration.md#phone-state)). A terminal keeps its own
+  ([`theme.colors`](configuration.md#terminal)), and so do the apps of a remote machine.
 - The order is kept for each guest over a restart of the app, but not over one of
   the guest.
 

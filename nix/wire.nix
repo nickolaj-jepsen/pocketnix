@@ -16,8 +16,8 @@
 # name: the renderer wraps it for Go and Rust and puts it on one KDoc line for Kotlin.
 # `targets` keeps a Kotlin- or GUI-only edit out of the Go output, whose every change
 # rebuilds the guest image; an entry's narrow its group's. Entries keep list order;
-# groups render sorted by name. `release.cache`, `release.flake` and `paths.remote` are plain data for Nix
-# consumers and checks, not groups; other Nix consumers read a group through `values`.
+# groups render sorted by name. `release.cache`, `release.flake`, `paths.hostState` and `paths.remote` are
+# plain data for Nix consumers and checks, not groups; other Nix consumers read a group through `values`.
 let
   # The compositor's default; the agent's MaxFrameBuffers follows from it.
   framesInFlight = 3;
@@ -1533,6 +1533,8 @@ in rec {
         }
       ];
     };
+    # Where the module's agent keeps the phone's state; its restarts recreate the directory.
+    hostState = "/run/pocketnix/host.json";
     # A remote's sockets, under $XDG_RUNTIME_DIR: not sockets' guest ones, since an agent
     # serves a user there rather than a machine, and its socket goes in that user's
     # directory. The GUI's and Wayland's stay outside `dir`, which goes when the agent's

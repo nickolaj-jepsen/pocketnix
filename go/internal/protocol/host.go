@@ -29,6 +29,8 @@ type HostState struct {
 	Charging   bool `json:"charging"`
 	BatteryLow bool `json:"batteryLow"`
 	PowerSave  bool `json:"powerSave"`
+	// Dark is Android's dark theme, or nil when the app doesn't say.
+	Dark *bool `json:"dark,omitempty"`
 	// StorageAvailable is how many more bytes the phone lets the guest's
 	// disk take (its free space less a reserve), or nil when the app doesn't
 	// say. The agent caps the root filesystem's free space at it.

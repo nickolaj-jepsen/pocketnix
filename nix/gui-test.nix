@@ -436,6 +436,41 @@ in
           phone.succeed(f"{A} paste-answer {e['ref']} /tmp/android.png")
           phone.wait_until_succeeds(wl("wl-paste --type image/png") + " | cmp - /tmp/android.png", timeout=30)
 
+      with subtest("apps are told of the phone's light or dark theme, and of its changes"):
+          def setting(namespace, key):
+              out = phone.succeed(user(
+                  "busctl --user --json=short call org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop"
+                  f" org.freedesktop.portal.Settings ReadOne ss {namespace} {key}"
+              ))
+              return json.loads(out)["data"][0]["data"]
+
+          # The user's own setting, which the GTK backend reads, counts until the phone has said.
+          phone.succeed("printf \"[org/gnome/desktop/interface]\\ncolor-scheme='prefer-light'\\n\" >/run/theme.ini")
+          phone.succeed(user("sh -c 'mkdir -p ~/.config/dconf /tmp/theme.d && cp /run/theme.ini /tmp/theme.d/'"))
+          phone.succeed(user("sh -c '${pkgs.dconf}/bin/dconf compile ~/.config/dconf/user /tmp/theme.d'"))
+          phone.wait_until_succeeds(user(
+              "busctl --user get-property org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Settings version"
+          ), timeout=60)
+          assert setting("org.freedesktop.appearance", "color-scheme") == 2
+          phone.succeed(user(
+              "systemd-run --user --unit=theme-signals busctl --user --json=short monitor"
+              " --match=\"type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'\""
+          ))
+          phone.wait_until_succeeds("journalctl -b _SYSTEMD_USER_UNIT=theme-signals.service | grep -q 'Monitoring bus'", timeout=30)
+          phone.succeed(f"""systemd-run --unit=theme-dark {A} host-state '{{"online":true,"dark":true}}'""")
+          phone.wait_until_succeeds(
+              "journalctl -b -o cat _SYSTEMD_USER_UNIT=theme-signals.service | grep '\"color-scheme\"' | grep '\"data\":1' >/dev/null", timeout=30
+          )
+          assert setting("org.freedesktop.appearance", "color-scheme") == 1
+          # Every other key is still the GTK backend's.
+          assert setting("org.gnome.desktop.interface", "color-scheme") == "prefer-light"
+          phone.succeed("systemctl stop theme-dark")
+          assert setting("org.freedesktop.appearance", "color-scheme") == 1, "it stays without the app"
+          phone.succeed(f"""systemd-run --unit=theme-light {A} host-state '{{"online":true,"dark":false}}'""")
+          retry(lambda _: setting("org.freedesktop.appearance", "color-scheme") == 2, timeout_seconds=30)
+          phone.succeed("systemctl stop theme-light")
+          phone.succeed(user("systemctl --user stop theme-signals"))
+
       with subtest("the user's apps get sound, SVG images and the FileChooser portal"):
           # The user has no seat session: PipeWire finds the card only through the audio group.
           phone.wait_until_succeeds(user("wpctl inspect @DEFAULT_AUDIO_SINK@"), timeout=60)

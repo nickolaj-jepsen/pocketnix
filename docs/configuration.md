@@ -290,6 +290,8 @@ The app tells the guest about the phone:
 - `pocketnix-guest host` and `/run/pocketnix/host.json` show the same state.
 - The timezone follows the phone's while `time.timeZone` is null
   (`host.timeZone`).
+- GUI apps go light or dark with the phone's theme (`host.colorScheme`, whose
+  description says which do).
 - Without the app connected, the guest counts as offline and on battery.
 
 ## Jobs

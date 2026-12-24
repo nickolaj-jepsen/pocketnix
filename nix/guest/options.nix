@@ -490,6 +490,21 @@ in {
       '';
     };
 
+    host.colorScheme = mkOption {
+      type = types.bool;
+      default = config.xdg.portal.enable;
+      defaultText = lib.literalExpression "config.xdg.portal.enable";
+      description = ''
+        Tell GUI apps to go light or dark with the phone, through
+        xdg-desktop-portal's Settings, which GTK 4, libadwaita, Firefox and
+        Chromium follow while they run. GTK 3 and Qt apps keep their own
+        theme; KDE's follow with `QT_QPA_PLATFORMTHEME=gnome` in their
+        environment. The user's own `color-scheme` in dconf counts only until
+        the phone has said, or with this off. It starts
+        `graphical-session.target` at login, as `integrations.portal` does.
+      '';
+    };
+
     host.timeZone = mkOption {
       type = types.bool;
       default = config.time.timeZone == null;

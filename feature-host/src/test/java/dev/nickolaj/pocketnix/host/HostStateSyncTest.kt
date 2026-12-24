@@ -39,10 +39,10 @@ class HostStateSyncTest {
         }
     }.also { agents += it }
 
-    private fun sync(a: FakeAgent, state: MutableStateFlow<HostState?>) {
+    private fun sync(a: FakeAgent, state: MutableStateFlow<HostState?>, debounceMs: Long = 50) {
         val ch = ControlChannel(scope, "test")
         ch.start(a.dialer)
-        scope.launch { HostStateSync(ch, state, debounceMs = 50).run() }
+        scope.launch { HostStateSync(ch, state, debounceMs).run() }
     }
 
     @Test
@@ -60,6 +60,17 @@ class HostStateSyncTest {
         val second = got.poll(5, TimeUnit.SECONDS)!!
         assertEquals(true, second.getBoolean("metered"))
         assertEquals(null, got.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aNewThemeIsSentAtOnce() {
+        val got = LinkedBlockingQueue<JSONObject>()
+        val state = MutableStateFlow<HostState?>(home.copy(dark = false))
+        sync(agent(refuse = false, got), state, debounceMs = 60_000)
+        assertEquals(false, got.poll(5, TimeUnit.SECONDS)!!.getBoolean("dark"))
+
+        state.value = home.copy(dark = true)
+        assertEquals(true, got.poll(5, TimeUnit.SECONDS)?.getBoolean("dark"))
     }
 
     @Test

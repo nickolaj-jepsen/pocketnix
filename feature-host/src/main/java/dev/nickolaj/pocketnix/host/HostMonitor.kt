@@ -1,9 +1,11 @@
 package dev.nickolaj.pocketnix.host
 
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -24,7 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The phone's timezone, network and power, for the guest (docs/configuration.md,
+ * The phone's timezone, theme, network and power, for the guest (docs/configuration.md,
  * Phone state). Only state changes count: no battery level, which would
  * wake the guest every percent. Callbacks run on the main thread, where an
  * exception would take the VM down with the app, so each one catches.
@@ -49,6 +51,7 @@ class HostMonitor(private val context: Context) : HostStateSource {
     private var batteryLow = false
     private var powerSave = false
     private var storageAvailable: Long? = null
+    private var dark = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) = guard(WHAT) {
@@ -68,6 +71,16 @@ class HostMonitor(private val context: Context) : HostStateSource {
             }
             publish()
         }
+    }
+
+    private val configuration = object : ComponentCallbacks {
+        override fun onConfigurationChanged(newConfig: Configuration) = guard(WHAT) {
+            dark = newConfig.isNightModeActive
+            publish()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
     }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
@@ -95,6 +108,8 @@ class HostMonitor(private val context: Context) : HostStateSource {
             batteryLow = it.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false)
         }
         online = false
+        dark = context.resources.configuration.isNightModeActive
+        context.registerComponentCallbacks(configuration)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
@@ -134,6 +149,7 @@ class HostMonitor(private val context: Context) : HostStateSource {
         if (!started) return@guard
         started = false
         runCatching { context.unregisterReceiver(receiver) }
+        runCatching { context.unregisterComponentCallbacks(configuration) }
         runCatching { connectivity.unregisterNetworkCallback(network) }
         storageReader?.shutdownNow()
         storageReader = null
@@ -141,7 +157,7 @@ class HostMonitor(private val context: Context) : HostStateSource {
     }
 
     private fun publish() {
-        if (started) _state.value = HostState(timeZone, online, metered, charging, batteryLow, powerSave, storageAvailable)
+        if (started) _state.value = HostState(timeZone, online, metered, charging, batteryLow, powerSave, storageAvailable, dark)
     }
 
     private companion object {

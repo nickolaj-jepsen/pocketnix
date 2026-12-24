@@ -78,7 +78,7 @@ func (h *hostTracker) setHostState(w *lockedWriter, st *protocol.HostState) erro
 
 // hostLost forgets what w said about the phone, if it said the latest:
 // with no app, the guest is offline and on battery as far as it knows. The
-// timezone and power saving stay as they were.
+// timezone, the theme and power saving stay as they were.
 func (h *hostTracker) hostLost(w *lockedWriter) {
 	h.mu.Lock()
 	if h.owner != w || w == nil {

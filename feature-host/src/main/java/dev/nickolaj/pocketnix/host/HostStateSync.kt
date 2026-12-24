@@ -15,7 +15,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Sends the phone's [state] to the agent: on every connect, then each change
- * once it has held for [debounceMs]. The agent forgets it with the stream.
+ * once it has held for [debounceMs], but a new theme at once, which the user
+ * is there to see. The agent forgets it with the stream.
  * An agent that refuses host-state (an older one) isn't asked again on that
  * connection.
  */
@@ -31,7 +32,7 @@ class HostStateSync(
             var refused = false
             state.filterNotNull().collectLatest { st ->
                 if (refused || st == sent) return@collectLatest
-                if (sent != null) delay(debounceMs)
+                if (sent != null && st.dark == sent?.dark) delay(debounceMs)
                 // A newer state waits for this answer rather than cancelling it: a refusal must count.
                 withContext(NonCancellable) {
                     try {

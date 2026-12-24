@@ -352,7 +352,7 @@ The active guest is where the phone's data goes, so with a machine active it lea
   marked sensitive stay on the phone; a secret that its copying app didn't mark
   sensitive is shared like any other clip. Copying *from* the machine can still set
   Android's clipboard with sharing off.
-- The phone's network, battery and power-saving state go there as to a VM.
+- The phone's network, battery and power-saving state and its theme go there as to a VM.
 
 A machine you only watch gets none of this: the answers to its notifications, the app's
 version and what it asks to list the terminals are all that's sent.

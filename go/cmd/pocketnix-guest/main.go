@@ -44,11 +44,13 @@ commands:
                                     store a file on Android, where you pick
   notifyd                           serve org.freedesktop.Notifications on the
                                     session bus (notify-send's daemon)
-  portal                            serve the FileChooser portal backend on
-                                    the session bus
+  portal [--host-state <file>]      serve the FileChooser portal backend on
+                                    the session bus; with the agent's file of
+                                    the phone's state, also Settings, where
+                                    apps read the light or dark theme
   clipboard                         bridge the Wayland clipboard with Android's
   host                              print the phone's state (network, power,
-                                    timezone) as JSON
+                                    timezone, theme) as JSON
 
 As xdg-open it opens. $POCKETNIX_GUEST_SOCKET overrides the agent's socket.
 `

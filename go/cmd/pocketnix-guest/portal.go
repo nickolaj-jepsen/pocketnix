@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"iter"
 	"log"
 	"mime"
 	"net/url"
@@ -44,7 +45,9 @@ const (
 )
 
 func portal(args []string) error {
-	if len(args) != 0 {
+	fs := flags("portal")
+	hostState := fs.String("host-state", "", "the agent's file of the phone's state; empty serves no Settings")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return errUsage
 	}
 	log.SetFlags(0)
@@ -56,6 +59,17 @@ func portal(args []string) error {
 	if err := conn.Export(p, portalPath, portalIface); err != nil {
 		return err
 	}
+	serving := portalIface
+	if *hostState != "" {
+		s := &appearance{conn: conn, hostState: *hostState}
+		// Before the name is up, so that the first Read finds it.
+		s.refresh()
+		if err := conn.Export(s, portalPath, settingsIface); err != nil {
+			return err
+		}
+		go s.follow()
+		serving += " and " + settingsIface
+	}
 	r, err := conn.RequestName(portalBusName, dbus.NameFlagDoNotQueue)
 	if err != nil {
 		return err
@@ -63,7 +77,7 @@ func portal(args []string) error {
 	if r != dbus.RequestNameReplyPrimaryOwner {
 		return fmt.Errorf("%s is taken", portalBusName)
 	}
-	log.Printf("serving %s on the session bus", portalIface)
+	log.Printf("serving %s on the session bus", serving)
 	select {}
 }
 
@@ -219,16 +233,43 @@ func stage(ref, name string) (string, *os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err
 	}
-	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
+	watch, err := watchDir(dir, syscall.IN_CLOSE_WRITE|syscall.IN_MOVED_TO)
 	if err != nil {
 		return "", nil, err
 	}
-	watch := os.NewFile(uintptr(fd), "inotify")
-	if _, err := syscall.InotifyAddWatch(fd, dir, syscall.IN_CLOSE_WRITE|syscall.IN_MOVED_TO); err != nil {
-		watch.Close()
-		return "", nil, err
-	}
 	return filepath.Join(dir, name), watch, nil
+}
+
+// watchDir opens an inotify descriptor on dir, whose reads [inotifyEvents] parses.
+func watchDir(dir string, mask uint32) (*os.File, error) {
+	fd, err := syscall.InotifyInit1(syscall.IN_NONBLOCK | syscall.IN_CLOEXEC)
+	if err != nil {
+		return nil, err
+	}
+	watch := os.NewFile(uintptr(fd), "inotify")
+	if _, err := syscall.InotifyAddWatch(fd, dir, mask); err != nil {
+		watch.Close()
+		return nil, err
+	}
+	return watch, nil
+}
+
+// inotifyEvents yields the mask and the file name of each event in buf.
+func inotifyEvents(buf []byte) iter.Seq2[uint32, string] {
+	return func(yield func(uint32, string) bool) {
+		for len(buf) >= syscall.SizeofInotifyEvent {
+			mask := binary.NativeEndian.Uint32(buf[4:])
+			end := syscall.SizeofInotifyEvent + int(binary.NativeEndian.Uint32(buf[12:]))
+			if end > len(buf) {
+				return
+			}
+			name := string(bytes.TrimRight(buf[syscall.SizeofInotifyEvent:end], "\x00"))
+			if !yield(mask, name) {
+				return
+			}
+			buf = buf[end:]
+		}
+	}
 }
 
 // deliverSaved waits for the app to write path, then sends it to the save
@@ -272,16 +313,8 @@ func waitWritten(watch *os.File, name string) error {
 		if err != nil {
 			return err
 		}
-		for off := 0; off+syscall.SizeofInotifyEvent <= n; {
-			nameLen := int(binary.NativeEndian.Uint32(buf[off+12:]))
-			start := off + syscall.SizeofInotifyEvent
-			if start+nameLen > n {
-				break
-			}
-			if string(bytes.TrimRight(buf[start:start+nameLen], "\x00")) == name {
-				written = true
-			}
-			off = start + nameLen
+		for _, n := range inotifyEvents(buf[:n]) {
+			written = written || n == name
 		}
 	}
 }

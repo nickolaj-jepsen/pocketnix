@@ -57,13 +57,17 @@
   '';
 
   portalBusName = "org.freedesktop.impl.portal.desktop.pocketnix";
+  portalOn = cfg.integrations.portal || cfg.host.colorScheme;
+  portalInterfaces =
+    lib.optional cfg.integrations.portal "org.freedesktop.impl.portal.FileChooser"
+    ++ lib.optional cfg.host.colorScheme "org.freedesktop.impl.portal.Settings";
   # The portal definition and its D-Bus activation.
   portalPackage = pkgs.runCommand "pocketnix-portal" {} ''
     mkdir -p $out/share/xdg-desktop-portal/portals $out/share/dbus-1/services
     cat > $out/share/xdg-desktop-portal/portals/pocketnix.portal <<EOF
     [portal]
     DBusName=${portalBusName}
-    Interfaces=org.freedesktop.impl.portal.FileChooser
+    Interfaces=${lib.concatStringsSep ";" portalInterfaces}
     EOF
     cat > $out/share/dbus-1/services/${portalBusName}.service <<EOF
     [D-BUS Service]
@@ -109,8 +113,16 @@ in {
     }))
 
     (mkIf cfg.integrations.portal {
-      xdg.portal.extraPortals = [portalPackage];
       xdg.portal.config.common."org.freedesktop.impl.portal.FileChooser" = mkDefault "pocketnix";
+    })
+
+    (mkIf cfg.host.colorScheme {
+      # The portal asks each in turn until one answers: pocketnix knows only light or dark.
+      xdg.portal.config.common."org.freedesktop.impl.portal.Settings" = mkDefault ["pocketnix" "*"];
+    })
+
+    (mkIf portalOn {
+      xdg.portal.extraPortals = [portalPackage];
       # xdg-desktop-portal 1.22 is Requisite on graphical-session.target (a drop-in does not clear it),
       # which only a unit that binds to it can start; this is nixos-fake-graphical-session's recipe.
       systemd.user.targets.pocketnix-graphical-session = {
@@ -119,11 +131,11 @@ in {
         wantedBy = ["default.target"];
       };
       systemd.user.services.pocketnix-portal = {
-        description = "pocketnix FileChooser portal";
+        description = "pocketnix's xdg-desktop-portal backend";
         serviceConfig = {
           Type = "dbus";
           BusName = portalBusName;
-          ExecStart = "${lib.getExe' cfg.package "pocketnix-guest"} portal";
+          ExecStart = lib.escapeShellArgs ([guestExe "portal"] ++ lib.optionals cfg.host.colorScheme ["--host-state" wire.paths.hostState]);
         };
       };
     })

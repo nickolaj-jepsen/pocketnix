@@ -36,7 +36,9 @@ data class HostState(
     val batteryLow: Boolean,
     val powerSave: Boolean,
     /** Bytes the guest's disk may still take on the phone; null until known. */
-    val storageAvailable: Long? = null
+    val storageAvailable: Long? = null,
+    /** Android's dark theme; null where nobody asked. */
+    val dark: Boolean? = null
 ) {
     fun request(): JSONObject = JSONObject()
         .put("type", "host-state")
@@ -49,6 +51,9 @@ data class HostState(
                 .put("charging", charging)
                 .put("batteryLow", batteryLow)
                 .put("powerSave", powerSave)
-                .apply { storageAvailable?.let { put("storageAvailable", it) } }
+                .apply {
+                    storageAvailable?.let { put("storageAvailable", it) }
+                    dark?.let { put("dark", it) }
+                }
         )
 }
