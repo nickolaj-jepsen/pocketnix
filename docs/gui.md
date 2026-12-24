@@ -54,8 +54,15 @@ flowchart LR
 Terminals and guest windows are pages of one strip, and move, open and close the
 same way.
 
-- A swipe from the screen's left or right edge moves the strip, as does one along
-  the bar. The `shell.edges` knob leaves the edges to Android and the apps.
+- A swipe along the bar moves the strip. With Android's navigation buttons, one from the
+  screen's left or right edge does too. The app hears nothing of such a swipe: a touch that
+  begins at the edge reaches it a moment later, once it's clear that it isn't one. A slow
+  swipe can still take the strip, and the app is then told that its touch was cancelled.
+  The `shell.edges` knob, **Swipe from the sides** in the settings, leaves the edges to the
+  app.
+- With gesture navigation the edges are Android's Back, whatever that knob says, and
+  Android's own bar shows on every page without the full screen: it has no Back gesture
+  while the bar is hidden.
 - A drag up on the bar shrinks the page under the finger, into the overview, which has
   the pages side by side. Going sideways in the same drag moves the strip too. Letting
   go decides, by how far and how fast the finger went: the overview or the page, and
@@ -91,7 +98,7 @@ same way.
   a window or reaches the app in it. Android's Back button closes the keyboard
   first; its Back gesture leaves the keyboard as it is, but before Android 16 it
   closes the keyboard first too.
-- An app with the full screen gets the edges too. Back leaves the full screen. A swipe
+- An app with the full screen gets the edges too, without a wait. Back leaves the full screen. A swipe
   up from the bottom brings the bar, which has a button for that as well, and a touch
   on the app takes the bar away. While a screen reader such as TalkBack has the touches,
   the bar stays, and the app ends above it.

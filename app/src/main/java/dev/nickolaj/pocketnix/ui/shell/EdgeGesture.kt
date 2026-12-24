@@ -37,7 +37,7 @@ class EdgeGesture(private val density: Float) {
         val dx = (x - downX) * inward
         val dy = abs(y - downY)
         val taken = dx > trigger && dx >= dy
-        if (taken || dy > trigger) inward = 0
+        if (taken || dy > trigger || dx < -trigger) inward = 0
         return taken
     }
 

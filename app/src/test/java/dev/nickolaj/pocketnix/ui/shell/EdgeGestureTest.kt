@@ -58,6 +58,7 @@ class EdgeGestureTest {
     fun aSwipeOutwardIsThePages() {
         down(40f)
         assertFalse(g.move(0f, 500f))
+        assertFalse("nor when it turns back", g.move(200f, 500f))
     }
 
     @Test

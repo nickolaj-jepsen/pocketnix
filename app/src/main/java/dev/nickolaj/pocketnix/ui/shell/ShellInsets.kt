@@ -2,7 +2,7 @@ package dev.nickolaj.pocketnix.ui.shell
 
 data class Sides(val left: Int = 0, val top: Int = 0, val right: Int = 0, val bottom: Int = 0)
 
-/** Android's insets, in pixels. The bars' and gestures' are read ignoring visibility, as the shell hides the bars itself. */
+/** Android's insets, in pixels. The bars' and gestures' are read ignoring visibility, as the shell hides the bars over a page with the whole screen. */
 data class SystemInsets(
     val statusBars: Sides = Sides(),
     val navigationBars: Sides = Sides(),
@@ -18,15 +18,14 @@ data class SystemInsets(
 data class ShellInsets(
     /** Between the shell's sides and what it shows: the strip at the top, the bar at the bottom. */
     val padding: Sides,
-    val hideStatusBar: Boolean,
-    val hideNavigationBar: Boolean,
-    /** The strip's edges are kept from Android's Back gesture. */
-    val excludeEdges: Boolean
+    /** Android's own bars are hidden. It has no Back gesture without them. */
+    val hideBars: Boolean,
+    /** A swipe from a side moves the strip. */
+    val edges: Boolean
 )
 
-/** [fullscreen] is the settled page's, [edges] the edges' setting. */
+/** [fullscreen] is the settled page's, [edges] the edges' setting, which has no say where Android's Back is a gesture there. */
 fun shellInsets(system: SystemInsets, density: Float, fullscreen: Boolean, edges: Boolean): ShellInsets {
-    val gestures = system.backGesture
     val cutout = system.cutout
     val bars = system.navigationBars
     val padding = if (fullscreen) {
@@ -39,7 +38,7 @@ fun shellInsets(system: SystemInsets, density: Float, fullscreen: Boolean, edges
             bottom = maxOf(bars.bottom, minOf(system.mandatoryGestures.bottom, (MAX_GESTURE_STRIP_DP * density).toInt()), cutout.bottom)
         )
     }
-    return ShellInsets(padding, hideStatusBar = fullscreen, hideNavigationBar = fullscreen || gestures, excludeEdges = gestures && edges && !fullscreen)
+    return ShellInsets(padding, hideBars = fullscreen, edges = edges && !system.backGesture)
 }
 
 /** How much of the settled page's bottom the keyboard and [footer] take, where [under] is what's free below the page and the bar for the keyboard to cover: the padding. The bar goes up with them. */

@@ -95,8 +95,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private var normal = shellInsets(system, density, fullscreen = false, edges)
     private var full = shellInsets(system, density, fullscreen = true, edges)
 
-    private var hidStatusBar = false
-    private var hidNavigationBar = false
+    private var hidBars = false
 
     private val keyboard = KeyboardRoom()
 
@@ -359,7 +358,6 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         follow(store.entries) { show() }
         follow(vm.settings.flow(KnobRegistry.shellEdges)) {
             edges = it
-            strip.edges = it
             update()
         }
         Looper.myQueue().addIdleHandler {
@@ -536,7 +534,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val now = if (fullscreen) full else normal
         gap = normal.padding.bottom
         systemBars(now)
-        strip.excludeEdges = now.excludeEdges
+        strip.edges = now.edges
         val over = normal.padding.bottom + barHeight
         strip.room(normal.padding.copy(bottom = over), if (exploring) full.padding.copy(bottom = over) else full.padding)
 
@@ -600,14 +598,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private fun systemBars(i: ShellInsets) {
         val controller = controller ?: return
-        if (i.hideStatusBar != hidStatusBar) {
-            hidStatusBar = i.hideStatusBar
-            if (hidStatusBar) controller.hide(TOP_BARS) else controller.show(TOP_BARS)
-        }
-        if (i.hideNavigationBar != hidNavigationBar) {
-            hidNavigationBar = i.hideNavigationBar
-            if (hidNavigationBar) controller.hide(WindowInsets.Type.navigationBars()) else controller.show(WindowInsets.Type.navigationBars())
-        }
+        if (i.hideBars == hidBars) return
+        hidBars = i.hideBars
+        if (hidBars) controller.hide(BARS) else controller.show(BARS)
     }
 
     // --- Touch, keys and Back ---
@@ -760,7 +753,6 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         front = null
         page = null
         strip = newStrip()
-        strip.edges = edges
         strip.overview = overview
         strip.started = started
         addView(strip, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -794,5 +786,6 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         /** The status bar, or a freeform window's caption. */
         val TOP_BARS = WindowInsets.Type.statusBars() or WindowInsets.Type.captionBar()
+        val BARS = TOP_BARS or WindowInsets.Type.navigationBars()
     }
 }

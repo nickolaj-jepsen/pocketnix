@@ -6,7 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
@@ -87,6 +87,8 @@ class StripView(
 
     private val motion = StripMotion(density)
     private val touch = StripTouch(density)
+    private val hold = EdgeHold<MotionEvent>(density)
+    private val holdEnds = Runnable { guard("strip: the edge's touch") { handOn(hold.end()) } }
     private val stills = StillCache<WindowKey, Bitmap>()
     private val holders = HashMap<WindowKey, PageHolder>()
     private val owner = Owner()
@@ -138,6 +140,7 @@ class StripView(
             if (field == v) return
             field = v
             if (!v) {
+                forgetHeld()
                 finish()
                 motion.stopSliding()
                 place()
@@ -147,14 +150,6 @@ class StripView(
 
     /** A swipe from the left or right edge moves the strip, but for a page with the whole screen. */
     var edges = true
-
-    /** [ShellInsets.excludeEdges]. */
-    var excludeEdges = false
-        set(v) {
-            if (field == v) return
-            field = v
-            exclude()
-        }
 
     /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down closes the overview. No page has the focus. */
     var overview: Boolean
@@ -321,7 +316,6 @@ class StripView(
             p.pivotX = laid.page.left - s.left + geometry.width / 2
             p.pivotY = laid.page.top - s.top + geometry.height / 2
         }
-        exclude()
         place()
     }
 
@@ -342,15 +336,6 @@ class StripView(
         motion.pitch = geometry.pitch
         // A low screen leaves so little that a touch would do.
         motion.way = geometry.way.coerceAtLeast(BarGesture.WAY_DOWN_DP * density)
-    }
-
-    private fun exclude() {
-        val zone = (EdgeGesture.EDGE_DP * density).toInt()
-        systemGestureExclusionRects = if (excludeEdges && width > 0) {
-            listOf(Rect(0, 0, laid.page.left + zone, height), Rect(width - laid.page.right - zone, 0, width, height))
-        } else {
-            emptyList()
-        }
     }
 
     /** Puts the pages where the motion has them. */
@@ -681,14 +666,59 @@ class StripView(
 
     // --- Touch ---
 
+    /** A swipe from an edge is the strip's. */
+    private val swipes get() = edges && pages.getOrNull(rested)?.full != true
+
+    private fun finger(e: MotionEvent) = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            forgetHeld()
+            if (!guard("strip: hold", false) { holds(e) }) return super.dispatchTouchEvent(e)
+        } else if (!hold.holding) {
+            return super.dispatchTouchEvent(e)
+        } else {
+            guard("strip: the edge's touch") { held(e) }
+        }
+        return true
+    }
+
+    private fun holds(e: MotionEvent): Boolean {
+        arrive()
+        // It catches a strip that moves, and in the overview no page gets a touch.
+        val may = swipes && !motion.moving && !overview
+        if (!hold.down(MotionEvent.obtain(e), e.x - laid.page.left, e.y, geometry.width, finger(e), may)) return false
+        postDelayed(holdEnds, (EdgeHold.LONGEST_MS - (SystemClock.uptimeMillis() - e.eventTime)).coerceAtLeast(0))
+        return true
+    }
+
+    private fun held(e: MotionEvent) = when (e.actionMasked) {
+        MotionEvent.ACTION_MOVE -> handOn(hold.move(MotionEvent.obtain(e), e.x - laid.page.left, e.y))
+        MotionEvent.ACTION_CANCEL -> forgetHeld()
+        else -> handOn(hold.end(MotionEvent.obtain(e)))
+    }
+
+    /** Goes through what was held as if it came now, but for its times. */
+    private fun handOn(events: List<MotionEvent>) {
+        if (events.isEmpty()) return
+        removeCallbacks(holdEnds)
+        for (e in events) {
+            super.dispatchTouchEvent(e)
+            e.recycle()
+        }
+    }
+
+    private fun forgetHeld() {
+        removeCallbacks(holdEnds)
+        hold.drop().forEach(MotionEvent::recycle)
+    }
+
     private fun down(e: MotionEvent): StripAction {
         velocity?.recycle()
         velocity = VelocityTracker.obtain()
         lifting = false
         arrive()
-        val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
-        val swipes = edges && pages.getOrNull(rested)?.full != true
-        val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger, swipes, motion.moving, overview)
+        val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger(e), swipes, motion.moving, overview)
         if (touch.waiting) Log.i(TAG, "a touch at the edge, ${e.x.toInt()},${e.y.toInt()} of $width")
         return action
     }
@@ -789,7 +819,7 @@ class StripView(
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = guard("strip: intercept", false) {
         touched(ev)
-        touch.taken && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
+        (touch.taken || hold.swipe) && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
     }
 
     // A page that scrolls sideways mustn't keep the strip from its edge.
@@ -802,7 +832,7 @@ class StripView(
         // The first event has been through onInterceptTouchEvent.
         if (event.actionMasked != MotionEvent.ACTION_DOWN) {
             touched(event)
-        } else if (!touch.taken) {
+        } else if (!touch.taken && !hold.swipe) {
             Log.i(TAG, "no page took the touch at ${event.x.toInt()},${event.y.toInt()}")
         }
         true
@@ -824,6 +854,7 @@ class StripView(
         released = true
         holding = false
         stopTicking()
+        forgetHeld()
         velocity?.recycle()
         velocity = null
         for (p in pages) p.stopLift()

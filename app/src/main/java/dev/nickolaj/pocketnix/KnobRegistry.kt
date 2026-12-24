@@ -104,7 +104,7 @@ object KnobRegistry {
         values = TERMINAL_ENGINES.map { it.id }
     )
 
-    /** A swipe from a side of the screen moves the strip; off leaves both sides to the guest. */
+    /** With navigation buttons, a swipe from a side of the screen moves the strip; off leaves both sides to the page. With gesture navigation they're Android's Back, whatever this says. */
     val shellEdges = Knob("shell.edges", KnobType.BOOL, true, Visibility.Always, KnobScope.LIVE, perGuest = false)
 
     // The knobs that are the app's own, not a feature's.
@@ -137,7 +137,7 @@ object KnobRegistry {
             "Terminal for new tabs",
             choiceLabels = mapOf(GhosttyEngine.id to "Ghostty", TermuxEngine.id to "Termux")
         ),
-        KnobRow(shellEdges, "Swipe from the screen's edges"),
+        KnobRow(shellEdges, "Swipe from the sides to change page (not with gesture navigation)"),
         KnobRow(releaseUrl, "Release files URL", developer = true),
         KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
         KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
