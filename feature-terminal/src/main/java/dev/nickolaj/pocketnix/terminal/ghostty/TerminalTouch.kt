@@ -79,3 +79,9 @@ internal fun programGetsMouse(mouseTracking: Boolean, topRow: Int): Boolean = mo
  * oldest one, and down without an end, as output moves the bottom on meanwhile.
  */
 internal fun flingRange(topRow: Int, scrollOffset: Int): IntRange = -scrollOffset..(if (topRow == 0) 0 else Int.MAX_VALUE)
+
+/**
+ * The middle, in pixels, of cell [index] of [count] that are [size] wide or high, or of the nearest one. Beside the last
+ * whole cell there is a strip too narrow for another, where the encoder would drop a press but not its release.
+ */
+internal fun cellMiddle(index: Int, count: Int, size: Int): Float = (index.coerceIn(0, maxOf(0, count - 1)) + 0.5f) * size

@@ -362,8 +362,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     // The middle of the cell, as the encoder works out its own cell from pixels.
     private fun sendMouseAt(column: Int, row: Int, action: Int, button: Int, metaState: Int) {
-        val x = (column.coerceAtLeast(0) + 0.5f) * cellWidth()
-        val y = (row.coerceAtLeast(0) + 0.5f) * renderer.lineSpacing
+        val x = cellMiddle(column, sizedColumns, cellWidth())
+        val y = cellMiddle(row, sizedRows, renderer.lineSpacing)
         model?.mouse(action, button, x, y, metaState)
     }
 

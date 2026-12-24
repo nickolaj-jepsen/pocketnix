@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.terminal.ghostty.TerminalTouch
+import dev.nickolaj.pocketnix.terminal.ghostty.cellMiddle
 import dev.nickolaj.pocketnix.terminal.ghostty.flingRange
 import dev.nickolaj.pocketnix.terminal.ghostty.programGetsMouse
 import org.junit.Assert.assertEquals
@@ -105,5 +106,13 @@ class TerminalTouchTest {
     @Test
     fun aFlingHasNowhereToGoWithoutScrollback() {
         assertEquals(0..0, flingRange(topRow = 0, scrollOffset = 0))
+    }
+
+    @Test
+    fun aTouchBesideTheLastWholeCellIsInThatCell() {
+        assertEquals(1016.5f, cellMiddle(54, count = 54, size = 19))
+        assertEquals(9.5f, cellMiddle(-1, count = 54, size = 19))
+        assertEquals(28.5f, cellMiddle(1, count = 54, size = 19))
+        assertEquals(9.5f, cellMiddle(3, count = 0, size = 19))
     }
 }
