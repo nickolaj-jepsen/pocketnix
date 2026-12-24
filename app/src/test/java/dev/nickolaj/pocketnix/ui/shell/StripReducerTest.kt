@@ -273,6 +273,41 @@ class StripReducerTest {
     }
 
     @Test
+    fun lookingAroundInTheOverviewLeavesTheLastUsedWindow() {
+        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").go("t2").reduce(StripEvent.Browse)
+        val looked = s.reduce(Held).reduce(Settled(s.at("t3"))).reduce(Held).reduce(Settled(s.at("t1")))
+        assertEquals("t1", looked.front)
+        assertEquals("from where the overview was opened", s.at("t1"), looked.lastUsed)
+        val back = looked.go("t2").reduce(StripEvent.Landed(s.at("t2")))
+        assertEquals(s.at("t1"), back.lastUsed)
+    }
+
+    @Test
+    fun theOverviewsLastUsedWindowIsTheOneBeforeOnceTheStripHasLanded() {
+        val s = empty.terminals(term("t1"), term("t2"), term("t3")).go("t1").go("t2")
+        fun Strip.twice() = reduce(StripEvent.Browse).reduce(Go(Target.LastUsed, USER)).let { it.reduce(StripEvent.Landed(it.focus)) }
+        assertEquals("t1", s.twice().front)
+        assertEquals("t2", s.twice().twice().front)
+        val caught = s.reduce(StripEvent.Browse).go("t3").reduce(StripEvent.Browse)
+        assertEquals("a page the strip never landed on doesn't count", s.at("t1"), caught.lastUsed)
+    }
+
+    @Test
+    fun fromTheLauncherTheLastUsedWindowIsTheLatest() {
+        val s = two.go("t2").reduce(Go(Target.Launcher, USER)).reduce(StripEvent.Browse)
+        assertEquals(s.at("t2"), s.lastUsed)
+        assertEquals(s.at("t2"), s.go("t1").lastUsed)
+    }
+
+    @Test
+    fun aLandingElsewhereOrUnderAFingerIsNotOne() {
+        val s = two.reduce(StripEvent.Browse).go("t2")
+        assertEquals(s, s.reduce(StripEvent.Landed(s.at("t1"))))
+        assertEquals(s.at("t1"), s.reduce(Held).reduce(StripEvent.Landed(s.at("t2"))).from)
+        assertNull(s.reduce(StripEvent.Landed(s.at("t2"))).from)
+    }
+
+    @Test
     fun withoutALastUsedWindowTheFocusStays() {
         val one = empty.terminals(term("t1"))
         assertEquals("t1", one.reduce(Go(Target.LastUsed, USER)).front)

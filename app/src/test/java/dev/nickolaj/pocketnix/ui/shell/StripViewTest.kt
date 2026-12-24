@@ -76,6 +76,7 @@ class StripViewTest {
     private val told = ArrayList<String>()
     private val fronts = ArrayList<Front>()
     private val zooms = ArrayList<StripZoom>()
+    private val landed = ArrayList<String>()
     private val thresholds = ArrayList<Boolean>()
     private var strip = Strip("phone")
 
@@ -85,6 +86,10 @@ class StripViewTest {
         override fun settled(at: Focus) {
             told += "settled ${name(at)}"
             send(StripEvent.Settled(at))
+        }
+
+        override fun landed(at: Focus) {
+            landed += name(at)
         }
 
         override fun go(to: Focus) {}
@@ -390,6 +395,24 @@ class StripViewTest {
         assertEquals(listOf("held", "overview opens at c", "keyboard goes", "settled c"), told)
         assertEquals("c", strip.focusedKey?.id)
         assertEquals(PageFlags(visible = true), page("c").flags)
+    }
+
+    @Test
+    fun theStripHasLandedOnlyWhereItRestsAtFullSize() {
+        start("abc", at = "b")
+        landed.clear()
+        view.overview = true
+        view.grab()
+        view.drag(3f, 0f)
+        view.release(0f)
+        assertEquals("looked at", emptyList<String>(), landed)
+        view.overview = false
+        assertEquals(listOf("a"), landed)
+        view.grab()
+        view.drag(-3f, 0f)
+        assertEquals(listOf("a"), landed)
+        view.release(0f)
+        assertEquals(listOf("a", "b"), landed)
     }
 
     @Test

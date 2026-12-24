@@ -126,6 +126,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     /** The keyboard came up in the overview, for its search field. */
     private var searching by mutableStateOf(false)
 
+    /** The keyboard was up when the overview opened, and comes back once the strip lands on a page that wants it. */
+    private var typed = false
+
     /** Letting go of the strip now would open the overview, or it's open. */
     private var leansOut by mutableStateOf(false)
 
@@ -143,6 +146,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun held() = store.send(StripEvent.Held)
 
         override fun settled(at: Focus) = store.send(StripEvent.Settled(at))
+
+        override fun landed(at: Focus) {
+            if (typed) page?.showKeyboard()
+            typed = false
+            if (store.strip.value.from != null) store.send(StripEvent.Landed(at))
+        }
 
         override fun go(to: Focus) {
             store.strip.value.target(to)?.let(::goTo)
@@ -208,9 +217,12 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         override fun step(by: Int) = goTo(Target.Step(by))
 
-        override fun lastUsed() = goTo(Target.LastUsed)
+        override fun lastUsed() {
+            goTo(Target.LastUsed)
+            showOverview(false)
+        }
 
-        override fun overview() = showOverview(!overview)
+        override fun overview() = if (overview && store.strip.value.lastUsed != null) lastUsed() else showOverview(!overview)
 
         override fun keyboard() {
             val p = page.takeIf { !overview }
@@ -350,6 +362,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun showOverview(open: Boolean, to: Focus = store.strip.value.focus) {
         if (overview == open) return
         overview = open
+        if (open) {
+            typed = typed || keyboard.target > 0
+            store.send(StripEvent.Browse)
+        }
         searchLeft = searching
         searching = false
         // Off to another page, the bar stays while the strip flies from one with the whole screen.

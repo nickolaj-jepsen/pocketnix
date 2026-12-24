@@ -44,7 +44,7 @@ class StripInvariantsTest {
         assertEquals(where, keys.size, keys.toSet().size)
         assertTrue(where, places.all { p -> p.key?.let { it.host == s.host && it.kind == p.kind } != false })
         assertTrue(where, s.focus in s.stops)
-        assertTrue(where, s.lastUsed != s.focus && s.lastUsed?.let { it in s.stops } != false)
+        assertTrue(where, s.lastUsed != (s.from ?: s.focus) && s.lastUsed?.let { it in s.stops } != false)
         assertTrue(where, keys.containsAll(s.unseen) && s.focusedKey !in s.unseen)
         assertTrue(where, keys.containsAll(s.fullscreen))
         assertTrue(where, s.recent.all { id -> s.columns.any { it.id == id } })
@@ -54,13 +54,15 @@ class StripInvariantsTest {
         assertEquals(where, saved, StripFile.parse(StripFile.format(saved)))
     }
 
-    private fun Random.event(s: Strip): StripEvent = when (nextInt(12)) {
+    private fun Random.event(s: Strip): StripEvent = when (nextInt(14)) {
         0 -> if (nextInt(8) == 0) StripEvent.Load(host(), savedStrip()) else StripEvent.Held
         1, 2, 3, 4 -> windows()
         5 -> StripEvent.Held
         6, 7 -> StripEvent.Settled(if (nextBoolean()) s.stops.random(this) else focus())
         8, 9 -> StripEvent.Go(target(), By.entries.random(this))
         10 -> StripEvent.Launch(id())
+        11 -> StripEvent.Browse
+        12 -> StripEvent.Landed(if (nextBoolean()) s.focus else focus())
         else -> StripEvent.Fullscreen(key(), nextBoolean())
     }
 

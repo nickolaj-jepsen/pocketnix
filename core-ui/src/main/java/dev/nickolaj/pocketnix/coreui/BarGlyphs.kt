@@ -114,6 +114,26 @@ fun DrawScope.overviewGlyph(color: Color) {
     for (x in listOf(w / 6, w * 5 / 6)) drawLine(color, Offset(x, w / 3), Offset(x, w * 2 / 3), style.width, StrokeCap.Round)
 }
 
+/** ⇄: to the other one, and back the next time. */
+fun DrawScope.swapGlyph(color: Color) {
+    val w = size.width
+    for (half in 0..1) {
+        rotate(180f * half) {
+            drawPath(
+                Path().apply {
+                    moveTo(w * 0.17f, w * 0.35f)
+                    lineTo(w * 0.83f, w * 0.35f)
+                    moveTo(w * 0.67f, w * 0.19f)
+                    lineTo(w * 0.83f, w * 0.35f)
+                    lineTo(w * 0.67f, w * 0.51f)
+                },
+                color,
+                style = line(w * 0.075f)
+            )
+        }
+    }
+}
+
 /** Four corners that point at the middle: out of the full screen. */
 fun DrawScope.exitFullscreenGlyph(color: Color) {
     val w = size.width

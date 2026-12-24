@@ -12,7 +12,9 @@ data class BarState(
     val at: Int,
     /** The pages with a window that wants to be looked at, and that window's title. */
     val wants: Map<Int, String> = emptyMap(),
-    val overview: Boolean = false
+    val overview: Boolean = false,
+    /** There is a window that was used before: [Strip.lastUsed]. */
+    val lastUsed: Boolean = false
 )
 
 /** [entries] are the live windows' of [strip]. */
@@ -28,7 +30,8 @@ fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boole
         pages = stops.size,
         at = stops.indexOf(strip.focus).coerceAtLeast(0),
         wants = wants.toMap(),
-        overview = overview
+        overview = overview,
+        lastUsed = strip.lastUsed != null
     )
 }
 

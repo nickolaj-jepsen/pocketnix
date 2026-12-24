@@ -38,6 +38,9 @@ interface PageView {
 
     fun toggleKeyboard()
 
+    /** Opens the keyboard again on the focused page, where someone was typing before the overview. Nothing on a page whose program decides about it. */
+    fun showKeyboard() {}
+
     /** Ends a text selection; false when there was none. */
     fun endSelection(): Boolean
 

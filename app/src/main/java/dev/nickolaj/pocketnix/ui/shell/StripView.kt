@@ -40,6 +40,9 @@ interface StripCallbacks {
     /** The strip a finger held came to rest: [StripEvent.Settled]. Comes once after [held], unless [StripView.show] ended the hold. */
     fun settled(at: Focus)
 
+    /** The strip rests on [at] at full size: [StripEvent.Landed]. */
+    fun landed(at: Focus)
+
     /** The person picked a page in the overview, which stays open until [StripView.overview] says otherwise. */
     fun go(to: Focus)
 
@@ -567,6 +570,8 @@ class StripView(
         holding = false
         land()
         if (held) callbacks.settled(at)
+        // It may have sent the strip on.
+        if (!zoomedOut && !motion.moving) callbacks.landed(stops[rested])
     }
 
     /** Lays the pages out for the one in front, and gives it the focus. */

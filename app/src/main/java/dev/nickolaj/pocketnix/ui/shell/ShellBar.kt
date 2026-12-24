@@ -58,6 +58,7 @@ import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
 import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.overviewGlyph
+import dev.nickolaj.pocketnix.coreui.swapGlyph
 import dev.nickolaj.pocketnix.gui.EXIT_FULL_SCREEN
 
 /** What the bar asks for. The first four are [StripView]'s of the same names. */
@@ -76,9 +77,11 @@ interface BarActions {
 
     /** Goes [by] pages to the right, or left when negative. */
     fun step(by: Int)
+
+    /** Goes to [Strip.lastUsed], out of the overview too. */
     fun lastUsed()
 
-    /** Opens the overview, or closes it. */
+    /** Opens the overview. In it, does what [lastUsed] does, or without such a window closes it. */
     fun overview()
 
     fun keyboard()
@@ -122,7 +125,7 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
             }
             if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
             if (keyboard) BarButton("Keyboard", { act.keyboard() }, lit = hides) { keyboardOutlineGlyph(it) }
-            BarButton("Overview", { act.overview() }, lit = lit) { overviewGlyph(it) }
+            BarButton(overviewLabel(state), { act.overview() }, lit = lit) { if (state.overview && state.lastUsed) swapGlyph(it) else overviewGlyph(it) }
             Box {
                 var open by remember { mutableStateOf(false) }
                 BarButton("Window menu", {
@@ -135,13 +138,22 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
     }
 }
 
+/** What the overview's button does now. */
+internal fun overviewLabel(state: BarState): String = when {
+    !state.overview -> "Overview"
+    state.lastUsed -> LAST_USED
+    else -> "Close overview"
+}
+
+private const val LAST_USED = "Last used window"
+
 private fun barAccessibility(state: BarState, actions: BarActions): List<CustomAccessibilityAction> {
     fun action(label: String, run: () -> Unit) = CustomAccessibilityAction(label) { guard("bar: $label", false) { run().let { true } } }
-    return listOf(
+    return listOfNotNull(
         action("Next") { actions.step(1) },
         action("Previous") { actions.step(-1) },
-        action("Overview") { actions.overview() },
-        action("Last used window") { actions.lastUsed() }
+        action(overviewLabel(state)) { actions.overview() },
+        if (!state.overview && state.lastUsed) action(LAST_USED) { actions.lastUsed() } else null
     ) + state.wants.map { (page, title) -> action("Go to $title, which wants attention") { actions.go(page) } }
 }
 

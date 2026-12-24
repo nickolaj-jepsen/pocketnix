@@ -64,6 +64,11 @@ same way.
 - In the overview, a swipe or a flick up on a page closes it: a × on the page says when
   it has gone far enough. A drag down, on the pages or on the bar, brings the page in the
   middle back to full size. The pages beside one that closed slide together.
+- The overview's button opens it too. In the overview the same button, now with two
+  arrows, goes to the window you used before the one you came from, so pressing it twice
+  goes back and forth between two windows. Looking around in the overview doesn't count
+  as using a page. A keyboard that was up when the overview opened comes back on a
+  terminal.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
   first, whose button lights up, then the overview, then a bar that was swiped in over
   the full screen.

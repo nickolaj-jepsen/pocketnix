@@ -49,6 +49,15 @@ class BarStateTest {
     }
 
     @Test
+    fun theOverviewsButtonSaysWhereItGoes() {
+        val s = strip("a", "b", focus = on(0)).copy(recent = listOf(ColumnId(0), ColumnId(1)))
+        val entries = mapOf(entry("a"), entry("b"))
+        assertEquals("Overview", overviewLabel(barState(s, entries, overview = false)))
+        assertEquals("Last used window", overviewLabel(barState(s, entries, overview = true)))
+        assertEquals("Close overview", overviewLabel(barState(s.copy(recent = listOf(ColumnId(0))), entries, overview = true)))
+    }
+
+    @Test
     fun fewPagesAllHaveATick() {
         assertEquals(Ticks(first = 0, count = 5), ticks(5, 4, setOf(1)))
         assertEquals(Ticks(first = 0, count = 9), ticks(9, 8, emptySet()))

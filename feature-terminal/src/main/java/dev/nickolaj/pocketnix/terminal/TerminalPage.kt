@@ -164,6 +164,8 @@ internal class TerminalPage(
 
     override fun toggleKeyboard() = guard("the terminal page's keyboard") { controller.toggleKeyboard() }
 
+    override fun showKeyboard() = guard("the terminal page's keyboard") { controller.showKeyboard() }
+
     override fun endSelection(): Boolean = guard("ending the selection", false) { controller.clearSelection() }
 
     override fun release() {
