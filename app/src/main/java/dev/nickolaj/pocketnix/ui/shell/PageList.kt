@@ -1,0 +1,249 @@
+package dev.nickolaj.pocketnix.ui.shell
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.closeGlyph
+import dev.nickolaj.pocketnix.coreui.gridGlyph
+import dev.nickolaj.pocketnix.coreui.plusGlyph
+import dev.nickolaj.pocketnix.coreui.terminalGlyph
+import dev.nickolaj.pocketnix.feature.gui.R
+import dev.nickolaj.pocketnix.gui.GuiFeature
+import dev.nickolaj.pocketnix.gui.GuiSession
+import dev.nickolaj.pocketnix.gui.picture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A window's page in the list of them. */
+data class PageRow(
+    val at: Focus,
+    val key: WindowKey,
+    val title: String,
+    /** [WindowEntry.app]. */
+    val app: String,
+    /** A window there wants to be looked at. */
+    val wants: Boolean,
+    val current: Boolean,
+    val closes: Boolean
+)
+
+/** The pages of [strip] from left to right, but for the launcher. [entries] are its live windows'. */
+fun pageRows(strip: Strip, entries: Map<WindowKey, WindowEntry>): List<PageRow> = strip.shown.mapNotNull { column ->
+    val key = column.current?.key ?: return@mapNotNull null
+    val entry = entries[key]
+    val at = Focus.On(column.id)
+    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null)
+}
+
+/** What the list of pages asks for. */
+internal interface PageListActions {
+    fun pick(at: Focus)
+
+    /** Asks the window to close, which may ask the person. */
+    fun close(key: WindowKey)
+
+    fun newTerminal()
+
+    fun dismiss()
+}
+
+/**
+ * All pages by name, over the rest of the shell down to where [place] has its lower edge: a tap beside them ends it. Drawn in
+ * the shell, as a popup would close the keyboard and drop the bar from under it. What's under it says is nearest the thumb.
+ */
+@Composable
+internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
+    val strip by vm.strip.strip.collectAsState()
+    val entries by vm.strip.entries.collectAsState()
+    val status by vm.status.collectAsState()
+    val rows = remember(strip, entries) { pageRows(strip, entries) }
+    val session = remember(vm) { vm.features.requireFeature<GuiFeature>().session }
+    val act by rememberUpdatedState(actions)
+    val colors = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value))
+    val dismiss = { guard("pages: dismiss") { act.dismiss() } }
+
+    val edges = with(density) { Modifier.padding(start = place.left.toDp(), end = place.right.toDp(), bottom = place.bottom.toDp()) }
+    Box(Modifier.fillMaxSize().then(with(density) { Modifier.padding(bottom = place.bottom.toDp()) })) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(SCRIM)
+                .pointerInput(Unit) { detectTapGestures { dismiss() } }
+                .semantics {
+                    // A screen reader begins with the pages.
+                    traversalIndex = 1f
+                    contentDescription = "Close the list"
+                    onClick { dismiss().let { true } }
+                }
+        )
+    }
+    Box(Modifier.fillMaxSize().then(edges), Alignment.BottomStart) {
+        Surface(
+            Modifier
+                .padding(MARGIN)
+                .widthIn(max = MAX_WIDTH)
+                .fillMaxWidth()
+                .heightIn(max = with(density) { place.height.toDp() } - MARGIN * 2)
+                // Between the rows too, or a tap there would be one beside the list.
+                .pointerInput(Unit) {}
+                .semantics { paneTitle = "Pages" },
+            shape = RoundedCornerShape(24.dp),
+            color = colors.surfaceContainerHigh,
+            contentColor = colors.onSurface,
+            shadowElevation = 6.dp
+        ) {
+            Column(Modifier.padding(8.dp)) {
+                LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, session, act) } }
+                if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val fixed = Modifier.weight(1f)
+                    FixedLine("New terminal", fixed, enabled = status.phase is VmPhase.Running, onClick = { act.newTerminal() }) { Glyph { plusGlyph(it) } }
+                    FixedLine(PageHolder.LAUNCHER_TITLE, fixed, current = strip.focus == Focus.Launcher, onClick = { act.pick(Focus.Launcher) }) { Glyph { gridGlyph(it) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageLine(row: PageRow, session: GuiSession, actions: PageListActions) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().line(row.current), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .clickable(role = Role.Button) { guard("pages: pick") { actions.pick(row.at) } }
+                .semantics {
+                    selected = row.current
+                    if (row.wants) stateDescription = "Wants attention"
+                }
+                .heightIn(min = LINE_HEIGHT)
+                .padding(start = 12.dp, end = if (row.closes) 0.dp else 12.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically
+        ) {
+            when (row.key.kind) {
+                WindowKind.TERMINAL, WindowKind.CONSOLE -> Glyph { terminalGlyph(it) }
+                WindowKind.WINDOW, WindowKind.DESKTOP -> AppIcon(session, row.app)
+            }
+            Text(row.title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium.takeIf { row.current }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.wants) Box(Modifier.size(TICK_DOT.dp).background(colors.primary, CircleShape))
+        }
+        if (row.closes) {
+            IconButton({ guard("pages: close") { actions.close(row.key) } }, Modifier.semantics { contentDescription = "Close ${row.title}" }) {
+                CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { closeGlyph(it) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FixedLine(label: String, modifier: Modifier, current: Boolean = false, enabled: Boolean = true, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    Row(
+        modifier
+            .line(current)
+            .clickable(enabled, role = Role.Button) { guard("pages: $label", onClick) }
+            .semantics { selected = current }
+            .alpha(if (enabled) 1f else DISABLED)
+            .heightIn(min = LINE_HEIGHT)
+            .padding(horizontal = 12.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically
+    ) {
+        icon()
+        Text(label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun Modifier.line(current: Boolean) = clip(RoundedCornerShape(16.dp)).background(if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+
+/** The icon of [app] by its id, or the one for any app until it's read and where there's none. */
+@Composable
+private fun AppIcon(session: GuiSession, app: String) {
+    val revision by session.catalog.revision.collectAsState()
+    val icon by produceState<ImageBitmap?>(null, app, revision) {
+        val key = session.catalog.app(app)?.icon.orEmpty()
+        value = withContext(Dispatchers.IO) { guard("pages: an app's icon", null) { session.catalog.picture(key, session.iconSize(large = false))?.asImageBitmap() } }
+    }
+    val inside = Modifier.size(24.dp)
+    icon?.let { Image(it, null, inside) } ?: Image(painterResource(R.drawable.ic_guest_app), null, inside)
+}
+
+/** The row a list in [room] dp opens at, so that the [current] one, or -1, shows with some before it. */
+internal fun firstRow(current: Int, room: Float): Int {
+    val whole = ((room - AROUND_DP) / LINE_DP).toInt()
+    return (current - ((whole - 1) / 2).coerceIn(0, ROWS_BEFORE)).coerceAtLeast(0)
+}
+
+/** How many pages stand over the current one at most when the list opens, if they don't all fit. */
+private const val ROWS_BEFORE = 2
+private const val DISABLED = 0.38f
+private const val LINE_DP = 48
+
+/** The list's last row, and all space around the rows. */
+private const val AROUND_DP = 89
+private val LINE_HEIGHT = LINE_DP.dp
+private val MARGIN = 8.dp
+private val MAX_WIDTH = 480.dp
+private val SCRIM = Color.Black.copy(alpha = 0.32f)

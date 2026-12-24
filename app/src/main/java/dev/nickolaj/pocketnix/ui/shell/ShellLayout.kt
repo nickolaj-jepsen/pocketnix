@@ -39,6 +39,22 @@ internal fun lift(ime: Int, open: Int, footer: Int, gap: Int): Lift {
     return Lift(bar = base - gap + shown, footer = base + shown - footer)
 }
 
+/** Where the list of pages is, in pixels: between the shell's sides, its lower edge [bottom] over the shell's, and at most [height] high. */
+internal data class ListPlace(val left: Int = 0, val right: Int = 0, val bottom: Int = 0, val height: Int = 0)
+
+/**
+ * The list stands on the bar, whose top is [bar] over the lower edge of a shell [height] high. Where that leaves less than
+ * [LIST_LEAST_DP] under [pad]'s top, as in landscape with the keyboard open, it covers the bar and stands on [ime], the keyboard.
+ */
+internal fun listPlace(height: Int, pad: Sides, bar: Int, ime: Int, density: Float): ListPlace {
+    val room = height - pad.top
+    val bottom = if (room - bar >= LIST_LEAST_DP * density) bar else maxOf(ime, pad.bottom)
+    return ListPlace(pad.left, pad.right, bottom, (room - bottom).coerceAtLeast(0))
+}
+
+/** The list's last row and three pages, with what's around them. */
+private const val LIST_LEAST_DP = 232
+
 /** Where the overview has its parts, in pixels below the top of the pages' place. */
 internal data class OverviewPlan(
     /** The zoomed pages' top: [StripView.overviewTop]. */

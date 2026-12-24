@@ -6,7 +6,6 @@ import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BarStateTest {
@@ -85,17 +84,5 @@ class BarStateTest {
         val spots = ticks(20, 10, setOf(2)).spots(10)
         assertEquals(TickSpot(2, 0f, 8f, end = true), spots.first())
         assertEquals(TickSpot(6, 13f, 12f), spots[1])
-    }
-
-    @Test
-    fun aTapGoesToTheNearestTick() {
-        val spots = ticks(3, 1, emptySet()).spots(1)
-        assertEquals(0, spots.pageAt(6f))
-        assertEquals(0, spots.pageAt(-10f))
-        assertEquals(1, spots.pageAt(15f))
-        assertEquals(2, spots.pageAt(60f))
-        assertEquals(2, spots.pageAt(71f))
-        assertNull(spots.pageAt(80f))
-        assertNull(spots.pageAt(-13f))
     }
 }

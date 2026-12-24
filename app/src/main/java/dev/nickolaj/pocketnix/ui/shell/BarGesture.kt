@@ -23,12 +23,9 @@ sealed interface BarAction {
     data object Cancel : BarAction
 
     data object Tap : BarAction
-
-    /** A second tap near the first. The first was a [Tap] of its own. */
-    data object DoubleTap : BarAction
 }
 
-/** Reads the touches on the bar, one at a time. Pixels, and milliseconds of one clock. */
+/** Reads the touches on the bar, one at a time. In pixels. */
 class BarGesture(private val density: Float) {
     private enum class State { IDLE, DOWN, DRAGGING }
 
@@ -40,9 +37,6 @@ class BarGesture(private val density: Float) {
 
     // Far enough down for a swipe down.
     private var low = false
-
-    private var tapX = 0f
-    private var tapAt: Long? = null
 
     fun down(x: Float, y: Float) {
         state = State.DOWN
@@ -72,23 +66,13 @@ class BarGesture(private val density: Float) {
     }
 
     /** The finger is up, at [vx] and [vy] pixels a second. */
-    fun up(x: Float, y: Float, now: Long, vx: Float = 0f, vy: Float = 0f): BarAction {
+    fun up(x: Float, y: Float, vx: Float = 0f, vy: Float = 0f): BarAction {
         val was = state
         state = State.IDLE
-        val first = tapAt
-        tapAt = null
         return when {
             was == State.DRAGGING -> BarAction.Release(vx, drag.upSpeed(y, vy), down = isDown(y, vx, vy))
-
             was != State.DOWN || hypot(x - downX, y - downY) > SLOP_DP * density -> BarAction.None
-
-            first != null && now - first <= DOUBLE_TAP_MS && abs(x - tapX) <= DOUBLE_TAP_SLOP_DP * density -> BarAction.DoubleTap
-
-            else -> {
-                tapAt = now
-                tapX = x
-                BarAction.Tap
-            }
+            else -> BarAction.Tap
         }
     }
 
@@ -118,7 +102,6 @@ class BarGesture(private val density: Float) {
     private fun end(ofDrag: BarAction): BarAction {
         val was = state
         state = State.IDLE
-        tapAt = null
         return if (was == State.DRAGGING) ofDrag else BarAction.None
     }
 
@@ -131,7 +114,5 @@ class BarGesture(private val density: Float) {
 
         /** How far a finger on the bar goes down to take the pages out of the overview, in dp: there's little screen under it. */
         const val WAY_DOWN_DP = 72
-        const val DOUBLE_TAP_MS = 300L
-        const val DOUBLE_TAP_SLOP_DP = 48
     }
 }

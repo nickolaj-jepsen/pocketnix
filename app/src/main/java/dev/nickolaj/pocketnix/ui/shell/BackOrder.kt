@@ -5,6 +5,9 @@ object BackOrder {
     enum class Step {
         /** Nothing is left to do, as after it ended a text selection. */
         DONE,
+
+        /** Closes the list of the pages. */
+        CLOSE_LIST,
         HIDE_KEYBOARD,
         CLOSE_OVERVIEW,
 
@@ -23,7 +26,8 @@ object BackOrder {
      * The step for one Back on page [index] of [Strip.stops]. [endSelection] is the focused page's, and [keyboard] whether
      * it's up and Back closes it: Android draws the button as doing that, while the gesture passes it by.
      */
-    fun step(index: Int, overview: Boolean, fullscreen: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
+    fun step(index: Int, list: Boolean, overview: Boolean, fullscreen: Boolean, keyboard: Boolean, endSelection: () -> Boolean): Step = when {
+        list -> Step.CLOSE_LIST
         endSelection() -> Step.DONE
         keyboard -> Step.HIDE_KEYBOARD
         overview -> Step.CLOSE_OVERVIEW

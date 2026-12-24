@@ -69,6 +69,10 @@ same way.
   goes back and forth between two windows. Looking around in the overview doesn't count
   as using a page. A keyboard that was up when the overview opened comes back on a
   terminal.
+- A tap on the bar's title lists all pages by name, in their order in the strip, with a
+  dot at those that want attention. A tap goes to one, and its × closes the window as its
+  menu does. **New terminal** and **Launcher** are at the bottom. The keyboard stays as it
+  is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
   first, whose button lights up, then the overview, then a bar that was swiped in over
   the full screen.
@@ -130,9 +134,9 @@ same way.
 
 ## Window controls
 
-- The bar along the bottom has the title, a tick for each page of the strip, and
-  buttons for the keyboard, the overview and the menu (⋮). The menu has the window's
-  own entries, then the app's.
+- The bar along the bottom has the title, a tick for each page of the strip, which only
+  shows where you are, and buttons for the keyboard, the overview and the menu (⋮). The
+  menu has the window's own entries, then the app's.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then

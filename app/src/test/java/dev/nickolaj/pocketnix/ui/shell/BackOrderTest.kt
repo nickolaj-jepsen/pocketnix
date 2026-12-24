@@ -4,7 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BackOrderTest {
-    private fun back(index: Int = 2, selection: Boolean = false, overview: Boolean = false, fullscreen: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, overview, fullscreen, keyboard) { selection }
+    private fun back(index: Int = 2, selection: Boolean = false, list: Boolean = false, overview: Boolean = false, fullscreen: Boolean = false, keyboard: Boolean = false) = BackOrder.step(index, list, overview, fullscreen, keyboard) { selection }
+
+    @Test
+    fun theListOfPagesClosesBeforeAnything() {
+        assertEquals(BackOrder.Step.CLOSE_LIST, back(list = true, selection = true, overview = true, fullscreen = true, keyboard = true))
+    }
 
     @Test
     fun aSelectionEndsFirst() {

@@ -42,9 +42,12 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +89,9 @@ interface BarActions {
 
     fun keyboard()
 
+    /** Opens the list of all pages, or closes it. */
+    fun list()
+
     fun leaveFullscreen()
 
     /** The menu is about to open. */
@@ -93,14 +99,13 @@ interface BarActions {
 }
 
 /**
- * The shell's bar: the title and the ticks of [state], and its buttons. A drag along any of it moves the strip and one up
+ * The shell's bar: the title and the ticks of [state], and its buttons. A tap on the title lists the pages. A drag along any of it moves the strip and one up
  * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button, and [hides] the
  * keyboard's: letting go does what it does. [menu] is read each
  * time the menu opens; [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
  */
 @Composable
 fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true, hides: Boolean = false, exit: Boolean = false) {
-    val shown by rememberUpdatedState(state)
     val act by rememberUpdatedState(actions)
     val places = remember { BarPlaces() }
     val colors = MaterialTheme.colorScheme
@@ -112,16 +117,20 @@ fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>,
                 .height(BAR_HEIGHT_DP.dp)
                 .background(colors.surfaceContainer)
                 .onPlaced { places.bar = it }
-                .pointerInput(Unit) { barGestures(places, { shown }, { act }) }
+                .pointerInput(Unit) { barGestures(places) { act } }
                 .padding(start = 18.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
-                Modifier.weight(1f).fillMaxHeight().onPlaced { places.title = it }.semantics(mergeDescendants = true) { customActions = barAccessibility(state, actions) },
+                Modifier.weight(1f).fillMaxHeight().onPlaced { places.title = it }.semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick("List all pages") { guard("bar: pages", false) { act.list().let { true } } }
+                    customActions = barAccessibility(state, actions)
+                },
                 verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
             ) {
                 Text(state.title, color = colors.onSurface, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TickRow(state, places)
+                TickRow(state)
             }
             if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
             if (keyboard) BarButton("Keyboard", { act.keyboard() }, lit = hides) { keyboardOutlineGlyph(it) }
@@ -158,7 +167,7 @@ private fun barAccessibility(state: BarState, actions: BarActions): List<CustomA
 }
 
 @Composable
-private fun TickRow(state: BarState, places: BarPlaces) {
+private fun TickRow(state: BarState) {
     val colors = MaterialTheme.colorScheme
     val spots = remember(state) { barSpots(state) }
     val width = spots.lastOrNull()?.let { it.left + it.width } ?: 0f
@@ -168,7 +177,6 @@ private fun TickRow(state: BarState, places: BarPlaces) {
             .width(width.dp)
             .height(TICK_DOT.dp)
             .clipToBounds()
-            .onPlaced { places.ticks = it }
             .clearAndSetSemantics { contentDescription = "$what ${state.at + 1} of ${state.pages}" }
     ) {
         val dot = TICK_DOT.dp.toPx() / 2
@@ -203,7 +211,6 @@ private fun BarButton(label: String, onClick: () -> Unit, lit: Boolean = false, 
 private class BarPlaces {
     var bar: LayoutCoordinates? = null
     var title: LayoutCoordinates? = null
-    var ticks: LayoutCoordinates? = null
 
     private fun bounds(part: LayoutCoordinates?): Rect? {
         val b = bar?.takeIf { it.isAttached } ?: return null
@@ -214,12 +221,9 @@ private class BarPlaces {
     fun inWindow(at: Offset): Offset = bar?.takeIf { it.isAttached }?.localToWindow(at) ?: at
 
     fun onButton(at: Offset): Boolean = bounds(title)?.let { at.x > it.right } ?: true
-
-    /** How far right of the first tick [at] is, in pixels; null well above the ticks. */
-    fun alongTicks(at: Offset): Float? = bounds(ticks)?.takeIf { at.y >= it.top - it.height / 2 }?.let { at.x - it.left }
 }
 
-private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -> BarState, actions: () -> BarActions) {
+private suspend fun PointerInputScope.barGestures(places: BarPlaces, actions: () -> BarActions) {
     val gesture = BarGesture(density)
     awaitEachGesture {
         // Before the buttons get it: a swipe that begins on one is the bar's.
@@ -255,17 +259,7 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                     actions().cancel()
                 }
 
-                BarAction.Tap, BarAction.DoubleTap -> {
-                    val page = places.alongTicks(at)?.let { barSpots(state()).pageAt(it / density) }
-                    // The first of two taps counts only for the title.
-                    if (page != null || places.onButton(at)) gesture.cancel()
-                    if (places.onButton(at)) return@guard
-                    if (page != null) {
-                        actions().go(page)
-                    } else if (action == BarAction.DoubleTap) {
-                        actions().lastUsed()
-                    }
-                }
+                BarAction.Tap -> if (!places.onButton(at)) actions().list()
             }
         }
         try {
@@ -287,9 +281,9 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, state: () -
                 val action = if (change.pressed) {
                     gesture.move(on.x, on.y)
                 } else {
-                    velocity.calculateVelocity().let { gesture.up(on.x, on.y, change.uptimeMillis, it.x, it.y) }
+                    velocity.calculateVelocity().let { gesture.up(on.x, on.y, it.x, it.y) }
                 }
-                if (action != BarAction.None && action != BarAction.Tap && action != BarAction.DoubleTap) taken = true
+                if (action != BarAction.None && action != BarAction.Tap) taken = true
                 if (taken) change.consume()
                 act(action, at)
                 if (!change.pressed) break

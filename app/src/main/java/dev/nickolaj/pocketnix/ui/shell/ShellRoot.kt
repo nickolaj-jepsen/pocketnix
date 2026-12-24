@@ -123,6 +123,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         update()
     }
 
+    /** The list of the pages is open. */
+    private var list by mutableStateOf(false)
+    private var listPlace by mutableStateOf(ListPlace())
+
     /** The keyboard came up in the overview, for its search field. */
     private var searching by mutableStateOf(false)
 
@@ -153,10 +157,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             if (store.strip.value.from != null) store.send(StripEvent.Landed(at))
         }
 
-        override fun go(to: Focus) {
-            store.strip.value.target(to)?.let(::goTo)
-            showOverview(false)
-        }
+        override fun go(to: Focus) = pick(to)
 
         override fun close(key: WindowKey) = closeWindow(key)
 
@@ -186,7 +187,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         private val zooms get() = !overview || away == BackOrder.Step.CLOSE_OVERVIEW
 
         override fun grab() {
-            away = BackOrder.swipeDown(overview, revealed, keyboard.target > 0)
+            // The list, which stands over all of that, is gone by now.
+            away = if (list) BackOrder.Step.DONE else BackOrder.swipeDown(overview, revealed, keyboard.target > 0)
+            showList(false)
             strip.grab(BarGesture.WAY_DOWN_DP * density)
         }
 
@@ -224,7 +227,10 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
         override fun overview() = if (overview && store.strip.value.lastUsed != null) lastUsed() else showOverview(!overview)
 
+        override fun list() = showList(!list)
+
         override fun keyboard() {
+            showList(false)
             val p = page.takeIf { !overview }
             if (p != null) p.toggleKeyboard() else hideKeyboard()
         }
@@ -232,7 +238,20 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         override fun leaveFullscreen() = take(BackOrder.Step.LEAVE_FULLSCREEN)
 
         // A grant or a pushed disk tells nobody.
-        override fun menuOpens() = guard("shell: readiness") { vm.readiness.check() }
+        override fun menuOpens() {
+            showList(false)
+            guard("shell: readiness") { vm.readiness.check() }
+        }
+    }
+
+    private val listActions = object : PageListActions {
+        override fun pick(at: Focus) = this@ShellRoot.pick(at)
+
+        override fun close(key: WindowKey) = closeWindow(key)
+
+        override fun newTerminal() = move(ShellMove.NewTerminal)
+
+        override fun dismiss() = showList(false)
     }
 
     private var strip = newStrip()
@@ -257,6 +276,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         }
     }
     private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, ::closeOverview, Modifier.fillMaxWidth()) }
+    private val listView = composed(R.id.shell_list) { if (list) PageList(vm, listPlace, listActions) }
     private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
     init {
@@ -266,6 +286,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // Over the bar's gap, which it may cover.
         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         addView(banners, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        // Over the bar too, which it leaves free where it can.
+        addView(listView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        listView.visibility = GONE
         // Dialogs have windows of their own.
         addView(dialogs, LayoutParams(0, 0))
         pane.addView(paneContent)
@@ -342,7 +365,27 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         bar = barState(store.strip.value, store.entries.value, overview)
     }
 
-    private fun goTo(to: Target) = store.send(StripEvent.Go(to, By.USER))
+    private fun goTo(to: Target) {
+        showList(false)
+        store.send(StripEvent.Go(to, By.USER))
+    }
+
+    /** Goes to page [to], out of the overview too. */
+    private fun pick(to: Focus) {
+        store.strip.value.target(to)?.let(::goTo)
+        showOverview(false)
+    }
+
+    private fun showList(open: Boolean) {
+        if (list == open) return
+        list = open
+        listView.visibility = if (open) VISIBLE else GONE
+        // A screen reader is to stay in the list and on the bar. The strip itself is no thing to it either way.
+        val behind = if (open) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        for (v in listOf(pane, footer, banners)) v.importantForAccessibility = behind
+        strip.importantForAccessibility = if (open) behind else IMPORTANT_FOR_ACCESSIBILITY_NO
+        lift()
+    }
 
     private fun closeWindow(key: WindowKey) = guard("shell: closing a window") { store.entries.value[key]?.close?.invoke() }
 
@@ -358,8 +401,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         performHapticFeedback(if (past) HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE else HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE)
     }
 
-    /** Closed, the strip goes [to] a page. */
+    /** Closed, the strip goes [to] a page. The list of the pages goes either way. */
     private fun showOverview(open: Boolean, to: Focus = store.strip.value.focus) {
+        showList(false)
         if (overview == open) return
         overview = open
         if (open) {
@@ -490,6 +534,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         )
         if (true in placed) requestLayout()
         barView.visibility = if (chrome.bar) VISIBLE else GONE
+        if (!chrome.bar) showList(false)
         showPane()
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
@@ -504,6 +549,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val up = lift(keyboard.now, keyboard.open, footerHeight, normal.padding.bottom)
         barView.translationY = -up.bar.toFloat()
         footer.translationY = -up.footer.toFloat()
+        if (list) listPlace = listPlace(height, normal.padding, normal.padding.bottom + barHeight + up.bar, keyboard.now, density)
     }
 
     /** Whether they're others than before, and so the shell is to be laid out: this doesn't ask for it, as it may be in one. */
@@ -533,6 +579,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
+        if (changed && list) guard("shell: the list's place") { lift() }
         // The pane may stand elsewhere, and the strip was laid out before it.
         guard("shell: layout") { showPane() }
     }
@@ -577,6 +624,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     private fun touchBegan(e: MotionEvent) {
         reveal.stop()
+        // The touch is the list's, or the bar's.
+        if (list) return
         if (front?.fullscreen != true || overview || exploring) return
         if (!revealed) {
             val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
@@ -629,12 +678,14 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private fun goBack() {
         val s = store.strip.value
         val typing = keyboard.target > 0 && !system.backGesture
-        take(BackOrder.step(s.stops.indexOf(s.focus), overview, front?.fullscreen == true, typing) { page?.endSelection() == true })
+        take(BackOrder.step(s.stops.indexOf(s.focus), list, overview, front?.fullscreen == true, typing) { page?.endSelection() == true })
     }
 
     private fun take(step: BackOrder.Step) {
         when (step) {
             BackOrder.Step.DONE -> {}
+
+            BackOrder.Step.CLOSE_LIST -> showList(false)
 
             BackOrder.Step.HIDE_KEYBOARD -> hideKeyboard()
 
@@ -685,6 +736,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val now = resources.displayMetrics.density
         if (now == density) return strip.colors(ShellColors.of(activity))
         density = now
+        showList(false)
         reveal = RevealGesture(now)
         letGo(strip)
         removeView(strip)

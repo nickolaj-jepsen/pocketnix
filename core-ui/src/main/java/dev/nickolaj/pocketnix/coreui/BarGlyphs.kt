@@ -114,6 +114,12 @@ fun DrawScope.overviewGlyph(color: Color) {
     for (x in listOf(w / 6, w * 5 / 6)) drawLine(color, Offset(x, w / 3), Offset(x, w * 2 / 3), style.width, StrokeCap.Round)
 }
 
+/** ×: away with it. */
+fun DrawScope.closeGlyph(color: Color) {
+    val w = size.width
+    for (x in listOf(0.28f, 0.72f)) drawLine(color, Offset(w * x, w * 0.28f), Offset(w * (1 - x), w * 0.72f), w * 0.075f, StrokeCap.Round)
+}
+
 /** ⇄: to the other one, and back the next time. */
 fun DrawScope.swapGlyph(color: Color) {
     val w = size.width

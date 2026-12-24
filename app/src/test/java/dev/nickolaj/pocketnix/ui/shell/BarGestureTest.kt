@@ -7,18 +7,13 @@ import org.junit.Test
 class BarGestureTest {
     private val g = BarGesture(2f)
 
-    private fun tap(x: Float, now: Long): BarAction {
-        g.down(x, 20f)
-        return g.up(x, 20f, now)
-    }
-
     @Test
     fun aSidewaysSwipeDragsTheStripFromWhereItWasTaken() {
         g.down(100f, 20f)
         assertEquals(BarAction.None, g.move(119f, 20f))
         assertEquals(BarAction.Grab, g.move(125f, 20f))
         assertEquals(BarAction.Drag(-30f, 0f), g.move(95f, 20f))
-        assertEquals(BarAction.Release(-900f, 0f, down = false), g.up(95f, 20f, 0, vx = -900f))
+        assertEquals(BarAction.Release(-900f, 0f, down = false), g.up(95f, 20f, vx = -900f))
     }
 
     @Test
@@ -29,7 +24,7 @@ class BarGestureTest {
         assertEquals(BarAction.Drag(0f, 50f), g.move(100f, -20f))
         assertEquals(BarAction.Drag(-200f, 50f), g.move(-100f, -20f))
         assertEquals("back again", BarAction.Drag(0f, 0f), g.move(100f, 30f))
-        assertEquals(BarAction.Release(10f, 800f, down = false), g.up(100f, 30f, 0, vx = 10f, vy = -800f))
+        assertEquals(BarAction.Release(10f, 800f, down = false), g.up(100f, 30f, vx = 10f, vy = -800f))
     }
 
     @Test
@@ -38,7 +33,7 @@ class BarGestureTest {
         g.move(130f, 60f)
         assertEquals(BarAction.Drag(100f, 0f), g.move(230f, 12f))
         assertEquals(BarAction.Drag(100f, 0f), g.move(230f, 108f))
-        assertEquals("nor speed", BarAction.Release(900f, 0f, down = false), g.up(230f, 12f, 0, vx = 900f, vy = -800f))
+        assertEquals("nor speed", BarAction.Release(900f, 0f, down = false), g.up(230f, 12f, vx = 900f, vy = -800f))
     }
 
     @Test
@@ -46,7 +41,7 @@ class BarGestureTest {
         g.down(100f, 60f)
         g.move(130f, 60f)
         assertEquals(BarAction.Drag(100f, 10f), g.move(230f, 2f))
-        assertEquals(BarAction.Release(0f, 800f, down = false), g.up(230f, 2f, 0, vy = -800f))
+        assertEquals(BarAction.Release(0f, 800f, down = false), g.up(230f, 2f, vy = -800f))
     }
 
     @Test
@@ -55,7 +50,7 @@ class BarGestureTest {
         assertEquals(BarAction.Grab, g.move(100f, 41f))
         assertEquals(BarAction.Drag(0f, -47f), g.move(100f, 88f))
         assertEquals(BarAction.Drag(0f, -49f, down = true), g.move(100f, 90f))
-        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 90f, 0))
+        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 90f))
     }
 
     @Test
@@ -65,11 +60,11 @@ class BarGestureTest {
         g.move(100f, 120f)
         assertEquals("a slow release does what the last word was", BarAction.Drag(0f, -37f, down = true), g.move(100f, 78f))
         assertEquals(BarAction.Drag(0f, -35f, down = false), g.move(100f, 76f))
-        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(100f, 76f, 0))
+        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(100f, 76f))
         g.down(100f, 20f)
         g.move(100f, 41f)
         g.move(100f, 120f)
-        assertEquals("by its speed too", BarAction.Release(0f, 701f, down = false), g.up(100f, 120f, 0, vy = -701f))
+        assertEquals("by its speed too", BarAction.Release(0f, 701f, down = false), g.up(100f, 120f, vy = -701f))
     }
 
     @Test
@@ -77,22 +72,22 @@ class BarGestureTest {
         g.down(100f, 300f)
         g.move(100f, 270f)
         g.move(100f, 70f)
-        assertEquals("still over its start", BarAction.Release(0f, -2000f, down = false), g.up(100f, 150f, 0, vy = 2000f))
+        assertEquals("still over its start", BarAction.Release(0f, -2000f, down = false), g.up(100f, 150f, vy = 2000f))
         g.down(100f, 300f)
         g.move(100f, 270f)
         g.move(100f, 70f)
-        assertEquals("just past it", BarAction.Release(0f, -2000f, down = false), g.up(100f, 280f, 0, vy = 2000f))
+        assertEquals("just past it", BarAction.Release(0f, -2000f, down = false), g.up(100f, 280f, vy = 2000f))
         g.down(100f, 300f)
         g.move(100f, 270f)
         g.move(100f, 70f)
-        assertEquals("well past it", BarAction.Release(0f, -2000f, down = true), g.up(100f, 300f, 0, vy = 2000f))
+        assertEquals("well past it", BarAction.Release(0f, -2000f, down = true), g.up(100f, 300f, vy = 2000f))
     }
 
     @Test
     fun aFlickDownIsOneHoweverShort() {
         g.down(100f, 20f)
         g.move(100f, 41f)
-        assertEquals(BarAction.Release(0f, -701f, down = true), g.up(100f, 41f, 0, vy = 701f))
+        assertEquals(BarAction.Release(0f, -701f, down = true), g.up(100f, 41f, vy = 701f))
     }
 
     @Test
@@ -100,7 +95,7 @@ class BarGestureTest {
         g.down(100f, 20f)
         g.move(130f, 20f)
         g.move(300f, 150f)
-        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(300f, 150f, 0))
+        assertEquals(BarAction.Release(0f, 0f, down = false), g.up(300f, 150f))
     }
 
     @Test
@@ -108,10 +103,10 @@ class BarGestureTest {
         g.down(100f, 20f)
         g.move(100f, 41f)
         g.move(100f, 120f)
-        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 78f, 0))
+        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 78f))
         g.down(100f, 20f)
         g.move(100f, 41f)
-        assertEquals("the next begins anew", BarAction.Release(0f, 0f, down = false), g.up(100f, 78f, 0))
+        assertEquals("the next begins anew", BarAction.Release(0f, 0f, down = false), g.up(100f, 78f))
     }
 
     @Test
@@ -122,38 +117,14 @@ class BarGestureTest {
         g.move(100f, 30f)
         assertEquals(BarAction.Settle, g.secondFinger())
         assertEquals("and the rest does nothing", BarAction.None, g.move(100f, -100f))
-        assertEquals(BarAction.None, g.up(100f, -100f, 0))
+        assertEquals(BarAction.None, g.up(100f, -100f))
     }
 
     @Test
     fun aTouchThatStaysIsATap() {
         g.down(100f, 20f)
         g.move(110f, 25f)
-        assertEquals(BarAction.Tap, g.up(110f, 25f, 0))
-    }
-
-    @Test
-    fun aSecondTapInTimeAndPlaceIsADoubleTap() {
-        assertEquals(BarAction.Tap, tap(100f, 1000))
-        assertEquals(BarAction.DoubleTap, tap(150f, 1300))
-        assertEquals("a third starts over", BarAction.Tap, tap(150f, 1400))
-    }
-
-    @Test
-    fun aLateOrDistantTapIsTheFirstOfItsOwn() {
-        tap(100f, 1000)
-        assertEquals(BarAction.Tap, tap(100f, 1301))
-        assertEquals(BarAction.Tap, tap(300f, 1400))
-        assertEquals(BarAction.DoubleTap, tap(300f, 1500))
-    }
-
-    @Test
-    fun aDragBetweenTwoTapsKeepsThemApart() {
-        tap(100f, 1000)
-        g.down(100f, 20f)
-        g.move(150f, 20f)
-        g.up(150f, 20f, 1100)
-        assertEquals(BarAction.Tap, tap(100f, 1200))
+        assertEquals(BarAction.Tap, g.up(110f, 25f))
     }
 
     @Test
@@ -163,6 +134,6 @@ class BarGestureTest {
         g.down(100f, 20f)
         g.move(150f, 20f)
         assertEquals(BarAction.Cancel, g.cancel())
-        assertEquals(BarAction.None, g.up(150f, 20f, 0))
+        assertEquals(BarAction.None, g.up(150f, 20f))
     }
 }

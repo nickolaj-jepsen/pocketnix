@@ -98,7 +98,7 @@ internal class PageHolder(
     /** [lifted] has changed. */
     var onLifted: () -> Unit = {}
 
-    val title: String get() = if (launcher != null) LAUNCHER_TITLE else entry?.let { it.title.ifEmpty { it.app } }.orEmpty()
+    val title: String get() = if (launcher != null) LAUNCHER_TITLE else pageTitle(entry)
 
     /** It has the whole of its place, with no margin or frame. Lays the page out again. */
     var full = false

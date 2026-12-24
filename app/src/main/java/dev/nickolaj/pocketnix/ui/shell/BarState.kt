@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
-import kotlin.math.abs
 
 /** What the bar shows. Pages are indexes in [Strip.stops]. */
 data class BarState(
@@ -19,14 +18,10 @@ data class BarState(
 
 /** [entries] are the live windows' of [strip]. */
 fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boolean): BarState {
-    fun title(key: WindowKey) = entries[key]?.let { it.title.ifEmpty { it.app } }.orEmpty()
     val stops = strip.stops
-    val wants = strip.shown.withIndex().mapNotNull { (i, column) ->
-        val key = column.windows.mapNotNull { it.key }.firstOrNull { it != strip.focusedKey && (it in strip.unseen || entries[it]?.attention == true) }
-        key?.let { i to title(it) }
-    }
+    val wants = strip.shown.withIndex().mapNotNull { (i, column) -> wanted(strip, entries, column)?.let { i to pageTitle(entries[it]) } }
     return BarState(
-        title = if (overview) stops.size.let { if (it == 1) "1 page" else "$it pages" } else strip.focusedKey?.let(::title) ?: PageHolder.LAUNCHER_TITLE,
+        title = if (overview) stops.size.let { if (it == 1) "1 page" else "$it pages" } else strip.focusedKey?.let { pageTitle(entries[it]) } ?: PageHolder.LAUNCHER_TITLE,
         pages = stops.size,
         at = stops.indexOf(strip.focus).coerceAtLeast(0),
         wants = wants.toMap(),
@@ -34,6 +29,11 @@ fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boole
         lastUsed = strip.lastUsed != null
     )
 }
+
+internal fun pageTitle(entry: WindowEntry?): String = entry?.let { it.title.ifEmpty { it.app } }.orEmpty()
+
+/** The window of [column] that wants to be looked at, if any: never the one with the focus. */
+internal fun wanted(strip: Strip, entries: Map<WindowKey, WindowEntry>, column: Column): WindowKey? = column.windows.mapNotNull { it.key }.firstOrNull { it != strip.focusedKey && (it in strip.unseen || entries[it]?.attention == true) }
 
 /** The ticks there is room for: [count] pages from [first] on, and the nearest page past either end that wants to be looked at. */
 data class Ticks(val first: Int, val count: Int, val before: Int? = null, val after: Int? = null)
@@ -58,18 +58,9 @@ fun Ticks.spots(at: Int): List<TickSpot> = buildList {
     after?.let { put(it, TICK_DOT, end = true) }
 }
 
-/** The page whose tick is nearest a tap at [x] dp; null for one beside the row. */
-fun List<TickSpot>.pageAt(x: Float): Int? {
-    fun away(s: TickSpot) = maxOf(s.left - x, x - s.left - s.width, 0f)
-    return minWithOrNull(compareBy(::away, { abs(it.left + it.width / 2 - x) }))?.takeIf { away(it) <= TICK_REACH }?.page
-}
-
 private const val TICK = 12f
 private const val TICK_FOCUSED = 26f
 private const val TICK_GAP = 5f
 
 /** How wide a dot that asks for attention is. */
 const val TICK_DOT = 8f
-
-/** How far past the row's ends a tap still means the last tick. */
-private const val TICK_REACH = 12f

@@ -67,6 +67,20 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun theListStandsOnTheBarWhereverThatIs() {
+        val pad = Sides(left = 10, top = 50, right = 20, bottom = 100)
+        assertEquals(ListPlace(left = 10, right = 20, bottom = 268, height = 1682), listPlace(2000, pad, bar = 268, ime = 0, density = 2f))
+        assertEquals("over the keyboard", ListPlace(left = 10, right = 20, bottom = 1200, height = 750), listPlace(2000, pad, bar = 1200, ime = 900, density = 2f))
+    }
+
+    @Test
+    fun onALowScreenTheListCoversTheBar() {
+        val pad = Sides(top = 50, bottom = 100)
+        assertEquals("down to the keyboard", ListPlace(bottom = 500, height = 450), listPlace(1000, pad, bar = 800, ime = 500, density = 2f))
+        assertEquals("or to Android's own bar", ListPlace(bottom = 100, height = 350), listPlace(500, pad, bar = 268, ime = 0, density = 2f))
+    }
+
+    @Test
     fun theOverviewPutsItsCardsInTheMiddleOfTheRoomOverThePane() {
         // 712 high: cards of 427, a caption of 34 and a pane of 156 leave 95.
         assertEquals(OverviewPlan(cards = 81, pane = 508), overviewPlan(712, 1f))
