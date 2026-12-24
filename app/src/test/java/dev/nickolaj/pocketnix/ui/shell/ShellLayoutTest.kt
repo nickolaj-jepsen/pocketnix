@@ -67,6 +67,15 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun aFullScreenPageUnderABarThatStaysEndsWhereAnyOtherDoes() {
+        val normal = Sides(top = 50, bottom = 100)
+        val full = Sides(top = 30, bottom = 10)
+        assertEquals(100, freeUnder(fullscreen = false, barStays = false, normal, full))
+        assertEquals(10, freeUnder(fullscreen = true, barStays = false, normal, full))
+        assertEquals(100, freeUnder(fullscreen = true, barStays = true, normal, full))
+    }
+
+    @Test
     fun theListStandsOnTheBarWhereverThatIs() {
         val pad = Sides(left = 10, top = 50, right = 20, bottom = 100)
         assertEquals(ListPlace(left = 10, right = 20, bottom = 268, height = 1682), listPlace(2000, pad, bar = 268, ime = 0, density = 2f))

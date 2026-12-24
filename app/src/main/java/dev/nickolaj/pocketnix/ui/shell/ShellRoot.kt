@@ -120,6 +120,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private var exploring = false
     private val touchExploration = TouchExploration(activity) {
         exploring = it
+        // It stands under the page then, not over it.
+        if (it) revealed = false
         update()
     }
 
@@ -536,7 +538,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         showPane()
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
-        keyboard.taken?.let { strip.covered = if (overview || it == 0) 0 else coveredHeight(it, footerHeight, now.padding.bottom) }
+        keyboard.taken?.let { strip.covered = if (overview || it == 0) 0 else coveredHeight(it, footerHeight, freeUnder(fullscreen, exploring, normal.padding, full.padding)) }
     }
 
     private val barHeight: Int get() = (BAR_HEIGHT_DP * density).roundToInt()

@@ -39,6 +39,9 @@ internal fun lift(ime: Int, open: Int, footer: Int, gap: Int): Lift {
     return Lift(bar = base - gap + shown, footer = base + shown - footer)
 }
 
+/** What's free below the page in front and the bar for the keyboard to cover: [coveredHeight]'s. Under a bar that stays, a [fullscreen] page ends where any other does. */
+internal fun freeUnder(fullscreen: Boolean, barStays: Boolean, normal: Sides, full: Sides): Int = if (fullscreen && !barStays) full.bottom else normal.bottom
+
 /** Where the list of pages is, in pixels: between the shell's sides, its lower edge [bottom] over the shell's, and at most [height] high. */
 internal data class ListPlace(val left: Int = 0, val right: Int = 0, val bottom: Int = 0, val height: Int = 0)
 
