@@ -384,6 +384,23 @@ class StripReducerTest {
     }
 
     @Test
+    fun aNotificationInTheOverviewStartsFromThePageItWasOpenedFrom() {
+        val looked = four.visit("t2").browse().go("t4").reduce(StripEvent.Anew)
+        assertNull("back at that page", looked.go("t2").reduce(StripEvent.Browse(false)).land().before)
+        val launcher = four.reduce(Go(Target.Launcher, USER)).land().browse().go("t4").reduce(StripEvent.Anew)
+        assertNull("the launcher is none", launcher.reduce(Go(Target.Launcher, USER)).land().before)
+    }
+
+    @Test
+    fun aNotificationForAWindowThatNeverComesLeavesThePageInFrontToReturnTo() {
+        val s = four.visit("t2").go("w1").reduce(StripEvent.Anew)
+        assertEquals("t2", s.visit("t3").back().front)
+        val moved = s.visit("t3")
+        assertEquals("nor does it wait after a move", "t3", moved.reduce(StripEvent.Anew).visit("t4").back().front)
+        assertEquals("nor once the window comes after all", "t3", moved.guest(win("w1", origin = Origin.User)).land().back().front)
+    }
+
+    @Test
     fun aPageThatStoodInForTheRememberedOneIsNotOneToGoBackTo() {
         val saved = SavedStrip(listOf(SavedColumn(listOf(SavedWindow(TERMINAL, "s-t1"))), SavedColumn(listOf(SavedWindow(WINDOW, "w1")))), 1)
         val first = empty.reduce(Load("phone", saved)).terminals(term("t1", Origin.First)).land()

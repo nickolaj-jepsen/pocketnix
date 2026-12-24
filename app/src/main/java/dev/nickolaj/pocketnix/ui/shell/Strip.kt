@@ -43,8 +43,8 @@ sealed interface Focus {
     data class On(val column: ColumnId) : Focus
 }
 
-/** A window that is to have the focus once it's there and the strip is at rest, unless the person has moved since [moves]. */
-data class Wish(val key: WindowKey, val moves: Long)
+/** A window that is to have the focus once it's there and the strip is at rest, unless the person has moved since [moves]. [anew] is a [StripEvent.Anew] that waits for it. */
+data class Wish(val key: WindowKey, val moves: Long, val anew: Boolean = false)
 
 /** One guest's windows, in the order the person sees them. Changed only by [reduce]. */
 data class Strip(

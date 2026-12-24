@@ -7,24 +7,14 @@ import dev.nickolaj.pocketnix.core.WindowKind
 /** The strip after [e]. Total: it takes any event in any state, never throws, and has no effects. */
 fun Strip.reduce(e: StripEvent): Strip = when (e) {
     is StripEvent.Load -> load(e.host, e.saved)
-
     is StripEvent.Windows -> if (e.host == host) windows(e) else this
-
     StripEvent.Held -> copy(held = true)
-
     is StripEvent.Settled -> if (held) settled(e.at) else this
-
     is StripEvent.Go -> go(e.to, e.by)
-
     is StripEvent.Browse -> copy(from = focus.takeIf { e.on })
-
     is StripEvent.Landed -> if (held || e.at != focus) this else landed()
-
-    // The page the notification is for may still be on its way, and is then the first.
-    StripEvent.Anew -> copy(trail = if (wish == null) listOfNotNull(column) else emptyList())
-
+    StripEvent.Anew -> anew()
     is StripEvent.Launch -> if (e.id.isEmpty()) this else copy(launches = launches.filterValues { it == moves } + (e.id to moves))
-
     is StripEvent.Fullscreen -> copy(fullscreen = if (e.on && columnOf(e.key) != null) fullscreen + e.key else fullscreen - e.key)
 }
 
@@ -173,6 +163,13 @@ private fun Strip.go(stop: Focus?, by: By, key: WindowKey? = null): Strip = when
     else -> columns.firstOrNull { Focus.On(it.id) == stop }?.current?.key?.let(::wish) ?: this
 }
 
+private fun Strip.anew(): Strip {
+    // In the overview the focus is only on what's looked at.
+    val at = ((from ?: focus) as? Focus.On)?.column
+    // The window the notification is for may still be on its way, or never come: until then the person is at a page they can return to.
+    return copy(trail = columns.map { it.id }.filter { it == at }, wish = wish?.let { it.copy(anew = it.moves == moves) })
+}
+
 private fun Strip.landed(): Strip {
     val at = column ?: return copy(from = null)
     return copy(from = null, recent = listOf(at) + (recent - at), trail = listOf(at) + (trail - at))
@@ -186,15 +183,17 @@ private fun Strip.moved() = copy(moves = moves + 1, remembered = null)
 /** Focuses window [key], now or once it can be; of two that wait, the later one wins. */
 private fun Strip.wish(key: WindowKey): Strip {
     val column = columnOf(key)
+    val anew = wish?.let { it.anew && it.key == key && it.moves == moves } == true
     if (!held && column != null) {
         // A wish for a window that isn't here yet outlives this one.
         return copy(
             wish = wish?.takeIf { it.key != key },
+            trail = if (anew) emptyList() else trail,
             columns = columns.map { c -> if (c === column) c.copy(focused = c.windows.indexOfFirst { it.key == key }) else c }
         ).focusOn(Focus.On(column.id))
     }
     val old = wish?.key?.takeIf { it != key && columnOf(it) != null && it != focusedKey }
-    return copy(wish = Wish(key, moves), unseen = if (old != null) unseen + old else unseen)
+    return copy(wish = Wish(key, moves, anew), unseen = if (old != null) unseen + old else unseen)
 }
 
 /** Carries out the wish, or turns one the person has moved away from into an unseen window. */
