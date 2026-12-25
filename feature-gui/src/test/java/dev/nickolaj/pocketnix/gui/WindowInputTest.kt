@@ -1,0 +1,39 @@
+package dev.nickolaj.pocketnix.gui
+
+import android.view.MotionEvent
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class WindowInputTest {
+    private val window = 7
+    private val other = 8
+    private val guest = GuestModifiers()
+    private val types = ArrayList<Int>()
+    private val input = WindowInput(window, { types += it[0].toInt() }, { 1f }, Zoom(), guest)
+
+    /** The stubs' MotionEvent answers 0 to everything: a press with nothing held. */
+    private fun click() = input.motion(MotionEvent::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance())
+
+    @Test
+    fun aClickFirstLetsGoOfAModifierReleasedElsewhere() {
+        guest.tell(window, GuiWire.MOD_CTRL)
+        click()
+        assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aPlainClickLeavesTheKeyboardWhereItIs() {
+        guest.focused(other)
+        click()
+        assertEquals(listOf(GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aModifierHeldInAnotherWindowIsNewToThisOne() {
+        guest.tell(other, GuiWire.MOD_CTRL)
+        assertNotNull(guest.tellChanged(window, GuiWire.MOD_CTRL))
+        assertNull(guest.tellChanged(window, GuiWire.MOD_CTRL))
+    }
+}

@@ -36,6 +36,7 @@ internal class WindowInput(
     /** Touch and generic motion events on the window's view; true when consumed. */
     fun motion(e: MotionEvent): Boolean {
         main.removeCallbacks(leave)
+        modifiers(e)
         if (e.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE) return swipe(e)
         val mouse = e.isFromSource(InputDevice.SOURCE_MOUSE) || e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
         when (e.actionMasked) {
@@ -53,6 +54,19 @@ internal class WindowInput(
             else -> return false
         }
         return true
+    }
+
+    /** A modifier for a click or a scroll may be held, or let go, while another window has the keyboard: only the mouse's event tells. */
+    private fun modifiers(e: MotionEvent) {
+        when (e.actionMasked) {
+            // MODIFIERS takes the guest's keyboard focus along, which hovering mustn't.
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT -> {}
+
+            // One that Android makes up says nothing is held.
+            MotionEvent.ACTION_CANCEL -> {}
+
+            else -> guest.tellChanged(window, EvdevKeys.mods(e.metaState))?.let(send)
+        }
     }
 
     private fun move(e: MotionEvent) {
