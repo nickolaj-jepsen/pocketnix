@@ -658,6 +658,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         return when (val r = keys.key(e.keyCode, down, e.repeatCount > 0, modifiersOf(e.metaState))) {
             KeyResult.Pass -> {
                 held.passed(e.keyCode, e.scanCode, down)
+                if (window == null) strip.refocus(rootView.findFocus())
                 false
             }
 

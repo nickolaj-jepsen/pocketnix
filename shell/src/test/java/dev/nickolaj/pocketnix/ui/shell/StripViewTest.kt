@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.ui.shell
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.compose.runtime.Composable
@@ -28,7 +29,9 @@ import org.junit.Test
 /** On the JVM no view has a size, so a flight is over as soon as it begins. Windows `a`, `b`… stand in the order of their column ids. */
 class StripViewTest {
     private inner class Page(val id: String, private val host: PageHost) : PageView {
-        override val view = View(context)
+        override val view = object : View(context) {
+            override fun requestFocus(direction: Int, previouslyFocusedRect: Rect?) = true.also { asked += this@Page.id }
+        }
         override val keys = null
         override val footer: @Composable () -> Unit = {}
         override val keepsKeyboard = id in keepers
@@ -87,6 +90,9 @@ class StripViewTest {
     /** The pages that are open, in the order they were opened. */
     private val live = ArrayList<String>()
     private val focuses = ArrayList<String>()
+
+    /** The pages whose views were asked to take the view focus. */
+    private val asked = ArrayList<String>()
     private val told = ArrayList<String>()
     private val fronts = ArrayList<Front>()
     private val zooms = ArrayList<StripZoom>()
@@ -601,6 +607,27 @@ class StripViewTest {
         assertTrue(view.swipes)
         view.edges = false
         assertFalse("the setting", view.swipes)
+    }
+
+    @Test
+    fun aViewFocusThatNothingUsesGoesToThePageInFront() {
+        start("abc", at = "b")
+        view.refocus(null)
+        view.refocus(view)
+        assertEquals(listOf("b", "b"), asked)
+        view.refocus(View(context))
+        assertEquals("a text field beside the strip keeps it", 2, asked.size)
+    }
+
+    @Test
+    fun aViewFocusStaysWhereNoPageIsToHaveIt() {
+        start("abc", at = "b")
+        view.overview = true
+        view.refocus(view)
+        view.overview = false
+        send(StripEvent.Go(Target.Launcher, By.USER))
+        view.refocus(view)
+        assertEquals(emptyList<String>(), asked)
     }
 
     // --- A window whose page is another one ---

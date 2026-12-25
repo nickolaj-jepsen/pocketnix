@@ -214,6 +214,14 @@ class StripView(
         if (motion.nearlyThere) finish()
     }
 
+    /**
+     * Gives the view focus back to the page in front, if that is to have the keys and nothing but the strip [has] it. Android
+     * hands it to the strip when a view lets go of it, and keys would end there.
+     */
+    fun refocus(has: View?) {
+        if (has == null || has === this) pages.getOrNull(rested)?.takeIf { it.focused }?.page?.view?.requestFocus(FOCUS_DOWN, null)
+    }
+
     init {
         pool.bindPlanner {
             PagePool.PlanArgs(
