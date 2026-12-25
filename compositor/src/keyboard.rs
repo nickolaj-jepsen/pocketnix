@@ -65,10 +65,18 @@ impl State {
                 ..Default::default()
             }
         };
-        let old = keyboard.modifier_state();
+        let mut old = keyboard.modifier_state();
+        let had = LOCKS.each_ref().map(|l| self.has_lock_key(&keyboard, l));
         if let Err(e) = keyboard.set_xkb_config(self, config) {
             warn!("keyboard layout {:?} variant {:?}: {e}; keeping the current keymap", want.0, want.1);
             return;
+        }
+        // Without its key no MODIFIERS could turn a lock off, and the app sends none for a key gained.
+        for (lock, had) in LOCKS.iter().zip(had) {
+            let has = self.has_lock_key(&keyboard, lock);
+            if has != had {
+                *(lock.state)(&mut old) = has && self.android_mods & lock.bit != 0;
+            }
         }
         // A held key counts as the new keymap reads it, which may make the right Alt an AltGr or the
         // other way round, so `old` isn't put back whole.

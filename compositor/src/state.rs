@@ -142,6 +142,8 @@ pub struct State {
     /// The XKB layout and variant from the app's `keyboard-layout`; empty
     /// for the compositor's own default.
     pub keyboard_layout: (String, String),
+    /// The last MODIFIERS' bits.
+    pub android_mods: u8,
     pub(crate) next_surface_id: u32,
 
     pub gui: Gui,
@@ -275,6 +277,7 @@ impl State {
             output_cfg,
             settings: Settings::default(),
             keyboard_layout: Default::default(),
+            android_mods: 0,
             next_surface_id: 1,
             gui,
             stats: Default::default(),

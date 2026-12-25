@@ -937,6 +937,7 @@ impl State {
             return;
         }
         let Some(keyboard) = self.seat.get_keyboard() else { return };
+        self.android_mods = mods;
         for lock in &LOCKS {
             self.tap_lock(&keyboard, lock, mods & lock.bit != 0);
         }

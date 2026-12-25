@@ -2390,6 +2390,33 @@ fn a_layout_change_keeps_the_locks_and_modifiers() {
 }
 
 #[test]
+fn a_lock_follows_android_into_and_out_of_a_layout_without_its_key() {
+    let (_compositor, mut app, mut client, window) = start_typing("layout-lock-keys");
+    app.modifiers(window, MOD_CAPS | MOD_NUM);
+    since(&mut app, &mut client);
+    app.keyboard_variant("us", "colemak");
+    assert_eq!(since(&mut app, &mut client), (vec![], LOCKED_NUM), "Caps Lock was left on, with no key to turn it off");
+    app.keyboard_layout("de");
+    assert_eq!(since(&mut app, &mut client), (vec![], LOCKED_CAPS | LOCKED_NUM));
+    app.keyboard_variant("us", "colemak");
+    app.modifiers(window, MOD_NUM);
+    app.keyboard_layout("de");
+    assert_eq!(since(&mut app, &mut client), (vec![], LOCKED_NUM), "Caps Lock came back after Android let go of it");
+}
+
+#[test]
+fn a_layout_change_keeps_a_lock_the_guest_turned_on_its_own_way() {
+    let (_compositor, mut app, mut client, window) = start_typing_with("layout-own-lock", "caps:escape_shifted_capslock");
+    app.key(window, KEY_LEFTSHIFT, true);
+    app.key(window, KEY_CAPSLOCK, true);
+    app.key(window, KEY_CAPSLOCK, false);
+    app.key(window, KEY_LEFTSHIFT, false);
+    app.modifiers(window, 0);
+    app.keyboard_layout("de");
+    assert_eq!(since(&mut app, &mut client).1, LOCKED_CAPS);
+}
+
+#[test]
 fn a_held_right_alt_means_what_the_new_layout_says() {
     let (_compositor, mut app, mut client, window) = start_typing("layout-altgr");
     app.key(window, KEY_RIGHTALT, true);

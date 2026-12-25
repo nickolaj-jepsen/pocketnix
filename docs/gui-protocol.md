@@ -645,8 +645,10 @@ whenever it changes.
 - The compositor compiles the keymap with the `evdev` rules and sends it to
   every client. A layout or variant it can't compile is logged, and the
   current keymap stays.
-- The locks and the modifiers MODIFIERS left on stay on. A key held through
-  the change does what the new layout has on it.
+- The locks and the modifiers MODIFIERS left on stay on, but for a lock whose
+  key (see Input) only one of the two layouts has: it goes off with the key,
+  and is as the last MODIFIERS said once a layout has the key again. A key held
+  through the change does what the new layout has on it.
 - Processes it launches get `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`
   set to it, for nested desktops, which read their own and ignore the
   keymap they're sent.
