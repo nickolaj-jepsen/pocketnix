@@ -579,7 +579,11 @@ class ClipboardFeatureTest {
     })
 
     /** Asks for the clipboard's data on the newest control stream, as the agent does for a guest's typed paste of a type it still lists. */
-    private fun guestPastes() = generateSequence { controls.poll() }.last().send(JSONObject().put("type", Wire.TYPE_CLIPBOARD_REQUEST).put("ref", "p1").put("mime", "text/*"))
+    private fun guestPastes() {
+        // The clipboard may attach before the agent's thread has put its stream here.
+        val first = controls.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!
+        generateSequence(first) { controls.poll() }.last().send(JSONObject().put("type", Wire.TYPE_CLIPBOARD_REQUEST).put("ref", "p1").put("mime", "text/*"))
+    }
 
     private fun assertPasteRefused(shared: LinkedBlockingQueue<String>) {
         val done = nextRequest()
