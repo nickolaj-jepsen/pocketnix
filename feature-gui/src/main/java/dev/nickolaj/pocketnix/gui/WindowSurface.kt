@@ -60,9 +60,6 @@ class WindowSurface internal constructor(
     val view: SurfaceView = GuiView(context)
     private val cursorView = (remote?.let { TrackpadCursor(context, it.monitor.scale) } ?: TrackpadCursor(context)).apply { visibility = View.GONE }
 
-    /** Whether the window shows on a monitor. */
-    internal val onMonitor: Boolean get() = remote != null
-
     /** What a host puts on screen: the window's view, with Trackpad mode's cursor over it. */
     val root: FrameLayout = Root(context).apply {
         addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -199,7 +196,7 @@ class WindowSurface internal constructor(
         remote?.pad?.let { pad ->
             pad.connect = { out -> guard("window ${id.u}: input connection", null) { ime.connect(out) } }
             pad.setOnTouchListener { v, e ->
-                if (!v.isFocused) v.requestFocus()
+                if (!v.isFocused && mayType()) v.requestFocus()
                 if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
                 guard("window ${id.u}: trackpad", false) { bound() && padTouch(e) }
             }

@@ -85,8 +85,19 @@ interface GuiBackend {
     /** Takes window [id] out of the strip, to an Android window of its own; nothing for one that's out, or without [canMoveOut]. */
     fun popOut(id: Int) {}
 
-    /** Shows window [id] on the monitor, out of the strip if it's in it, in place of a window already there. */
+    /** Whether window [id] shows on a monitor, its page in the strip being the trackpad. */
+    fun onMonitor(id: Int): Boolean = false
+
+    /** Shows window [id] on the monitor, in place of a window already there. Main thread only. */
     fun showOnMonitor(id: Int) {}
+
+    /** Brings window [id] back from its monitor to its page in the strip. Main thread only. */
+    fun showOnPhone(id: Int) {}
+
+    /** Whether Android's own bars show beside a window on a monitor. Main thread only. */
+    var monitorBars: Boolean
+        get() = false
+        set(_) {}
 
     /**
      * Asks window [id] to close. `wayland` asks its app, which decides. `video`

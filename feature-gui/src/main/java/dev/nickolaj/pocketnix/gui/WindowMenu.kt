@@ -39,34 +39,40 @@ const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
 const val FULL_SCREEN = "Full screen"
 const val LEAVE_FULL_SCREEN = "Leave full screen"
+const val SHOW_ANDROID_BARS = "Show Android's bars"
+const val HIDE_ANDROID_BARS = "Hide Android's bars"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
  * zoom, then [extra] and Close, which does [close]. Read when the menu opens;
- * settings apply to every open window of the app at once. [onMonitor] leaves
- * the settings and zoom out: they're the phone's.
+ * settings apply to every open window of the app at once.
  */
-fun windowMenu(
-    gui: GuiBackend,
-    id: Int,
-    extra: List<MenuAction>,
-    onMonitor: Boolean = false,
-    close: () -> Unit = { gui.requestClose(id) }
-): List<MenuAction> = (if (onMonitor) emptyList() else phoneSettings(gui, id)) + extra + MenuAction("Close", run = close)
+fun windowMenu(gui: GuiBackend, id: Int, extra: List<MenuAction>, close: () -> Unit = { gui.requestClose(id) }): List<MenuAction> = phoneSettings(gui, id) + extra + MenuAction("Close", run = close)
 
 /**
  * Window [id]'s menu on a page of the strip, whose bar has the keyboard's
  * button: [newWindow] of its app, null where there's none to
- * start, then [windowMenu] with where it shows.
+ * start, then [windowMenu] with where it shows. While it's on a monitor, that
+ * alone: the settings and the zoom are the phone's.
  */
 internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?, close: () -> Unit): List<MenuAction> {
     val full = gui.fullscreen(id)
+    val new = listOfNotNull(newWindow?.let { MenuAction("New window", run = it) })
+    val fullscreen = MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) }
+    if (gui.onMonitor(id)) return new + fullscreen + monitorBars(gui, full) + MenuAction(SHOW_ON_PHONE) { gui.showOnPhone(id) } + MenuAction("Close", run = close)
     val where = buildList {
-        add(MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) })
+        add(fullscreen)
         if (gui.canMoveOut) add(MenuAction(POP_OUT) { gui.popOut(id) })
         if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
     }
-    return listOfNotNull(newWindow?.let { MenuAction("New window", run = it) }) + windowMenu(gui, id, where, close = close)
+    return new + windowMenu(gui, id, where, close)
+}
+
+/** The switch for Android's bars on the monitor; none for a [fullscreen] window, which hides them anyway. */
+private fun monitorBars(gui: GuiBackend, fullscreen: Boolean): List<MenuAction> {
+    if (fullscreen) return emptyList()
+    val shown = gui.monitorBars
+    return listOf(MenuAction(if (shown) HIDE_ANDROID_BARS else SHOW_ANDROID_BARS) { gui.monitorBars = !shown })
 }
 
 private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {

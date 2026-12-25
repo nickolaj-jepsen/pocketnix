@@ -91,6 +91,58 @@ class WindowListTest : SessionRig() {
     }
 
     @Test
+    fun eachDockingIsAnotherPageOfTheSameWindow() {
+        monitors.monitor = WIDE
+        connect { toplevel(FOOT, "foot") }
+        awaitIds("i-1/4")
+        fun page() = list().entries.single().page
+        val pages = arrayListOf(page())
+        session.showOnMonitor(FOOT)
+        awaitTrue("the trackpad") { list().entries.single().onMonitor }
+        pages += page()
+        assertEquals("shown elsewhere is something else", emptySet<String>(), list().away)
+        settle { toplevel(FOOT, "new") }
+        awaitTrue("the title") { list().entries.single().title == "new" }
+        assertSame(pages.last(), page())
+        session.showOnPhone(FOOT)
+        awaitTrue("the window") { !list().entries.single().onMonitor }
+        pages += page()
+        session.showOnMonitor(FOOT)
+        awaitTrue("the next trackpad") { list().entries.single().onMonitor }
+        pages += page()
+        assertEquals(4, pages.toSet().size)
+    }
+
+    @Test
+    fun aWindowGoesToAMonitorWhileThereIsOne() {
+        connect { toplevel(FOOT, "foot") }
+        awaitIds("i-1/4")
+        assertNull(list().entries.single().setOnMonitor)
+        monitors.plugIn(WIDE)
+        awaitTrue("the way there") { list().entries.single().setOnMonitor != null }
+        checkNotNull(list().entries.single().setOnMonitor)(true)
+        awaitTrue("the trackpad") { list().entries.single().onMonitor }
+        checkNotNull(list().entries.single().setOnMonitor)(false)
+        awaitTrue("the window") { !list().entries.single().onMonitor }
+        monitors.unplug()
+        awaitTrue("no way there") { list().entries.single().setOnMonitor == null }
+    }
+
+    @Test
+    fun onlyADockedWindowSaysWhetherItIsFullScreen() {
+        monitors.monitor = WIDE
+        connect { toplevel(FOOT, "foot") }
+        session.setFullscreen(FOOT, true)
+        settle { toplevel(FOOT, "new") }
+        awaitTrue("the title") { list().entries.single().title == "new" }
+        assertNull(list().entries.single().fullscreen)
+        session.showOnMonitor(FOOT)
+        awaitTrue("the trackpad") { list().entries.single().fullscreen == true }
+        session.setFullscreen(FOOT, false)
+        awaitTrue("the change") { list().entries.single().fullscreen == false }
+    }
+
+    @Test
     fun theMenusNewWindowIsALaunchOfTheUsers() {
         connect { toplevel(FOOT, "foot", app = "foot") }
         list("foot")

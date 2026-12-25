@@ -13,7 +13,6 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKey
-import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -36,13 +35,17 @@ abstract class SessionRig {
     private val files = Files.createTempDirectory("shell-windows").toFile()
     protected val main = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue())
     protected val tasks = FakeTasks()
-    private val monitors = OneMonitor()
+    internal val monitors = FakeMonitors()
+    internal val screen = FakeScreen()
+
+    /** What waits before a monitor that refused is asked again. */
+    internal val retries = ManualTimer()
 
     @Volatile protected var guest: GuestRecord = GuestRecord.Local("test", "avf")
 
     @Volatile protected var missing = emptyList<Requirement>()
     internal val stills = CountingStills()
-    protected val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks, stills::canvas) { main.execute(it) }
+    protected val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks, stills::canvas, { screen }, retries) { main.execute(it) }
 
     protected val picked = LinkedBlockingQueue<WindowKey>()
     protected val pickedByGuest = LinkedBlockingQueue<WindowKey>()
@@ -99,6 +102,8 @@ abstract class SessionRig {
 
     protected class FakeTasks : WindowTasks {
         @Volatile override var visible = true
+
+        @Volatile var mainScreens = 0
         val opened = CopyOnWriteArrayList<Int>()
         val removed = CopyOnWriteArrayList<Int>()
 
@@ -127,13 +132,9 @@ abstract class SessionRig {
             notified -= id
         }
 
-        override fun showMainScreen() {}
-    }
-
-    private class OneMonitor : Monitors {
-        override fun first() = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 60000)
-        override fun of(displayId: Int) = first()
-        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit) = Closeable {}
+        override fun showMainScreen() {
+            mainScreens++
+        }
     }
 
     protected class Host(override val windowId: Int) : WindowHost {
@@ -229,5 +230,6 @@ abstract class SessionRig {
         const val WAITING = 6
         const val SURFACE = 40
         const val TIMEOUT_S = 10L
+        internal val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 60000)
     }
 }

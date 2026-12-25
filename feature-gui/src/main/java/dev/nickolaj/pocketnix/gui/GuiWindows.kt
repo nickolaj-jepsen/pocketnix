@@ -22,7 +22,11 @@ data class GuiWindow(
     val instance: String = "",
     /** It was there before the connection that brought it, and wasn't being waited for. */
     val restored: Boolean = false,
-    val kind: WindowKind = WindowKind.WINDOW
+    val kind: WindowKind = WindowKind.WINDOW,
+    /** Its docking on a monitor, by a number each has of its own; 0 for a window on the phone. */
+    val docking: Int = 0,
+    /** While it's on a monitor: whether it's full screen there. */
+    val fullscreen: Boolean = false
 ) {
     /** What the strip knows it by, and finds it again by after the app restarts. */
     val key: WindowKey get() = WindowKey(host, kind, if (kind == WindowKind.DESKTOP) kind.wire else windowKeyId(instance, id))
@@ -54,7 +58,7 @@ data class GuiWindows(
     val complete: Boolean = false
 )
 
-/** What shows a guest window: a [PageWindow] in the strip, or its own task's [GuiWindowActivity]. */
+/** What shows a guest window: a [PageWindow] in the strip, its own task's [GuiWindowActivity], or on a monitor a [DockedWindow]. */
 interface WindowHost {
     val windowId: Int
 
@@ -82,9 +86,12 @@ interface WindowHost {
     fun drawn() {}
 }
 
-/** A [WindowHost] on a page of the strip. */
+/** A window's page in the strip: its [WindowHost], but for a [PadPage]. */
 interface PageWindow : WindowHost {
     val view: FrameLayout
+
+    /** [dev.nickolaj.pocketnix.coreui.PageView.edgeSwipes]. */
+    val edgeSwipes: Boolean get() = true
 
     /** What the strip says of the page. */
     fun flags(f: PageFlags)

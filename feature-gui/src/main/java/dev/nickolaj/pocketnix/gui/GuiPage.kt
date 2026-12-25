@@ -24,6 +24,8 @@ internal class GuiPage(private val gui: GuiBackend, private val window: PageWind
 
     override val keepsKeyboard: Boolean get() = gui.typing(id)
 
+    override val edgeSwipes: Boolean get() = window.edgeSwipes
+
     override fun flags(f: PageFlags) = whileOpen("flags") { window.flags(f) }
 
     override fun covered(px: Int) = whileOpen("keyboard") {

@@ -5,88 +5,170 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 import dev.nickolaj.pocketnix.core.guard
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Tracks the window docked on an external monitor and builds the `output`
- * message for the compositor. Locks keep the existing order: [outputLock]
+ * The window docked on an external monitor, of which there's at most one, and
+ * the `output` message that tells the compositor of the display. A docked
+ * window stays in the strip, where its page is the trackpad. Main thread only,
+ * but for [undocked], [sendOutput] and what's read under [lock]; [outputLock]
  * is always taken before [lock].
  */
 internal class MonitorDock(
     private val app: Context,
     private val monitors: Monitors,
+    private val screen: MonitorScreen,
+    private val timer: Timer,
     private val lock: Any,
-    /** Whether a window shows in the strip, in no task of its own; null when it's gone. Called under [lock]. */
+    /** Whether an open window shows in the strip, in no task of its own; null when it's gone. Called under [lock]. */
     private val inApp: (Int) -> Boolean?,
     private val isConnected: () -> Boolean,
     private val send: (ByteArray) -> Unit,
-    private val popOut: (Int) -> Unit,
-    private val activityOf: (Int) -> GuiWindowActivity?
+    /** Tells who lists the windows that one was docked or undocked. Called under [lock]. */
+    private val publish: () -> Unit,
+    private val popIn: (Int) -> Unit,
+    /** Makes a docked window its window's host, in place of a page. */
+    private val bind: (DockedWindow) -> Unit,
+    private val unbind: (WindowHost) -> Unit,
+    private val onMain: (String, () -> Unit) -> Unit
 ) {
-    private class Docked(val window: Int, val monitor: Monitor)
+    private class Docked(val window: DockedWindow, val monitor: Monitor, val number: Int) {
+        val id get() = window.windowId
+    }
 
     // The window shown on a monitor, under [lock]: windows close on the link's thread.
     private var docked: Docked? = null
 
+    // Counts the dockings, under [lock]: each has a trackpad of its own.
+    private var dockings = 0
+
+    // The window that waits for Android to take it, and how often it will be asked again.
+    private var wanted = 0
+    private var tries = 0
+    private val retry = Runnable { attempt() }
+
     // Held from reading [docked] to queueing its `output`, so the last one queued is the last state's. Taken before [lock].
     private val outputLock = Any()
+
+    private val _attached = MutableStateFlow(monitors.first())
+
+    /** The monitor a window would show on; null with none attached. */
+    val attached: StateFlow<Monitor?> = _attached.asStateFlow()
 
     /** The display's frame interval as `output` last read it, in nanoseconds. */
     @Volatile var frameNs: Long = 0L
         private set
 
-    /**
-     * Shows window [id] on the first monitor, and returns the one there to
-     * the phone. A window in the strip leaves it first, and takes the monitor
-     * as its activity binds.
-     */
-    fun showOnMonitor(id: Int) = guard("window ${id.u}: show on a monitor") {
-        val m = monitors.first() ?: return@guard
-        val inStrip: Boolean
-        val before = synchronized(lock) {
-            inStrip = inApp(id) ?: return@guard
-            docked.also { docked = Docked(id, m) }
-        }
-        // A display takes one window: the old one leaves before the new one comes.
-        if (before != null && before.window != id) activityOf(before.window)?.undock()
-        sendOutput()
-        if (inStrip) popOut(id) else activityOf(id)?.dock(m)
+    init {
+        screen.onLost = { synchronized(lock) { docked?.id }?.let(::undocked) }
     }
 
-    /** The monitor window [id] belongs on, for an activity that binds it; null for the phone. */
-    fun monitorOf(id: Int): Monitor? = synchronized(lock) { docked?.takeIf { it.window == id }?.monitor }
+    /**
+     * Shows window [id] on the first monitor, in place of the one there. One in
+     * a task of its own moves into the shell first, as what a task shows on a
+     * monitor ends with the task. Android may refuse for a moment, so this asks
+     * a few times, and says so when it gives up.
+     */
+    fun showOnMonitor(id: Int) = guard("window ${id.u}: show on a monitor") {
+        // On it already, or there's none.
+        if (monitors.first()?.displayId == monitorOf(id)?.displayId) return@guard
+        val inStrip = synchronized(lock) { inApp(id) } ?: return@guard
+        if (!inStrip) popIn(id)
+        wanted = id
+        tries = TRIES
+        attempt()
+    }
+
+    private fun attempt() {
+        timer.cancel(retry)
+        val m = monitors.first() ?: return
+        // It may have closed or popped out since.
+        if (synchronized(lock) { inApp(wanted) } != true || dock(wanted, m)) return
+        if (--tries > 0) timer.schedule(RETRY_MS, retry) else screen.refused()
+    }
+
+    /** Puts window [id] on [m]; false when Android refuses it. */
+    private fun dock(id: Int, m: Monitor): Boolean {
+        val w = screen.show(id, m) ?: return false
+        var before: Docked? = null
+        val open = synchronized(lock) {
+            (inApp(id) == true).also {
+                if (it) {
+                    before = docked
+                    docked = Docked(w, m, ++dockings)
+                }
+            }
+        }
+        if (!open) {
+            w.dismiss()
+            return true
+        }
+        // Ahead of the news, at which the strip lets go of the page: the guest would hear that the window is hidden.
+        bind(w)
+        synchronized(lock) { publish() }
+        before?.let { end(it.window) }
+        sendOutput()
+        return true
+    }
+
+    private fun end(w: DockedWindow) {
+        unbind(w)
+        w.dismiss()
+    }
+
+    /** The monitor window [id] is on; null for one on the phone. */
+    fun monitorOf(id: Int): Monitor? = synchronized(lock) { docked?.takeIf { it.id == id }?.monitor }
+
+    /** The number of window [id]'s docking, another each time; 0 for a window on the phone. */
+    fun dockingOf(id: Int): Int = synchronized(lock) { docked?.takeIf { it.id == id }?.number ?: 0 }
+
+    /** The window of docking [number]; null when that has ended. */
+    fun windowOf(number: Int): DockedWindow? = synchronized(lock) { docked?.takeIf { it.number == number }?.window }
+
+    /** Whether the person is typing into the docked window. */
+    fun hasKeys(): Boolean = synchronized(lock) { docked?.window }?.focused == true
 
     /** Window [id] isn't on a monitor any more; nothing when it wasn't. */
     fun undocked(id: Int) {
-        synchronized(lock) {
-            if (docked?.window != id) return
+        val w = synchronized(lock) {
+            val d = docked?.takeIf { it.id == id } ?: return
             docked = null
+            publish()
+            d.window
         }
         sendOutput()
+        onMain("window ${id.u}: off the monitor") { end(w) }
     }
 
-    /** Under [lock]: drops a docked window that's missing after a hello. */
-    fun pruneAfterHello() {
-        docked = docked?.takeIf { inApp(it.window) != null }
+    fun monitorAdded() {
+        _attached.value = monitors.first()
     }
 
     fun monitorGone(displayId: Int) {
-        val id = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId }?.window } ?: return
-        undocked(id)
-        activityOf(id)?.undock()
+        _attached.value = monitors.first()
+        synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId }?.id }?.let(::undocked)
     }
 
     fun monitorChanged(displayId: Int) {
+        _attached.value = monitors.first()
         val d = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId } } ?: return
         val now = monitors.of(displayId) ?: return monitorGone(displayId)
         if (now == d.monitor) return
+        if (now.copy(refresh = d.monitor.refresh) != d.monitor) {
+            if (!dock(d.id, now)) undocked(d.id)
+            return
+        }
+        // A new refresh rate alone is the compositor's to know.
         synchronized(lock) {
             if (docked !== d) return
-            docked = Docked(d.window, now)
+            docked = Docked(d.window, now, d.number)
         }
         sendOutput()
-        // A new refresh rate alone is the compositor's to know.
-        if (now.copy(refresh = d.monitor.refresh) != d.monitor) activityOf(d.window)?.dock(now)
     }
+
+    fun close() = timer.cancel(retry)
 
     fun sendOutput() = synchronized(outputLock) {
         if (isConnected()) send(output())
@@ -107,4 +189,10 @@ internal class MonitorDock(
 
     /** Nanoseconds a frame at [refresh] mHz; a display that reports none counts as 60 Hz. */
     private fun frameInterval(refresh: Int) = 1_000_000_000_000L / (refresh.takeIf { it > 0 } ?: 60_000)
+
+    companion object {
+        // One dismissed a moment ago is gone within 50 ms, and the shell's activity is up within a second or two.
+        const val RETRY_MS = 200L
+        const val TRIES = 10
+    }
 }

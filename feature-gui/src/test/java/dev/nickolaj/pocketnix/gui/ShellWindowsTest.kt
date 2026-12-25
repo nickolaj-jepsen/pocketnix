@@ -113,17 +113,6 @@ class ShellWindowsTest : SessionRig() {
     }
 
     @Test
-    fun aDockedWindowPopsOutOfTheStrip() {
-        connect { toplevel(FOOT, "foot") }
-        session.showOnMonitor(FOOT)
-        idle()
-        assertEquals(listOf(FOOT), tasks.opened)
-        assertEquals(2, session.monitorOf(FOOT)?.displayId)
-        session.popIn(FOOT)
-        assertNull(session.monitorOf(FOOT))
-    }
-
-    @Test
     fun aLateUnbindLeavesTheNewerHost() {
         connect { toplevel(FOOT, "foot") }
         val old = Host(FOOT)

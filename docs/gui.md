@@ -175,31 +175,52 @@ same way.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
   has **Exit full screen**. The shell's also comes with the keyboard, and has **Hide
   keyboard** instead while you type.
-- Docked, a popped-out window keeps Android's own caption bar as well. Apps that
-  accept server-side decorations get none drawn.
+- In Android's own desktop mode, a popped-out window keeps Android's caption bar as well.
+  Apps that accept server-side decorations get none drawn.
+- The menu of a window [on a monitor](#on-a-monitor) leaves out the size, input and zoom, which are
+  the phone's.
 
 ## On a monitor
 
-With a monitor attached, a window's menu has **Show on monitor**.
-The window fills the monitor, and the phone becomes its trackpad and keyboard:
+With a monitor attached, a window's menu has **Show on monitor**, and Ctrl+Alt+M does the
+same for the page in front. The window fills the monitor. Its page stays where it was in
+the strip and becomes the window's trackpad and keyboard:
 
 - One finger moves the cursor and a tap clicks. A long press right-clicks, or
   drags if you move after it. Two fingers scroll, and a two-finger tap
   right-clicks. The app's input mode doesn't matter here.
-- The bar under the trackpad has the keyboard button and the window menu, and a
-  text field in the app opens the phone keyboard too. Typing doesn't resize the
-  window on the monitor.
-- Back does nothing, as an edge swipe is too easy to make on a trackpad. Home or
-  another app on the phone leaves the window on the monitor, and Recents brings
-  the trackpad back.
+- The bar's keyboard button and the extra keys type into the window, and a text field in
+  the app opens the phone keyboard too. Typing doesn't resize the window on the monitor.
+- With Android's navigation buttons, a swipe from the screen's side moves the cursor, not the
+  strip. A swipe along the bar goes to another page, and Back to the one before.
 
-Unplugging the monitor, or **Show on phone** in the menu, brings the window back
-to the phone with its app still running, in an Android task of its own; **Move to
-shell** puts it back in the strip. Plugging in again moves nothing by itself.
+You can use other pages, or leave pocketnix, and the window stays on the monitor. The page
+list and the overview mark it. Removing pocketnix from Recents takes it off the monitor, as
+does moving pocketnix itself there: Android ends what an app shows on a monitor with the app's
+task. The window is then back on its page.
 
-One window at a time shows on a monitor, and a window the app opens meanwhile
-shows on the phone. For several windows there, run a nested desktop (below): it's
-an ordinary window, so it gives a whole desktop on the monitor.
+A hardware keyboard types where you last touched or clicked. A click on the monitor brings
+its keys to the window there, whatever the phone shows, and a touch on the phone brings them
+back. The shell's shortcuts work from both sides. Back on the monitor does nothing.
+
+Android's status bar and taskbar are hidden on the monitor. With a mouse, its top or bottom
+edge brings them in over the window for a moment. **Show Android's bars** in the window's
+menu keeps them, the window getting the room that's left, and pocketnix remembers it. A
+full-screen window hides them all the same; full screen there leaves the phone's screen
+as it is.
+
+**Show on phone** in the menu, Ctrl+Alt+M or unplugging the monitor brings the window back to
+its page, with its app still running. Plugging in again moves nothing by itself. A
+popped-out window moves into the shell on its way to the monitor.
+
+One window at a time shows on a monitor, and showing another sends the first back to its
+page. A window the app opens meanwhile shows on the phone. When a program asks for the
+attention of another window, a dot marks that one's page and the trackpad stays in front. For
+several windows on the monitor, run a nested desktop (below): it's an ordinary window, so it
+gives a whole desktop there.
+
+Android sometimes refuses to show anything on a monitor for a moment, as it does just after
+one was plugged in. pocketnix then tries a few more times before it says so.
 
 The monitor's resolution sets how large the window draws. The app's size preset
 and the zoom apply on the phone alone.

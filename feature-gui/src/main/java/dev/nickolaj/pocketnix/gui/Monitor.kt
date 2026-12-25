@@ -40,8 +40,8 @@ internal interface Monitors {
     /** The one on display [displayId]; null when it's gone, or no longer usable. */
     fun of(displayId: Int): Monitor?
 
-    /** Calls [changed] and [removed] with a display's id on the main thread, for every display. */
-    fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable
+    /** Calls [added], [changed] and [removed] with a display's id on the main thread, for every display. */
+    fun listen(added: (Int) -> Unit, changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable
 }
 
 /** Android's presentation displays, which leave out the phone's own. JVM tests have no display service, and so no monitors. */
@@ -54,10 +54,10 @@ internal class AndroidMonitors(context: Context, private val handler: Handler) :
 
     override fun of(displayId: Int): Monitor? = all.firstOrNull { it.displayId == displayId }
 
-    override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable {
+    override fun listen(added: (Int) -> Unit, changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable {
         val dm = displays ?: return Closeable {}
         val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayAdded(displayId: Int) = guard("monitor $displayId: plugged in") { added(displayId) }
             override fun onDisplayChanged(displayId: Int) = guard("monitor $displayId: change") { changed(displayId) }
             override fun onDisplayRemoved(displayId: Int) = guard("monitor $displayId: removal") { removed(displayId) }
         }

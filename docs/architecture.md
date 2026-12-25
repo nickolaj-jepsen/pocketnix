@@ -139,7 +139,11 @@ agent and the app each list theirs.
   `WindowEntry.setOnMonitor` and `MenuEntry.appWide` let `:shell` handle fullscreen
   toggles, moves to a monitor and app-wide menu entries without knowing feature types.
   A window outside the main screen offers its keys to the shell's shortcuts through
-  `FeatureHost.shellKey`.
+  `FeatureHost.shellKey`, as one on a monitor does.
+- A guest window on a monitor is still a page of the strip. `GuiSession`'s `MonitorDock` owns
+  what's on the monitor (`MonitorWindow`, in the presentation of an `AndroidMonitorScreen`), and
+  the page (`PadPage`) only shows its trackpad. So the window outlives its page and the
+  shell's activity, though not the activity's task.
 - Stats: a feature may override `Feature.stats` to expose debug metrics under
   its id in `DebugDiagnostics.debugStats` (`ControlProvider /stats`).
 - What a feature keeps of the active guest beyond its link follows a switch

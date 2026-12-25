@@ -23,7 +23,6 @@ import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.coreui.PageHost
-import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -56,6 +55,7 @@ class GuiFeatureLifecycleTest {
     private val guests = mutableListOf<Guest>()
     private val files = Files.createTempDirectory("gui-feature").toFile()
     private val monitors = FakeMonitors()
+    private val screen = FakeScreen()
     private val phone = PhoneContext(files)
 
     // Runs on the link's thread, at its first commit.
@@ -70,7 +70,8 @@ class GuiFeatureLifecycleTest {
             firstCommit()
             JavaUnpacker
         },
-        monitors
+        monitors,
+        monitorScreen = { screen }
     )
 
     // Each list of windows in the strip, and the window to select.
@@ -92,21 +93,6 @@ class GuiFeatureLifecycleTest {
                 heightPixels = 2400
                 densityDpi = 480
             }
-        }
-    }
-
-    /** At most one [monitor], whose changes the test announces. */
-    private class FakeMonitors : Monitors {
-        @Volatile var monitor: Monitor? = null
-        lateinit var changed: (Int) -> Unit
-        lateinit var removed: (Int) -> Unit
-
-        override fun first() = monitor
-        override fun of(displayId: Int) = monitor?.takeIf { it.displayId == displayId }
-        override fun listen(changed: (Int) -> Unit, removed: (Int) -> Unit): Closeable {
-            this.changed = changed
-            this.removed = removed
-            return Closeable {}
         }
     }
 
@@ -427,7 +413,7 @@ class GuiFeatureLifecycleTest {
     private fun dock(guest: Guest, window: Int, monitor: Monitor = WIDE): Attaches {
         val attaches = showWindows(guest)
         assertNextOutput(guest, PHONE_WIDTH)
-        monitors.monitor = monitor
+        monitors.plugIn(monitor)
         session.showOnMonitor(window)
         return attaches
     }
@@ -456,8 +442,7 @@ class GuiFeatureLifecycleTest {
         val guest = Guest()
         dock(guest, FOOT)
         assertNextOutput(guest, 2560)
-        monitors.monitor = null
-        monitors.removed(WIDE.displayId)
+        monitors.unplug()
         assertNextOutput(guest, PHONE_WIDTH)
         assertNull(session.monitorOf(FOOT))
     }
@@ -502,20 +487,20 @@ class GuiFeatureLifecycleTest {
     }
 
     @Test
-    fun dockingAWindowTakesItOutOfTheStrip() {
-        val guest = Guest()
-        dock(guest, TERM)
-        assertEquals(listOf(TERM), session.windows.value.ownTask.map { it.id })
-        assertEquals("docks as its activity binds", WIDE, session.monitorOf(TERM))
+    fun aDockedWindowStaysInTheStrip() {
+        dock(Guest(), TERM)
+        assertEquals(listOf(FOOT, TERM), session.windows.value.inApp.map { it.id })
+        assertEquals(WIDE, session.monitorOf(TERM))
     }
 
     @Test
-    fun aDockedWindowThatGoesBackToTheStripUndocks() {
+    fun aDockedWindowShownOnThePhoneAgainUndocks() {
         val guest = Guest()
         dock(guest, FOOT)
         assertNextOutput(guest, 2560)
-        session.popIn(FOOT)
+        session.showOnPhone(FOOT)
         assertNextOutput(guest, PHONE_WIDTH)
+        assertEquals("i-1/$FOOT", selected.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)?.id)
     }
 
     @Test
@@ -558,14 +543,14 @@ class GuiFeatureLifecycleTest {
             // Done, or waiting for this one.
             harness.awaitTrue("the docking's output") { docking.state == Thread.State.TERMINATED || docking.state == Thread.State.BLOCKED }
         }
-        session.undocked(FOOT)
+        session.showOnPhone(FOOT)
         docking.join()
         assertNextOutput(guest, PHONE_WIDTH)
         assertNextOutput(guest, 2560)
     }
 
     @Test
-    fun aWindowDockedAsTheGuestStopsIsForgotten() {
+    fun aWindowOfAGuestThatStopsIsNotDocked() {
         val guest = Guest()
         dock(guest, FOOT)
         assertNextOutput(guest, 2560)
@@ -583,7 +568,7 @@ class GuiFeatureLifecycleTest {
         phone.onMeasure.set { session.showOnMonitor(FOOT) }
         harness.stopGuest()
         harness.awaitTrue("the windows' end") { session.windowTitles().isEmpty() }
-        assertEquals("docked again as its guest stopped", WIDE, session.monitorOf(FOOT))
+        assertNull(session.monitorOf(FOOT))
         go.countDown()
         linkThread.join()
         harness.awaitTrue("the gui stream's end") { guest.guiOpen.get() == 0 }
@@ -591,7 +576,6 @@ class GuiFeatureLifecycleTest {
 
         harness.running.value = true
         assertNextOutput(guest, PHONE_WIDTH)
-        assertNull(session.monitorOf(FOOT))
     }
 
     @Test

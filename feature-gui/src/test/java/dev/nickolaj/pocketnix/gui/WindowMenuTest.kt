@@ -53,7 +53,18 @@ class WindowMenuTest {
     }
 
     @Test
-    fun aDockedWindowsMenuHasNoPhoneSettings() {
-        assertEquals(listOf("Show on phone", "Close"), labels(windowMenu(gui, 1, listOf(MenuAction(SHOW_ON_PHONE)), onMonitor = true)))
+    fun aDockedWindowsMenuIsTheMonitors() {
+        val docked = object : GuiBackend by gui {
+            override val canMoveOut = true
+            override val canShowOnMonitor = true
+            override var monitorBars = false
+            override fun onMonitor(id: Int) = true
+        }
+        fun menu() = stripWindowMenu(docked, 1, newWindow = {}) {}
+        assertEquals(listOf("New window", "Full screen", "Show Android's bars", "Show on phone", "Close"), labels(menu()))
+        menu().first { it.label == "Show Android's bars" }.run()
+        assertEquals(listOf("New window", "Full screen", "Hide Android's bars", "Show on phone", "Close"), labels(menu()))
+        menu().first { it.label == "Full screen" }.run()
+        assertEquals("they're hidden then", listOf("New window", "Leave full screen", "Show on phone", "Close"), labels(menu()))
     }
 }

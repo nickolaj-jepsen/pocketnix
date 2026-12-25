@@ -31,7 +31,12 @@ internal class GuiWindowRegistry(
     private val isReady: () -> Boolean,
     private val send: (ByteArray) -> Unit,
     private val requestFocus: () -> (WindowKey, Boolean) -> Unit,
-    private val onUndocked: (Int) -> Unit,
+    /** Takes a window off the monitor; nothing for one on the phone. */
+    private val undock: (Int) -> Unit,
+    /** [MonitorDock.dockingOf]. */
+    private val dockingOf: (Int) -> Int,
+    /** [MonitorDock.hasKeys]. */
+    private val monitorHasKeys: () -> Boolean,
     private val onMain: (String, () -> Unit) -> Unit
 ) {
     class View(
@@ -61,8 +66,11 @@ internal class GuiWindowRegistry(
         /** The task of its last activity, to bring it forward; -1 for none. */
         @Volatile var taskId = -1
 
-        /** Full screen as the client last asked or the user last set it, for a host that binds later. Main thread only. */
-        var fullscreen = false
+        /** Full screen as the client last asked or the user last set it, for a host that binds later. Written on the main thread only. */
+        @Volatile var fullscreen = false
+
+        /** The client's cursor, for a host that binds later. Main thread only. */
+        var cursor = "default"
     }
 
     // Concurrent so the main thread can read a window's fields without waiting for a commit to apply.
@@ -80,7 +88,7 @@ internal class GuiWindowRegistry(
     private val _windows = MutableStateFlow(GuiWindows(guest().id))
     val windows: StateFlow<GuiWindows> = _windows.asStateFlow()
 
-    /** Under [lock]: whether [w] shows in the strip, and not in a task of its own. */
+    /** Under [lock]: whether [w] shows in the strip, and not in a task of its own. One on a monitor does, as its trackpad. */
     fun inApp(w: GuiState.Window): Boolean = w.id !in popped
 
     fun inApp(id: Int): Boolean = synchronized(lock) { state.windows[id]?.let(::inApp) } == true
@@ -91,7 +99,8 @@ internal class GuiWindowRegistry(
         popped.retainAll(state.windows.keys)
         val ready = isReady()
         val host = guest().id
-        val (inApp, ownTask) = state.windows.values.partition(::inApp)
+        // One without a view is closing.
+        val (inApp, ownTask) = state.windows.values.filter { views.containsKey(it.id) }.partition(::inApp)
         fun told(w: GuiState.Window) = ready || views[w.id]?.replaying != true
         _stripWindows.value = inApp.map(::guiWindow)
         _windows.value = GuiWindows(
@@ -105,6 +114,7 @@ internal class GuiWindowRegistry(
 
     private fun guiWindow(w: GuiState.Window): GuiWindow {
         val v = views[w.id]
+        val docking = dockingOf(w.id)
         return GuiWindow(
             w.id,
             w.toplevel.tab,
@@ -113,7 +123,9 @@ internal class GuiWindowRegistry(
             launch = w.toplevel.launch,
             host = v?.guest.orEmpty(),
             instance = v?.instance.orEmpty(),
-            restored = v?.restored == true
+            restored = v?.restored == true,
+            docking = docking,
+            fullscreen = docking != 0 && v?.fullscreen == true
         )
     }
 
@@ -121,7 +133,25 @@ internal class GuiWindowRegistry(
 
     fun titleOf(t: GuiMessage.Toplevel): String = t.title.ifEmpty { t.appId }
 
-    fun activity(id: Int): GuiWindowActivity? = views[id]?.host as? GuiWindowActivity
+    /** What the strip knows window [id] by; null for one that's gone. */
+    fun keyOf(id: Int): WindowKey? = views[id]?.let(::keyOf)
+
+    private fun keyOf(v: View) = WindowKey(v.guest, WindowKind.WINDOW, windowKeyId(v.instance, v.id))
+
+    /** The client or the user takes window [id] in or out of full screen. */
+    fun setFullscreen(id: Int, on: Boolean) {
+        val v = views[id] ?: return
+        v.fullscreen = on
+        v.host?.fullscreen(on)
+        // The strip hears of a page's from the page.
+        if (dockingOf(id) != 0) synchronized(lock) { publish() }
+    }
+
+    fun setCursor(id: Int, name: String) {
+        val v = views[id] ?: return
+        v.cursor = name
+        v.host?.cursor(name)
+    }
 
     fun hide(v: View) {
         v.sent = v.sent?.copy(focused = false, visible = false)?.also { send(Gui.window(it)) }
@@ -160,7 +190,7 @@ internal class GuiWindowRegistry(
                 it.renderer = null
             }
         }
-        onUndocked(id)
+        undock(id)
         onMain("window ${id.u}: close") {
             tasks.unnotify(id)
             val h = v?.host
@@ -175,10 +205,15 @@ internal class GuiWindowRegistry(
     }
 
     fun bindPage(h: WindowHost, id: Int, instance: String): Boolean = guard("window ${id.u}: bind a page", false) {
-        if (!bindHost(h, id) { instance == state.instance && inApp(it) }) return@guard false
+        if (!bindHost(h, id) { instance == state.instance && inApp(it) && dockingOf(id) == 0 }) return@guard false
         // Later: a page is still being made here, and the strip has yet to get it.
         onMain("window ${id.u}: full screen") { views[id]?.takeIf { it.host === h }?.let { h.fullscreen(it.fullscreen) } }
         true
+    }
+
+    /** Makes [h] the host of its window while that's docked; its page then only works it. */
+    fun bindMonitor(h: DockedWindow) = guard("window ${h.windowId.u}: bind the monitor") {
+        if (bindHost(h, h.windowId) { dockingOf(it.id) != 0 }) views[h.windowId]?.let { h.cursor(it.cursor) }
     }
 
     private inline fun bindHost(h: WindowHost, id: Int, ok: (GuiState.Window) -> Boolean): Boolean {
@@ -205,7 +240,6 @@ internal class GuiWindowRegistry(
         }
         hide(v)
         if (!userClosed) return@guard
-        onUndocked(id)
         v.closeAsked = true
         send(Gui.close(id))
         // The client may keep it (an unsaved document): bring it back.
@@ -219,6 +253,7 @@ internal class GuiWindowRegistry(
     }
 
     fun popOut(id: Int) = guard("window ${id.u}: pop out") {
+        undock(id)
         synchronized(lock) {
             if (id !in state.windows || !popped.add(id)) return@guard
             publish()
@@ -234,23 +269,23 @@ internal class GuiWindowRegistry(
             if (!popped.remove(id)) return@guard
             publish()
         }
-        onUndocked(id)
         onMain("window ${id.u}: into the strip") {
             tasks.unnotify(id)
             val v = views[id] ?: return@onMain
             when (val h = v.host) {
-                null -> tasks.remove(id, v.taskId)
+                null, is DockedWindow -> tasks.remove(id, v.taskId)
                 is WindowPageView -> {}
                 else -> h.dismiss()
             }
             v.taskId = -1
-            showInStrip(id, v)
+            showInStrip(v)
         }
     }
 
-    private fun showInStrip(id: Int, v: View, byGuest: Boolean = false) {
-        requestFocus()(WindowKey(v.guest, WindowKind.WINDOW, windowKeyId(v.instance, id)), byGuest)
-        if (tasks.visible) tasks.showMainScreen()
+    private fun showInStrip(v: View, byGuest: Boolean = false) {
+        requestFocus()(keyOf(v), byGuest)
+        // It would take the keys from the monitor.
+        if (tasks.visible && !(byGuest && monitorHasKeys())) tasks.showMainScreen()
     }
 
     fun own(id: String, a: GuiWindowActivity) {
@@ -273,7 +308,7 @@ internal class GuiWindowRegistry(
     fun raise(window: Int, byGuest: Boolean = false) {
         if (!tasks.visible) return
         val v = views[window] ?: return
-        if (inApp(window)) return showInStrip(window, v, byGuest)
+        if (inApp(window)) return showInStrip(v, byGuest)
         if (v.host != null && tasks.toFront(v.taskId)) return
         openWindow(window)
     }

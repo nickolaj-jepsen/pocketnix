@@ -61,10 +61,12 @@ class GuiUi(
         guiMenuEntries(desktop = active.launcher == null && cfg?.gui?.enable == true, openDesktop = active::open)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    // One per window, so the strip doesn't take a new entry's page for another.
-    private val pages = HashMap<WindowKey, ShellPage>()
+    // One per window, so the strip doesn't take a new entry's page for another; and one per docking, so it does take a trackpad for one.
+    private val pages = HashMap<WindowKey, Paged>()
 
-    override val windows: StateFlow<WindowList> = combine(backends.wayland.windows, backends.video.stripWindows, backends.active) { _, _, _ -> windowList() }
+    private class Paged(val docking: Int, val page: ShellPage)
+
+    override val windows: StateFlow<WindowList> = combine(backends.wayland.windows, backends.video.stripWindows, backends.active, backends.wayland.monitor) { _, _, _, _ -> windowList() }
         .stateIn(scope, SharingStarted.Eagerly, WindowList())
 
     /** Reads the state as it is, all at once: `complete` with a list from another moment would lose places in the strip. */
@@ -83,8 +85,16 @@ class GuiUi(
         )
     }
 
+    private fun pageOf(w: GuiWindow, g: GuiBackend): ShellPage {
+        pages[w.key]?.takeIf { it.docking == w.docking }?.let { return it.page }
+        val page = ShellPage { context, host -> GuiPage(g, g.pageView(context, host, w), control.config) }
+        pages[w.key] = Paged(w.docking, page)
+        return page
+    }
+
     private fun windowEntry(w: GuiWindow): WindowEntry {
         val g = backends.of(w.kind)
+        val docked = w.docking != 0
         return WindowEntry(
             key = w.key,
             // The desktop never comes back by itself, so nothing is to keep its place.
@@ -92,10 +102,13 @@ class GuiUi(
             app = w.app,
             title = w.title,
             origin = w.origin,
-            page = pages.getOrPut(w.key) { ShellPage { context, host -> GuiPage(g, g.pageView(context, host, w), control.config) } },
+            page = pageOf(w, g),
             menu = { stripWindowMenu(g, w.id, newWindowOf(w.app)) { close(w.id, g) }.map { it.toEntry() } },
             close = { close(w.id, g) },
-            setFullscreen = { on -> g.setFullscreen(w.id, on) }
+            setFullscreen = { on -> g.setFullscreen(w.id, on) },
+            onMonitor = docked,
+            setOnMonitor = if (docked || g.canShowOnMonitor) ({ on -> if (on) g.showOnMonitor(w.id) else g.showOnPhone(w.id) }) else null,
+            fullscreen = w.fullscreen.takeIf { docked }
         )
     }
 

@@ -46,6 +46,9 @@ class GuiSession internal constructor(
     private val tasks: WindowTasks = AndroidWindowTasks(app),
     /** A canvas of a width and a height for a [still]. */
     stillCanvas: (Int, Int) -> StillCanvas = ::AndroidStillCanvas,
+    monitorScreen: (GuiSession) -> MonitorScreen = { AndroidMonitorScreen(app, it) },
+    /** When to ask again for a monitor that Android refused. */
+    timer: Timer = MainTimer("showing on a monitor"),
     /** Runs a block on the main thread, later. */
     private val post: (Runnable) -> Unit = Handler(Looper.getMainLooper()).let { h -> { h.post(it) } }
 ) : GuiLink.Listener,
@@ -58,7 +61,7 @@ class GuiSession internal constructor(
 
     override val launcher: GuiLauncher get() = this
     override val canMoveOut: Boolean get() = true
-    override val canShowOnMonitor: Boolean get() = monitors.first() != null
+    override val canShowOnMonitor: Boolean get() = dock.attached.value != null
     override val closeEndsDesktop: Boolean get() = false
     override val drawsCursor: Boolean get() = true
     override val modifiers = GuestModifiers()
@@ -115,7 +118,9 @@ class GuiSession internal constructor(
         isReady = { _ready.value },
         send = link::send,
         requestFocus = { requestFocus },
-        onUndocked = ::undocked,
+        undock = { dock.undocked(it) },
+        dockingOf = { dock.dockingOf(it) },
+        monitorHasKeys = { dock.hasKeys() },
         onMain = ::onMain
     )
 
@@ -130,16 +135,26 @@ class GuiSession internal constructor(
         onAppsChanged = { onMain("app list: windows") { for (v in registry.views.values) v.host?.toplevelChanged() } }
     )
 
+    private val monitorScreen = monitorScreen(this)
+
     private val dock: MonitorDock = MonitorDock(
         app = app,
         monitors = monitors,
+        screen = this.monitorScreen,
+        timer = timer,
         lock = lock,
-        inApp = { id -> state.windows[id]?.let(registry::inApp) },
+        inApp = { id -> state.windows[id]?.takeIf { registry.views.containsKey(id) }?.let(registry::inApp) },
         isConnected = { link.connected },
         send = link::send,
-        popOut = ::popOut,
-        activityOf = registry::activity
+        publish = registry::publish,
+        popIn = registry::popIn,
+        bind = registry::bindMonitor,
+        unbind = { registry.unbind(it, userClosed = false) },
+        onMain = ::onMain
     )
+
+    /** The monitor a window would show on; null with none attached. */
+    internal val monitor: StateFlow<Monitor?> get() = dock.attached
 
     private val renderCoordinator: GuiRenderCoordinator = GuiRenderCoordinator(
         app = app,
@@ -184,7 +199,7 @@ class GuiSession internal constructor(
             it.registerDisplayListener(l, main)
             l
         }
-        monitorSub = monitors.listen(dock::monitorChanged, dock::monitorGone)
+        monitorSub = monitors.listen({ dock.monitorAdded() }, dock::monitorChanged, dock::monitorGone)
         foregroundSub = AppForeground.process.onVisible { registry.launchPending() }
     }
 
@@ -231,6 +246,8 @@ class GuiSession internal constructor(
         stop(closeWindows = false)
         displayListener?.let { app.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(it) }
         monitorSub.close()
+        dock.close()
+        monitorScreen.close()
         foregroundSub.close()
         renderCoordinator.shutdown()
     }
@@ -245,7 +262,6 @@ class GuiSession internal constructor(
             catalogService.resetConnection()
             state.hello(hello).also {
                 forgetAcks()
-                dock.pruneAfterHello()
                 registry.publish()
             }
         }
@@ -295,12 +311,7 @@ class GuiSession internal constructor(
 
             is GuiMessage.ToplevelRequest -> when (msg.request) {
                 "minimize" -> onMain("window ${msg.id.u}: minimize") { registry.views[msg.id]?.host?.minimize() }
-
-                "fullscreen", "unfullscreen" -> onMain("window ${msg.id.u}: ${msg.request}") {
-                    val v = registry.views[msg.id] ?: return@onMain
-                    v.fullscreen = msg.request == "fullscreen"
-                    v.host?.fullscreen(v.fullscreen)
-                }
+                "fullscreen", "unfullscreen" -> onMain("window ${msg.id.u}: ${msg.request}") { registry.setFullscreen(msg.id, msg.request == "fullscreen") }
             }
 
             is GuiMessage.Surface -> synchronized(lock) {
@@ -316,7 +327,7 @@ class GuiSession internal constructor(
                 renderCoordinator.video.forget(listOf(msg.id))
             }
 
-            is GuiMessage.Cursor -> onMain("window ${msg.window.u}: cursor") { registry.views[msg.window]?.host?.cursor(msg.name) }
+            is GuiMessage.Cursor -> onMain("window ${msg.window.u}: cursor") { registry.setCursor(msg.window, msg.name) }
 
             GuiMessage.Ready -> {
                 var dropped: List<GuiState.Surface> = emptyList()
@@ -428,15 +439,14 @@ class GuiSession internal constructor(
 
     fun popIn(id: Int) = registry.popIn(id)
 
-    override fun pageView(context: Context, page: PageHost, window: GuiWindow): PageWindow = WindowPageView(context, this, window.id, page, window.instance).also { it.view.tag = it }
+    /** The window itself, or while it's on a monitor, its trackpad: another docking, or the end of one, needs another view. */
+    override fun pageView(context: Context, page: PageHost, window: GuiWindow): PageWindow = (dock.windowOf(window.docking)?.pad(context, page) ?: WindowPageView(context, this, window.id, page, window.instance)).also { it.view.tag = it }
 
     override fun release(view: android.view.View) {
-        (view.tag as? WindowPageView)?.release()
-    }
-
-    internal fun rehost(h: WindowHost, shown: Boolean) {
-        detach(h)
-        if (!shown) registry.views[h.windowId]?.takeIf { it.host === h }?.let(registry::hide)
+        when (val page = view.tag) {
+            is WindowPageView -> page.release()
+            is PadPage -> page.release()
+        }
     }
 
     internal fun own(id: String, a: GuiWindowActivity) = registry.own(id, a)
@@ -526,11 +536,7 @@ class GuiSession internal constructor(
         registry.views[id]?.fullscreen = on
     }
 
-    override fun setFullscreen(id: Int, on: Boolean) = guard("window ${id.u}: full screen") {
-        val v = registry.views[id] ?: return@guard
-        v.fullscreen = on
-        v.host?.fullscreen(on)
-    }
+    override fun setFullscreen(id: Int, on: Boolean) = guard("window ${id.u}: full screen") { registry.setFullscreen(id, on) }
 
     override fun typing(id: Int): Boolean = textInput.isIn(id)
 
@@ -555,7 +561,24 @@ class GuiSession internal constructor(
 
     override fun showOnMonitor(id: Int) = dock.showOnMonitor(id)
 
-    fun undocked(id: Int) = dock.undocked(id)
+    override fun onMonitor(id: Int): Boolean = dock.monitorOf(id) != null
+
+    override fun showOnPhone(id: Int) = guard("window ${id.u}: show on the phone") {
+        val key = registry.keyOf(id).takeIf { onMonitor(id) } ?: return@guard
+        // First, as with another app in front Android allows it only while something shows on the monitor.
+        monitorScreen.toPhone()
+        dock.undocked(id)
+        requestFocus(key, false)
+    }
+
+    override var monitorBars: Boolean
+        get() = monitorScreen.bars
+        set(v) {
+            monitorScreen.bars = v
+        }
+
+    /** The key the shell knows window [id] by; null for one that's gone. */
+    internal fun keyOf(id: Int): WindowKey? = registry.keyOf(id)
 
     // --- App launching ---
 
