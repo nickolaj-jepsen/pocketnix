@@ -51,7 +51,7 @@ more of the agent's stream kinds on the app side, and each engine has one.
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults, and the APK's third-party notices. |
 | `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules every foreground service keeps. |
-| `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, shared chrome (`RevealGesture`, `BarGlyphs`, `WindowIcons`), and the drawing of features' UI contributions. |
+| `:core-ui` | The theme, `BarKeys`, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, shared chrome (`RevealGesture`, `BarGlyphs`, `WindowIcons`), and the drawing of features' UI contributions. |
 | `:shell` | The generic window-strip shell engine: `ShellRoot`, `ShellUiState`, `StripStore`, `StripView`, `PagePool`, `StripTouchHandler` and `ShellHost`. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `Checkpoint`, a copy of it to go back to, whose every step a kill of the app may follow, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |

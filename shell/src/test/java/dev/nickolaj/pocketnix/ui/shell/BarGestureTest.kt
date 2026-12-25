@@ -121,6 +121,30 @@ class BarGestureTest {
     }
 
     @Test
+    fun aTouchOnAKeyMayWobbleFurther() {
+        g.down(100f, 60f)
+        assertEquals(BarAction.None, g.move(100f, 25f, onKey = true))
+        assertEquals(BarAction.Grab, g.move(100f, 23f, onKey = true))
+        assertEquals("up counts from there", BarAction.Drag(0f, 0f), g.move(100f, 23f, onKey = true))
+    }
+
+    @Test
+    fun aSwipeDownFromAKeyIsNoLongerThanFromBesideIt() {
+        g.down(100f, 20f)
+        assertEquals(BarAction.Grab, g.move(100f, 57f, onKey = true))
+        assertEquals(BarAction.Drag(0f, -49f, down = true), g.move(100f, 90f, onKey = true))
+        assertEquals(BarAction.Release(0f, 0f, down = true), g.up(100f, 90f))
+    }
+
+    @Test
+    fun aTouchThatAKeyNeedsIsNoSwipeOrTapAnyMore() {
+        g.down(100f, 60f)
+        assertEquals(BarAction.None, g.taken())
+        assertEquals(BarAction.None, g.move(100f, -100f))
+        assertEquals(BarAction.None, g.up(100f, -100f))
+    }
+
+    @Test
     fun aTouchThatStaysIsATap() {
         g.down(100f, 20f)
         g.move(110f, 25f)

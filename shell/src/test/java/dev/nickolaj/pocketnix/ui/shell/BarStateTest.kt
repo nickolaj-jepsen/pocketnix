@@ -80,6 +80,17 @@ class BarStateTest {
     }
 
     @Test
+    fun aNarrowBarHasFewerTicksAroundTheSamePage() {
+        fun BarState.pagesIn(room: Float) = spots(room).filterNot { it.end }.map { it.page }
+        val bar = BarState("a", pages = 7, at = 3)
+        assertEquals("128 wide", listOf(0, 1, 2, 3, 4, 5, 6), bar.pagesIn(128f))
+        assertEquals(6, bar.pagesIn(127f).size)
+        assertEquals(listOf(2, 3, 4), bar.pagesIn(60f))
+        assertEquals("the page itself always", listOf(3), bar.pagesIn(5f))
+        assertEquals("the dot needs room too", 2, BarState("a", pages = 7, at = 0, wants = mapOf(6 to "g")).pagesIn(60f).size)
+    }
+
+    @Test
     fun aDotStandsBeforeTheTicksItIsPast() {
         val spots = ticks(20, 10, setOf(2)).spots(10)
         assertEquals(TickSpot(2, 0f, 8f, end = true), spots.first())

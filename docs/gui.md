@@ -67,7 +67,8 @@ same way.
   the pages side by side. Going sideways in the same drag moves the strip too. Letting
   go decides, by how far and how fast the finger went: the overview or the page, and
   which one. Until then nothing has happened, and going back takes it back. The
-  overview's button lights up once letting go would open it.
+  overview's button lights up once letting go would open it; while you type, the bar's
+  title says so instead.
 - In the overview, a swipe or a flick up on a page closes it: a × on the page says when
   it has gone far enough. A drag down, on the pages or on the bar, brings the page in the
   middle back to full size. The pages beside one that closed slide together.
@@ -81,7 +82,7 @@ same way.
   menu does. **New terminal** and **Launcher** are at the bottom. The keyboard stays as it
   is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
-  first, whose button lights up, then the overview, then a bar that was swiped in over
+  first, whose button lights up or whose title says so, then the overview, then a bar that was swiped in over
   the full screen.
 - At those three points, the overview's, a page's × and the keyboard's, the phone also
   gives a tick, and another when the finger goes back. Android's setting for touch
@@ -94,8 +95,15 @@ same way.
   front. The launcher has them among its own content.
 - The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are
   at its top, for what a swipe down and one up on the bar do.
-- The extra keys show above the on-screen keyboard and go away with it. So does the
-  composer, which **Compose** in a terminal's menu opens.
+- While you type in a terminal or an app's window, the bar has keys in its buttons'
+  place: Esc, Ctrl, Tab, the arrows and Enter. A button beside them turns to the rest of
+  [`extraKeys`](configuration.md#terminal), unless the screen has room for all of them at
+  once. A swipe along the bar, up or down can begin on a key too, but for the arrows' and
+  one that repeats. A narrow screen has the page's number in the title's place.
+- Over an app with the full screen, that bar comes and goes with the keyboard. It has a
+  button that hides the keyboard where the title would be.
+- The composer, which **Compose** in a terminal's menu opens, stands between the bar and
+  the keyboard and goes away with it. The bar's keys, Enter too, still go to the terminal.
 - Back goes to the page you were at before, wherever that is in the strip, and then to
   the one before that. Each page counts once, so in the end Back leaves the app. The
   launcher doesn't count, nor does a page that you only passed or saw in the overview.
@@ -145,7 +153,8 @@ same way.
 - The phone keyboard opens when the app focuses a text field (text-input-v3,
   with autocorrect and voice typing). The keyboard button opens it anywhere;
   without a text field, typed text becomes key events.
-- The terminal's extra keys row shows above the keyboard in windows too.
+- The bar's keys go to the app while the keyboard is open. A window in Android's own list of
+  recent apps has them in a row over the keyboard.
 - The guest's keyboard layout follows Android's hardware keyboard layout.
 - Back is never sent to the app. In the strip it goes to the page you were at before
   ([The shell](#the-shell)), and a popped-out window goes to the back. Either leaves
@@ -155,6 +164,7 @@ same way.
 
 - The bar along the bottom has the title, a tick for each page of the strip, which only
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
+  While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the
   guest's name and state, and **Settings**. Everything about the guest is behind that row:
   its details, its console, updates, the list of guests, reboot and the like. In the
@@ -162,7 +172,8 @@ same way.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
-  has **Exit full screen**.
+  has **Exit full screen**. The shell's also comes with the keyboard, and has **Hide
+  keyboard** instead while you type.
 - Docked, a popped-out window keeps Android's own caption bar as well. Apps that
   accept server-side decorations get none drawn.
 

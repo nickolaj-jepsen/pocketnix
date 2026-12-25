@@ -17,7 +17,7 @@
       popup = mkOption {
         type = types.nullOr types.str;
         default = null;
-        description = "Key sent on a swipe up from this one.";
+        description = "Key that holding this one sends. In an app's window in Android's own list of recent apps, a swipe up from it does.";
       };
       label = mkOption {
         type = types.nullOr types.str;
@@ -185,7 +185,8 @@ in {
           ]
           ["HOME" "END" "PGUP" "PGDN" "DEL" "~" "_"]
         ];
-        description = "Pages of keys above the keyboard, one row each, in Termux's extra-keys vocabulary; `ARROWS` is a pad of the four arrow keys.";
+        # The keys the bar always has are the app's `START` and `LAST`, copied.
+        description = "Keys for the app's bar while you type, in Termux's extra-keys vocabulary, after the ones it always has: `ESC`, `CTRL`, `TAB`, `ARROWS` (the four arrow keys) and `ENTER`. An app's window in Android's own list of recent apps has these alone, a page for each row.";
       };
       theme = {
         colors = mkOption {

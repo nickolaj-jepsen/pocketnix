@@ -2,32 +2,42 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -40,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -49,16 +60,27 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.BarKeys
+import dev.nickolaj.pocketnix.coreui.BarLayout
+import dev.nickolaj.pocketnix.coreui.BarTouch
 import dev.nickolaj.pocketnix.coreui.EXIT_FULL_SCREEN
 import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.coreui.PageKeys
 import dev.nickolaj.pocketnix.coreui.PagedMenu
+import dev.nickolaj.pocketnix.coreui.barLayout
+import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
+import dev.nickolaj.pocketnix.coreui.extraKeyRows
+import dev.nickolaj.pocketnix.coreui.hiddenModifier
+import dev.nickolaj.pocketnix.coreui.hideKeyboardGlyph
 import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.overviewGlyph
@@ -89,63 +111,211 @@ interface BarActions {
 
     fun keyboard()
 
+    fun hideKeyboard()
+
     /** Opens the list of all pages, or closes it. */
     fun list()
 
     fun leaveFullscreen()
 
-    /** The menu is about to open. */
-    fun menuOpens()
+    /** Opens the menu, or closes it. */
+    fun menu(open: Boolean)
 }
 
 /**
- * The shell's bar: the title and the ticks of [state], and its buttons. A tap on the title lists the pages. A drag along any of it moves the strip and one up
- * takes it to the overview; one down puts that or the keyboard away. [lit] marks the overview's button, and [hides] the
- * keyboard's: letting go does what it does. [menu] is read each
- * time the menu opens; [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
+ * The shell's bar: the title and the ticks of [state], and its buttons. A tap on the title lists the pages. A drag along any
+ * of it moves the strip and one up takes it to the overview; one down puts that or the keyboard away. [lit] marks the
+ * overview's button, and [hides] the keyboard's: letting go does what it does. [menu] is read each time the menu opens, which [menuOpen] says it is;
+ * [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
+ *
+ * While the person types, [keys] has the page's, which stand in the buttons' place and take touches while [ready]. The
+ * title then says what letting go does.
  */
 @Composable
-fun ShellBar(state: BarState, actions: BarActions, menu: () -> List<MenuAction>, modifier: Modifier = Modifier, lit: Boolean = state.overview, keyboard: Boolean = true, hides: Boolean = false, exit: Boolean = false) {
+fun ShellBar(
+    state: BarState,
+    actions: BarActions,
+    menu: () -> List<MenuAction>,
+    modifier: Modifier = Modifier,
+    menuOpen: Boolean = false,
+    lit: Boolean = state.overview,
+    keyboard: Boolean = true,
+    hides: Boolean = false,
+    exit: Boolean = false,
+    keys: PageKeys? = null,
+    ready: () -> Boolean = { true }
+) {
     val act by rememberUpdatedState(actions)
+    val takes by rememberUpdatedState(ready)
     val places = remember { BarPlaces() }
+    val touch = remember { BarTouch { takes() } }
     val colors = MaterialTheme.colorScheme
     // Its ticks stand for the strip's pages, which go from left to right in any language.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
+        Box(
             modifier
                 .fillMaxWidth()
                 .height(BAR_HEIGHT_DP.dp)
                 .background(colors.surfaceContainer)
                 .onPlaced { places.bar = it }
-                .pointerInput(Unit) { barGestures(places) { act } }
-                .padding(start = 18.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .pointerInput(Unit) { barGestures(places, touch) { act } }
         ) {
-            Column(
-                Modifier.weight(1f).fillMaxHeight().onPlaced { places.title = it }.semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    onClick("List all pages") { guard("bar: pages", false) { act.list().let { true } } }
-                    customActions = barAccessibility(state, actions)
-                },
-                verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-            ) {
-                Text(state.title, color = colors.onSurface, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TickRow(state)
+            if (keys != null) {
+                val cue = when {
+                    lit -> Cue.OVERVIEW
+                    hides -> Cue.HIDE_KEYS
+                    else -> null
+                }
+                TypingBar(state, act, menu, menuOpen, keys, touch, cue, titleless = exit) { places.title = it }
+                return@Box
             }
-            if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
-            if (keyboard) BarButton("Keyboard", { act.keyboard() }, lit = hides) { keyboardOutlineGlyph(it) }
-            BarButton(overviewLabel(state), { act.overview() }, lit = lit) { if (state.overview && state.lastUsed) swapGlyph(it) else overviewGlyph(it) }
-            Box {
-                var open by remember { mutableStateOf(false) }
-                BarButton("Menu", {
-                    act.menuOpens()
-                    open = true
-                }) { menuGlyph(it) }
-                PagedMenu(open, onDismiss = { open = false }) { guard("building the menu", emptyList()) { menu() } }
+            Row(Modifier.fillMaxSize().padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Title(state, act, Modifier.weight(1f).onPlaced { places.title = it })
+                if (exit) BarButton(EXIT_FULL_SCREEN, { act.leaveFullscreen() }) { exitFullscreenGlyph(it) }
+                if (keyboard) BarButton("Keyboard", { act.keyboard() }, lit = hides) { keyboardOutlineGlyph(it) }
+                BarButton(overviewLabel(state), { act.overview() }, lit = lit) { if (state.overview && state.lastUsed) swapGlyph(it) else overviewGlyph(it) }
+                MenuButton(act, menu, menuOpen)
             }
         }
     }
 }
+
+/** What letting go of the bar does, where it has no button to light. */
+private enum class Cue(val label: String) {
+    OVERVIEW("Overview"),
+    HIDE_KEYS("Hide keys");
+
+    fun DrawScope.glyph(color: Color) = if (this@Cue == OVERVIEW) overviewGlyph(color) else hideKeyboardGlyph(color)
+}
+
+@Composable
+private fun TypingBar(state: BarState, act: BarActions, menu: () -> List<MenuAction>, menuOpen: Boolean, keys: PageKeys, touch: BarTouch, cue: Cue?, titleless: Boolean, titleAt: (LayoutCoordinates) -> Unit) {
+    val config by keys.config.collectAsState()
+    var turned by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val layout = remember(maxWidth, config) { barLayout(maxWidth.value, extraKeyRows(config)) }
+        val face = turned % layout.faces.size
+        val start = if (layout.titled) BarLayout.START_DP else BarLayout.END_DP
+        Row(Modifier.fillMaxSize().padding(start = start.dp, end = BarLayout.END_DP.dp), verticalAlignment = Alignment.CenterVertically) {
+            when {
+                titleless -> Box(Modifier.weight(1f)) {
+                    // As far from the edge as the menu's glyph is from the other.
+                    val back = (BarLayout.START_DP - BarLayout.END_DP).takeIf { layout.titled } ?: 0f
+                    val shown = cue ?: Cue.HIDE_KEYS
+                    val place = Modifier.offset(x = -back.dp).semantics { customActions = barAccessibility(state, act, list = true) }
+                    BarButton(HIDE_KEYBOARD, { act.hideKeyboard() }, place, lit = cue != null) { with(shown) { glyph(it) } }
+                }
+
+                layout.titled -> Title(state, act, Modifier.weight(1f).onPlaced(titleAt), cue)
+
+                else -> Place(state, act, Modifier.weight(1f).onPlaced(titleAt), cue)
+            }
+            Spacer(Modifier.width(BarLayout.BEFORE_KEYS_DP.dp))
+            BarKeys(layout, face, keys, touch)
+            Spacer(Modifier.width(BarLayout.AFTER_KEYS_DP.dp))
+            if (layout.faces.size > 1) MoreKeys(face, layout.faces.size, hiddenModifier(layout, face, keys)) { turned = face + 1 }
+            MenuButton(act, menu, menuOpen, Modifier.width(BarLayout.BUTTON_DP.dp))
+        }
+    }
+}
+
+/** Turns the keys to the next face, and from the last to the first. [on] names a modifier that's on and has its key on another. */
+@Composable
+private fun MoreKeys(face: Int, faces: Int, on: String?, turn: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val last = face == faces - 1
+    val content = if (on != null) colors.onSecondaryContainer else colors.onSurfaceVariant
+    Column(
+        Modifier
+            .size(BarLayout.BUTTON_DP.dp, 48.dp)
+            .clip(CUE_SHAPE)
+            .background(if (on != null) colors.secondaryContainer else Color.Transparent)
+            .clickable(role = Role.Button, onClickLabel = if (last) "First keys" else "Next keys", onClick = turn)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "More keys"
+                stateDescription = listOfNotNull("${face + 1} of $faces", on?.let { "$it is on" }).joinToString()
+            },
+        Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        Alignment.CenterHorizontally
+    ) {
+        Canvas(Modifier.size(22.dp)) { chevronGlyph(content, if (last) 270f else 90f) }
+        if (on != null) {
+            Text(on, color = content, fontSize = 11.sp, lineHeight = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.clearAndSetSemantics {})
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(faces) { Box(Modifier.size(4.dp).background(content.copy(alpha = if (it == face) 0.9f else 0.3f), CircleShape)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuButton(act: BarActions, menu: () -> List<MenuAction>, open: Boolean, modifier: Modifier = Modifier) {
+    Box {
+        BarButton("Menu", { act.menu(true) }, modifier) { menuGlyph(it) }
+        PagedMenu(open, onDismiss = { act.menu(false) }) { guard("building the menu", emptyList()) { menu() } }
+    }
+}
+
+/** What a tap on lists the pages, lit with [cue] while there is one. */
+@Composable
+private fun PagesButton(state: BarState, act: BarActions, modifier: Modifier, cue: Cue?, alignment: Alignment.Horizontal, content: @Composable ColumnScope.() -> Unit) {
+    val lit = if (cue != null) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    Column(
+        modifier.fillMaxHeight().padding(vertical = 4.dp).drawBehind {
+            val out = CUE_OUT.toPx()
+            drawRoundRect(lit, Offset(-out, 0f), Size(size.width + out, size.height), CornerRadius(CUE_CORNER.toPx()))
+        }.semantics(mergeDescendants = true) {
+            role = Role.Button
+            onClick(LIST_PAGES) { guard("bar: pages", false) { act.list().let { true } } }
+            customActions = barAccessibility(state, act)
+        },
+        Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
+        alignment,
+        content
+    )
+}
+
+@Composable
+private fun Title(state: BarState, act: BarActions, modifier: Modifier, cue: Cue? = null) {
+    val colors = MaterialTheme.colorScheme
+    PagesButton(state, act, modifier, cue, Alignment.Start) {
+        val content = if (cue != null) colors.onSecondaryContainer else colors.onSurface
+        Text(cue?.label ?: state.title, color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TickRow(state, Modifier.fillMaxWidth())
+    }
+}
+
+/** Where the page is in the strip, on a bar without room for its title. */
+@Composable
+private fun Place(state: BarState, act: BarActions, modifier: Modifier, cue: Cue?) {
+    val colors = MaterialTheme.colorScheme
+    PagesButton(state, act, modifier, cue, Alignment.CenterHorizontally) {
+        if (cue != null) {
+            Canvas(Modifier.size(24.dp)) { with(cue) { glyph(colors.onSecondaryContainer) } }
+        } else {
+            val spoken = Modifier.semantics { contentDescription = state.title }
+            val number = "${state.at + 1}/${state.pages}"
+            // However large the text: a number that's cut off is another one.
+            val size = with(LocalDensity.current) { minOf(13.sp.toDp(), (BarLayout.PLACE_DP / (DIGIT_ADVANCE * number.length)).dp).toSp() }
+            Text(number, spoken, colors.onSurface, fontSize = size, lineHeight = 16.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            TickRow(state, Modifier.width(PLACE_TICKS_WIDTH), PLACE_TICKS)
+        }
+    }
+}
+
+private val CUE_CORNER = 16.dp
+private val CUE_SHAPE = RoundedCornerShape(CUE_CORNER)
+
+/** How far a lit title's ground goes out to its left, where the bar has nothing. */
+private val CUE_OUT = 10.dp
+
+/** How wide a digit is at most, of its size. */
+private const val DIGIT_ADVANCE = 0.6f
+
+/** The ticks of a [Place] are this much smaller. */
+private const val PLACE_TICKS = 0.55f
+private val PLACE_TICKS_WIDTH = 40.dp
 
 /** What the overview's button does now. */
 internal fun overviewLabel(state: BarState): String = when {
@@ -155,10 +325,16 @@ internal fun overviewLabel(state: BarState): String = when {
 }
 
 private const val LAST_USED = "Last used window"
+private const val LIST_PAGES = "List all pages"
 
-private fun barAccessibility(state: BarState, actions: BarActions): List<CustomAccessibilityAction> {
+/** The bar's button over a page with the whole screen, and the menu's entry. */
+internal const val HIDE_KEYBOARD = "Hide keyboard"
+
+/** [list] for a part that doesn't do that when it's tapped. */
+private fun barAccessibility(state: BarState, actions: BarActions, list: Boolean = false): List<CustomAccessibilityAction> {
     fun action(label: String, run: () -> Unit) = CustomAccessibilityAction(label) { guard("bar: $label", false) { run().let { true } } }
     return listOfNotNull(
+        if (list) action(LIST_PAGES) { actions.list() } else null,
         action("Next") { actions.step(1) },
         action("Previous") { actions.step(-1) },
         action(overviewLabel(state)) { actions.overview() },
@@ -166,41 +342,33 @@ private fun barAccessibility(state: BarState, actions: BarActions): List<CustomA
     ) + state.wants.map { (page, title) -> action("Go to $title, which wants attention") { actions.go(page) } }
 }
 
+/** As many ticks as [modifier] leaves room for, [scale] of their size. */
 @Composable
-private fun TickRow(state: BarState) {
+private fun TickRow(state: BarState, modifier: Modifier = Modifier, scale: Float = 1f) {
     val colors = MaterialTheme.colorScheme
-    val spots = remember(state) { barSpots(state) }
-    val width = spots.lastOrNull()?.let { it.left + it.width } ?: 0f
     val what = if (state.overview || state.at == state.pages - 1) "Page" else "Column"
-    Canvas(
-        Modifier
-            .width(width.dp)
-            .height(TICK_DOT.dp)
-            .clipToBounds()
-            .clearAndSetSemantics { contentDescription = "$what ${state.at + 1} of ${state.pages}" }
-    ) {
-        val dot = TICK_DOT.dp.toPx() / 2
+    Canvas(modifier.height((TICK_DOT * scale).dp).clearAndSetSemantics { contentDescription = "$what ${state.at + 1} of ${state.pages}" }) {
+        val unit = scale.dp.toPx()
+        val spots = state.spots(size.width / unit)
         for (s in spots) {
-            val left = s.left.dp.toPx()
-            val wide = s.width.dp.toPx()
+            val left = s.left * unit
+            val wide = s.width * unit
             if (!s.end) {
-                val high = 4.dp.toPx()
+                val high = 4 * unit
                 drawRoundRect(if (s.page == state.at) colors.primary else colors.outline, Offset(left, (size.height - high) / 2), Size(wide, high), CornerRadius(high / 2))
             }
-            if (s.end || s.page in state.wants) drawCircle(colors.primary, dot, Offset(left + wide / 2, size.height / 2))
+            if (s.end || s.page in state.wants) drawCircle(colors.primary, TICK_DOT * unit / 2, Offset(left + wide / 2, size.height / 2))
         }
     }
 }
 
-private fun barSpots(state: BarState) = ticks(state.pages, state.at, state.wants.keys).spots(state.at)
-
 @Composable
-private fun BarButton(label: String, onClick: () -> Unit, lit: Boolean = false, glyph: DrawScope.(Color) -> Unit) {
+private fun BarButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, lit: Boolean = false, glyph: DrawScope.(Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val content = if (lit) colors.onSecondaryContainer else colors.onSurfaceVariant
     IconButton(
         onClick = { guard("bar: $label", onClick) },
-        modifier = Modifier.size(48.dp).semantics { contentDescription = label },
+        modifier = modifier.size(48.dp).semantics { contentDescription = label },
         colors = IconButtonDefaults.iconButtonColors(containerColor = if (lit) colors.secondaryContainer else Color.Transparent, contentColor = content)
     ) {
         Canvas(Modifier.size(24.dp)) { glyph(content) }
@@ -223,11 +391,12 @@ private class BarPlaces {
     fun onButton(at: Offset): Boolean = bounds(title)?.let { at.x > it.right } ?: true
 }
 
-private suspend fun PointerInputScope.barGestures(places: BarPlaces, actions: () -> BarActions) {
+private suspend fun PointerInputScope.barGestures(places: BarPlaces, touch: BarTouch, actions: () -> BarActions) {
     val gesture = BarGesture(density)
     awaitEachGesture {
         // Before the buttons get it: a swipe that begins on one is the bar's.
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touch.begins()
         val from = places.inWindow(down.position)
         val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, from) }
         gesture.down(from.x, from.y)
@@ -272,6 +441,10 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, actions: ()
                     act(gesture.cancel(), at)
                     break
                 }
+                if (touch.taken) {
+                    act(gesture.taken(), at)
+                    break
+                }
                 if (event.changes.count { it.pressed } > 1) {
                     act(gesture.secondFinger(), at)
                     break
@@ -279,7 +452,7 @@ private suspend fun PointerInputScope.barGestures(places: BarPlaces, actions: ()
                 val on = places.inWindow(at)
                 velocity.addPosition(change.uptimeMillis, on)
                 val action = if (change.pressed) {
-                    gesture.move(on.x, on.y)
+                    gesture.move(on.x, on.y, touch.onKey)
                 } else {
                     velocity.calculateVelocity().let { gesture.up(on.x, on.y, it.x, it.y) }
                 }

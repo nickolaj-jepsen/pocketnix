@@ -4,7 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.runtime.Composable
+import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.core.FeatureContent
+import dev.nickolaj.pocketnix.core.guard
+import kotlinx.coroutines.flow.StateFlow
 
 /** A [dev.nickolaj.pocketnix.core.WindowEntry]'s page in the shell's strip. [open] makes its live view; the strip keeps at most one open. */
 class ShellPage(val open: (Context, PageHost) -> PageView) : FeatureContent
@@ -18,11 +21,32 @@ data class PageFlags(
     val fullscreen: Boolean = false
 )
 
+/** The keys a page takes from the bar while the person types. */
+class PageKeys(
+    val modifiers: Modifiers,
+    /** Has the module's own keys. */
+    val config: StateFlow<GuestConfig?>,
+    private val type: (String) -> Unit
+) {
+    /** Types the key with [ExtraKeys]' [name], with the [modifiers] that are on and Shift if [shifted]; a modifier's own is tapped. */
+    fun press(name: String, shifted: Boolean = false) = guard("key $name") {
+        if (shifted) modifiers.hold(Modifier.SHIFT, Modifiers.Holder.PRESS)
+        try {
+            type(name)
+        } finally {
+            if (shifted) modifiers.letGo(Modifier.SHIFT, Modifiers.Holder.PRESS)
+        }
+    }
+}
+
 /** A page's live view. The strip sizes, moves and scales [view], and a page never reads insets itself. Main thread only. */
 interface PageView {
     val view: View
 
-    /** Goes between the page and the keyboard, or the bar, while the page is focused. */
+    /** Null on a page that takes none, over which the bar stays as it is while someone types. */
+    val keys: PageKeys?
+
+    /** Goes between the bar and the keyboard while the page is focused and takes keys. */
     val footer: @Composable () -> Unit
 
     /** An open keyboard stays open when the strip lands on this page. */

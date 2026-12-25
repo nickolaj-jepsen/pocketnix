@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.guard
 
 /**
- * A native text field above the keys, for the IME's autocorrect and
+ * A native text field over the keyboard, for the IME's autocorrect and
  * dictation; its text, [draft], goes to the terminal as a bracketed paste.
  */
 @Composable

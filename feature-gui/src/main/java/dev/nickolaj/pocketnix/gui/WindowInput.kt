@@ -157,7 +157,7 @@ internal class WindowInput(
         }
     }
 
-    /** Types [text] as key presses with [extra] modifiers held, as Ctrl or Alt from the extra keys row. */
+    /** Types [text] as key presses with [extra] modifiers held, as Ctrl or Alt from the app's own keys. */
     fun type(text: String, extra: Int = 0) {
         if (text.isEmpty()) return
         withModifiers(extra) { send(Gui.text(window, text)) }

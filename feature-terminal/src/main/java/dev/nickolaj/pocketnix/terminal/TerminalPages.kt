@@ -19,10 +19,9 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ComposeContent
-import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.Modifiers
+import dev.nickolaj.pocketnix.coreui.PageKeys
 import dev.nickolaj.pocketnix.coreui.ShellPage
-import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 
@@ -139,19 +138,14 @@ internal class TerminalPages(
 
     fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
 
-    /** The extra keys for [c], and the composer with [draft] while it's open. */
+    /** What the bar's keys type into [c]. */
+    fun keys(c: TerminalController) = PageKeys(c.modifiers, control.config, c::press)
+
+    /** The composer for [c] with [draft], while it's open. */
     @Composable
-    fun Keys(c: TerminalController, draft: Draft) {
-        val config by control.config.collectAsState()
-        val composerOpen by ui.composerOpen.collectAsState()
-        ExtraKeysBar(
-            rows = extraKeyRows(config),
-            modifiers = c.modifiers,
-            onKey = c::press,
-            onKeyboard = c::toggleKeyboard,
-            onCompose = ui::toggleComposer
-        )
-        if (composerOpen) Composer(c, draft.text, draft.place)
+    fun Footer(c: TerminalController, draft: Draft) {
+        val open by ui.composerOpen.collectAsState()
+        if (open) Composer(c, draft.text, draft.place)
     }
 }
 

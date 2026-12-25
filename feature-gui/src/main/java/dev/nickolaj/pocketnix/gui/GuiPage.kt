@@ -3,19 +3,24 @@ package dev.nickolaj.pocketnix.gui
 import android.graphics.Bitmap
 import android.view.View
 import androidx.compose.runtime.Composable
+import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.PageKeys
 import dev.nickolaj.pocketnix.coreui.PageView
+import kotlinx.coroutines.flow.StateFlow
 
-/** A guest window, or the whole desktop, as a page of the strip: [window], from [gui]'s [GuiBackend.pageView], with the extra keys [keys] draws. */
-internal class GuiPage(private val gui: GuiBackend, private val window: PageWindow, private val keys: @Composable (WindowSurface) -> Unit) : PageView {
+/** A guest window, or the whole desktop, as a page of the strip: [window], from [gui]'s [GuiBackend.pageView]. [config] has the module's keys. */
+internal class GuiPage(private val gui: GuiBackend, private val window: PageWindow, config: StateFlow<GuestConfig?>) : PageView {
     private val id = window.windowId
     private var covered = 0
     private var released = false
 
     override val view: View get() = window.view
 
-    override val footer: @Composable () -> Unit = { window.surface?.let { keys(it) } }
+    override val keys: PageKeys? = window.surface?.ime?.let { PageKeys(it.modifiers, config, it::extraKey) }
+
+    override val footer: @Composable () -> Unit = {}
 
     override val keepsKeyboard: Boolean get() = gui.typing(id)
 

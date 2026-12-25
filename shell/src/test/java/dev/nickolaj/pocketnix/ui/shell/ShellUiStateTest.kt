@@ -80,6 +80,16 @@ class ShellUiStateTest {
     }
 
     @Test
+    fun theMenuGoesWithItsPageOrItsBarAndStaysWhenTheKeyboardGoes() {
+        val s = ShellUiState(menu = true)
+        assertFalse(s.frontChanged(sameAt = false, fullscreen = false).menu)
+        assertTrue("the same page, in the full screen or not", s.frontChanged(sameAt = true, fullscreen = false).menu)
+        assertFalse(s.chromeUpdated(barVisible = false).menu)
+        assertTrue(s.chromeUpdated(barVisible = true).menu)
+        assertTrue(s.insetsChanged(previousTarget = 300, newTarget = 0).menu)
+    }
+
+    @Test
     fun hidingBarClosesListAndInsetsEndReturning() {
         val s = ShellUiState(list = true, returning = true)
         assertFalse(s.chromeUpdated(barVisible = false).list)

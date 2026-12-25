@@ -50,7 +50,6 @@ import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Draw
-import dev.nickolaj.pocketnix.coreui.LocalExtraKeysPill
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
@@ -102,7 +101,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     // What the composables read.
     private var bar by mutableStateOf(BarState("", 0, 0))
-    private var chrome by mutableStateOf(shellChrome(page = false, fullscreen = false, overview = false, barStays = false, typing = false))
+    private var chrome by mutableStateOf(shellChrome(page = false, keys = false, fullscreen = false, overview = false, barStays = false, typing = false))
     private var page by mutableStateOf<PageView?>(null)
 
     /** Overlay and keyboard-restoration state, backed by pure transitions in [ShellUiState]. */
@@ -213,12 +212,17 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             if (p != null) p.toggleKeyboard() else hideKeyboard()
         }
 
+        override fun hideKeyboard() = this@ShellRoot.hideKeyboard()
+
         override fun leaveFullscreen() = take(BackOrder.Step.LEAVE_FULLSCREEN)
 
         // A grant or a pushed disk tells nobody.
-        override fun menuOpens() {
-            showList(false)
-            host.menuOpens()
+        override fun menu(open: Boolean) {
+            if (open) {
+                showList(false)
+                host.menuOpens()
+            }
+            ui = ui.setMenu(open)
         }
     }
 
@@ -245,11 +249,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private val barView = composed(R.id.shell_bar) { Bar() }
     private val footer = composed(R.id.shell_footer) {
         val p = page
-        if (p != null && chrome.footer) {
+        if (p != null && chrome.keys) {
             key(p) {
-                CompositionLocalProvider(LocalExtraKeysPill provides MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() }
-                }
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) { p.footer() }
             }
         }
     }
@@ -297,9 +299,20 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     @Composable
     private fun Bar() {
         // Over a page it has nothing behind it that it could be a part of.
-        val shape = RoundedCornerShape(if (ui.revealed) FLOATING_CORNER_DP.dp else 0.dp).copy(bottomStart = SQUARE, bottomEnd = SQUARE)
+        val shape = RoundedCornerShape(if (ui.revealed && !chrome.keys) FLOATING_CORNER_DP.dp else 0.dp).copy(bottomStart = SQUARE, bottomEnd = SQUARE)
         Column(Modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            ShellBar(bar, barActions, ::menu, lit = ui.leansOut, keyboard = chrome.keyboard, hides = ui.hides, exit = chrome.exit)
+            ShellBar(
+                bar,
+                barActions,
+                ::menu,
+                menuOpen = ui.menu,
+                lit = ui.leansOut,
+                keyboard = chrome.keyboard,
+                hides = ui.hides,
+                exit = chrome.exit,
+                keys = page?.keys.takeIf { chrome.keys },
+                ready = ::risen
+            )
             // Takes the touches, which would go to the page under it.
             Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { gap.toDp() }).pointerInput(Unit) {})
         }
@@ -317,8 +330,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // The overview shows many pages, and none of them is in front.
         val window = store.strip.value.focusedKey?.takeIf { !ui.overview }?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        val swipes = listOf(MenuEntry("shell.keyboard", "Hide keyboard") { hideKeyboard() }, MenuEntry("shell.overview", "Overview") { showOverview(true) })
-        return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value), swipes.takeIf { chrome.footer }.orEmpty())
+        val swipes = listOf(MenuEntry("shell.keyboard", HIDE_KEYBOARD) { hideKeyboard() }, MenuEntry("shell.overview", "Overview") { showOverview(true) })
+        return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value), swipes.takeIf { chrome.keys }.orEmpty())
     }
 
     // --- The strip ---
@@ -501,15 +514,15 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun update() {
         if (disposed) return
         val fullscreen = front?.fullscreen == true
-        chrome = shellChrome(page != null, fullscreen, ui.overview, barStays = ui.barStays, typing = keyboard.typing)
+        chrome = shellChrome(page != null, keys = page?.keys != null, fullscreen, ui.overview, barStays = ui.barStays, typing = keyboard.typing)
         normal = shellInsets(system, density, fullscreen = false, edges)
         full = shellInsets(system, density, fullscreen = true, edges)
         val now = if (fullscreen) full else normal
         gap = normal.padding.bottom
         systemBars(now)
         strip.edges = now.edges
-        val over = normal.padding.bottom + barHeight
-        strip.room(normal.padding.copy(bottom = over), if (ui.exploring) full.padding.copy(bottom = over) else full.padding)
+        val bottom = normal.padding.bottom + barHeight
+        strip.room(normal.padding.copy(bottom = bottom), if (ui.exploring) full.padding.copy(bottom = bottom) else full.padding)
 
         val placed = listOf(
             barView.margins(normal.padding.left, 0, normal.padding.right, 0),
@@ -520,18 +533,26 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         if (true in placed) requestLayout()
         barView.visibility = if (chrome.bar) VISIBLE else GONE
         if (!chrome.bar) showList(false)
+        ui = ui.chromeUpdated(chrome.bar)
         showPane()
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
-        keyboard.taken?.let { strip.covered = if (ui.overview || it == 0) 0 else coveredHeight(it, footerHeight, freeUnder(fullscreen, ui.exploring, normal.padding, full.padding)) }
+        val over = footerHeight + if (fullscreen && !ui.exploring && chrome.keys) barHeight else 0
+        keyboard.taken?.let { strip.covered = if (ui.overview || it == 0) 0 else coveredHeight(it, over, freeUnder(fullscreen, ui.exploring, normal.padding, full.padding)) }
     }
 
     private val barHeight: Int get() = (BAR_HEIGHT_DP * density).roundToInt()
 
-    private val footerHeight: Int get() = if (chrome.footer) footer.height else 0
+    private val footerHeight: Int get() = if (chrome.keys) footer.height else 0
+
+    /**
+     * The bar is clear of its place at rest, where a second tap on the keyboard's button would be one on a key, or as high as
+     * it gets: a hardware keyboard leaves Android's a low strip.
+     */
+    private fun risen() = -barView.translationY >= barHeight || (keyboard.now > 0 && keyboard.now >= keyboard.open)
 
     private fun lift() {
-        val up = lift(keyboard.now, keyboard.open, footerHeight, normal.padding.bottom)
+        val up = lift(keyboard.now, keyboard.open, footerHeight, normal.padding.bottom, below = if (chrome.passing) barHeight + normal.padding.bottom else 0)
         barView.translationY = -up.bar.toFloat()
         footer.translationY = -up.footer.toFloat()
         if (ui.list) listPlace = listPlace(height, normal.padding, normal.padding.bottom + barHeight + up.bar, keyboard.now, density)
@@ -606,7 +627,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         reveal.stop()
         // The touch is the list's, or the bar's.
         if (ui.list) return
-        if (front?.fullscreen != true || ui.overview || ui.exploring) return
+        // A bar that's there with a low keyboard has the swipes that begin on it.
+        if (front?.fullscreen != true || ui.overview || ui.exploring || chrome.passing) return
         if (!ui.revealed) {
             val finger = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
             reveal.down(e.x, e.y, height.toFloat(), system.mandatoryGestures.bottom, finger)

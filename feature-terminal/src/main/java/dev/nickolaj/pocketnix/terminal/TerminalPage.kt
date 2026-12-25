@@ -68,7 +68,8 @@ internal class TerminalPage(
     private var released = false
 
     override val view: View get() = root
-    override val footer: @Composable () -> Unit = { screen.Keys(controller, draft) }
+    override val keys = screen.keys(controller)
+    override val footer: @Composable () -> Unit = { screen.Footer(controller, draft) }
     override val keepsKeyboard get() = true
 
     init {
@@ -201,7 +202,7 @@ internal class TerminalPage(
             dy = e.y.coerceIn(terminal.top.toFloat(), maxOf(terminal.top, terminal.bottom - 1).toFloat()) - e.y - terminal.top
         }
 
-        // What lies lower is under the footer, whose keys a touch may have missed.
+        // What lies lower is under the bar, whose keys a touch may have missed.
         private fun beside(e: MotionEvent, terminal: View) = e.y < terminal.bottom + gapBelow
 
         private fun moved(e: MotionEvent, hand: (MotionEvent) -> Boolean): Boolean {

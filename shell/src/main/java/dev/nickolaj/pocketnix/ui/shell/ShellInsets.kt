@@ -41,8 +41,11 @@ fun shellInsets(system: SystemInsets, density: Float, fullscreen: Boolean, edges
     return ShellInsets(padding, hideBars = fullscreen, edges = edges && !system.backGesture)
 }
 
-/** How much of the settled page's bottom the keyboard and [footer] take, where [under] is what's free below the page and the bar for the keyboard to cover: the padding. The bar goes up with them. */
-fun coveredHeight(ime: Int, footer: Int, under: Int): Int = (ime - under).coerceAtLeast(0) + footer
+/**
+ * How much of the settled page's bottom is taken by the keyboard and what stands on it, of which [over] would cover the page.
+ * [under] is what's free below the page and the bar for the keyboard to cover: the padding. The bar goes up with them.
+ */
+fun coveredHeight(ime: Int, over: Int, under: Int): Int = (ime - under).coerceAtLeast(0) + over
 
 /** The area Android keeps for its gesture can be taller than the strip the gap is to keep clear of. */
 private const val MAX_GESTURE_STRIP_DP = 32

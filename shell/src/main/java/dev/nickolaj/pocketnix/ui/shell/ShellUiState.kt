@@ -9,6 +9,8 @@ internal data class ShellUiState(
     val overview: Boolean = false,
     val searching: Boolean = false,
     val list: Boolean = false,
+    /** The bar's menu is open, whether or not the bar has keys: the keyboard can come or go under it. */
+    val menu: Boolean = false,
     /** The bar was swiped in over a fullscreen page. */
     val revealed: Boolean = false,
     /** A screen reader owns touch exploration, so fullscreen keeps the bar visible. */
@@ -34,6 +36,8 @@ internal data class ShellUiState(
 
     fun setList(open: Boolean): ShellUiState = if (list == open) this else copy(list = open)
 
+    fun setMenu(open: Boolean): ShellUiState = if (menu == open) this else copy(menu = open)
+
     fun setTouchExploration(enabled: Boolean): ShellUiState = copy(
         exploring = enabled,
         // Under touch exploration the bar stands below the page, not floating over it.
@@ -48,7 +52,8 @@ internal data class ShellUiState(
 
     fun setReturnsTo(target: Focus?): ShellUiState = copy(returnsTo = target)
 
-    fun frontChanged(sameAt: Boolean, fullscreen: Boolean): ShellUiState = if (!sameAt || !fullscreen) copy(revealed = false) else this
+    /** The menu has the entries of the page it opened on. */
+    fun frontChanged(sameAt: Boolean, fullscreen: Boolean): ShellUiState = copy(revealed = revealed && sameAt && fullscreen, menu = menu && sameAt)
 
     fun hideKeyboardRequested(): ShellUiState = copy(returning = false)
 
@@ -94,5 +99,5 @@ internal data class ShellUiState(
 
     fun zoomUpdated(zoomOut: Boolean): ShellUiState = if (!overview && !zoomOut && searchLeft) copy(searchLeft = false) else this
 
-    fun chromeUpdated(barVisible: Boolean): ShellUiState = if (!barVisible && list) copy(list = false) else this
+    fun chromeUpdated(barVisible: Boolean): ShellUiState = if (!barVisible && (list || menu)) copy(list = false, menu = false) else this
 }

@@ -215,7 +215,7 @@ internal class TerminalController(
         surface?.view?.invalidate()
     }
 
-    /** Sends one extra key (or its swipe-up popup) as if typed. */
+    /** Sends the key with [ExtraKeys]' name [key] as if typed. */
     fun press(key: String) {
         val s = surface ?: return
         when (val a = ExtraKeys.action(key)) {

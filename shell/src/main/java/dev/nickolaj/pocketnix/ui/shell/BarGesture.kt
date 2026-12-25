@@ -44,7 +44,8 @@ class BarGesture(private val density: Float) {
         downY = y
     }
 
-    fun move(x: Float, y: Float): BarAction {
+    /** [onKey]: it began on a key, whose tap may wobble further than one on the bar itself. */
+    fun move(x: Float, y: Float, onKey: Boolean = false): BarAction {
         val dx = x - downX
         val dy = y - downY
         return when {
@@ -53,11 +54,13 @@ class BarGesture(private val density: Float) {
                 BarAction.Drag(drag.along(x), drag.up(y), low)
             }
 
-            state != State.DOWN || hypot(dx, dy) <= SLOP_DP * density -> BarAction.None
+            state != State.DOWN || hypot(dx, dy) <= (if (onKey) KEY_SLOP_DP else SLOP_DP) * density -> BarAction.None
 
             else -> {
                 state = State.DRAGGING
-                drag.begin(x, y, sideways = abs(dx) >= abs(dy))
+                // A swipe down is as long from a key as from beside it: the keys stand low on the screen.
+                val further = if (onKey && dy > 0) (KEY_SLOP_DP - SLOP_DP) * density else 0f
+                drag.begin(x, y - further, sideways = abs(dx) >= abs(dy))
                 pull.begin(-dy)
                 low = false
                 BarAction.Grab
@@ -97,6 +100,9 @@ class BarGesture(private val density: Float) {
 
     fun secondFinger(): BarAction = end(BarAction.Settle)
 
+    /** A key needs the rest of the touch. */
+    fun taken(): BarAction = end(BarAction.Settle)
+
     fun cancel(): BarAction = end(BarAction.Cancel)
 
     private fun end(ofDrag: BarAction): BarAction {
@@ -107,6 +113,7 @@ class BarGesture(private val density: Float) {
 
     companion object {
         const val SLOP_DP = 10
+        const val KEY_SLOP_DP = 18
         const val SWIPE_DOWN_DP = 24
 
         /** How far down a finger that was past [SWIPE_DOWN_DP] still means it, in dp: less, or one that rests there would change its mind over and over. */

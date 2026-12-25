@@ -27,6 +27,7 @@ import org.junit.Test
 class StripViewTest {
     private inner class Page(val id: String, private val host: PageHost) : PageView {
         override val view = View(context)
+        override val keys = null
         override val footer: @Composable () -> Unit = {}
         override val keepsKeyboard = id in keepers
         var flags = PageFlags()

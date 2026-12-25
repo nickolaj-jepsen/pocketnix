@@ -2,9 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
@@ -19,9 +16,7 @@ import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
-import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.ShellPage
-import dev.nickolaj.pocketnix.coreui.extraKeyRows
 import dev.nickolaj.pocketnix.coreui.toEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -97,7 +92,7 @@ class GuiUi(
             app = w.app,
             title = w.title,
             origin = w.origin,
-            page = pages.getOrPut(w.key) { ShellPage { context, host -> GuiPage(g, g.pageView(context, host, w)) { KeyRow(it) } } },
+            page = pages.getOrPut(w.key) { ShellPage { context, host -> GuiPage(g, g.pageView(context, host, w), control.config) } },
             menu = { stripWindowMenu(g, w.id, newWindowOf(w.app)) { close(w.id, g) }.map { it.toEntry() } },
             close = { close(w.id, g) },
             setFullscreen = { on -> g.setFullscreen(w.id, on) }
@@ -131,13 +126,5 @@ class GuiUi(
                 ConfirmDialog("End the desktop and every app in it?", onDismiss = dismiss) { g.requestClose(id) }
             }
         }
-    }
-
-    /** The extra keys, typing into [surface] with its own keyboard. */
-    @Composable
-    private fun KeyRow(surface: WindowSurface) {
-        val config by control.config.collectAsState()
-        val ime = surface.ime
-        ExtraKeysBar(rows = extraKeyRows(config), modifiers = ime.modifiers, onKey = ime::extraKey, onKeyboard = ime::toggleKeyboard)
     }
 }

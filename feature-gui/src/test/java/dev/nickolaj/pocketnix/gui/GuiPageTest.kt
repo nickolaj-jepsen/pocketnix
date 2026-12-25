@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,7 +34,7 @@ class GuiPageTest {
         override fun minimize() {}
         override fun fullscreen(on: Boolean) {}
     }
-    private val page = GuiPage(gui, window) {}
+    private val page = GuiPage(gui, window, MutableStateFlow(null))
 
     @Test
     fun onlyATextInputInItsWindowKeepsTheKeyboard() {
@@ -67,7 +68,7 @@ class GuiPageTest {
         val silent = object : GuiBackend by gui {
             override fun still(h: WindowHost, scale: Float, done: (Bitmap?) -> Unit) {}
         }
-        val page = GuiPage(silent, window) {}
+        val page = GuiPage(silent, window, MutableStateFlow(null))
         page.release()
         var answers = 0
         page.still(0.5f) { answers++ }

@@ -66,26 +66,6 @@ internal fun DrawScope.keyboardGlyph(color: Color, hole: Color) {
     drawRect(hole, Offset(w * 0.3f, w * 0.62f), Size(w * 0.4f, w * 0.08f))
 }
 
-/** A pencil pointing down to the left. */
-internal fun DrawScope.pencilGlyph(color: Color) = rotate(45f) {
-    val w = size.width
-    val style = line(w * 0.08f)
-    val (l, r) = w * 0.4f to w * 0.6f
-    drawPath(
-        Path().apply {
-            moveTo(l, w * 0.08f)
-            lineTo(r, w * 0.08f)
-            lineTo(r, w * 0.72f)
-            lineTo(w * 0.5f, w * 0.92f)
-            lineTo(l, w * 0.72f)
-            close()
-        },
-        color,
-        style = style
-    )
-    drawLine(color, Offset(l, w * 0.22f), Offset(r, w * 0.22f), w * 0.08f)
-}
-
 /** ✥: a cross with an arrowhead at each end. */
 internal fun DrawScope.arrowsGlyph(color: Color) {
     val c = center
@@ -188,6 +168,24 @@ fun DrawScope.keyboardOutlineGlyph(color: Color) {
     drawRoundRect(color, Offset(w / 8, w / 4), Size(w * 3 / 4, w / 2), CornerRadius(w * 0.08f), style)
     for (x in listOf(0.29f, 0.46f, 0.63f)) drawCircle(color, style.width / 2, Offset(w * x, w * 0.42f))
     drawLine(color, Offset(w / 3, w * 0.58f), Offset(w * 2 / 3, w * 0.58f), style.width, StrokeCap.Round)
+}
+
+/** An outlined keyboard over a chevron that points down: away with it. */
+fun DrawScope.hideKeyboardGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawRoundRect(color, Offset(w / 8, w * 0.15f), Size(w * 3 / 4, w * 0.46f), CornerRadius(w * 0.08f), style)
+    for (x in listOf(0.29f, 0.46f, 0.63f)) drawCircle(color, style.width / 2, Offset(w * x, w * 0.3f))
+    drawLine(color, Offset(w / 3, w * 0.46f), Offset(w * 2 / 3, w * 0.46f), style.width, StrokeCap.Round)
+    drawPath(
+        Path().apply {
+            moveTo(w * 0.38f, w * 0.75f)
+            lineTo(w * 0.5f, w * 0.87f)
+            lineTo(w * 0.62f, w * 0.75f)
+        },
+        color,
+        style = style
+    )
 }
 
 /** A prompt: a chevron and a cursor. */

@@ -84,7 +84,7 @@ fun TerminalFeature.tabEntries(tab: Tab, canOpen: Boolean, shareTranscript: (Tab
 /** The command palette and the composer, which act on the terminal in front. */
 private fun toolEntries(agentUp: Boolean, composerOpen: Boolean, commands: () -> Unit, toggleComposer: () -> Unit) = listOf(
     MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands),
-    MenuEntry(MENU_COMPOSER, if (composerOpen) "Keys" else "Compose", run = toggleComposer)
+    MenuEntry(MENU_COMPOSER, if (composerOpen) "Close composer" else "Compose", run = toggleComposer)
 )
 
 /** The terminal's entries in the main menu: none with no [terminal] on the agent. */
@@ -126,7 +126,7 @@ class TerminalUi(
 
     override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow
 
-    /** Whether the composer shows under the extra keys. */
+    /** Whether the composer shows between the bar and the keyboard. */
     val composerOpen: StateFlow<Boolean> = _composerOpen.asStateFlow()
 
     fun toggleComposer() {

@@ -33,8 +33,8 @@ pocketnix.guest = {
     };
     defaultProfile = "shell";
 
-    # Pages of keys above the keyboard, in Termux's extra-keys names: swipe sideways
-    # between pages, up on a key for its `popup`. ARROWS opens a pad of the arrow keys.
+    # Keys for the bar while you type, in Termux's extra-keys names. It always has ESC,
+    # CTRL, TAB, ARROWS and ENTER; these come after them. Hold a key for its `popup`.
     extraKeys = [
       ["ESC" "CTRL" "ALT" "TAB" "ARROWS" {key = "/"; popup = "\\";}]
       ["HOME" "END" "PGUP" "PGDN" "F1" "F2" "F3"]
@@ -56,8 +56,12 @@ On the phone:
   1 to 0 for F1 to F10).
 - Scrolled back, a terminal stays on the rows you read while programs print.
   Typing or pasting goes to the newest ones.
-- An extra key repeats while held and sends its `popup` on a swipe up. Sliding
-  off it before that sends nothing.
+- One of the bar's keys repeats while held, or sends its `popup` if it has one. TAB
+  sends Shift+Tab then, and ESC and ENTER go out once, when you let go. Sliding off a key
+  before that sends nothing. In the row of a popped-out window every key repeats, and a
+  swipe up sends the `popup`.
+- Slide off the arrows key towards an arrow to press it, and stay there to repeat it. A
+  tap opens a pad of the four.
 - CTRL and the other modifiers apply to the next key after a tap, and stay on after two.
   Held, one applies to every key until you let go.
 - The composer sends text through the phone keyboard with autocorrect and

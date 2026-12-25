@@ -5,38 +5,46 @@ import kotlin.math.roundToInt
 /** What stands on the strip. */
 internal data class ShellChrome(
     val bar: Boolean,
-    /** The extra keys of the page in front. */
-    val footer: Boolean,
+    /** The bar has the keys of the page in front, with the page's footer under it. */
+    val keys: Boolean,
     /** The bar's keyboard button. */
     val keyboard: Boolean,
-    /** The bar's button to leave the full screen. */
-    val exit: Boolean = false
+    /** The page in front has the whole screen, which the bar is to have a way out of. */
+    val exit: Boolean = false,
+    /** The bar is there only for as long as the keyboard, and comes and goes with it. */
+    val passing: Boolean = false
 )
 
 /**
- * [page] is false for the launcher, whose text fields open the keyboard by themselves: a button there only closes it.
- * [barStays] is a bar over a [fullscreen] page, swiped in or kept for a screen reader, and [typing] a keyboard that's up or on
- * its way in or out.
+ * [page] is false for the launcher, whose text fields open the keyboard by themselves: a button there only closes it. [keys]
+ * is whether the page takes any. [barStays] is a bar over a [fullscreen] page, swiped in or kept for a screen reader, and
+ * [typing] a keyboard that's up or on its way in or out.
  */
-internal fun shellChrome(page: Boolean, fullscreen: Boolean, overview: Boolean, barStays: Boolean, typing: Boolean) = ShellChrome(
-    bar = !fullscreen || overview || barStays,
-    footer = page && typing && !overview,
-    keyboard = typing || (page && !overview),
-    exit = fullscreen && !overview
-)
+internal fun shellChrome(page: Boolean, keys: Boolean, fullscreen: Boolean, overview: Boolean, barStays: Boolean, typing: Boolean): ShellChrome {
+    val stands = !fullscreen || overview || barStays
+    val types = page && keys && typing && !overview
+    return ShellChrome(
+        bar = stands || types,
+        keys = types,
+        keyboard = typing || (page && !overview),
+        exit = fullscreen && !overview,
+        passing = types && !stands
+    )
+}
 
 /** How far up the bar and the footer stand from their place at the screen's bottom, in pixels. A footer below it has a negative one. */
 internal data class Lift(val bar: Int, val footer: Int)
 
 /**
  * The footer stands on the keyboard and the bar on the footer. [ime] is how far the keyboard is in now, of [open]; the footer
- * comes in with it. The bar keeps [gap] free under it, which both of them may cover.
+ * comes in with it, and so does a bar that's [below] its place without it. The bar keeps [gap] free under it, which both of
+ * them may cover.
  */
-internal fun lift(ime: Int, open: Int, footer: Int, gap: Int): Lift {
+internal fun lift(ime: Int, open: Int, footer: Int, gap: Int, below: Int = 0): Lift {
     val part = if (open > 0) (ime.toFloat() / open).coerceIn(0f, 1f) else 0f
     val shown = (footer * part).roundToInt()
     val base = maxOf(ime, gap)
-    return Lift(bar = base - gap + shown, footer = base + shown - footer)
+    return Lift(bar = base - gap + shown - (below * (1 - part)).roundToInt(), footer = base + shown - footer)
 }
 
 /** What's free below the page in front and the bar for the keyboard to cover: [coveredHeight]'s. Under a bar that stays, a [fullscreen] page ends where any other does. */

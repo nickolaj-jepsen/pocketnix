@@ -264,11 +264,12 @@ type Profile struct {
 	Command string `json:"command,omitempty"`
 }
 
-// ExtraKey is one key in a row above the keyboard. Key and Popup use Termux's
-// extra-keys names (ESC, TAB, CTRL, UP, PGUP, F1, …) or a literal character.
+// ExtraKey is one of the keys the app shows while the person types. Key and
+// Popup use Termux's extra-keys names (ESC, TAB, CTRL, UP, PGUP, F1, …) or a
+// literal character.
 type ExtraKey struct {
 	Key string `json:"key"`
-	// Popup is sent on a swipe up from the key.
+	// Popup is a second key on the same button.
 	Popup string `json:"popup,omitempty"`
 	// Label replaces the key's name on the button.
 	Label string `json:"label,omitempty"`

@@ -632,7 +632,7 @@ whenever it changes.
 `text` (app → compositor), `{"type":"text","window":<id>,"text":"…"}`: type
 `text` into `window` as key presses. The app uses it for the keyboard button
 on a window with no enabled text input, and for each character typed while
-the extra keys row holds Ctrl or Alt, so it reaches the client as a key
+one of its own keys has Ctrl or Alt on, so it reaches the client as a key
 combination.
 
 - Keyboard focus moves to `window` first, as for KEY.

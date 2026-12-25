@@ -69,7 +69,8 @@ object ExtraKeys {
         "SPACE" to "␣"
     )
 
-    private fun canonical(name: String): String = name.uppercase().let { aliases[it] ?: it }
+    /** [name] as this vocabulary spells it, for telling whether two are the same key. */
+    internal fun canonical(name: String): String = name.uppercase().let { aliases[it] ?: it }
 
     /** The action for a key name; anything unknown is typed literally. */
     fun action(name: String): KeyAction {
@@ -155,8 +156,8 @@ class Modifiers {
     /** [HELD] for as long as something holds it down, unless it's [LOCKED] too. */
     enum class State { OFF, ONCE, LOCKED, HELD }
 
-    /** What holds a modifier down. Each lets go of its own. */
-    enum class Holder { VOLUME_KEY, TOUCH }
+    /** What holds a modifier down, [PRESS] for a single key that goes with it. Each lets go of its own. */
+    enum class Holder { VOLUME_KEY, TOUCH, PRESS }
 
     private val taps = Modifier.entries.associateWith { State.OFF }.toMutableMap()
 

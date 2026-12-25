@@ -34,7 +34,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,11 +80,11 @@ val defaultExtraKeys = listOf(
 /** The module's rows, or [defaultExtraKeys] while it has declared none. */
 fun extraKeyRows(config: GuestConfig?): List<List<ExtraKey>> = config?.extraKeys?.takeIf { it.isNotEmpty() } ?: defaultExtraKeys
 
-private const val REPEAT_DELAY_MS = 400L
-private const val REPEAT_INTERVAL_MS = 50L
+internal const val REPEAT_DELAY_MS = 400L
+internal const val REPEAT_INTERVAL_MS = 50L
 
 // A touch on the arrows key this soon after its open pad was dismissed is the tap that dismissed it.
-private const val PAD_REOPEN_GUARD_MS = 300L
+internal const val PAD_REOPEN_GUARD_MS = 300L
 
 private val ENTER_ACCENT = Color(0xff7ea6ff)
 
@@ -97,11 +96,8 @@ private val PAD_PADDING = 9.dp
 // Between the pad and the top of the arrows key.
 private val PAD_LIFT = 24.dp
 
-/** The colour of the extra keys' pills on a screen that has one for them; null to darken what they stand on. */
-val LocalExtraKeysPill = staticCompositionLocalOf<Color?> { null }
-
-/** Colours derived from the content colour and the background the bar sits on, so they follow any theme. */
-private class BarColors(val content: Color, background: Color, pill: Color?) {
+/** Colours derived from the content colour and the background the bar sits on, so they follow any theme. A [pill] of null darkens that. */
+internal class BarColors(val content: Color, background: Color, pill: Color? = null) {
     val pill = pill ?: Color.Black.copy(alpha = 0.3f).compositeOver(background)
     val outline = content.copy(alpha = 0.08f)
     val panel = content.copy(alpha = 0.04f).compositeOver(background)
@@ -110,7 +106,7 @@ private class BarColors(val content: Color, background: Color, pill: Color?) {
 
 /**
  * The extra keys, one module row to a page of a swipeable pill, beside a pill
- * of Enter, the phone keyboard and the composer. Tap a key, swipe up for its
+ * of Enter and the phone keyboard. Tap a key, swipe up for its
  * popup, hold to repeat, slide off to cancel; [ExtraKeys.ARROWS] opens the
  * arrow pad. [background] is what the bar is drawn over.
  */
@@ -120,18 +116,16 @@ fun ExtraKeysBar(
     modifiers: Modifiers,
     onKey: (String) -> Unit,
     onKeyboard: () -> Unit,
-    onCompose: (() -> Unit)? = null,
     background: Color = MaterialTheme.colorScheme.background
 ) {
     val content = LocalContentColor.current
-    val pill = LocalExtraKeysPill.current
-    val colors = remember(content, background, pill) { BarColors(content, background, pill) }
+    val colors = remember(content, background) { BarColors(content, background) }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         KeysPill(rows, modifiers, onKey, colors, Modifier.weight(1f).fillMaxHeight())
-        ActionsPill(onKey, onKeyboard, onCompose, colors, Modifier.fillMaxHeight())
+        ActionsPill(onKey, onKeyboard, colors, Modifier.fillMaxHeight())
     }
 }
 
@@ -263,7 +257,7 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
     }
 }
 
-private enum class Pad { CLOSED, HELD, OPEN }
+internal enum class Pad { CLOSED, HELD, OPEN }
 
 /**
  * Where the pad's keys are, relative to the arrows key: [origin] is the pad's
@@ -356,7 +350,7 @@ private fun ArrowsKey(onKey: (String) -> Unit, colors: BarColors, modifier: Modi
         if (pad != Pad.CLOSED) {
             val lift = with(LocalDensity.current) { PAD_LIFT.roundToPx() }
             Popup(
-                popupPositionProvider = remember(geometry, lift) { PadPosition(geometry, lift) },
+                popupPositionProvider = remember(geometry, lift) { PadPosition(lift) { geometry.origin = it } },
                 onDismissRequest = {
                     if (pad == Pad.OPEN) {
                         pad = Pad.CLOSED
@@ -372,18 +366,18 @@ private fun ArrowsKey(onKey: (String) -> Unit, colors: BarColors, modifier: Modi
     }
 }
 
-/** Centres the pad above the arrows key, inside the window, and tells [geometry] where it went. */
-private class PadPosition(private val geometry: PadGeometry, private val lift: Int) : PopupPositionProvider {
+/** Centres the pad [lift] pixels above the arrows key, inside the window, and tells [placed] where that is from the key's top left. */
+internal class PadPosition(private val lift: Int, private val placed: (IntOffset) -> Unit = {}) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
         val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
         val y = (anchorBounds.top - lift - popupContentSize.height).coerceAtLeast(0)
-        geometry.origin = IntOffset(x - anchorBounds.left, y - anchorBounds.top)
+        placed(IntOffset(x - anchorBounds.left, y - anchorBounds.top))
         return IntOffset(x, y)
     }
 }
 
 @Composable
-private fun ArrowPad(hot: String?, onKey: (String) -> Unit, colors: BarColors) {
+internal fun ArrowPad(hot: String?, onKey: (String) -> Unit, colors: BarColors) {
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.shadow(8.dp, shape).background(colors.panel, shape).padding(PAD_PADDING),
@@ -439,15 +433,11 @@ private fun PadKey(key: String, degrees: Float, hot: String?, onKey: (String) ->
 }
 
 @Composable
-private fun ActionsPill(onKey: (String) -> Unit, onKeyboard: () -> Unit, onCompose: (() -> Unit)?, colors: BarColors, modifier: Modifier) {
+private fun ActionsPill(onKey: (String) -> Unit, onKeyboard: () -> Unit, colors: BarColors, modifier: Modifier) {
     Row(modifier.pill(colors).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         ActionButton("Enter", { onKey("ENTER") }) { Canvas(Modifier.size(24.dp)) { enterGlyph(ENTER_ACCENT) } }
         Divider(colors)
         ActionButton("Keyboard", onKeyboard) { Canvas(Modifier.size(24.dp)) { keyboardGlyph(colors.content, colors.pill) } }
-        if (onCompose != null) {
-            Divider(colors)
-            ActionButton("Compose", onCompose) { Canvas(Modifier.size(22.dp)) { pencilGlyph(colors.content) } }
-        }
     }
 }
 

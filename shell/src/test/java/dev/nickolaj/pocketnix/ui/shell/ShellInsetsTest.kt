@@ -49,8 +49,8 @@ class ShellInsetsTest {
 
     @Test
     fun theKeyboardCoversWhatItReachesOverThePadding() {
-        assertEquals(900, coveredHeight(ime = 1000, footer = 150, under = 250))
-        assertEquals("closed", 150, coveredHeight(ime = 0, footer = 150, under = 250))
-        assertEquals("lower than the padding", 0, coveredHeight(ime = 100, footer = 0, under = 250))
+        assertEquals(900, coveredHeight(ime = 1000, over = 150, under = 250))
+        assertEquals("closed", 150, coveredHeight(ime = 0, over = 150, under = 250))
+        assertEquals("lower than the padding", 0, coveredHeight(ime = 100, over = 0, under = 250))
     }
 }

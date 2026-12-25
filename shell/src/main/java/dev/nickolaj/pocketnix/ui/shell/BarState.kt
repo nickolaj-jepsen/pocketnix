@@ -38,9 +38,9 @@ internal fun wanted(strip: Strip, entries: Map<WindowKey, WindowEntry>, column: 
 /** The ticks there is room for: [count] pages from [first] on, and the nearest page past either end that wants to be looked at. */
 data class Ticks(val first: Int, val count: Int, val before: Int? = null, val after: Int? = null)
 
-/** The ticks around page [at] of [pages]. */
-fun ticks(pages: Int, at: Int, wants: Set<Int>): Ticks {
-    val count = pages.coerceIn(0, MAX_TICKS)
+/** The ticks around page [at] of [pages], [most] of them. */
+fun ticks(pages: Int, at: Int, wants: Set<Int>, most: Int = MAX_TICKS): Ticks {
+    val count = pages.coerceIn(0, most)
     val first = (at - count / 2).coerceIn(0, pages.coerceAtLeast(0) - count)
     return Ticks(first, count, wants.filter { it < first }.maxOrNull(), wants.filter { it >= first + count }.minOrNull())
 }
@@ -56,6 +56,12 @@ fun Ticks.spots(at: Int): List<TickSpot> = buildList {
     before?.let { put(it, TICK_DOT, end = true) }
     for (page in first until first + count) put(page, if (page == at) TICK_FOCUSED else TICK)
     after?.let { put(it, TICK_DOT, end = true) }
+}
+
+/** As many of the bar's ticks as [room] dp has place for, with at least the one of the page with the focus. */
+fun BarState.spots(room: Float): List<TickSpot> {
+    val fewer = (MAX_TICKS downTo 1).asSequence().map { ticks(pages, at, wants.keys, most = it).spots(at) }
+    return fewer.firstOrNull { spots -> spots.lastOrNull().let { it == null || it.left + it.width <= room } } ?: fewer.last()
 }
 
 private const val TICK = 12f
