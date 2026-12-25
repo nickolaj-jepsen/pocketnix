@@ -17,6 +17,7 @@ use tracing::warn;
 
 use crate::state::State;
 
+use pocketnix_common::altgr::means_alt;
 use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
 
 #[derive(Deserialize, Default)]
@@ -176,13 +177,9 @@ impl State {
         }
     }
 
-    /// Whether Android's Alt means Alt in `m`. Android sets it for AltGr too, so while AltGr has
-    /// level 3 on, only a held left Alt does.
+    /// [means_alt] in `m`, with the keys held now.
     pub fn means_alt(&self, m: &ModifiersState) -> bool {
-        const KEY_LEFTALT: u32 = 56;
-        const KEY_RIGHTALT: u32 = 100;
-        let altgr = m.iso_level3_shift && self.pressed_keys.contains_key(&KEY_RIGHTALT);
-        !altgr || self.pressed_keys.contains_key(&KEY_LEFTALT)
+        means_alt(m.iso_level3_shift, |k| self.pressed_keys.contains_key(&k))
     }
 
     /// Sets the modifier state and tells the focused client when it changed.
