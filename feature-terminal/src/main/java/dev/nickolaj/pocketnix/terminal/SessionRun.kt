@@ -231,6 +231,9 @@ internal class SessionRun(
 
     fun colorsChanged() = tell { colorsChanged() }
 
+    /** The view moved over the screen; unlike [screenShown], it leaves a hold on. */
+    fun viewMoved() = tell { screenChanged() }
+
     /** The engine's screen may be shown, whatever held it: after its output, or a change of its own. */
     fun screenShown() {
         if (holdTimed) scheduler.cancel(holdTimeout)

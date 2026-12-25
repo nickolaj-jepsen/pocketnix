@@ -13,6 +13,7 @@ import java.util.Base64
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -205,6 +206,109 @@ class GhosttyModelTest {
         assertEquals("line 10", topRow())
         model.scrollToPrompt(1)
         assertEquals("line 10", topRow())
+    }
+
+    private fun lines(range: IntRange) = output(range.joinToString("") { "line $it\r\n" })
+
+    // The last line's end leaves the cursor on a row of its own.
+    private fun assertFollows(last: Int) = assertEquals("line ${last - 4}", topRow())
+
+    private fun countingChanges(): () -> Int {
+        var changes = 0
+        model.listener = object : TerminalModel.Listener {
+            override fun screenChanged() {
+                changes++
+            }
+
+            override fun titleChanged() = Unit
+            override fun finished() = Unit
+            override fun bell() = Unit
+            override fun notify(title: String?, body: String) = Unit
+            override fun copy(text: String) = Unit
+            override fun colorsChanged() = Unit
+        }
+        return { changes }
+    }
+
+    @Test
+    fun outputLeavesAViewInTheScrollbackOnItsTextAndMovesOneAtTheBottom() {
+        lines(1..20)
+        assertFollows(20)
+        model.scroll(-6)
+        assertEquals("line 10", topRow())
+        for (n in 21..40) lines(n..n)
+        output("$ESC[c")
+        assertEquals("line 10", topRow())
+        model.scroll(1000)
+        lines(41..50)
+        assertFollows(50)
+    }
+
+    @Test
+    fun whatTheUserSendsShowsTheBottomAndHasItDrawn() {
+        lines(1..20)
+        val sends = mapOf<String, () -> Unit>(
+            "text" to { model.write("x") },
+            "a key" to { model.key(KeyEvent.KEYCODE_DPAD_UP) },
+            "a paste" to { model.paste("x", submit = false) }
+        )
+        val changes = countingChanges()
+        for ((what, send) in sends) {
+            model.scroll(-6)
+            val before = changes()
+            send()
+            assertFollows(20)
+            assertEquals(what, before + 1, changes())
+            send()
+            assertEquals("$what at the bottom", before + 1, changes())
+        }
+    }
+
+    @Test
+    fun aSelectionKeepsTheViewFromWhatTheUserSends() {
+        lines(1..20)
+        model.scroll(-6)
+        assertTrue(model.selectWord(0, 0))
+        model.write("x")
+        assertEquals("line 10", topRow())
+        model.clearSelection()
+        model.write("x")
+        assertFollows(20)
+    }
+
+    @Test
+    fun aViewWhoseTextIsTrimmedOffStaysAtTheOldestRow() {
+        lines(1..90)
+        model.scroll(-80)
+        for (batch in (91..20_000).chunked(500)) lines(batch.first()..batch.last())
+        val oldest = model.rows(Screen.ACTIVE).first().text.trimEnd()
+        assertNotEquals("line 1", oldest)
+        assertEquals(oldest, topRow())
+        model.write("x")
+        assertFollows(20_000)
+    }
+
+    @Test
+    fun aClearedScrollbackOrAResetBringsTheViewToTheScreen() {
+        for (clear in listOf("$ESC[H$ESC[2J$ESC[3J", "${ESC}c")) {
+            lines(1..20)
+            model.scroll(-6)
+            output(clear)
+            output("new")
+            assertEquals("new", topRow())
+            output("${ESC}c")
+        }
+    }
+
+    @Test
+    fun leavingTheAlternateScreenShowsTheBottom() {
+        lines(1..20)
+        model.scroll(-6)
+        output("$ESC[?1049h")
+        output("$ESC[Hfull screen")
+        assertEquals("full screen", topRow())
+        output("$ESC[?1049l")
+        assertFollows(20)
     }
 
     @Test

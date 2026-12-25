@@ -133,8 +133,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     fun screenChanged() {
         if (!isAttachedToWindow) return
-        // Output brings the view back to the bottom, but not from under a selection.
-        if (!selection.active) model?.scrollToBottom()
         blink.outputArrived()
         postInvalidateOnAnimation()
     }
@@ -289,11 +287,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (!scroller.isFinished) return true
         val tracking = m.mouseTracking
         val velocity = -(velocityY * FLING_SCALE).toInt()
-        if (tracking) {
-            scroller.fling(0, 0, 0, velocity, 0, 0, -grid.rows / 2, grid.rows / 2)
-        } else {
-            scroller.fling(0, grid.topRow, 0, velocity, 0, 0, grid.topRow - grid.scrollOffset, 0)
-        }
+        // The edges are where the terminal is now, not where it was drawn last.
+        pump()
+        val top = if (tracking) -grid.rows / 2 else -grid.scrollOffset
+        val bottom = if (tracking) grid.rows / 2 else -grid.topRow
+        scroller.fling(0, 0, 0, velocity, 0, 0, top, bottom)
         post(
             object : Runnable {
                 private var lastY = 0
@@ -306,7 +304,12 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
                     if (scroller.isFinished) return
                     val more = scroller.computeScrollOffset()
                     val y = scroller.currY
-                    scrollBy(e, if (tracking) y - lastY else y - grid.topRow)
+                    // Output since the start has moved the bottom on, so reaching it is no count of rows.
+                    if (!tracking && velocity > 0 && y == bottom) {
+                        if (m.scrollToBottom()) invalidate()
+                    } else {
+                        scrollBy(e, y - lastY)
+                    }
                     lastY = y
                     if (more) post(this)
                 }
@@ -335,9 +338,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
             else -> {
                 m.scroll(rowsDown)
-                // The frame says where that left the view, so a fling sees it next time round.
                 invalidate()
-                pump()
             }
         }
     }
@@ -486,6 +487,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         val m = model ?: return true
         selection.stop()
         if (client.onKeyDown(keyCode, event)) {
+            // Enter in an ended tab continues it, and what comes is to be seen.
+            if (keyCode == KeyEvent.KEYCODE_ENTER) m.scrollToBottom()
             invalidate()
             return true
         }
@@ -544,7 +547,9 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             down.recycle()
             return true
         }
-        return m.key(keyCode, keyMeta)
+        if (!m.key(keyCode, keyMeta)) return false
+        scroller.abortAnimation()
+        return true
     }
 
     private fun inputCodePoint(source: Int, typed: Int, controlFromEvent: Boolean, leftAltFromEvent: Boolean) {
@@ -578,6 +583,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             }
         }
         if (!Character.isValidCodePoint(codePoint)) return
+        scroller.abortAnimation()
         // Left Alt is an escape first, which readline's Alt+B and Alt+F read.
         m.write((if (alt) "\u001b" else "") + String(Character.toChars(codePoint)))
     }

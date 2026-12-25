@@ -574,9 +574,13 @@ void pn_scroll(pn_term *t, int32_t rows) {
   ghostty_terminal_scroll_viewport(t->term, scroll);
 }
 
-void pn_scroll_to_bottom(pn_term *t) {
+bool pn_scroll_to_bottom(pn_term *t) {
+  bool following = false;
+  ghostty_terminal_get(t->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &following);
+  GhosttySelection selection = {0};
+  if (following || ghostty_terminal_get(t->term, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS) return false;
   GhosttyTerminalScrollViewport scroll = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
-  ghostty_terminal_scroll_viewport(t->term, scroll);
+  return ghostty_terminal_scroll_viewport(t->term, scroll) == GHOSTTY_SUCCESS;
 }
 
 void pn_scroll_to_prompt(pn_term *t, int32_t delta) {

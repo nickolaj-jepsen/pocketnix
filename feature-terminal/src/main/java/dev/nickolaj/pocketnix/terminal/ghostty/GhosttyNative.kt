@@ -72,7 +72,8 @@ internal object GhosttyNative {
     /** Moves the viewport by [rows], up being negative. */
     external fun scroll(handle: Long, rows: Int)
 
-    external fun scrollToBottom(handle: Long)
+    /** Moves the viewport to the bottom, unless there's a selection; true if it moved. */
+    external fun scrollToBottom(handle: Long): Boolean
 
     /** Moves the viewport's top [delta] OSC 133 prompts back (negative) or on; nothing without marks. */
     external fun scrollToPrompt(handle: Long, delta: Int)

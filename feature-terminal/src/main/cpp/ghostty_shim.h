@@ -105,9 +105,12 @@ size_t pn_render(pn_term *t, uint8_t *dst, size_t cap, bool full);
 // Lets go of a program's hold on the screen, for one that's been too long about it.
 void pn_end_hold(pn_term *t);
 
-// Moves the viewport by [rows], up being negative, within the scrollback.
+// Moves the viewport by [rows], up being negative, within the scrollback. There it stays on its text as output comes,
+// or on the oldest row once that text is trimmed off; at the bottom it follows the output.
 void pn_scroll(pn_term *t, int32_t rows);
-void pn_scroll_to_bottom(pn_term *t);
+
+// Moves the viewport to the bottom, unless there's a selection; true if it moved.
+bool pn_scroll_to_bottom(pn_term *t);
 
 // Moves the viewport's top to the prompt [delta] prompts back (negative) or on, of those the shell marked with
 // OSC 133, stopping at the oldest or the active area; nothing without marks.

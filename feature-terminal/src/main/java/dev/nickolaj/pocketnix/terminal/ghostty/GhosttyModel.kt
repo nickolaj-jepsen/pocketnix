@@ -81,12 +81,15 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
         // A hold ended since the last [frame].
         var released = false
 
+        private var alternate = false
+
         override fun take(bytes: ByteArray, count: Int) {
             native(Unit) { GhosttyNative.write(it, bytes, 0, count) }
             takeEvents()
         }
 
         override fun frame(): RunEngine.Frame {
+            leaveScrollback()
             val shown = released
             released = false
             return when {
@@ -94,6 +97,13 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
                 shown -> RunEngine.Frame.HELD_AGAIN
                 else -> RunEngine.Frame.HELD
             }
+        }
+
+        // The primary screen keeps its place in the scrollback under a program's own, which would hide the prompt it left.
+        private fun leaveScrollback() {
+            val was = alternate
+            alternate = alternateScreen
+            if (was && !alternate) scrollToBottom()
         }
 
         override fun endHold() = native(Unit, GhosttyNative::endHold)
@@ -140,7 +150,13 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
         title = native(null, GhosttyNative::title)?.let { String(it) }
     }
 
-    override fun write(text: String) = run.send(text.toByteArray())
+    override fun write(text: String) = sendTyped(text.toByteArray())
+
+    // Shows what's typed. The alternate screen has no scrollback, so a scroll sent there as arrow keys moves nothing.
+    private fun sendTyped(bytes: ByteArray) {
+        run.send(bytes)
+        if (scrollToBottom()) run.viewMoved()
+    }
 
     override fun paste(text: String, submit: Boolean): Boolean {
         val bracketed = synchronized(lock) {
@@ -155,7 +171,7 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
 
     override fun key(keyCode: Int, metaState: Int): Boolean {
         val code = native(null) { GhosttyNative.key(it, keyCode, metaState) } ?: return false
-        run.send(code)
+        sendTyped(code)
         return true
     }
 
@@ -205,7 +221,7 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
 
     internal fun scroll(rows: Int) = native(Unit) { GhosttyNative.scroll(it, rows) }
 
-    internal fun scrollToBottom() = native(Unit, GhosttyNative::scrollToBottom)
+    internal fun scrollToBottom(): Boolean = native(false, GhosttyNative::scrollToBottom)
 
     internal fun scrollToPrompt(delta: Int) = native(Unit) { GhosttyNative.scrollToPrompt(it, delta) }
 
