@@ -30,8 +30,15 @@ class WindowKeyboardTest {
             up = false
         }
 
-        override fun post(block: () -> Unit) {
+        override fun post(delayMs: Long, block: () -> Unit) {
             posted += block
+        }
+
+        /** Whatever was posted is due. */
+        fun settle() {
+            val due = posted.toList()
+            posted.clear()
+            for (block in due) block()
         }
     }
 
@@ -46,6 +53,7 @@ class WindowKeyboardTest {
         keyboard.sessionStarted()
         assertEquals(listOf("focus", "show"), phone.calls)
         keyboard.sessionEnded()
+        phone.settle()
         assertFalse(phone.up)
     }
 
@@ -54,6 +62,7 @@ class WindowKeyboardTest {
         keyboard.toggle()
         keyboard.sessionStarted()
         keyboard.sessionEnded()
+        phone.settle()
         assertTrue(phone.up)
     }
 
@@ -74,7 +83,45 @@ class WindowKeyboardTest {
         phone.calls.clear()
         keyboard.sessionEnded()
         keyboard.toggle()
+        phone.settle()
         assertEquals(emptyList<String>(), phone.calls)
+    }
+
+    @Test
+    fun movingToAnotherFieldKeepsTheKeyboardUp() {
+        keyboard.sessionStarted()
+        keyboard.sessionEnded()
+        keyboard.sessionStarted()
+        phone.settle()
+        assertFalse("hide" in phone.calls)
+    }
+
+    @Test
+    fun theButtonOverridesAHideThatWaits() {
+        keyboard.sessionStarted()
+        keyboard.sessionEnded()
+        phone.up = false
+        keyboard.toggle()
+        phone.settle()
+        assertTrue(phone.up)
+    }
+
+    @Test
+    fun aHideThatWaitsIsNotTheNextPages() {
+        keyboard.sessionStarted()
+        keyboard.sessionEnded()
+        page(focused = false)
+        page(focused = true)
+        phone.settle()
+        assertFalse("hide" in phone.calls)
+    }
+
+    @Test
+    fun aWindowThatGoesHidesTheKeyboardAtOnce() {
+        keyboard.sessionStarted()
+        keyboard.sessionEnded()
+        keyboard.release()
+        assertFalse(phone.up)
     }
 
     @Test
@@ -85,6 +132,7 @@ class WindowKeyboardTest {
         keyboard.touched()
         keyboard.sessionStarted()
         keyboard.sessionEnded()
+        phone.settle()
         assertFalse(phone.up)
     }
 

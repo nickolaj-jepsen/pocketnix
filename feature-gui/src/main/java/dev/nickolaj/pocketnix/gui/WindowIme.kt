@@ -80,8 +80,8 @@ internal class WindowIme(
                 imm.hideSoftInputFromWindow(view.windowToken, 0)
             }
 
-            override fun post(block: () -> Unit) {
-                main.post { guard("window ${window.u}: keyboard", block) }
+            override fun post(delayMs: Long, block: () -> Unit) {
+                main.postDelayed({ guard("window ${window.u}: keyboard", block) }, delayMs)
             }
         },
         mayType
@@ -395,6 +395,7 @@ internal class WindowIme(
 
     fun release() {
         main.removeCallbacks(resync)
+        keyboard.release()
         generation++
     }
 

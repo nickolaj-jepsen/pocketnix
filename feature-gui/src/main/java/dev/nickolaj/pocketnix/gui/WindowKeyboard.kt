@@ -17,8 +17,8 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
         fun show()
         fun hide()
 
-        /** Runs [block] on the main thread, later. */
-        fun post(block: () -> Unit)
+        /** Runs [block] on the main thread, [delayMs] later. */
+        fun post(delayMs: Long, block: () -> Unit)
     }
 
     // Opened with the button, so a session's end leaves it up.
@@ -31,16 +31,37 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
     // The keyboard button's show (or hide) waiting for window focus.
     private var pending: Boolean? = null
 
+    // The hide a session's end has waiting, replaced or cleared by what comes first.
+    private var hiding: Any? = null
+
     /** The window's client focused a text input. */
     fun sessionStarted() {
+        hiding = null
         if (!allowed()) return
         phone.focusView()
         if (restore != false) phone.show()
         restore = null
     }
 
+    /**
+     * The text input lost the focus. Between two fields of one app there is a
+     * moment with neither, so the keyboard goes only if no session follows.
+     */
     fun sessionEnded() {
+        if (userOpened || !allowed()) return
+        val token = Any()
+        hiding = token
+        phone.post(END_SETTLE_MS) { if (hiding === token) hideNow() }
+    }
+
+    private fun hideNow() {
+        hiding = null
         if (!userOpened && allowed()) phone.hide()
+    }
+
+    /** The window goes: a hide that was waiting has nothing left to wait for. */
+    fun release() {
+        if (hiding != null) hideNow()
     }
 
     /** See [WindowIme.toggleKeyboard]. */
@@ -52,6 +73,7 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
     private fun set(show: Boolean) {
         if (!allowed()) return
         userOpened = show
+        hiding = null
         if (!show) return phone.hide()
         restore = null
         phone.focusView()
@@ -70,16 +92,22 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
         if (!focused) return
         pending = null
         // While focus listeners run, the IMM may not serve the view yet.
-        phone.post { if (phone.windowFocused) set(show) }
+        phone.post(0) { if (phone.windowFocused) set(show) }
     }
 
     /** The window's page gained or lost the strip's focus. A text input it had before doesn't bring the keyboard back. */
     fun pageFocus(focused: Boolean) {
+        hiding = null
         if (focused) restore = false else userOpened = false
     }
 
     /** A touch went down on the window: a text field it focuses brings the keyboard up. */
     fun touched() {
         restore = null
+    }
+
+    private companion object {
+        // Longer than a client takes to focus its next field.
+        const val END_SETTLE_MS = 200L
     }
 }
