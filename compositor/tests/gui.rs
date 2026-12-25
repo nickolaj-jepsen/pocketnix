@@ -95,16 +95,23 @@ const RELEASED: u8 = 0x11;
 const BTN_LEFT: u32 = 0x110;
 const KEY_2: u32 = 3;
 const KEY_A: u32 = 30;
+const KEY_LEFTSHIFT: u32 = 42;
 const KEY_LEFTALT: u32 = 56;
+const KEY_CAPSLOCK: u32 = 58;
+const KEY_NUMLOCK: u32 = 69;
 const KEY_KP7: u32 = 71;
 const KEY_RIGHTALT: u32 = 100;
 
+const MOD_SHIFT: u8 = 1 << 0;
 const MOD_CTRL: u8 = 1 << 1;
 const MOD_ALT: u8 = 1 << 2;
 const MOD_CAPS: u8 = 1 << 4;
 const MOD_NUM: u8 = 1 << 5;
 /// Alt in wl_keyboard's modifier masks: Mod1, whose bit every keymap shares.
 const HELD_ALT: u32 = 1 << 3;
+/// Caps Lock and Num Lock there: Lock and Mod2.
+const LOCKED_CAPS: u32 = 1 << 1;
+const LOCKED_NUM: u32 = 1 << 4;
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + TIMEOUT;
@@ -353,7 +360,11 @@ impl App {
     }
 
     fn keyboard_layout(&mut self, layout: &str) {
-        self.send_json(json!({"type": "keyboard-layout", "layout": layout, "variant": ""}));
+        self.keyboard_variant(layout, "");
+    }
+
+    fn keyboard_variant(&mut self, layout: &str, variant: &str) {
+        self.send_json(json!({"type": "keyboard-layout", "layout": layout, "variant": variant}));
     }
 
     /// Hands back every PAGES commit's slot kept so far.
@@ -2186,8 +2197,13 @@ fn keymap_has(keymap: &str, sym: u32) -> bool {
 
 /// A compositor in its default layout, `us`, and a client with the keyboard.
 fn start_typing(name: &str) -> (Compositor, App, Pattern, u32) {
+    start_typing_with(name, "")
+}
+
+/// As [start_typing], with the XKB `options` in every layout.
+fn start_typing_with(name: &str, options: &str) -> (Compositor, App, Pattern, u32) {
     let compositor = Compositor::start_with(name, |cmd| {
-        cmd.env_remove("XKB_DEFAULT_LAYOUT").env_remove("XKB_DEFAULT_VARIANT");
+        cmd.env_remove("XKB_DEFAULT_LAYOUT").env_remove("XKB_DEFAULT_VARIANT").env("XKB_DEFAULT_OPTIONS", options);
     });
     let mut app = connect_ready(&compositor);
     app.sync();
@@ -2282,6 +2298,81 @@ fn text_typed_while_alt_is_on_keeps_it() {
     assert_eq!(next_presses(&mut client, 3), [(0x32, true), (0x40, true), (0x0100_8a9e, true)]);
     client.roundtrip();
     assert_eq!(client.state.mods_depressed, HELD_ALT);
+}
+
+/// The key events `client` got since the last call, and the locks it has on.
+fn since(app: &mut App, client: &mut Pattern) -> (Vec<(u32, u32)>, u32) {
+    app.sync();
+    client.roundtrip();
+    (std::mem::take(&mut client.state.keys), client.state.mods_locked)
+}
+
+fn taps(keys: &[u32]) -> Vec<(u32, u32)> {
+    keys.iter().flat_map(|k| [(*k, 1), (*k, 0)]).collect()
+}
+
+#[test]
+fn a_locks_key_turns_it_on_and_off() {
+    let (_compositor, mut app, mut client, window) = start_typing("locks");
+    for (mods, keys, locked) in [
+        (MOD_CAPS, &[KEY_CAPSLOCK][..], LOCKED_CAPS),
+        (MOD_CAPS | MOD_SHIFT | MOD_CTRL, &[], LOCKED_CAPS),
+        (MOD_NUM | MOD_SHIFT | MOD_CTRL, &[KEY_CAPSLOCK, KEY_NUMLOCK], LOCKED_NUM),
+        (0, &[KEY_NUMLOCK], 0),
+        (0, &[], 0),
+    ] {
+        app.modifiers(window, mods);
+        assert_eq!(since(&mut app, &mut client), (taps(keys), locked), "for {mods:#b}");
+    }
+}
+
+#[test]
+fn a_locks_key_that_is_another_key_isnt_tapped() {
+    for option in ["ctrl:nocaps", "caps:escape", "caps:ctrl_modifier", "caps:escape_shifted_capslock"] {
+        let (_compositor, mut app, mut client, window) = start_typing_with(&format!("no-lock-{}", &option[5..]), option);
+        // Shift's own key too, as it may be what puts the lock on Caps Lock's.
+        app.modifiers(window, MOD_CAPS);
+        app.key(window, KEY_LEFTSHIFT, true);
+        app.modifiers(window, MOD_CAPS | MOD_SHIFT);
+        app.key(window, KEY_LEFTSHIFT, false);
+        app.modifiers(window, MOD_CAPS | MOD_NUM);
+        assert_eq!(since(&mut app, &mut client), (taps(&[KEY_LEFTSHIFT, KEY_NUMLOCK]), LOCKED_NUM), "{option}");
+    }
+    let (_compositor, mut app, mut client, window) = start_typing("no-lock-layout");
+    for variant in [("us", "colemak"), ("de", "neo")] {
+        app.keyboard_variant(variant.0, variant.1);
+        app.modifiers(window, MOD_CAPS);
+        assert_eq!(since(&mut app, &mut client), (vec![], 0), "{variant:?}");
+    }
+    app.modifiers(window, MOD_CAPS | MOD_NUM);
+    assert_eq!(since(&mut app, &mut client), (vec![], 0), "Num Lock's key is Tab in Neo");
+}
+
+#[test]
+fn a_lock_the_guest_turned_on_its_own_way_stays() {
+    let (_compositor, mut app, mut client, window) = start_typing_with("own-lock", "caps:escape_shifted_capslock");
+    app.key(window, KEY_LEFTSHIFT, true);
+    app.key(window, KEY_CAPSLOCK, true);
+    app.key(window, KEY_CAPSLOCK, false);
+    app.modifiers(window, MOD_CAPS | MOD_SHIFT);
+    app.key(window, KEY_LEFTSHIFT, false);
+    app.modifiers(window, MOD_CAPS);
+    assert_eq!(since(&mut app, &mut client).1, LOCKED_CAPS);
+    // Android's goes off with the key that is Escape here.
+    app.modifiers(window, 0);
+    app.modifiers(window, MOD_SHIFT);
+    assert_eq!(since(&mut app, &mut client), (vec![], LOCKED_CAPS));
+}
+
+#[test]
+fn a_locks_key_that_shift_makes_another_waits_for_it() {
+    let (_compositor, mut app, mut client, window) = start_typing_with("shifted-num", "keypad:pointerkeys");
+    app.modifiers(window, MOD_SHIFT);
+    app.modifiers(window, MOD_SHIFT | MOD_NUM);
+    assert_eq!(since(&mut app, &mut client), (vec![], 0));
+    app.modifiers(window, MOD_NUM);
+    app.modifiers(window, MOD_NUM);
+    assert_eq!(since(&mut app, &mut client), (taps(&[KEY_NUMLOCK]), LOCKED_NUM));
 }
 
 #[test]

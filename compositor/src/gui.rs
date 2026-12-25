@@ -42,6 +42,7 @@ use tracing::warn;
 
 use crate::emitter::Emitter;
 use crate::emitter::GuiEmitter;
+use crate::keyboard::LOCKS;
 use crate::keyboard::TextMsg;
 use crate::protocol;
 use crate::protocol::Fields;
@@ -929,28 +930,15 @@ impl State {
     }
 
     /// Android's metaState as is, except AltGr's Alt ([Self::means_alt]):
-    /// locks are toggled with their keys, held modifiers set on the XKB state
-    /// directly, since the app may send them without any key event.
+    /// locks are toggled with their keys ([Self::tap_lock]), held modifiers set
+    /// on the XKB state directly, since the app may send them without any key event.
     fn modifiers(&mut self, window: u32, mods: u8) {
-        const KEY_CAPSLOCK: u32 = 58;
-        const KEY_NUMLOCK: u32 = 69;
         if !self.focus_window(window) {
             return;
         }
         let Some(keyboard) = self.seat.get_keyboard() else { return };
-        let current = keyboard.modifier_state();
-        for (want, have, key) in [
-            (mods & protocol::MOD_CAPS != 0, current.caps_lock, KEY_CAPSLOCK),
-            (mods & protocol::MOD_NUM != 0, current.num_lock, KEY_NUMLOCK),
-        ] {
-            if want != have {
-                for state in [KeyState::Pressed, KeyState::Released] {
-                    let time = self.time_ms();
-                    keyboard.input::<(), _>(self, (key + 8).into(), state, SERIAL_COUNTER.next_serial(), time, |_, _, _| {
-                        FilterResult::Forward
-                    });
-                }
-            }
+        for lock in &LOCKS {
+            self.tap_lock(&keyboard, lock, mods & lock.bit != 0);
         }
         let mut m = keyboard.modifier_state();
         let want = (

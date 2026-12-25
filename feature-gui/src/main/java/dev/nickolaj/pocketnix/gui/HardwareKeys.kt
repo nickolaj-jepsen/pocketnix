@@ -23,7 +23,7 @@ internal class HardwareKeys(private val window: Int, private val guest: GuestMod
             EvdevKeys.isLock(keyCode) -> if (down) listOf(key) else listOf(key, guest.tell(window, mods))
 
             // The press may be the first the window hears of a modifier held or a lock turned elsewhere. Never say it twice:
-            // where the guest's layout has Ctrl or BackSpace on Caps Lock's key, MODIFIERS lets go of it or types it.
+            // where the guest's layout has Ctrl on Caps Lock's key, MODIFIERS lets go of it.
             down && !EvdevKeys.isModifier(keyCode) -> listOfNotNull(guest.tellChanged(window, mods), key)
 
             else -> listOfNotNull(key, guest.tellChanged(window, mods))

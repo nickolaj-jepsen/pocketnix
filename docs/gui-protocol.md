@@ -548,9 +548,13 @@ its zoom transform before sending it.
   held in a dialog as it changes windows is pressed in both.
 - MODIFIERS is Android's `metaState` as is. The app sends it before the KEY of
   a hardware key's press, and only when the guest hasn't heard it: a layout may
-  have Ctrl or BackSpace on KEY 58, and each MODIFIERS would let go of the one,
-  or press the other while Caps Lock is on. On a new connection the guest has
-  heard nothing.
+  have Ctrl on KEY 58, and each MODIFIERS would let go of it. On a new
+  connection the guest has heard nothing.
+- The compositor turns a lock on or off by tapping its key, KEY 58 for caps
+  lock and 69 for num lock, and only where that key toggles the lock, both by
+  itself and with what's held. In a layout with something else there (Ctrl,
+  Escape, or the lock with Shift alone), the lock is the guest's own and
+  MODIFIERS leaves it as it is.
 - A modifier's or a lock's own KEY goes first, and MODIFIERS follows once
   Android's state has changed, for a lock always at the release. A release that
   Android cancels goes alone, as its `metaState` is the press's.

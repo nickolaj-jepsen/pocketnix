@@ -15,6 +15,7 @@ use smithay::utils::SERIAL_COUNTER;
 use tracing::info;
 use tracing::warn;
 
+use crate::protocol;
 use crate::state::State;
 
 use pocketnix_common::altgr::means_alt;
@@ -33,6 +34,18 @@ pub struct TextMsg {
     pub window: u32,
     pub text: String,
 }
+
+/// A lock MODIFIERS has a `bit` for, and the KEY code that is it in an ordinary layout.
+pub struct Lock {
+    pub bit: u8,
+    key: u32,
+    state: fn(&mut ModifiersState) -> &mut bool,
+}
+
+pub const LOCKS: [Lock; 2] = [
+    Lock { bit: protocol::MOD_CAPS, key: 58, state: |m| &mut m.caps_lock },
+    Lock { bit: protocol::MOD_NUM, key: 69, state: |m| &mut m.num_lock },
+];
 
 impl State {
     /// The `keyboard-layout` message: `""` is the compositor's own default.
@@ -175,6 +188,44 @@ impl State {
         if stroke.mods.is_some() {
             self.set_modifiers(keyboard, saved);
         }
+    }
+
+    /// Taps `lock`'s key if that turns the lock to `on`.
+    pub fn tap_lock(&mut self, keyboard: &KeyboardHandle<State>, lock: &Lock, on: bool) {
+        if *(lock.state)(&mut keyboard.modifier_state()) == on || !self.has_lock_key(keyboard, lock) {
+            return;
+        }
+        for state in [KeyState::Pressed, KeyState::Released] {
+            let (serial, time) = (SERIAL_COUNTER.next_serial(), self.time_ms());
+            keyboard.input::<(), _>(self, (lock.key + EVDEV_OFFSET).into(), state, serial, time, |_, _, _| {
+                FilterResult::Forward
+            });
+        }
+    }
+
+    /// Whether a tap of `lock`'s key toggles it, both by itself and with what's held now. A layout
+    /// may have Ctrl there, even one whose keysym is Caps_Lock, or the lock with Shift alone.
+    fn has_lock_key(&mut self, keyboard: &KeyboardHandle<State>, lock: &Lock) -> bool {
+        let key = (lock.key + EVDEV_OFFSET).into();
+        keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // SAFETY: the keymap and state references don't outlive this closure.
+            let (keymap, live) = unsafe { (xkb.keymap(), xkb.state()) };
+            let held = live.serialize_mods(xkb::STATE_MODS_DEPRESSED);
+            let locked = live.serialize_mods(xkb::STATE_MODS_LOCKED);
+            let group = live.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
+            [0, held].into_iter().all(|held| {
+                let mut scratch = xkb::State::new(keymap);
+                scratch.update_mask(held, 0, locked, 0, 0, group);
+                let mut m = ModifiersState::default();
+                m.update_with(&scratch);
+                let before = *(lock.state)(&mut m);
+                scratch.update_key(key, xkb::KeyDirection::Down);
+                scratch.update_key(key, xkb::KeyDirection::Up);
+                m.update_with(&scratch);
+                *(lock.state)(&mut m) != before
+            })
+        })
     }
 
     /// [means_alt] in `m`, with the keys held now.

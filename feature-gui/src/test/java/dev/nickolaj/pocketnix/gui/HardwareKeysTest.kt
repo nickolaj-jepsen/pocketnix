@@ -94,7 +94,7 @@ class HardwareKeysTest {
         assertEquals(listOf("mods $MOD_CAPS", "H down"), sent { s.press(Key.H, CAPS) })
         assertEquals(emptyList<String>(), sent { s.press(Key.H, CAPS, repeat = true) })
         assertEquals(listOf("H up"), sent { s.release(Key.H, CAPS) })
-        assertEquals("the guest's BackSpace may be on Caps Lock's key", listOf("H down"), sent { s.press(Key.H, CAPS) })
+        assertEquals("the guest's Ctrl may be on Caps Lock's key", listOf("H down"), sent { s.press(Key.H, CAPS) })
     }
 
     @Test
