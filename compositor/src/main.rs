@@ -3,15 +3,18 @@
 //! protocol (docs/gui-protocol.md), as Android windows.
 
 mod apps;
+mod commit;
 mod damage;
 mod emitter;
 mod flush;
 mod gui;
 mod guestram;
+mod handlers;
 mod icons;
 mod keyboard;
 mod launch;
 mod launcher;
+mod pacer;
 mod popup;
 mod protocol;
 mod scene;

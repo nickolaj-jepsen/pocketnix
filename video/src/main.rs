@@ -14,6 +14,7 @@ mod proto;
 mod stream;
 mod touch;
 mod wl;
+mod wl_dispatch;
 
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
