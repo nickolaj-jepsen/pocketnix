@@ -35,7 +35,7 @@ flowchart TB
 |---|---|
 | `app/` | The Android app (Kotlin, Compose), with the other modules under "App modules" beside it. |
 | `terminal-emulator/`, `terminal-view/` | Termux's terminal libraries, changed to run over a stream instead of a local subprocess. Each changed file says so ([Provenance](development.md#provenance)). |
-| `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI), sharing `internal/protocol`; and `pocketnix-sandbox` (guest), which shares nothing with them, so that changing it rebuilds no image. |
+| `go/` | One Go module: `pocketnix-agent` (guest), `pocketnix-guest` (guest-side CLI), `pocketnix` (host CLI, using `internal/control` for the adb control client and dump parsers), sharing `internal/protocol`; and `pocketnix-sandbox` (guest), which shares nothing with them, so that changing it rebuilds no image. |
 | `compositor/` | The guest's Wayland compositor (Rust, Smithay, started from wprs). |
 | `video/` | The guest's video bridge (Rust, x264): a headless desktop as an H.264 stream ([video protocol](video-protocol.md)). Also the encoder program the compositor runs for per-window video, as x264 is GPL and the compositor isn't, and `pocketnix-touch`, the system service that holds the desktop's touchscreen. |
 | `rust/pocketnix-common/` | What the compositor and the video bridge share in Rust: socket activation and handover, framing and xkb helpers. |
@@ -51,15 +51,16 @@ more of the agent's stream kinds on the app side, and each engine has one.
 |---|---|
 | `:build-logic` | An included build of convention plugins: the shared `android {}` defaults, and the APK's third-party notices. |
 | `:core` | The agent link and the constants generated from `nix/wire.nix`, `ControlChannel`, `VmState`, `VmEngine` and its capabilities, `ConsoleLog`, the `Feature`/`FeatureHost` API, the `Knob` type, guest records, `guard`, the app's visibility signal, `AppInfo`, `GuestRam` with its native part, and what several modules share of the Android app: its icon and name, the VM's and the guest's notification channels, the main activity's name, and `ForegroundKeeper`, the rules every foreground service keeps. |
-| `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, and the drawing of features' UI contributions. |
+| `:core-ui` | The theme, `ExtraKeysBar`, `ExtraKeys`/`FnKeys`, `MenuAction`, `PlanAsk`, shared chrome (`RevealGesture`, `BarGlyphs`, `WindowIcons`), and the drawing of features' UI contributions. |
+| `:shell` | The generic window-strip shell engine: `ShellRoot`, `ShellUiState`, `StripStore`, `StripView`, `PagePool`, `StripTouchHandler` and `ShellHost`. |
 | `:testing` | FakeAgent and the other JVM test fixtures. |
 | `:engine-disk` | `DiskImage`, `DiskLock`, which says who may touch it across the app's processes, `Checkpoint`, a copy of it to go back to, whose every step a kill of the app may follow, `BootMenu` and `LocalVmLifecycle`, shared by the engines that boot a local disk. |
 | `:engine-avf`, `:engine-remote`, `:engine-qemu` | One engine each: AVF, through reflection since the API is `@SystemApi`, all of it behind `AvfPlatform` so the lifecycle runs on a JVM, with its permissions, its `uses-feature` and its hidden-API prefixes; a remote agent, over SSH, or over plain TCP in debug builds; QEMU under TCG, as child processes of the app, on the same disk image as AVF. |
 | `:feature-terminal`, `:feature-gui`, `:feature-forward`, `:feature-files`, `:feature-hostfs`, `:feature-host`, `:feature-audio`, `:feature-notify`, `:feature-managed` | One feature each, except that `:feature-files` also holds the clipboard's, with the consent a remote needs for it (`ClipboardConsent`). `:feature-terminal` holds two terminal engines, libghostty-vt's, which a tab opens on by default, and Termux's, which the `terminal.engine` knob brings back and which stands in where the library is missing, and `:feature-gui` the GUI backends (`GuiBackend`; the `gui.backend` knob picks). |
-| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `MainActivity` with the shell (`ShellRoot`), `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `JobRunner` with `GuestJobService`, which start the VM for the guest's jobs, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
+| `:app` | `AppFeatures` and `AppEngines` with the explicit lists of features and engines, `PocketnixApp` with the hidden-API exemption registry, `Vm` as a thin host, `ServiceKeeper`, `DebugDiagnostics`, `MainActivity` hosting the shell through `AppShellHost`, `SettingsDialog`, `AboutDialog` with `LicencesDialog`, `ControlActivity`, `ControlProvider`, `ProvisionProvider`, `VmService`, `VmHostService` and `MainKeepService` with the `vmproc` package, which run the local VM in a process of its own, `VmTileService`, `BootReceiver`, `JobRunner` with `GuestJobService`, which start the VM for the guest's jobs, `StopActivity`, and `GuestNotifications`, whose receiver is a component in the root package. |
 
-- Feature modules depend on `:core` and `:core-ui`, never on each other;
-  `:feature-terminal` also on the vendored terminal modules. Engine modules
+- Feature modules and `:shell` depend on `:core` and `:core-ui`, never on each
+  other; `:feature-terminal` also on the vendored terminal modules. Engine modules
   depend on `:core` and `:engine-disk` only. Any module may use `:testing` for
   its tests, and `:app` may depend on everything. External libraries are
   free. `checks.<system>.module-deps` enforces this, from its rules in
@@ -131,9 +132,14 @@ agent and the app each list theirs.
   predicate's to decide.
 - UI: `Feature.ui` (`core.FeatureUi`) contributes to the main screen, which
   draws the union. No contributor can state its place among the others', so
-  `mainUiOrder` in `:app` holds it. The main screen is `ShellRoot`, a strip of
-  the `FeatureUi.windows`; their order is `StripStore`'s, as it follows where each
-  window came from and is kept for each guest.
+  `mainUiOrder` in `:app` holds it. The main screen is `ShellRoot` (in `:shell`),
+  a strip of the `FeatureUi.windows`; their order is `StripStore`'s, as it
+  follows where each window came from and is kept for each guest. Features ask
+  the strip to focus a window via `FeatureUi.focusRequests`; `WindowEntry.setFullscreen`
+  and `MenuEntry.appWide` let `:shell` handle fullscreen toggles and app-wide
+  menu entries without knowing feature types.
+- Stats: a feature may override `Feature.stats` to expose debug metrics under
+  its id in `DebugDiagnostics.debugStats` (`ControlProvider /stats`).
 - What a feature keeps of the active guest beyond its link follows a switch
   through `core.GuestScoped`.
 - Activities and providers in a feature module reach their feature through the
