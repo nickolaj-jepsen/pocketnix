@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WindowFitTest {
@@ -56,14 +55,20 @@ class WindowFitTest {
     }
 
     @Test
-    fun theLogicalMinimumNeverComesOutBelowTheClients() {
-        // Sizes on the wire are round(logical × scale): undoing that must give back at least the logical size.
-        for (scale in listOf(0.5f, 1f, 1.3125f, 1.96875f, 2.625f, 3.5f)) {
+    fun theLogicalMinimumComesBackAsTheClientGaveIt() {
+        // Sizes on the wire are round(logical × scale).
+        for (scale in listOf(1f, 1.3125f, 1.96875f, 2.625f, 3.5f)) {
             for (logical in 1..900) {
-                val got = WindowFit.logical((logical * scale).roundToInt(), scale)
-                assertTrue("$logical at $scale came back as $got", got >= logical && got <= logical + 1)
+                assertEquals("at $scale", logical.toFloat(), WindowFit.logical((logical * scale).roundToInt(), scale), 0f)
             }
         }
+    }
+
+    @Test
+    fun aMinimumThatStaysPutGivesOneFit() {
+        // 500 × 2.625 rounds up on the wire, and at the scale 501 would give, back down.
+        val first = fit(1f, 1313, 2000, WindowFit.logical((500 * density).roundToInt(), density))
+        assertEquals(first, fit(1f, 1313, 2000, WindowFit.logical((500 * first).roundToInt(), first)), 0f)
     }
 
     @Test

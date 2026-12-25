@@ -84,7 +84,9 @@ same way.
 
 - `phone` uses Android's density; `compact` and `desktop` shrink it.
 - If a window's minimum size doesn't fit, the app lowers that window's scale,
-  but not below the `desktop` factor.
+  but not below the `desktop` factor. Some apps' minimum moves with the scale
+  (Firefox's does), so the app waits for it to settle and then holds the scale
+  until the window's size or preset changes (`FitHold`).
 - Pinch zoom magnifies and pans without changing the app's layout.
 - Changes made in the window menu override the module's defaults per app,
   with a "Reset to config".

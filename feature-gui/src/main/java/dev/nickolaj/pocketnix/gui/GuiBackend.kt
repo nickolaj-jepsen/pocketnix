@@ -140,7 +140,10 @@ interface WindowSession {
 
     fun inputMode(id: Int): InputMode
 
-    /** The window's scale for a view of [width] by [height]. */
+    /** The scale window [id]'s preset gives it, before any fit. */
+    fun presetScale(id: Int, density: Float): Float
+
+    /** The scale at which the window fits a view of [width] by [height] now; [FitHold] says when to take it. */
     fun fitScale(id: Int, width: Int, height: Int, density: Float): Float
 
     /** The guest's size of window [id], in window pixels. */

@@ -6,8 +6,8 @@ import androidx.core.content.edit
 import dev.nickolaj.pocketnix.agent.GuiAppSettings
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.GuestRecord
-import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 /** A window's size preset: its scale is the display's density times [factor] (docs/gui.md, Size). */
@@ -172,10 +172,67 @@ object WindowFit {
 
     /**
      * A client's logical size from [pixels] computed at [scale]: xdg sizes
-     * are whole logical pixels, and the wire's rounding is undone upwards,
-     * so the fit never gives the client less than it asked for.
+     * are whole logical pixels, and above a scale of 1 the wire's rounding is
+     * undone exactly. An answer that moved with the scale would move the fit.
      */
-    fun logical(pixels: Int, scale: Float): Float = if (pixels <= 0 || scale <= 0f) 0f else ceil(pixels / scale - ROUNDING_SLACK).coerceAtLeast(1f)
+    fun logical(pixels: Int, scale: Float): Float = if (pixels <= 0 || scale <= 0f) 0f else (pixels / scale).roundToInt().coerceAtLeast(1).toFloat()
+}
 
-    private const val ROUNDING_SLACK = 0.01f
+/**
+ * A window's scale from one fit to the next. A client's minimum can move with
+ * the scale it's given (Firefox's does), so taking each new fit at once never
+ * ends: the two chase each other. A new view size or preset is fitted at once;
+ * for the same one, only a fit that has held for [SETTLE_MS] counts. The scale
+ * goes back up only for a minimum that has become much smaller, and no more
+ * once a client has answered that with a larger one.
+ */
+internal class FitHold {
+    /** What the window is fitted to: its view's size, the phone keyboard left out, and the scale its preset gives. */
+    data class Basis(val width: Int, val height: Int, val preferred: Float)
+
+    private var basis: Basis? = null
+    private var scale = 0f
+    private var raisedAt: Long? = null
+    private var chased = false
+
+    // The other fit asked for, and since when; 0 for none.
+    private var wanted = 0f
+    private var since = 0L
+
+    /** The scale to use at [now] (milliseconds) for [fit], what [WindowFit.scale] gives for [basis]. */
+    fun scale(basis: Basis, fit: Float, now: Long): Float {
+        if (basis != this.basis) {
+            this.basis = basis
+            scale = fit
+            raisedAt = null
+            chased = false
+            wanted = 0f
+        } else if (fit >= scale && (chased || fit < scale * RAISE_WORTH)) {
+            wanted = 0f
+        } else if (fit != wanted) {
+            wanted = fit
+            since = now
+        } else if (now - since >= SETTLE_MS) {
+            if (fit > scale) {
+                raisedAt = now
+            } else {
+                chased = chased || raisedAt?.let { since - it < CHASE_MS } == true
+            }
+            scale = fit
+            wanted = 0f
+        }
+        return scale
+    }
+
+    /** How long after [now] to ask again, while another fit waits to settle; null when none does. */
+    fun wait(now: Long): Long? = if (wanted == 0f) null else (since + SETTLE_MS - now).coerceAtLeast(0)
+
+    companion object {
+        // Longer than a client takes to lay itself out again at a new scale.
+        const val SETTLE_MS = 300L
+        const val RAISE_WORTH = 1.1f
+
+        // A larger minimum this soon after a raise is taken for the client's answer to it.
+        const val CHASE_MS = 2_000L
+    }
 }

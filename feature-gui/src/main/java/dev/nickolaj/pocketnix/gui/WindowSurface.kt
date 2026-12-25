@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -50,6 +51,11 @@ class WindowSurface internal constructor(
     private val id = host.windowId
     private val main = Handler(Looper.getMainLooper())
     private val push = Runnable { pushState() }
+    private val refit = Runnable { pushState() }
+    private val fit = FitHold()
+
+    // The state the guest last heard, whose size stands while a resize settles.
+    private var told: WindowState? = null
     val view: SurfaceView = GuiView(context)
     private val cursorView = (remote?.let { TrackpadCursor(context, it.monitor.scale) } ?: TrackpadCursor(context)).apply { visibility = View.GONE }
 
@@ -146,8 +152,12 @@ class WindowSurface internal constructor(
             settingsChanged()
             // Docked moves and resizes come as two sizes in a row (the caption inset lands second), and
             // the keyboard resizes a page in steps.
-            main.removeCallbacks(push)
-            if (resized) main.postDelayed(push, RESIZE_DEBOUNCE_MS) else pushState()
+            if (resized) {
+                main.removeCallbacks(push)
+                main.postDelayed(push, RESIZE_DEBOUNCE_MS)
+            } else {
+                pushState()
+            }
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) = guard("window ${id.u}: surface gone") {
@@ -308,7 +318,6 @@ class WindowSurface internal constructor(
     fun refresh() {
         settingsChanged()
         relayout()
-        main.removeCallbacks(push)
         pushState()
     }
 
@@ -325,18 +334,35 @@ class WindowSurface internal constructor(
         cursorView.shape = name
     }
 
-    /** Sends the window's state, with the scale its preset and the fit give it. */
+    /**
+     * Sends the window's state, with the scale its preset and the fit give it.
+     * While a resize settles, or with no surface, its size and scale stay as
+     * last sent: the view's height and [keyboardHeight] change apart, and a
+     * client that answers each step of a resize is laid out for each.
+     */
     fun pushState() {
         // Before the view has a size, 0 × 0 would let the client pick one, which can be past what the
         // compositor accepts (GTK's natural size at the output's integer scale): wait for the first.
         if (!bound() || width <= 0 || height <= 0) return
         val f = flags(attached)
-        scale = remote?.monitor?.scale ?: session.fitScale(id, width, height + keyboardHeight, density)
-        session.windowState(
-            host,
-            // Hidden, the window keeps its last size: the client needn't redraw at another for nobody.
+        val last = told?.takeIf { !attached || main.hasCallbacks(push) }
+        val state = if (last != null) {
+            last.copy(focused = f.focused, visible = f.visible, maximized = f.maximized, fullscreen = f.fullscreen)
+        } else {
+            scale = remote?.monitor?.scale ?: fitted()
             WindowState(id, width, height, scale, f.focused, f.visible, f.maximized, f.fullscreen)
-        )
+        }
+        told = state
+        session.windowState(host, state)
+    }
+
+    private fun fitted(): Float {
+        val now = SystemClock.uptimeMillis()
+        val whole = height + keyboardHeight
+        val s = fit.scale(FitHold.Basis(width, whole, session.presetScale(id, density)), session.fitScale(id, width, whole, density), now)
+        main.removeCallbacks(refit)
+        fit.wait(now)?.let { main.postDelayed(refit, it) }
+        return s
     }
 
     /** Fits the zoom to the view and the content, which may be larger when the client's minimum is. */
@@ -374,6 +400,7 @@ class WindowSurface internal constructor(
     /** The host stops showing the window. */
     fun release() {
         main.removeCallbacks(push)
+        main.removeCallbacks(refit)
         // The pad goes mid-touch when the monitor is unplugged: a drag's button mustn't stay down.
         if (remote != null) trackpad.on(Touches.CANCEL)
         for (r in timers.values) main.removeCallbacks(r)

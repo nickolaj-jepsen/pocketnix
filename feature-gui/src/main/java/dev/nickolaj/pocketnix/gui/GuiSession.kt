@@ -819,6 +819,8 @@ class GuiSession internal constructor(
         return if (m == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else m
     }
 
+    override fun presetScale(id: Int, density: Float): Float = density * appSettings.of(appKey(id)).size.factor
+
     /**
      * Window [id]'s scale for a [width] × [height] area at the display's
      * [density]: its app's size preset, lowered by the fit while the

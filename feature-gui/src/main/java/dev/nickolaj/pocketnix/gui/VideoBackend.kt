@@ -118,6 +118,7 @@ class VideoBackend internal constructor(
 
     /** The view's size in pixels, what input positions come in. */
     @Volatile private var view = 0 to 0
+    private var placed = false
 
     /** What the view wants, from its last `window` state; null before it has one. */
     @Volatile private var wanted: StreamAsk? = null
@@ -301,6 +302,7 @@ class VideoBackend internal constructor(
         val t = VideoPageView(context, this, window.id, page)
         host?.dismiss()
         host = t
+        placed = false
         t.message(message)
         t.view.tag = t
         // Later: the page is still being made here, and the strip has yet to get it.
@@ -378,7 +380,9 @@ class VideoBackend internal constructor(
         return if (m == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else m
     }
 
-    override fun fitScale(id: Int, width: Int, height: Int, density: Float): Float = WindowFit.scale(density, appSettings.of(DESKTOP_APP).size.factor, width, height, 0f, 0f)
+    override fun presetScale(id: Int, density: Float): Float = density * appSettings.of(DESKTOP_APP).size.factor
+
+    override fun fitScale(id: Int, width: Int, height: Int, density: Float): Float = presetScale(id, density)
 
     // The picture is scaled to the view, whatever the stream's size.
     override fun contentSize(id: Int): Pair<Int, Int> = 0 to 0
@@ -386,6 +390,7 @@ class VideoBackend internal constructor(
     override fun attach(h: WindowHost, parent: SurfaceControl, width: Int, height: Int) = guard("desktop: attach") {
         if (h !== host) return@guard
         view = width to height
+        placed = true
         output.attach(parent, width, height) { onMain("desktop: first picture") { if (h === host) h.drawn() } }
     }
 
@@ -398,7 +403,8 @@ class VideoBackend internal constructor(
         output.visible(s.visible)
         if (!s.visible) return
         // A host's first state may be all that says the view's size: the surface may not have attached yet.
-        view = s.width to s.height
+        // Later ones can be behind it, while a resize settles.
+        if (!placed) view = s.width to s.height
         val ask = StreamAsk.of(s.width, s.height, s.scale)
         // A keyboard over a landscape view leaves a sliver: the desktop keeps its layout, squashed until the keyboard goes.
         if (wanted == null || minOf(s.width, s.height) / s.scale >= MIN_LOGICAL_SIDE) wanted = ask
