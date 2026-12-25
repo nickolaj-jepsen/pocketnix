@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.accessibility.AccessibilityViewCommand
+import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.guard
@@ -73,12 +74,19 @@ internal class PageHolder(
     /** Its page couldn't be made. The strip clears it once the page isn't wanted, so it's tried again then. */
     var failed = false
 
+    // Outlasts a moment without an entry, as the live view does.
+    private var content: FeatureContent? = null
+
     var entry: WindowEntry? = null
         set(v) {
             field = v
+            if (v != null) content = v.page
             card?.text = title
             if (reach == Reach.CARD) applyReach()
         }
+
+    /** Whether [next] has another page than what this shows now. */
+    fun hasOther(next: WindowEntry?): Boolean = next != null && content != null && next.page !== content
 
     /** How far it is from its place in the overview, in pixels, up being negative. Set by [lift]. */
     var lifted = 0f

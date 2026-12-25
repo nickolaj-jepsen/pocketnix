@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,6 +76,9 @@ class StripViewTest {
     /** What happens while a page opens. */
     private val opening = HashMap<String, () -> Unit>()
     private val pages = HashMap<String, Page>()
+
+    /** Each window's own, which its entries share. */
+    private val shellPages = HashMap<String, ShellPage>()
 
     /** The pages that are open, in the order they were opened. */
     private val live = ArrayList<String>()
@@ -141,14 +146,22 @@ class StripViewTest {
         id,
         id,
         Origin.User,
-        page = ShellPage { _, host ->
-            if (id in broken) error("no page for $id")
-            live += id
-            if (id in greedy) host.fullscreen(true)
-            opening.remove(id)?.invoke()
-            Page(id, host).also { pages[id] = it }
+        page = shellPages.getOrPut(id) {
+            ShellPage { _, host ->
+                if (id in broken) error("no page for $id")
+                live += id
+                if (id in greedy) host.fullscreen(true)
+                opening.remove(id)?.invoke()
+                Page(id, host).also { pages[id] = it }
+            }
         }
     )
+
+    /** Window [id] shows another page from now on. */
+    private fun swap(id: String) {
+        shellPages -= id
+        show()
+    }
 
     private fun show() = view.show(strip, strip.shown.mapNotNull { it.current?.key }.associateWith { entry(it.id) })
 
@@ -569,6 +582,123 @@ class StripViewTest {
         assertEquals(setOf("a", "b"), live.toSet())
         go("a")
         go("b")
+        assertEquals(setOf("a", "b", "c"), live.toSet())
+    }
+
+    // --- A window whose page is another one ---
+
+    @Test
+    fun anotherPageOfTheWindowInFrontTakesItsPlaceAndTheFocus() {
+        start("abc", at = "b")
+        val before = page("b")
+        swap("b")
+        assertEquals(1, before.released)
+        assertNotSame(before, page("b"))
+        assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
+        assertEquals(listOf("b"), focuses)
+        assertSame("the footer and the keyboard are the new one's", page("b"), fronts.single().page)
+        assertEquals("it's no landing", emptyList<String>(), told)
+    }
+
+    @Test
+    fun aNeighboursOtherPageOpensWithoutTheFocus() {
+        start("abc", at = "b")
+        val before = page("a")
+        swap("a")
+        assertEquals(1, before.released)
+        assertEquals("it has yet to draw", PageFlags(visible = true), page("a").flags)
+        assertEquals(emptyList<String>(), focuses)
+    }
+
+    @Test
+    fun aPageOutlivesItsWindowsEntry() {
+        start("abc", at = "b")
+        val before = page("b")
+        show()
+        assertSame(before, page("b"))
+        assertEquals(0, before.released)
+    }
+
+    @Test
+    fun aPageOutlivesAMomentWithoutItsWindowsEntry() {
+        start("abc", at = "b")
+        val before = page("b")
+        view.show(strip, emptyMap())
+        show()
+        assertEquals(0, before.released)
+        shellPages -= "b"
+        view.show(strip, emptyMap())
+        show()
+        assertEquals("another one is still told apart", 1, before.released)
+    }
+
+    @Test
+    fun aPageSwappedAsItOpensIsReleasedAndTheOtherOneOpens() {
+        view.started = true
+        windows("abcdef")
+        var first: Page? = null
+        opening["b"] = {
+            opening["b"] = { first = pages["b"] }
+            swap("b")
+        }
+        go("b")
+        assertEquals(1, first!!.released)
+        assertEquals(0, page("b").released)
+        assertEquals(setOf("a", "b", "c"), live.toSet())
+        assertTrue(page("b").flags.focused)
+    }
+
+    @Test
+    fun aPageSwappedUnderAFingerKeepsTheFocusAndTheDrag() {
+        start("abc", at = "b")
+        view.grab()
+        view.drag(0f, 60f)
+        val before = page("b")
+        swap("b")
+        assertEquals(1, before.released)
+        assertTrue(view.dragging)
+        assertTrue(page("b").flags.focused)
+        view.drag(3f)
+        view.release(0f)
+        assertEquals(listOf("held", "keyboard stays", "settled a"), told)
+        assertFalse(page("b").flags.focused)
+    }
+
+    @Test
+    fun aPageSwappedWhileItLeavesIsGoneAtOnce() {
+        start("abcde", at = "c")
+        val before = page("b")
+        go("d")
+        swap("b")
+        assertEquals(1, before.released)
+        assertEquals("its place is another's", setOf("c", "d", "e"), live.toSet())
+        before.handOverStill()
+        assertEquals(1, before.released)
+        go("c")
+        assertEquals(setOf("b", "c", "d"), live.toSet() - "e")
+    }
+
+    @Test
+    fun aPageSwappedInAStoppedShellOpensOnceItStarts() {
+        start("abc", at = "b")
+        val before = page("b")
+        view.started = false
+        swap("b")
+        assertEquals(1, before.released)
+        assertNull(fronts.last().page)
+        view.started = true
+        assertEquals(PageFlags(focused = true, visible = true), page("b").flags)
+        assertSame(page("b"), fronts.last().page)
+    }
+
+    @Test
+    fun anotherPageIsTriedWhereTheLastOneCouldNotBeMade() {
+        broken += "c"
+        start("abc", at = "b")
+        broken.clear()
+        show()
+        assertEquals(setOf("a", "b"), live.toSet())
+        swap("c")
         assertEquals(setOf("a", "b", "c"), live.toSet())
     }
 

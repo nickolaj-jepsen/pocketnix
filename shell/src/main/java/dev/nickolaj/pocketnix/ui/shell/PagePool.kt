@@ -24,9 +24,9 @@ internal class PagePool(
     private val onPick: (Focus) -> Unit,
     private val onClose: (WindowKey) -> Unit,
     private val onRemoved: (PageHolder) -> Unit,
-    private val onPlanned: () -> Unit
+    private val onPlanned: () -> Unit,
+    private val stills: StillCache<WindowKey, Bitmap> = StillCache()
 ) {
-    private val stills = StillCache<WindowKey, Bitmap>()
     private val holders = HashMap<WindowKey, PageHolder>()
     private val owner = Owner()
     val launcherHolder = PageHolder(context, null, density, colors, owner, launcher)
@@ -85,7 +85,10 @@ internal class PagePool(
         for (h in holders.values) h.paint(c)
     }
 
-    /** Ensures a holder exists for each shown window in [next] and removes holders for windows that left. */
+    /**
+     * Ensures a holder exists for each shown window in [next] and removes holders for windows that left. A window whose entry
+     * has another page loses its live view and its still, and [plan] opens the new one.
+     */
     fun sync(next: Strip, entries: Map<WindowKey, WindowEntry>) {
         lastStops = next.stops
         val keys = next.shown.mapNotNull { it.current?.key }
@@ -98,9 +101,19 @@ internal class PagePool(
             stills.remove(key)
         }
         pages = keys.map { key ->
-            holders.getOrPut(key) { PageHolder(context, key, density, colors, owner).also(::added) }.apply { entry = entries[key] }
+            holders.getOrPut(key) { PageHolder(context, key, density, colors, owner).also(::added) }.also { take(it, key, entries[key]) }
         } + launcherHolder
         if (launcherHolder.parent == null) added(launcherHolder)
+    }
+
+    private fun take(page: PageHolder, key: WindowKey, entry: WindowEntry?) {
+        val other = page.hasOther(entry)
+        page.entry = entry
+        if (!other) return
+        // Before the drop, which covers the page with it.
+        stills.remove(key)
+        page.failed = false
+        page.drop()
     }
 
     private fun added(page: PageHolder) {
