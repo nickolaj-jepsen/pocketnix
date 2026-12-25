@@ -239,6 +239,8 @@ class TerminalFeature(
         put("tabs", each)
     }
 
+    override fun stats(): JSONObject = debugStats()
+
     /** The control dump's line for the terminal's colours. */
     fun themeLine(): String = "theme background=#%06x source=$themeSource".format(background and 0xffffff)
 

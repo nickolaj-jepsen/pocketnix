@@ -11,22 +11,18 @@ import dev.nickolaj.pocketnix.audio.AudioFeature
 import dev.nickolaj.pocketnix.audio.GuestAudio
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobType
-import dev.nickolaj.pocketnix.core.VmPhase
-import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.core.peerText
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.engine.Launched
-import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.engine.disk.AndroidDiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.putInPlace
-import dev.nickolaj.pocketnix.engine.engineLine
 import dev.nickolaj.pocketnix.files.AndroidClipboard
 import dev.nickolaj.pocketnix.files.AndroidFiles
 import dev.nickolaj.pocketnix.files.AndroidStarter
@@ -88,16 +84,9 @@ import dev.nickolaj.pocketnix.ui.MainUiOrder
 import dev.nickolaj.pocketnix.ui.ranked
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
-import org.json.JSONObject
-
-/** [stats] with what [AppFeatures.debugStats] adds. */
-internal fun statsJson(stats: JSONObject, launched: Launched?): JSONObject = stats.put("guestRam", launched?.guestRam ?: false).put("gpu", launched?.gpu)
 
 /** The order on screen across contributors, which no contributor can state: the ⋮ menu's and the banners'. */
 internal val mainUiOrder = MainUiOrder(
@@ -121,9 +110,6 @@ private val MENU_ORDER = listOf(
     MENU_START_BOOT_MENU,
     MENU_SETTINGS
 )
-
-/** How late Android may write the record of a process's end. */
-private const val EXIT_RECORD_MS = 1_000L
 
 private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS)
 
@@ -190,6 +176,18 @@ internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGues
     override suspend fun keep(attr: String, allowBuilds: Boolean) = managed.addPackage(attr, allowBuilds)
 }
 
+/** Narrow late-bound dependencies [AppFeatures] needs from [Vm] after construction. */
+internal interface AppFeatureHost {
+    val capabilities: StateFlow<EngineCapabilities>
+    val connection: Connection
+    val checkpointAllocated: Long
+    val unattendedJob: Boolean
+    val disk: StateFlow<List<Requirement>>
+    fun addMachine()
+    fun setupNote(): String?
+    fun reboot()
+}
+
 /**
  * The app's features, listed in code as R8 would shrink what reflection finds
  * ([list]), and the wiring between them, as one can't reach another itself.
@@ -204,12 +202,10 @@ internal class AppFeatures(
     private val control: ControlChannel,
     /** A preference file by its name. */
     prefs: (String) -> KnobPrefs,
-    /** The host of these features, reached by their UI once it's built. */
-    private val vm: () -> Vm,
+    /** The host of these features, reached lazily after [Vm] finishes building. */
+    private val host: AppFeatureHost,
     dialer: () -> AgentDialer?
 ) {
-    /** The limiter kill this process told the user of, for the debug dump. */
-    @Volatile private var limiterKill: LimiterKills.Exit? = null
 
     private val appVersion = appInfo.helloName
     private val hostname = { control.config.value?.hostname }
@@ -234,7 +230,7 @@ internal class AppFeatures(
         }
     )
 
-    private val terminal = TerminalFeature(
+    internal val terminal = TerminalFeature(
         appTabs(app, console, appVersion, hostname) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
         FontCache(File(app.cacheDir, "fonts"), appVersion),
         control,
@@ -245,27 +241,27 @@ internal class AppFeatures(
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         guestId = { guests.active.value.id },
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, vm().active.capabilities) },
-        firstTab = { guests.active.value !is GuestRecord.Local || !vm().jobs.unattended }
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, host.capabilities) },
+        firstTab = { guests.active.value !is GuestRecord.Local || !host.unattendedJob }
     )
-    private val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
+    internal val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
     private val notifications = GuestNotifications(app, hostname, guests)
-    private val notify = NotifyFeature(notifications)
+    internal val notify = NotifyFeature(notifications)
     private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), hostname)
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
-    private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, { guests.active.value }) { vm().active.connection.value })
-    private val host = HostFeature(HostMonitor(app))
-    private val managed = ManagedFeature(AndroidManaged(app, { vm().checkpoints.state.value.taken?.allocated ?: 0L }) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
+    private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, { guests.active.value }) { host.connection })
+    private val hostFeature = HostFeature(HostMonitor(app))
+    internal val managed = ManagedFeature(AndroidManaged(app, { host.checkpointAllocated }) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
             f,
             control,
             scope,
-            vm().appUi.disk,
+            host.disk,
             DiskImage.REQUIREMENT,
-            vm().active.capabilities,
+            host.capabilities,
             ManagedScreens(
-                updates = { dismiss -> ComposeContent { UpdatesDialog(host.source.state, { vm().reboot() }, dismiss) } },
+                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { host.reboot() }, dismiss) } },
                 configure = { dismiss -> ComposeContent { ManagedDialog(dismiss) } },
                 setup = setupForm
             )
@@ -273,7 +269,7 @@ internal class AppFeatures(
     }
 
     /** The form that makes the local guest's disk. */
-    val setupForm = ComposeContent { SetupCard(onConnect = { vm().appUi.addMachine() }, emulatedNote = vm().appUi.setupNote()) }
+    val setupForm = ComposeContent { SetupCard(onConnect = { host.addMachine() }, emulatedNote = host.setupNote()) }
 
     private val folders = SharedFolders(app, { guests.active.value }, { guests.guests.value })
     private val hostFs = HostFsFeature(
@@ -283,7 +279,7 @@ internal class AppFeatures(
     private val session = GuiSession(app, appVersion, { guests.active.value })
     private val backends = GuiBackends(session, VideoBackend(app, appVersion, { guests.active.value }), scope)
 
-    private val gui = GuiFeature(
+    internal val gui = GuiFeature(
         backends,
         KnobRegistry.guiHashes,
         KnobRegistry.guiBackend,
@@ -301,7 +297,7 @@ internal class AppFeatures(
     fun guiWindowId(key: dev.nickolaj.pocketnix.core.WindowKey): Int = backends.windowOf(key)
 
     /** In attach order; they detach in reverse. */
-    val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
+    val list: List<Feature> = listOf(hostFeature, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
 
     /** The managed choices of the local guest, whichever is active. */
     val localManaged: ManagedStore = ManagedPrefs(app) { guests.local }
@@ -347,70 +343,4 @@ internal class AppFeatures(
 
     /** Opens the console, which a boot menu shows in, and goes to it. */
     fun showConsole() = terminal.tabs.select(terminal.tabs.console.id)
-
-    /**
-     * The control dump: the VM's own line, the guests and the local VM's state
-     * behind them, which process that runs in, the watched guests' links ([Watches.dump]), [checkpoint]'s line, [jobs]' and [sshKey]'s, then the terminal background and where it came from, what
-     * the last launch ([Launched]) gave the VM and the guest sound's stream, the shell's strip ([stripLine]), the features' lines
-     * ([featureLines]), the updates' log's last [lines], the last [lines] of
-     * every tab's transcript (only tab [only]'s if given) and, for all tabs,
-     * the GUI windows. On the main thread.
-     */
-    fun debugDump(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, jobs: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = dumpLines(state, phase, active, checkpoint, jobs, sshKey, featureLines, only, lines).map { peerText(it, Int.MAX_VALUE) }
-
-    // Peers' text goes in here, and it all reaches the terminal that asked.
-    private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, jobs: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
-        val engine = active.engine.value
-        // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
-        add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
-        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
-        add("vm process=${if (active.local.ownProcess) "own" else "app"}")
-        addAll(vm().watches.dump())
-        add(checkpoint)
-        add(jobs)
-        add(sshKey)
-        add(terminal.themeLine())
-        add("${engineLine(engine.launched)} audio=${audio.status.name.lowercase()}")
-        // The CLI's dumpReboots reads this line.
-        add("guest reboots=${engine.guestReboots}")
-        add(stripLine(vm().strip.strip.value))
-        limiterKill?.let { add("limiter kill at=${it.timestamp} description=${it.description}") }
-        addAll(featureLines)
-        for (line in managed.log(lines)) add("|log| $line")
-        addAll(terminal.tabLines(only, lines))
-        if (only == null) for (line in gui.backend.dump()) add("gui $line")
-    }
-
-    /**
-     * Puts a kill of the VM by Android's memory limiter that the user hasn't heard of on the console and in a notification.
-     * [justNow]: the VM's process has only just ended, so Android may still be writing its record.
-     */
-    fun tellLimiterKill(scope: CoroutineScope, justNow: Boolean = false) {
-        scope.launch(Dispatchers.IO) {
-            if (tellNewLimiterKill() || !justNow) return@launch
-            delay(EXIT_RECORD_MS)
-            tellNewLimiterKill()
-        }
-    }
-
-    private fun tellNewLimiterKill(): Boolean {
-        val appHoldsVm = !settings[KnobRegistry.vmProcess]
-        val kill = LimiterKills.newest(LimiterKills.read(app), settings.limiterKillSeen) { isVmProcess(it) || appHoldsVm } ?: return false
-        settings.limiterKillSeen = kill.timestamp
-        limiterKill = kill
-        console.append("\r\n[pocketnix: ${LimiterKills.MESSAGE}]\r\n")
-        LimiterKills.notify(app)
-        return true
-    }
-
-    /** Warns on the console of a local VM of [memoryMb], its engine holding [besideRamMib] more, bigger than Android's memory limit lets run out of front. */
-    fun warnMemoryLimit(memoryMb: Int, besideRamMib: Int) {
-        MemoryLimit.read(app)?.warning(memoryMb, besideRamMib)?.let { console.append("\r\n[pocketnix: $it]\r\n") }
-    }
-
-    /** The active GUI backend's [GuiBackend.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */
-    fun debugStats(launched: Launched?): String {
-        val selectedWindow = vm().strip.strip.value.focusedKey?.let(::guiWindowId) ?: 0
-        return statsJson(gui.backend.stats(), launched).put("terminal", terminal.debugStats(selectedWindow)).toString()
-    }
 }

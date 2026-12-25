@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /** A package of nixpkgs the launcher can offer. */
 data class GuestPackage(val attr: String, val version: String, val description: String)
@@ -135,6 +136,8 @@ class GuiFeature(
     }
 
     override fun detach(closeWindows: Boolean) = backend.stop(closeWindows)
+
+    override fun stats(): JSONObject = backend.stats()
 
     override fun guestChanged(guest: GuestRecord) {
         backends.wayland.guestChanged()

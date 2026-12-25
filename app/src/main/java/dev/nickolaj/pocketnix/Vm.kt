@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -20,6 +21,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.vmPhase
@@ -32,19 +34,10 @@ import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
-import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.managed.ManagedFeature
-import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.GuestJobService
-import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
-import dev.nickolaj.pocketnix.service.VmService
-import dev.nickolaj.pocketnix.service.hostNotice
-import dev.nickolaj.pocketnix.service.vmNotice
-import dev.nickolaj.pocketnix.service.wakeHoldersOf
-import dev.nickolaj.pocketnix.service.wakeText
-import dev.nickolaj.pocketnix.service.withJob
 import dev.nickolaj.pocketnix.ui.MainUi
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
@@ -68,13 +61,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The app's guests ([active]), the agent's control link, and the features
@@ -114,7 +105,21 @@ class Vm internal constructor(
     val console = ConsoleLog()
     val control = ControlChannel(scope, appInfo.helloName)
 
-    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, prefs, { this }) { active.engine.value.dialer }
+    private val featureHost = object : AppFeatureHost {
+        override val capabilities: StateFlow<EngineCapabilities> get() = active.capabilities
+        override val connection: Connection get() = active.connection.value
+        override val checkpointAllocated: Long get() = checkpoints.state.value.taken?.allocated ?: 0L
+        override val unattendedJob: Boolean get() = jobs.unattended
+        override val disk: StateFlow<List<Requirement>> get() = appUi.disk
+
+        override fun addMachine() = appUi.addMachine()
+
+        override fun setupNote(): String? = appUi.setupNote()
+
+        override fun reboot() = this@Vm.reboot()
+    }
+
+    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, prefs, featureHost) { active.engine.value.dialer }
 
     private val engineKnob = engineKnob(guestStore)
 
@@ -140,7 +145,7 @@ class Vm internal constructor(
         parts.guestData(),
         ::startService,
         parts::switchBlocker,
-        parts::warnMemoryLimit,
+        { memoryMb, besideRamMib -> diagnostics.warnMemoryLimit(memoryMb, besideRamMib) },
         { AppForeground.process.visible.value },
         DiskLock.claim(app, CHECKPOINT_HOLDER),
         mayBoot = { checkpoints.settle() },
@@ -189,7 +194,7 @@ class Vm internal constructor(
                 ?: "a disk image is on its way to the phone".takeIf { DiskImage.arriving(app) }
                 ?: readiness.local().unmet.takeIf { it.isNotEmpty() }?.joinToString { it.fix }
 
-            override suspend fun keep(): Boolean = keepForJob(world.waits.serviceMs)
+            override suspend fun keep(): Boolean = keeper.keepForJob(world.waits.serviceMs)
         },
         appInfo.helloName,
         scope
@@ -211,54 +216,18 @@ class Vm internal constructor(
         ).stateIn(scope, SharingStarted.Eagerly, statusOf(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), active.guest.value))
 
     /** The machines watched beside the active guest. */
-    val watches = Watches(guestStore, parts.list.filterIsInstance<NotifyFeature>().single(), appInfo.helloName, scope, engines::watchDialer)
+    val watches = Watches(guestStore, parts.notify, appInfo.helloName, scope, engines::watchDialer)
 
-    /** Android refused the service of the local VM's own process, so only this one keeps that. */
-    private val hostRefused = MutableStateFlow(false)
+    private val keeper = ServiceKeeper(scope, active, status, control, settings, checkpoints, watches, jobs, engines, startKeeper)
 
-    /** The local VM has no need of this process, or of its service. */
-    private val localKeepsItself: StateFlow<Boolean> =
-        combine(active.localOwnProcess, hostRefused) { own, refused -> own && !refused }.stateIn(scope, SharingStarted.Eagerly, active.localOwnProcess.value)
+    /** What the foreground notification says, which [VmService] follows. Off is never true while a keeper is needed. */
+    val notice: StateFlow<VmNotice> get() = keeper.notice
 
-    /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
-    val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld, checkpoints.state, watches.running, jobs.hold) { noticeNow() }
-            .stateIn(scope, SharingStarted.Eagerly, noticeNow())
+    /** Who the phone stays awake for, or null. */
+    val wakeHolders: StateFlow<List<WakeHolder>?> get() = keeper.wakeHolders
 
-    private fun noticeNow(): VmNotice {
-        val notice = vmNotice(
-            active.guest.value,
-            status.value,
-            active.localState.value,
-            active.guests.value.first().name,
-            localKeepsItself.value,
-            work = diskWork(),
-            watching = watches.running.value.map { it.name },
-            job = jobs.hold.value
-        )
-        // [status] follows the engine a moment late: a VM just started again must keep the service that kept its disk's work.
-        return if (notice.off && mainKeeps()) notice.copy(off = false) else notice
-    }
-
-    /** What the notice says the app does on the local VM's disk, while it holds that. */
-    private fun diskWork(): String? = if (active.diskHeld.value) checkpoints.state.value.work?.let(::workText) ?: "Working on the VM's disk…" else null
-
-    private val guestHolders: StateFlow<List<WakeHolder>?> =
-        combine(control.wake, control.link, state, settings.flow(KnobRegistry.wakeLocks)) { wake, link, s, allowed ->
-            wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
-        }.stateIn(scope, SharingStarted.Eagerly, null)
-
-    /** [JobRunner.hold] as a reason to stay awake, which the local guest's own setting decides; the active guest's tells of a change of it. */
-    private val jobHolder: Flow<String?> = combine(jobs.hold, settings.flow(KnobRegistry.wakeLocks)) { job, _ -> job.takeIf { active.forLocal[KnobRegistry.wakeLocks] } }
-
-    /** Who the phone stays awake for (see [wakeHoldersOf] and [withJob]), or null. */
-    val wakeHolders: StateFlow<List<WakeHolder>?> =
-        combine(guestHolders, jobHolder, ::withJob).stateIn(scope, SharingStarted.Eagerly, null)
-
-    /** [wakeHolders] that this process keeps the phone awake for: not those of a local VM that keeps itself, but for a job, whose VM may yet have to boot. */
-    val wakeHoldersHere: StateFlow<List<WakeHolder>?> =
-        combine(guestHolders, active.guest, localKeepsItself, jobHolder) { holders, guest, itself, job -> withJob(holders.takeUnless { itself && guest is GuestRecord.Local }, job) }
-            .stateIn(scope, SharingStarted.Eagerly, null)
+    /** [wakeHolders] that this process keeps the phone awake for. */
+    val wakeHoldersHere: StateFlow<List<WakeHolder>?> get() = keeper.wakeHoldersHere
 
     /** The features, attached while the agent is connected. */
     val features: Features = Features(
@@ -282,15 +251,6 @@ class Vm internal constructor(
         // Before any remote exists: its public key is what a machine's owner authorizes first.
         scope.launch(Dispatchers.IO) {
             runCatching { sshKeys.identity() }.onFailure { Log.w(TAG, "no SSH key: $it") }
-        }
-        // Told only on the local guest, to whom it happened: it waits for a process that starts there.
-        if (active.guest.value is GuestRecord.Local) parts.tellLimiterKill(scope)
-        scope.launch { engines.deaths.filter { it > 0 }.collect { parts.tellLimiterKill(scope, justNow = true) } }
-        scope.launch {
-            combine(active.localOwnProcess, active.guests, active.guest, status, wakeHolders) { own, guests, guest, status, holders ->
-                val local = guest is GuestRecord.Local
-                if (own) hostNotice(guests.first(), status, local, holders?.takeIf { local }?.let(::wakeText)) else null
-            }.filterNotNull().distinctUntilChanged().collect(engines::tellHosts)
         }
         scope.launch {
             control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
@@ -316,14 +276,6 @@ class Vm internal constructor(
         scope.launch {
             combine(AppForeground.process.visible, active.state, active.localState) { visible, guest, local -> visible || guest.up() || local.up() }.first { it }
             watches.resume()
-        }
-        scope.launch {
-            watches.running.map { it.isNotEmpty() }.distinctUntilChanged().collectLatest { any ->
-                if (!any) return@collectLatest
-                // The service ends at a notice that's off, so not before this one's word of the watch.
-                notice.first { !it.off }
-                startService()
-            }
         }
         scope.launch { settings.flow(KnobRegistry.forceNoAvf).collect { active.followLocalEngine() } }
         scope.launch {
@@ -386,62 +338,17 @@ class Vm internal constructor(
     /** Debug builds, over adb: `ControlActivity`'s `tcp` extra (see [ActiveGuest.tcpExtra]). */
     fun tcpExtra(raw: Any?) = active.tcpExtra(raw)
 
-    private val _serviceRefused = MutableStateFlow(false)
-
     /** A guest runs without its foreground service, so Android may kill a VM with the app at any time. */
-    val serviceRefused: StateFlow<Boolean> = _serviceRefused.asStateFlow()
-
-    /**
-     * Something needs this process and so [VmService]: a remote's connection, a watched machine's, a local VM that lives in it
-     * or that has only this process to keep its own, work on the disk of one that's off, or a job, which sees to the VM's end.
-     */
-    private fun mainKeeps(): Boolean {
-        val local = active.local
-        val remoteUp = active.engine.value.let { it !== local && it.state.value.up() }
-        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || jobs.hold.value != null
-    }
-
-    /** [VmService] has said that it runs since the last [startService]. */
-    private val serviceRuns = MutableStateFlow(false)
-
-    /** [JobHost.keep]: a service that [waitMs] hears nothing of counts as refused. */
-    private suspend fun keepForJob(waitMs: Long): Boolean = withTimeoutOrNull(waitMs) {
-        // The service ends at a notice that's off.
-        notice.first { !it.off }
-        if (!startServices()) return@withTimeoutOrNull false
-        serviceRuns.first { it }
-    } ?: false
+    val serviceRefused: StateFlow<Boolean> get() = keeper.serviceRefused
 
     /** (Re)starts the foreground services that keep what needs them, if anything does; Android refuses them from the background. */
-    fun startService() {
-        startServices()
-    }
-
-    /** [startService]; false when [VmService] was needed and refused. */
-    private fun startServices(): Boolean {
-        serviceRuns.value = false
-        val hosted = active.local.let { it.ownProcess && it.state.value.up() }
-        hostRefused.value = hosted && !started(VmHostService::class.java)
-        val mainRefused = mainKeeps() && !started(VmService::class.java)
-        _serviceRefused.value = hostRefused.value || mainRefused
-        return !mainRefused
-    }
-
-    private fun started(service: Class<out Service>): Boolean = runCatching { startKeeper(service) }
-        .onFailure { Log.w(TAG, "${service.simpleName} refused: ${it.message}") }
-        .isSuccess
+    fun startService() = keeper.startService()
 
     /** The app is in front, where Android refuses no service: one it refused starts now. */
-    fun retryService() {
-        // Whether a VM found running has its service, nothing here can tell; to start it again changes nothing.
-        if (serviceRefused.value || active.localOwnProcess.value) startService()
-    }
+    fun retryService() = keeper.retryService()
 
     /** [VmService] reports that it runs in the foreground. */
-    fun serviceStarted() {
-        serviceRuns.value = true
-        _serviceRefused.value = hostRefused.value
-    }
+    fun serviceStarted() = keeper.serviceStarted()
 
     /** Stops the VM at once (its agent may be what's broken) and boots it into the boot menu. */
     fun restartWithBootMenu() = active.forceStop { start(bootMenu = true) }
@@ -497,15 +404,17 @@ class Vm internal constructor(
     /** The shell's windows, in its order. */
     val strip = StripStore(scope, posted, ui.windows, ui.focusRequests, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, onFocused = { key ->
         val tabId = when (key?.kind) {
-            dev.nickolaj.pocketnix.core.WindowKind.CONSOLE -> parts.tabs.console.id
-            dev.nickolaj.pocketnix.core.WindowKind.TERMINAL -> key.id.toIntOrNull()
+            WindowKind.CONSOLE -> parts.tabs.console.id
+            WindowKind.TERMINAL -> key.id.toIntOrNull()
             else -> null
         }
         parts.tabs.focusChanged(tabId)
     })
 
+    private val diagnostics = DebugDiagnostics(app, settings, console, control, parts, watches, strip)
+
     /** Opens the guest's apps for the shell's launcher page and its overview. */
-    internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->
+    internal val appOpener = parts.gui.backends.let { gui ->
         gui.wayland.launched = { strip.send(StripEvent.Launch(it)) }
         AppOpener(scope, strip.strip, strip::send, active.guest, ::startIfReady, { app, action, newWindow -> gui.wayland.openApp(app, action, newWindow, tell = false) }, gui.wayland.launches, gui::keyOf) {
             gui.active.first { it.launcher == null }::open
@@ -515,11 +424,11 @@ class Vm internal constructor(
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope
 
-    /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [AppFeatures.debugDump]. */
-    fun debugDump(only: Int?, lines: Int): List<String> = parts.debugDump(state.value, status.value.phase, active, checkpoints.line(), jobs.line(), sshKeyLine(sshKeys), features.dump(), only, lines)
+    /** Debug builds, over adb, on the main thread: the control dump, whose first line is the VM's; see [DebugDiagnostics.debugDump]. */
+    fun debugDump(only: Int?, lines: Int): List<String> = diagnostics.debugDump(state.value, status.value.phase, active, checkpoints.line(), jobs.line(), sshKeyLine(sshKeys), features.dump(), only, lines)
 
-    /** Debug builds, over adb: see [AppFeatures.debugStats]. */
-    fun debugStats(): String = parts.debugStats(active.engine.value.launched)
+    /** Debug builds, over adb: see [DebugDiagnostics.debugStats]. */
+    fun debugStats(): String = diagnostics.debugStats(active.engine.value.launched)
 
     /** Stops the control link, unregisters system callbacks, closes closeable features and cancels [scope]. */
     override fun close() {
@@ -533,6 +442,9 @@ class Vm internal constructor(
     }
 
     init {
+        // Told only on the local guest, to whom it happened: it waits for a process that starts there.
+        if (active.guest.value is GuestRecord.Local) diagnostics.tellLimiterKill(scope)
+        scope.launch { engines.deaths.filter { it > 0 }.collect { diagnostics.tellLimiterKill(scope, justNow = true) } }
         // Last, as it may go straight to work.
         jobs.resume()
     }

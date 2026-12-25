@@ -226,7 +226,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  * - `--method gc`: collects the heap, and with it what cleaners free
  * - `content read --uri content://<package>.control/stats`: the GUI link's
  *   counters and histograms (`GuiBackend.stats`) and the tabs' counters as
- *   one line of JSON (`AppFeatures.debugStats`)
+ *   one line of JSON (`DebugDiagnostics.debugStats`)
  *
  * `content` takes a backslash in a value as escaping the next character, and
  * splits at unescaped colons: send `\\` for each backslash in `input` and

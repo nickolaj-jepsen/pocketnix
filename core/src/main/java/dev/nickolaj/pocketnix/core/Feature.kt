@@ -39,6 +39,9 @@ interface Feature {
     /** Debug lines for the control dump, each a complete line; tabs keep their `|<id>| <line>` form. */
     fun dump(): List<String> = emptyList()
 
+    /** Debug metrics for control stats, or null. */
+    fun stats(): JSONObject? = null
+
     /**
      * Agent pushes this feature handles, keyed by the push's `type`. Each
      * type has at most one handler across all features. Called on the main
