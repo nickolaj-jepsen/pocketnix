@@ -22,6 +22,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.SurroundingText
 import android.view.inputmethod.TextAttribute
+import androidx.annotation.VisibleForTesting
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ExtraKeys
 import dev.nickolaj.pocketnix.coreui.FnKeys
@@ -208,15 +209,23 @@ internal class WindowIme(
             return true
         }
         val c = e.getUnicodeChar(e.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv())
-        val printable = c != 0 && c and KeyCharacterMap.COMBINING_ACCENT == 0 && !Character.isISOControl(c)
-        if (!printable && EvdevKeys.code(e.keyCode, 0, true) == 0) return false
+        return virtualKey(e.keyCode, c, e.action == KeyEvent.ACTION_DOWN, e.metaState)
+    }
+
+    /** A virtual keyboard's key by its Android key code, [char] being the character it types, or 0. */
+    @VisibleForTesting
+    internal fun virtualKey(keyCode: Int, char: Int, down: Boolean, metaState: Int): Boolean {
+        val printable = char != 0 && char and KeyCharacterMap.COMBINING_ACCENT == 0 && !Character.isISOControl(char)
+        if (!printable && EvdevKeys.code(keyCode, 0, true) == 0) return false
         // Clients repeat nothing they're typed, and a tap is down and up at once.
-        if (e.action != KeyEvent.ACTION_DOWN) return true
-        val mods = EvdevKeys.mods(e.metaState) and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO)
+        if (!down) return true
+        // The key it goes with has it in its meta state; a tap of its own can open a menu.
+        if (EvdevKeys.isModifier(keyCode)) return true
+        val mods = EvdevKeys.mods(metaState) and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO)
         if (printable) {
-            type(String(Character.toChars(c)), mods)
+            type(String(Character.toChars(char)), mods)
         } else {
-            press(e.keyCode, mods)
+            press(keyCode, mods)
         }
         return true
     }

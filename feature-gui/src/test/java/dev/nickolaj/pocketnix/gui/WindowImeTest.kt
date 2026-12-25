@@ -1,10 +1,10 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.view.KeyEvent
 import android.view.SurfaceControl
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import java.nio.ByteBuffer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -37,6 +37,15 @@ class WindowImeTest {
     private val ime = WindowIme(View(null), window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), imm = imm)
 
     private fun json(f: ByteArray) = JSONObject(String(f, 5, f.size - 5))
+
+    @Test
+    fun aVirtualKeyboardsCtrlIsNoTapOfItsOwn() {
+        ime.virtualKey(KeyEvent.KEYCODE_CTRL_LEFT, char = 0, down = true, KeyEvent.META_CTRL_ON)
+        assertEquals(emptyList<Int>(), frames.map { it[0].toInt() })
+        ime.virtualKey(KeyEvent.KEYCODE_C, char = 'c'.code, down = true, KeyEvent.META_CTRL_ON)
+        assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.JSON, GuiWire.MODIFIERS), frames.map { it[0].toInt() })
+        assertEquals("c", json(frames[1]).getString("text"))
+    }
 
     @Test
     fun aWordStillBeingComposedIsCommittedAsTheSurfaceGoes() {
