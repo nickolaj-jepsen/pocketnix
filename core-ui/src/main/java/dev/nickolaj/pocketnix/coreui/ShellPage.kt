@@ -62,6 +62,12 @@ interface PageView {
 
     fun toggleKeyboard()
 
+    /** The keyboard went away, by any means. [covered] needn't change with it. */
+    fun keyboardHidden() {}
+
+    /** The person put the keyboard away, from a menu too, which has the window focus: it doesn't come back with that. */
+    fun keyboardDismissed() {}
+
     /** Opens the keyboard again on the focused page, where someone was typing before the overview. Nothing on a page whose program decides about it. */
     fun showKeyboard() {}
 

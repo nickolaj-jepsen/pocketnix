@@ -34,7 +34,7 @@ import dev.nickolaj.pocketnix.coreui.Modifiers
  * Android's IME types into. While the window's client has a text input
  * focused, it follows that text input's state and sends `ime` edits;
  * otherwise committed text is typed as keys. It also takes the keyboard
- * button, virtual keyboards' key events and the extra keys row. Main
+ * button, virtual keyboards' key events and the app's own keys. Main
  * thread only.
  */
 internal class WindowIme(
@@ -52,7 +52,7 @@ internal class WindowIme(
     private val main = Handler(Looper.getMainLooper())
     private val model = TextInputModel()
 
-    /** The extra keys row's modifiers. */
+    /** The app's own keys' modifiers. */
     val modifiers = Modifiers()
 
     /** Something is typed into the window. */
@@ -168,6 +168,9 @@ internal class WindowIme(
     /** The keyboard went away, by any means. */
     fun keyboardHidden() = keyboard.hidden()
 
+    /** See [WindowKeyboard.dismissed]. */
+    fun keyboardDismissed() = keyboard.dismissed()
+
     /** The window gained or lost Android's window focus. */
     fun windowFocus(focused: Boolean) = keyboard.windowFocus(focused, inSession = state.active)
 
@@ -237,7 +240,7 @@ internal class WindowIme(
         }
     }
 
-    /** The row's Ctrl, Alt and Shift as MOD_* bits, a one-shot one used up. */
+    /** The [modifiers]' Ctrl, Alt and Shift as MOD_* bits, a one-shot one used up. */
     private fun consumeModifiers(): Int {
         var m = 0
         if (modifiers.consume(Modifier.CTRL)) m = m or GuiWire.MOD_CTRL
@@ -247,9 +250,9 @@ internal class WindowIme(
     }
 
     /**
-     * Text from a key, or from the IME while the row holds a modifier, as
+     * Text from a key, or from the IME while one of the [modifiers] is on, as
      * the terminal takes it: Fn maps the first character (FnKeys); with Ctrl
-     * or Alt (the event's [mods], or the row's) it's a key combination;
+     * or Alt (the event's [mods], or the [modifiers]') it's a key combination;
      * else an edit like the IME's own, upper-cased by Shift.
      */
     private fun type(text: String, mods: Int) {
@@ -280,7 +283,7 @@ internal class WindowIme(
         flush()
     }
 
-    /** [text] with the row's Shift: its first character upper-cased, or all of it while Shift is locked or held. */
+    /** [text] with the [modifiers]' Shift: its first character upper-cased, or all of it while Shift is locked or held. */
     private fun shifted(text: String): String {
         if (text.isEmpty() || !modifiers.consume(Modifier.SHIFT)) return text
         if (modifiers.active(Modifier.SHIFT)) return text.uppercase()
@@ -567,10 +570,10 @@ internal class WindowIme(
             super.closeConnection()
         }
 
-        /** Whether the extra keys row holds a modifier for the next character. */
+        /** Whether one of the [modifiers] is on for the next character. */
         private fun latched(): Boolean = Modifier.entries.any(modifiers::active)
 
-        /** Text typed with the row's latched modifiers (see [type]), and no composing text left behind. */
+        /** Text typed with the latched [modifiers] (see [type]), and no composing text left behind. */
         private fun typeLatched(t: String) {
             settle()
             type(t, 0)

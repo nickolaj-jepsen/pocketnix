@@ -30,14 +30,16 @@ internal class GuiPage(private val gui: GuiBackend, private val window: PageWind
         if (px == covered) return@whileOpen
         covered = px
         window.view.setPadding(0, 0, 0, px)
-        val surface = window.surface ?: return@whileOpen
-        surface.keyboardHeight = px
-        if (px == 0) surface.ime.keyboardHidden()
+        window.surface?.keyboardHeight = px
     }
 
     override fun still(scale: Float, done: (Bitmap?) -> Unit) = if (released) done(null) else gui.still(window, scale, done)
 
     override fun toggleKeyboard() = whileOpen("keyboard button") { window.surface?.ime?.toggleKeyboard() }
+
+    override fun keyboardHidden() = whileOpen("the keyboard gone") { window.surface?.ime?.keyboardHidden() }
+
+    override fun keyboardDismissed() = whileOpen("the keyboard put away") { window.surface?.ime?.keyboardDismissed() }
 
     // A selection in the window is its client's.
     override fun endSelection(): Boolean = false

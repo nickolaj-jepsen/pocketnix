@@ -479,6 +479,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         keyboard.insets(i.keyboard)
         ui = ui.insetsChanged(before, keyboard.target)
         update()
+        if (before > 0 && keyboard.target == 0) page?.keyboardHidden()
     }
 
     private val controller get() = activity.window.decorView.windowInsetsController
@@ -503,6 +504,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun hideKeyboard() {
         if (keyboard.target == 0 && !ui.returning) return
         ui = ui.hideKeyboardRequested()
+        page?.keyboardDismissed()
         controller?.hide(WindowInsets.Type.ime())
         if (keyboard.target == 0) return
         // After: it ends an animation that brings the keyboard in.

@@ -57,6 +57,61 @@ class WindowKeyboardTest {
         assertFalse(phone.up)
     }
 
+    /** A menu that leaves the keyboard open takes the window focus, or gives it back; the client's text input goes with it. */
+    private fun menu(open: Boolean) {
+        phone.windowFocused = !open
+        keyboard.windowFocus(!open, inSession = open)
+        if (open) keyboard.sessionEnded()
+    }
+
+    @Test
+    fun aMenuOverTheTextInputLeavesItsKeyboard() {
+        keyboard.sessionStarted()
+        menu(open = true)
+        phone.settle()
+        assertTrue("under the menu", phone.up)
+        menu(open = false)
+        keyboard.sessionStarted()
+        phone.settle()
+        assertTrue("and after it", phone.up)
+    }
+
+    @Test
+    fun theKeyboardGoesAfterAMenuThatTheTextInputDoesNotOutlive() {
+        keyboard.sessionStarted()
+        menu(open = true)
+        menu(open = false)
+        phone.settle()
+        assertFalse(phone.up)
+    }
+
+    @Test
+    fun aKeyboardPutAwayFromAMenuStaysAway() {
+        keyboard.sessionStarted()
+        menu(open = true)
+        keyboard.dismissed()
+        phone.hide()
+        menu(open = false)
+        keyboard.sessionStarted()
+        phone.settle()
+        assertFalse(phone.up)
+        keyboard.touched()
+        keyboard.sessionStarted()
+        assertTrue("until a text field is touched", phone.up)
+    }
+
+    @Test
+    fun aKeyboardPutAwayOverItsWindowComesWithTheNextTextInput() {
+        keyboard.toggle()
+        keyboard.dismissed()
+        phone.hide()
+        keyboard.sessionStarted()
+        assertTrue(phone.up)
+        keyboard.sessionEnded()
+        phone.settle()
+        assertFalse("and goes with it", phone.up)
+    }
+
     @Test
     fun aKeyboardOpenedByItsButtonOutlivesTheTextInput() {
         keyboard.toggle()
@@ -120,6 +175,14 @@ class WindowKeyboardTest {
     fun aWindowThatGoesHidesTheKeyboardAtOnce() {
         keyboard.sessionStarted()
         keyboard.sessionEnded()
+        keyboard.release()
+        assertFalse(phone.up)
+    }
+
+    @Test
+    fun aWindowThatGoesUnderAMenuHidesTheKeyboardAtOnce() {
+        keyboard.sessionStarted()
+        menu(open = true)
         keyboard.release()
         assertFalse(phone.up)
     }

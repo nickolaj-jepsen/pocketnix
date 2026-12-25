@@ -31,12 +31,17 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
     // The keyboard button's show (or hide) waiting for window focus.
     private var pending: Boolean? = null
 
+    // A session ended while something else had the window focus, such as a menu that leaves the keyboard open. Every one does
+    // then, and another follows the focus back.
+    private var endedAway = false
+
     // The hide a session's end has waiting, replaced or cleared by what comes first.
     private var hiding: Any? = null
 
     /** The window's client focused a text input. */
     fun sessionStarted() {
         hiding = null
+        endedAway = false
         if (!allowed()) return
         phone.focusView()
         if (restore != false) phone.show()
@@ -49,6 +54,8 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
      */
     fun sessionEnded() {
         if (userOpened || !allowed()) return
+        endedAway = !phone.windowFocused
+        if (endedAway) return
         val token = Any()
         hiding = token
         phone.post(END_SETTLE_MS) { if (hiding === token) hideNow() }
@@ -61,7 +68,8 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
 
     /** The window goes: a hide that was waiting has nothing left to wait for. */
     fun release() {
-        if (hiding != null) hideNow()
+        if (hiding != null || endedAway) hideNow()
+        endedAway = false
     }
 
     /** See [WindowIme.toggleKeyboard]. */
@@ -85,9 +93,16 @@ internal class WindowKeyboard(private val phone: Phone, private val allowed: () 
         userOpened = false
     }
 
+    /** The person put it away themselves: a session that follows the window focus back leaves it. */
+    fun dismissed() {
+        userOpened = false
+        if (!phone.windowFocused) restore = false
+    }
+
     /** The window gained or lost Android's window focus, a text input being focused [inSession]. */
     fun windowFocus(focused: Boolean, inSession: Boolean) {
         if (!focused && inSession && allowed()) restore = phone.up
+        if (focused && endedAway) sessionEnded()
         val show = pending ?: return
         if (!focused) return
         pending = null
