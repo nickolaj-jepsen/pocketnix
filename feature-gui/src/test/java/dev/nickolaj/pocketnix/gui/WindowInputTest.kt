@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.view.KeyEvent
 import android.view.MotionEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -31,9 +32,54 @@ class WindowInputTest {
     }
 
     @Test
-    fun aModifierHeldInAnotherWindowIsNewToThisOne() {
+    fun aPlainClickLeavesTheKeyboardWhereAModifierWasCancelled() {
         guest.tell(other, GuiWire.MOD_CTRL)
-        assertNotNull(guest.tellChanged(window, GuiWire.MOD_CTRL))
-        assertNull(guest.tellChanged(window, GuiWire.MOD_CTRL))
+        guest.unsure()
+        click()
+        assertEquals(listOf(GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aPlainClickLeavesTheKeyboardWhereAModifierIsHeld() {
+        guest.tell(other, GuiWire.MOD_CTRL)
+        click()
+        assertEquals(listOf(GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aPlainClickLeavesTheKeyboardWhereItIsWhenALockDiffers() {
+        guest.tell(other, GuiWire.MOD_CAPS)
+        click()
+        assertEquals(listOf(GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aClickSaysNothingIsHeldWhereAModifierWasCancelled() {
+        guest.tell(window, GuiWire.MOD_CTRL)
+        guest.unsure()
+        click()
+        assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aModifierGoesWithAPressButNotWithAHoverOrACancel() {
+        input.modifiers(MotionEvent.ACTION_HOVER_MOVE, CTRL)
+        input.modifiers(MotionEvent.ACTION_CANCEL, CTRL)
+        assertEquals(emptyList<Int>(), types)
+        input.modifiers(MotionEvent.ACTION_DOWN, CTRL)
+        assertEquals(listOf(GuiWire.MODIFIERS), types)
+    }
+
+    @Test
+    fun aModifierHeldInAnotherWindowIsNewToThisOne() {
+        for (tell in listOf(guest::tellChanged, guest::tellHeld)) {
+            guest.tell(other, GuiWire.MOD_CTRL)
+            assertNotNull(tell(window, GuiWire.MOD_CTRL))
+            assertNull(tell(window, GuiWire.MOD_CTRL))
+        }
+    }
+
+    private companion object {
+        const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
     }
 }

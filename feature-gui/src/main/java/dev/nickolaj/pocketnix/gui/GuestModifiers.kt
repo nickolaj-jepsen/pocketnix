@@ -26,10 +26,19 @@ class GuestModifiers {
         return Gui.modifiers(window, mods)
     }
 
-    /** As [tell]; null when the guest has [mods] already, held ones in [window]. */
+    /** As [tell], for a key; null when the guest has [mods] already, held ones in [window]. */
     internal fun tellChanged(window: Int, mods: Int): ByteArray? {
         val here = window == last || mods and HELD == 0
         return if (mods == told && here) null else tell(window, mods)
+    }
+
+    /**
+     * As [tell], for the mouse; null when [window]'s client has what [mods] holds: with nothing held, that's any
+     * window but the last one told. A lock alone waits for a key, as it isn't worth moving the guest's keyboard.
+     */
+    internal fun tellHeld(window: Int, mods: Int): ByteArray? {
+        val has = if (window == last) told?.and(HELD) else 0
+        return if (has == mods and HELD) null else tell(window, mods)
     }
 
     /** The MODIFIERS for [window] gaining the focus: the locks alone, as Android says what's held only with an event. */
