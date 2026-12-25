@@ -42,6 +42,9 @@ internal class FakeScreen : MonitorScreen {
 
     @Volatile var refusals = 0
 
+    /** Called as it takes a window. */
+    var onShow: () -> Unit = {}
+
     /** Every window it took, in order. */
     val took = CopyOnWriteArrayList<FakeDocked>()
 
@@ -58,7 +61,10 @@ internal class FakeScreen : MonitorScreen {
             refusals--
             return null
         }
-        return FakeDocked(id, m).also { took += it }
+        return FakeDocked(id, m).also {
+            took += it
+            onShow()
+        }
     }
 
     override fun refused() {

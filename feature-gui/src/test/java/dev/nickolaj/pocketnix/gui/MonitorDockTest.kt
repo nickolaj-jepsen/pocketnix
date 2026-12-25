@@ -102,6 +102,17 @@ class MonitorDockTest : SessionRig() {
     }
 
     @Test
+    fun aWindowThatClosesAsItIsShownTakesNoMonitorFromAnother() {
+        val foot = dock(FOOT)
+        screen.onShow = { settle { json(JSONObject().put("type", "toplevel-removed").put("id", TERM)) } }
+        session.showOnMonitor(TERM)
+        idle()
+        assertTrue(screen.took.last().dismissed)
+        assertNull("another had its screen", session.monitorOf(FOOT))
+        assertTrue(foot.dismissed)
+    }
+
+    @Test
     fun aMonitorPulledWhileAWindowWaitsEndsTheWait() {
         screen.refusals = 1
         session.showOnMonitor(FOOT)

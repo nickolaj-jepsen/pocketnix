@@ -103,6 +103,8 @@ internal class MonitorDock(
         }
         if (!open) {
             w.dismiss()
+            // It had taken the screen from the one there.
+            synchronized(lock) { docked?.id }?.let(::undocked)
             return true
         }
         // Ahead of the news, at which the strip lets go of the page: the guest would hear that the window is hidden.
