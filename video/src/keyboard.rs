@@ -2,7 +2,9 @@
 //! Keyboard layout and Typing text). The compositor has the same rules over Smithay's keyboard.
 
 use anyhow::{Context, Result, bail};
+use pocketnix_common::altgr::{KEY_RIGHTALT, means_alt};
 use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -20,8 +22,9 @@ pub struct Keyboard {
     keymap: xkb::Keymap,
     /// The layout and variant asked for last.
     names: (String, String),
-    /// MODIFIERS' bits.
+    /// MODIFIERS' bits, but for an Alt that is AltGr's.
     mods: u8,
+    held: BTreeSet<u32>,
 }
 
 impl Keyboard {
@@ -29,7 +32,7 @@ impl Keyboard {
     pub fn new() -> Result<Self> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let keymap = compile(&context, "", "").context("the default keymap")?;
-        Ok(Self { context, keymap, names: Default::default(), mods: 0 })
+        Ok(Self { context, keymap, names: Default::default(), mods: 0, held: BTreeSet::new() })
     }
 
     /// Makes `vk` use the keymap, and sets the modifiers again, as a new keymap starts without them.
@@ -46,7 +49,7 @@ impl Keyboard {
             return;
         }
         match compile(&self.context, &names.0, &names.1).and_then(|k| {
-            self.keymap = k;
+            self.set_keymap(k);
             self.install(vk)
         }) {
             Ok(()) => self.names = names,
@@ -54,10 +57,66 @@ impl Keyboard {
         }
     }
 
+    fn set_keymap(&mut self, keymap: xkb::Keymap) {
+        self.keymap = keymap;
+        self.drop_altgrs_alt();
+    }
+
     /// The MODIFIERS message.
     pub fn set_mods(&mut self, vk: &ZwpVirtualKeyboardV1, mods: u8) {
-        self.mods = mods;
+        self.told(mods);
         self.send_modifiers(vk);
+    }
+
+    fn told(&mut self, mods: u8) {
+        self.mods = mods;
+        self.drop_altgrs_alt();
+    }
+
+    /// The KEY message.
+    pub fn key(&mut self, vk: &ZwpVirtualKeyboardV1, time: u32, key: u32, pressed: bool) {
+        let state = if pressed { KeyState::Pressed } else { KeyState::Released };
+        vk.key(time, key, state.into());
+        let before = self.masks();
+        self.hold(key, pressed);
+        if self.masks() != before {
+            self.send_modifiers(vk);
+        }
+    }
+
+    fn hold(&mut self, key: u32, pressed: bool) {
+        if pressed {
+            self.held.insert(key);
+        } else {
+            self.held.remove(&key);
+        }
+        self.drop_altgrs_alt();
+    }
+
+    /// Lets go of every key and modifier, and turns the locks off.
+    pub fn release(&mut self, vk: &ZwpVirtualKeyboardV1, time: u32) {
+        for key in std::mem::take(&mut self.held) {
+            vk.key(time, key, KeyState::Released.into());
+        }
+        self.set_mods(vk, 0);
+    }
+
+    fn drop_altgrs_alt(&mut self) {
+        let level3 = self.right_alt() & self.mask(xkb::MOD_NAME_ISO_LEVEL3_SHIFT) != 0;
+        if !means_alt(level3, |k| self.held.contains(&k)) {
+            self.mods &= !MOD_ALT;
+        }
+    }
+
+    /// What a held right Alt sets in the keymap: level 3 when it's AltGr there, which MODIFIERS has
+    /// no bit for and wlroots doesn't take from a virtual keyboard's keys.
+    fn right_alt(&self) -> u32 {
+        if !self.held.contains(&KEY_RIGHTALT) {
+            return 0;
+        }
+        let mut state = xkb::State::new(&self.keymap);
+        state.update_key((KEY_RIGHTALT + EVDEV_OFFSET).into(), xkb::KeyDirection::Down);
+        state.serialize_mods(xkb::STATE_MODS_DEPRESSED)
     }
 
     fn mask(&self, name: &str) -> u32 {
@@ -65,7 +124,7 @@ impl Keyboard {
         if i == xkb::MOD_INVALID { 0 } else { 1 << i }
     }
 
-    /// The modifiers MODIFIERS holds down, and the locks it says are on.
+    /// The modifiers MODIFIERS and AltGr hold down, and the locks MODIFIERS says are on.
     fn masks(&self) -> (u32, u32) {
         let bit = |b: u8, name: &str| {
             if self.mods & b != 0 { self.mask(name) } else { 0 }
@@ -74,7 +133,8 @@ impl Keyboard {
             bit(MOD_SHIFT, xkb::MOD_NAME_SHIFT)
                 | bit(MOD_CTRL, xkb::MOD_NAME_CTRL)
                 | bit(MOD_ALT, xkb::MOD_NAME_ALT)
-                | bit(MOD_LOGO, xkb::MOD_NAME_LOGO),
+                | bit(MOD_LOGO, xkb::MOD_NAME_LOGO)
+                | self.right_alt(),
             bit(MOD_CAPS, xkb::MOD_NAME_CAPS) | bit(MOD_NUM, xkb::MOD_NAME_NUM),
         )
     }
@@ -192,6 +252,7 @@ fn send_keymap(vk: &ZwpVirtualKeyboardV1, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pocketnix_common::altgr::KEY_LEFTALT;
 
     fn us() -> (xkb::Context, xkb::Keymap) {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
@@ -205,6 +266,64 @@ mod tests {
         let stroke = find_key(&keymap, 0, 0, 0, xkb::utf32_to_keysym('A' as u32)).unwrap();
         assert_eq!(stroke.key - EVDEV_OFFSET, 30);
         assert_eq!(stroke.mods, Some((true, false)));
+    }
+
+    const KEY_2: u32 = 3;
+
+    fn keyboard(layout: &str) -> Keyboard {
+        let mut keyboard = Keyboard::new().unwrap();
+        keyboard.set_keymap(compile(&keyboard.context, layout, "").unwrap());
+        keyboard
+    }
+
+    /// What the 2 key types now, and whether Alt is held with it.
+    fn typed(keyboard: &Keyboard) -> (Option<char>, bool) {
+        let (held, locked) = keyboard.masks();
+        let mut state = xkb::State::new(&keyboard.keymap);
+        state.update_mask(held, 0, locked, 0, 0, 0);
+        let c = char::from_u32(state.key_get_utf32((KEY_2 + EVDEV_OFFSET).into()));
+        (c, held & keyboard.mask(xkb::MOD_NAME_ALT) != 0)
+    }
+
+    #[test]
+    fn altgr_types_its_level_without_alt() {
+        let mut keyboard = keyboard("dk");
+        keyboard.hold(KEY_RIGHTALT, true);
+        keyboard.told(MOD_ALT);
+        assert_eq!(typed(&keyboard), (Some('@'), false));
+        keyboard.hold(KEY_RIGHTALT, false);
+        assert_eq!(typed(&keyboard), (Some('2'), false), "AltGr's Alt came on as it went up");
+    }
+
+    #[test]
+    fn the_left_alt_stays_on_beside_altgr() {
+        let mut keyboard = keyboard("dk");
+        keyboard.hold(KEY_LEFTALT, true);
+        keyboard.told(MOD_ALT);
+        keyboard.hold(KEY_RIGHTALT, true);
+        assert_eq!(typed(&keyboard), (Some('@'), true));
+        keyboard.hold(KEY_LEFTALT, false);
+        assert_eq!(typed(&keyboard), (Some('@'), false));
+    }
+
+    #[test]
+    fn the_right_alt_is_alt_in_a_layout_without_altgr() {
+        let mut keyboard = keyboard("us");
+        keyboard.hold(KEY_RIGHTALT, true);
+        keyboard.told(MOD_ALT);
+        assert_eq!(typed(&keyboard), (Some('2'), true));
+    }
+
+    #[test]
+    fn a_held_right_alt_means_what_the_new_layout_says() {
+        let mut keyboard = keyboard("us");
+        keyboard.hold(KEY_RIGHTALT, true);
+        keyboard.told(MOD_ALT);
+        let (dk, us) = (compile(&keyboard.context, "dk", "").unwrap(), us().1);
+        keyboard.set_keymap(dk);
+        assert_eq!(typed(&keyboard), (Some('@'), false));
+        keyboard.set_keymap(us);
+        assert_eq!(typed(&keyboard), (Some('2'), true));
     }
 
     #[test]

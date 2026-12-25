@@ -31,7 +31,10 @@
     KEY_A = 30
     KEY_ENTER = 28
     DK_AE_KEY = 39
+    KEY_2 = 3
+    KEY_RIGHTALT = 100
     MOD_SHIFT = 1
+    MOD_ALT = 4
     AGENT = ("127.0.0.1", 9100)
     RUNTIME = "/run/user/1000"
     # The touch helper's format: the video crate's `contact`, its `SLOTS` and `READY`.
@@ -433,6 +436,16 @@
         s.key(DK_AE_KEY, 1)
         s.key(DK_AE_KEY, 0)
         wait_until("the layout's key", lambda: "sym: ae " in journal(wev))
+        # AltGr, with the Alt that Android sets for it: Mod5 is level 3, Mod1 would be Alt.
+        s.key(KEY_RIGHTALT, 1)
+        s.send(MODIFIERS, struct.pack(">IB", 1, MOD_ALT))
+        s.key(KEY_2, 1)
+        s.key(KEY_2, 0)
+        wait_until("AltGr's character", lambda: "sym: at " in journal(wev))
+        s.key(KEY_RIGHTALT, 0)
+        s.send(MODIFIERS, struct.pack(">IB", 1, 0))
+        if "depressed: 00000080" not in journal(wev) or "depressed: 00000008" in journal(wev):
+            fail("AltGr held Alt")
         if "sym: z " in journal(wev):
             fail("another window's text arrived")
         s.send_json({"type": "keyboard-layout", "layout": "us", "variant": ""})

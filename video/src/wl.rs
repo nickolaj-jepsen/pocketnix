@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use wayland_client::backend::WaylandError;
 use wayland_client::globals::{BindError, GlobalList};
-use wayland_client::protocol::wl_keyboard::KeyState;
 use wayland_client::protocol::wl_pointer::{Axis, AxisSource, ButtonState};
 use wayland_client::protocol::wl_shm::{Format, WlShm};
 use wayland_client::protocol::{wl_buffer, wl_output, wl_seat};
@@ -144,7 +143,6 @@ pub struct Desktop {
     session_id: u64,
     buffers: Vec<Buffer>,
     buffer_format: Option<(u32, u32, Format)>,
-    held_keys: BTreeSet<u32>,
     held_buttons: BTreeSet<u32>,
     /// What v120 hasn't yet made a whole step, by axis.
     v120_rest: (i32, i32),
@@ -289,7 +287,6 @@ impl Desktop {
             session_id: 0,
             buffers: Vec::new(),
             buffer_format: None,
-            held_keys: BTreeSet::new(),
             held_buttons: BTreeSet::new(),
             v120_rest: (0, 0),
             touch: false,
@@ -528,15 +525,7 @@ impl Desktop {
                 self.move_pointer(time, x, y, width, height);
                 self.scroll(time, source, stop, (dx as f64 / scale, dy as f64 / scale), (v120x, v120y));
             }
-            Input::Key { key, pressed } => {
-                let state = if pressed { KeyState::Pressed } else { KeyState::Released };
-                self.keyboard_device.key(time, key, state.into());
-                if pressed {
-                    self.held_keys.insert(key);
-                } else {
-                    self.held_keys.remove(&key);
-                }
-            }
+            Input::Key { key, pressed } => self.keyboard.key(&self.keyboard_device, time, key, pressed),
             Input::Modifiers(mods) => self.keyboard.set_mods(&self.keyboard_device, mods),
         }
     }
@@ -588,9 +577,7 @@ impl Desktop {
     /// Everything the app held goes up as its stream ends.
     pub(crate) fn release_input(&mut self) {
         let time = now_ms();
-        for key in std::mem::take(&mut self.held_keys) {
-            self.keyboard_device.key(time, key, KeyState::Released.into());
-        }
+        self.keyboard.release(&self.keyboard_device, time);
         let buttons = std::mem::take(&mut self.held_buttons);
         for button in &buttons {
             self.pointer.button(time, *button, ButtonState::Released);
@@ -598,7 +585,6 @@ impl Desktop {
         if !buttons.is_empty() {
             self.pointer.frame();
         }
-        self.keyboard.set_mods(&self.keyboard_device, 0);
         self.v120_rest = (0, 0);
     }
 
