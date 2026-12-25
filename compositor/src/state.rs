@@ -170,7 +170,8 @@ pub struct State {
     pub client_scales: HashMap<ClientId, i32>,
 
     pub grabs: Vec<PopupSurface>,
-    pub pressed_keys: HashSet<u32>,
+    /// Each key held down, and the window it was pressed for.
+    pub pressed_keys: HashMap<u32, u32>,
     pub pressed_buttons: HashSet<u32>,
     /// Buttons whose press dismissed a popup grab: their release goes nowhere.
     pub swallowed_buttons: HashSet<u32>,
@@ -288,7 +289,7 @@ impl State {
             cb_surfaces: Vec::new(),
             client_scales: HashMap::new(),
             grabs: Vec::new(),
-            pressed_keys: HashSet::new(),
+            pressed_keys: HashMap::new(),
             pressed_buttons: HashSet::new(),
             swallowed_buttons: HashSet::new(),
             dnd_active: false,
@@ -465,7 +466,7 @@ impl State {
         let new_window = target.as_ref().and_then(|s| self.window_of(s));
         if old_window != new_window {
             let time = self.time_ms();
-            for key in std::mem::take(&mut self.pressed_keys) {
+            for key in std::mem::take(&mut self.pressed_keys).into_keys() {
                 keyboard.input::<(), _>(
                     self,
                     (key + 8).into(),

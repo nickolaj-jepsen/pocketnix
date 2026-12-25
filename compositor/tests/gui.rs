@@ -2318,18 +2318,65 @@ fn a_late_release_leaves_the_keyboard_where_it_went() {
     app.key(a, KEY_A, true);
     first.dispatch_until("the key press", |s| s.keys == [(KEY_A, 1)]);
     let (mut second, b) = focused_client(&compositor, &mut app);
-    let stays = |app: &mut App, first: &mut Pattern, second: &mut Pattern| {
+    let mut stays = |app: &mut App, second: &mut Pattern| {
         app.key(a, KEY_A, false);
         app.sync();
         first.roundtrip();
         second.roundtrip();
         assert_eq!((first.state.keyboard_focus, second.state.keyboard_focus), (false, true));
+        assert_eq!(first.state.keys, [(KEY_A, 1), (KEY_A, 0)]);
     };
-    stays(&mut app, &mut first, &mut second);
+    stays(&mut app, &mut second);
     app.key(b, KEY_A, true);
     second.dispatch_until("the key press", |s| s.keys == [(KEY_A, 1)]);
-    stays(&mut app, &mut first, &mut second);
-    assert_eq!(first.state.keys, [(KEY_A, 1), (KEY_A, 0)]);
+    stays(&mut app, &mut second);
+    assert_eq!(second.state.keys, [(KEY_A, 1)], "the first window's release let go of the second's key");
+    app.key(b, KEY_A, false);
+    second.dispatch_until("the key's own release", |s| s.keys == [(KEY_A, 1), (KEY_A, 0)]);
+}
+
+#[test]
+fn a_late_release_of_altgr_leaves_the_next_windows_on() {
+    let (compositor, mut app, mut first, a) = start_typing("late-altgr");
+    app.keyboard_layout("dk");
+    app.key(a, KEY_RIGHTALT, true);
+    app.modifiers(a, MOD_ALT);
+    next_presses(&mut first, 1);
+    let (mut second, b) = focused_client(&compositor, &mut app);
+    app.key(b, KEY_RIGHTALT, true);
+    app.key(a, KEY_RIGHTALT, false);
+    app.modifiers(b, MOD_ALT);
+    app.key(b, KEY_2, true);
+    assert_eq!(next_presses(&mut second, 2)[1], (0x40, false));
+}
+
+/// A held key whose toplevel moves to another window goes up for both windows: Android's focus,
+/// and so the window the release names, may follow or not.
+#[test]
+fn a_key_held_while_its_toplevel_changes_windows_is_let_go() {
+    let mut host = DialogHost::start("held-reparented");
+    let parent = host.client.toplevel.clone();
+    let dialog = host.client.dialog(&parent, 60, 40, 3);
+    let main = host.window;
+    let id = host.app.wait_json_where("toplevel", |v| v["parent"] == main)["id"].as_u64().unwrap() as u32;
+    host.settle();
+    let mut held = |pressed_for: u32, new_parent: Option<&XdgToplevel>, released_for: u32| {
+        host.app.show(pressed_for, true);
+        host.app.key(pressed_for, KEY_A, true);
+        host.client.dispatch_until("the key press", |s| s.keys == [(KEY_A, 1)]);
+        assert_eq!(host.client.state.keyboard_surface.as_ref(), Some(&dialog.surface));
+        dialog.toplevel.set_parent(new_parent);
+        host.settle();
+        assert_eq!(host.client.state.keys, [(KEY_A, 1)]);
+        host.app.key(released_for, KEY_A, false);
+        host.settle();
+        assert_eq!(std::mem::take(&mut host.client.state.keys), [(KEY_A, 1), (KEY_A, 0)], "released for {released_for}");
+    };
+    // Out of its parent's window and back in, each time let go for the one and then for the other.
+    held(main, None, main);
+    held(id, Some(&parent), id);
+    held(main, None, id);
+    held(id, Some(&parent), main);
 }
 
 #[test]

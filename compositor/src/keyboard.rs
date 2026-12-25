@@ -181,8 +181,8 @@ impl State {
     pub fn means_alt(&self, m: &ModifiersState) -> bool {
         const KEY_LEFTALT: u32 = 56;
         const KEY_RIGHTALT: u32 = 100;
-        let altgr = m.iso_level3_shift && self.pressed_keys.contains(&KEY_RIGHTALT);
-        !altgr || self.pressed_keys.contains(&KEY_LEFTALT)
+        let altgr = m.iso_level3_shift && self.pressed_keys.contains_key(&KEY_RIGHTALT);
+        !altgr || self.pressed_keys.contains_key(&KEY_LEFTALT)
     }
 
     /// Sets the modifier state and tells the focused client when it changed.

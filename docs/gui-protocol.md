@@ -544,7 +544,8 @@ its zoom transform before sending it.
   elsewhere: to the window's topmost grabbing popup, or else its focused
   toplevel (see Dialogs). For a window that doesn't exist they do nothing.
 - A KEY release never moves the focus: it may come late, for a window that
-  lost it. One for a key that isn't pressed in `window` does nothing.
+  lost it. One for a key that isn't pressed in `window` does nothing. A key
+  held in a dialog as it changes windows is pressed in both.
 - MODIFIERS is Android's `metaState` as is. The app sends it when the guest
   hasn't heard it: before the KEY of a hardware key's press, but for a
   modifier's or a lock's own: that KEY goes first, and MODIFIERS follows once

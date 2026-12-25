@@ -407,7 +407,7 @@ impl State {
             pointer.frame(self);
         }
         if let Some(keyboard) = self.seat.get_keyboard() {
-            for key in std::mem::take(&mut self.pressed_keys) {
+            for key in std::mem::take(&mut self.pressed_keys).into_keys() {
                 keyboard.input::<(), _>(self, (key + 8).into(), KeyState::Released, SERIAL_COUNTER.next_serial(), time, |_, _, _| {
                     FilterResult::Forward
                 });
@@ -910,9 +910,14 @@ impl State {
             if !self.focus_window(window) {
                 return;
             }
-            self.pressed_keys.insert(key);
-        } else if !self.pressed_keys.remove(&key) {
-            return;
+            self.pressed_keys.insert(key, window);
+        } else {
+            // The key's toplevel may have changed windows since the press: a release for either lets it go.
+            let here = self.keyboard_window() == Some(window);
+            if !self.pressed_keys.get(&key).is_some_and(|w| here || *w == window) {
+                return;
+            }
+            self.pressed_keys.remove(&key);
         }
         let state = if pressed { KeyState::Pressed } else { KeyState::Released };
         let time = self.time_ms();
