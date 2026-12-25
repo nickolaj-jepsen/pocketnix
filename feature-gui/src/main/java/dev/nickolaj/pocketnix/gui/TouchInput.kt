@@ -35,13 +35,6 @@ internal class Touches(
     }
 }
 
-/** Delayed work for the gestures: the main looper, or a test's clock. */
-internal interface Timer {
-    fun schedule(delayMs: Long, r: Runnable)
-
-    fun cancel(r: Runnable)
-}
-
 /** What one input mode does with touches. */
 internal interface TouchMode {
     fun on(t: Touches)

@@ -7,6 +7,8 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WindowImeTest {
@@ -34,7 +36,14 @@ class WindowImeTest {
 
     // The stub's methods do nothing; its constructor isn't public.
     private val imm = InputMethodManager::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-    private val ime = WindowIme(View(null), window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), imm = imm)
+    private var windowFocused = true
+    private val view = object : View(null) {
+        override fun hasWindowFocus() = windowFocused
+    }
+    private val timer = ManualTimer()
+    private val ime = WindowIme(view, window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), imm = imm, timer = timer)
+
+    private fun field(session: Int) = TextInputState(window, session, applied = 0, text = "", cursor = 0, anchor = 0, purpose = "normal", hints = emptySet(), cursorRect = null)
 
     private fun json(f: ByteArray) = JSONObject(String(f, 5, f.size - 5))
 
@@ -49,10 +58,43 @@ class WindowImeTest {
 
     @Test
     fun aWordStillBeingComposedIsCommittedAsTheSurfaceGoes() {
-        ime.textInput(TextInputState(window, session = 1, applied = 0, text = "", cursor = 0, anchor = 0, purpose = "normal", hints = emptySet(), cursorRect = null))
+        ime.textInput(field(session = 1))
         ime.connect(EditorInfo()).setComposingText("hello", 1)
         frames.clear()
         ime.release()
         assertEquals(listOf("hello"), frames.map { json(it).getString("commit") })
+    }
+
+    private fun commits() = frames.map { json(it) }.filter { it.has("commit") }.map { it.getInt("session") to it.getString("commit") }
+
+    @Test
+    fun aConnectionIsKeptUntilTheWindowHasTheFocusToMakeAnother() {
+        ime.textInput(field(session = 1))
+        val old = ime.connect(EditorInfo())
+        windowFocused = false
+        ime.windowFocus(false)
+        ime.textInput(field(session = 2))
+        assertTrue(old.commitText("a", 1))
+        assertEquals(listOf(2 to "a"), commits())
+
+        windowFocused = true
+        ime.windowFocus(true)
+        timer.advance(0)
+        assertFalse(old.commitText("b", 1))
+        assertEquals(listOf(2 to "a"), commits())
+    }
+
+    @Test
+    fun aWordComposedOnTheOldConnectionIsCommittedAsANewOneIsMade() {
+        ime.textInput(field(session = 1))
+        val old = ime.connect(EditorInfo())
+        windowFocused = false
+        ime.textInput(field(session = 2))
+        old.setComposingText("hel", 1)
+        windowFocused = true
+        val new = ime.connect(EditorInfo())
+        new.commitText("lo", 1)
+        assertFalse(old.commitText("b", 1))
+        assertEquals(listOf(2 to "hel", 2 to "lo"), commits().filter { it.second.isNotEmpty() })
     }
 }

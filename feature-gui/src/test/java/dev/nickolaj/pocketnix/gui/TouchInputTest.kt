@@ -14,30 +14,6 @@ class TouchInputTest {
     private val timer = ManualTimer()
     private val slop = TouchSlop(slop = 10f, longPressMs = 400, tapMs = 300)
 
-    /** A delay that runs only when the test says time passed. */
-    private class ManualTimer : Timer {
-        private val due = LinkedHashMap<Runnable, Long>()
-        var now = 0L
-
-        override fun schedule(delayMs: Long, r: Runnable) {
-            due[r] = now + delayMs
-        }
-
-        override fun cancel(r: Runnable) {
-            due.remove(r)
-        }
-
-        fun advance(ms: Long) {
-            now += ms
-            for ((r, at) in due.entries.toList()) {
-                if (at <= now) {
-                    due.remove(r)
-                    r.run()
-                }
-            }
-        }
-    }
-
     /** The wire frames as short text, positions in window pixels. */
     private fun decode(f: ByteArray): String {
         val b = ByteBuffer.wrap(f)

@@ -2,8 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import android.graphics.Matrix
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
 import android.view.KeyCharacterMap
@@ -48,9 +46,9 @@ internal class WindowIme(
     private val anchored: Boolean = true,
     /** Whether the window may take the view focus, and show or hide the keyboard ([WindowKeyboard]). */
     mayType: () -> Boolean = { true },
-    private val imm: InputMethodManager = view.context.getSystemService(InputMethodManager::class.java)
+    private val imm: InputMethodManager = view.context.getSystemService(InputMethodManager::class.java),
+    private val timer: Timer = MainTimer("window ${window.u}: keyboard")
 ) {
-    private val main = Handler(Looper.getMainLooper())
     private val model = TextInputModel()
 
     /** The app's own keys' modifiers. */
@@ -64,6 +62,15 @@ internal class WindowIme(
 
     // Each InputConnection is for one generation: one made before a restart edits nothing.
     private var generation = 0
+
+    // The connection is due a restart, once the view's window has the focus.
+    private var stale = false
+    private val restartLate = Runnable {
+        if (stale) {
+            settle()
+            restart()
+        }
+    }
     private var batch = 0
 
     // The window the keyboard was shown in, for a hide after the view left it.
@@ -87,7 +94,7 @@ internal class WindowIme(
             }
 
             override fun post(delayMs: Long, block: () -> Unit) {
-                main.postDelayed({ guard("window ${window.u}: keyboard", block) }, delayMs)
+                timer.schedule(delayMs, Runnable(block))
             }
         },
         mayType
@@ -95,7 +102,7 @@ internal class WindowIme(
     private var extractToken = -1
     private var monitorCursor = false
     private var reported = IntArray(4) { -2 }
-    private val resync = Runnable { guard("window ${window.u}: text input resync") { resync() } }
+    private val resync = Runnable { resync() }
 
     // --- The compositor's text input ---
 
@@ -104,17 +111,17 @@ internal class WindowIme(
         if (s.active && s.window == window) {
             if (s.session != state.session || !state.active) {
                 state = s
-                main.removeCallbacks(resync)
+                timer.cancel(resync)
                 model.reset(if (s.text != null) TextInputModel.Target.CLIENT else TextInputModel.Target.BLIND, s)
                 restart()
                 keyboard.sessionStarted()
             } else {
                 state = s
                 when (model.client(s)) {
-                    TextInputModel.Agreement.AGREES -> main.removeCallbacks(resync)
+                    TextInputModel.Agreement.AGREES -> timer.cancel(resync)
 
                     TextInputModel.Agreement.CAUGHT_UP -> {
-                        main.removeCallbacks(resync)
+                        timer.cancel(resync)
                         // An open batch flushes as it ends.
                         if (batch == 0) flush()
                     }
@@ -122,15 +129,15 @@ internal class WindowIme(
                     TextInputModel.Agreement.AHEAD -> {}
 
                     TextInputModel.Agreement.DISAGREES -> {
-                        main.removeCallbacks(resync)
-                        main.postDelayed(resync, RESYNC_MS)
+                        timer.cancel(resync)
+                        timer.schedule(RESYNC_MS, resync)
                     }
                 }
                 cursorAnchor()
             }
         } else if (state.active) {
             state = TextInputState.NONE
-            main.removeCallbacks(resync)
+            timer.cancel(resync)
             model.reset(TextInputModel.Target.KEYS)
             restart()
             keyboard.sessionEnded()
@@ -150,10 +157,17 @@ internal class WindowIme(
         if (textChanged) restart() else report()
     }
 
+    /**
+     * Has the IME start over on the text as it is now. Without the window's focus
+     * Android would end the connection and make no other, which loses hardware keys
+     * too, so until the focus is back the old connection types into the new text.
+     */
     private fun restart() {
-        generation++
         batch = 0
         reported = IntArray(4) { -2 }
+        stale = !view.hasWindowFocus()
+        if (stale) return report()
+        generation++
         imm.restartInput(view)
     }
 
@@ -173,7 +187,11 @@ internal class WindowIme(
     fun keyboardDismissed() = keyboard.dismissed()
 
     /** The window gained or lost Android's window focus. */
-    fun windowFocus(focused: Boolean) = keyboard.windowFocus(focused, inSession = state.active)
+    fun windowFocus(focused: Boolean) {
+        // While focus listeners run, the IMM may not serve the view yet.
+        if (focused && stale) timer.schedule(0, restartLate)
+        keyboard.windowFocus(focused, inSession = state.active)
+    }
 
     /** The window's page in the shell gained or lost the strip's focus. */
     fun pageFocus(focused: Boolean) = keyboard.pageFocus(focused)
@@ -329,6 +347,12 @@ internal class WindowIme(
 
     /** For [view]'s onCreateInputConnection. */
     fun connect(out: EditorInfo): InputConnection {
+        if (stale) {
+            // The new connection knows nothing of what the old one composes.
+            settle()
+            stale = false
+            generation++
+        }
         val s = state
         if (s.active) {
             val (type, options) = editorType(s.purpose, s.hints)
@@ -350,8 +374,8 @@ internal class WindowIme(
         val was = model.held
         send(model.flush(hold))
         if (model.held && !was) {
-            main.removeCallbacks(resync)
-            main.postDelayed(resync, RESYNC_MS)
+            timer.cancel(resync)
+            timer.schedule(RESYNC_MS, resync)
         }
         report()
     }
@@ -414,7 +438,8 @@ internal class WindowIme(
     fun release() {
         // The next surface's IME knows nothing of the word being composed.
         guard("window ${window.u}: last edit") { settle() }
-        main.removeCallbacks(resync)
+        timer.cancel(resync)
+        timer.cancel(restartLate)
         keyboard.release()
         generation++
     }

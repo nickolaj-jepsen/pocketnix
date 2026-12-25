@@ -127,18 +127,7 @@ class WindowSurface internal constructor(
     private val density: Float get() = view.resources.displayMetrics.densityDpi / 160f
 
     // The touch modes, and the one the current gesture started in.
-    private val timer = object : Timer {
-        override fun schedule(delayMs: Long, r: Runnable) {
-            val guarded = Runnable { guard("window ${id.u}: touch timer") { r.run() } }
-            timers[r] = guarded
-            main.postDelayed(guarded, delayMs)
-        }
-
-        override fun cancel(r: Runnable) {
-            timers.remove(r)?.let(main::removeCallbacks)
-        }
-    }
-    private val timers = HashMap<Runnable, Runnable>()
+    private val timer = MainTimer("window ${id.u}: touch timer")
     private val slop = ViewConfiguration.get(remote?.pad?.context ?: context).let {
         TouchSlop(it.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong(), TAP_MS)
     }
@@ -438,8 +427,7 @@ class WindowSurface internal constructor(
         main.removeCallbacks(refit)
         // The pad goes mid-touch when the monitor is unplugged: a drag's button mustn't stay down.
         if (remote != null) trackpad.on(Touches.CANCEL)
-        for (r in timers.values) main.removeCallbacks(r)
-        timers.clear()
+        timer.cancelAll()
         input.release()
         ime.release()
     }
