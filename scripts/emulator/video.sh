@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# video.sh [--apk <debug apk>] [--state <dir>] [--knob <id>=<value>]… [--no-desktop] [--keep | -- <command>…]
-# The video harness: the debug app on an x86_64 API 36 emulator, over TCP to a desktop VM
+# video.sh [--api <api>] [--apk <debug apk>] [--state <dir>] [--knob <id>=<value>]… [--no-desktop] [--keep | -- <command>…]
+# The video harness: the debug app on an x86_64 emulator, API 36's unless told, over TCP to a desktop VM
 # (video-guest.nix) running this checkout's agent, compositor, video bridge and sway.
 # By default it opens the Desktop, taps a wev window there and prints PASS or FAIL with the counts.
 # --keep brings it all up and holds it until signalled; with a command, it runs the command against
@@ -14,9 +14,10 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-apk="" state=$repo/build/video-harness keep="" desktop=1 knobs=() cmd=()
+api=36 apk="" state=$repo/build/video-harness keep="" desktop=1 knobs=() cmd=()
 while [ $# -gt 0 ]; do
   case $1 in
+    --api) api=$2; shift 2 ;;
     --apk) apk=$(realpath "$2"); shift 2 ;;
     --state) state=$(realpath -m "$2"); shift 2 ;;
     --knob) knobs+=("$2"); shift 2 ;;
@@ -112,7 +113,7 @@ teardown() {
     grep -qzxF "POCKETNIX_HARNESS_RUN=$run" "$p/environ" 2>/dev/null && kill -9 "${p#/proc/}" 2>/dev/null && left+=" ${p#/proc/}"
   done
   [ -z "$left" ] || echo "killed what outlived teardown:$left" >&2
-  rm -rf "${state:?}/emu36/avd" "${state:?}/emu36/android" "${state:?}/emu36/tmp" "${state:?}/vm" "$state/ready"
+  rm -rf "${state:?}/emu$api/avd" "${state:?}/emu$api/android" "${state:?}/emu$api/tmp" "${state:?}/vm" "$state/ready"
   if [ "$rc" = 0 ]; then
     echo PASS >"$log/result"
     printf '== [%ss] PASS (logs: %s)\n' "$(($(date +%s) - t0))" "$log"
@@ -158,18 +159,18 @@ CFG
 ) >"$log/vm.log" 2>&1 &
 vm_pid=$!
 
-step "boot the emulator (emulator-$console_port, adb server $adb_port)"
+step "boot the API $api emulator (emulator-$console_port, adb server $adb_port)"
 POCKETNIX_HARNESS_RUN=$run POCKETNIX_EMU_STATE=$state POCKETNIX_EMU_DATA_SIZE=6G POCKETNIX_EMU_PORT=$console_port POCKETNIX_EMU_ADB_PORT=$adb_port \
-  bash "$here/boot.sh" 36 >"$log/boot.log" 2>&1 9>&-
+  bash "$here/boot.sh" "$api" >"$log/boot.log" 2>&1 9>&-
 boot_rc=$?
 emu_pid=$(cat "$state/emulator.pid" 2>/dev/null)
-[ "$boot_rc" = 0 ] || fail "boot.sh: $log/boot.log, $state/emu36/logs/emulator.log"
+[ "$boot_rc" = 0 ] || fail "boot.sh: $log/boot.log, $state/emu$api/logs/emulator.log"
 # shellcheck disable=SC1091
 . "$state/env.sh"
 others=$(adb devices | tail -n +2 | grep -v "^$ANDROID_SERIAL" | grep . || true)
 [ -z "$others" ] || fail "devices other than the emulator on adb port $adb_port: $others"
 ctl() { "$POCKETNIX_BIN" control "$@"; }
-emu_alive() { kill -0 "$emu_pid" 2>/dev/null || fail "the emulator died, which is no result: rerun ($state/emu36/logs/emulator.log)"; }
+emu_alive() { kill -0 "$emu_pid" 2>/dev/null || fail "the emulator died, which is no result: rerun ($state/emu$api/logs/emulator.log)"; }
 
 step "wait for the guest"
 guest_up() {

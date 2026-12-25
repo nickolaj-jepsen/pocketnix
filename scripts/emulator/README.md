@@ -7,7 +7,7 @@ keys of their own under the state directory, and never touch `~/.ssh` or a phone
 
 ## The video harness
 
-`video.sh` runs this checkout's debug app on an x86_64 API 36 emulator, over TCP to a desktop
+`video.sh` runs this checkout's debug app on an x86_64 emulator, over TCP to a desktop
 NixOS VM (`video-guest.nix`) with this checkout's agent, compositor, video bridge and sway, both
 GUI backends and per-window video, `wev` and `pocketnix-gui-bench`. It builds the APK
 (`assembleDebug`, or takes `--apk`) and the guest; Nix sees only files git tracks, so `git add`
