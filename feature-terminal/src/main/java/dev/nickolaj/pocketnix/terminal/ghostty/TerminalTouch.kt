@@ -76,9 +76,9 @@ internal fun programGetsMouse(mouseTracking: Boolean, topRow: Int): Boolean = mo
 
 /**
  * The rows a fling may go from a view whose [GhosttyGrid.topRow] and [GhosttyGrid.scrollOffset] these are: up to the
- * oldest one, and down without an end, as output moves the bottom on meanwhile.
+ * oldest one, and down to where the bottom is as it starts.
  */
-internal fun flingRange(topRow: Int, scrollOffset: Int): IntRange = -scrollOffset..(if (topRow == 0) 0 else Int.MAX_VALUE)
+internal fun flingRange(topRow: Int, scrollOffset: Int): IntRange = -scrollOffset..-topRow
 
 /**
  * The middle, in pixels, of cell [index] of [count] that are [size] wide or high, or of the nearest one. Beside the last

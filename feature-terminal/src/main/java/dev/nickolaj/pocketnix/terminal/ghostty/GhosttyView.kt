@@ -282,7 +282,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         val toProgram = touchReachesProgram(m)
         val range = if (toProgram) -grid.rows / 2..grid.rows / 2 else flingRange(grid.topRow, grid.scrollOffset)
         scroller.fling(0, 0, 0, -(velocityY * FLING_SCALE).toInt(), 0, 0, range.first, range.last)
-        fling = Fling(m, e, toProgram).also(::post)
+        fling = Fling(m, e, toProgram, range.last).also(::post)
         return true
     }
 
@@ -296,7 +296,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     /** Scrolls [m] on as [scroller] says, by rows and not to one: output moves the rows on meanwhile. */
-    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val toProgram: Boolean) : Runnable {
+    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val toProgram: Boolean, private val bottom: Int) : Runnable {
         private val tracking = m.mouseTracking
         private val alternate = m.alternateScreen
         private val returns = m.returnsToBottom
@@ -314,12 +314,14 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             val more = scroller.computeScrollOffset()
             val rows = scroller.currY - lastY
             lastY = scroller.currY
-            scrollBy(e, rows, toProgram)
-            if (!toProgram && rows > 0 && grid.topRow == 0) {
+            // Output since the start has moved the bottom on, so reaching it is no count of rows.
+            if (!toProgram && rows > 0 && lastY == bottom) {
+                if (m.scrollToBottom()) invalidate()
                 stopFling()
-            } else if (more) {
-                post(this)
+                return
             }
+            scrollBy(e, rows, toProgram)
+            if (more) post(this)
         }
     }
 

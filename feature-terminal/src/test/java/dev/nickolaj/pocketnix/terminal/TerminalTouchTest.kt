@@ -98,9 +98,8 @@ class TerminalTouchTest {
     }
 
     @Test
-    fun aFlingEndsAtTheOldestRowButNotWhereTheBottomWas() {
-        assertEquals(-40, flingRange(topRow = -10, scrollOffset = 40).first)
-        assertTrue(flingRange(topRow = -10, scrollOffset = 40).last > 10)
+    fun aFlingEndsAtTheOldestRowAndAtTheBottom() {
+        assertEquals(-40..10, flingRange(topRow = -10, scrollOffset = 40))
     }
 
     @Test
