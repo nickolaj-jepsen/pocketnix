@@ -546,13 +546,20 @@ its zoom transform before sending it.
 - A KEY release never moves the focus: it may come late, for a window that
   lost it. One for a key that isn't pressed in `window` does nothing. A key
   held in a dialog as it changes windows is pressed in both.
-- MODIFIERS is Android's `metaState` as is. The app sends it when the guest
-  hasn't heard it: before the KEY of a hardware key's press, but for a
-  modifier's or a lock's own: that KEY goes first, and MODIFIERS follows once
-  the state has changed, for a lock at the release. A release that Android
-  cancels goes alone, as its `metaState` is the press's. A window that gains
-  focus gets the locks alone, as no event has said what's held. A mouse
-  button, drag or scroll sends the modifiers held with it first.
+- MODIFIERS is Android's `metaState` as is. The app sends it before the KEY of
+  a hardware key's press, and only when the guest hasn't heard it: a layout may
+  have Ctrl or BackSpace on KEY 58, and each MODIFIERS would let go of the one,
+  or press the other while Caps Lock is on. On a new connection the guest has
+  heard nothing.
+- A modifier's or a lock's own KEY goes first, and MODIFIERS follows once
+  Android's state has changed, for a lock always at the release. A release that
+  Android cancels goes alone, as its `metaState` is the press's.
+- A window that gains focus gets the locks alone, as no event has said what's
+  held.
+- A mouse button, drag or scroll sends MODIFIERS first when the modifiers held
+  with it are new to the window. A lock alone doesn't count, nor does nothing
+  held where another window got the last MODIFIERS: a plain click would move
+  the keyboard focus.
 - Android's Alt is on for AltGr too. While the right Alt (KEY 100) is pressed
   and has level 3 on in the guest's layout, the compositor ignores bit 2,
   unless the left Alt (KEY 56) is pressed as well.
