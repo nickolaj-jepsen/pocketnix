@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Boots an x86_64 google_apis emulator of API $1 on its own adb server, and writes
-# $STATE/env.sh for the rest to source. API 34's has no virtualization_framework; 36's does.
+# Boots an x86_64 google_apis emulator of API $1 (34, 36, 37.0, …) on its own adb server, and writes
+# $STATE/env.sh for the rest to source. 34's and 37.2's have no virtualization_framework; 36's and 37.0's do.
 set -euo pipefail
 api=${1:?usage: boot.sh <api>}
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,10 +15,15 @@ mkdir -p "$avd/logs"
 expr='{repo, api}: let
   nixpkgs = (builtins.getFlake "git+file://${repo}").inputs.nixpkgs;
   pkgs = import nixpkgs { system = "x86_64-linux"; config = {android_sdk.accept_license = true; allowUnfree = true;}; };
-in [ (pkgs.androidenv.composeAndroidPackages { platformVersions = [api]; includeEmulator = true; includeSystemImages = true; systemImageTypes = ["google_apis"]; abiVersions = ["x86_64"]; }).androidsdk pkgs.jdk21_headless ]'
+  images = (pkgs.lib.importJSON "${nixpkgs}/pkgs/development/mobile/androidenv/repo.json").images;
+  # Some releases, 37.1 for one, come with 16 KB pages only.
+  type = if images.${api} or {} ? google_apis then "google_apis" else "google_apis_ps16k";
+in [ (pkgs.androidenv.composeAndroidPackages { platformVersions = [api]; includeEmulator = true; includeSystemImages = true; systemImageTypes = [type]; abiVersions = ["x86_64"]; }).androidsdk pkgs.jdk21_headless ]'
 built=$(nix build --no-link --print-out-paths --impure --expr "($expr) {repo = \"$repo\"; api = \"$api\";}" 2>"$avd/logs/nix-sdk.log")
 sdk=$(grep -- '-androidsdk$' <<<"$built")/libexec/android-sdk
 jdk=$(grep -- '-openjdk-' <<<"$built")
+image=$(cd "$sdk" && echo system-images/android-"$api"/*/x86_64)
+[ -d "$sdk/$image" ] || { echo "no x86_64 google_apis image of API $api: nixpkgs' androidenv/repo.json has the names" >&2; exit 1; }
 pocketnix=$(nix build --no-link --print-out-paths "$repo#pocketnix-cli" 2>>"$avd/logs/nix-sdk.log")/bin/pocketnix
 cat >"$STATE/env.sh" <<ENV
 unset ADB_SERVER_SOCKET
@@ -46,8 +51,8 @@ hw.keyboard=yes
 hw.gpu.enabled=yes
 hw.gpu.mode=swiftshader_indirect
 disk.dataPartition.size=$data_size
-image.sysdir.1=system-images/android-$api/google_apis/x86_64/
-tag.id=google_apis
+image.sysdir.1=$image/
+tag.id=$(basename "$(dirname "$image")")
 CFG
 fi
 # Only the emulator's: a server left to scan USB would contend for a plugged-in phone.
