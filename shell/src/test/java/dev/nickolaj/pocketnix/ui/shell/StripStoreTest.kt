@@ -205,6 +205,23 @@ class StripStoreTest {
     }
 
     @Test
+    fun aGuestsPickLeavesTheTrackpadInFront() {
+        val store = store()
+        onMain {
+            val pad = WindowEntry(windowKey(7), "abc/7", "", "7", Origin.Restored, page = Blank, onMonitor = true)
+            windows.value = WindowList("local", setOf(WINDOW, DESKTOP), listOf(pad, entry(windowKey(8), "abc/8", Origin.Restored)), complete = true)
+        }
+        await("both windows") { store.row.size == 2 }
+        onMain { guiRequests.request(windowKey(7)) }
+        await("the trackpad") { store.front == "abc/7" }
+        onMain { guiRequests.request(windowKey(8), byGuest = true) }
+        await("the mark") { store.strip.value.unseen == setOf(windowKey(8)) }
+        assertEquals("abc/7", store.front)
+        onMain { guiRequests.request(windowKey(8)) }
+        await("the person's own pick") { store.front == "abc/8" }
+    }
+
+    @Test
     fun focusChangesAreReportedWithoutIssuingRequests() {
         val store = store()
         val tab = onMain { open().also { listed(it) } }

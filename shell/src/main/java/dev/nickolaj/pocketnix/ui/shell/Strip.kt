@@ -68,7 +68,7 @@ data class Strip(
     val moves: Long = 0,
     /** The launches the person began since the last move, with [moves] at the time. */
     val launches: Map<String, Long> = emptyMap(),
-    /** Windows that want to be looked at because they opened without the focus. */
+    /** Windows that want to be looked at because they opened, or a guest program asked for them, without getting the focus. */
     val unseen: Set<WindowKey> = emptySet(),
     /** Windows that are to have the whole screen while they have the focus. */
     val fullscreen: Set<WindowKey> = emptySet(),
@@ -129,6 +129,9 @@ sealed interface StripEvent {
     data class Settled(val at: Focus) : StripEvent
 
     data class Go(val to: Target, val by: By) : StripEvent
+
+    /** Window [key] wants to be looked at, but not at the cost of the page in front. */
+    data class Mark(val key: WindowKey) : StripEvent
 
     /** The person opened the overview, where moving is only looking, or closed it. */
     data class Browse(val on: Boolean) : StripEvent

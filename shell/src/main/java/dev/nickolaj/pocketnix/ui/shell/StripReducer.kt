@@ -11,6 +11,7 @@ fun Strip.reduce(e: StripEvent): Strip = when (e) {
     StripEvent.Held -> copy(held = true)
     is StripEvent.Settled -> if (held) settled(e.at) else this
     is StripEvent.Go -> go(e.to, e.by)
+    is StripEvent.Mark -> if (columnOf(e.key) == null || e.key == focusedKey) this else copy(unseen = unseen + e.key)
     is StripEvent.Browse -> copy(from = focus.takeIf { e.on })
     is StripEvent.Landed -> if (held || e.at != focus) this else landed()
     StripEvent.Anew -> anew()

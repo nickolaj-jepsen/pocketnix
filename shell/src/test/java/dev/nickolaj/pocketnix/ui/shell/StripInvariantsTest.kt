@@ -70,7 +70,7 @@ class StripInvariantsTest {
         return n
     }
 
-    private fun Random.event(s: Strip): StripEvent = when (nextInt(15)) {
+    private fun Random.event(s: Strip): StripEvent = when (nextInt(16)) {
         0 -> if (nextInt(8) == 0) StripEvent.Load(host(), savedStrip()) else StripEvent.Held
         1, 2, 3, 4 -> windows()
         5 -> StripEvent.Held
@@ -80,6 +80,7 @@ class StripInvariantsTest {
         11 -> StripEvent.Browse(nextBoolean())
         12 -> StripEvent.Landed(if (nextBoolean()) s.focus else focus())
         13 -> StripEvent.Anew
+        14 -> StripEvent.Mark(key())
         else -> StripEvent.Fullscreen(key(), nextBoolean())
     }
 

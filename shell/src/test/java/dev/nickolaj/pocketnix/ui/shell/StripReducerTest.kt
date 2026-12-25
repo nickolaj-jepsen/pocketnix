@@ -434,6 +434,15 @@ class StripReducerTest {
         assertEquals(emptySet<WindowKey>(), held.reduce(Settled(held.at("w1"))).unseen)
     }
 
+    @Test
+    fun aMarkMovesNothingAndIsNotForWhatIsInFront() {
+        val s = two.go("t1").reduce(StripEvent.Mark(key("t2")))
+        assertEquals("t1", s.front)
+        assertEquals(setOf(key("t2")), s.unseen)
+        assertEquals(s, s.reduce(StripEvent.Mark(key("t1"))))
+        assertEquals("no such window", s, s.reduce(StripEvent.Mark(key("w9"))))
+    }
+
     // --- Lists ---
 
     @Test
