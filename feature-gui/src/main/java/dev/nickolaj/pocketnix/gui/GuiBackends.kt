@@ -23,6 +23,9 @@ class GuiBackends(val wayland: GuiSession, val video: GuiBackend, scope: Corouti
     val stripWindows: StateFlow<List<GuiWindow>> = combine(wayland.stripWindows, video.stripWindows) { w, v -> w + v }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    /** The page in front in the shell, whichever feature's; null for the launcher. The shell's to set. */
+    val front = MutableStateFlow<WindowKey?>(null)
+
     /** Requests that the shell focus a window of either backend; `byGuest` is true when a guest program asked. */
     var requestFocus: (WindowKey, Boolean) -> Unit
         get() = wayland.requestFocus

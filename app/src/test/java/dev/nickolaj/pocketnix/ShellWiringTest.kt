@@ -47,6 +47,13 @@ class ShellWiringTest {
     }
 
     @Test
+    fun theGuiHearsWhichPageIsInFront() {
+        rig.onMain { rig.vm.appUi.showConsole() }
+        rig.await("the console in front") { gui.backends.front.value?.kind == WindowKind.CONSOLE }
+        assertEquals(rig.vm.strip.strip.value.focusedKey, gui.backends.front.value)
+    }
+
+    @Test
     fun guiFocusRequestsCarryTheirKeyAndSender() {
         val key = WindowKey("local", WindowKind.WINDOW, "i-1/7")
         rig.onMain { session.requestFocus(key, true) }

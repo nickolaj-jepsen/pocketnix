@@ -3,10 +3,12 @@ package dev.nickolaj.pocketnix.gui
 import android.content.Context
 import android.widget.Toast
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
+import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowFocusRequests
@@ -22,11 +24,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 const val MENU_DESKTOP = "gui.desktop"
+const val BANNER_MONITOR = "gui.monitor"
 private const val DIALOG_CLOSE_DESKTOP = "gui.close-desktop"
 
 /** The GUI's ⋮ entries. */
@@ -34,10 +39,13 @@ fun guiMenuEntries(desktop: Boolean, openDesktop: () -> Unit = {}): List<MenuEnt
     if (desktop) add(MenuEntry(MENU_DESKTOP, "Desktop", run = openDesktop))
 }
 
+/** Whether window [front] can go to a monitor, where none of [windows] is yet. */
+private fun canOffer(windows: List<WindowEntry>, front: WindowKey?): Boolean = windows.none { it.onMonitor } && windows.any { it.key == front && it.setOnMonitor != null }
+
 /**
  * The GUI's part of the main screen: the windows as pages of the strip, which
- * end as their windows do, and with a backend that has no launcher of its own,
- * the entry that opens the desktop.
+ * end as their windows do, the offer of a monitor, and with a backend that has
+ * no launcher of its own, the entry that opens the desktop.
  */
 class GuiUi(
     private val backends: GuiBackends,
@@ -68,6 +76,21 @@ class GuiUi(
 
     override val windows: StateFlow<WindowList> = combine(backends.wayland.windows, backends.video.stripWindows, backends.active, backends.wayland.monitor) { _, _, _, _ -> windowList() }
         .stateIn(scope, SharingStarted.Eagerly, WindowList())
+
+    // By window, as each new banner would be drawn anew.
+    override val banners: StateFlow<List<Banner>> = combine(windows, backends.front, backends.wayland.offersMonitor) { list, front, offers -> front.takeIf { offers && canOffer(list.entries, it) } }
+        .distinctUntilChanged()
+        .map { listOfNotNull(it?.let(::monitorBanner)) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private fun monitorBanner(front: WindowKey) = Banner(
+        BANNER_MONITOR,
+        "Show this window on the monitor?",
+        listOf(
+            UiAction("Show") { windows.value.entries.firstOrNull { it.key == front }?.setOnMonitor?.invoke(true) },
+            UiAction("Not now") { backends.wayland.declineMonitor() }
+        )
+    )
 
     /** Reads the state as it is, all at once: `complete` with a list from another moment would lose places in the strip. */
     private fun windowList(): WindowList {

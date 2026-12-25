@@ -409,6 +409,7 @@ class Vm internal constructor(
             else -> null
         }
         parts.tabs.focusChanged(tabId)
+        parts.gui.backends.front.value = key
     })
 
     private val diagnostics = DebugDiagnostics(app, settings, console, control, parts, watches, strip)

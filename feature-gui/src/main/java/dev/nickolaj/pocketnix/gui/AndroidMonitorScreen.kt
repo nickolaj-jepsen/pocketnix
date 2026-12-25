@@ -26,6 +26,9 @@ import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * A [Presentation] on the monitor, which stays up as one window takes
@@ -36,6 +39,7 @@ import dev.nickolaj.pocketnix.core.requireFeature
 internal class AndroidMonitorScreen(private val app: Context, private val session: GuiSession) : MonitorScreen {
     override var onLost: () -> Unit = {}
     private val shell = ShellTask(app, ::lost)
+    override val shellOn: StateFlow<Int> get() = shell.display
     private val timer = MainTimer("the monitor's bars")
     private var current: Screen? = null
 
@@ -199,8 +203,10 @@ private class ShellTask(private val app: Context, private val lost: () -> Unit) 
     private val application = app.applicationContext as? Application
     private var activity: Activity? = null
 
-    // The display the activity was last seen on: after a move to a monitor and back Android can keep naming the monitor.
-    private var display = Display.DEFAULT_DISPLAY
+    private val _display = MutableStateFlow(Display.DEFAULT_DISPLAY)
+
+    /** The display the activity was last seen on: after a move to a monitor and back Android can keep naming the monitor. */
+    val display: StateFlow<Int> = _display.asStateFlow()
 
     // The task that has the presentation, and the monitor it's on.
     private var host: Int? = null
@@ -240,8 +246,8 @@ private class ShellTask(private val app: Context, private val lost: () -> Unit) 
 
     private fun placed(a: Activity) {
         val now = a.display?.displayId ?: return
-        val moved = now != display
-        display = now
+        val moved = now != _display.value
+        _display.value = now
         val task = host ?: return
         if (a.taskId != task || (moved && now == monitor)) lost()
     }

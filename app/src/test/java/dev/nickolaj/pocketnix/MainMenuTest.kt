@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
+import dev.nickolaj.pocketnix.gui.BANNER_MONITOR
 import dev.nickolaj.pocketnix.gui.guiMenuEntries
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.managedMenuEntries
@@ -122,13 +123,13 @@ class MainMenuTest {
     fun theBannersKeepTheirOrderOnScreen() {
         val ui = MainUi(
             scope,
-            listOf(BANNER_JOBS, BANNER_UPDATES, BANNER_CHECKPOINT, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
+            listOf(BANNER_JOBS, BANNER_UPDATES, BANNER_MONITOR, BANNER_CHECKPOINT, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
                 object : NoFeatureUi() {
                     override val banners: StateFlow<List<Banner>> = MutableStateFlow(listOf(Banner(id, id)))
                 }
             },
             mainUiOrder
         )
-        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS), ui.banners.value.map { it.id })
+        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_JOBS), ui.banners.value.map { it.id })
     }
 }

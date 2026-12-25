@@ -3,11 +3,15 @@ package dev.nickolaj.pocketnix.gui
 import android.content.Context
 import dev.nickolaj.pocketnix.coreui.PageHost
 import java.io.Closeable
+import kotlinx.coroutines.flow.StateFlow
 
 /** What shows a window on a monitor, one at a time. Main thread only. */
 internal interface MonitorScreen : Closeable {
     /** Told when Android takes the screen, and the window on it, away. */
     var onLost: () -> Unit
+
+    /** The display the shell itself is on, as far as Android tells. */
+    val shellOn: StateFlow<Int>
 
     /** Whether Android's own bars show there too, as the person last chose. A window that's full screen hides them all the same. */
     var bars: Boolean

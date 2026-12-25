@@ -67,6 +67,14 @@ internal class MonitorDock(
     /** The monitor a window would show on; null with none attached. */
     val attached: StateFlow<Monitor?> = _attached.asStateFlow()
 
+    // The person wants nothing on the monitor that's attached.
+    private var declined = false
+    private var waiting = false
+    private val _offers = MutableStateFlow(true)
+
+    /** Whether to offer the person a monitor that's attached: not once they've declined it, nor while a window is on its way there. */
+    val offers: StateFlow<Boolean> = _offers.asStateFlow()
+
     /** The display's frame interval as `output` last read it, in nanoseconds. */
     @Volatile var frameNs: Long = 0L
         private set
@@ -102,11 +110,23 @@ internal class MonitorDock(
         val m = monitors.first()
         // It may have closed or popped out since.
         val refused = m != null && synchronized(lock) { inApp(wanted) } == true && !dock(wanted, m)
-        when {
-            !refused -> {}
-            --tries > 0 -> timer.schedule(RETRY_MS, retry)
-            asked -> screen.refused()
+        waiting = refused && --tries > 0
+        offer()
+        if (waiting) {
+            timer.schedule(RETRY_MS, retry)
+        } else if (refused && asked) {
+            screen.refused()
         }
+    }
+
+    private fun offer() {
+        _offers.value = !declined && !waiting
+    }
+
+    /** The person wants no window on the monitor, until one is plugged in again. */
+    fun decline() {
+        declined = true
+        offer()
     }
 
     /** Puts window [id] on [m]; false when Android refuses it. */
@@ -173,7 +193,12 @@ internal class MonitorDock(
     /** Takes what's attached by now. A window whose monitor is back goes there again, if the person is here to see it. */
     private fun look() {
         val m = monitors.first()
+        if (m?.displayId != _attached.value?.displayId) {
+            declined = false
+            offer()
+        }
         val back = synchronized(lock) { left?.takeIf { m != null && m.same(it.monitor) }?.also { left = null } }
+        // Ahead of the news of the monitor, which would have it offered.
         if (back != null && visible()) guard("window ${back.id.u}: back to its monitor") { ask(back.id, byPerson = false) }
         _attached.value = m
     }

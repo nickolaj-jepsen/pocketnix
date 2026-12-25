@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -156,6 +157,9 @@ class GuiSession internal constructor(
 
     /** The monitor a window would show on; null with none attached. */
     internal val monitor: StateFlow<Monitor?> get() = dock.attached
+
+    /** Whether to offer the person the monitor that's attached; not while the shell itself is on it, windows and all. */
+    internal val offersMonitor: Flow<Boolean> = combine(dock.offers, dock.attached, this.monitorScreen.shellOn) { offers, m, shell -> offers && m != null && m.displayId != shell }
 
     private val renderCoordinator: GuiRenderCoordinator = GuiRenderCoordinator(
         app = app,
@@ -569,8 +573,12 @@ class GuiSession internal constructor(
         // First, as with another app in front Android allows it only while something shows on the monitor.
         monitorScreen.toPhone()
         dock.undocked(id)
+        dock.decline()
         requestFocus(key, false)
     }
+
+    /** [MonitorDock.decline]. */
+    internal fun declineMonitor() = dock.decline()
 
     override var monitorBars: Boolean
         get() = monitorScreen.bars

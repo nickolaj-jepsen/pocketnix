@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** At most one [monitor], whose changes the test announces. */
 internal class FakeMonitors(@Volatile var monitor: Monitor? = null) : Monitors {
@@ -38,6 +39,7 @@ internal class FakeMonitors(@Volatile var monitor: Monitor? = null) : Monitors {
 /** A monitor's screen that takes every window, but for the next [refusals]. */
 internal class FakeScreen : MonitorScreen {
     override var onLost: () -> Unit = {}
+    override val shellOn = MutableStateFlow(0)
     override var bars = false
 
     @Volatile var refusals = 0

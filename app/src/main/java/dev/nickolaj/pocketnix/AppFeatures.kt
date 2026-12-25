@@ -33,6 +33,7 @@ import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
+import dev.nickolaj.pocketnix.gui.BANNER_MONITOR
 import dev.nickolaj.pocketnix.gui.GuestPackage
 import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.gui.GuiFeature
@@ -111,7 +112,7 @@ private val MENU_ORDER = listOf(
     MENU_SETTINGS
 )
 
-private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_UPDATES, BANNER_JOBS)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_JOBS)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)

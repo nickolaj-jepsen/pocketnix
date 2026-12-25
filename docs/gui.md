@@ -182,7 +182,9 @@ same way.
 
 ## On a monitor
 
-With a monitor attached, a window's menu has **Show on monitor**, and Ctrl+Alt+M does the
+Plug in a monitor with a guest window in front, and a banner offers to show it there. Once
+you've said **Not now**, or taken a window back to the phone, the banner waits for the next
+time you plug one in. A window's menu has **Show on monitor** too, and Ctrl+Alt+M does the
 same for the page in front. The window fills the monitor. Its page stays where it was in
 the strip and becomes the window's trackpad and keyboard:
 
