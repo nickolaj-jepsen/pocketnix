@@ -21,7 +21,6 @@ use smithay::backend::input::AxisSource;
 use smithay::backend::input::ButtonState;
 use smithay::backend::input::KeyState;
 use smithay::input::keyboard::FilterResult;
-use smithay::input::keyboard::KeyboardTarget;
 use smithay::input::pointer::AxisFrame;
 use smithay::input::pointer::ButtonEvent;
 use smithay::input::pointer::MotionEvent;
@@ -890,19 +889,27 @@ impl State {
         }
     }
 
-    pub fn focus_window(&mut self, window: u32) {
-        if self.keyboard_window() != Some(window) {
-            let target = self.focus_target(window);
-            if target.is_some() {
-                self.set_keyboard_focus(target);
-            }
+    /// Moves the keyboard to `window`; false, leaving it where it is, when there is no such window.
+    #[must_use]
+    pub fn focus_window(&mut self, window: u32) -> bool {
+        if self.keyboard_window() == Some(window) {
+            return true;
         }
+        let target = self.focus_target(window);
+        let found = target.is_some();
+        if found {
+            self.set_keyboard_focus(target);
+        }
+        found
     }
 
     fn key(&mut self, window: u32, key: u32, pressed: bool) {
-        self.focus_window(window);
         let Some(keyboard) = self.seat.get_keyboard() else { return };
+        // A release can come late, for a window that lost the keyboard: it never takes it back.
         if pressed {
+            if !self.focus_window(window) {
+                return;
+            }
             self.pressed_keys.insert(key);
         } else if !self.pressed_keys.remove(&key) {
             return;
@@ -922,7 +929,9 @@ impl State {
     fn modifiers(&mut self, window: u32, mods: u8) {
         const KEY_CAPSLOCK: u32 = 58;
         const KEY_NUMLOCK: u32 = 69;
-        self.focus_window(window);
+        if !self.focus_window(window) {
+            return;
+        }
         let Some(keyboard) = self.seat.get_keyboard() else { return };
         let current = keyboard.modifier_state();
         for (want, have, key) in [
@@ -947,12 +956,7 @@ impl State {
         );
         if (m.shift, m.ctrl, m.alt, m.logo) != want {
             (m.shift, m.ctrl, m.alt, m.logo) = want;
-            if keyboard.set_modifier_state(m) != 0
-                && let Some(focus) = keyboard.current_focus()
-            {
-                let seat = self.seat.clone();
-                focus.modifiers(&seat, self, keyboard.modifier_state(), SERIAL_COUNTER.next_serial());
-            }
+            self.set_modifiers(&keyboard, m);
         }
     }
 }

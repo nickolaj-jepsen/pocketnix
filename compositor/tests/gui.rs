@@ -93,7 +93,11 @@ const ENCODING_VIDEO: u8 = 3;
 const RELEASED: u8 = 0x11;
 
 const BTN_LEFT: u32 = 0x110;
+const KEY_2: u32 = 3;
 const KEY_A: u32 = 30;
+
+const MOD_CTRL: u8 = 1 << 1;
+const MOD_CAPS: u8 = 1 << 4;
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + TIMEOUT;
@@ -327,6 +331,18 @@ impl App {
 
     fn show(&mut self, window: u32, visible: bool) {
         self.send_json(json!({"type": "window", "id": window, "width": 0, "height": 0, "scale": 1.0, "focused": true, "visible": visible}));
+    }
+
+    fn key(&mut self, window: u32, key: u32, pressed: bool) {
+        self.send_binary(0x30, &[&window.to_be_bytes(), &key.to_be_bytes(), &[pressed as u8]]);
+    }
+
+    fn modifiers(&mut self, window: u32, mods: u8) {
+        self.send_binary(0x31, &[&window.to_be_bytes(), &[mods]]);
+    }
+
+    fn text(&mut self, window: u32, text: &str) {
+        self.send_json(json!({"type": "text", "window": window, "text": text}));
     }
 
     /// Hands back every PAGES commit's slot kept so far.
@@ -2157,20 +2173,65 @@ fn keymap_has(keymap: &str, sym: u32) -> bool {
     })
 }
 
-#[test]
-fn text_becomes_key_presses_in_the_guests_layout() {
-    let compositor = Compositor::start_with("typing", |cmd| {
+/// A compositor in its default layout, `us`, and a client with the keyboard.
+fn start_typing(name: &str) -> (Compositor, App, Pattern, u32) {
+    let compositor = Compositor::start_with(name, |cmd| {
         cmd.env_remove("XKB_DEFAULT_LAYOUT").env_remove("XKB_DEFAULT_VARIANT");
     });
     let mut app = connect_ready(&compositor);
     app.sync();
+    let (client, window) = focused_client(&compositor, &mut app);
+    (compositor, app, client, window)
+}
+
+/// A new client with one window, which has the keyboard.
+fn focused_client(compositor: &Compositor, app: &mut App) -> (Pattern, u32) {
     let (w, h) = (200, 100);
-    let mut client = Pattern::connect(&compositor, w, h);
+    let mut client = Pattern::connect(compositor, w, h);
     client.draw(&pattern(w, h, 0), [0, 0, w, h], false);
     let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
-    app.send_json(json!({"type": "window", "id": window, "width": 400, "height": 300, "scale": 1.0,
-        "focused": true, "visible": true, "maximized": false, "fullscreen": false}));
+    app.show(window, true);
     client.dispatch_until("keyboard focus", |s| s.keyboard_focus && !s.keymaps.is_empty());
+    (client, window)
+}
+
+#[test]
+fn a_late_release_leaves_the_keyboard_where_it_went() {
+    let (compositor, mut app, mut first, a) = start_typing("late-release");
+    app.key(a, KEY_A, true);
+    first.dispatch_until("the key press", |s| s.keys == [(KEY_A, 1)]);
+    let (mut second, b) = focused_client(&compositor, &mut app);
+    let stays = |app: &mut App, first: &mut Pattern, second: &mut Pattern| {
+        app.key(a, KEY_A, false);
+        app.sync();
+        first.roundtrip();
+        second.roundtrip();
+        assert_eq!((first.state.keyboard_focus, second.state.keyboard_focus), (false, true));
+    };
+    stays(&mut app, &mut first, &mut second);
+    app.key(b, KEY_A, true);
+    second.dispatch_until("the key press", |s| s.keys == [(KEY_A, 1)]);
+    stays(&mut app, &mut first, &mut second);
+    assert_eq!(first.state.keys, [(KEY_A, 1), (KEY_A, 0)]);
+}
+
+#[test]
+fn keys_for_a_window_that_doesnt_exist_reach_nobody() {
+    let (_compositor, mut app, mut client, window) = start_typing("no-window");
+    let gone = window + 1000;
+    app.key(gone, KEY_A, true);
+    app.key(gone, KEY_A, false);
+    app.modifiers(gone, MOD_CTRL | MOD_CAPS);
+    app.text(gone, "a");
+    app.key(window, KEY_2, true);
+    client.dispatch_until("the window's own key", |s| s.keys.contains(&(KEY_2, 1)));
+    assert_eq!(client.state.keys, [(KEY_2, 1)]);
+    assert_eq!((client.state.mods_depressed, client.state.mods_locked), (0, 0));
+}
+
+#[test]
+fn text_becomes_key_presses_in_the_guests_layout() {
+    let (_compositor, mut app, mut client, window) = start_typing("typing");
 
     // "語" isn't in the layout: it's typed through a keymap with it, and the layout's comes back.
     // BEL, a control character, is dropped.

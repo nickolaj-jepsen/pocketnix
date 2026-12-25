@@ -61,11 +61,10 @@ impl State {
 
     /// The `text` message: types `text` into `window` as key presses.
     pub fn type_text(&mut self, m: TextMsg) {
-        self.focus_window(m.window);
-        let Some(keyboard) = self.seat.get_keyboard() else { return };
-        if keyboard.current_focus().is_none() {
+        if !self.focus_window(m.window) {
             return;
         }
+        let Some(keyboard) = self.seat.get_keyboard() else { return };
         let chars: Vec<Char> = m
             .text
             .chars()

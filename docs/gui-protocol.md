@@ -540,11 +540,14 @@ its zoom transform before sending it.
 | TOUCH_CANCEL `0x43` | `[window u32]`: every point in the window ended without effect. |
 | TOUCH_FRAME `0x44` | `[window u32]`: the end of one set of changes. |
 
-- KEY and MODIFIERS move keyboard focus to `window` first if it's elsewhere:
-  to the window's topmost grabbing popup, or else its focused toplevel (see
-  Dialogs). The app sends MODIFIERS when a window gains focus and whenever
-  the meta state changes, including modifier-only changes: Android's
-  `metaState` as is.
+- A KEY press and MODIFIERS move keyboard focus to `window` first if it's
+  elsewhere: to the window's topmost grabbing popup, or else its focused
+  toplevel (see Dialogs). For a window that doesn't exist they do nothing.
+- A KEY release never moves the focus: it may come late, for a window that
+  lost it. One for a key the compositor doesn't hold pressed does nothing.
+- The app sends MODIFIERS when a window gains focus and whenever the meta
+  state changes, including modifier-only changes: Android's `metaState` as
+  is.
 - Clients repeat keys themselves, so the app drops events with
   `getRepeatCount() > 0`.
 - When keyboard focus leaves a window, the compositor releases the keys it
@@ -635,7 +638,8 @@ on a window with no enabled text input, and for each character typed while
 one of its own keys has Ctrl or Alt on, so it reaches the client as a key
 combination.
 
-- Keyboard focus moves to `window` first, as for KEY.
+- Keyboard focus moves to `window` first, as for a KEY press, and for a
+  window that doesn't exist nothing is typed.
 - Per character: `\n` is Return and `\t` Tab; other control characters are
   dropped. Any other character's keysym (`xkb_utf32_to_keysym`) is looked up
   in the current keymap, at the lowest keycode and then the lowest level
