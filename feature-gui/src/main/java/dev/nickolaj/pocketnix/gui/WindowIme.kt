@@ -46,9 +46,9 @@ internal class WindowIme(
     /** Whether the window shows in [view], so the IME can place things at its text cursor. */
     private val anchored: Boolean = true,
     /** Whether the window may take the view focus, and show or hide the keyboard ([WindowKeyboard]). */
-    mayType: () -> Boolean = { true }
+    mayType: () -> Boolean = { true },
+    private val imm: InputMethodManager = view.context.getSystemService(InputMethodManager::class.java)
 ) {
-    private val imm = view.context.getSystemService(InputMethodManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val model = TextInputModel()
 
@@ -403,6 +403,8 @@ internal class WindowIme(
     }
 
     fun release() {
+        // The next surface's IME knows nothing of the word being composed.
+        guard("window ${window.u}: last edit") { settle() }
         main.removeCallbacks(resync)
         keyboard.release()
         generation++
