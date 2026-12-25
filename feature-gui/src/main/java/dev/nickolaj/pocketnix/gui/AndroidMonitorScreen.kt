@@ -49,7 +49,8 @@ internal class AndroidMonitorScreen(private val app: Context, private val sessio
         }
 
     override fun show(id: Int, m: Monitor): DockedWindow? {
-        val s = current?.takeIf { it.display.displayId == m.displayId } ?: open(m) ?: return null
+        // Android has dismissed the one of a monitor that was pulled, and says so only later.
+        val s = current?.takeIf { it.display.displayId == m.displayId && it.isShowing } ?: open(m) ?: return null
         return MonitorWindow(app, s.context, session, this, id, m).also(s::put)
     }
 

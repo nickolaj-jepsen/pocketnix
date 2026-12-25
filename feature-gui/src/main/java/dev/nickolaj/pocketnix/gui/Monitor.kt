@@ -12,7 +12,14 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** A monitor a window can show on: its size in pixels and its refresh rate in mHz, as `output` has them. */
-internal data class Monitor(val displayId: Int, val width: Int, val height: Int, val refresh: Int) {
+internal data class Monitor(
+    val displayId: Int,
+    val width: Int,
+    val height: Int,
+    val refresh: Int,
+    /** What tells it from another: its product, or Android's name for one that doesn't say. */
+    val product: String
+) {
     /** The shorter side, so a portrait monitor counts as its landscape twin. */
     val shorter: Int get() = min(width, height)
 
@@ -25,6 +32,9 @@ internal data class Monitor(val displayId: Int, val width: Int, val height: Int,
 
     /** Whether the compositor takes a buffer that fills it. */
     val usable: Boolean get() = width > 0 && height > 0 && width.toLong() * height * 4 <= GuiWire.MAX_BUFFER_BYTES
+
+    /** Whether [m] is this monitor at the same size, perhaps plugged in again since. */
+    fun same(m: Monitor): Boolean = product == m.product && width == m.width && height == m.height
 
     private companion object {
         // The shorter side of 4K, where a window at scale 1 is too small to read.
@@ -69,7 +79,8 @@ internal class AndroidMonitors(context: Context, private val handler: Handler) :
         val m = DisplayMetrics()
         @Suppress("DEPRECATION") // WindowMetrics needs a window context on the display.
         d.getRealMetrics(m)
-        return Monitor(d.displayId, m.widthPixels, m.heightPixels, (d.refreshRate * 1000).roundToInt())
+        val product = d.deviceProductInfo?.run { "$manufacturerPnpId $productId $name" } ?: d.name
+        return Monitor(d.displayId, m.widthPixels, m.heightPixels, (d.refreshRate * 1000).roundToInt(), product)
     }
 }
 

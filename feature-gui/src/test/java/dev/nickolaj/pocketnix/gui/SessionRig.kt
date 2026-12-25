@@ -38,7 +38,7 @@ abstract class SessionRig {
     internal val monitors = FakeMonitors()
     internal val screen = FakeScreen()
 
-    /** What waits before a monitor that refused is asked again. */
+    /** What waits before a monitor that refused is asked again, and for one that went. */
     internal val retries = ManualTimer()
 
     @Volatile protected var guest: GuestRecord = GuestRecord.Local("test", "avf")
@@ -230,6 +230,6 @@ abstract class SessionRig {
         const val WAITING = 6
         const val SURFACE = 40
         const val TIMEOUT_S = 10L
-        internal val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 60000)
+        internal val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 60000, product = "DEL 1 U2722")
     }
 }

@@ -150,6 +150,112 @@ class MonitorDockTest : SessionRig() {
         assertEquals(1920, screen.shown?.monitor?.width)
     }
 
+    /** The next plug-in of [m], a display of its own to Android. */
+    private fun plugInAgain(m: Monitor = WIDE) {
+        monitors.plugIn(m.copy(displayId = m.displayId + 1))
+        idle()
+    }
+
+    @Test
+    fun aMonitorThatComesBackSoonGetsItsWindowAgain() {
+        val first = dock(FOOT)
+        monitors.unplug()
+        idle()
+        assertTrue(first.dismissed)
+        retries.advance(MonitorDock.REPLUG_MS - 1)
+        plugInAgain()
+        assertEquals(WIDE.displayId + 1, session.monitorOf(FOOT)?.displayId)
+        assertNull("no page comes to the front for it", picked.poll())
+    }
+
+    @Test
+    fun aMonitorThatComesBackLaterGetsNothing() {
+        dock(FOOT)
+        monitors.unplug()
+        retries.advance(MonitorDock.REPLUG_MS)
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun anotherMonitorGetsNothing() {
+        for (other in listOf(WIDE.copy(product = "DEL 2 P2419H"), WIDE.copy(width = 1920, height = 1080))) {
+            monitors.plugIn(WIDE)
+            dock(FOOT)
+            monitors.unplug()
+            plugInAgain(other)
+            assertNull("$other", session.monitorOf(FOOT))
+            retries.advance(MonitorDock.REPLUG_MS)
+        }
+    }
+
+    @Test
+    fun withTheAppOutOfSightAMonitorGetsNothingAgain() {
+        dock(FOOT)
+        monitors.unplug()
+        tasks.visible = false
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aWindowTakenToThePhoneStaysThere() {
+        dock(FOOT)
+        session.showOnPhone(FOOT)
+        monitors.unplug()
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aWindowPoppedOutMeanwhileIsNotDockedAgain() {
+        dock(FOOT)
+        monitors.unplug()
+        session.popOut(FOOT)
+        session.popIn(FOOT)
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    /** The next guest's compositor counts its windows from the start too. */
+    @Test
+    fun anotherGuestsWindowIsNotDockedAgain() {
+        dock(FOOT)
+        monitors.unplug()
+        session.stop(closeWindows = true)
+        connect("i-2") { toplevel(FOOT, "foot") }
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aWindowShownMeanwhileKeepsTheMonitor() {
+        dock(FOOT)
+        monitors.unplug()
+        plugInAgain(WIDE.copy(product = "DEL 2 P2419H"))
+        dock(TERM)
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+    }
+
+    /** Nobody asked for the docking, so nobody waits for word of it. */
+    @Test
+    fun aMonitorThatComesBackAndRefusesIsAskedAgainInSilence() {
+        dock(FOOT)
+        monitors.unplug()
+        screen.refusals = 1
+        plugInAgain()
+        assertNull(session.monitorOf(FOOT))
+        askAgain()
+        assertEquals(WIDE.displayId + 1, session.monitorOf(FOOT)?.displayId)
+
+        monitors.unplug()
+        screen.refusals = Int.MAX_VALUE
+        plugInAgain()
+        repeat(MonitorDock.TRIES) { askAgain() }
+        assertEquals(0, screen.complaints)
+    }
+
     @Test
     fun aPoppedOutWindowMovesIntoTheShellToDock() {
         val activity = activity(FOOT)

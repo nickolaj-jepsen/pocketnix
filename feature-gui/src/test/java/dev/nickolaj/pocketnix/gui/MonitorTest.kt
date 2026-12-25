@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MonitorTest {
-    private fun monitor(width: Int, height: Int) = Monitor(displayId = 2, width = width, height = height, refresh = 60000)
+    private fun monitor(width: Int, height: Int) = Monitor(displayId = 2, width = width, height = height, refresh = 60000, product = "")
 
     @Test
     fun aMonitorUnder2160LinesHasScaleOne() {

@@ -29,6 +29,8 @@ internal class MonitorDock(
     /** Tells who lists the windows that one was docked or undocked. Called under [lock]. */
     private val publish: () -> Unit,
     private val popIn: (Int) -> Unit,
+    /** Whether pocketnix is in sight. */
+    private val visible: () -> Boolean,
     /** Makes a docked window its window's host, in place of a page. */
     private val bind: (DockedWindow) -> Unit,
     private val unbind: (WindowHost) -> Unit,
@@ -44,10 +46,18 @@ internal class MonitorDock(
     // Counts the dockings, under [lock]: each has a trackpad of its own.
     private var dockings = 0
 
-    // The window that waits for Android to take it, and how often it will be asked again.
+    // The window that waits for Android to take it, how often it will be asked again, and whether the person asked for this.
     private var wanted = 0
     private var tries = 0
+    private var asked = false
     private val retry = Runnable { attempt() }
+
+    /** Window [id] was on [monitor] as that went. */
+    private class Left(val id: Int, val monitor: Monitor)
+
+    // Under [lock], as [docked] is.
+    private var left: Left? = null
+    private val forget = Runnable { synchronized(lock) { left = null } }
 
     // Held from reading [docked] to queueing its `output`, so the last one queued is the last state's. Taken before [lock].
     private val outputLock = Any()
@@ -76,17 +86,27 @@ internal class MonitorDock(
         if (monitors.first()?.displayId == monitorOf(id)?.displayId) return@guard
         val inStrip = synchronized(lock) { inApp(id) } ?: return@guard
         if (!inStrip) popIn(id)
+        synchronized(lock) { left = null }
+        ask(id, byPerson = true)
+    }
+
+    private fun ask(id: Int, byPerson: Boolean) {
         wanted = id
         tries = TRIES
+        asked = byPerson
         attempt()
     }
 
     private fun attempt() {
         timer.cancel(retry)
-        val m = monitors.first() ?: return
+        val m = monitors.first()
         // It may have closed or popped out since.
-        if (synchronized(lock) { inApp(wanted) } != true || dock(wanted, m)) return
-        if (--tries > 0) timer.schedule(RETRY_MS, retry) else screen.refused()
+        val refused = m != null && synchronized(lock) { inApp(wanted) } == true && !dock(wanted, m)
+        when {
+            !refused -> {}
+            --tries > 0 -> timer.schedule(RETRY_MS, retry)
+            asked -> screen.refused()
+        }
     }
 
     /** Puts window [id] on [m]; false when Android refuses it. */
@@ -132,8 +152,14 @@ internal class MonitorDock(
     /** Whether the person is typing into the docked window. */
     fun hasKeys(): Boolean = synchronized(lock) { docked?.window }?.focused == true
 
-    /** Window [id] isn't on a monitor any more; nothing when it wasn't. */
+    /** Window [id] closes, or is to be on the phone: it isn't on a monitor any more, nor to go back to one that went. */
     fun undocked(id: Int) {
+        synchronized(lock) { if (left?.id == id) left = null }
+        off(id)
+    }
+
+    /** Takes window [id] off its monitor; nothing for one on the phone. */
+    private fun off(id: Int) {
         val w = synchronized(lock) {
             val d = docked?.takeIf { it.id == id } ?: return
             docked = null
@@ -144,21 +170,31 @@ internal class MonitorDock(
         onMain("window ${id.u}: off the monitor") { end(w) }
     }
 
-    fun monitorAdded() {
-        _attached.value = monitors.first()
+    /** Takes what's attached by now. A window whose monitor is back goes there again, if the person is here to see it. */
+    private fun look() {
+        val m = monitors.first()
+        val back = synchronized(lock) { left?.takeIf { m != null && m.same(it.monitor) }?.also { left = null } }
+        if (back != null && visible()) guard("window ${back.id.u}: back to its monitor") { ask(back.id, byPerson = false) }
+        _attached.value = m
     }
 
+    fun monitorAdded() = look()
+
     fun monitorGone(displayId: Int) {
-        _attached.value = monitors.first()
-        synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId }?.id }?.let(::undocked)
+        look()
+        val d = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId } } ?: return
+        off(d.id)
+        // Unless it has just closed.
+        synchronized(lock) { if (inApp(d.id) == true) left = Left(d.id, d.monitor) }
+        timer.schedule(REPLUG_MS, forget)
     }
 
     fun monitorChanged(displayId: Int) {
-        _attached.value = monitors.first()
+        look()
         val d = synchronized(lock) { docked?.takeIf { it.monitor.displayId == displayId } } ?: return
         val now = monitors.of(displayId) ?: return monitorGone(displayId)
         if (now == d.monitor) return
-        if (now.copy(refresh = d.monitor.refresh) != d.monitor) {
+        if (!now.same(d.monitor)) {
             if (!dock(d.id, now)) undocked(d.id)
             return
         }
@@ -170,7 +206,10 @@ internal class MonitorDock(
         sendOutput()
     }
 
-    fun close() = timer.cancel(retry)
+    fun close() {
+        timer.cancel(retry)
+        timer.cancel(forget)
+    }
 
     fun sendOutput() = synchronized(outputLock) {
         if (isConnected()) send(output())
@@ -196,5 +235,8 @@ internal class MonitorDock(
         // One dismissed a moment ago is gone within 50 ms, and the shell's activity is up within a second or two.
         const val RETRY_MS = 200L
         const val TRIES = 10
+
+        // A loose cable's gap, or a cable moved to another port; past that the person has gone on without the monitor.
+        const val REPLUG_MS = 10_000L
     }
 }

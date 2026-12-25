@@ -129,6 +129,18 @@ class WindowListTest : SessionRig() {
     }
 
     @Test
+    fun anUnpluggedWindowIsAtItsPlace() {
+        monitors.monitor = WIDE
+        connect { toplevel(FOOT, "foot").toplevel(TERM, "term") }
+        session.showOnMonitor(FOOT)
+        awaitTrue("the trackpad") { list().entries.firstOrNull()?.onMonitor == true }
+        monitors.unplug()
+        awaitTrue("the window") { list().entries.none { it.onMonitor } }
+        assertEquals(listOf("i-1/4", "i-1/5"), ids())
+        assertEquals(emptySet<String>(), list().away)
+    }
+
+    @Test
     fun onlyADockedWindowSaysWhetherItIsFullScreen() {
         monitors.monitor = WIDE
         connect { toplevel(FOOT, "foot") }

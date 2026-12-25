@@ -591,7 +591,7 @@ class GuiFeatureLifecycleTest {
         const val TERM = 5
         const val SURFACE = 40
         const val PHONE_WIDTH = 1080
-        val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 74970)
+        val WIDE = Monitor(displayId = 2, width = 2560, height = 1440, refresh = 74970, product = "DEL 1 U2722")
 
         // A dial stays on this machine: one the feature wrongly started shows well within this.
         const val NO_DIAL_MS = 500L

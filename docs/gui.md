@@ -210,8 +210,9 @@ full-screen window hides them all the same; full screen there leaves the phone's
 as it is.
 
 **Show on phone** in the menu, Ctrl+Alt+M or unplugging the monitor brings the window back to
-its page, with its app still running. Plugging in again moves nothing by itself. A
-popped-out window moves into the shell on its way to the monitor.
+its page, with its app still running. If the same monitor is back within a few seconds, as
+with a loose cable, the window goes there again by itself, but only while pocketnix is on
+the phone's screen. A popped-out window moves into the shell on its way to the monitor.
 
 One window at a time shows on a monitor, and showing another sends the first back to its
 page. A window the app opens meanwhile shows on the phone. When a program asks for the

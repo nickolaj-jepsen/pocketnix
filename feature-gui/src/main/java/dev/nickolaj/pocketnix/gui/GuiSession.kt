@@ -47,7 +47,7 @@ class GuiSession internal constructor(
     /** A canvas of a width and a height for a [still]. */
     stillCanvas: (Int, Int) -> StillCanvas = ::AndroidStillCanvas,
     monitorScreen: (GuiSession) -> MonitorScreen = { AndroidMonitorScreen(app, it) },
-    /** When to ask again for a monitor that Android refused. */
+    /** When to ask again for a monitor that Android refused, and how long one that went is waited for. */
     timer: Timer = MainTimer("showing on a monitor"),
     /** Runs a block on the main thread, later. */
     private val post: (Runnable) -> Unit = Handler(Looper.getMainLooper()).let { h -> { h.post(it) } }
@@ -148,6 +148,7 @@ class GuiSession internal constructor(
         send = link::send,
         publish = registry::publish,
         popIn = registry::popIn,
+        visible = { tasks.visible },
         bind = registry::bindMonitor,
         unbind = { registry.unbind(it, userClosed = false) },
         onMain = ::onMain
