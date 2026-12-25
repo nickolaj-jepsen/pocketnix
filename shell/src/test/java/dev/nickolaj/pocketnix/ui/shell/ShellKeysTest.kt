@@ -27,7 +27,8 @@ class ShellKeysTest {
             KeyEvent.KEYCODE_ENTER to ShellAction.NEW_TERMINAL,
             KeyEvent.KEYCODE_NUMPAD_ENTER to ShellAction.NEW_TERMINAL,
             KeyEvent.KEYCODE_W to ShellAction.CLOSE,
-            KeyEvent.KEYCODE_F to ShellAction.FULLSCREEN
+            KeyEvent.KEYCODE_F to ShellAction.FULLSCREEN,
+            KeyEvent.KEYCODE_M to ShellAction.MONITOR
         )
         for ((code, action) in want) assertEquals(KeyEvent.keyCodeToString(code) ?: "$code", KeyResult.Act(action, setOf(CTRL, ALT)), down(code))
     }

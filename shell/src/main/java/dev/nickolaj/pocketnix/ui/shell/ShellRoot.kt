@@ -327,8 +327,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     }
 
     private fun menu(): List<MenuAction> {
-        // The overview shows many pages, and none of them is in front.
-        val window = store.strip.value.focusedKey?.takeIf { !ui.overview }?.let { store.entries.value[it] }
+        val window = store.strip.value.inFront(ui.overview)?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
         val swipes = listOf(MenuEntry("shell.keyboard", HIDE_KEYBOARD) { hideKeyboard() }, MenuEntry("shell.overview", "Overview") { showOverview(true) })
         return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value), swipes.takeIf { chrome.keys }.orEmpty())
@@ -676,6 +675,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             ShellMove.NewTerminal -> if (host.newTerminal()) closeOverview()
             is ShellMove.Close -> closeWindow(m.key)
             is ShellMove.Fullscreen -> store.entries.value[m.key]?.setFullscreen?.invoke(m.on)
+            is ShellMove.Monitor -> store.entries.value[m.key]?.setOnMonitor?.invoke(m.on)
         }
     }
 

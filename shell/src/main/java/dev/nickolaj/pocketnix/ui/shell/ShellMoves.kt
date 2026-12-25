@@ -15,10 +15,15 @@ internal sealed interface ShellMove {
     data class Close(val key: WindowKey) : ShellMove
 
     data class Fullscreen(val key: WindowKey, val on: Boolean) : ShellMove
+
+    data class Monitor(val key: WindowKey, val on: Boolean) : ShellMove
 }
 
-/** Null when there's nothing for [action] to act on now. */
-internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean, entries: Map<WindowKey, WindowEntry> = emptyMap()): ShellMove? = when (action) {
+/**
+ * Null when there's nothing for [action] to act on now. One for a window acts on [typing], the window outside the strip that
+ * the keys go to, and without one on the strip's page in front.
+ */
+internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean, entries: Map<WindowKey, WindowEntry> = emptyMap(), typing: WindowKey? = null): ShellMove? = when (action) {
     ShellAction.PREVIOUS -> ShellMove.Go(Target.Step(-1))
 
     ShellAction.NEXT -> ShellMove.Go(Target.Step(1))
@@ -33,11 +38,16 @@ internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean, ent
 
     ShellAction.NEW_TERMINAL -> ShellMove.NewTerminal
 
-    ShellAction.CLOSE -> strip.focusedKey?.let(ShellMove::Close)
+    ShellAction.CLOSE -> (typing ?: strip.focusedKey)?.let(ShellMove::Close)
 
     // Only windows that declare fullscreen support can toggle it.
-    ShellAction.FULLSCREEN -> strip.focusedKey?.takeIf { !overview && entries[it]?.setFullscreen != null }?.let { ShellMove.Fullscreen(it, it !in strip.fullscreen) }
+    ShellAction.FULLSCREEN -> (typing ?: strip.inFront(overview))?.takeIf { entries[it]?.setFullscreen != null }?.let { ShellMove.Fullscreen(it, it !in strip.fullscreen) }
+
+    ShellAction.MONITOR -> (typing ?: strip.inFront(overview))?.let(entries::get)?.takeIf { it.setOnMonitor != null }?.let { ShellMove.Monitor(it.key, !it.onMonitor) }
 }
+
+/** The overview shows many pages, and none of them is in front. */
+internal fun Strip.inFront(overview: Boolean): WindowKey? = focusedKey.takeIf { !overview }
 
 /** How to go to [at]; null when its column is gone, or all its windows are away. */
 fun Strip.target(at: Focus): Target? = when (at) {

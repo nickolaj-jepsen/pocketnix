@@ -26,10 +26,12 @@ class ShellMovesTest {
     private val onLauncher = strip.copy(focus = Focus.Launcher)
 
     private val entries = mapOf(
-        window to WindowEntry(window, "i-1/4", "", "w", Origin.User, page = object : FeatureContent {}, setFullscreen = {})
+        window to entry()
     )
 
-    private fun move(action: ShellAction, on: Strip = strip, overview: Boolean = false) = shellMove(action, on, overview, entries)
+    private fun entry(onMonitor: Boolean = false, setOnMonitor: ((Boolean) -> Unit)? = {}) = WindowEntry(window, "i-1/4", "", "w", Origin.User, page = object : FeatureContent {}, setFullscreen = {}, onMonitor = onMonitor, setOnMonitor = setOnMonitor)
+
+    private fun move(action: ShellAction, on: Strip = strip, overview: Boolean = false, of: Map<WindowKey, WindowEntry> = entries, typing: WindowKey? = null) = shellMove(action, on, overview, of, typing)
 
     @Test
     fun theArrowsMoveOnePage() {
@@ -69,6 +71,28 @@ class ShellMovesTest {
         assertNull(move(ShellAction.FULLSCREEN, onTerminal))
         assertNull(move(ShellAction.FULLSCREEN, onLauncher))
         assertNull(move(ShellAction.FULLSCREEN, overview = true))
+    }
+
+    @Test
+    fun theWindowInFrontGoesToTheMonitorAndBack() {
+        assertEquals(ShellMove.Monitor(window, true), move(ShellAction.MONITOR))
+        assertEquals(ShellMove.Monitor(window, false), move(ShellAction.MONITOR, of = mapOf(window to entry(onMonitor = true))))
+        assertNull("no monitor", move(ShellAction.MONITOR, of = mapOf(window to entry(setOnMonitor = null))))
+        assertNull(move(ShellAction.MONITOR, onTerminal))
+        assertNull(move(ShellAction.MONITOR, onLauncher))
+        assertNull(move(ShellAction.MONITOR, overview = true))
+    }
+
+    @Test
+    fun keysToAWindowElsewhereActOnThatOne() {
+        val docked = mapOf(window to entry(onMonitor = true))
+        for (front in listOf(onTerminal, onLauncher)) {
+            assertEquals(ShellMove.Monitor(window, false), move(ShellAction.MONITOR, front, of = docked, typing = window))
+            assertEquals(ShellMove.Close(window), move(ShellAction.CLOSE, front, of = docked, typing = window))
+            assertEquals(ShellMove.Fullscreen(window, true), move(ShellAction.FULLSCREEN, front, of = docked, typing = window))
+        }
+        assertEquals("the overview is the strip's", ShellMove.Monitor(window, false), move(ShellAction.MONITOR, overview = true, of = docked, typing = window))
+        assertEquals("the strip moves as ever", ShellMove.Go(Target.Step(1)), move(ShellAction.NEXT, onTerminal, of = docked, typing = window))
     }
 
     @Test

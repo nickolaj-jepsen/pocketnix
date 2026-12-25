@@ -13,7 +13,10 @@ enum class ShellAction {
     LAUNCHER,
     NEW_TERMINAL,
     CLOSE,
-    FULLSCREEN
+    FULLSCREEN,
+
+    /** Moves the window to the monitor, or back. */
+    MONITOR
 }
 
 sealed interface KeyResult {
@@ -63,7 +66,8 @@ class ShellKeys(private val modifiers: Set<Modifier>) {
             66 to ShellAction.NEW_TERMINAL,
             160 to ShellAction.NEW_TERMINAL,
             51 to ShellAction.CLOSE,
-            34 to ShellAction.FULLSCREEN
+            34 to ShellAction.FULLSCREEN,
+            41 to ShellAction.MONITOR
         )
         val REPEATING = setOf(ShellAction.PREVIOUS, ShellAction.NEXT)
     }

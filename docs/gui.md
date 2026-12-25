@@ -123,7 +123,8 @@ same way.
   and a touch on the app takes the bar away. While a screen reader such as TalkBack has the touches,
   the bar stays, and the app ends above it.
 - On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
-  the guest; `ShellKeys` has the keys.
+  the guest, and Ctrl+Alt+M takes the window in front to a [monitor](#on-a-monitor) or
+  back; `ShellKeys` has the keys.
 - The colours follow Android's light or dark setting, and so do most apps
   ([Phone state](configuration.md#phone-state)). A terminal keeps its own
   ([`theme.colors`](configuration.md#terminal)), and so do the apps of a remote machine.
