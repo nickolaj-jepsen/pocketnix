@@ -21,10 +21,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,7 +44,6 @@ import dev.nickolaj.pocketnix.gui.TILE_SHAPE
 import dev.nickolaj.pocketnix.gui.matching
 import dev.nickolaj.pocketnix.gui.pinApp
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
-import kotlinx.coroutines.launch
 
 /** How many tiles fill the pane's row: a new terminal and the apps beside it. */
 private const val TILES = 5
@@ -57,7 +54,6 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
     val gui = remember(vm) { vm.features.requireFeature<GuiFeature>() }
     val session = gui.session
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val latestClose by rememberUpdatedState(close)
     val status by vm.status.collectAsState()
     val revision by session.catalog.revision.collectAsState()
@@ -69,10 +65,9 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
 
     fun opened() {
         query = ""
-        scope.launch {
-            // A picked tab or window reaches the strip a moment later: closed before, the overview would give the old page the focus.
-            withFrameNanos {}
-            guard("closing the overview") { latestClose() }
+        guard("closing the overview") {
+            vm.strip.catchUp()
+            latestClose()
         }
     }
 

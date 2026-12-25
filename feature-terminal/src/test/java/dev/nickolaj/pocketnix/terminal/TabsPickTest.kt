@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Which selections are someone's pick, and what is selected without one. */
+/** Tab selection callbacks, focus tracking, and attention/seen handling in [Tabs]. */
 class TabsPickTest {
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
 
@@ -22,50 +22,42 @@ class TabsPickTest {
     }
 
     @Test
-    fun aSelectedTabIsThePersonsPick() {
-        val tab = open()
-        tabs.select(tab.id)
-        assertEquals(Pick(1, tab.id, 0, byGuest = false), tabs.picks.value)
-    }
-
-    @Test
-    fun pickingTheSelectedTabAgainIsAnotherPick() {
+    fun selectingATabInvokesTheCallbackEachTime() {
+        val selected = ArrayList<Int>()
+        tabs.onSelectTab = { selected += it.id }
         val tab = open()
         tabs.select(tab.id)
         tabs.select(tab.id)
-        assertEquals(Pick(2, tab.id, 0, byGuest = false), tabs.picks.value)
+        assertEquals(listOf(tab.id, tab.id), selected)
     }
 
     @Test
-    fun aTabThatIsNotThereIsNoPick() {
+    fun aTabThatIsNotThereInvokesNothing() {
+        var called = false
+        tabs.onSelectTab = { called = true }
         tabs.select(99)
-        assertNull(tabs.picks.value)
+        assertFalse(called)
     }
 
     @Test
-    fun aWindowsPickSaysWhoMadeIt() {
-        tabs.selectWindow(7)
-        assertEquals(Pick(1, null, 7, byGuest = false), tabs.picks.value)
-        tabs.selectWindow(8, byGuest = true)
-        assertEquals(Pick(2, null, 8, byGuest = true), tabs.picks.value)
+    fun openingATabDoesNotMoveFocusOrSelect() {
+        var called = false
+        tabs.onSelectTab = { called = true }
+        open(Origin.First)
+        open(Origin.Restored)
+        open(Origin.User)
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
+        assertFalse(called)
     }
 
     @Test
-    fun onlyATabThePersonOpenedIsPicked() {
-        assertEquals(open(Origin.First).id, tabs.selected.value)
-        assertEquals(open(Origin.Restored).id, tabs.selected.value)
-        assertNull(tabs.picks.value)
-        val tab = open(Origin.User)
-        assertEquals(Pick(1, tab.id, 0, byGuest = false), tabs.picks.value)
-    }
-
-    @Test
-    fun theSelectedTabsCloseLeavesNoneSelectedAndIsNoPick() {
-        open()
+    fun theFocusedTabsCloseLeavesNoneFocused() {
+        val first = open()
         val second = open()
+        tabs.focusChanged(second.id)
         tabs.close(second.id)
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
-        assertNull(tabs.picks.value)
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
+        assertEquals(listOf(tabs.console.id, first.id), tabs.all().map { it.id })
     }
 
     @Test
@@ -74,60 +66,49 @@ class TabsPickTest {
         val backend = QuietBackend()
         val last = open(backend = backend)
         tabs.screenStarted()
-        tabs.follow(first.id, 0)
+        tabs.focusChanged(first.id)
         ring(last, backend)
         tabs.close(first.id)
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
         assertTrue(last.attention)
     }
 
     @Test
-    fun releasedTabsLeaveNoneSelectedAndAreNoPick() {
-        open()
-        tabs.releaseAll()
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
-        assertNull(tabs.picks.value)
-    }
-
-    @Test
-    fun theSelectedConsoleStaysSoWhenTheTabsAreReleased() {
-        open()
-        tabs.follow(tabs.console.id, 0)
-        tabs.releaseAll()
-        assertEquals(tabs.console.id, tabs.selected.value)
-    }
-
-    @Test
-    fun followingSelectsWithoutAPick() {
+    fun releasedTabsLeaveNoneFocused() {
         val tab = open()
-        open()
-        tabs.follow(tab.id, 0)
-        assertEquals(tab.id, tabs.selected.value)
-        tabs.follow(null, 7)
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
-        assertEquals(7, tabs.selectedWindow.value)
-        assertNull(tabs.picks.value)
+        tabs.focusChanged(tab.id)
+        tabs.releaseAll()
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
     }
 
     @Test
-    fun aFollowedTabIsSeen() {
+    fun theFocusedConsoleStaysSoWhenTheTabsAreReleased() {
+        open()
+        tabs.focusChanged(tabs.console.id)
+        tabs.releaseAll()
+        assertEquals(tabs.console.id, tabs.focused.value)
+    }
+
+    @Test
+    fun aFocusedTabIsSeen() {
         val backend = QuietBackend()
         val tab = open(backend = backend)
         tabs.screenStarted()
-        tabs.follow(null, 0)
+        tabs.focusChanged(null)
         ring(tab, backend)
         assertTrue("no tab was shown", tab.attention)
-        tabs.follow(tab.id, 0)
+        tabs.focusChanged(tab.id)
         assertFalse(tab.attention)
         ring(tab, backend)
         assertFalse("it's in view", tab.attention)
     }
 
     @Test
-    fun noTabStaysSelectedWhenTheTabsAreReleased() {
+    fun noTabStaysFocusedWhenTheTabsAreReleased() {
         open()
-        tabs.follow(null, 0)
+        tabs.focusChanged(null)
         tabs.releaseAll()
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
+        assertNull(tabs.onSelectTab)
     }
 }

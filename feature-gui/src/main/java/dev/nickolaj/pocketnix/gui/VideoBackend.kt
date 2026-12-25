@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
@@ -75,7 +76,7 @@ class VideoBackend internal constructor(
     override val drawsCursor: Boolean get() = false
     override val appSettings = AppSettings(overrides)
 
-    @Volatile override var selectWindow: (Int) -> Unit = {}
+    @Volatile override var requestFocus: (WindowKey, Boolean) -> Unit = { _, _ -> }
 
     private val _stripWindows = MutableStateFlow<List<GuiWindow>>(emptyList())
     override val stripWindows: StateFlow<List<GuiWindow>> = _stripWindows.asStateFlow()
@@ -176,8 +177,9 @@ class VideoBackend internal constructor(
     override fun open() {
         opened = true
         if (!link.connected) status(CONNECTING)
-        _stripWindows.value = listOf(GuiWindow(Video.WINDOW, "", TITLE, host = guest().id, kind = WindowKind.DESKTOP))
-        selectWindow(Video.WINDOW)
+        val desktop = GuiWindow(Video.WINDOW, "", TITLE, host = guest().id, kind = WindowKind.DESKTOP)
+        _stripWindows.value = listOf(desktop)
+        requestFocus(desktop.key, false)
         dial()
     }
 

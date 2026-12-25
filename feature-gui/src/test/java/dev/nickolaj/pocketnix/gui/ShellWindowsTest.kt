@@ -75,7 +75,7 @@ class ShellWindowsTest : SessionRig() {
         val activity = Host(FOOT)
         assertTrue(session.bind(activity, 7, "i-1", FOOT))
         session.popIn(FOOT)
-        assertEquals(FOOT, next(picked))
+        assertEquals("i-1/$FOOT", next(picked).id)
         assertNull(pickedByGuest.poll())
         assertTrue(activity.dismissed)
         assertEquals(listOf(FOOT), inApp())
@@ -108,7 +108,7 @@ class ShellWindowsTest : SessionRig() {
     fun aGuestsActivationIsNotTheUsersPick() {
         connect { toplevel(FOOT, "foot") }
         guest { json(JSONObject().put("type", "activate").put("window", FOOT)) }
-        assertEquals(FOOT, next(pickedByGuest))
+        assertEquals("i-1/$FOOT", next(pickedByGuest).id)
         assertNull(picked.poll())
     }
 
@@ -205,7 +205,7 @@ class ShellWindowsTest : SessionRig() {
     fun openingAnAppRaisesItsNewestWindow() {
         connect { toplevel(FOOT, "one", app = "foot").toplevel(TERM, "two", app = "foot").toplevel(WAITING, "other", app = "gtk") }
         assertEquals(AppOpening.Raised(TERM), session.openApp("foot"))
-        assertEquals(TERM, next(picked))
+        assertEquals("i-1/$TERM", next(picked).id)
     }
 
     @Test
@@ -310,7 +310,7 @@ class ShellWindowsTest : SessionRig() {
         settle { toplevel(FOOT, "foot", app = "foot", launch = id) }
         assertNull("not before the splash says so", picked.poll())
         session.raiseLaunched(FOOT, opened = true, watching = true)
-        assertEquals(FOOT, next(picked))
+        assertEquals("i-1/$FOOT", next(picked).id)
     }
 
     /** The windows in the strip once a splash may bring FOOT forward, with pocketnix in sight or not. */
@@ -371,7 +371,7 @@ class ShellWindowsTest : SessionRig() {
         connect { toplevel(FOOT, "foot").toplevel(TERM, "term") }
         session.raiseLaunched(FOOT, opened = true, watching = false)
         session.raiseLaunched(TERM, opened = false, watching = false)
-        assertEquals("an activation is the guest's", TERM, next(pickedByGuest))
+        assertEquals("an activation is the guest's", "i-1/$TERM", next(pickedByGuest).id)
         assertNull(picked.poll())
         assertNull(pickedByGuest.poll())
     }

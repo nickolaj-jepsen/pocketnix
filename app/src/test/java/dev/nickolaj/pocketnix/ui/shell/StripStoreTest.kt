@@ -1,10 +1,10 @@
 package dev.nickolaj.pocketnix.ui.shell
 
-import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowFocusRequests
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowKind.CONSOLE
@@ -12,12 +12,6 @@ import dev.nickolaj.pocketnix.core.WindowKind.DESKTOP
 import dev.nickolaj.pocketnix.core.WindowKind.TERMINAL
 import dev.nickolaj.pocketnix.core.WindowKind.WINDOW
 import dev.nickolaj.pocketnix.core.WindowList
-import dev.nickolaj.pocketnix.engine.ConsoleLog
-import dev.nickolaj.pocketnix.gui.GuiWindow
-import dev.nickolaj.pocketnix.terminal.Tab
-import dev.nickolaj.pocketnix.terminal.Tabs
-import dev.nickolaj.pocketnix.terminal.TerminalBackend
-import dev.nickolaj.pocketnix.terminal.backend
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentHashMap
@@ -40,7 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The store over real [Tabs] and the lists two features would publish, where terminal tab `n` has the saved id `s-n`. */
+/** The store over window lists and focus requests two features would publish, where terminal `n` has the saved id `s-n`. */
 class StripStoreTest {
     private val root = Files.createTempDirectory("strip-store").toFile()
     private val thread = Executors.newSingleThreadExecutor()
@@ -54,9 +48,10 @@ class StripStoreTest {
     private val folders = ConcurrentHashMap(mapOf("local" to File(root, "local"), "desk" to File(root, "desk")))
     private val terminals = MutableStateFlow(WindowList())
     private val windows = MutableStateFlow(WindowList())
-
-    @Volatile private var guiWindows = emptyList<GuiWindow>()
-    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
+    private val terminalRequests = WindowFocusRequests()
+    private val guiRequests = WindowFocusRequests()
+    private val focusedLog = ArrayList<WindowKey?>()
+    private var nextId = 1
 
     @After
     fun tearDown() {
@@ -67,19 +62,25 @@ class StripStoreTest {
 
     private object Blank : FeatureContent
 
-    private object Quiet : TerminalBackend {
-        override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = Unit
-        override fun write(data: ByteArray, offset: Int, count: Int) = Unit
-        override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = Unit
-        override fun close() = Unit
-    }
+    private data class FakeTab(val id: Int, val origin: Origin)
 
     /**
      * A store that has started, which it does a few turns of [main] later. [first] comes ahead of that. A save waits for
      * [StripStore.flush] unless [saveDelayMs] is short.
      */
     private fun store(saveDelayMs: Long = 600_000, folder: (String) -> File? = { folders[it] }, first: (StripStore) -> Unit = {}): StripStore {
-        val store = onMain { StripStore(scope, main, listOf(terminals, windows), guest, folder, tabs, { guiWindows }, saveDelayMs).also(first) }
+        val store = onMain {
+            StripStore(
+                scope,
+                main,
+                listOf(terminals, windows),
+                listOf(terminalRequests.flow, guiRequests.flow),
+                guest,
+                folder,
+                onFocused = { focusedLog += it },
+                saveDelayMs = saveDelayMs
+            ).also(first)
+        }
         await("the start") { store.strip.value.host == guest.value.id }
         return store
     }
@@ -96,21 +97,20 @@ class StripStoreTest {
 
     private fun entry(key: WindowKey, saved: String, origin: Origin) = WindowEntry(key, saved, "", key.id, origin, page = Blank)
 
-    private fun open(origin: Origin = Origin.User): Tab = tabs.open(Tab.Kind.Pty("shell"), Quiet, origin = origin)
+    private fun open(origin: Origin = Origin.User): FakeTab = FakeTab(nextId++, origin)
 
-    private fun key(tab: Tab, host: String = "local") = WindowKey(host, TERMINAL, "${tab.id}")
+    private fun key(tab: FakeTab, host: String = "local") = WindowKey(host, TERMINAL, "${tab.id}")
 
-    /** The terminals' list, with [tabs] in it. */
-    private fun listed(vararg of: Tab, host: String = "local", complete: Boolean = true) {
+    private fun windowKey(id: Int, host: String = "local") = WindowKey(host, WINDOW, "abc/$id")
+
+    /** The terminals' list, with [of] in it. */
+    private fun listed(vararg of: FakeTab, host: String = "local", complete: Boolean = true) {
         terminals.value = WindowList(host, setOf(TERMINAL, CONSOLE), of.map { entry(key(it, host), "s-${it.id}", it.origin) }, complete = complete)
     }
 
-    private fun window(id: Int, tab: String = "", host: String = "local") = GuiWindow(id, tab, "w$id", host = host, instance = "abc")
-
-    /** The windows' list, with [of] in it, which the store is also asked for by itself. */
-    private fun shown(vararg of: GuiWindow, host: String = "local", complete: Boolean = true) {
-        guiWindows = of.toList()
-        windows.value = WindowList(host, setOf(WINDOW, DESKTOP), of.map { entry(WindowKey(host, WINDOW, "abc/${it.id}"), "abc/${it.id}", Origin.Guest(it.tab, "")) }, complete = complete)
+    /** The windows' list, with [of] in it. */
+    private fun shown(vararg of: Int, host: String = "local", complete: Boolean = true) {
+        windows.value = WindowList(host, setOf(WINDOW, DESKTOP), of.map { entry(windowKey(it, host), "abc/$it", Origin.Guest("", "")) }, complete = complete)
     }
 
     /** The live windows' ids, left to right. */
@@ -133,10 +133,10 @@ class StripStoreTest {
         val store = store()
         val tab = onMain { open().also { listed(it) } }
         await("the terminal") { store.row == listOf("${tab.id}") }
-        onMain { shown(window(7)) }
+        onMain { shown(7) }
         await("the window") { store.row == listOf("${tab.id}", "abc/7") }
-        assertEquals(setOf(key(tab), WindowKey("local", WINDOW, "abc/7")), store.entries.value.keys)
-        assertEquals("abc/7", store.entries.value.getValue(WindowKey("local", WINDOW, "abc/7")).title)
+        assertEquals(setOf(key(tab), windowKey(7)), store.entries.value.keys)
+        assertEquals("abc/7", store.entries.value.getValue(windowKey(7)).title)
 
         onMain { shown() }
         await("the window's end") { store.row == listOf("${tab.id}") }
@@ -147,26 +147,28 @@ class StripStoreTest {
     fun aListOfAnotherGuestIsLeftOut() {
         val store = store()
         val tab = onMain { open() }
-        onMain { shown(window(7, host = "desk"), host = "desk") }
+        onMain { shown(7, host = "desk") }
         onMain { listed(tab) }
         await("the terminal") { store.row.isNotEmpty() }
         assertEquals(listOf("${tab.id}"), store.row)
         assertEquals(setOf(key(tab)), store.entries.value.keys)
     }
 
-    // --- Picks and the tabs' selection ---
+    // --- Focus requests and reporting ---
 
     @Test
     fun aPickedTabIsThePersonsMove() {
         val store = store()
         val one = onMain { open(Origin.Restored).also { listed(it, open(Origin.Restored)) } }
         await("the terminals") { store.row.size == 2 }
+        val beforeSeq = store.userFocusSeq.value
         onMain { store.send(StripEvent.Held) }
-        onMain { tabs.select(one.id) }
+        onMain { terminalRequests.request(key(one)) }
         await("the pick") { store.front == "${one.id}" }
         assertFalse("the person's move ends a hold", store.strip.value.held)
         assertEquals(1, store.strip.value.moves)
-        assertEquals(one.id, tabs.selected.value)
+        assertEquals(beforeSeq + 1, store.userFocusSeq.value)
+        assertEquals(key(one), focusedLog.last())
     }
 
     @Test
@@ -176,7 +178,7 @@ class StripStoreTest {
         await("the terminals") { store.row.size == 2 }
         val front = onMain {
             store.send(StripEvent.Go(Target.Launcher, By.USER))
-            tabs.select(one.id)
+            terminalRequests.request(key(one))
             store.catchUp()
             store.front
         }
@@ -187,82 +189,70 @@ class StripStoreTest {
     fun aGuestsPickWaitsForTheFingerAndIsNoMoveOfThePersons() {
         val store = store()
         val tab = onMain { open().also { listed(it) } }
-        onMain { shown(window(7)) }
+        onMain { shown(7) }
         await("both windows") { store.row.size == 2 && store.front == "${tab.id}" }
         val moves = store.strip.value.moves
+        val userSeq = store.userFocusSeq.value
         onMain { store.send(StripEvent.Held) }
-        onMain { tabs.selectWindow(7, byGuest = true) }
+        onMain { guiRequests.request(windowKey(7), byGuest = true) }
         await("the guest's wish") { store.strip.value.wish != null }
         assertTrue(store.strip.value.held)
         assertEquals("${tab.id}", store.front)
+        assertEquals(userSeq, store.userFocusSeq.value)
         onMain { store.send(StripEvent.Settled(store.strip.value.focus)) }
         await("the guest's window") { store.front == "abc/7" }
         assertEquals(moves, store.strip.value.moves)
     }
 
     @Test
-    fun theTabsFollowTheFocusWithoutAPick() {
+    fun focusChangesAreReportedWithoutIssuingRequests() {
         val store = store()
         val tab = onMain { open().also { listed(it) } }
-        onMain { shown(window(7)) }
+        onMain { shown(7) }
         await("both windows") { store.row.size == 2 && store.front == "${tab.id}" }
-        val pick = tabs.picks.value
+        val req = terminalRequests.flow.value
         onMain { store.send(StripEvent.Go(Target.Step(1), By.USER)) }
-        assertEquals(7, tabs.selectedWindow.value)
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+        assertEquals(windowKey(7), focusedLog.last())
         onMain { store.send(StripEvent.Go(Target.Launcher, By.USER)) }
-        assertEquals(0, tabs.selectedWindow.value)
+        assertNull(focusedLog.last())
         onMain { store.send(StripEvent.Go(Target.Step(-2), By.USER)) }
-        assertEquals(tab.id, tabs.selected.value)
-        assertEquals(pick, tabs.picks.value)
+        assertEquals(key(tab), focusedLog.last())
+        assertEquals(req, terminalRequests.flow.value)
     }
 
     @Test
-    fun aSelectionThatMovedByItselfIsPutBack() {
+    fun theDesktopIsPickedAndReportedAsAWindow() {
         val store = store()
-        val tab = onMain { open().also { listed(it) } }
-        await("the terminal") { store.front == "${tab.id}" }
-        // A restored tab selects itself as it opens.
-        val other = onMain { open(Origin.Restored) }
-        onMain { listed(tab, other) }
-        await("the other terminal") { store.row.size == 2 }
-        await("the selection") { tabs.selected.value == tab.id }
-        assertEquals("${tab.id}", store.front)
-    }
-
-    @Test
-    fun theDesktopIsPickedAndFollowedAsAWindow() {
-        val store = store()
+        val desktopKey = WindowKey("local", DESKTOP, "desktop")
         onMain {
-            guiWindows = listOf(GuiWindow(1, "desktop", "Desktop", host = "local", kind = DESKTOP))
-            windows.value = WindowList("local", setOf(WINDOW, DESKTOP), listOf(entry(WindowKey("local", DESKTOP, "desktop"), "desktop", Origin.Restored)), complete = true)
+            windows.value = WindowList("local", setOf(WINDOW, DESKTOP), listOf(entry(desktopKey, "desktop", Origin.Restored)), complete = true)
         }
         await("the desktop") { store.row == listOf("desktop") }
-        onMain { tabs.selectWindow(1) }
+        onMain { guiRequests.request(desktopKey) }
         await("its focus") { store.front == "desktop" }
-        assertEquals(1, tabs.selectedWindow.value)
+        assertEquals(desktopKey, focusedLog.last())
     }
 
     @Test
     fun aPickedConsoleGetsTheFocusOnceItsWindowIsThere() {
         val store = store()
-        onMain { tabs.select(tabs.console.id) }
+        val consoleKey = WindowKey("local", CONSOLE, "console")
+        onMain { terminalRequests.request(consoleKey) }
         await("the pick") { store.strip.value.moves == 1L }
-        onMain { terminals.value = WindowList("local", setOf(TERMINAL, CONSOLE), listOf(entry(WindowKey("local", CONSOLE, "console"), "", Origin.User)), complete = true) }
+        onMain { terminals.value = WindowList("local", setOf(TERMINAL, CONSOLE), listOf(entry(consoleKey, "", Origin.User)), complete = true) }
         await("the console") { store.front == "console" }
-        assertEquals(tabs.console.id, tabs.selected.value)
+        assertEquals(consoleKey, focusedLog.last())
     }
 
     @Test
     fun aPickedWindowIsAwaitedThoughAnotherTookTheStripsWish() {
         val store = store()
-        guiWindows = listOf(window(7), window(8))
-        onMain { tabs.selectWindow(7) }
+        onMain { guiRequests.request(windowKey(7)) }
         await("the pick") { store.strip.value.moves == 1L }
         onMain { store.send(StripEvent.Held) }
-        onMain { tabs.selectWindow(8, byGuest = true) }
+        onMain { guiRequests.request(windowKey(8), byGuest = true) }
         await("the guest's wish") { store.strip.value.wish?.key?.id == "abc/8" }
-        onMain { shown(window(7), window(8)) }
+        onMain { shown(7, 8) }
         await("the windows") { store.row.size == 2 }
         onMain { store.send(StripEvent.Settled(Focus.Launcher)) }
         assertEquals("abc/7", store.front)
@@ -285,13 +275,13 @@ class StripStoreTest {
         val store = store()
         await("the first terminal") { store.front == "${tab.id}" }
         assertEquals(0, store.strip.value.moves)
-        assertEquals(tab.id, tabs.selected.value)
+        assertEquals(key(tab), focusedLog.last())
     }
 
     @Test
     fun aPickBeforeTheStartIsFollowed() {
         val one = onMain { open(Origin.Restored).also { listed(it, open(Origin.Restored)) } }
-        val store = store { tabs.select(one.id) }
+        val store = store { terminalRequests.request(key(one)) }
         await("the pick") { store.front == "${one.id}" }
         assertEquals(1, store.strip.value.moves)
     }
@@ -315,7 +305,7 @@ class StripStoreTest {
         onMain { open(Origin.Restored).also { listed(it) } }
         await("the terminal") { store.row == listOf("1") }
         assertEquals(Focus.Launcher, store.strip.value.focus)
-        assertEquals(Tabs.NO_TAB, tabs.selected.value)
+        assertTrue(focusedLog.isEmpty())
     }
 
     @Test
@@ -334,7 +324,7 @@ class StripStoreTest {
         save("local", """{"version":1,"focused":0,"columns":[{"windows":[{"kind":"terminal","id":"s-2"}]}]}""")
         val store = store()
         val one = onMain { open(Origin.Restored).also { listed(it, complete = false) } }
-        onMain { tabs.select(one.id) }
+        onMain { terminalRequests.request(key(one)) }
         await("the pick") { store.front == "${one.id}" }
         onMain { listed(one, open(Origin.Restored)) }
         await("the remembered terminal") { store.row.size == 2 }
@@ -364,7 +354,7 @@ class StripStoreTest {
         store(saveDelayMs = 20)
         val tab = onMain { open().also { listed(it) } }
         await("the file") { saved("local")?.columns == listOf(column(TERMINAL, "s-${tab.id}")) }
-        onMain { shown(window(7)) }
+        onMain { shown(7) }
         await("the later change") { saved("local")?.columns == listOf(column(TERMINAL, "s-${tab.id}"), column(WINDOW, "abc/7")) }
     }
 
@@ -402,7 +392,6 @@ class StripStoreTest {
         await("the terminal") { store.row.size == 1 }
         onMain {
             guest.value = desk
-            tabs.releaseAll()
             terminals.value = WindowList("desk", setOf(TERMINAL, CONSOLE))
         }
         await("the switch") { store.strip.value.host == "desk" }

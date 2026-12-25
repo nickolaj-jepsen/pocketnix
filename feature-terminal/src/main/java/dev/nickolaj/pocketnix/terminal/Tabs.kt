@@ -58,19 +58,12 @@ class Tab(
         internal set
 }
 
-/**
- * A tab or guest window picked to be shown: a terminal [tab], or guest [window] with a null [tab]. [byGuest] is whether a
- * guest program asked for it rather than the person. [seq] is another at each pick, so the same one can be picked twice.
- */
-data class Pick(val seq: Long, val tab: Int?, val window: Int, val byGuest: Boolean)
-
 /** A terminal tab's title: the [user]'s, else the shell's [osc] title, else the [profile]'s name; blank counts as unset. */
 fun tabTitle(user: String, osc: String?, profile: String): String = user.ifBlank { null } ?: osc?.takeIf { it.isNotBlank() } ?: profile
 
 /**
- * The open terminal tabs, and what the shell shows: one of them ([selected]),
- * a guest window ([selectedWindow]) or neither. The console comes first and
- * stays.
+ * The open terminal tabs, and which of them the shell currently focuses ([focused]).
+ * The console comes first and stays.
  */
 class Tabs(
     private val context: Context,
@@ -93,11 +86,14 @@ class Tabs(
 
     @Volatile var alerts: Alerts? = null
 
+    /** Called when the user selects an existing tab (e.g. from a notification, console button or reopen). */
+    @Volatile var onSelectTab: ((Tab) -> Unit)? = null
+
     /** Screens started and not yet stopped: a new instance's start can come before the old one's stop. */
     private var screensStarted = 0
 
     /**
-     * Whether the shell is on screen, so the selected tab is in view; not
+     * Whether the shell is on screen, so the focused tab is in view; not
      * whether the app is in front, which a popped-out guest window can be
      * instead (`AppForeground`). Readable from any thread.
      */
@@ -108,11 +104,9 @@ class Tabs(
     fun screenStarted() {
         screensStarted++
         shown = true
-        if (_selectedWindow.value == 0) {
-            selectedTab()?.let {
-                seen(it)
-                surfaces.redraw(it.model)
-            }
+        focusedTab()?.let {
+            seen(it)
+            surfaces.redraw(it.model)
         }
         // Output that arrived while hidden wasn't drawn.
         surfaces.redrawStale()
@@ -145,10 +139,10 @@ class Tabs(
     private val _tabs = MutableStateFlow(listOf(console))
     val tabs: StateFlow<List<Tab>> = _tabs.asStateFlow()
 
-    private val _selected = MutableStateFlow(console.id)
+    private val _focused = MutableStateFlow(NO_TAB)
 
-    /** The selected tab's id, or [NO_TAB], as by [follow] or once the selected one closed. */
-    val selected: StateFlow<Int> = _selected.asStateFlow()
+    /** The focused tab's id as reported by the shell, or [NO_TAB] when no terminal or console has focus. */
+    val focused: StateFlow<Int> = _focused.asStateFlow()
 
     /** Bumped when a title, a session's running state or its [Tab.agentId] changes, which [tabs] doesn't tell. */
     private val _revision = MutableStateFlow(0)
@@ -156,16 +150,6 @@ class Tabs(
 
     /** A tab's [Tab.agentId] arrived; from any thread. */
     internal fun idKnown() = _revision.update { it + 1 }
-
-    private val _selectedWindow = MutableStateFlow(0)
-
-    /** The guest window shown instead of a terminal, or 0. */
-    val selectedWindow: StateFlow<Int> = _selectedWindow.asStateFlow()
-
-    private val _picks = MutableStateFlow<Pick?>(null)
-
-    /** The last [Pick], null before the first: a selection someone made, not one by [follow] or that a restored tab brought about. */
-    val picks: StateFlow<Pick?> = _picks.asStateFlow()
 
     private val _consoleOpen = MutableStateFlow(false)
 
@@ -177,15 +161,11 @@ class Tabs(
         _consoleOpen.value = false
     }
 
-    private fun picked(tab: Int?, window: Int, byGuest: Boolean) = _picks.update { Pick((it?.seq ?: 0) + 1, tab, window, byGuest) }
-
-    /** A tab of [kind] on [backend], the first stream of [session], selected; a [Pick] when its [origin] is the person. */
+    /** A tab of [kind] on [backend], the first stream of [session]. The shell focuses new [Origin.User] tabs itself. */
     fun open(kind: Tab.Kind.Pty, backend: TerminalBackend, session: TabSession? = null, origin: Origin = Origin.User): Tab {
         val engine = tabEngine()
         val tab = Tab(nextId++, kind, model(engine, backend), engine, session, origin)
         _tabs.update { it + tab }
-        show(tab)
-        if (origin == Origin.User) picked(tab.id, 0, byGuest = false)
         return tab
     }
 
@@ -221,39 +201,26 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
-    /** Shows tab [id], picked by the person. */
+    /** Asks the shell to show tab [id], picked by the person. */
     fun select(id: Int) {
-        show(_tabs.value.firstOrNull { it.id == id } ?: return)
+        val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (id == console.id) _consoleOpen.value = true
-        picked(id, 0, byGuest = false)
-    }
-
-    /** Shows guest window [id], picked by the person, or by a guest program with [byGuest]. */
-    fun selectWindow(id: Int, byGuest: Boolean = false) {
-        _selectedWindow.value = id
-        picked(null, id, byGuest)
+        onSelectTab?.invoke(tab)
     }
 
     /**
-     * The screen shows terminal [tab], guest [window], or neither (null and 0) by a choice of its own: no [Pick]. With
-     * no tab shown, every one's bell asks for attention.
+     * Records that the shell focuses tab [tabId], or null when no tab has focus.
+     * Clears attention when the tab is on screen.
      */
-    fun follow(tab: Int?, window: Int) {
-        val followed = _tabs.value.firstOrNull { it.id == tab }
-        _selected.value = followed?.id ?: NO_TAB
-        _selectedWindow.value = window
-        if (shown && window == 0) followed?.let(::seen)
+    fun focusChanged(tabId: Int?) {
+        val focused = tabId?.let { id -> _tabs.value.firstOrNull { it.id == id } }
+        _focused.value = focused?.id ?: NO_TAB
+        if (shown) focused?.let(::seen)
     }
 
-    private fun show(tab: Tab) {
-        _selected.value = tab.id
-        _selectedWindow.value = 0
-        if (shown) seen(tab)
-    }
+    private fun focusedTab(): Tab? = _tabs.value.firstOrNull { it.id == _focused.value }
 
-    private fun selectedTab(): Tab? = _tabs.value.firstOrNull { it.id == _selected.value }
-
-    /** Closes tab [id]. What shows after the selected one is the strip's to decide, by [follow]. */
+    /** Closes tab [id]. What shows after it is the strip's to decide, reported back via [focusChanged]. */
     fun close(id: Int) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (tab.kind == Tab.Kind.Console) return
@@ -261,8 +228,7 @@ class Tabs(
         tab.session?.closeForGood()
         _tabs.value -= tab
         alerts?.seen(tab)
-        // Not another tab, which would count as seen though it shows only for a moment.
-        if (_selected.value == id) _selected.value = NO_TAB
+        if (_focused.value == id) _focused.value = NO_TAB
     }
 
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
@@ -280,7 +246,7 @@ class Tabs(
         _tabs.value -= released.toSet()
         for (tab in released) alerts?.seen(tab)
         closeConsole()
-        if (selectedTab() == null) _selected.value = NO_TAB
+        if (focusedTab() == null) _focused.value = NO_TAB
     }
 
     private fun seen(tab: Tab) {
@@ -293,7 +259,7 @@ class Tabs(
 
     private fun attention(model: TerminalModel, title: String?, body: String?) {
         val tab = _tabs.value.firstOrNull { it.model === model } ?: return
-        val watched = shown && tab.id == _selected.value && _selectedWindow.value == 0
+        val watched = shown && tab.id == _focused.value
         if (!watched && !tab.attention) {
             tab.attention = true
             _revision.update { it + 1 }

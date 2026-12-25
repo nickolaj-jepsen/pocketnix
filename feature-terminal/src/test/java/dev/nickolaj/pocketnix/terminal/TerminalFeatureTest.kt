@@ -143,6 +143,7 @@ class TerminalFeatureTest {
         val terminal = feature(null)
         assertFalse(terminal.debugStats().getBoolean("shown"))
         terminal.tabs.screenStarted()
+        terminal.tabs.focusChanged(terminal.tabs.console.id)
         terminal.tabs.console.model.counters.appended(5, 100, 110)
         val stats = terminal.debugStats()
         assertTrue(stats.getBoolean("shown"))

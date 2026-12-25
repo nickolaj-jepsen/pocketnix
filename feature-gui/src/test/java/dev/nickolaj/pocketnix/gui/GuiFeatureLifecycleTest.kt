@@ -20,6 +20,8 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.coreui.PageHost
 import java.io.Closeable
 import java.io.File
@@ -73,7 +75,7 @@ class GuiFeatureLifecycleTest {
 
     // Each list of windows in the strip, and the window to select.
     private val shown = CopyOnWriteArrayList<List<Int>>()
-    private val selected = LinkedBlockingQueue<Int>()
+    private val selected = LinkedBlockingQueue<WindowKey>()
 
     /** What's left of a phone in JVM tests: system services are null there, and a Handler runs nothing. */
     private class PhoneContext(private val files: File) : ContextWrapper(null) {
@@ -226,7 +228,7 @@ class GuiFeatureLifecycleTest {
         return JSONObject().put("type", Wire.TYPE_CONFIG).put("gui", g)
     }
 
-    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope), hashes, backendKnob, videoKnob, { selected.put(it) }, { false }, {}, NoManagedGuest)
+    private fun feature(hashes: Knob<Boolean> = knob(default = false)) = GuiFeature(GuiBackends(session, video, harness.scope).also { b -> b.requestFocus = { k, _ -> selected.put(k) } }, hashes, backendKnob, videoKnob, { false }, {}, NoManagedGuest)
 
     private val video = FakeVideo()
     private val backendKnob = Knob("gui.backend", KnobType.ENUM, GuiBackends.WAYLAND, Visibility.Always, KnobScope.LIVE, perGuest = true, values = GuiBackends.IDS)
@@ -595,8 +597,9 @@ class GuiFeatureLifecycleTest {
     @Test
     fun aChosenWindowIsSelected() {
         feature()
-        session.selectWindow(TERM)
-        assertEquals(TERM, selected.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        val key = WindowKey("local", WindowKind.WINDOW, "i-1/$TERM")
+        session.requestFocus(key, false)
+        assertEquals(key, selected.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
     private companion object {
@@ -621,7 +624,7 @@ internal class FakeVideo : GuiBackend {
     override val canMoveOut = false
     override val closeEndsDesktop = true
     override val appSettings get() = error("not picked")
-    override var selectWindow: (Int) -> Unit = {}
+    override var requestFocus: (WindowKey, Boolean) -> Unit = { _, _ -> }
     override fun config(c: GuiConfig?) {}
     override fun start(dialer: AgentDialer, hashes: Boolean) {
         starts.incrementAndGet()

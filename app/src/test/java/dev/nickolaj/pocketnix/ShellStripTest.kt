@@ -136,7 +136,7 @@ class ShellStripTest {
         awaitStrip("t-1", "i-1/4", focus = "i-1/4")
         guest("toplevel-removed") { put("id", 4) }
         awaitStrip("t-1", focus = "t-1")
-        assertEquals("the tabs' selection follows", 1 to 0, rig.onMain { terminal.tabs.selected.value to terminal.tabs.selectedWindow.value })
+        assertEquals("the tabs' focus follows", 1, rig.onMain { terminal.tabs.focused.value })
     }
 
     /** Loses the stream of every terminal, and waits for the end the JVM's Handler never delivers. */

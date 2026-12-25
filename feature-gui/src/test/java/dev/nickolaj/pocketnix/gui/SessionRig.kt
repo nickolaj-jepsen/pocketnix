@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.WindowKey
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
@@ -43,8 +44,8 @@ abstract class SessionRig {
     internal val stills = CountingStills()
     protected val session = GuiSession(Phone(), "test", { guest }, NoOverrides, MediaCodecDecoders, { JavaUnpacker }, monitors, tasks, stills::canvas) { main.execute(it) }
 
-    protected val picked = LinkedBlockingQueue<Int>()
-    protected val pickedByGuest = LinkedBlockingQueue<Int>()
+    protected val picked = LinkedBlockingQueue<WindowKey>()
+    protected val pickedByGuest = LinkedBlockingQueue<WindowKey>()
 
     /** The launches the app told of, by id. */
     protected val launched = CopyOnWriteArrayList<String>()
@@ -68,8 +69,7 @@ abstract class SessionRig {
     private var marks = 0
 
     init {
-        session.selectWindow = { picked.put(it) }
-        session.guestSelectWindow = { pickedByGuest.put(it) }
+        session.requestFocus = { key, byGuest -> (if (byGuest) pickedByGuest else picked).put(key) }
         session.launched = { launched += it }
     }
 
@@ -221,7 +221,7 @@ abstract class SessionRig {
         while (!main.submit(Callable { main.queue.isEmpty() }).get(TIMEOUT_S, TimeUnit.SECONDS)) Unit
     }
 
-    protected fun next(q: LinkedBlockingQueue<Int>): Int = checkNotNull(q.poll(TIMEOUT_S, TimeUnit.SECONDS)) { "nothing was picked" }
+    protected fun next(q: LinkedBlockingQueue<WindowKey>): WindowKey = checkNotNull(q.poll(TIMEOUT_S, TimeUnit.SECONDS)) { "nothing was picked" }
 
     protected companion object {
         const val FOOT = 4

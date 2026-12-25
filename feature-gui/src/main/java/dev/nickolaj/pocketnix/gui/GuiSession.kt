@@ -15,6 +15,8 @@ import dev.nickolaj.pocketnix.agent.GuiConfig
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.dirIn
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.guestLifecycle
@@ -116,8 +118,8 @@ class GuiSession internal constructor(
     // The windows the user took out of the strip, under [lock].
     private val popped = HashSet<Int>()
 
-    /** The guest activated a window in the strip: not the user's choice, as [selectWindow] is. Called on the main thread. */
-    @Volatile var guestSelectWindow: (Int) -> Unit = { selectWindow(it) }
+    /** Called on the main thread. */
+    @Volatile override var requestFocus: (WindowKey, Boolean) -> Unit = { _, _ -> }
 
     /**
      * The user started the launch with this id ([launch]), whose window is to
@@ -125,9 +127,6 @@ class GuiSession internal constructor(
      * the same turn as the start.
      */
     @Volatile var launched: (String) -> Unit = {}
-
-    /** Called on the main thread. */
-    @Volatile override var selectWindow: (Int) -> Unit = {}
 
     private val _ready = MutableStateFlow(false)
 
@@ -694,9 +693,9 @@ class GuiSession internal constructor(
 
     private fun toplevelChanged(id: Int) = onMain("window ${id.u}: title") { views[id]?.host?.toplevelChanged() }
 
-    /** Has [select] show window [id] in the strip, and brings the main screen forward, while Android lets pocketnix. */
-    private fun showInStrip(id: Int, select: (Int) -> Unit = selectWindow) {
-        select(id)
+    /** Has [requestFocus] show window [id] in the strip, and brings the main screen forward, while Android lets pocketnix. */
+    private fun showInStrip(id: Int, v: View, byGuest: Boolean = false) {
+        requestFocus(WindowKey(v.guest, WindowKind.WINDOW, windowKeyId(v.instance, id)), byGuest)
         if (tasks.visible) tasks.showMainScreen()
     }
 
@@ -913,7 +912,7 @@ class GuiSession internal constructor(
                 else -> h.dismiss()
             }
             v.taskId = -1
-            showInStrip(id)
+            showInStrip(id, v)
         }
     }
 
@@ -984,7 +983,7 @@ class GuiSession internal constructor(
     internal fun raise(window: Int, byGuest: Boolean = false) {
         if (!tasks.visible) return
         val v = views[window] ?: return
-        if (inApp(window)) return showInStrip(window, if (byGuest) guestSelectWindow else selectWindow)
+        if (inApp(window)) return showInStrip(window, v, byGuest)
         if (v.host != null && tasks.toFront(v.taskId)) return
         openWindow(window)
     }

@@ -12,6 +12,17 @@ open class NoFeatureUi : FeatureUi {
     override val dialogs: StateFlow<List<FeatureDialog>> = MutableStateFlow(emptyList())
     override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
     override val windows: StateFlow<WindowList> = MutableStateFlow(WindowList())
+    override val focusRequests: StateFlow<WindowFocusRequest?> = MutableStateFlow(null)
+}
+
+/** The monotonic stream of a feature's [WindowFocusRequest]s, backing [FeatureUi.focusRequests]. */
+class WindowFocusRequests {
+    private val _flow = MutableStateFlow<WindowFocusRequest?>(null)
+    val flow: StateFlow<WindowFocusRequest?> = _flow.asStateFlow()
+
+    fun request(key: WindowKey, byGuest: Boolean = false) {
+        _flow.update { WindowFocusRequest((it?.seq ?: 0) + 1, key, byGuest) }
+    }
 }
 
 /** The dialogs a feature has open: the state behind [FeatureUi.dialogs]. Each id shows at most once. */

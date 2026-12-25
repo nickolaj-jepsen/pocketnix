@@ -495,7 +495,14 @@ class Vm internal constructor(
     val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, mainUiOrder)
 
     /** The shell's windows, in its order. */
-    val strip = StripStore(scope, posted, ui.windows, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, parts.tabs, parts::guestWindows)
+    val strip = StripStore(scope, posted, ui.windows, ui.focusRequests, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, onFocused = { key ->
+        val tabId = when (key?.kind) {
+            dev.nickolaj.pocketnix.core.WindowKind.CONSOLE -> parts.tabs.console.id
+            dev.nickolaj.pocketnix.core.WindowKind.TERMINAL -> key.id.toIntOrNull()
+            else -> null
+        }
+        parts.tabs.focusChanged(tabId)
+    })
 
     /** Opens the guest's apps for the shell's launcher page and its overview. */
     internal val appOpener = parts.list.filterIsInstance<GuiFeature>().single().backends.let { gui ->

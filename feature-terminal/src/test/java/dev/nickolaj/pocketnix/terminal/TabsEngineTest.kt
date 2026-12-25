@@ -54,13 +54,17 @@ class TabsEngineTest {
 
     @Test
     fun aTabOfAnotherEngineCanBeSelected() {
+        val selected = ArrayList<Int>()
+        tabs.onSelectTab = { selected += it.id }
         val first = open(TermuxEngine)
         val other = open(Other)
-        assertEquals(other.id, tabs.selected.value)
         tabs.select(first.id)
-        assertEquals(first.id, tabs.selected.value)
         tabs.select(other.id)
-        assertEquals(other.id, tabs.selected.value)
+        assertEquals(listOf(first.id, other.id), selected)
+        tabs.focusChanged(first.id)
+        assertEquals(first.id, tabs.focused.value)
+        tabs.focusChanged(other.id)
+        assertEquals(other.id, tabs.focused.value)
     }
 
     @Test

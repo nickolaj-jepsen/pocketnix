@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,6 +41,9 @@ class MainUi(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUi
 
     /** Each contributor's windows, apart: whether one is missing or gone is for its own list to say. */
     val windows: List<StateFlow<WindowList>> = contributors.map { it.windows }
+
+    /** Each contributor's window focus requests, apart so each keeps its own sequence. */
+    val focusRequests: List<StateFlow<WindowFocusRequest?>> = contributors.map { it.focusRequests }
 
     private fun <T> union(scope: CoroutineScope, lists: List<StateFlow<List<T>>>, order: (List<T>) -> List<T> = { it }): StateFlow<List<T>> = combine(lists) { now -> order(now.flatMap { it }) }
         .stateIn(scope, SharingStarted.Eagerly, order(lists.flatMap { it.value }))

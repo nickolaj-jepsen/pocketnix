@@ -6,6 +6,7 @@ import android.view.SurfaceControl
 import android.view.View
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.GuiConfig
+import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.coreui.PageHost
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -38,8 +39,8 @@ interface GuiBackend {
     /** Per-app window settings; a backend with one window keeps them under its one key. */
     val appSettings: AppSettings
 
-    /** The user chose a window in the strip. */
-    var selectWindow: (Int) -> Unit
+    /** Requests that the shell focus a window of this backend; `byGuest` is true when a guest program asked. */
+    var requestFocus: (WindowKey, Boolean) -> Unit
 
     /** Takes the module's GUI settings; null with none. */
     fun config(c: GuiConfig?)

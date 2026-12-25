@@ -65,3 +65,9 @@ data class WindowList(
     val away: Set<String> = emptySet(),
     val complete: Boolean = false
 )
+
+/**
+ * A request from a feature to focus [key] in the shell's strip. [byGuest] is true when a guest program asked for it
+ * rather than the person. [seq] is monotonic so the same window can be requested twice.
+ */
+data class WindowFocusRequest(val seq: Long, val key: WindowKey, val byGuest: Boolean = false)

@@ -23,18 +23,18 @@ class GuiBackends(val wayland: GuiSession, val video: GuiBackend, scope: Corouti
     val stripWindows: StateFlow<List<GuiWindow>> = combine(wayland.stripWindows, video.stripWindows) { w, v -> w + v }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    /** The user chose a window in the strip. */
-    var selectWindow: (Int) -> Unit
-        get() = wayland.selectWindow
+    /** Requests that the shell focus a window of either backend; `byGuest` is true when a guest program asked. */
+    var requestFocus: (WindowKey, Boolean) -> Unit
+        get() = wayland.requestFocus
         set(v) {
-            wayland.selectWindow = v
-            video.selectWindow = v
+            wayland.requestFocus = v
+            video.requestFocus = v
         }
 
-    /** The strip's name for window [id], as [selectWindow] has it; null for one that isn't in it. */
+    /** The strip's name for window [id] of the active backend; null for one that isn't in it. */
     fun keyOf(id: Int): WindowKey? = active.value.stripWindows.value.firstOrNull { it.id == id }?.key
 
-    /** The window the strip knows as [key], as [selectWindow] has it; 0 for one that isn't in the strip. */
+    /** The window the strip knows as [key]; 0 for one that isn't in the strip. */
     fun windowOf(key: WindowKey): Int = of(key.kind).stripWindows.value.firstOrNull { it.key == key }?.id ?: 0
 
     /** The user takes window [key] in or out of full screen; its page tells the strip. Main thread only. */

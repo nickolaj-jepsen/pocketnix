@@ -101,7 +101,7 @@ class TerminalSurfacesTest {
     @Test
     fun outputWhileTheScreenIsStoppedIsDrawnAtItsStartInEverySurface() {
         first.shows(tab)
-        tabs.select(other.id)
+        tabs.focusChanged(other.id)
         output("hello")
         assertEquals(0, first.draws)
         tabs.screenStarted()
@@ -111,7 +111,7 @@ class TerminalSurfacesTest {
     @Test
     fun theSelectedTabIsDrawnAtEveryStart() {
         first.shows(tab)
-        tabs.select(tab.id)
+        tabs.focusChanged(tab.id)
         tabs.screenStarted()
         assertEquals(1, first.draws)
     }

@@ -126,9 +126,11 @@ internal class TerminalPage(
         keepScreenOn()
         if (f.visible || f.focused) showTab()
         if (f.focused && !old.focused) {
+            terminal.tabs.focusChanged(tab)
             screen.pageFocused(this)
             controller.focus()
         } else if (!f.focused && old.focused) {
+            if (terminal.tabs.focused.value == tab) terminal.tabs.focusChanged(null)
             screen.pageUnfocused(this)
             // Both are in windows of their own, which would stay over whatever comes in front.
             controller.clearSelection()

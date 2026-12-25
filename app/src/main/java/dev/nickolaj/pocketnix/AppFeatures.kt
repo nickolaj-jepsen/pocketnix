@@ -42,7 +42,6 @@ import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiSession
 import dev.nickolaj.pocketnix.gui.GuiUi
-import dev.nickolaj.pocketnix.gui.GuiWindow
 import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
 import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
@@ -289,22 +288,17 @@ internal class AppFeatures(
         KnobRegistry.guiHashes,
         KnobRegistry.guiBackend,
         KnobRegistry.guiVideoEncoding,
-        terminal.tabs::selectWindow,
         { command -> terminal.openTab(command = command) != null },
         clipboard::focused,
         ManagedGuestOf(managed),
         uiOf = { f -> GuiUi(f.backends, app, control, scope) }
     )
 
-    init {
-        session.guestSelectWindow = { terminal.tabs.selectWindow(it, byGuest = true) }
-    }
-
-    /** The terminals, and which of them or of the guest windows the strip shows. */
+    /** The terminals, which [StripStore] reports focus back to. */
     val tabs: Tabs get() = terminal.tabs
 
-    /** The guest windows in the strip, over both backends, at this moment. */
-    fun guestWindows(): List<GuiWindow> = session.windows.value.inApp + backends.video.stripWindows.value
+    /** The GUI window id corresponding to [key], or 0 when [key] is not a GUI window in the strip. */
+    fun guiWindowId(key: dev.nickolaj.pocketnix.core.WindowKey): Int = backends.windowOf(key)
 
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(host, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
@@ -415,5 +409,8 @@ internal class AppFeatures(
     }
 
     /** The active GUI backend's [GuiBackend.stats] as JSON, with `guestRam` (false without a launch: frames cross as pixels), once there is a launch ([launched]) `gpu`, and the tabs' under `terminal` ([TerminalFeature.debugStats]). */
-    fun debugStats(launched: Launched?): String = statsJson(gui.backend.stats(), launched).put("terminal", terminal.debugStats()).toString()
+    fun debugStats(launched: Launched?): String {
+        val selectedWindow = vm().strip.strip.value.focusedKey?.let(::guiWindowId) ?: 0
+        return statsJson(gui.backend.stats(), launched).put("terminal", terminal.debugStats(selectedWindow)).toString()
+    }
 }

@@ -9,6 +9,8 @@ import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowFocusRequest
+import dev.nickolaj.pocketnix.core.WindowFocusRequests
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
@@ -114,8 +116,15 @@ class TerminalUi(
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
+    private val focus = WindowFocusRequests()
     private val screen = TerminalPages(feature, this, control, settings, actions, scope, density)
     private val _composerOpen = MutableStateFlow(false)
+
+    init {
+        tabs.onSelectTab = { tab -> focus.request(windowKeyOf(tab, feature.guest.value)) }
+    }
+
+    override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow
 
     /** Whether the composer shows under the extra keys. */
     val composerOpen: StateFlow<Boolean> = _composerOpen.asStateFlow()
@@ -177,12 +186,17 @@ class TerminalUi(
             kinds = setOf(WindowKind.TERMINAL, WindowKind.CONSOLE),
             entries = all.mapNotNull { tab ->
                 when (tab.kind) {
-                    Tab.Kind.Console -> window(tab, WindowKey(host, WindowKind.CONSOLE, CONSOLE_WINDOW)).takeIf { consoleShows }
-                    is Tab.Kind.Pty -> window(tab, WindowKey(tab.host, WindowKind.TERMINAL, tab.id.toString()))
+                    Tab.Kind.Console -> window(tab, windowKeyOf(tab, host)).takeIf { consoleShows }
+                    is Tab.Kind.Pty -> window(tab, windowKeyOf(tab, host))
                 }
             },
             complete = feature.restored.value
         )
+    }
+
+    private fun windowKeyOf(tab: Tab, fallbackHost: String): WindowKey {
+        val host = tab.host.ifEmpty { fallbackHost }
+        return if (tab.kind == Tab.Kind.Console) WindowKey(host, WindowKind.CONSOLE, CONSOLE_WINDOW) else WindowKey(host, WindowKind.TERMINAL, tab.id.toString())
     }
 
     private fun window(tab: Tab, key: WindowKey) = WindowEntry(

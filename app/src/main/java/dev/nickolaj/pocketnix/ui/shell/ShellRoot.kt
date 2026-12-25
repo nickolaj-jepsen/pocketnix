@@ -368,9 +368,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         follow(store.strip) { show() }
         follow(store.entries) { show() }
         // The person asked for a page by other means than the strip's, as in a dialog: to see it, not its card.
-        follow(terminal.tabs.picks.drop(1)) { pick ->
+        follow(store.userFocusSeq.drop(1)) {
             // Later: the page may take a moment to reach the strip.
-            if (pick?.byGuest == false) post { guard("shell: closing the overview") { if (overview) closeOverview() } }
+            post { guard("shell: closing the overview") { if (overview) closeOverview() } }
         }
         follow(vm.settings.flow(KnobRegistry.shellEdges)) {
             edges = it

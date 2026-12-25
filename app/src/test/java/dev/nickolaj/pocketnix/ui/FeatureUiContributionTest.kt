@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
@@ -48,6 +49,7 @@ class FeatureUiContributionTest {
             override val dialogs = this@Fake.dialogs
             override val requirements = prompts
             override val windows = this@Fake.windows
+            override val focusRequests = MutableStateFlow<WindowFocusRequest?>(null)
         }
 
         override fun attach(host: FeatureHost, scope: CoroutineScope) {

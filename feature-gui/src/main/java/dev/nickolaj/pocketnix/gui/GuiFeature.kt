@@ -67,8 +67,6 @@ class GuiFeature(
     private val backendKnob: Knob<String>,
     /** The `wayland` backend offers VIDEO commits, from its next dial. */
     private val videoEncoding: Knob<Boolean>,
-    /** The user chose a window in the strip. */
-    selectWindow: (Int) -> Unit,
     /** Runs a command in a new terminal tab; false while the agent can't be reached. */
     val runInTab: (String) -> Boolean,
     /** A window gained focus and can read Android's clipboard, null where it's empty. The read shows Android's notice, so only who wants the clip calls it. */
@@ -95,10 +93,6 @@ class GuiFeature(
     companion object {
         /** The hidden APIs [KeyboardLayouts] reaches: a keyboard's selected layout is InputManager's. */
         val HIDDEN_APIS = listOf("Landroid/hardware/input/", "Landroid/view/InputDevice;")
-    }
-
-    init {
-        backends.selectWindow = selectWindow
     }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {

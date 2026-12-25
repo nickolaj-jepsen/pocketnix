@@ -17,6 +17,9 @@ interface FeatureUi {
 
     /** The feature's windows for the strip. */
     val windows: StateFlow<WindowList>
+
+    /** The feature's latest request to focus a window in the strip; null before the first. */
+    val focusRequests: StateFlow<WindowFocusRequest?>
 }
 
 /** A labelled action; [run] is called on the main thread. */

@@ -15,6 +15,8 @@ import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
 import dev.nickolaj.pocketnix.core.WindowEntry
+import dev.nickolaj.pocketnix.core.WindowFocusRequest
+import dev.nickolaj.pocketnix.core.WindowFocusRequests
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
@@ -54,8 +56,15 @@ class GuiUi(
 ) : NoFeatureUi() {
     private val catalog = backends.wayland.catalog
     private val open = OpenDialogs()
+    private val focus = WindowFocusRequests()
+
+    init {
+        backends.requestFocus = { key, byGuest -> focus.request(key, byGuest) }
+    }
 
     override val dialogs: StateFlow<List<FeatureDialog>> get() = open.list
+
+    override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow
 
     override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, backends.active) { cfg, active ->
         guiMenuEntries(desktop = active.launcher == null && cfg?.gui?.enable == true, openDesktop = active::open)
