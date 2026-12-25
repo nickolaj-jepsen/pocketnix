@@ -51,10 +51,24 @@ impl State {
                 ..Default::default()
             }
         };
+        let old = keyboard.modifier_state();
         if let Err(e) = keyboard.set_xkb_config(self, config) {
             warn!("keyboard layout {:?} variant {:?}: {e}; keeping the current keymap", want.0, want.1);
             return;
         }
+        // A held key counts as the new keymap reads it, which may make the right Alt an AltGr or the
+        // other way round, so `old` isn't put back whole.
+        let held = keyboard.modifier_state();
+        let m = ModifiersState {
+            shift: old.shift || held.shift,
+            ctrl: old.ctrl || held.ctrl,
+            alt: (old.alt || held.alt) && self.means_alt(&held),
+            logo: old.logo || held.logo,
+            caps_lock: old.caps_lock,
+            num_lock: old.num_lock,
+            ..held
+        };
+        self.set_modifiers(&keyboard, m);
         info!("keyboard layout {:?} variant {:?}", want.0, want.1);
         self.keyboard_layout = want;
     }

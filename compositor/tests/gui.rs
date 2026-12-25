@@ -96,11 +96,13 @@ const BTN_LEFT: u32 = 0x110;
 const KEY_2: u32 = 3;
 const KEY_A: u32 = 30;
 const KEY_LEFTALT: u32 = 56;
+const KEY_KP7: u32 = 71;
 const KEY_RIGHTALT: u32 = 100;
 
 const MOD_CTRL: u8 = 1 << 1;
 const MOD_ALT: u8 = 1 << 2;
 const MOD_CAPS: u8 = 1 << 4;
+const MOD_NUM: u8 = 1 << 5;
 /// Alt in wl_keyboard's modifier masks: Mod1, whose bit every keymap shares.
 const HELD_ALT: u32 = 1 << 3;
 
@@ -2280,6 +2282,34 @@ fn text_typed_while_alt_is_on_keeps_it() {
     assert_eq!(next_presses(&mut client, 3), [(0x32, true), (0x40, true), (0x0100_8a9e, true)]);
     client.roundtrip();
     assert_eq!(client.state.mods_depressed, HELD_ALT);
+}
+
+#[test]
+fn a_layout_change_keeps_the_locks_and_modifiers() {
+    let (_compositor, mut app, mut client, window) = start_typing("layout-locks");
+    app.modifiers(window, MOD_CTRL | MOD_CAPS | MOD_NUM);
+    client.dispatch_until("the locks and Ctrl", |s| s.mods_locked.count_ones() == 2 && s.mods_depressed != 0);
+    let held = client.state.mods_depressed;
+    app.keyboard_layout("de");
+    app.key(window, KEY_A, true);
+    app.key(window, KEY_KP7, true);
+    let presses: Vec<u32> = next_presses(&mut client, 2).into_iter().map(|(sym, _)| sym).collect();
+    assert_eq!(presses, [0x41, 0xffb7], "A and KP_7");
+    assert_eq!(client.state.mods_depressed, held, "Ctrl was let go");
+}
+
+#[test]
+fn a_held_right_alt_means_what_the_new_layout_says() {
+    let (_compositor, mut app, mut client, window) = start_typing("layout-altgr");
+    app.key(window, KEY_RIGHTALT, true);
+    app.modifiers(window, MOD_ALT);
+    app.keyboard_layout("dk");
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 2)[1], (0x40, false));
+    app.key(window, KEY_2, false);
+    app.keyboard_layout("us");
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 1), [(0x32, true)]);
 }
 
 #[test]
