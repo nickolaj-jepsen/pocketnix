@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +30,8 @@ import dev.nickolaj.pocketnix.coreui.EXIT_FULL_SCREEN
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
+import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
+import dev.nickolaj.pocketnix.coreui.menuGlyph
 
 const val MOVE_TO_SHELL = "Move to shell"
 const val POP_OUT = "Pop out"
@@ -120,19 +124,20 @@ fun WindowBar(
     menu: () -> List<MenuAction>,
     onLeaveFullscreen: (() -> Unit)? = null
 ) {
+    val colors = MaterialTheme.colorScheme
     if (typingRow != null) {
-        Box(Modifier.fillMaxWidth().background(BAR_BACKGROUND)) { typingRow() }
+        Box(Modifier.fillMaxWidth().background(colors.surfaceContainer)) { typingRow() }
         return
     }
     var open by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().height(BAR_HEIGHT.dp).background(BAR_BACKGROUND),
+        Modifier.fillMaxWidth().height(BAR_HEIGHT.dp).background(colors.surfaceContainer),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (onKeyboard != null) BarButton("Keyboard", { guard("window bar: keyboard") { onKeyboard() } }) { BarGlyph("⌨") }
+        if (onKeyboard != null) BarButton("Keyboard", { guard("window bar: keyboard") { onKeyboard() } }) { BarGlyph { keyboardOutlineGlyph(it) } }
         Text(
             title,
-            color = BAR_TEXT,
+            color = colors.onSurface,
             fontSize = 13.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -140,11 +145,11 @@ fun WindowBar(
         )
         if (onLeaveFullscreen != null) {
             BarButton(EXIT_FULL_SCREEN, { guard("window bar: full screen") { onLeaveFullscreen() } }) {
-                Canvas(Modifier.size(20.dp)) { exitFullscreenGlyph(BAR_TEXT) }
+                BarGlyph { exitFullscreenGlyph(it) }
             }
         }
         Box {
-            BarButton("Window menu", { open = true }) { BarGlyph("⋮") }
+            BarButton("Window menu", { open = true }) { BarGlyph { menuGlyph(it) } }
             PagedMenu(open, onDismiss = { open = false }, items = menu)
         }
     }
@@ -162,8 +167,9 @@ private fun BarButton(description: String, onClick: () -> Unit, glyph: @Composab
 }
 
 @Composable
-private fun BarGlyph(text: String) = Text(text, color = BAR_TEXT, fontSize = 18.sp)
+private fun BarGlyph(draw: DrawScope.(Color) -> Unit) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(Modifier.size(20.dp)) { draw(color) }
+}
 
 const val BAR_HEIGHT = 36
-internal val BAR_BACKGROUND = Color(0xff1e1e1e)
-internal val BAR_TEXT = Color(0xffdddddd)

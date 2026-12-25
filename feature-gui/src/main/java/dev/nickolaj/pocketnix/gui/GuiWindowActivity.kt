@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.gui
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
-import android.app.AlertDialog
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -36,6 +35,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -55,12 +55,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.guestLifecycle
-import dev.nickolaj.pocketnix.core.mainActivityIntent
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
@@ -72,13 +69,8 @@ import kotlin.math.max
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What a launch asks of the active guest. */
 internal sealed interface LaunchGuest {
@@ -170,13 +162,7 @@ class GuiWindowActivity :
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "splash failed", e) }
     )
     private var target: AppTarget? = null
-    private var launch: Launch? = null
-    private var watch: Job? = null
-    private var splash: SplashView? = null
-    private var stale: Runnable? = null
-
-    /** What [onceStarted] holds back for [onStart]. */
-    private var atStart: (() -> Unit)? = null
+    private var splashHost: WindowSplashHost? = null
 
     private val feature: GuiFeature get() = requireFeature()
     private val gui: GuiSession get() = feature.session
@@ -187,8 +173,12 @@ class GuiWindowActivity :
         // The window's view is a text editor to Android, which would otherwise show the keyboard on opening it.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         target = intent.data?.let(::parseApp)
-        if (target != null) {
-            guard("splash: create") { createLaunch(savedInstanceState) }
+        target?.let { t ->
+            guard("splash: create") {
+                splashHost = WindowSplashHost(this, t, feature, gui, scope, handler, { bound }, { started }, ::iconBitmap, ::showWindow).also {
+                    it.create(savedInstanceState, intent.flags)
+                }
+            }
             return
         }
         val window = intent.data?.let(::parse)
@@ -204,13 +194,7 @@ class GuiWindowActivity :
     private fun showWindow(id: Int) {
         windowId = id
         bound = true
-        splash = null
-        watch?.cancel()
-        launch?.let {
-            gui.disown(it.id, this)
-            gui.launches.forget(it.id)
-        }
-        launch = null
+        splashHost?.clearSplash()
         showHere()
         if (gui.fullscreen(id)) fullscreen(true)
         // It left the strip for the monitor, or Android made this activity anew.
@@ -273,15 +257,15 @@ class GuiWindowActivity :
         val typingRow: (@Composable () -> Unit)? = if (typing) {
             {
                 modifierRevision.let {}
-                // The bar is dark whatever the system theme.
-                CompositionLocalProvider(LocalContentColor provides BAR_TEXT) {
+                val colors = MaterialTheme.colorScheme
+                CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
                     ExtraKeysBar(
                         rows = extraKeyRows(config),
                         modifiers = s.ime.modifiers,
                         revision = modifierRevision,
                         onKey = s.ime::extraKey,
                         onKeyboard = s.ime::toggleKeyboard,
-                        background = BAR_BACKGROUND
+                        background = colors.surfaceContainer
                     )
                 }
             }
@@ -320,7 +304,7 @@ class GuiWindowActivity :
     private fun RevealedBar(modifier: Modifier, bar: @Composable () -> Unit) {
         val under = WindowInsets.navigationBarsIgnoringVisibility
         // It takes the touches, which would go to the window and hide it.
-        Box(modifier.background(BAR_BACKGROUND).pointerInput(Unit) {}.windowInsetsPadding(under)) { bar() }
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainer).pointerInput(Unit) {}.windowInsetsPadding(under)) { bar() }
     }
 
     private fun menu(): List<MenuAction> {
@@ -338,177 +322,15 @@ class GuiWindowActivity :
         return windowMenu(gui, id, extra, onMonitor)
     }
 
-    // --- A launch's splash ---
-
-    private fun createLaunch(saved: Bundle?) {
-        val savedWindow = saved?.getInt(KEY_WINDOW) ?: 0
-        val savedLaunch = saved?.getString(KEY_LAUNCH)?.let { gui.launches[it] }
-        showSplash()
-        when {
-            savedWindow != 0 && gui.bindLaunched(this, savedWindow) -> showWindow(savedWindow)
-
-            savedLaunch != null -> onceStarted { follow(savedLaunch) }
-
-            // A card whose VM (and so its window or launch) died with the app: Recents restoring it, or a tap
-            // on its pin reusing it, which follows as a new intent.
-            saved != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0 -> {
-                Log.i(TAG, "a stale launch card for ${target?.app}; removing it")
-                stale = Runnable { finishAndRemoveTask() }.also { handler.post(it) }
-            }
-
-            else -> onceStarted(::startLaunch)
-        }
-    }
-
-    /** Runs [block] once Android lets this bring another window forward. */
-    private fun onceStarted(block: () -> Unit) {
-        if (started) block() else atStart = block
-    }
-
-    private fun showSplash() {
-        val t = target ?: return
-        val app = gui.catalog.app(t.app)
-        val label = app?.label ?: t.app
-        val icon = app?.let { iconBitmap(it) }
-        val v = SplashView(this, onCancel = ::cancelLaunch, onRetry = ::startLaunch, onClose = ::finishAndRemoveTask)
-        v.app(label, icon)
-        splash = v
-        setContentView(v)
-        title = label
-        @Suppress("DEPRECATION")
-        setTaskDescription(ActivityManager.TaskDescription(label, icon))
-    }
-
-    /** Boots the VM if it's off, and launches the app, or raises it if it's open; again after a failure. */
-    private fun startLaunch() {
-        val t = target ?: return
-        watch?.cancel()
-        launch?.let {
-            gui.launches.cancel(it.id)
-            gui.disown(it.id, this)
-            gui.launches.forget(it.id)
-        }
-        val active = featureHost.guest.value
-        when (val g = launchGuest(t.guest, active, guestLifecycle.guests.value)) {
-            LaunchGuest.Active -> {}
-
-            LaunchGuest.Gone -> {
-                splash?.show(SplashStatus("The guest this app belongs to was removed from pocketnix.", failed = true))
-                return
-            }
-
-            is LaunchGuest.Other -> {
-                askSwitch(active, g.to)
-                return
-            }
-        }
-        when (val o = gui.openApp(t.app, t.action, newWindow = t.newWindow)) {
-            is AppOpening.Raised -> finishAndRemoveTask()
-            is AppOpening.Missing -> splash?.show(cantStart(guestLifecycle.status.value.boots, o.requirements.map { it.id }))
-            is AppOpening.Launched -> follow(o.launch)
-        }
-    }
-
-    /** This app is another guest's: a switch ends what runs on [active], so it asks. */
-    private fun askSwitch(active: GuestRecord, to: GuestRecord) {
-        guestLifecycle.switchBlocked()?.let { why ->
-            splash?.show(SplashStatus(why, failed = true))
-            return
-        }
-        AlertDialog.Builder(this)
-            .setMessage("This app is on ${to.name}. Switch to it? ${switchEnds(active)}")
-            .setPositiveButton("Switch") { _, _ ->
-                splash?.show(SplashStatus("Switching to ${to.name}…"))
-                scope.launch {
-                    if (guestLifecycle.activateAndWait(to.id, featureHost.guest)) {
-                        startLaunch()
-                    } else {
-                        splash?.show(SplashStatus(guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true))
-                    }
-                }
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> finishAndRemoveTask() }
-            .setOnCancelListener { finishAndRemoveTask() }
-            .show()
-    }
-
-    private fun follow(l: Launch) {
-        launch = l
-        gui.own(l.id, this)
-        val name = gui.catalog.app(l.app)?.label ?: l.app
-        watch?.cancel()
-        watch = scope.launch {
-            val vmFlows = combine(guestLifecycle.status, featureHost.control.config, gui.ready) { guest, cfg, ready ->
-                { ls: LaunchState -> splashStatus(name, guest, cfg?.gui?.enable, ready, ls, guiSwitch = feature.managedGuest.switchFor(cfg?.managedFlake != null)) }
-            }
-            launch { desktopInstead(feature.backends.active.first { it.launcher == null }) }
-            combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->
-                when (ls) {
-                    is LaunchState.Opened -> {
-                        awaitRaisable(ls.window)
-                        bindTo(ls.window, opened = true)
-                    }
-
-                    is LaunchState.Activated -> {
-                        awaitRaisable(ls.window)
-                        bindTo(ls.window, opened = false)
-                    }
-
-                    else -> splash?.show(status)
-                }
-            }
-        }
-    }
-
-    /** Waits while [window] can't be brought forward, as with the screen off: whether the user left the splash shows after. */
-    private suspend fun awaitRaisable(window: Int) {
-        // Posted, so an activity that comes into sight has finished its onStart.
-        withContext(Dispatchers.Main) { gui.awaitRaisable(window, AppForeground.process.visible) }
-    }
-
-    /** A pinned app of a guest whose apps start inside its desktop: there's nothing to launch, so the desktop opens. */
-    private fun desktopInstead(desktop: GuiBackend) {
-        desktop.open()
-        startActivity(mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-        cancelLaunch()
-    }
-
-    /** The launch ended with [window], which it [opened] or activated: show it here, or bring forward what shows it instead. */
-    private fun bindTo(window: Int, opened: Boolean) {
-        if (bound) return
-        if (gui.bindLaunched(this, window)) {
-            showWindow(window)
-        } else {
-            gui.raiseLaunched(window, opened, watching = started)
-            finishAndRemoveTask()
-        }
-    }
-
-    private fun cancelLaunch() {
-        launch?.let { gui.launches.cancel(it.id) }
-        finishAndRemoveTask()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        guard("splash: new intent") {
-            if (bound || target == null) return@guard
-            val pending = stale
-            if (pending != null) {
-                // A tap on the pin of a stale card: launch after all.
-                handler.removeCallbacks(pending)
-                stale = null
-                onceStarted(::startLaunch)
-            } else if (launch?.state?.value is LaunchState.Failed) {
-                onceStarted(::startLaunch)
-            }
-        }
+        splashHost?.onNewIntent()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (bound && target != null) outState.putInt(KEY_WINDOW, windowId)
-        launch?.let { outState.putString(KEY_LAUNCH, it.id) }
+        splashHost?.onSaveInstanceState(outState)
     }
 
     private fun iconBitmap(app: AppEntry): Bitmap? = gui.catalog.icon(app.icon, gui.iconSize(large = true))?.let { BitmapFactory.decodeFile(it.path) }
@@ -518,10 +340,7 @@ class GuiWindowActivity :
         started = true
         touchExploration.start()
         surface?.pushState()
-        atStart?.let {
-            atStart = null
-            guard("splash: start", it)
-        }
+        splashHost?.onStart()
     }
 
     override fun onResume() {
@@ -562,14 +381,7 @@ class GuiWindowActivity :
 
     override fun onDestroy() {
         scope.cancel()
-        launch?.let {
-            // Closed while waiting: the user doesn't want it any more.
-            if (isFinishing) {
-                gui.launches.cancel(it.id)
-                gui.launches.forget(it.id)
-            }
-            gui.disown(it.id, this)
-        }
+        splashHost?.onDestroy(isFinishing)
         if (bound) {
             surface?.release()
             // Finishing without the guest asking: the user closed it (caption X, a Recents swipe).
@@ -643,7 +455,6 @@ class GuiWindowActivity :
         internal const val SCHEME = "pocketnix-gui"
         private const val TAG = "GuiWindowActivity"
         private const val KEY_WINDOW = "window"
-        private const val KEY_LAUNCH = "launch"
         private const val GUEST_PARAM = "guest"
         private const val NEW_PARAM = "new"
 
