@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -56,21 +55,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.Vm
-import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.Glyph
+import dev.nickolaj.pocketnix.coreui.WindowIcons
 import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.gridGlyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
-import dev.nickolaj.pocketnix.feature.gui.R
-import dev.nickolaj.pocketnix.gui.GuiFeature
-import dev.nickolaj.pocketnix.gui.GuiSession
-import dev.nickolaj.pocketnix.gui.picture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -112,12 +106,11 @@ internal interface PageListActions {
  * the shell, as a popup would close the keyboard and drop the bar from under it. What's under it says is nearest the thumb.
  */
 @Composable
-internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
-    val strip by vm.strip.strip.collectAsState()
-    val entries by vm.strip.entries.collectAsState()
-    val status by vm.status.collectAsState()
+internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListActions) {
+    val strip by host.strip.strip.collectAsState()
+    val entries by host.strip.entries.collectAsState()
+    val canNewTerminal by host.canNewTerminal.collectAsState()
     val rows = remember(strip, entries) { pageRows(strip, entries) }
-    val session = remember(vm) { vm.features.requireFeature<GuiFeature>().session }
     val act by rememberUpdatedState(actions)
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -155,11 +148,11 @@ internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
             shadowElevation = 6.dp
         ) {
             Column(Modifier.padding(8.dp)) {
-                LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, session, act) } }
+                LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, host.icons, act) } }
                 if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val fixed = Modifier.weight(1f)
-                    FixedLine("New terminal", fixed, enabled = status.phase is VmPhase.Running, onClick = { act.newTerminal() }) { Glyph { plusGlyph(it) } }
+                    FixedLine("New terminal", fixed, enabled = canNewTerminal, onClick = { act.newTerminal() }) { Glyph { plusGlyph(it) } }
                     FixedLine(PageHolder.LAUNCHER_TITLE, fixed, current = strip.focus == Focus.Launcher, onClick = { act.pick(Focus.Launcher) }) { Glyph { gridGlyph(it) } }
                 }
             }
@@ -168,7 +161,7 @@ internal fun PageList(vm: Vm, place: ListPlace, actions: PageListActions) {
 }
 
 @Composable
-private fun PageLine(row: PageRow, session: GuiSession, actions: PageListActions) {
+private fun PageLine(row: PageRow, icons: WindowIcons, actions: PageListActions) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().line(row.current), verticalAlignment = Alignment.CenterVertically) {
         Row(
@@ -186,7 +179,7 @@ private fun PageLine(row: PageRow, session: GuiSession, actions: PageListActions
         ) {
             when (row.key.kind) {
                 WindowKind.TERMINAL, WindowKind.CONSOLE -> Glyph { terminalGlyph(it) }
-                WindowKind.WINDOW, WindowKind.DESKTOP -> AppIcon(session, row.app)
+                WindowKind.WINDOW, WindowKind.DESKTOP -> AppIcon(icons, row.app)
             }
             Text(row.title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium.takeIf { row.current }, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (row.wants) Box(Modifier.size(TICK_DOT.dp).background(colors.primary, CircleShape))
@@ -223,14 +216,18 @@ private fun Modifier.line(current: Boolean) = clip(RoundedCornerShape(16.dp)).ba
 
 /** The icon of [app] by its id, or the one for any app until it's read and where there's none. */
 @Composable
-private fun AppIcon(session: GuiSession, app: String) {
-    val revision by session.catalog.revision.collectAsState()
+private fun AppIcon(icons: WindowIcons, app: String) {
+    val revision by icons.revision.collectAsState()
     val icon by produceState<ImageBitmap?>(null, app, revision) {
-        val key = session.catalog.app(app)?.icon.orEmpty()
-        value = withContext(Dispatchers.IO) { guard("pages: an app's icon", null) { session.catalog.picture(key, session.iconSize(large = false))?.asImageBitmap() } }
+        value = withContext(Dispatchers.IO) { guard("pages: an app's icon", null) { icons.loadBitmap(app)?.asImageBitmap() } }
     }
     val inside = Modifier.size(24.dp)
-    icon?.let { Image(it, null, inside) } ?: Image(painterResource(R.drawable.ic_guest_app), null, inside)
+    val fallback = remember(icons) { icons.fallbackDrawable() }
+    val drawn = icon
+    when {
+        drawn != null -> Image(drawn, null, inside)
+        fallback != null -> androidx.compose.ui.viewinterop.AndroidView(factory = { android.widget.ImageView(it).apply { setImageDrawable(fallback) } }, modifier = inside)
+    }
 }
 
 /** The row a list in [room] dp opens at, so that the [current] one, or -1, shows with some before it. */

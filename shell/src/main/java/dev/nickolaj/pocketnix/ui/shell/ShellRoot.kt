@@ -45,22 +45,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
-import dev.nickolaj.pocketnix.KnobRegistry
-import dev.nickolaj.pocketnix.R
-import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.Draw
 import dev.nickolaj.pocketnix.coreui.LocalExtraKeysPill
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.coreui.RevealGesture
 import dev.nickolaj.pocketnix.coreui.TouchExploration
-import dev.nickolaj.pocketnix.gui.GuiFeature
-import dev.nickolaj.pocketnix.gui.RevealGesture
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.shell.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -72,18 +67,16 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
- * The main screen as one strip of pages with a bar under it, over [vm]'s strip. The strip fills it, and the rest stands on
+ * The main screen as one strip of pages with a bar under it, over [host]'s strip. The strip fills it, and the rest stands on
  * that: what the keyboard brings moves by translation, and the page in front is laid out anew once the keyboard is at rest.
  * The activity hands its lifecycle and keys on; everything is called on the main thread.
  */
 @SuppressLint("ViewConstructor")
-class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : FrameLayout(activity) {
+class ShellRoot(private val activity: ComponentActivity, private val host: ShellHost) : FrameLayout(activity) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "the shell failed", e) }
     )
-    private val store = vm.strip
-    private val terminal: TerminalFeature = vm.features.requireFeature()
-    private val gui: GuiFeature = vm.features.requireFeature()
+    private val store = host.strip
     private val back = ShellBack(activity, ::goBack)
     private val keys = ShellKeys(SHELL_MODIFIERS)
     private val held = HeldKeys()
@@ -91,7 +84,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     private var density = resources.displayMetrics.density
     private var reveal = RevealGesture(density)
     private var system = SystemInsets()
-    private var edges = vm.settings[KnobRegistry.shellEdges]
+    private var edges = host.shellEdges.value
 
     /** The insets around a page with the bar, and around one with the whole screen. */
     private var normal = shellInsets(system, density, fullscreen = false, edges)
@@ -258,7 +251,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // A grant or a pushed disk tells nobody.
         override fun menuOpens() {
             showList(false)
-            guard("shell: readiness") { vm.readiness.check() }
+            host.menuOpens()
         }
     }
 
@@ -279,7 +272,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         val behind = if (searching) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent
         // Takes the touches, which would go to the pages it covers.
         val touches = if (searching) Modifier.pointerInput(Unit) {} else Modifier
-        if (paneMade) Box(Modifier.fillMaxSize().background(behind).then(touches), Alignment.BottomCenter) { OverviewPane(vm, overview, close, Modifier.fillMaxWidth()) }
+        if (paneMade) Box(Modifier.fillMaxSize().background(behind).then(touches), Alignment.BottomCenter) { host.OverviewPaneContent(overview, close, Modifier.fillMaxWidth()) }
     }
     private val pane = Pane()
     private val barView = composed(R.id.shell_bar) { Bar() }
@@ -293,8 +286,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             }
         }
     }
-    private val banners = composed(R.id.shell_banners) { BannerOverlay(vm, Modifier.fillMaxWidth()) }
-    private val listView = composed(R.id.shell_list) { if (list) PageList(vm, listPlace, listActions) }
+    private val banners = composed(R.id.shell_banners) { host.BannerOverlayContent(Modifier.fillMaxWidth()) }
+    private val listView = composed(R.id.shell_list) { if (list) PageList(host, listPlace, listActions) }
     private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
     init {
@@ -328,8 +321,8 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
     }
 
     private fun newStrip(): StripView {
-        val launcher = composed(R.id.shell_launcher) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { LauncherPage(vm, Modifier.fillMaxSize()) } }
-        return StripView(activity, launcher, ShellColors.of(activity), callbacks, density)
+        val launcher = composed(R.id.shell_launcher) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { host.LauncherContent(Modifier.fillMaxSize()) } }
+        return StripView(activity, launcher, ShellColors.of(activity), callbacks, host.icons, density)
     }
 
     @Composable
@@ -345,9 +338,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
 
     @Composable
     private fun Dialogs() {
-        val list by vm.ui.dialogs.collectAsState()
+        val list by host.dialogs.collectAsState()
         // A dialog lasts as long as the screen it opened on.
-        DisposableEffect(vm) { onDispose { guard("shell: dismissing the dialogs") { vm.ui.dialogs.value.forEach { it.dismiss() } } } }
+        DisposableEffect(host) { onDispose { guard("shell: dismissing the dialogs") { host.dialogs.value.forEach { it.dismiss() } } } }
         for (d in list) key(d.id) { d.content.Draw() }
     }
 
@@ -355,7 +348,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         // The overview shows many pages, and none of them is in front.
         val window = store.strip.value.focusedKey?.takeIf { !overview }?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        return shellMenu(own.orEmpty(), vm.ui.menuEntries.value, guestRow(vm.active.guest.value.name, vm.status.value))
+        return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value))
     }
 
     // --- The strip ---
@@ -372,7 +365,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             // Later: the page may take a moment to reach the strip.
             post { guard("shell: closing the overview") { if (overview) closeOverview() } }
         }
-        follow(vm.settings.flow(KnobRegistry.shellEdges)) {
+        follow(host.shellEdges) {
             edges = it
             update()
         }
@@ -685,7 +678,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
                 for (k in held.release(r.release, e.metaState)) {
                     dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k.code, 0, k.metaState, e.deviceId, k.scanCode, 0, e.source))
                 }
-                shellMove(r.action, store.strip.value, overview)?.let(::move)
+                shellMove(r.action, store.strip.value, overview, store.entries.value)?.let(::move)
                 true
             }
         }
@@ -695,9 +688,9 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
         when (m) {
             is ShellMove.Go -> goTo(m.to)
             is ShellMove.Overview -> showOverview(m.open)
-            ShellMove.NewTerminal -> if (terminal.openTab() != null) closeOverview()
+            ShellMove.NewTerminal -> if (host.newTerminal()) closeOverview()
             is ShellMove.Close -> closeWindow(m.key)
-            is ShellMove.Fullscreen -> gui.backends.setFullscreen(m.key, m.on)
+            is ShellMove.Fullscreen -> store.entries.value[m.key]?.setFullscreen?.invoke(m.on)
         }
     }
 
@@ -735,7 +728,7 @@ class ShellRoot(private val activity: ComponentActivity, private val vm: Vm) : F
             }
 
             BackOrder.Step.LEAVE_FULLSCREEN -> front?.at?.let(store.strip.value::keyAt)?.let {
-                gui.backends.setFullscreen(it, false)
+                store.entries.value[it]?.setFullscreen?.invoke(false)
                 // A page without a view passes nothing on.
                 store.send(StripEvent.Fullscreen(it, false))
             }

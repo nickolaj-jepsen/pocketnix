@@ -42,6 +42,8 @@ data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
     val children: List<MenuEntry> = emptyList(),
+    /** Shown at the top level of the shell menu rather than under the guest row. */
+    val appWide: Boolean = false,
     val run: () -> Unit = {}
 )
 

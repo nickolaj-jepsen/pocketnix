@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.ui.shell
 
-import dev.nickolaj.pocketnix.MENU_SETTINGS
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -9,10 +8,10 @@ import dev.nickolaj.pocketnix.coreui.toAction
 
 /**
  * The bar's menu: the entries of the [page] in front, then under a line one row with everything about the guest behind it,
- * and Settings. [app] is [dev.nickolaj.pocketnix.ui.MainUi.menuEntries], and [guest] the row's label.
+ * and app-wide entries ([MenuEntry.appWide]). [guest] is the guest row's label.
  */
 internal fun shellMenu(page: List<MenuEntry>, app: List<MenuEntry>, guest: String): List<MenuAction> {
-    val (whole, its) = app.partition { it.id == MENU_SETTINGS }
+    val (whole, its) = app.partition { it.appWide }
     return page.map { it.toAction() } + MenuAction(guest, children = its.map { it.toAction() }, divided = page.isNotEmpty()) + whole.map { it.toAction() }
 }
 

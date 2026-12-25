@@ -103,7 +103,8 @@ class GuiUi(
             origin = w.origin,
             page = pages.getOrPut(w.key) { ShellPage { context, host -> GuiPage(g, g.pageView(context, host, w)) { KeyRow(it) } } },
             menu = { stripWindowMenu(g, w.id, newWindowOf(w.app)) { close(w.id, g) }.map { it.toEntry() } },
-            close = { close(w.id, g) }
+            close = { close(w.id, g) },
+            setFullscreen = { on -> g.setFullscreen(w.id, on) }
         )
     }
 

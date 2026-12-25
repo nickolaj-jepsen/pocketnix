@@ -31,6 +31,7 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.gui.AppCatalog
 import dev.nickolaj.pocketnix.gui.AppEntry

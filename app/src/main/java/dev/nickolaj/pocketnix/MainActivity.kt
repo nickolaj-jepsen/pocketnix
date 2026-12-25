@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import dev.nickolaj.pocketnix.core.EXTRA_NOTICE
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -22,6 +23,7 @@ import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.ui.shell.AppShellHost
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.isFresh
@@ -55,7 +57,7 @@ class MainActivity : ComponentActivity() {
         // A page is a text editor to Android, which would open the keyboard with the app.
         val adjust = window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE.inv()
         window.setSoftInputMode(adjust or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
-        val root = ShellRoot(this, vm)
+        val root = ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope))
         shell = root
         setContentView(root)
         if (isFresh(saved != null, intent.flags)) openWindow(intent)

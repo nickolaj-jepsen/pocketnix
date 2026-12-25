@@ -1,5 +1,10 @@
 package dev.nickolaj.pocketnix.coreui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -10,6 +15,17 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.dp
+
+/** The button on a full-screen window's bar. */
+const val EXIT_FULL_SCREEN = "Exit full screen"
+
+/** An icon in the colour of what it stands on. */
+@Composable
+fun Glyph(draw: DrawScope.(Color) -> Unit) {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(24.dp)) { draw(color) }
+}
 
 // The key bar's and the shell's icons, drawn in a square canvas so they need no icon library.
 

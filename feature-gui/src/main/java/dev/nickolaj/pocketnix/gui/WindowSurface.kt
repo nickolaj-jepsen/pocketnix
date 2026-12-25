@@ -20,6 +20,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.RevealGesture
 import kotlin.math.max
 
 /**

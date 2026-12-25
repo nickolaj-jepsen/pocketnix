@@ -51,8 +51,16 @@ class WindowEntry(
     /** The window's menu, read each time it opens. */
     val menu: () -> List<MenuEntry> = { emptyList() },
     /** Closes it, or asks first; null when it can't be closed. */
-    val close: (() -> Unit)? = null
+    val close: (() -> Unit)? = null,
+    /** Enters or leaves full screen; null when the window doesn't support it. */
+    val setFullscreen: ((Boolean) -> Unit)? = null
 )
+
+/** The [WindowKey.id] of guest window [id] from compositor [instance]: [id]s start over with the next compositor. */
+fun guestWindowKeyId(instance: String, id: Int): String = "$instance/${id.toUInt()}"
+
+/** Matches strings formatted by [guestWindowKeyId]. */
+val GUEST_WINDOW_LINK: Regex = Regex("[^/]+/[1-9][0-9]{0,9}")
 
 /**
  * All the windows of [kinds] one feature has on [host]. A window that isn't among [entries] is gone only when the list is

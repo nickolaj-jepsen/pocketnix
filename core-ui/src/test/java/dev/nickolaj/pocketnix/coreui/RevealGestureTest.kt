@@ -1,4 +1,4 @@
-package dev.nickolaj.pocketnix.gui
+package dev.nickolaj.pocketnix.coreui
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

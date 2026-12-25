@@ -4,6 +4,7 @@ import android.widget.FrameLayout
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.guestWindowKeyId
 import dev.nickolaj.pocketnix.coreui.PageFlags
 
 /** A guest window: [tab] is the agent id of the terminal tab it was started from, or "". */
@@ -39,7 +40,7 @@ data class GuiWindow(
 }
 
 /** The [WindowKey.id] of window [id] of compositor [instance]: [id]s start over with the next compositor. */
-fun windowKeyId(instance: String, id: Int): String = "$instance/${id.u}"
+fun windowKeyId(instance: String, id: Int): String = guestWindowKeyId(instance, id)
 
 /** The guest's windows at one moment: read one by one, a window on its way from one list to the other would look closed. */
 data class GuiWindows(

@@ -90,6 +90,7 @@ dependencies {
     implementation(project(":feature-managed"))
     implementation(project(":feature-notify"))
     implementation(project(":feature-terminal"))
+    implementation(project(":shell"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material3)

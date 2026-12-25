@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.EXIT_FULL_SCREEN
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
@@ -34,9 +35,6 @@ const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
 const val FULL_SCREEN = "Full screen"
 const val LEAVE_FULL_SCREEN = "Leave full screen"
-
-/** The button on a full-screen window's bar. */
-const val EXIT_FULL_SCREEN = "Exit full screen"
 
 /**
  * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and

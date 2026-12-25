@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.ui.shell
 
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.compose.runtime.Composable
 import dev.nickolaj.pocketnix.core.FakeContext
@@ -12,7 +13,10 @@ import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.ShellPage
+import dev.nickolaj.pocketnix.coreui.WindowIcons
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -119,7 +123,12 @@ class StripViewTest {
         }
     }
 
-    private val view = StripView(context, View(context), ShellColors(0, 0, 0, 0), callbacks, density = 1f)
+    private val noIcons = object : WindowIcons {
+        override val revision: StateFlow<Int> = MutableStateFlow(0)
+        override fun fallbackDrawable(): Drawable? = null
+        override fun loadBitmap(app: String): Bitmap? = null
+    }
+    private val view = StripView(context, View(context), ShellColors(0, 0, 0, 0), callbacks, noIcons, density = 1f)
 
     private fun name(f: Focus) = strip.shown.firstOrNull { Focus.On(it.id) == f }?.current?.key?.id ?: "launcher"
 

@@ -17,6 +17,7 @@
           app) true ;;
           core | terminal-emulator) false ;;
           core-ui | testing) [ "$2" = core ] ;;
+          shell) [[ $2 =~ ^(core|core-ui)$ ]] ;;
           feature-terminal) [[ $2 =~ ^(core|core-ui|terminal-emulator|terminal-view)$ ]] ;;
           feature-*) [[ $2 =~ ^(core|core-ui)$ ]] ;;
           engine-disk) [ "$2" = core ] ;;

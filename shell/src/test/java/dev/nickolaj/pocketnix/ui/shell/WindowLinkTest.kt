@@ -3,7 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import android.content.Intent
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
-import dev.nickolaj.pocketnix.gui.windowKeyId
+import dev.nickolaj.pocketnix.core.guestWindowKeyId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,7 +18,7 @@ class WindowLinkTest {
 
     @Test
     fun anIdPastTheSignedNumbersIsOne() {
-        val id = windowKeyId("00c0ffee", -1)
+        val id = guestWindowKeyId("00c0ffee", -1)
         assertEquals("00c0ffee/4294967295", id)
         assertEquals(id, windowLink(id, "local")?.id)
     }

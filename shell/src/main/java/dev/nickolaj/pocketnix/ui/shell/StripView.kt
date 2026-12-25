@@ -21,6 +21,7 @@ import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageView
+import dev.nickolaj.pocketnix.coreui.WindowIcons
 import kotlin.math.roundToInt
 
 /** The page the strip last came to rest on. */
@@ -81,6 +82,7 @@ class StripView(
     launcher: View,
     private var colors: ShellColors,
     private val callbacks: StripCallbacks,
+    icons: WindowIcons,
     private val density: Float = activity.resources.displayMetrics.density
 ) : ViewGroup(activity) {
     private data class Room(val page: Sides, val fullscreen: Sides)
@@ -94,7 +96,7 @@ class StripView(
     private val owner = Owner()
     private val launcherHolder = PageHolder(activity, null, density, colors, owner, launcher)
 
-    private val captions = StripCaptions(activity, density, ::invalidate)
+    private val captions = StripCaptions(activity, density, icons, ::invalidate)
     private val backdrop = Paint()
 
     private var strip: Strip? = null

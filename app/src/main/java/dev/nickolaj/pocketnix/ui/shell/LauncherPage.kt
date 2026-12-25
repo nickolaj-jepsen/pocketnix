@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.ui.shell
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +55,7 @@ import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
@@ -269,11 +269,4 @@ private fun BigButton(
 private fun RowScope.ButtonLabel(label: String, glyph: DrawScope.(Color) -> Unit) {
     Glyph(glyph)
     Text(label, Modifier.weight(1f, fill = false).padding(start = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-}
-
-/** An icon in the colour of what it stands on. */
-@Composable
-internal fun Glyph(draw: DrawScope.(Color) -> Unit) {
-    val color = LocalContentColor.current
-    Canvas(Modifier.size(24.dp)) { draw(color) }
 }

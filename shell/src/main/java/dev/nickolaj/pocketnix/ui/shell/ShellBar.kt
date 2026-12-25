@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.EXIT_FULL_SCREEN
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
@@ -62,7 +63,6 @@ import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.overviewGlyph
 import dev.nickolaj.pocketnix.coreui.swapGlyph
-import dev.nickolaj.pocketnix.gui.EXIT_FULL_SCREEN
 
 /** What the bar asks for. The first four are [StripView]'s of the same names. */
 interface BarActions {

@@ -1,5 +1,8 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.core.FeatureContent
+import dev.nickolaj.pocketnix.core.Origin
+import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import org.junit.Assert.assertEquals
@@ -22,7 +25,11 @@ class ShellMovesTest {
     private val onTerminal = strip.copy(focus = Focus.On(ColumnId(1)))
     private val onLauncher = strip.copy(focus = Focus.Launcher)
 
-    private fun move(action: ShellAction, on: Strip = strip, overview: Boolean = false) = shellMove(action, on, overview)
+    private val entries = mapOf(
+        window to WindowEntry(window, "i-1/4", "", "w", Origin.User, page = object : FeatureContent {}, setFullscreen = {})
+    )
+
+    private fun move(action: ShellAction, on: Strip = strip, overview: Boolean = false) = shellMove(action, on, overview, entries)
 
     @Test
     fun theArrowsMoveOnePage() {

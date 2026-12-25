@@ -20,12 +20,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.withTranslation
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.WindowIcons
 import dev.nickolaj.pocketnix.coreui.gridGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
-import dev.nickolaj.pocketnix.feature.gui.R
-import dev.nickolaj.pocketnix.gui.GuiFeature
-import dev.nickolaj.pocketnix.gui.picture
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,13 +32,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Draws the name and icon of a page over it in the overview. [redraw] is called when an icon has been read. Main thread only. */
-internal class StripCaptions(private val context: Context, private val density: Float, private val redraw: () -> Unit) {
+internal class StripCaptions(private val context: Context, private val density: Float, private val iconsSource: WindowIcons, private val redraw: () -> Unit) {
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val image = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val square = RectF()
     private val glyphs = CanvasDrawScope()
-    private val generic: Drawable? by lazy { context.getDrawable(R.drawable.ic_guest_app)?.mutate() }
-    private val session by lazy { context.requireFeature<GuiFeature>().session }
+    private val generic: Drawable? by lazy { iconsSource.fallbackDrawable() }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** An app's icon as last read, and the catalog's revision it was read at. Null for one that has none, or until the first read. */
@@ -92,15 +88,12 @@ internal class StripCaptions(private val context: Context, private val density: 
     }
 
     private fun icon(app: String): Bitmap? {
-        val catalog = session.catalog
         val icon = icons.getOrPut(app, ::Icon)
-        val now = catalog.revision.value
+        val now = iconsSource.revision.value
         if (icon.revision == now) return icon.bitmap
         icon.revision = now
-        val key = catalog.app(app)?.icon.orEmpty()
-        val size = session.iconSize(large = false)
         scope.launch {
-            val read = withContext(Dispatchers.IO) { guard("strip: an app's icon", null) { catalog.picture(key, size) } }
+            val read = withContext(Dispatchers.IO) { guard("strip: an app's icon", null) { iconsSource.loadBitmap(app) } }
             if (icon.revision != now) return@launch
             icon.bitmap = read
             redraw()

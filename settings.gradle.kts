@@ -46,6 +46,7 @@ include(
     ":feature-managed",
     ":feature-notify",
     ":feature-terminal",
+    ":shell",
     ":terminal-emulator",
     ":terminal-view",
     ":testing"
