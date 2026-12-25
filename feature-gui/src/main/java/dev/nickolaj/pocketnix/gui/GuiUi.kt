@@ -3,12 +3,8 @@ package dev.nickolaj.pocketnix.gui
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
@@ -141,12 +137,7 @@ class GuiUi(
     @Composable
     private fun KeyRow(surface: WindowSurface) {
         val config by control.config.collectAsState()
-        var revision by remember { mutableIntStateOf(0) }
         val ime = surface.ime
-        DisposableEffect(ime) {
-            ime.onModifiers = { revision++ }
-            onDispose { ime.onModifiers = {} }
-        }
-        ExtraKeysBar(rows = extraKeyRows(config), modifiers = ime.modifiers, revision = revision, onKey = ime::extraKey, onKeyboard = ime::toggleKeyboard)
+        ExtraKeysBar(rows = extraKeyRows(config), modifiers = ime.modifiers, onKey = ime::extraKey, onKeyboard = ime::toggleKeyboard)
     }
 }

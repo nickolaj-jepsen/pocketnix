@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 import dev.nickolaj.pocketnix.engine.ConsoleLog
@@ -283,7 +284,7 @@ class TerminalPageTest {
     fun aKeyHeldInTheFocusedPageStaysHeldWhileANeighbourComesAndGoes() {
         val page = page(open())
         page.flags(focused)
-        page.controller.modifiers.hold(Modifier.CTRL, true)
+        page.controller.modifiers.hold(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)
         val neighbour = page(open())
         neighbour.flags(shown)
         neighbour.flags(PageFlags())

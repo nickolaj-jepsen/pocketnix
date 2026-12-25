@@ -28,7 +28,7 @@ class TerminalControllerTest {
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
 
-    private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers) {}.also { it.create() }
+    private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers).also { it.create() }
 
     private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
 
@@ -84,7 +84,7 @@ class TerminalControllerTest {
     @Test
     fun aHeldKeyIsLetGoWhenTheViewIsNoLongerTheActiveOne() {
         val c = controller().apply { active = true }
-        modifiers.hold(Modifier.CTRL, true)
+        modifiers.hold(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)
         c.active = false
         assertFalse(modifiers.active(Modifier.CTRL))
     }
@@ -143,7 +143,7 @@ class TerminalControllerTest {
     @Test
     fun aHeldKeyIsLetGoWhenTheWindowLosesFocus() {
         val view = controller().apply { active = true }.view!!
-        modifiers.hold(Modifier.CTRL, true)
+        modifiers.hold(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)
         view.onWindowFocusChanged(true)
         assertTrue(modifiers.active(Modifier.CTRL))
         view.onWindowFocusChanged(false)

@@ -25,8 +25,7 @@ internal class TerminalController(
     private val context: Context,
     private val tabs: Tabs,
     private val settings: TerminalSettings,
-    val modifiers: Modifiers,
-    private val onModifiersChanged: () -> Unit
+    val modifiers: Modifiers
 ) {
     private var container: FrameLayout? = null
     private var typeface: Typeface? = null
@@ -49,7 +48,7 @@ internal class TerminalController(
             field = on
             container?.descendantFocusability = focusability()
             if (!on) {
-                releaseHeld()
+                modifiers.releaseHeld()
                 keyboardAwaitsWindow = false
             }
         }
@@ -136,7 +135,7 @@ internal class TerminalController(
         override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
             super.onWindowFocusChanged(hasWindowFocus)
             // A held volume key's key-up goes wherever focus went (a dialog, the lock screen).
-            if (!hasWindowFocus) releaseHeld()
+            if (!hasWindowFocus) modifiers.releaseHeld()
             if (hasWindowFocus && keyboardAwaitsWindow) post { guard("the awaited keyboard") { showKeyboard() } }
         }
 
@@ -154,7 +153,7 @@ internal class TerminalController(
             v.isFocusableInTouchMode = true
             // It would grey the whole terminal while a hardware keyboard is used.
             v.defaultFocusHighlightEnabled = false
-            v.setOnFocusChangeListener { _, focused -> if (!focused) releaseHeld() }
+            v.setOnFocusChangeListener { _, focused -> if (!focused) modifiers.releaseHeld() }
             frame.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             surface = s
         }
@@ -167,11 +166,6 @@ internal class TerminalController(
         if (textSizePending) saveTextSize()
         surface = null
         container = null
-    }
-
-    private fun releaseHeld() {
-        modifiers.releaseHeld()
-        onModifiersChanged()
     }
 
     // A size change reflows the whole scrollback: apply a pinch's at most every [TEXT_SIZE_DELAY_MS].
@@ -227,7 +221,6 @@ internal class TerminalController(
         when (val a = ExtraKeys.action(key)) {
             is KeyAction.Toggle -> {
                 modifiers.tap(a.modifier)
-                onModifiersChanged()
                 return
             }
 
@@ -235,7 +228,6 @@ internal class TerminalController(
 
             is KeyAction.Text -> a.text.codePoints().forEach(s::typeCodePoint)
         }
-        onModifiersChanged()
     }
 
     /** Opens the phone keyboard on the current tab, or hides it when it's up. */
@@ -307,9 +299,9 @@ internal class TerminalController(
         override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
             when (keyCode) {
                 // Held volume keys are modifiers: down is Ctrl, up is Termux's fn.
-                KeyEvent.KEYCODE_VOLUME_DOWN -> modifiers.hold(Modifier.CTRL, true)
+                KeyEvent.KEYCODE_VOLUME_DOWN -> modifiers.hold(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)
 
-                KeyEvent.KEYCODE_VOLUME_UP -> modifiers.hold(Modifier.FN, true)
+                KeyEvent.KEYCODE_VOLUME_UP -> modifiers.hold(Modifier.FN, Modifiers.Holder.VOLUME_KEY)
 
                 KeyEvent.KEYCODE_ENTER -> return enter(repeated = event.repeatCount > 0)
 
@@ -320,8 +312,8 @@ internal class TerminalController(
 
         override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
             when (keyCode) {
-                KeyEvent.KEYCODE_VOLUME_DOWN -> modifiers.hold(Modifier.CTRL, false)
-                KeyEvent.KEYCODE_VOLUME_UP -> modifiers.hold(Modifier.FN, false)
+                KeyEvent.KEYCODE_VOLUME_DOWN -> modifiers.letGo(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)
+                KeyEvent.KEYCODE_VOLUME_UP -> modifiers.letGo(Modifier.FN, Modifiers.Holder.VOLUME_KEY)
                 else -> return false
             }
             return true
@@ -335,11 +327,7 @@ internal class TerminalController(
             surface?.model?.let(tabs::pasteClipboard)
         }
 
-        // The view uses up one-shot modifiers; the key bar must show that.
-        override fun readModifier(modifier: Modifier): Boolean {
-            val wasOn = modifiers.state(modifier) != Modifiers.State.OFF
-            return modifiers.consume(modifier).also { if (wasOn) onModifiersChanged() }
-        }
+        override fun readModifier(modifier: Modifier): Boolean = modifiers.consume(modifier)
 
         // Consumed in onCodePoint, where the fn combination is decided.
         override fun fnActive() = modifiers.active(Modifier.FN)
@@ -353,7 +341,6 @@ internal class TerminalController(
                 is KeyAction.Text -> model.write(action.text)
                 is KeyAction.Toggle -> {}
             }
-            onModifiersChanged()
             return true
         }
     }

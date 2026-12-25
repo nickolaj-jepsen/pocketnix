@@ -154,9 +154,6 @@ class GuiWindowActivity :
     /** The bar's keyboard button does this; without it the bar has none. */
     internal var keyboardAction by mutableStateOf<(() -> Unit)?>(null)
 
-    // Redraws the extra keys row when its modifiers change.
-    private var modifierRevision by mutableIntStateOf(0)
-
     // A launch's splash, until it's bound to the window.
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "splash failed", e) }
@@ -221,7 +218,6 @@ class GuiWindowActivity :
     private fun show(s: WindowSurface, content: View) {
         surface = s
         keyboardAction = s.ime::toggleKeyboard
-        s.ime.onModifiers = { modifierRevision++ }
         setContent {
             // Keyed, as Compose would keep the last content's view otherwise.
             PocketnixTheme { key(s) { WindowContent(s, content) } }
@@ -256,13 +252,11 @@ class GuiWindowActivity :
         var typingRowHeight by remember { mutableIntStateOf(0) }
         val typingRow: (@Composable () -> Unit)? = if (typing) {
             {
-                modifierRevision.let {}
                 val colors = MaterialTheme.colorScheme
                 CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
                     ExtraKeysBar(
                         rows = extraKeyRows(config),
                         modifiers = s.ime.modifiers,
-                        revision = modifierRevision,
                         onKey = s.ime::extraKey,
                         onKeyboard = s.ime::toggleKeyboard,
                         background = colors.surfaceContainer

@@ -1,6 +1,9 @@
 package dev.nickolaj.pocketnix.coreui
 
 import android.view.KeyEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class Modifier { CTRL, ALT, SHIFT, FN }
 
@@ -145,51 +148,77 @@ object FnKeys {
 }
 
 /**
- * The extra-keys modifier buttons. A tap arms a modifier for the next key, a
- * second tap locks it, a third releases it. Holding a volume key holds its
- * modifier for as long as it's down.
+ * The modifier keys. A tap arms a modifier for the next key, a second tap locks it, a third releases it. Holding one, on
+ * the screen or as a volume key, holds its modifier for as long as it's down.
  */
 class Modifiers {
-    enum class State { OFF, ONCE, LOCKED }
+    /** [HELD] for as long as something holds it down, unless it's [LOCKED] too. */
+    enum class State { OFF, ONCE, LOCKED, HELD }
 
-    private val states = Modifier.entries.associateWith { State.OFF }.toMutableMap()
-    private val held = mutableSetOf<Modifier>()
+    /** What holds a modifier down. Each lets go of its own. */
+    enum class Holder { VOLUME_KEY, TOUCH }
+
+    private val taps = Modifier.entries.associateWith { State.OFF }.toMutableMap()
+
+    /** Whether a key was typed with it, for each that holds one down. */
+    private val holds = HashMap<Pair<Modifier, Holder>, Boolean>()
+
+    private val _states = MutableStateFlow(states())
+
+    /** Every modifier's, for the keys to draw. */
+    val states: StateFlow<Map<Modifier, State>> = _states.asStateFlow()
+
+    private fun states(): Map<Modifier, State> = taps.mapValues { (m, tapped) -> if (tapped != State.LOCKED && isHeld(m)) State.HELD else tapped }
+
+    private fun isHeld(m: Modifier) = holds.keys.any { it.first == m }
+
+    private fun changed() {
+        _states.value = states()
+    }
 
     @Synchronized
     fun tap(m: Modifier) {
-        states[m] = when (states.getValue(m)) {
+        taps[m] = when (taps.getValue(m)) {
             State.OFF -> State.ONCE
             State.ONCE -> State.LOCKED
-            State.LOCKED -> State.OFF
+            else -> State.OFF
         }
+        changed()
     }
 
     @Synchronized
-    fun state(m: Modifier): State = states.getValue(m)
-
-    @Synchronized
-    fun hold(m: Modifier, down: Boolean) {
-        if (down) held.add(m) else held.remove(m)
+    fun hold(m: Modifier, by: Holder) {
+        holds[m to by] = false
+        changed()
     }
+
+    /** Ends [by]'s [hold]; true when it still held [m] and no key was typed with it meanwhile, as in a tap. */
+    @Synchronized
+    fun letGo(m: Modifier, by: Holder): Boolean = (holds.remove(m to by) == false).also { changed() }
+
+    /** Whether a key was typed while [by] held [m]. */
+    @Synchronized
+    fun chorded(m: Modifier, by: Holder): Boolean = holds[m to by] == true
 
     /** Lets go of held keys whose key-up will go elsewhere (a dialog, the lock screen took focus). */
     @Synchronized
     fun releaseHeld() {
-        held.clear()
+        holds.clear()
+        changed()
     }
 
     /** Whether [m] would apply to the next key, without using up a one-shot modifier. */
     @Synchronized
-    fun active(m: Modifier): Boolean = m in held || states.getValue(m) != State.OFF
+    fun active(m: Modifier): Boolean = isHeld(m) || taps.getValue(m) != State.OFF
 
     /** Whether [m] applies to the key being typed; a one-shot modifier is used up. */
     @Synchronized
     fun consume(m: Modifier): Boolean {
-        if (m in held) return true
-        return when (states.getValue(m)) {
-            State.OFF -> false
-            State.ONCE -> true.also { states[m] = State.OFF }
-            State.LOCKED -> true
-        }
+        val on = active(m)
+        if (!on) return false
+        for (h in holds.keys) if (h.first == m) holds[h] = true
+        if (taps[m] == State.ONCE) taps[m] = State.OFF
+        changed()
+        return true
     }
 }

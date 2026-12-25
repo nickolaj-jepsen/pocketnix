@@ -27,6 +27,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,7 +118,6 @@ private class BarColors(val content: Color, background: Color, pill: Color?) {
 fun ExtraKeysBar(
     rows: List<List<ExtraKey>>,
     modifiers: Modifiers,
-    revision: Int,
     onKey: (String) -> Unit,
     onKeyboard: () -> Unit,
     onCompose: (() -> Unit)? = null,
@@ -130,7 +130,7 @@ fun ExtraKeysBar(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        KeysPill(rows, modifiers, revision, onKey, colors, Modifier.weight(1f).fillMaxHeight())
+        KeysPill(rows, modifiers, onKey, colors, Modifier.weight(1f).fillMaxHeight())
         ActionsPill(onKey, onKeyboard, onCompose, colors, Modifier.fillMaxHeight())
     }
 }
@@ -138,7 +138,7 @@ fun ExtraKeysBar(
 private fun Modifier.pill(colors: BarColors) = clip(CircleShape).background(colors.pill).border(1.dp, colors.outline, CircleShape)
 
 @Composable
-private fun KeysPill(rows: List<List<ExtraKey>>, modifiers: Modifiers, revision: Int, onKey: (String) -> Unit, colors: BarColors, modifier: Modifier) {
+private fun KeysPill(rows: List<List<ExtraKey>>, modifiers: Modifiers, onKey: (String) -> Unit, colors: BarColors, modifier: Modifier) {
     val pager = rememberPagerState { rows.size }
     Box(modifier.pill(colors)) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
@@ -148,7 +148,7 @@ private fun KeysPill(rows: List<List<ExtraKey>>, modifiers: Modifiers, revision:
                     // Wider labels get more of the row, so "ctrl" fits where "/" needs little; a popup's hint takes one more.
                     val chars = if (ExtraKeys.isArrows(key.key)) 3 else (key.label ?: ExtraKeys.label(key.key)).length + (if (key.popup != null) 1 else 0)
                     val cell = Modifier.weight(chars.coerceIn(1, 5) + 1f).fillMaxHeight()
-                    if (ExtraKeys.isArrows(key.key)) ArrowsKey(onKey, colors, cell) else TextKey(key, modifiers, revision, onKey, colors, cell)
+                    if (ExtraKeys.isArrows(key.key)) ArrowsKey(onKey, colors, cell) else TextKey(key, modifiers, onKey, colors, cell)
                 }
             }
         }
@@ -173,12 +173,13 @@ private fun CoroutineScope.repeatKey(key: String, onKey: (String) -> Unit, onSta
 }
 
 @Composable
-private fun TextKey(key: ExtraKey, modifiers: Modifiers, revision: Int, onKey: (String) -> Unit, colors: BarColors, modifier: Modifier) {
+private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit, colors: BarColors, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val action = remember(key.key) { ExtraKeys.action(key.key) }
-    val modState = (action as? KeyAction.Toggle)?.let { revision.let { _ -> modifiers.state(it.modifier) } }
+    val states by modifiers.states.collectAsState()
+    val modState = (action as? KeyAction.Toggle)?.let { states[it.modifier] }
     val fill = when (modState) {
-        Modifiers.State.ONCE -> colors.content.copy(alpha = 0.18f)
+        Modifiers.State.ONCE, Modifiers.State.HELD -> colors.content.copy(alpha = 0.18f)
         Modifiers.State.LOCKED -> colors.content.copy(alpha = 0.35f)
         else -> Color.Transparent
     }

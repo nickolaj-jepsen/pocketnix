@@ -46,7 +46,7 @@ internal class TerminalPage(
     private val post: (View, () -> Unit) -> Unit
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, screen::modifiersChanged)
+    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers)
     private val root = Root(context)
 
     /** See [TerminalPages.draft]. */

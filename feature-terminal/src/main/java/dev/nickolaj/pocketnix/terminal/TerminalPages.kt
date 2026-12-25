@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,10 +64,6 @@ internal class TerminalPages(
     var modifiers = Modifiers()
         private set
 
-    /** Bumped when [modifiers] change, for the extra keys to redraw. */
-    var modifierRevision by mutableIntStateOf(0)
-        private set
-
     /** The command palette. */
     fun palette(dismiss: () -> Unit): FeatureContent = ComposeContent {
         val c = controller
@@ -84,7 +79,6 @@ internal class TerminalPages(
     fun page(tab: Int): ShellPage = ShellPage { context, host ->
         if (pagesContext.get() !== context) {
             modifiers = Modifiers()
-            modifiersChanged()
             pagesContext = WeakReference(context)
         }
         TerminalPage(context, host, tab, terminal, this, settings, actions, scope, density(context), post).also { pages += it }
@@ -140,10 +134,6 @@ internal class TerminalPages(
         for (p in pages) if (p !== from) guard("the text size") { p.controller.setTextSize(px) }
     }
 
-    fun modifiersChanged() {
-        modifierRevision++
-    }
-
     /** [TerminalUi.reopen]. */
     fun reopen(tab: Int) = ui.reopen(tab)
 
@@ -157,7 +147,6 @@ internal class TerminalPages(
         ExtraKeysBar(
             rows = extraKeyRows(config),
             modifiers = c.modifiers,
-            revision = modifierRevision,
             onKey = c::press,
             onKeyboard = c::toggleKeyboard,
             onCompose = ui::toggleComposer

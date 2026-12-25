@@ -55,9 +55,6 @@ internal class WindowIme(
     /** The extra keys row's modifiers. */
     val modifiers = Modifiers()
 
-    /** The row's modifiers changed: redraw it. */
-    var onModifiers: () -> Unit = {}
-
     /** Something is typed into the window. */
     var onTyped: () -> Unit = {}
 
@@ -238,7 +235,6 @@ internal class WindowIme(
                 }
             }
         }
-        onModifiers()
     }
 
     /** The row's Ctrl, Alt and Shift as MOD_* bits, a one-shot one used up. */
@@ -258,7 +254,6 @@ internal class WindowIme(
      */
     private fun type(text: String, mods: Int) {
         if (text.isEmpty() || !modifiers.consume(Modifier.FN)) return typeText(text, mods)
-        onModifiers()
         val first = text.offsetByCodePoints(0, 1)
         when (val f = FnKeys.action(text.codePointAt(0))) {
             is KeyAction.Code -> press(f.keyCode, mods or consumeModifiers())
@@ -273,7 +268,6 @@ internal class WindowIme(
         var m = mods
         if (modifiers.active(Modifier.CTRL) || modifiers.active(Modifier.ALT)) {
             m = m or consumeModifiers()
-            onModifiers()
         }
         if (m and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO) != 0) {
             settle()
@@ -289,7 +283,6 @@ internal class WindowIme(
     /** [text] with the row's Shift: its first character upper-cased, or all of it while Shift is locked or held. */
     private fun shifted(text: String): String {
         if (text.isEmpty() || !modifiers.consume(Modifier.SHIFT)) return text
-        onModifiers()
         if (modifiers.active(Modifier.SHIFT)) return text.uppercase()
         val first = text.offsetByCodePoints(0, 1)
         return text.substring(0, first).uppercase() + text.substring(first)
@@ -446,11 +439,7 @@ internal class WindowIme(
             val t = text?.toString().orEmpty()
             when {
                 // Return in a single-line field is its action; in any field it's what a keyboard's Return does.
-                t == "\n" -> {
-                    val m = consumeModifiers()
-                    if (m != 0) onModifiers()
-                    press(KeyEvent.KEYCODE_ENTER, m)
-                }
+                t == "\n" -> press(KeyEvent.KEYCODE_ENTER, consumeModifiers())
 
                 latched() -> typeLatched(t)
 
