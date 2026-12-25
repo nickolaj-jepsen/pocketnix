@@ -29,7 +29,7 @@ class ShellMovesTest {
         window to entry()
     )
 
-    private fun entry(onMonitor: Boolean = false, setOnMonitor: ((Boolean) -> Unit)? = {}) = WindowEntry(window, "i-1/4", "", "w", Origin.User, page = object : FeatureContent {}, setFullscreen = {}, onMonitor = onMonitor, setOnMonitor = setOnMonitor)
+    private fun entry(onMonitor: Boolean = false, fullscreen: Boolean? = null, setOnMonitor: ((Boolean) -> Unit)? = {}) = WindowEntry(window, "i-1/4", "", "w", Origin.User, page = object : FeatureContent {}, setFullscreen = {}, onMonitor = onMonitor, setOnMonitor = setOnMonitor, fullscreen = fullscreen)
 
     private fun move(action: ShellAction, on: Strip = strip, overview: Boolean = false, of: Map<WindowKey, WindowEntry> = entries, typing: WindowKey? = null) = shellMove(action, on, overview, of, typing)
 
@@ -81,6 +81,12 @@ class ShellMovesTest {
         assertNull(move(ShellAction.MONITOR, onTerminal))
         assertNull(move(ShellAction.MONITOR, onLauncher))
         assertNull(move(ShellAction.MONITOR, overview = true))
+    }
+
+    @Test
+    fun aWindowOnTheMonitorIsFullScreenWithoutTheStripKnowing() {
+        assertEquals(ShellMove.Fullscreen(window, false), move(ShellAction.FULLSCREEN, of = mapOf(window to entry(onMonitor = true, fullscreen = true))))
+        assertEquals(ShellMove.Fullscreen(window, true), move(ShellAction.FULLSCREEN, of = mapOf(window to entry(onMonitor = true, fullscreen = false))))
     }
 
     @Test

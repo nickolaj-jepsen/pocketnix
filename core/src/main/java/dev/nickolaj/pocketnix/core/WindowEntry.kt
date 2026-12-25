@@ -57,7 +57,9 @@ class WindowEntry(
     /** It shows on a monitor, and [page] is what works it from here. */
     val onMonitor: Boolean = false,
     /** Shows it on the monitor, or here again; null while there's no monitor, and for a window that can't go there. */
-    val setOnMonitor: ((Boolean) -> Unit)? = null
+    val setOnMonitor: ((Boolean) -> Unit)? = null,
+    /** Whether it's full screen, for a window that is so without the phone's screen; null when the strip knows. */
+    val fullscreen: Boolean? = null
 )
 
 /** The [WindowKey.id] of guest window [id] from compositor [instance]: [id]s start over with the next compositor. */

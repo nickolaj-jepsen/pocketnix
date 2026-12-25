@@ -41,7 +41,9 @@ internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean, ent
     ShellAction.CLOSE -> (typing ?: strip.focusedKey)?.let(ShellMove::Close)
 
     // Only windows that declare fullscreen support can toggle it.
-    ShellAction.FULLSCREEN -> (typing ?: strip.inFront(overview))?.takeIf { entries[it]?.setFullscreen != null }?.let { ShellMove.Fullscreen(it, it !in strip.fullscreen) }
+    ShellAction.FULLSCREEN -> (typing ?: strip.inFront(overview))?.let(entries::get)?.takeIf { it.setFullscreen != null }?.let {
+        ShellMove.Fullscreen(it.key, !(it.fullscreen ?: (it.key in strip.fullscreen)))
+    }
 
     ShellAction.MONITOR -> (typing ?: strip.inFront(overview))?.let(entries::get)?.takeIf { it.setOnMonitor != null }?.let { ShellMove.Monitor(it.key, !it.onMonitor) }
 }
