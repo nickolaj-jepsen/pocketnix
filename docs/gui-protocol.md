@@ -548,6 +548,9 @@ its zoom transform before sending it.
 - The app sends MODIFIERS when a window gains focus and whenever the meta
   state changes, including modifier-only changes: Android's `metaState` as
   is.
+- Android's Alt is on for AltGr too. While the right Alt (KEY 100) is pressed
+  and has level 3 on in the guest's layout, the compositor ignores bit 2,
+  unless the left Alt (KEY 56) is pressed as well.
 - Clients repeat keys themselves, so the app drops events with
   `getRepeatCount() > 0`.
 - When keyboard focus leaves a window, the compositor releases the keys it

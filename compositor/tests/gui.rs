@@ -95,9 +95,14 @@ const RELEASED: u8 = 0x11;
 const BTN_LEFT: u32 = 0x110;
 const KEY_2: u32 = 3;
 const KEY_A: u32 = 30;
+const KEY_LEFTALT: u32 = 56;
+const KEY_RIGHTALT: u32 = 100;
 
 const MOD_CTRL: u8 = 1 << 1;
+const MOD_ALT: u8 = 1 << 2;
 const MOD_CAPS: u8 = 1 << 4;
+/// Alt in wl_keyboard's modifier masks: Mod1, whose bit every keymap shares.
+const HELD_ALT: u32 = 1 << 3;
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + TIMEOUT;
@@ -343,6 +348,10 @@ impl App {
 
     fn text(&mut self, window: u32, text: &str) {
         self.send_json(json!({"type": "text", "window": window, "text": text}));
+    }
+
+    fn keyboard_layout(&mut self, layout: &str) {
+        self.send_json(json!({"type": "keyboard-layout", "layout": layout, "variant": ""}));
     }
 
     /// Hands back every PAGES commit's slot kept so far.
@@ -2193,6 +2202,84 @@ fn focused_client(compositor: &Compositor, app: &mut App) -> (Pattern, u32) {
     app.show(window, true);
     client.dispatch_until("keyboard focus", |s| s.keyboard_focus && !s.keymaps.is_empty());
     (client, window)
+}
+
+/// The next `n` key presses `client` gets: the keysym each typed, and whether Alt was held.
+fn next_presses(client: &mut Pattern, n: usize) -> Vec<(u32, bool)> {
+    client.state.presses.clear();
+    client.dispatch_until("key presses", |s| s.presses.len() >= n);
+    let alt = client.state.presses.iter().map(|p| p.2 & HELD_ALT != 0);
+    typed(&client.state).into_iter().zip(alt).collect()
+}
+
+#[test]
+fn altgr_types_its_level_without_alt() {
+    let (_compositor, mut app, mut client, window) = start_typing("altgr");
+    app.keyboard_layout("dk");
+    app.key(window, KEY_RIGHTALT, true);
+    app.modifiers(window, MOD_ALT);
+    app.key(window, KEY_2, true);
+    let presses = next_presses(&mut client, 2);
+    assert_eq!(presses[1], (0x40, false), "AltGr+2 is @");
+    app.key(window, KEY_2, false);
+    app.key(window, KEY_RIGHTALT, false);
+    app.modifiers(window, 0);
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 1), [(0x32, false)], "a released AltGr stayed on");
+}
+
+#[test]
+fn the_right_alt_is_alt_in_a_layout_without_altgr() {
+    let (_compositor, mut app, mut client, window) = start_typing("right-alt");
+    app.keyboard_layout("us");
+    app.key(window, KEY_RIGHTALT, true);
+    app.modifiers(window, MOD_ALT);
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 2)[1], (0x32, true));
+}
+
+#[test]
+fn the_left_alt_stays_on_beside_altgr() {
+    let (_compositor, mut app, mut client, window) = start_typing("both-alts");
+    app.keyboard_layout("dk");
+    app.key(window, KEY_LEFTALT, true);
+    app.modifiers(window, MOD_ALT);
+    app.key(window, KEY_RIGHTALT, true);
+    app.modifiers(window, MOD_ALT);
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 3)[2], (0x40, true));
+
+    // Android's Alt outlasts the left one while AltGr is held.
+    app.key(window, KEY_2, false);
+    app.key(window, KEY_LEFTALT, false);
+    app.modifiers(window, MOD_ALT);
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 1), [(0x40, false)]);
+}
+
+#[test]
+fn text_typed_while_altgr_is_held_has_neither_it_nor_alt() {
+    let (_compositor, mut app, mut client, window) = start_typing("text-altgr");
+    app.keyboard_layout("dk");
+    app.key(window, KEY_RIGHTALT, true);
+    app.modifiers(window, MOD_ALT);
+    next_presses(&mut client, 1);
+    // "語" swaps the keymap, which AltGr outlasts.
+    app.text(window, "2@語");
+    assert_eq!(next_presses(&mut client, 3), [(0x32, false), (0x40, false), (0x0100_8a9e, false)]);
+    app.key(window, KEY_2, true);
+    assert_eq!(next_presses(&mut client, 1), [(0x40, false)], "AltGr was let go");
+}
+
+#[test]
+fn text_typed_while_alt_is_on_keeps_it() {
+    let (_compositor, mut app, mut client, window) = start_typing("text-alt");
+    app.keyboard_layout("dk");
+    app.modifiers(window, MOD_ALT);
+    app.text(window, "2@語");
+    assert_eq!(next_presses(&mut client, 3), [(0x32, true), (0x40, true), (0x0100_8a9e, true)]);
+    client.roundtrip();
+    assert_eq!(client.state.mods_depressed, HELD_ALT);
 }
 
 #[test]

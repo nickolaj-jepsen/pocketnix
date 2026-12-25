@@ -925,7 +925,7 @@ impl State {
 
     /// Android's metaState as is: locks are toggled with their keys, held
     /// modifiers set on the XKB state directly, since the app may send them
-    /// without any key event.
+    /// without any key event, except AltGr's Alt ([Self::means_alt]).
     fn modifiers(&mut self, window: u32, mods: u8) {
         const KEY_CAPSLOCK: u32 = 58;
         const KEY_NUMLOCK: u32 = 69;
@@ -951,7 +951,7 @@ impl State {
         let want = (
             mods & protocol::MOD_SHIFT != 0,
             mods & protocol::MOD_CTRL != 0,
-            mods & protocol::MOD_ALT != 0,
+            mods & protocol::MOD_ALT != 0 && self.means_alt(&m),
             mods & protocol::MOD_LOGO != 0,
         );
         if (m.shift, m.ctrl, m.alt, m.logo) != want {
