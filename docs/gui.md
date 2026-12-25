@@ -151,6 +151,9 @@ same way.
 | `trackpad` | a relative cursor |
 
 - Mice, touchpads and hardware keyboards go through in every mode.
+- On a page of the strip, a hardware keyboard's keys that are pressed with Ctrl, Alt or Meta
+  skip the phone keyboard, which would keep some: with Ctrl+Space it switches Android's
+  layout. The others go through it, as it may compose text of them (`KeysBeforeIme`).
 - The phone keyboard opens when the app focuses a text field (text-input-v3,
   with autocorrect and voice typing). The keyboard button opens it anywhere;
   without a text field, typed text becomes key events.

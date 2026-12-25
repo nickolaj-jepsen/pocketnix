@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import dev.nickolaj.pocketnix.core.KeyTaker
+import dev.nickolaj.pocketnix.core.KeysBeforeIme
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -88,6 +89,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         refocus = { strip.refocus(rootView.findFocus()) },
         move = ::move
     )
+    private val beforeIme = KeysBeforeIme()
 
     private var density = resources.displayMetrics.density
     private var reveal = RevealGesture(density)
@@ -652,6 +654,15 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     // hide a second finger from here.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         if (!disallowIntercept || !(reveal.waiting || strip.dragging)) super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    // Only the page's: of another view's keys, Android has a use for those that nothing here takes.
+    override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+        val takes = guard("shell: key before the input method", false) { beforeIme.takes(event, may = page?.view?.hasFocus() == true) }
+        if (!takes) return super.dispatchKeyEventPreIme(event)
+        // From the top, the way of the keys that come out of the input method.
+        rootView.dispatchKeyEvent(event)
+        return true
     }
 
     /** A key of the shell's own Android window, before any view gets it; whether it's the shell's. */
