@@ -10,6 +10,7 @@
 set -uo pipefail
 # Its precedence over ANDROID_ADB_SERVER_PORT would send every adb call to the caller's server.
 unset ADB_SERVER_SOCKET
+from=$PWD
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -265,7 +266,7 @@ if [ -n "$keep" ] || [ ${#cmd[@]} -gt 0 ]; then
     wait "$hold_pid"
     exit 0
   fi
-  "${cmd[@]}" 9>&-
+  cd "$from" && "${cmd[@]}" 9>&-
   exit $?
 fi
 
