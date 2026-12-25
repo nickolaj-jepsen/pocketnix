@@ -1,0 +1,158 @@
+package dev.nickolaj.pocketnix.gui
+
+import android.view.KeyEvent
+import java.nio.ByteBuffer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HardwareKeysTest {
+    private val guest = GuestModifiers()
+    private val frames = ArrayList<String>()
+
+    /** One surface showing window [id], as docking and undocking make a new one. */
+    private inner class Surface(private val id: Int = 7) {
+        private val keys = HardwareKeys(id, guest)
+        val input = WindowInput(id, { frames += decode(it) }, { 1f }, Zoom(), guest)
+
+        fun press(key: Key, meta: Int = 0, repeat: Boolean = false) = send(key, down = true, meta, repeat)
+        fun release(key: Key, meta: Int = 0, cancelled: Boolean = false) = send(key, down = false, meta, cancelled = cancelled)
+
+        private fun send(key: Key, down: Boolean, meta: Int, repeat: Boolean = false, cancelled: Boolean = false) {
+            for (f in checkNotNull(keys.key(key.code, key.scan, down, meta, repeat, cancelled))) frames += decode(f)
+        }
+
+        private fun decode(f: ByteArray): String {
+            val b = ByteBuffer.wrap(f)
+            val type = b.get().toInt()
+            b.getInt()
+            if (type == GuiWire.JSON) return JSONObject(String(f, b.position(), b.remaining())).getString("type")
+            assertEquals("every frame is for the window", id, b.getInt())
+            return when (type) {
+                GuiWire.KEY -> {
+                    val scan = b.getInt()
+                    "${Key.entries.first { it.scan == scan }} ${if (b.get().toInt() == 1) "down" else "up"}"
+                }
+
+                GuiWire.MODIFIERS -> "mods ${b.get()}"
+
+                else -> "0x${type.toString(16)}"
+            }
+        }
+    }
+
+    private enum class Key(val code: Int, val scan: Int) {
+        H(KeyEvent.KEYCODE_H, 35),
+        KP7(KeyEvent.KEYCODE_NUMPAD_7, 71),
+        CTRL(KeyEvent.KEYCODE_CTRL_LEFT, 29),
+        SHIFT(KeyEvent.KEYCODE_SHIFT_LEFT, 42),
+        ALT(KeyEvent.KEYCODE_ALT_LEFT, 56),
+        CAPS(KeyEvent.KEYCODE_CAPS_LOCK, 58),
+        NUM(KeyEvent.KEYCODE_NUM_LOCK, 69)
+    }
+
+    private fun sent(block: () -> Unit): List<String> {
+        frames.clear()
+        block()
+        return frames.toList()
+    }
+
+    @Test
+    fun aLetterAfterAltTabAwayAndBackHasNoAlt() {
+        val s = Surface()
+        s.input.focused()
+        s.press(Key.ALT, ALT)
+        // Android takes the Tab and cancels the Alt, whose release then has the press's meta state.
+        s.release(Key.ALT, ALT, cancelled = true)
+        val back = sent {
+            s.input.focused()
+            s.press(Key.H)
+        }
+        assertEquals(listOf("mods 0", "mods 0", "H down"), back)
+    }
+
+    @Test
+    fun aCancelledReleaseSendsTheReleaseAlone() {
+        val s = Surface()
+        s.press(Key.CTRL, CTRL)
+        assertEquals(listOf("CTRL up"), sent { s.release(Key.CTRL, CTRL, cancelled = true) })
+        // A bridge's keyboard goes by MODIFIERS alone, so what's typed next tells it that Ctrl is up.
+        assertEquals(listOf("mods 0", "text"), sent { s.input.type("h") })
+    }
+
+    @Test
+    fun shiftPressedElsewhereAppliesToTheFirstLetter() {
+        val s = Surface()
+        s.input.focused()
+        assertEquals(listOf("mods $MOD_SHIFT", "H down"), sent { s.press(Key.H, SHIFT) })
+    }
+
+    @Test
+    fun everyPressSaysItsModifiersAndRepeatsAreNotSent() {
+        val s = Surface()
+        assertEquals(listOf("mods 0", "H down"), sent { s.press(Key.H) })
+        assertEquals(emptyList<String>(), sent { s.press(Key.H, repeat = true) })
+        assertEquals(listOf("H up"), sent { s.release(Key.H) })
+        assertEquals(listOf("mods 0", "H down"), sent { s.press(Key.H) })
+    }
+
+    @Test
+    fun aModifiersOwnKeyGoesBeforeWhatItChanges() {
+        val s = Surface()
+        assertEquals(listOf("SHIFT down", "mods $MOD_SHIFT"), sent { s.press(Key.SHIFT, SHIFT) })
+        assertEquals(listOf("SHIFT up", "mods 0"), sent { s.release(Key.SHIFT) })
+    }
+
+    @Test
+    fun aLockIsToldOfAtItsRelease() {
+        val s = Surface()
+        assertEquals("the guest turned it on at the press", listOf("CAPS down"), sent { s.press(Key.CAPS) })
+        assertEquals(listOf("CAPS up", "mods $MOD_CAPS"), sent { s.release(Key.CAPS, CAPS) })
+    }
+
+    @Test
+    fun numLockHoldsForTheFirstKeypadKeyOnANewSurface() {
+        Surface().run {
+            press(Key.NUM)
+            release(Key.NUM, NUM)
+        }
+        val docked = Surface()
+        assertEquals(listOf("mods $MOD_NUM"), sent { docked.input.focused() })
+        assertEquals(listOf("mods $MOD_NUM", "KP7 down"), sent { docked.press(Key.KP7, NUM) })
+    }
+
+    @Test
+    fun capsStaysOverADockAndAHeldModifierDoesNot() {
+        Surface().run {
+            press(Key.H, CAPS or CTRL)
+            release(Key.H, CAPS or CTRL)
+        }
+        assertEquals(listOf("mods $MOD_CAPS"), sent { Surface().input.focused() })
+    }
+
+    @Test
+    fun theRowsModifiersAddToTheKeyboards() {
+        val s = Surface()
+        s.press(Key.SHIFT, SHIFT)
+        assertEquals(listOf("mods ${MOD_CTRL or MOD_SHIFT}", "H down", "H up", "mods $MOD_SHIFT"), sent { s.input.tap(Key.H.scan, extra = GuiWire.MOD_CTRL) })
+    }
+
+    @Test
+    fun aKeyTheGuestHasNoCodeForIsLeftToAndroid() {
+        assertNull(HardwareKeys(7, guest).key(KeyEvent.KEYCODE_UNKNOWN, 0, down = true, metaState = 0))
+    }
+
+    private companion object {
+        const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        const val CAPS = KeyEvent.META_CAPS_LOCK_ON
+        const val NUM = KeyEvent.META_NUM_LOCK_ON
+
+        const val MOD_SHIFT = GuiWire.MOD_SHIFT
+        const val MOD_CTRL = GuiWire.MOD_CTRL
+        const val MOD_CAPS = GuiWire.MOD_CAPS
+        const val MOD_NUM = GuiWire.MOD_NUM
+    }
+}

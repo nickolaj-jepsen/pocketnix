@@ -61,6 +61,7 @@ class GuiSession internal constructor(
     override val canShowOnMonitor: Boolean get() = monitors.first() != null
     override val closeEndsDesktop: Boolean get() = false
     override val drawsCursor: Boolean get() = true
+    override val modifiers = GuestModifiers()
 
     // Single monitor guarding [state], [registry]'s popped/replaying/renderer fields, and [catalogService]'s askedIcons.
     private val lock = Any()

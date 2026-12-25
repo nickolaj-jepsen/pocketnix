@@ -132,6 +132,9 @@ interface WindowSession {
     /** Whether Trackpad mode's cursor is the app's to draw; `video`'s picture includes it. */
     val drawsCursor: Boolean
 
+    /** What the guest's keyboard was last told of modifiers and locks, by any of the session's windows. */
+    val modifiers: GuestModifiers
+
     /**
      * Sends one frame to the guest; dropped while not connected. Its positions are
      * in window pixels as [WindowSurface] has them: a backend whose guest counts

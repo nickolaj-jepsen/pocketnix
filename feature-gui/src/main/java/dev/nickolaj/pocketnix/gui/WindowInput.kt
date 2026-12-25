@@ -18,7 +18,8 @@ internal class WindowInput(
     private val send: (ByteArray) -> Unit,
     /** Window pixels per logical pixel, for wheel steps. */
     private val scale: () -> Float,
-    private val zoom: Zoom
+    private val zoom: Zoom,
+    private val guest: GuestModifiers
 ) {
     private val main = Handler(Looper.getMainLooper())
     private var buttons = 0
@@ -27,7 +28,7 @@ internal class WindowInput(
     private var pressing = false
     private var swipeX = 0f
     private var swipeY = 0f
-    private var mods = -1
+    private val keys = HardwareKeys(window, guest)
 
     // A mouse press starts with a hover exit; only one that nothing follows is a leave.
     private val leave = Runnable { send(Gui.pointerLeave(window)) }
@@ -131,20 +132,10 @@ internal class WindowInput(
     fun key(e: KeyEvent): Boolean {
         // Menu is a system key, but on a keyboard it's the guest's context-menu key.
         if (e.isSystem && e.keyCode != KeyEvent.KEYCODE_MENU) return false
-        val code = EvdevKeys.code(e.keyCode, e.scanCode, e.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD)
-        if (code == 0) return false
-        // Clients repeat keys themselves.
-        if (e.repeatCount > 0) return true
-        send(Gui.key(window, code, e.action == KeyEvent.ACTION_DOWN))
-        modifiers(e.metaState)
+        val scanCode = if (e.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) 0 else e.scanCode
+        val frames = keys.key(e.keyCode, scanCode, e.action == KeyEvent.ACTION_DOWN, e.metaState, repeat = e.repeatCount > 0, cancelled = e.isCanceled) ?: return false
+        frames.forEach(send)
         return true
-    }
-
-    private fun modifiers(metaState: Int) {
-        val m = EvdevKeys.mods(metaState)
-        if (m == mods) return
-        mods = m
-        send(Gui.modifiers(window, m))
     }
 
     /** Taps evdev [key] [count] times with [extra] (MOD_* bits) added to the modifiers, then restores them. */
@@ -164,16 +155,14 @@ internal class WindowInput(
     }
 
     private inline fun withModifiers(extra: Int, block: () -> Unit) {
-        val held = mods.coerceAtLeast(0)
-        if (extra and held.inv() != 0) send(Gui.modifiers(window, held or extra))
+        val held = guest.of(window)
+        guest.tellChanged(window, held or extra)?.let(send)
         block()
-        if (extra and held.inv() != 0) send(Gui.modifiers(window, held))
+        guest.tellChanged(window, held)?.let(send)
     }
 
-    /** The window gained focus: the guest gets the last known modifiers, as Android has no state outside an event. */
-    fun focused() {
-        send(Gui.modifiers(window, mods.coerceAtLeast(0)))
-    }
+    /** The window gained focus. */
+    fun focused() = send(guest.focused(window))
 
     fun release() {
         main.removeCallbacks(leave)

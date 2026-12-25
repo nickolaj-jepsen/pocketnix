@@ -74,6 +74,7 @@ class VideoBackend internal constructor(
     override val canMoveOut: Boolean get() = false
     override val closeEndsDesktop: Boolean get() = true
     override val drawsCursor: Boolean get() = false
+    override val modifiers = GuestModifiers()
     override val appSettings = AppSettings(overrides)
 
     @Volatile override var requestFocus: (WindowKey, Boolean) -> Unit = { _, _ -> }

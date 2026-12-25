@@ -26,6 +26,19 @@ object EvdevKeys {
         return m
     }
 
+    /** `KeyEvent.isModifierKey`, which a JVM test's stub has no answer for. */
+    fun isModifier(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+        KeyEvent.KEYCODE_SYM, KeyEvent.KEYCODE_NUM, KeyEvent.KEYCODE_FUNCTION -> true
+
+        else -> false
+    }
+
+    fun isLock(keyCode: Int): Boolean = keyCode == KeyEvent.KEYCODE_CAPS_LOCK || keyCode == KeyEvent.KEYCODE_NUM_LOCK || keyCode == KeyEvent.KEYCODE_SCROLL_LOCK
+
     // KEY_MAX in linux/input-event-codes.h.
     private const val MAX_CODE = 0x2ff
 
