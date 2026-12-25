@@ -57,6 +57,9 @@ internal class WindowIme(
     /** The row's modifiers changed: redraw it. */
     var onModifiers: () -> Unit = {}
 
+    /** Something is typed into the window. */
+    var onTyped: () -> Unit = {}
+
     // This window's text input, or NONE.
     private var state = TextInputState.NONE
 
@@ -183,7 +186,10 @@ internal class WindowIme(
     fun key(e: KeyEvent): Boolean {
         if (e.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD) {
             if (e.isSystem && e.keyCode != KeyEvent.KEYCODE_MENU) return false
-            if (e.action == KeyEvent.ACTION_DOWN) settle()
+            if (e.action == KeyEvent.ACTION_DOWN) {
+                settle()
+                onTyped()
+            }
             session.typedOn(e.deviceId)
             return input.key(e)
         }
@@ -258,6 +264,7 @@ internal class WindowIme(
     }
 
     private fun typeText(text: String, mods: Int) {
+        onTyped()
         var m = mods
         if (modifiers.active(Modifier.CTRL) || modifiers.active(Modifier.ALT)) {
             m = m or consumeModifiers()
@@ -297,6 +304,7 @@ internal class WindowIme(
             keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> model.newLine()
         }
         input.tap(code, 1, mods)
+        onTyped()
         report()
     }
 
@@ -407,9 +415,10 @@ internal class WindowIme(
     private inner class Connection(private val gen: Int) : BaseInputConnection(view, true) {
         private val live: Boolean get() = gen == generation
 
-        private inline fun edit(what: String, block: () -> Unit): Boolean {
+        private inline fun edit(what: String, typed: Boolean = true, block: () -> Unit): Boolean {
             if (!live) return false
             guard("window ${window.u}: ime $what") {
+                if (typed) onTyped()
                 block()
                 if (batch == 0) flush()
             }
@@ -459,11 +468,12 @@ internal class WindowIme(
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = setComposingText(text, newCursorPosition)
 
-        override fun setComposingRegion(start: Int, end: Int): Boolean = edit("region") { model.setComposingRegion(start, end) }
+        override fun setComposingRegion(start: Int, end: Int): Boolean = edit("region", typed = false) { model.setComposingRegion(start, end) }
 
         override fun setComposingRegion(start: Int, end: Int, textAttribute: TextAttribute?): Boolean = setComposingRegion(start, end)
 
-        override fun finishComposingText(): Boolean = edit("finish") { model.finishComposingText() }
+        // Keyboards call it as they hide, too.
+        override fun finishComposingText(): Boolean = edit("finish", typed = false) { model.finishComposingText() }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean = edit("delete") { model.deleteSurroundingText(beforeLength, afterLength) }
 
@@ -532,6 +542,7 @@ internal class WindowIme(
             guard("window ${window.u}: ime menu action") {
                 settle()
                 input.tap(key, 1, GuiWire.MOD_CTRL)
+                onTyped()
             }
             return true
         }

@@ -68,7 +68,12 @@ class WindowSurface internal constructor(
         addView(cursorView)
     }
     val zoom = Zoom()
-    private val gestures = ZoomGestures(zoom) { place() }
+    private val gestures = ZoomGestures(zoom, ::panned)
+
+    // Whether the view follows the text cursor: until the user pans away, and again once they type or tap a field.
+    private var following = true
+    private var tapped = false
+    private var textSession = 0
 
     /** The window's scale as last sent: pixels per logical pixel. */
     var scale = remote?.monitor?.scale ?: density
@@ -128,8 +133,8 @@ class WindowSurface internal constructor(
         TouchSlop(it.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong(), TAP_MS)
     }
     private val touchPoints = TouchPoints(id, session::send, zoom)
-    private val pointer = PointerGestures(id, session::send, zoom, { place() }, timer, slop)
-    private val trackpad = TrackpadGestures(id, session::send, zoom, { place() }, timer, slop, ::windowBounds, remote?.feel ?: TrackpadFeel()) { placeCursor() }
+    private val pointer = PointerGestures(id, session::send, zoom, ::panned, timer, slop)
+    private val trackpad = TrackpadGestures(id, session::send, zoom, ::panned, timer, slop, ::windowBounds, remote?.feel ?: TrackpadFeel()) { placeCursor() }
 
     // On a monitor, a mouse moved there last: Android draws that one's cursor itself.
     private var mouse = false
@@ -172,6 +177,7 @@ class WindowSurface internal constructor(
 
     init {
         attachInputListeners()
+        ime.onTyped = { following = true }
         main.post { guard("window ${id.u}: text input") { if (bound()) textInput(session.currentTextInput) } }
     }
 
@@ -202,6 +208,7 @@ class WindowSurface internal constructor(
     }
 
     private fun touch(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) tapped = true
         // A mouse or touchpad reaches the app in every mode.
         if (!finger(e)) return motion(e)
         if (edgeSwipe(e)) return true
@@ -242,6 +249,13 @@ class WindowSurface internal constructor(
             InputMode.TRACKPAD -> trackpad
         }
         return { e -> m.on(Touches.of(e)).let { true } }
+    }
+
+    /** The user's fingers moved the zoom. */
+    private fun panned() {
+        following = false
+        tapped = false
+        place()
     }
 
     fun resetZoom() {
@@ -290,7 +304,14 @@ class WindowSurface internal constructor(
     /** The focused text input changed, whichever window it's in. */
     internal fun textInput(s: TextInputState) {
         ime.textInput(s)
-        if (s.active && s.window == id) s.cursorRect?.let(::reveal)
+        if (!s.active || s.window != id) return
+        if (s.session != textSession) {
+            textSession = s.session
+            // Without a touch it's the same field again, as Android's window focus came back.
+            if (tapped) following = true
+            tapped = false
+        }
+        if (following) s.cursorRect?.let(::reveal)
     }
 
     /** Pans a clipped or zoomed window on the phone so the text cursor at [r] (window pixels) shows. */
