@@ -177,7 +177,8 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
     val scope = rememberCoroutineScope()
     val action = remember(key.key) { ExtraKeys.action(key.key) }
     val states by modifiers.states.collectAsState()
-    val modState = (action as? KeyAction.Toggle)?.let { states[it.modifier] }
+    val mod = (action as? KeyAction.Toggle)?.modifier
+    val modState = mod?.let(states::get)
     val fill = when (modState) {
         Modifiers.State.ONCE, Modifiers.State.HELD -> colors.content.copy(alpha = 0.18f)
         Modifiers.State.LOCKED -> colors.content.copy(alpha = 0.35f)
@@ -223,8 +224,10 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
                         slackX = extendedTouchPadding.width + slop,
                         slackY = extendedTouchPadding.height + slop
                     )
-                    // Holding a key that isn't a modifier repeats it, as a hardware key would.
-                    val repeat = if (action !is KeyAction.Toggle) scope.repeatKey(key.key, onKey, touch::repeated) else null
+                    // Holding a key repeats it, and a modifier applies to the keys typed meanwhile, as on a hardware keyboard.
+                    val repeat = if (mod == null) scope.repeatKey(key.key, onKey, touch::repeated) else null
+                    var typed = false
+                    mod?.let { modifiers.hold(it, Modifiers.Holder.TOUCH) }
                     // The gesture is cancelled when the key changes under the finger (a live config push).
                     try {
                         while (true) {
@@ -236,8 +239,9 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
                         }
                     } finally {
                         repeat?.cancel()
+                        typed = mod != null && !modifiers.letGo(mod, Modifiers.Holder.TOUCH)
                     }
-                    when (touch.lifted()) {
+                    when (if (typed) null else touch.lifted()) {
                         KeyTouch.Key.ITSELF -> onKey(key.key)
                         KeyTouch.Key.POPUP -> key.popup?.let(onKey)
                         null -> {}

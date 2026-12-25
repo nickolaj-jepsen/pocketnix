@@ -58,6 +58,8 @@ On the phone:
   Typing or pasting goes to the newest ones.
 - An extra key repeats while held and sends its `popup` on a swipe up. Sliding
   off it before that sends nothing.
+- CTRL and the other modifiers apply to the next key after a tap, and stay on after two.
+  Held, one applies to every key until you let go.
 - The composer sends text through the phone keyboard with autocorrect and
   dictation, as a bracketed paste.
 - A bell, OSC 9 or OSC 777 notification in a background tab marks it
