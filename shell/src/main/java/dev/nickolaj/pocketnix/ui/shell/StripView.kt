@@ -3,23 +3,17 @@ package dev.nickolaj.pocketnix.ui.shell
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
-import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.withSave
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
-import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.WindowIcons
 import kotlin.math.roundToInt
@@ -78,7 +72,7 @@ internal fun destination(strip: Strip, holding: Boolean, heading: Focus): Focus?
  */
 @SuppressLint("ViewConstructor")
 class StripView(
-    private val activity: Context,
+    activity: Context,
     launcher: View,
     private var colors: ShellColors,
     private val callbacks: StripCallbacks,
@@ -88,22 +82,42 @@ class StripView(
     private data class Room(val page: Sides, val fullscreen: Sides)
 
     private val motion = StripMotion(density)
-    private val touch = StripTouch(density)
-    private val hold = EdgeHold<MotionEvent>(density, ::touchable)
-    private val holdEnds = Runnable { guard("strip: the edge's touch") { handOn(hold.end()) } }
-    private val stills = StillCache<WindowKey, Bitmap>()
-    private val holders = HashMap<WindowKey, PageHolder>()
-    private val owner = Owner()
-    private val launcherHolder = PageHolder(activity, null, density, colors, owner, launcher)
-
     private val captions = StripCaptions(activity, density, icons, ::invalidate)
     private val backdrop = Paint()
 
+    private val pool = PagePool(
+        context = activity,
+        launcher = launcher,
+        density = density,
+        colors = colors,
+        addView = ::addView,
+        removeView = ::removeView,
+        onLifted = ::place,
+        onFullscreen = callbacks::fullscreen,
+        onPick = callbacks::go,
+        onClose = callbacks::close,
+        onRemoved = { gone -> if (touchHandler.lifted === gone) touchHandler.lifted = null },
+        onPlanned = ::tell
+    )
+
+    private val touchHandler = StripTouchHandler(
+        density = density,
+        postDelayed = ::postDelayed,
+        removeCallbacks = ::removeCallbacks,
+        superDispatch = { super.dispatchTouchEvent(it) },
+        touchable = ::touchable,
+        leftInset = { laid.page.left },
+        width = { geometry.width.toInt() },
+        closeAt = { geometry.height * motion.zoom * CLOSE_PART },
+        swipes = { swipes },
+        moving = { motion.moving },
+        overview = { overview },
+        arrive = ::arrive,
+        onAction = ::act
+    )
+
     private var strip: Strip? = null
     private var stops: List<Focus> = emptyList()
-
-    // Of each of [stops].
-    private var pages: List<PageHolder> = emptyList()
 
     /** The page it last came to rest on. */
     private var rested = 0
@@ -127,14 +141,10 @@ class StripView(
     private var kept = false
     private var zoomedOut = false
 
-    // What a swipe up in the overview began on: only the page it finds first, though that one may go under the finger.
-    private var lifting = false
-    private var lifted: PageHolder? = null
-    private var velocity: VelocityTracker? = null
     private var ticking = false
-    private var planning = false
-    private var planAgain = false
     private var released = false
+
+    private val pages: List<PageHolder> get() = pool.pages
 
     /** The activity is started. While it isn't, the strip is at rest and no page is visible. */
     var started = false
@@ -142,12 +152,12 @@ class StripView(
             if (field == v) return
             field = v
             if (!v) {
-                forgetHeld()
+                touchHandler.forgetHeld()
                 finish()
                 motion.stopSliding()
                 place()
             }
-            plan()
+            pool.plan()
         }
 
     /** A swipe from the left or right edge moves the strip, but for a page with the whole screen. */
@@ -168,7 +178,7 @@ class StripView(
             // Keys mustn't go on to the page that had them.
             requestFocus()
         } else {
-            lifted = null
+            touchHandler.lifted = null
             for (p in pages) p.putBack()
         }
     }
@@ -205,6 +215,21 @@ class StripView(
     }
 
     init {
+        pool.bindPlanner {
+            PagePool.PlanArgs(
+                stops = stops,
+                rested = rested,
+                position = motion.position,
+                target = motion.target,
+                moving = motion.moving,
+                overview = overview,
+                zoom = motion.zoom,
+                draggingKept = motion.dragging && kept,
+                stripFullscreen = strip?.fullscreen.orEmpty(),
+                started = started,
+                onScreen = { i -> geometry.onScreen(i, motion.position, motion.zoom) }
+            )
+        }
         // The view focus is its own when no page may have it, or Android would look for another view to give it to.
         isFocusable = true
         isFocusableInTouchMode = true
@@ -227,8 +252,7 @@ class StripView(
         if (c == colors) return
         colors = c
         setBackgroundColor(c.backdrop)
-        launcherHolder.paint(c)
-        for (h in holders.values) h.paint(c)
+        pool.paint(c)
     }
 
     /** Shows [next], which has to be the newest there is, with all that came of the callbacks so far. [entries] are its live windows'. */
@@ -239,7 +263,7 @@ class StripView(
         val fresh = strip?.host != next.host
         strip = next
         stops = next.stops
-        hold(next, entries)
+        pool.sync(next, entries)
         if (before != stops) {
             if (!fresh) rested += reanchor(rested.toFloat(), before, stops)
             motion.pagesChanged(if (fresh) emptyList() else before, stops, System.nanoTime().takeIf { motion.zoom < 1f && animates })
@@ -261,34 +285,12 @@ class StripView(
         }
         if (motion.moving) {
             place()
-            plan()
+            pool.plan()
         } else {
             land()
             // The page that had the focus went, and the next one stands in its place without a flight.
             if (stops[rested] != at) landed()
         }
-    }
-
-    /** Has a holder for each of [stops], and none for a window that's gone. */
-    private fun hold(next: Strip, entries: Map<WindowKey, WindowEntry>) {
-        val keys = next.shown.mapNotNull { it.current?.key }
-        for (key in holders.keys - keys.toSet()) {
-            val gone = holders.remove(key) ?: continue
-            if (lifted === gone) lifted = null
-            gone.drop()
-            gone.stopLift()
-            removeView(gone)
-            stills.remove(key)
-        }
-        pages = keys.map { key ->
-            holders.getOrPut(key) { PageHolder(activity, key, density, colors, owner).also(::added) }.apply { entry = entries[key] }
-        } + launcherHolder
-        if (launcherHolder.parent == null) added(launcherHolder)
-    }
-
-    private fun added(page: PageHolder) {
-        page.onLifted = ::place
-        addView(page)
     }
 
     // --- Layout ---
@@ -393,45 +395,6 @@ class StripView(
         }
     }
 
-    // --- Pages ---
-
-    private inner class Owner : PageHolder.Owner {
-        override fun changed() = plan()
-
-        override fun still(key: WindowKey) = stills[key]
-
-        override fun keep(key: WindowKey, still: Bitmap) {
-            for (k in stills.put(key, still)) holders[k]?.refresh()
-        }
-
-        override fun fullscreen(key: WindowKey, on: Boolean) = callbacks.fullscreen(key, on)
-
-        override fun picked(page: PageHolder) {
-            stops.getOrNull(pages.indexOf(page))?.let(callbacks::go)
-        }
-
-        override fun close(page: PageHolder) {
-            page.key?.let(callbacks::close)
-        }
-    }
-
-    /** Gives the pages the live views and the flags that [pagePlan] has for them. */
-    private fun plan() {
-        // Opening one or letting one go can lead back here.
-        planAgain = true
-        if (planning || released || pages.isEmpty()) return
-        planning = true
-        try {
-            while (planAgain) {
-                planAgain = false
-                planOnce()
-            }
-        } finally {
-            planning = false
-        }
-        tell()
-    }
-
     /** Reports the page in front, and a landing on another one: by then it's open and has its flags. */
     private fun tell() {
         val now = Front(stops[rested], pages[rested].page, pages[rested].full)
@@ -446,57 +409,6 @@ class StripView(
         // Not the launcher's own, whose search field would open the keyboard.
         if (front.page == null) requestFocus()
         callbacks.keyboard(front.page?.keepsKeyboard == true)
-    }
-
-    private fun planOnce() {
-        // A page that asks for the screen as it opens leads to [show], and so to other pages.
-        val pages = pages
-
-        fun indexes(which: (PageHolder) -> Boolean): Set<Int> = pages.indices.filterTo(LinkedHashSet()) { which(pages[it]) }
-
-        val guests = indexes { it.key?.kind == WindowKind.WINDOW || it.key?.kind == WindowKind.DESKTOP }
-        val live = indexes { it.live }
-        // The one in front has it once the strip rests, along with its size.
-        val fullscreen = indexes { it.full || (it !== pages[rested] && it.key != null && it.key in strip?.fullscreen.orEmpty()) }
-        val wanted = pagePlan(
-            PageInputs(
-                count = pages.size,
-                settled = rested,
-                position = motion.position,
-                target = motion.target,
-                moving = motion.moving,
-                overview = overview,
-                zoomed = motion.zoom < 1f,
-                kept = motion.dragging && kept,
-                guests = guests,
-                warm = live,
-                drawn = indexes { it.drawn },
-                fullscreen = fullscreen,
-                started = started
-            )
-        )
-        val launcher = pages.lastIndex
-        val steps = pageSteps(wanted.keys.filter { it != launcher && !pages[it].failed }, live - launcher, indexes { it.leaving }, guests, started)
-        for (i in steps.stay) pages[i].stay()
-        for ((i, p) in pages.withIndex()) {
-            if (i !in wanted) p.failed = false
-            p.reach = when {
-                overview -> if (geometry.onScreen(i, motion.position, motion.zoom)) PageHolder.Reach.CARD else PageHolder.Reach.HIDDEN
-                i == rested -> PageHolder.Reach.PAGE
-                else -> PageHolder.Reach.HIDDEN
-            }
-        }
-        // What loses the focus hears it before what gets it.
-        val flags = pages.withIndex().associate { (i, p) -> p to (wanted[i] ?: PageFlags(fullscreen = i in fullscreen)) }
-        for ((p, f) in flags) if (!f.focused) p.flags(f)
-        for (i in steps.leave) pages[i].leave()
-        for (i in steps.open) {
-            // [show] had [plan] go round again, and one of these may be gone for good.
-            if (pages !== this.pages) return
-            pages[i].open()
-            pages[i].flags(flags.getValue(pages[i]))
-        }
-        for ((p, f) in flags) if (f.focused) p.flags(f)
     }
 
     // --- Motion ---
@@ -530,7 +442,7 @@ class StripView(
         val more = motion.frame(now)
         place()
         if (motion.target != null) {
-            plan()
+            pool.plan()
         } else if (flew) {
             rest()
         }
@@ -548,7 +460,7 @@ class StripView(
         val to = motion.target ?: return
         if (animates) {
             tick()
-            plan()
+            pool.plan()
         } else {
             motion.jump(to)
             place()
@@ -593,7 +505,7 @@ class StripView(
             p.covered = if (p === front) covered else 0
         }
         invalidate()
-        plan()
+        pool.plan()
     }
 
     /**
@@ -616,7 +528,7 @@ class StripView(
             holding = true
             callbacks.held()
         }
-        plan()
+        pool.plan()
     }
 
     /** The finger is [dx] pixels from where it was at [grab], and [up] pixels over it. */
@@ -630,7 +542,7 @@ class StripView(
         motion.drag(dx, up)
         if (motion.turned != turned) callbacks.threshold(motion.turned)
         place()
-        plan()
+        pool.plan()
     }
 
     /** The finger let go at [vx] pixels a second along the strip and [up] upwards; 0 for a second finger, which ends a drag too. */
@@ -671,80 +583,10 @@ class StripView(
     /** A swipe from an edge is the strip's. */
     private val swipes get() = edges && pages.getOrNull(rested)?.full != true
 
-    private fun finger(e: MotionEvent) = !e.isFromSource(InputDevice.SOURCE_MOUSE) && e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE
-
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            forgetHeld()
-            if (!guard("strip: hold", false) { holds(e) }) return super.dispatchTouchEvent(e)
-        } else if (!hold.holding) {
-            return super.dispatchTouchEvent(e)
-        } else {
-            guard("strip: the edge's touch") { held(e) }
-        }
-        return true
-    }
-
     /** The page that a touch goes to. */
     private fun touchable(): PageHolder? = pages.getOrNull(rested)?.takeIf { !motion.moving && !overview }
 
-    private fun holds(e: MotionEvent): Boolean {
-        arrive()
-        // It catches a strip that moves, and in the overview no page gets a touch.
-        val may = swipes && touchable() != null
-        if (!hold.down(MotionEvent.obtain(e), e.x - laid.page.left, e.y, geometry.width, finger(e), may)) return false
-        postDelayed(holdEnds, (EdgeHold.LONGEST_MS - (SystemClock.uptimeMillis() - e.eventTime)).coerceAtLeast(0))
-        return true
-    }
-
-    private fun held(e: MotionEvent) = when (e.actionMasked) {
-        MotionEvent.ACTION_MOVE -> handOn(hold.move(MotionEvent.obtain(e), e.x - laid.page.left, e.y))
-        MotionEvent.ACTION_CANCEL -> forgetHeld()
-        else -> handOn(hold.end(MotionEvent.obtain(e)))
-    }
-
-    /** Goes through what was held as if it came now, but for its times. */
-    private fun handOn(events: List<MotionEvent>) {
-        if (events.isEmpty()) return
-        removeCallbacks(holdEnds)
-        for (e in events) {
-            if (!hold.lost) super.dispatchTouchEvent(e)
-            e.recycle()
-        }
-    }
-
-    private fun forgetHeld() {
-        removeCallbacks(holdEnds)
-        hold.drop().forEach(MotionEvent::recycle)
-    }
-
-    private fun down(e: MotionEvent): StripAction {
-        velocity?.recycle()
-        velocity = VelocityTracker.obtain()
-        lifting = false
-        arrive()
-        val action = touch.down(e.x - laid.page.left, e.y, geometry.width, finger(e), swipes, motion.moving, overview)
-        if (touch.waiting) Log.i(TAG, "a touch at the edge, ${e.x.toInt()},${e.y.toInt()} of $width")
-        return action
-    }
-
-    private fun read(e: MotionEvent): StripAction {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) return down(e).also { velocity?.addMovement(e) }
-        velocity?.addMovement(e)
-        touch.closeAt = geometry.height * motion.zoom * CLOSE_PART
-        val waited = touch.waiting
-        val action = when (e.actionMasked) {
-            MotionEvent.ACTION_MOVE -> touch.move(e.x - laid.page.left, e.y)
-            MotionEvent.ACTION_POINTER_DOWN -> touch.secondFinger()
-            MotionEvent.ACTION_UP -> touch.up(e.y, speed { xVelocity }, speed { yVelocity })
-            MotionEvent.ACTION_CANCEL -> touch.cancel()
-            else -> StripAction.None
-        }
-        if (waited && !touch.waiting) {
-            Log.i(TAG, "the edge touch ${if (action == StripAction.Grab) "is a swipe" else "is the page's"} at ${e.x.toInt()},${e.y.toInt()}, ${MotionEvent.actionToString(e.actionMasked)}")
-        }
-        return action
-    }
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean = touchHandler.dispatchTouchEvent(e)
 
     /** Does what a touch on the strip asks for, but not while a finger on the bar drags it. */
     internal fun act(action: StripAction) {
@@ -774,23 +616,16 @@ class StripView(
         }
     }
 
-    /** The finger's speed, in pixels a second. */
-    private fun speed(along: VelocityTracker.() -> Float): Float {
-        val v = velocity ?: return 0f
-        v.computeCurrentVelocity(1000)
-        return v.along()
-    }
-
     /** The lifted page goes back to its place. */
     private fun letDown() {
-        lifted?.putBack()
-        lifted = null
+        touchHandler.lifted?.putBack()
+        touchHandler.lifted = null
     }
 
     /** The lifted page is thrown out, and its window asked to close. */
     private fun throwOut() {
-        val page = lifted?.takeIf { it.entry?.close != null } ?: return letDown()
-        lifted = null
+        val page = touchHandler.lifted?.takeIf { it.entry?.close != null } ?: return letDown()
+        touchHandler.lifted = null
         page.flyOff(-(page.height * motion.zoom + laid.page.top + overviewTop)) { page.key?.let(callbacks::close) }
     }
 
@@ -798,14 +633,14 @@ class StripView(
 
     private fun lift(l: StripAction.Lift) {
         if (!overview) return
-        if (!lifting) {
-            lifting = true
-            lifted = pageAt(l.x, l.y)?.let(pages::get)
-            lifted?.closing = false
+        if (!touchHandler.lifting) {
+            touchHandler.lifting = true
+            touchHandler.lifted = pageAt(l.x, l.y)?.let(pages::get)
+            touchHandler.lifted?.closing = false
             // Not before: it moves the pages, where animations are off.
             settle()
         }
-        val page = lifted ?: return
+        val page = touchHandler.lifted ?: return
         val closes = page.entry?.close != null
         // One that can't be closed resists.
         page.lift(if (closes) l.dy else l.dy * StripMotion.RESISTANCE)
@@ -814,30 +649,22 @@ class StripView(
         callbacks.threshold(page.closing)
     }
 
-    private fun touched(e: MotionEvent) {
-        act(read(e))
-        if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
-            velocity?.recycle()
-            velocity = null
-        }
-    }
-
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = guard("strip: intercept", false) {
-        touched(ev)
-        (touch.taken || hold.swipe) && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
+        touchHandler.touched(ev)
+        (touchHandler.touch.taken || touchHandler.hold.swipe) && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
     }
 
     // A page that scrolls sideways mustn't keep the strip from its edge.
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        if (!disallowIntercept || !touch.waiting) super.requestDisallowInterceptTouchEvent(disallowIntercept)
+        if (!disallowIntercept || !touchHandler.touch.waiting) super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     @SuppressLint("ClickableViewAccessibility") // The pages are clickable themselves in the overview.
     override fun onTouchEvent(event: MotionEvent): Boolean = guard("strip: touch", true) {
         // The first event has been through onInterceptTouchEvent.
         if (event.actionMasked != MotionEvent.ACTION_DOWN) {
-            touched(event)
-        } else if (!touch.taken && !hold.swipe) {
+            touchHandler.touched(event)
+        } else if (!touchHandler.touch.taken && !touchHandler.hold.swipe) {
             Log.i(TAG, "no page took the touch at ${event.x.toInt()},${event.y.toInt()}")
         }
         true
@@ -847,11 +674,9 @@ class StripView(
 
     /** Android wants memory back. The stills go, and with the activity stopped every live view but the front page's. */
     fun trim() {
-        stills.clear()
         captions.trim()
-        for ((i, p) in pages.withIndex()) if (!started && i != rested) p.drop()
-        for (h in holders.values) h.refresh()
-        plan()
+        pool.trim(started, rested)
+        pool.plan()
     }
 
     /** Lets go of every page, for good, and reports nothing more. */
@@ -859,12 +684,8 @@ class StripView(
         released = true
         holding = false
         stopTicking()
-        forgetHeld()
-        velocity?.recycle()
-        velocity = null
-        for (p in pages) p.stopLift()
-        for (h in holders.values) h.drop()
-        stills.clear()
+        touchHandler.dispose()
+        pool.dispose()
         captions.dispose()
     }
 
