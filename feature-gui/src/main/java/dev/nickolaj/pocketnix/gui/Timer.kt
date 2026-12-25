@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.guard
 
 /** Delayed work on the main thread: the main looper's, or a test's clock. */
 internal interface Timer {
+    /** Runs [r] in [delayMs], and not when an earlier call said. */
     fun schedule(delayMs: Long, r: Runnable)
 
     fun cancel(r: Runnable)
