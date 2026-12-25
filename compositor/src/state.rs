@@ -489,6 +489,15 @@ impl State {
         }
     }
 
+    /// `toplevel_request` for a request the client is owed a configure for. Before the first commit
+    /// that's `initial_configure`'s, which sending one here would keep from going out.
+    fn state_request(&mut self, toplevel: &ToplevelSurface, request: &'static str) {
+        self.toplevel_request(toplevel, request);
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_configure();
+        }
+    }
+
     /// Moves keyboard focus, first releasing the keys held in the window it
     /// leaves.
     pub fn set_keyboard_focus(&mut self, target: Option<WlSurface>) {
@@ -841,23 +850,19 @@ impl XdgShellHandler for State {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        self.toplevel_request(&surface, "maximize");
-        surface.send_configure();
+        self.state_request(&surface, "maximize");
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        self.toplevel_request(&surface, "unmaximize");
-        surface.send_configure();
+        self.state_request(&surface, "unmaximize");
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
-        self.toplevel_request(&surface, "fullscreen");
-        surface.send_configure();
+        self.state_request(&surface, "fullscreen");
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        self.toplevel_request(&surface, "unfullscreen");
-        surface.send_configure();
+        self.state_request(&surface, "unfullscreen");
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {

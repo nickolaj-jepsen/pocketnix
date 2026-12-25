@@ -760,9 +760,11 @@ everything below is the compositor's.
   the user has moved it, it keeps its offset from its parent instead,
   constrained the same way.
 - **Size:** its first configure has no size (the client picks) and
-  `bounds` set to that area's logical size. If it maps larger than the area,
-  the compositor configures it to the area's size; a client whose minimum
-  size is larger stays clipped.
+  `bounds` set to that area's logical size. Once it has been larger than the
+  area, the compositor configures it, on each axis, to the smaller of the
+  area's size and the largest it has drawn under its parent, so it shrinks and
+  grows back with the window; a client whose minimum size is larger stays
+  clipped. A dialog that always fitted is never sent a size.
 - **Requests:** the compositor handles `xdg_toplevel.move` itself: the dialog
   follows the pointer inside the window until the button that started it is
   released. It ignores a dialog's minimize, maximize, fullscreen and resize

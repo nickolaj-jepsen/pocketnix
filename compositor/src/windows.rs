@@ -69,6 +69,12 @@ pub struct Dialog {
     /// Set once the user moved it: its offset from its parent's origin.
     pub offset: Option<Point<i32, Logical>>,
     pub raised: u64,
+    /// The parent `wanted` and `fitted` are for; 0 for none.
+    parent: u32,
+    /// The largest geometry it drew, per axis: what it gets back when its window grows.
+    wanted: Size<i32, Logical>,
+    /// Whether it ever outgrew its window. Until then it's never sent a size.
+    fitted: bool,
 }
 
 /// A dialog following the pointer, or a touch point, after its `move` request.
@@ -333,6 +339,9 @@ impl State {
         for w in &tree.windows {
             let area = window_area(w.members[0].toplevel.wl_surface());
             tree.origin.insert(w.id, Point::from((0, 0)));
+            if let Some(d) = self.dialogs.get_mut(&w.id) {
+                d.parent = 0;
+            }
             for m in w.members.iter().skip(1) {
                 let parent_origin = tree.origin.get(&m.parent).copied().unwrap_or_default();
                 let parent_size = tree
@@ -352,10 +361,20 @@ impl State {
                 loc.y = if size.h >= area.h { 0 } else { loc.y.clamp(0, area.h - size.h) };
                 tree.origin.insert(m.id, loc);
 
-                // Larger than the window: ask for the window's size once.
-                if area.w > 0 && area.h > 0 && (size.w > area.w || size.h > area.h) {
-                    let fit = Size::from((size.w.min(area.w), size.h.min(area.h)));
-                    m.toplevel.with_pending_state(|s| s.size = Some(fit));
+                let d = self.dialogs.entry(m.id).or_default();
+                if d.parent != m.parent {
+                    d.parent = m.parent;
+                    d.wanted = Size::default();
+                    d.fitted = false;
+                }
+                d.wanted = Size::from((d.wanted.w.max(size.w), d.wanted.h.max(size.h)));
+                if area.w > 0 && area.h > 0 {
+                    d.fitted |= size.w > area.w || size.h > area.h;
+                    if d.fitted {
+                        // Never from the size it drew in answer, which could go back and forth with this one.
+                        let fit = Size::from((d.wanted.w.min(area.w), d.wanted.h.min(area.h)));
+                        m.toplevel.with_pending_state(|s| s.size = Some(fit));
+                    }
                 }
             }
         }

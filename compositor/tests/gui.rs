@@ -625,8 +625,11 @@ impl App {
 struct Wl {
     configure: Option<u32>,
     bounds: Option<(i32, i32)>,
-    dialog_configure: Option<u32>,
+    /// Each dialog's last configure it hasn't acked.
+    dialog_configure: HashMap<XdgSurface, u32>,
     dialog_bounds: Option<(i32, i32)>,
+    /// The size in every configure a dialog got, in order.
+    dialog_sizes: Vec<(i32, i32)>,
     /// The surface the pointer last entered and the one with keyboard focus.
     pointer_surface: Option<WlSurface>,
     keyboard_surface: Option<WlSurface>,
@@ -689,6 +692,11 @@ impl Pattern {
 
     /// `connect`, with buffers of `format`.
     fn connect_as(compositor: &Compositor, width: i32, height: i32, format: wl_shm::Format) -> Self {
+        Self::connect_after(compositor, width, height, format, |_| {})
+    }
+
+    /// `connect_as`, with `ask` run on the toplevel before its first commit.
+    fn connect_after(compositor: &Compositor, width: i32, height: i32, format: wl_shm::Format, ask: impl FnOnce(&XdgToplevel)) -> Self {
         let conn = Connection::from_socket(UnixStream::connect(compositor.wayland_socket()).unwrap()).unwrap();
         let (globals, queue) = registry_queue_init::<Wl>(&conn).unwrap();
         let qh = queue.handle();
@@ -716,6 +724,7 @@ impl Pattern {
         toplevel.set_title("pattern".into());
         let main = toplevel.clone();
         toplevel.set_app_id("test.pattern".into());
+        ask(&toplevel);
         surface.commit();
         let mut p = Pattern {
             conn,
@@ -831,8 +840,18 @@ impl Pattern {
         toplevel.set_parent(Some(parent));
         toplevel.set_app_id("test.pattern".into());
         surface.commit();
-        self.dispatch_until("the dialog's configure", |s| s.dialog_configure.is_some());
-        xdg_surface.ack_configure(self.state.dialog_configure.take().unwrap());
+        self.dispatch_until("the dialog's configure", |s| s.dialog_configure.contains_key(&xdg_surface));
+        let dialog = Dialog { surface, xdg_surface, toplevel };
+        self.draw_dialog(&dialog, w, h, seed);
+        dialog
+    }
+
+    /// Acks `dialog`'s last configure, if it hasn't, and draws it `w` × `h`
+    /// with pattern `seed`.
+    fn draw_dialog(&mut self, dialog: &Dialog, w: i32, h: i32, seed: u32) {
+        if let Some(serial) = self.state.dialog_configure.remove(&dialog.xdg_surface) {
+            dialog.xdg_surface.ack_configure(serial);
+        }
         // SAFETY: memfd_create with a valid C string.
         let fd = unsafe { libc::memfd_create(c"dialog".as_ptr(), libc::MFD_CLOEXEC) };
         assert!(fd >= 0);
@@ -841,11 +860,10 @@ impl Pattern {
         file.write_all_at(&pattern(w, h, seed), 0).unwrap();
         let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
         let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ());
-        surface.attach(Some(&buffer), 0, 0);
-        surface.damage_buffer(0, 0, w, h);
-        surface.commit();
+        dialog.surface.attach(Some(&buffer), 0, 0);
+        dialog.surface.damage_buffer(0, 0, w, h);
+        dialog.surface.commit();
         self.conn.flush().unwrap();
-        Dialog { surface, xdg_surface, toplevel }
     }
 }
 
@@ -1798,6 +1816,112 @@ fn a_dialog_draws_inside_its_parents_window() {
     client.dispatch_until("the parent's keyboard focus back", |s| s.keyboard_surface.as_ref() == Some(&main));
 }
 
+/// A 400 × 300 window for dialogs to fit in, whose height `resize` changes.
+struct DialogHost {
+    app: App,
+    client: Pattern,
+    window: u32,
+    _compositor: Compositor,
+}
+
+impl DialogHost {
+    fn start(name: &str) -> Self {
+        let compositor = Compositor::start(name);
+        let mut app = connect_ready(&compositor);
+        app.sync();
+        let mut client = Pattern::connect(&compositor, 400, 300);
+        client.draw(&pattern(400, 300, 0), [0, 0, 400, 300], false);
+        let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+        let mut host = DialogHost { app, client, window, _compositor: compositor };
+        host.resize(300);
+        host
+    }
+
+    /// Gives the window `height`, as a keyboard opening or closing does. The client keeps drawing 400 × 300.
+    fn resize(&mut self, height: i32) {
+        self.app.send_json(json!({"type": "window", "id": self.window, "width": 400, "height": height, "scale": 1.0,
+            "focused": true, "visible": true, "maximized": false, "fullscreen": false}));
+        self.client.dispatch_until("the window's configure", |s| s.size == (400, height));
+        self.client.draw(&pattern(400, 300, 0), [0, 0, 400, 300], false);
+        self.settle();
+    }
+
+    /// Returns once the client has what the compositor sends for all it did.
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.client.roundtrip();
+            self.app.sync();
+        }
+        self.client.roundtrip();
+    }
+
+    fn dialog(&mut self, w: i32, h: i32) -> Dialog {
+        let parent = self.client.toplevel.clone();
+        let dialog = self.client.dialog(&parent, w, h, 3);
+        self.settle();
+        dialog
+    }
+
+    /// Draws `dialog` `w` × `h`, in answer to its last configure.
+    fn draw(&mut self, dialog: &Dialog, w: i32, h: i32) {
+        self.client.draw_dialog(dialog, w, h, 3);
+        self.settle();
+    }
+
+    /// The sizes the dialogs' configures had since the last call.
+    fn sizes(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.client.state.dialog_sizes)
+    }
+}
+
+#[test]
+fn a_fitted_dialog_grows_back_with_its_window() {
+    let mut host = DialogHost::start("dialog-grows-back");
+    let dialog = host.dialog(200, 200);
+    host.resize(250);
+    let sizes = host.sizes();
+    assert!(sizes.iter().all(|s| *s == (0, 0)), "a dialog that fits was sent a size: {sizes:?}");
+
+    host.resize(150);
+    assert_eq!(host.sizes(), [(200, 150)]);
+    host.draw(&dialog, 192, 144);
+    assert_eq!(host.sizes(), [], "a size rounded down was answered");
+    host.resize(100);
+    assert_eq!(host.sizes(), [(200, 100)]);
+    host.draw(&dialog, 200, 120);
+    assert_eq!(host.sizes(), [], "a minimum size the window can't hold was answered");
+
+    host.resize(180);
+    assert_eq!(host.sizes(), [(200, 180)]);
+    host.draw(&dialog, 200, 180);
+    host.resize(300);
+    assert_eq!(host.sizes(), [(200, 200)], "it fits again, at the size it wanted");
+    host.draw(&dialog, 200, 200);
+    host.resize(250);
+    assert_eq!(host.sizes(), []);
+
+    // It grows by itself.
+    host.draw(&dialog, 200, 280);
+    assert_eq!(host.sizes(), [(200, 250)]);
+    host.draw(&dialog, 200, 250);
+    host.resize(300);
+    assert_eq!(host.sizes(), [(200, 280)]);
+}
+
+#[test]
+fn a_dialog_given_another_parent_keeps_its_fitted_size() {
+    let mut host = DialogHost::start("dialog-reparented");
+    let other = host.dialog(50, 50);
+    let dialog = host.dialog(200, 200);
+    host.resize(100);
+    host.draw(&dialog, 200, 100);
+    dialog.toplevel.set_parent(Some(&other.toplevel));
+    host.settle();
+    host.sizes();
+    host.resize(300);
+    assert_eq!(host.sizes(), []);
+}
+
 fn f(v: f32) -> [u8; 4] {
     v.to_be_bytes()
 }
@@ -1818,6 +1942,25 @@ fn full_screen_asked_before_mapping_follows_the_toplevel() {
     let toplevel = app.wait_json("toplevel");
     let request = app.wait_json("toplevel-request");
     assert_eq!((&request["id"], &request["request"]), (&toplevel["id"], &json!("fullscreen")));
+}
+
+#[test]
+fn full_screen_asked_before_the_first_commit_keeps_the_first_configure() {
+    let entry = "[Desktop Entry]\nType=Application\nName=Pattern\nExec=true\n";
+    let (compositor, dir, _) = start_launcher("fullscreen-first", &[("test.pattern", entry.into())]);
+    let mut app = connect_ready(&compositor);
+    app.send_json(json!({"type": "output", "width": 800, "height": 600, "scale": 2.0, "refresh": 60000}));
+    app.send_json(json!({"type": "settings", "size": 0.75, "apps": {"test.pattern": {"size": 0.5}}}));
+    app.sync();
+    let (w, h) = (200, 100);
+    let mut client = Pattern::connect_after(&compositor, w, h, wl_shm::Format::Argb8888, |t| t.set_fullscreen(None));
+    assert_eq!(client.state.size, (800, 600), "the output's size at 2 × 0.5");
+    assert_eq!(client.state.bounds, Some((800, 600)));
+    client.draw(&pattern(w, h, 0), [0, 0, w, h], false);
+    let toplevel = app.wait_json("toplevel");
+    let request = app.wait_json("toplevel-request");
+    assert_eq!((&request["id"], &request["request"]), (&toplevel["id"], &json!("fullscreen")));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -2223,17 +2366,19 @@ impl Dispatch<XdgToplevel, ()> for Wl {
 }
 
 impl Dispatch<XdgSurface, Tag> for Wl {
-    fn event(state: &mut Self, _: &XdgSurface, event: xdg_surface::Event, _: &Tag, _: &Connection, _: &QueueHandle<Self>) {
+    fn event(state: &mut Self, surface: &XdgSurface, event: xdg_surface::Event, _: &Tag, _: &Connection, _: &QueueHandle<Self>) {
         if let xdg_surface::Event::Configure { serial } = event {
-            state.dialog_configure = Some(serial);
+            state.dialog_configure.insert(surface.clone(), serial);
         }
     }
 }
 
 impl Dispatch<XdgToplevel, Tag> for Wl {
     fn event(state: &mut Self, _: &XdgToplevel, event: xdg_toplevel::Event, _: &Tag, _: &Connection, _: &QueueHandle<Self>) {
-        if let xdg_toplevel::Event::ConfigureBounds { width, height } = event {
-            state.dialog_bounds = Some((width, height));
+        match event {
+            xdg_toplevel::Event::Configure { width, height, .. } => state.dialog_sizes.push((width, height)),
+            xdg_toplevel::Event::ConfigureBounds { width, height } => state.dialog_bounds = Some((width, height)),
+            _ => {}
         }
     }
 }
