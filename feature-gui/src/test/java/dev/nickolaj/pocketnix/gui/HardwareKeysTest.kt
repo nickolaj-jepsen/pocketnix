@@ -69,7 +69,7 @@ class HardwareKeysTest {
             s.input.focused()
             s.press(Key.H)
         }
-        assertEquals(listOf("mods 0", "mods 0", "H down"), back)
+        assertEquals(listOf("mods 0", "H down"), back)
     }
 
     @Test
@@ -89,12 +89,32 @@ class HardwareKeysTest {
     }
 
     @Test
-    fun everyPressSaysItsModifiersAndRepeatsAreNotSent() {
+    fun pressesSayTheirModifiersOnceAndRepeatsAreNotSent() {
         val s = Surface()
-        assertEquals(listOf("mods 0", "H down"), sent { s.press(Key.H) })
-        assertEquals(emptyList<String>(), sent { s.press(Key.H, repeat = true) })
-        assertEquals(listOf("H up"), sent { s.release(Key.H) })
-        assertEquals(listOf("mods 0", "H down"), sent { s.press(Key.H) })
+        assertEquals(listOf("mods $MOD_CAPS", "H down"), sent { s.press(Key.H, CAPS) })
+        assertEquals(emptyList<String>(), sent { s.press(Key.H, CAPS, repeat = true) })
+        assertEquals(listOf("H up"), sent { s.release(Key.H, CAPS) })
+        assertEquals("the guest's BackSpace may be on Caps Lock's key", listOf("H down"), sent { s.press(Key.H, CAPS) })
+    }
+
+    @Test
+    fun aLetterWhileCapsLockIsDownLeavesWhatTheGuestHasOnItHeld() {
+        val s = Surface()
+        s.input.focused()
+        s.press(Key.CAPS)
+        val letter = sent {
+            s.press(Key.H)
+            s.release(Key.H)
+        }
+        assertEquals(listOf("H down", "H up"), letter)
+    }
+
+    @Test
+    fun theFirstPressAfterAReconnectSaysItsModifiers() {
+        val s = Surface()
+        s.press(Key.H, CAPS)
+        guest.unsure()
+        assertEquals(listOf("mods $MOD_CAPS", "H down"), sent { s.press(Key.H, CAPS) })
     }
 
     @Test
@@ -112,6 +132,14 @@ class HardwareKeysTest {
     }
 
     @Test
+    fun turningOffALockTheGuestNeverHeardOfDoesNotLeaveItOnThere() {
+        val s = Surface()
+        s.input.focused()
+        s.press(Key.CAPS, CAPS)
+        assertEquals("the press turned the guest's on", listOf("CAPS up", "mods 0"), sent { s.release(Key.CAPS) })
+    }
+
+    @Test
     fun numLockHoldsForTheFirstKeypadKeyOnANewSurface() {
         Surface().run {
             press(Key.NUM)
@@ -119,7 +147,7 @@ class HardwareKeysTest {
         }
         val docked = Surface()
         assertEquals(listOf("mods $MOD_NUM"), sent { docked.input.focused() })
-        assertEquals(listOf("mods $MOD_NUM", "KP7 down"), sent { docked.press(Key.KP7, NUM) })
+        assertEquals(listOf("KP7 down"), sent { docked.press(Key.KP7, NUM) })
     }
 
     @Test

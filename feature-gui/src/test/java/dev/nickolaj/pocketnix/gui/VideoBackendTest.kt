@@ -254,6 +254,15 @@ class VideoBackendTest {
     }
 
     @Test
+    fun aRedialedStreamIsToldTheModifiersAgain() {
+        val (_, s) = up()
+        backend.modifiers.tell(Video.WINDOW, GuiWire.MOD_CAPS)
+        s.conn.output.close()
+        stream().nextJson("keyboard-layout")
+        assertNotNull(backend.modifiers.tellChanged(Video.WINDOW, GuiWire.MOD_CAPS))
+    }
+
+    @Test
     fun endedIsNotRedialed() {
         val (a, s) = up()
         val before = a.connections.get()

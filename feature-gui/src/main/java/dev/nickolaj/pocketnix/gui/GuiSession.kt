@@ -260,6 +260,8 @@ class GuiSession internal constructor(
     // --- The link's thread ---
 
     override fun connected(hello: GuiMessage.Hello) {
+        // What was sent while the link was down never arrived, and the compositor may be a new one.
+        modifiers.unsure()
         setReady(false)
         renderCoordinator.video.open()
         launches.connected(hello.instance)

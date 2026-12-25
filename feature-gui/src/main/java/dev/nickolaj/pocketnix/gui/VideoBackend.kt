@@ -233,6 +233,8 @@ class VideoBackend internal constructor(
         this.answer = answer
         stream = VideoMessage.Output(answer.width, answer.height, answer.scale)
         settling.set(0)
+        // After `stream`, without which [send] drops them.
+        modifiers.unsure()
         imeSerial.set(0)
         output.streamStarted(answer.width, answer.height)
         _ready.value = true
