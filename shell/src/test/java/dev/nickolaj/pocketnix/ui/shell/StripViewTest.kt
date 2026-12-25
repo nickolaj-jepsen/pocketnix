@@ -32,6 +32,7 @@ class StripViewTest {
         override val keys = null
         override val footer: @Composable () -> Unit = {}
         override val keepsKeyboard = id in keepers
+        override val edgeSwipes = id !in pads
         var flags = PageFlags()
         var covered = 0
         var released = 0
@@ -69,6 +70,9 @@ class StripViewTest {
     private val context = FakeContext(File("."))
     private val keepers = setOf("a", "b")
     private val broken = HashSet<String>()
+
+    /** These keep the touches at their edges. */
+    private val pads = HashSet<String>()
 
     /** These ask for the whole screen as they open. */
     private val greedy = HashSet<String>()
@@ -583,6 +587,20 @@ class StripViewTest {
         go("a")
         go("b")
         assertEquals(setOf("a", "b", "c"), live.toSet())
+    }
+
+    @Test
+    fun aPageMayKeepItsEdges() {
+        pads += "b"
+        start("abc", at = "a")
+        assertTrue("a neighbour's edges aren't those touched", view.swipes)
+        go("b")
+        assertFalse(view.swipes)
+        pads.clear()
+        swap("b")
+        assertTrue(view.swipes)
+        view.edges = false
+        assertFalse("the setting", view.swipes)
     }
 
     // --- A window whose page is another one ---

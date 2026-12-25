@@ -160,7 +160,7 @@ class StripView(
             pool.plan()
         }
 
-    /** A swipe from the left or right edge moves the strip, but for a page with the whole screen. */
+    /** A swipe from the left or right edge moves the strip, but for a page with the whole screen or one that keeps its edges ([PageView.edgeSwipes]). */
     var edges = true
 
     /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down closes the overview. No page has the focus. */
@@ -581,7 +581,7 @@ class StripView(
     // --- Touch ---
 
     /** A swipe from an edge is the strip's. */
-    private val swipes get() = edges && pages.getOrNull(rested)?.full != true
+    internal val swipes: Boolean get() = edges && pages.getOrNull(rested).let { it?.full != true && it?.page?.edgeSwipes != false }
 
     /** The page that a touch goes to. */
     private fun touchable(): PageHolder? = pages.getOrNull(rested)?.takeIf { !motion.moving && !overview }

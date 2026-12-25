@@ -52,6 +52,9 @@ interface PageView {
     /** An open keyboard stays open when the strip lands on this page. */
     val keepsKeyboard: Boolean
 
+    /** A swipe from the screen's side moves the strip; false on a page that is dragged on from its very edges, as a trackpad is. */
+    val edgeSwipes: Boolean get() = true
+
     fun flags(f: PageFlags)
 
     /** The lowest [px] of [view] are covered by the keyboard and what stands on it. */
