@@ -11,7 +11,7 @@ import org.junit.Test
 class PageListTest {
     private fun key(id: String) = WindowKey("phone", WindowKind.WINDOW, id)
 
-    private fun entry(id: String, title: String = "Title of $id", attention: Boolean = false, closes: Boolean = true) = key(id) to WindowEntry(key(id), id, "app.$id", title, Origin.User, attention, object : FeatureContent {}, close = if (closes) ({}) else null)
+    private fun entry(id: String, title: String = "Title of $id", attention: Boolean = false, closes: Boolean = true, onMonitor: Boolean = false) = key(id) to WindowEntry(key(id), id, "app.$id", title, Origin.User, attention, object : FeatureContent {}, close = if (closes) ({}) else null, onMonitor = onMonitor)
 
     private fun column(n: Long, vararg windows: Place) = Column(ColumnId(n), windows.toList())
 
@@ -34,6 +34,14 @@ class PageListTest {
         assertEquals(listOf(false, true, false), rows.map { it.current })
         assertEquals("the current one is being looked at", listOf(true, false, true), rows.map { it.wants })
         assertEquals("nothing is with the launcher in front", listOf(false, false, false), pageRows(strip.copy(focus = Focus.Launcher), emptyMap()).map { it.current })
+    }
+
+    @Test
+    fun aRowSaysWhatItsMarksShow() {
+        val rows = pageRows(strip, mapOf(entry("a", attention = true, onMonitor = true), entry("b", onMonitor = true), entry("c")))
+        assertEquals(listOf(true, true, false), rows.map { it.onMonitor })
+        assertEquals(listOf("On the monitor, Wants attention", "On the monitor", "Wants attention"), rows.map { it.state })
+        assertEquals("", pageRows(strip, mapOf(entry("a")))[0].state)
     }
 
     @Test

@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.coreui.ShellPage
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -24,7 +25,7 @@ class PagePoolTest {
     // The JVM's stub has a constructor, which Android's own hides.
     private val still = Bitmap::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
 
-    private fun show(page: ShellPage, title: String = "a") = pool.sync(strip, mapOf(key to WindowEntry(key, "a", "a", title, Origin.User, page = page)))
+    private fun show(page: ShellPage, title: String = "a", onMonitor: Boolean = false) = pool.sync(strip, mapOf(key to WindowEntry(key, "a", "a", title, Origin.User, page = page, onMonitor = onMonitor)))
 
     @Test
     fun aStillLastsAsLongAsItsWindowsPage() {
@@ -35,5 +36,15 @@ class PagePoolTest {
         assertSame(still, stills[key])
         show(ShellPage { _, _ -> error("not opened") })
         assertNull("of what the window no longer shows", stills[key])
+    }
+
+    @Test
+    fun aCardSaysThatItsWindowIsOnTheMonitor() {
+        val page = ShellPage { _, _ -> error("not opened") }
+        show(page, "Editor")
+        assertEquals("Editor", pool.pages.first().spoken)
+        show(page, "Editor", onMonitor = true)
+        assertEquals("Editor, on the monitor", pool.pages.first().spoken)
+        assertEquals("Launcher", pool.pages.last().spoken)
     }
 }

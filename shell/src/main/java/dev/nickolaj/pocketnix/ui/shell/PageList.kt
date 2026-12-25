@@ -63,6 +63,7 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.WindowIcons
 import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.gridGlyph
+import dev.nickolaj.pocketnix.coreui.monitorGlyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
 import kotlinx.coroutines.Dispatchers
@@ -78,15 +79,20 @@ data class PageRow(
     /** A window there wants to be looked at. */
     val wants: Boolean,
     val current: Boolean,
-    val closes: Boolean
-)
+    val closes: Boolean,
+    /** [WindowEntry.onMonitor]. */
+    val onMonitor: Boolean = false
+) {
+    /** What its marks tell the eye, for a screen reader; empty for none. */
+    val state: String get() = listOfNotNull("On the monitor".takeIf { onMonitor }, "Wants attention".takeIf { wants }).joinToString()
+}
 
 /** The pages of [strip] from left to right, but for the launcher. [entries] are its live windows'. */
 fun pageRows(strip: Strip, entries: Map<WindowKey, WindowEntry>): List<PageRow> = strip.shown.mapNotNull { column ->
     val key = column.current?.key ?: return@mapNotNull null
     val entry = entries[key]
     val at = Focus.On(column.id)
-    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null)
+    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null, entry?.onMonitor == true)
 }
 
 /** What the list of pages asks for. */
@@ -170,7 +176,7 @@ private fun PageLine(row: PageRow, icons: WindowIcons, actions: PageListActions)
                 .clickable(role = Role.Button) { guard("pages: pick") { actions.pick(row.at) } }
                 .semantics {
                     selected = row.current
-                    if (row.wants) stateDescription = "Wants attention"
+                    if (row.state.isNotEmpty()) stateDescription = row.state
                 }
                 .heightIn(min = LINE_HEIGHT)
                 .padding(start = 12.dp, end = if (row.closes) 0.dp else 12.dp),
@@ -182,6 +188,7 @@ private fun PageLine(row: PageRow, icons: WindowIcons, actions: PageListActions)
                 WindowKind.WINDOW, WindowKind.DESKTOP -> AppIcon(icons, row.app)
             }
             Text(row.title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium.takeIf { row.current }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.onMonitor) CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { monitorGlyph(it) } }
             if (row.wants) Box(Modifier.size(TICK_DOT.dp).background(colors.primary, CircleShape))
         }
         if (row.closes) {

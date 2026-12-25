@@ -108,6 +108,9 @@ internal class PageHolder(
 
     val title: String get() = if (launcher != null) LAUNCHER_TITLE else pageTitle(entry)
 
+    /** What a screen reader says of its card. */
+    val spoken: String get() = if (entry?.onMonitor == true) "$title, on the monitor" else title
+
     /** It has the whole of its place, with no margin or frame. Lays the page out again. */
     var full = false
         set(v) {
@@ -346,7 +349,7 @@ internal class PageHolder(
         }
         (launcher ?: page?.view)?.importantForAccessibility = if (asCard) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
         card?.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        contentDescription = if (asCard) title else null
+        contentDescription = if (asCard) spoken else null
         // The strip takes the touches in the overview: these are the screen reader's.
         setOnClickListener(if (asCard) OnClickListener { guard("strip: picking a page") { owner.picked(this) } } else null)
         isClickable = asCard

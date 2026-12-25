@@ -188,6 +188,15 @@ fun DrawScope.hideKeyboardGlyph(color: Color) {
     )
 }
 
+/** A screen on its stand: the window is on a monitor. */
+fun DrawScope.monitorGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawRoundRect(color, Offset(w / 8, w / 6), Size(w * 3 / 4, w / 2), CornerRadius(w * 0.08f), style)
+    drawLine(color, Offset(w / 2, w * 2 / 3), Offset(w / 2, w * 5 / 6), style.width)
+    drawLine(color, Offset(w / 3, w * 5 / 6), Offset(w * 2 / 3, w * 5 / 6), style.width, StrokeCap.Round)
+}
+
 /** A prompt: a chevron and a cursor. */
 fun DrawScope.terminalGlyph(color: Color) {
     val w = size.width

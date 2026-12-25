@@ -53,7 +53,9 @@ class WindowEntry(
     /** Closes it, or asks first; null when it can't be closed. */
     val close: (() -> Unit)? = null,
     /** Enters or leaves full screen; null when the window doesn't support it. */
-    val setFullscreen: ((Boolean) -> Unit)? = null
+    val setFullscreen: ((Boolean) -> Unit)? = null,
+    /** It shows on a monitor, and [page] is what works it from here. */
+    val onMonitor: Boolean = false
 )
 
 /** The [WindowKey.id] of guest window [id] from compositor [instance]: [id]s start over with the next compositor. */
