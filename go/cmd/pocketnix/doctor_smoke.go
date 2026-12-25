@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
+	ctl "github.com/nickolaj-jepsen/pocketnix/go/internal/control"
 )
 
 // smokeWaits bounds smoke's waits.
@@ -260,14 +261,12 @@ type smokeVM struct {
 }
 
 var (
-	dumpPhase  = regexp.MustCompile(`^state=\S+ phase=(\S+)`)
-	dumpEngine = regexp.MustCompile(`^engine gpu=(\S+) .*\bguestRam=(\S+)`)
-	dumpGUI    = regexp.MustCompile(`^gui connected=true ready=true`)
-	dumpApps   = regexp.MustCompile(`^gui apps=\[(.*?)\] recent=`)
-	// dumpReboots matches the line Vm.debugDump adds for VmEngine.guestReboots.
-	dumpReboots = regexp.MustCompile(`^guest reboots=(\d+)$`)
-	// phaseRunning matches the state line once the agent answered (VmPhase.Running).
-	phaseRunning = regexp.MustCompile(`^state=\S+ phase=Running\b`)
+	dumpPhase    = ctl.DumpPhase
+	dumpEngine   = ctl.DumpEngine
+	dumpGUI      = ctl.DumpGUI
+	dumpApps     = ctl.DumpApps
+	dumpReboots  = ctl.DumpReboots
+	phaseRunning = ctl.PhaseRunning
 )
 
 func parseVM(dump string) smokeVM {

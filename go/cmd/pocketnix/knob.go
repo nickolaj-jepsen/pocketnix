@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
+	ctl "github.com/nickolaj-jepsen/pocketnix/go/internal/control"
 )
 
 // knobInfo is one knob as the app's `knobs` method lists it; its field names
@@ -137,14 +138,7 @@ func (c control) setKnob(id, value string) error {
 	return nil
 }
 
-// vmStateField matches the dump's state (Vm.debugDump; the names are VmState's).
-var vmStateField = regexp.MustCompile(`^state=(\w+)`)
-
-// vmUp reports whether a dump shows the VM up or on its way up.
-func vmUp(dump string) bool {
-	m := vmStateField.FindStringSubmatch(dump)
-	return m != nil && (m[1] == "Running" || m[1] == "Starting")
-}
+func vmUp(dump string) bool { return ctl.VMUp(dump) }
 
 // firstLine is a dump's first line, the VM's state.
 func firstLine(dump string) string {

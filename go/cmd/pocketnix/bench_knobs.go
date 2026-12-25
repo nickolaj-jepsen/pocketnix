@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
+	ctl "github.com/nickolaj-jepsen/pocketnix/go/internal/control"
 )
 
 // knobArgs is --knob's values, in order.
@@ -43,7 +44,7 @@ type benchKnobs struct {
 }
 
 // guiUp matches a dump's GUI connection, what startPhone needs.
-const guiUp = "gui connected=true ready=true"
+const guiUp = ctl.GUIUp
 
 // startBenchKnobs refuses a bad --knob before anything changes, then applies
 // them and boots the VM if it was down, since a run needs it. Call restore

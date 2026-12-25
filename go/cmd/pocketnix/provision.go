@@ -23,6 +23,7 @@ import (
 	"syscall"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
+	ctl "github.com/nickolaj-jepsen/pocketnix/go/internal/control"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/image"
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/protocol"
 )
@@ -60,10 +61,10 @@ const (
 
 // These mirror ControlActivity and its ACTION_START, ACTION_STOP and ACTION_LAUNCH.
 const (
-	activityClass = "dev.nickolaj.pocketnix.ControlActivity"
+	activityClass = ctl.ActivityClass
 	actionStart   = "dev.nickolaj.pocketnix.action.START"
 	actionStop    = "dev.nickolaj.pocketnix.action.STOP"
-	actionLaunch  = "dev.nickolaj.pocketnix.action.DEBUG_LAUNCH"
+	actionLaunch  = ctl.ActionLaunch
 )
 
 // amStart sends action to pkg's ControlActivity, which keeps no history: a
@@ -71,8 +72,7 @@ const (
 // activity. Each of extras goes into the command line as it is, so a value that
 // isn't this CLI's own goes through adb.ShellQuote first. It returns am's stdout.
 func amStart(dev adb.Device, pkg, action string, extras ...string) (string, error) {
-	cmd := append([]string{"am start -n", pkg + "/" + activityClass, "-a", action}, extras...)
-	return dev.Shell(strings.Join(cmd, " "))
+	return ctl.AmStart(dev, pkg, action, extras...)
 }
 
 var avfPermissions = []string{
@@ -641,39 +641,7 @@ type provider struct {
 	authority string
 }
 
-var bundleField = regexp.MustCompile(`(\w+)=([^,}]*)`)
-
-// call runs a provider method and returns its result bundle; a bundle with
-// an "error" key is returned as an error. Each extra is `content`'s
-// <key>:<type>:<value>, e.g. "input:s:ls".
+// call delegates to internal/control.Provider.Call.
 func (p provider) call(method, arg string, extras ...string) (map[string]string, error) {
-	cmd := fmt.Sprintf("content call --uri content://%s --method %s", p.authority, method)
-	if arg != "" {
-		cmd += " --arg " + adb.ShellQuote(arg)
-	}
-	for _, e := range extras {
-		cmd += " --extra " + adb.ShellQuote(e)
-	}
-	out, err := p.dev.Shell(cmd)
-	if err != nil {
-		return nil, err
-	}
-	i := strings.Index(out, "Bundle[")
-	if i < 0 {
-		return nil, fmt.Errorf("provider %s: unexpected output %q", method, out)
-	}
-	bundle := out[i:]
-	// An error message may hold commas; it runs to the bundle's end.
-	if j := strings.Index(bundle, "error="); j >= 0 {
-		msg := bundle[j+len("error="):]
-		if k := strings.LastIndex(msg, "}]"); k >= 0 {
-			msg = msg[:k]
-		}
-		return nil, fmt.Errorf("provider %s: %s", method, strings.TrimSpace(msg))
-	}
-	res := map[string]string{}
-	for _, m := range bundleField.FindAllStringSubmatch(bundle, -1) {
-		res[m[1]] = strings.TrimSpace(m[2])
-	}
-	return res, nil
+	return ctl.Provider{Dev: p.dev, Authority: p.authority}.Call(method, arg, extras...)
 }

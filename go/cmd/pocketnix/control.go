@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nickolaj-jepsen/pocketnix/go/internal/adb"
+	ctl "github.com/nickolaj-jepsen/pocketnix/go/internal/control"
 )
 
 const controlUsage = `usage: pocketnix control [--serial <serial>] [--package <pkg>] <command> [flags] [args]
@@ -572,233 +572,63 @@ func parseArgs(fs *flag.FlagSet, args []string, n int) error {
 
 // inputExtras are the extras typing text and, if enter, Enter.
 func inputExtras(text string, enter bool) []string {
-	return []string{"input:s:" + escapeExtra(text), "enter:b:" + strconv.FormatBool(enter)}
+	return ctl.InputExtras(text, enter)
 }
 
-// escapeExtra escapes an extra's value for `content`, which takes a
-// backslash as escaping the next character and splits at unescaped colons.
 func escapeExtra(s string) string {
-	return strings.NewReplacer(`\`, `\\`, ":", `\:`).Replace(s)
+	return ctl.EscapeExtra(s)
 }
 
-// control is the app's ControlProvider.
+// control is the app's ControlProvider, delegating to internal/control.Client.
 type control struct {
 	provider
 }
 
-// dump reads the provider's dump: every tab, or tab (if >= 0) alone, with its
-// last lines (if > 0; the app's default otherwise).
-func (c control) dump(tab, lines int) (string, error) {
-	q := url.Values{}
-	if tab >= 0 {
-		q.Set("tab", strconv.Itoa(tab))
-	}
-	if lines > 0 {
-		q.Set("lines", strconv.Itoa(lines))
-	}
-	uri := "content://" + c.authority + "/dump"
-	if len(q) > 0 {
-		uri += "?" + q.Encode()
-	}
-	out, err := c.dev.Shell("content read --uri " + adb.ShellQuote(uri))
-	if err != nil {
-		return "", err
-	}
-	if msg, ok := strings.CutPrefix(out, "error: "); ok {
-		return "", fmt.Errorf("dump: %s", strings.TrimSpace(msg))
-	}
-	// Anything else that isn't a dump is `content` reporting a failure (no such provider, a refusal).
-	if !strings.HasPrefix(out, "state=") {
-		return "", fmt.Errorf("dump: %s", strings.TrimSpace(out))
-	}
-	return out, nil
+func (c control) client() ctl.Client {
+	return ctl.Client{Provider: ctl.Provider{Dev: c.dev, Authority: c.authority}, Poll: controlPoll}
 }
 
-// offers lists the app's port forward offers, one line per guest port.
-func (c control) offers() (string, error) {
-	res, err := c.call("offers", "")
-	if err != nil {
-		return "", err
-	}
-	out, err := url.QueryUnescape(res["offers"])
-	if err != nil {
-		return "", fmt.Errorf("offers: %w", err)
-	}
-	return out, nil
-}
-
-// shell reads the shell's strip, one line of JSON.
-func (c control) shell() (string, error) {
-	res, err := c.call("shell", "")
-	if err != nil {
-		return "", err
-	}
-	out, err := url.QueryUnescape(res["shell"])
-	if err != nil {
-		return "", fmt.Errorf("shell: %w", err)
-	}
-	return out, nil
-}
-
-// stats reads the app's GuiStats snapshot, one line of JSON.
-func (c control) stats() (string, error) {
-	out, err := c.dev.Shell("content read --uri " + adb.ShellQuote("content://"+c.authority+"/stats"))
-	if err != nil {
-		return "", err
-	}
-	out = strings.TrimSpace(out)
-	if msg, ok := strings.CutPrefix(out, "error: "); ok {
-		return "", fmt.Errorf("stats: %s", msg)
-	}
-	if !strings.HasPrefix(out, "{") {
-		return "", fmt.Errorf("stats: %s", out)
-	}
-	return out, nil
-}
+func (c control) dump(tab, lines int) (string, error) { return c.client().Dump(tab, lines) }
+func (c control) offers() (string, error)             { return c.client().Offers() }
+func (c control) shell() (string, error)              { return c.client().Shell() }
+func (c control) stats() (string, error)              { return c.client().Stats() }
 
 // controlPoll is how often a wait reads the dump again.
-var controlPoll = 500 * time.Millisecond
+var controlPoll = ctl.Poll
 
 // errNotYet is a wait's error when its condition didn't hold within the timeout.
-var errNotYet = errors.New("not within the timeout")
+var errNotYet = ctl.ErrNotYet
 
-// until polls dump(tab, lines) until done holds for it, and returns the last
-// dump either way: an error wrapping errNotYet after timeout, or ctx's error.
 func (c control) until(ctx context.Context, tab, lines int, timeout time.Duration, done func(dump string) bool) (string, error) {
 	return c.untilEvery(ctx, tab, lines, timeout, controlPoll, done)
 }
 
-// untilEvery is until, reading the dump every every.
 func (c control) untilEvery(ctx context.Context, tab, lines int, timeout, every time.Duration, done func(dump string) bool) (string, error) {
-	deadline := time.Now().Add(timeout)
-	for {
-		out, err := c.dump(tab, lines)
-		if err != nil {
-			return "", err
-		}
-		if done(out) {
-			return out, nil
-		}
-		if time.Now().After(deadline) {
-			return out, fmt.Errorf("%w (%s)", errNotYet, timeout)
-		}
-		select {
-		case <-ctx.Done():
-			return out, ctx.Err()
-		case <-time.After(every):
-		}
-	}
+	return c.client().UntilEvery(ctx, tab, lines, timeout, every, done)
 }
 
-// wait polls tab's dump until a transcript line matches re, and returns the
-// last dump either way.
 func (c control) wait(ctx context.Context, tab, lines int, re *regexp.Regexp, timeout time.Duration) (string, error) {
-	out, err := c.until(ctx, tab, lines, timeout, func(dump string) bool { return tabLine(dump, tab, re) != nil })
-	if errors.Is(err, errNotYet) {
-		err = fmt.Errorf("tab %d: no line matched %q within %s", tab, re, timeout)
-	}
-	return out, err
+	return c.client().Wait(ctx, tab, lines, re, timeout)
 }
 
-// tabLine is the submatches of the last line of tab's transcript in dump
-// that re matches, or nil.
 func tabLine(dump string, tab int, re *regexp.Regexp) []string {
-	prefix := fmt.Sprintf("|%d| ", tab)
-	var m []string
-	for _, l := range strings.Split(dump, "\n") {
-		if t, ok := strings.CutPrefix(l, prefix); ok {
-			if sm := re.FindStringSubmatch(t); sm != nil {
-				m = sm
-			}
-		}
-	}
-	return m
+	return ctl.TabLine(dump, tab, re)
 }
 
-// ownLine is the submatches of the first of dump's own lines (the state,
-// engine and gui lines, not a transcript's) that re matches, or nil.
 func ownLine(dump string, re *regexp.Regexp) []string {
-	for _, l := range strings.Split(dump, "\n") {
-		// Transcript lines are "|<tab>| …", and the updates log's "|log| …".
-		if strings.HasPrefix(l, "|") {
-			continue
-		}
-		if m := re.FindStringSubmatch(l); m != nil {
-			return m
-		}
-	}
-	return nil
+	return ctl.OwnLine(dump, re)
 }
 
-// waitDump polls the dump until one of its own lines matches re, and
-// returns that line's submatches and the last dump.
 func (c control) waitDump(ctx context.Context, re *regexp.Regexp, timeout time.Duration) ([]string, string, error) {
-	var m []string
-	// One transcript line per tab keeps the dump small; its own lines are all there.
-	out, err := c.until(ctx, -1, 1, timeout, func(dump string) bool {
-		m = ownLine(dump, re)
-		return m != nil
-	})
-	if errors.Is(err, errNotYet) {
-		err = fmt.Errorf("no dump line matched %q within %s", re, timeout)
-	}
-	return m, out, err
+	return c.client().WaitDump(ctx, re, timeout)
 }
 
-// close closes terminal tab id, hanging up what runs in it.
-func (c control) close(tab int) error {
-	_, err := c.call("close", strconv.Itoa(tab))
-	return err
-}
+func (c control) close(tab int) error { return c.client().Close(tab) }
 
-// guiWindow matches a dump's window line: its id and app.
-var guiWindow = regexp.MustCompile(`^gui window (\d+) '.*' app=(\S*) launch=`)
+var guiWindow = ctl.GUIWindow
 
-// windows are the ids of dump's GUI windows of app.
-func windows(dump, app string) map[string]bool {
-	ids := map[string]bool{}
-	for _, l := range strings.Split(dump, "\n") {
-		if m := guiWindow.FindStringSubmatch(l); m != nil && m[2] == app {
-			ids[m[1]] = true
-		}
-	}
-	return ids
-}
+func windows(dump, app string) map[string]bool { return ctl.Windows(dump, app) }
 
-// launch opens app as the launcher does (ControlActivity's DEBUG_LAUNCH)
-// and, unless timeout is 0, waits for a window of it that wasn't there
-// before and returns its dump line.
 func (c control) launch(ctx context.Context, app string, timeout time.Duration) (string, error) {
-	before, err := c.dump(-1, 1)
-	if err != nil {
-		return "", err
-	}
-	had := windows(before, app)
-	pkg := strings.TrimSuffix(c.authority, ".control")
-	// The extra mirrors ControlActivity.EXTRA_APP.
-	out, err := amStart(c.dev, pkg, actionLaunch, "--es app "+adb.ShellQuote(app))
-	if err != nil {
-		return "", err
-	}
-	// am reports a missing activity or package on stdout, exiting 0.
-	if strings.Contains(out, "Error") {
-		return "", fmt.Errorf("launch %s: %s", app, strings.TrimSpace(out))
-	}
-	if timeout == 0 {
-		return "", nil
-	}
-	var line string
-	_, err = c.until(ctx, -1, 1, timeout, func(dump string) bool {
-		for _, l := range strings.Split(dump, "\n") {
-			if m := guiWindow.FindStringSubmatch(l); m != nil && m[2] == app && !had[m[1]] {
-				line = l
-				return true
-			}
-		}
-		return false
-	})
-	if errors.Is(err, errNotYet) {
-		err = fmt.Errorf("launch %s: no new window within %s (is the phone unlocked, with pocketnix in front?)", app, timeout)
-	}
-	return line, err
+	return c.client().Launch(ctx, app, timeout)
 }
