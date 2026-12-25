@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
@@ -316,7 +317,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // The overview shows many pages, and none of them is in front.
         val window = store.strip.value.focusedKey?.takeIf { !ui.overview }?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
-        return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value))
+        val swipes = listOf(MenuEntry("shell.keyboard", "Hide keyboard") { hideKeyboard() }, MenuEntry("shell.overview", "Overview") { showOverview(true) })
+        return shellMenu(own.orEmpty(), host.menuEntries.value, guestRow(host.guestName.value, host.guestStatus.value), swipes.takeIf { chrome.footer }.orEmpty())
     }
 
     // --- The strip ---

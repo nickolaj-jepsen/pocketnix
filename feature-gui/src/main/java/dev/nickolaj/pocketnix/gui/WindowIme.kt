@@ -160,8 +160,8 @@ internal class WindowIme(
 
     /**
      * Opens the phone keyboard, on any window, or hides it when it's up.
-     * From a menu, whose popup holds window focus and so the IME, it
-     * happens once focus is back.
+     * From a menu, whose popup holds window focus, it happens once focus
+     * is back.
      */
     fun toggleKeyboard() = keyboard.toggle()
 

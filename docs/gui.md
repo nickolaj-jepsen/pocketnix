@@ -92,6 +92,8 @@ same way.
   menu has the state.
 - Banners, such as one about an agent that is late, lie over the top of the page in
   front. The launcher has them among its own content.
+- The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are
+  at its top, for what a swipe down and one up on the bar do.
 - The extra keys show above the on-screen keyboard and go away with it. So does the
   composer, which **Compose** in a terminal's menu opens.
 - Back goes to the page you were at before, wherever that is in the strip, and then to

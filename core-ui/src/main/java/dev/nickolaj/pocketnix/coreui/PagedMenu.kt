@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.coreui
 
+import android.view.WindowManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
@@ -13,11 +14,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import dev.nickolaj.pocketnix.core.guard
+
+// Takes the touches and Back, but not the phone's keyboard, which would close under it.
+private val KEEPS_KEYBOARD = PopupProperties(flags = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
 
 /**
  * A dropdown of [items], whose entries with children open as a page of
- * their own. [items] is read each time it opens.
+ * their own. [items] is read each time it opens. An open keyboard stays.
  */
 @Composable
 fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAction>) {
@@ -26,7 +31,7 @@ fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAc
     val top = remember(expanded) { if (expanded) items() else emptyList() }
     // One for each page: a page opens at its first entry, and the way back is to where the person was.
     val scrolls = remember(expanded) { HashMap<List<String>, ScrollState>() }
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, scrollState = scrolls.getOrPut(page) { ScrollState(0) }) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, scrollState = scrolls.getOrPut(page) { ScrollState(0) }, properties = KEEPS_KEYBOARD) {
         var shown = top
         for (label in page) shown = shown.firstOrNull { it.label == label }?.children ?: shown
         if (page.isNotEmpty()) {

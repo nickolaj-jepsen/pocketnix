@@ -27,6 +27,13 @@ class ShellMenuTest {
     }
 
     @Test
+    fun whatTheBarsSwipesDoComesOverThePagesOwn() {
+        val menu = shellMenu(listOf(entry("Size"), entry("Close")), app, "phone", bar = listOf(entry("Overview")))
+        assertEquals(listOf("Overview", "Size", "Close", "phone", "settings"), menu.map { it.label })
+        assertEquals(listOf("Size", "phone"), menu.filter { it.divided }.map { it.label })
+    }
+
+    @Test
     fun theRowHasTheStateInAWordOrTwo() {
         fun row(phase: VmPhase) = guestRow("This phone", GuestStatus(phase, boots = true))
         assertEquals("This phone · Stopped", row(VmPhase.Stopped))
