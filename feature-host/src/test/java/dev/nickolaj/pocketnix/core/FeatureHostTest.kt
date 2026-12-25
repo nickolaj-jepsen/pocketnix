@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.core
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
@@ -31,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
@@ -134,6 +136,26 @@ class FeatureHostTest {
         override val id = "absent"
         override fun attach(host: FeatureHost, scope: CoroutineScope) {}
         override fun detach(closeWindows: Boolean) {}
+    }
+
+    @Test
+    fun aWindowsKeysAreOfferedToTheMainScreensShell() {
+        val host = host(Agent(), emptyList())
+        val app = App(host)
+        val window = WindowKey("test", WindowKind.WINDOW, "i-1/4")
+        val e = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M)
+        val released = mutableListOf<KeyEvent>()
+        assertFalse("without a main screen", app.shellKey(e, window, released::add))
+        host.shell = KeyTaker { key, of, release ->
+            release(key)
+            of == window
+        }
+        assertTrue(app.shellKey(e, window, released::add))
+        assertSame("the window gets the releases", e, released.single())
+        host.shell = KeyTaker { _, _, _ -> false }
+        assertFalse(app.shellKey(e, window, released::add))
+        host.shell = KeyTaker { _, _, _ -> error("the shell failed") }
+        assertFalse("the key is the window's", app.shellKey(e, window, released::add))
     }
 
     @Test

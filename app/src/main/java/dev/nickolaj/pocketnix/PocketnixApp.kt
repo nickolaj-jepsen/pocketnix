@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.AppForeground
@@ -16,6 +17,7 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.GuiFeature
@@ -56,6 +58,8 @@ class PocketnixApp :
     override val app: AppInfo get() = vm.features.app
     override val knobs: KnobValues get() = vm.features.knobs
     override val appForeground: StateFlow<Boolean> get() = vm.features.appForeground
+
+    override fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = vm.features.shellKey(e, window, release)
 
     override fun <T : Feature> feature(type: KClass<T>): T? = vm.features.feature(type)
 

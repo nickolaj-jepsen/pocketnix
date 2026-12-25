@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import dev.nickolaj.pocketnix.core.KeyTaker
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -72,7 +73,9 @@ import kotlinx.coroutines.launch
  * The activity hands its lifecycle and keys on; everything is called on the main thread.
  */
 @SuppressLint("ViewConstructor")
-class ShellRoot(private val activity: ComponentActivity, private val host: ShellHost) : FrameLayout(activity) {
+class ShellRoot(private val activity: ComponentActivity, private val host: ShellHost) :
+    FrameLayout(activity),
+    KeyTaker {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "the shell failed", e) }
     )
@@ -646,8 +649,10 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         if (!disallowIntercept || !(reveal.waiting || strip.dragging)) super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
-    /** A key before any view gets it; whether it's the shell's. */
-    fun key(e: KeyEvent): Boolean {
+    /** A key of the shell's own Android window, before any view gets it; whether it's the shell's. */
+    fun key(e: KeyEvent): Boolean = key(e, null, ::dispatchKeyEvent)
+
+    override fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
         if (!down && e.action != KeyEvent.ACTION_UP) return false
         return when (val r = keys.key(e.keyCode, down, e.repeatCount > 0, modifiersOf(e.metaState))) {
@@ -660,9 +665,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
             is KeyResult.Act -> {
                 for (k in held.release(r.release, e.metaState)) {
-                    dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k.code, 0, k.metaState, e.deviceId, k.scanCode, 0, e.source))
+                    release(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k.code, 0, k.metaState, e.deviceId, k.scanCode, 0, e.source))
                 }
-                shellMove(r.action, store.strip.value, ui.overview, store.entries.value)?.let(::move)
+                shellMove(r.action, store.strip.value, ui.overview, store.entries.value, window)?.let(::move)
                 true
             }
         }

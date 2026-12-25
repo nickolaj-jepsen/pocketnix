@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.core
 
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import kotlin.reflect.KClass
@@ -58,7 +59,8 @@ interface Feature {
  * activities and providers in feature modules find their feature with
  * `(applicationContext as FeatureHost).feature<T>()`. Every member is safe
  * from any thread and from `attachBaseContext` on, before
- * `Application.onCreate`, since providers are created first.
+ * `Application.onCreate`, since providers are created first; only [shellKey] is
+ * the main thread's.
  */
 interface FeatureHost {
     /** Dials the active guest's agent; null while no guest runs. */
@@ -81,6 +83,12 @@ interface FeatureHost {
 
     /** True while an activity of ours other than a helper is started: Android lets only a visible app start activities. */
     val appForeground: StateFlow<Boolean>
+
+    /**
+     * Offers the shell a key that goes to [window] outside the main screen, before any view there gets it: see [KeyTaker.key].
+     * False without a main screen.
+     */
+    fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean
 
     /** The registered feature of [type], attached or not, or null if this build has none. */
     fun <T : Feature> feature(type: KClass<T>): T?

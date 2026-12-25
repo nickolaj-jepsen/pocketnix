@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.core
 
 import android.util.Log
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import kotlin.reflect.KClass
@@ -68,6 +69,11 @@ class Features(
         scope.launch { merge(control.link, running).collect { sync() } }
         scope.launch { control.events.collect { dispatch(it) } }
     }
+
+    /** The main screen's shell, while there is one. Main thread only. */
+    var shell: KeyTaker? = null
+
+    override fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = guard("the shell's key", false) { shell?.key(e, window, release) == true }
 
     override fun <T : Feature> feature(type: KClass<T>): T? = list.firstOrNull { type.java.isInstance(it) }?.let { type.java.cast(it) }
 
