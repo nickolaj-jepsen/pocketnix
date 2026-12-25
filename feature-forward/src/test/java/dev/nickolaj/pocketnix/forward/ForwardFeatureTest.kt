@@ -18,6 +18,7 @@ import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -120,7 +121,10 @@ class ForwardFeatureTest {
 
     private fun listeners(lan: Boolean, vararg ports: Int) = JSONObject().put("type", Wire.TYPE_PORT_LISTENERS).put("lan", lan).put("ports", JSONArray(ports.toList()))
 
-    private fun freePort() = ServerSocket(0).use { it.localPort }
+    // Below the ports the system hands out (`ip_local_port_range`), as another test's socket could get one before the forward does.
+    private fun freePort(): Int = generateSequence { Random.nextInt(20_000, 30_000) }.first { port ->
+        runCatching { ServerSocket(port, 1, bindAddress(lan = false)).close() }.isSuccess
+    }
 
     /** A remote's config opens nothing: its forward waits for an Allow, and then stays on the loopback though it asked for every address. */
     @Test
@@ -278,7 +282,7 @@ class ForwardFeatureTest {
 
     @Test
     fun aModuleForwardRelaysToTheGuestUntilTheGuestStops() {
-        val phonePort = ServerSocket(0).use { it.localPort }
+        val phonePort = freePort()
         val received = LinkedBlockingQueue<String>()
         val ended = CountDownLatch(1)
         val forwards = JSONArray().put(JSONObject().put("name", "web").put("guestPort", 80).put("hostPort", phonePort))
@@ -311,7 +315,7 @@ class ForwardFeatureTest {
     fun aStopClosesTheForwardsOffTheHostsThread() {
         val forwards = GatedForwards()
         val feature = feature(forwards = forwards)
-        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature), capabilities = ON_PHONE)
+        harness.start(forwarding(freePort()).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("open", forwards.next())
 
         val host = harness.onHost { Thread.currentThread() }
@@ -326,7 +330,7 @@ class ForwardFeatureTest {
         val forwards = GatedForwards()
         forwards.holdOpens = CountDownLatch(1)
         val feature = feature(forwards = forwards)
-        harness.start(forwarding(ServerSocket(0).use { it.localPort }).dialer, listOf(feature), capabilities = ON_PHONE)
+        harness.start(forwarding(freePort()).dialer, listOf(feature), capabilities = ON_PHONE)
         assertTrue(forwards.opening.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
 
         // The apply is past its cancellation: it will run whatever the stop does.
@@ -341,7 +345,7 @@ class ForwardFeatureTest {
     fun theNextAttachOpensOnlyOnceTheStopHasClosed() {
         val forwards = GatedForwards()
         val feature = feature(forwards = forwards)
-        val port = ServerSocket(0).use { it.localPort }
+        val port = freePort()
         harness.start(forwarding(port).dialer, listOf(feature), capabilities = ON_PHONE)
         assertEquals("open", forwards.next())
 
