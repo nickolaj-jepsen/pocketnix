@@ -17,7 +17,10 @@ private val Modifier.mask: Int
     }
 
 /** The release of a key, with the state after it. */
-internal data class KeyUp(val code: Int, val scanCode: Int, val metaState: Int)
+internal data class KeyUp(val code: Int, val scanCode: Int, val metaState: Int) {
+    /** Its event, at the time and from the keyboard of [e]. */
+    fun of(e: KeyEvent) = KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, code, 0, metaState, e.deviceId, scanCode, 0, e.source)
+}
 
 /** The modifier keys that the focused page saw go down, by the scan codes it knows them by. */
 internal class HeldKeys {

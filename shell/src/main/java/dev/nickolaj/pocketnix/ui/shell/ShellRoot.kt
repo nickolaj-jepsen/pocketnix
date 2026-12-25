@@ -81,8 +81,13 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     )
     private val store = host.strip
     private val back = ShellBack(activity, ::goBack)
-    private val keys = ShellKeys(SHELL_MODIFIERS)
-    private val held = HeldKeys()
+    private val shortcuts = Shortcuts(
+        strip = { store.strip.value },
+        overview = { ui.overview },
+        entries = { store.entries.value },
+        refocus = { strip.refocus(rootView.findFocus()) },
+        move = ::move
+    )
 
     private var density = resources.displayMetrics.density
     private var reveal = RevealGesture(density)
@@ -652,27 +657,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     /** A key of the shell's own Android window, before any view gets it; whether it's the shell's. */
     fun key(e: KeyEvent): Boolean = key(e, null, ::dispatchKeyEvent)
 
-    override fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean {
-        val down = e.action == KeyEvent.ACTION_DOWN
-        if (!down && e.action != KeyEvent.ACTION_UP) return false
-        return when (val r = keys.key(e.keyCode, down, e.repeatCount > 0, modifiersOf(e.metaState))) {
-            KeyResult.Pass -> {
-                held.passed(e.keyCode, e.scanCode, down)
-                if (window == null) strip.refocus(rootView.findFocus())
-                false
-            }
-
-            KeyResult.Swallow -> true
-
-            is KeyResult.Act -> {
-                for (k in held.release(r.release, e.metaState)) {
-                    release(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k.code, 0, k.metaState, e.deviceId, k.scanCode, 0, e.source))
-                }
-                shellMove(r.action, store.strip.value, ui.overview, store.entries.value, window)?.let(::move)
-                true
-            }
-        }
-    }
+    override fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean = shortcuts.key(e.action, e.keyCode, e.scanCode, e.repeatCount > 0, e.metaState, window) { release(it.of(e)) }
 
     private fun move(m: ShellMove) {
         when (m) {
