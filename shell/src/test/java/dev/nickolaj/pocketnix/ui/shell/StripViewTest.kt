@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.view.MotionEvent
 import android.view.View
 import androidx.compose.runtime.Composable
 import dev.nickolaj.pocketnix.core.FakeContext
@@ -707,6 +708,23 @@ class StripViewTest {
         view.release(0f)
         assertEquals(listOf("held", "keyboard stays", "settled a"), told)
         assertFalse(page("b").flags.focused)
+    }
+
+    @Test
+    fun aTouchHeldAtTheEdgeIsNotForThePageThatTookItsPagesPlace() {
+        start("abc", at = "b")
+        // The JVM's stub has a constructor, which Android's own hides.
+        val touch = MotionEvent::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+
+        fun held(meanwhile: () -> Unit): Boolean {
+            assertTrue(view.hold.down(touch, 5f, 500f, 1000f, finger = true, enabled = true))
+            meanwhile()
+            view.hold.end()
+            return view.hold.lost
+        }
+        assertFalse("the same page still stands there", held { show() })
+        assertTrue(held { swap("b") })
+        assertFalse("a neighbour's isn't touched", held { swap("a") })
     }
 
     @Test

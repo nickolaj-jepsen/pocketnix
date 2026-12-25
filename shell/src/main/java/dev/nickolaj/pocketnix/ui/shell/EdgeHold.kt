@@ -3,7 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 /**
  * Keeps the events of a touch that begins at the strip's edge from the page until it's known whose it is. A page that heard the
  * start of a swipe would act on it: a guest's program closes its popup at a touch beside it. One touch at a time, in pixels.
- * [page] is the one that a touch would go to at the moment; null while none would get it.
+ * [page] is the live view that a touch would go to at the moment; null while none would get it.
  */
 class EdgeHold<E>(density: Float, private val page: () -> Any?) {
     private val edge = EdgeGesture(density)
@@ -50,6 +50,7 @@ class EdgeHold<E>(density: Float, private val page: () -> Any?) {
     /** Forgets the touch, which was taken away. Gives what nobody is to hear of. */
     fun drop(): List<E> = held.toList().also {
         held.clear()
+        began = null
         edge.stop()
     }
 

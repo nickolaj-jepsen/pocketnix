@@ -16,7 +16,7 @@ internal class StripTouchHandler(
     private val postDelayed: (Runnable, Long) -> Unit,
     private val removeCallbacks: (Runnable) -> Unit,
     private val superDispatch: (MotionEvent) -> Boolean,
-    private val touchable: () -> PageHolder?,
+    private val touched: () -> Any?,
     private val leftInset: () -> Int,
     private val width: () -> Int,
     private val closeAt: () -> Float,
@@ -27,7 +27,7 @@ internal class StripTouchHandler(
     private val onAction: (StripAction) -> Unit
 ) {
     val touch = StripTouch(density)
-    val hold = EdgeHold<MotionEvent>(density, touchable)
+    val hold = EdgeHold<MotionEvent>(density, touched)
     private val holdEnds = Runnable { guard("strip: the edge's touch") { handOn(hold.end()) } }
     private var velocity: VelocityTracker? = null
 
@@ -51,7 +51,7 @@ internal class StripTouchHandler(
     private fun holds(e: MotionEvent): Boolean {
         arrive()
         // It catches a strip that moves, and in the overview no page gets a touch.
-        val may = swipes() && touchable() != null
+        val may = swipes() && touched() != null
         if (!hold.down(MotionEvent.obtain(e), e.x - leftInset(), e.y, width().toFloat(), finger(e), may)) return false
         postDelayed(holdEnds, (EdgeHold.LONGEST_MS - (SystemClock.uptimeMillis() - e.eventTime)).coerceAtLeast(0))
         return true

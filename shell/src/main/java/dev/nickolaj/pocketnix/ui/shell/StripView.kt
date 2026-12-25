@@ -105,7 +105,7 @@ class StripView(
         postDelayed = ::postDelayed,
         removeCallbacks = ::removeCallbacks,
         superDispatch = { super.dispatchTouchEvent(it) },
-        touchable = ::touchable,
+        touched = ::touched,
         leftInset = { laid.page.left },
         width = { geometry.width.toInt() },
         closeAt = { geometry.height * motion.zoom * CLOSE_PART },
@@ -591,8 +591,10 @@ class StripView(
     /** A swipe from an edge is the strip's. */
     internal val swipes: Boolean get() = edges && pages.getOrNull(rested).let { it?.full != true && it?.page?.edgeSwipes != false }
 
-    /** The page that a touch goes to. */
-    private fun touchable(): PageHolder? = pages.getOrNull(rested)?.takeIf { !motion.moving && !overview }
+    /** What a touch goes to: the live view of the page in front, or the holder that stands there without one. */
+    private fun touched(): Any? = pages.getOrNull(rested)?.takeIf { !motion.moving && !overview }?.let { it.page ?: it }
+
+    internal val hold: EdgeHold<MotionEvent> get() = touchHandler.hold
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean = touchHandler.dispatchTouchEvent(e)
 
@@ -659,7 +661,7 @@ class StripView(
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = guard("strip: intercept", false) {
         touchHandler.touched(ev)
-        (touchHandler.touch.taken || touchHandler.hold.swipe) && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
+        (touchHandler.touch.taken || hold.swipe) && ev.actionMasked != MotionEvent.ACTION_UP && ev.actionMasked != MotionEvent.ACTION_CANCEL
     }
 
     // A page that scrolls sideways mustn't keep the strip from its edge.
@@ -672,7 +674,7 @@ class StripView(
         // The first event has been through onInterceptTouchEvent.
         if (event.actionMasked != MotionEvent.ACTION_DOWN) {
             touchHandler.touched(event)
-        } else if (!touchHandler.touch.taken && !touchHandler.hold.swipe) {
+        } else if (!touchHandler.touch.taken && !hold.swipe) {
             Log.i(TAG, "no page took the touch at ${event.x.toInt()},${event.y.toInt()}")
         }
         true
