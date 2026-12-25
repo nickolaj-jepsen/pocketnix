@@ -135,9 +135,11 @@ agent and the app each list theirs.
   `mainUiOrder` in `:app` holds it. The main screen is `ShellRoot` (in `:shell`),
   a strip of the `FeatureUi.windows`; their order is `StripStore`'s, as it
   follows where each window came from and is kept for each guest. Features ask
-  the strip to focus a window via `FeatureUi.focusRequests`; `WindowEntry.setFullscreen`
-  and `MenuEntry.appWide` let `:shell` handle fullscreen toggles and app-wide
-  menu entries without knowing feature types.
+  the strip to focus a window via `FeatureUi.focusRequests`; `WindowEntry.setFullscreen`,
+  `WindowEntry.setOnMonitor` and `MenuEntry.appWide` let `:shell` handle fullscreen
+  toggles, moves to a monitor and app-wide menu entries without knowing feature types.
+  A window outside the main screen offers its keys to the shell's shortcuts through
+  `FeatureHost.shellKey`.
 - Stats: a feature may override `Feature.stats` to expose debug metrics under
   its id in `DebugDiagnostics.debugStats` (`ControlProvider /stats`).
 - What a feature keeps of the active guest beyond its link follows a switch
