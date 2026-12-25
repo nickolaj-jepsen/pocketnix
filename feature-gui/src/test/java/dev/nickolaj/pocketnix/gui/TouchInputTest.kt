@@ -233,7 +233,9 @@ class TouchInputTest {
         assertEquals(listOf("motion 100,200", "right down 100,200", "right up 100,200"), frames)
     }
 
-    private fun trackpad(feel: TrackpadFeel = TrackpadFeel(), moved: () -> Unit = {}) = TrackpadGestures(window, send, zoom, {}, timer, slop, { 1000 to 2000 }, feel, moved)
+    private var bounds = 1000 to 2000
+
+    private fun trackpad(feel: TrackpadFeel = TrackpadFeel(), moved: () -> Unit = {}) = TrackpadGestures(window, send, zoom, {}, timer, slop, { bounds }, feel, moved)
 
     @Test
     fun theTrackpadMovesTheCursorByTheFingersMotionAndClicksThere() {
@@ -258,6 +260,19 @@ class TouchInputTest {
         g.on(ev(MotionEvent.ACTION_DOWN, p(0, 0, 0)))
         g.on(ev(MotionEvent.ACTION_MOVE, p(0, -5000, 5000)))
         assertEquals(0f to 1999f, g.x to g.y)
+    }
+
+    @Test
+    fun aWindowThatShrinksKeepsTheTrackpadCursorInside() {
+        val g = trackpad()
+        g.clamp()
+        assertEquals("a cursor with no place yet has none to correct", emptyList<String>(), frames)
+        g.place()
+        g.clamp()
+        assertEquals(listOf("motion 500,1000"), frames)
+        bounds = 1000 to 900
+        g.clamp()
+        assertEquals(listOf("motion 500,1000", "motion 500,899"), frames)
     }
 
     @Test

@@ -456,6 +456,15 @@ internal class TrackpadGestures(
         val dy = (t.ys[0] - lastY) / zoom.scale * feel.speed
         lastX = t.xs[0]
         lastY = t.ys[0]
+        moveBy(dx, dy)
+    }
+
+    /** The window's bounds changed: brings a cursor that's out of them back in. */
+    fun clamp() {
+        if (!x.isNaN()) moveBy(0f, 0f)
+    }
+
+    private fun moveBy(dx: Float, dy: Float) {
         val (w, h) = bounds()
         val nx = (x + dx).coerceIn(0f, (w - 1).coerceAtLeast(0).toFloat())
         val ny = (y + dy).coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat())

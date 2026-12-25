@@ -321,9 +321,10 @@ class WindowSurface internal constructor(
         pushState()
     }
 
+    private val trackpadMode: Boolean get() = remote != null || session.inputMode(id) == InputMode.TRACKPAD
+
     /** The input mode may have changed: Trackpad mode's cursor, which a monitor's window always has, shows or goes. */
     private fun settingsChanged() {
-        val trackpadMode = remote != null || session.inputMode(id) == InputMode.TRACKPAD
         if (trackpadMode && width > 0) trackpad.place()
         cursorView.visibility = if (trackpadMode && !mouse && session.drawsCursor) View.VISIBLE else View.GONE
         placeCursor()
@@ -370,6 +371,7 @@ class WindowSurface internal constructor(
         val l = layers ?: return
         val (cw, ch) = session.contentSize(id)
         zoom.layout(width, height, cw, ch)
+        if (trackpadMode) trackpad.clamp()
         place()
         if (bound()) session.attach(host, l.zoom, max(width, cw), max(height, ch))
     }
