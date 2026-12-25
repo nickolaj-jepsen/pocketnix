@@ -10,6 +10,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.CorrectionInfo
@@ -67,6 +68,9 @@ internal class WindowIme(
     private var generation = 0
     private var batch = 0
 
+    // The window the keyboard was shown in, for a hide after the view left it.
+    private var insets: WindowInsetsController? = null
+
     private val keyboard = WindowKeyboard(
         object : WindowKeyboard.Phone {
             override val up get() = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
@@ -76,11 +80,12 @@ internal class WindowIme(
             }
 
             override fun show() {
+                insets = view.windowInsetsController
                 imm.showSoftInput(view, 0)
             }
 
             override fun hide() {
-                imm.hideSoftInputFromWindow(view.windowToken, 0)
+                if (view.isAttachedToWindow) imm.hideSoftInputFromWindow(view.windowToken, 0) else insets?.hide(WindowInsets.Type.ime())
             }
 
             override fun post(delayMs: Long, block: () -> Unit) {
