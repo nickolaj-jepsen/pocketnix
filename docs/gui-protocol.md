@@ -547,9 +547,12 @@ its zoom transform before sending it.
   lost it. One for a key that isn't pressed in `window` does nothing. A key
   held in a dialog as it changes windows is pressed in both.
 - MODIFIERS is Android's `metaState` as is. The app sends it before the KEY of
-  a hardware key's press, and only when the guest hasn't heard it: a layout may
-  have Ctrl on KEY 58, and each MODIFIERS would let go of it. On a new
-  connection the guest has heard nothing.
+  a hardware key's press and after that of its release, and only when the guest
+  hasn't heard it: a layout may have Ctrl on KEY 58, and each MODIFIERS would
+  let go of it. On a new connection the guest has heard nothing.
+- What the app types itself, as KEY or `text`, has a MODIFIERS before it that
+  adds what the app's own keys hold, such as Ctrl, and one after it that takes
+  that back, each only when it's new to the guest.
 - The compositor turns a lock on or off by tapping its key, KEY 58 for caps
   lock and 69 for num lock, and only where that key toggles the lock, both by
   itself and with what's held. In a layout with something else there (Ctrl,
@@ -560,10 +563,10 @@ its zoom transform before sending it.
   Android cancels goes alone, as its `metaState` is the press's.
 - A window that gains focus gets the locks alone, as no event has said what's
   held.
-- A mouse button, drag or scroll sends MODIFIERS first when the modifiers held
-  with it are new to the window. A lock alone doesn't count, nor does nothing
-  held where another window got the last MODIFIERS: a plain click would move
-  the keyboard focus.
+- A mouse button, drag or scroll, or a finger, sends MODIFIERS first when the
+  modifiers held with it are new to the window. A lock alone doesn't count, nor
+  does nothing held where another window got the last MODIFIERS: a plain click
+  would move the keyboard focus.
 - Android's Alt is on for AltGr too. While the right Alt (KEY 100) is pressed
   and has level 3 on in the guest's layout, the compositor ignores bit 2,
   unless the left Alt (KEY 56) is pressed as well. For a key pressed with an

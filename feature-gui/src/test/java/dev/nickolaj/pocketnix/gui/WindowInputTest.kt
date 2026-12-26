@@ -15,13 +15,22 @@ class WindowInputTest {
     private val input = WindowInput(window, { types += it[0].toInt() }, { 1f }, Zoom(), guest)
 
     /** The stubs' MotionEvent answers 0 to everything: a press with nothing held. */
-    private fun click() = input.motion(MotionEvent::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance())
+    private val press = MotionEvent::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+
+    private fun click() = input.motion(press)
 
     @Test
     fun aClickFirstLetsGoOfAModifierReleasedElsewhere() {
         guest.tell(window, GuiWire.MOD_CTRL)
         click()
         assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.POINTER_BUTTON), types)
+    }
+
+    @Test
+    fun aTouchFirstLetsGoOfAModifierReleasedElsewhere() {
+        guest.tell(window, GuiWire.MOD_CTRL)
+        input.finger(press) { types += GuiWire.TOUCH_DOWN }
+        assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.TOUCH_DOWN), types)
     }
 
     @Test

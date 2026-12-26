@@ -36,7 +36,7 @@ internal class Touches(
 }
 
 /** What one input mode does with touches. */
-internal interface TouchMode {
+internal fun interface TouchMode {
     fun on(t: Touches)
 }
 

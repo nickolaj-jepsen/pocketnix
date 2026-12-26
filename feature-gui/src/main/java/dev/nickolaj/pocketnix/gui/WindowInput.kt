@@ -56,7 +56,13 @@ internal class WindowInput(
         return true
     }
 
-    /** A modifier for a click or a scroll may be held, or let go, while another window has the keyboard: only the mouse's event tells. */
+    /** A touchscreen's event, whose gestures are [mode]'s. */
+    fun finger(e: MotionEvent, mode: TouchMode) {
+        modifiers(e.actionMasked, e.metaState)
+        mode.on(Touches.of(e))
+    }
+
+    /** A modifier for a click or a scroll may be held, or let go, while another window has the keyboard: only the mouse's or the finger's event tells. */
     internal fun modifiers(action: Int, metaState: Int) {
         when (action) {
             // MODIFIERS takes the guest's keyboard focus along, which hovering mustn't.

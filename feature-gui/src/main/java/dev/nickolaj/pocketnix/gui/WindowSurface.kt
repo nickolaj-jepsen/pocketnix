@@ -228,7 +228,7 @@ class WindowSurface internal constructor(
     private fun padTouch(e: MotionEvent): Boolean {
         if (!finger(e)) return false
         mouse(false)
-        trackpad.on(Touches.of(e))
+        input.finger(e, trackpad)
         return true
     }
 
@@ -244,7 +244,7 @@ class WindowSurface internal constructor(
             InputMode.POINTER -> pointer
             InputMode.TRACKPAD -> trackpad
         }
-        return { e -> m.on(Touches.of(e)).let { true } }
+        return { e -> input.finger(e, m).let { true } }
     }
 
     /** The user's fingers moved the zoom. */
