@@ -221,6 +221,20 @@ class HardwareKeysTest {
         assertEquals("no Alt stays", listOf("H up"), sent { s.release(Key.H, ALT_GR) })
     }
 
+    /** The side that lost the focus had AltGr's release cancelled, and the other hears only its repeats. */
+    @Test
+    fun aCharacterUnderAnAltGrHeldWhileTheFocusMovesHasAltGrAndNoAlt() {
+        val s = Surface()
+        s.press(Key.ALT_GR, ALT_GR)
+        val moved = sent {
+            s.release(Key.ALT_GR, ALT_GR, cancelled = true)
+            s.press(Key.ALT_GR, ALT_GR, repeat = true)
+            s.press(Key.H, ALT_GR)
+            s.release(Key.H, ALT_GR)
+        }
+        assertEquals(listOf("ALT_GR up", "mods 0", "ALT_GR down", "H down", "ALT_GR up", "H up"), moved)
+    }
+
     @Test
     fun aKeyTheGuestHasNoCodeForIsLeftToAndroid() {
         assertNull(HardwareKeys(7, guest).key(KeyEvent.KEYCODE_UNKNOWN, 0, down = true, metaState = 0, downTime = 1))
