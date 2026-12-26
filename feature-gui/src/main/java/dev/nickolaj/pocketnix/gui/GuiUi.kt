@@ -16,6 +16,7 @@ import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
 import dev.nickolaj.pocketnix.core.guestLifecycle
+import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.ShellPage
@@ -33,6 +34,9 @@ import kotlinx.coroutines.launch
 const val MENU_DESKTOP = "gui.desktop"
 const val BANNER_MONITOR = "gui.monitor"
 private const val DIALOG_CLOSE_DESKTOP = "gui.close-desktop"
+
+/** The most of a window's title in a banner, in characters. */
+private const val TITLE_MAX = 40
 
 /** The GUI's ⋮ entries. */
 fun guiMenuEntries(desktop: Boolean, openDesktop: () -> Unit = {}): List<MenuEntry> = buildList {
@@ -83,14 +87,17 @@ class GuiUi(
         .map { listOfNotNull(it?.let(::monitorBanner)) }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    // By its title, as in the overview no window is in front.
     private fun monitorBanner(front: WindowKey) = Banner(
         BANNER_MONITOR,
-        "Show this window on the monitor?",
+        "Show ${peerText(entry(front)?.title.orEmpty(), TITLE_MAX).ifEmpty { "this window" }} on the monitor?",
         listOf(
-            UiAction("Show") { windows.value.entries.firstOrNull { it.key == front }?.setOnMonitor?.invoke(true) },
+            UiAction("Show") { entry(front)?.setOnMonitor?.invoke(true) },
             UiAction("Not now") { backends.wayland.declineMonitor() }
         )
     )
+
+    private fun entry(key: WindowKey): WindowEntry? = windows.value.entries.firstOrNull { it.key == key }
 
     /** Reads the state as it is, all at once: `complete` with a list from another moment would lose places in the strip. */
     private fun windowList(): WindowList {

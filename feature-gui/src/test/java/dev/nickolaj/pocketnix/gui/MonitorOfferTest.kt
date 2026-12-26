@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -82,6 +83,15 @@ class MonitorOfferTest : SessionRig() {
         assertNull(offer())
         front(foot)
         assertNull("the monitor has a window", offer())
+    }
+
+    @Test
+    fun theOfferNamesItsWindow() {
+        settle { toplevel(TERM, "a".repeat(500)) }
+        plugIn()
+        assertTrue("foot" in checkNotNull(offer()).text)
+        front(term)
+        assertTrue("a title can be any length", checkNotNull(offer()).text.length < 100)
     }
 
     @Test
