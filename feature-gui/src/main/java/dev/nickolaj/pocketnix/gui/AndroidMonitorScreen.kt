@@ -13,9 +13,11 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -198,6 +200,12 @@ internal class AndroidMonitorScreen(private val app: Context, private val sessio
 }
 
 /**
+ * Whether one of the app's [windows] with the keys is that of [decor], or one over it such as a menu. Another task's doesn't
+ * count: Android would give a presentation to that task, and end it along with that.
+ */
+internal fun hasKeys(decor: View, windows: List<View>): Boolean = windows.any { it.hasWindowFocus() && it.applicationWindowToken == decor.windowToken }
+
+/**
  * The shell's task, which Android gives a presentation of ours to. Its end,
  * or a move to the monitor, takes the presentation away without a word, so
  * this watches for both and calls [lost]. Main thread only.
@@ -229,7 +237,9 @@ private class ShellTask(private val app: Context, private val lost: () -> Unit) 
 
     /** Brings the task to the front on the phone, and the keys with it, unless they're there. */
     fun takeFocus() {
-        val a = activity?.takeUnless { it.hasWindowFocus() } ?: return
+        val a = activity ?: return
+        // A move to the front while its menu has the keys can lose them to the monitor's launcher.
+        if (hasKeys(a.window.decorView, WindowInspector.getGlobalWindowViews())) return
         app.getSystemService(ActivityManager::class.java).appTasks.firstOrNull { t -> runCatching { t.taskInfo.taskId }.getOrNull() == a.taskId }?.moveToFront()
     }
 
