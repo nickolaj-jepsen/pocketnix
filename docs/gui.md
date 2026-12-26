@@ -185,10 +185,10 @@ same way.
 
 ## On a monitor
 
-Plug in a monitor with a guest window in front, and a banner offers to show it there. Once
-you've said **Not now**, or taken a window back to the phone, the banner waits for the next
-time you plug one in. A window's menu has **Show on monitor** too, and Ctrl+Alt+M does the
-same for the page in front. The window fills the monitor. Its page stays where it was in
+Plug in a monitor with a guest window's page in front, and a banner offers to show it there.
+Once you've said **Not now**, or taken a window back to the phone, the banner waits for the
+next time you plug one in. A window's menu has **Show on monitor** too, and Ctrl+Alt+M does
+the same for the page in front. The window fills the monitor. Its page stays where it was in
 the strip and becomes the window's trackpad and keyboard:
 
 - One finger moves the cursor and a tap clicks. A long press right-clicks, or
@@ -197,7 +197,8 @@ the strip and becomes the window's trackpad and keyboard:
 - The bar's keyboard button and the extra keys type into the window, and a text field in
   the app opens the phone keyboard too. Typing doesn't resize the window on the monitor.
 - With Android's navigation buttons, a swipe from the screen's side moves the cursor, not the
-  strip. A swipe along the bar goes to another page, and Back to the one before.
+  strip. With gesture navigation it's Android's Back, so begin a stroke away from the side. A
+  swipe along the bar goes to another page, and Back to the one before.
 
 You can use other pages, or leave pocketnix, and the window stays on the monitor. The page
 list and the overview mark it. Removing pocketnix from Recents takes it off the monitor, as
@@ -208,11 +209,11 @@ A hardware keyboard types where you last touched or clicked. A click on the moni
 its keys to the window there, whatever the phone shows, and a touch on the phone brings them
 back. The shell's shortcuts work from both sides. Back on the monitor does nothing.
 
-Android's status bar and taskbar are hidden on the monitor. With a mouse, its top or bottom
-edge brings them in over the window for a moment. **Show Android's bars** in the window's
-menu keeps them, the window getting the room that's left, and pocketnix remembers it. A
-full-screen window hides them all the same; full screen there leaves the phone's screen
-as it is.
+Android's status bar and taskbar are hidden on the monitor, but on Android 16 only while the
+keys go there. With a mouse, its top or bottom edge brings them in over the window for a
+moment. **Show Android's bars** in the window's menu keeps them, the window getting the room
+that's left, and pocketnix remembers it. A full-screen window hides them all the same; full
+screen there leaves the phone's screen as it is.
 
 **Show on phone** in the menu, Ctrl+Alt+M or unplugging the monitor brings the window back to
 its page, with its app still running. If the same monitor is back within a few seconds, as
