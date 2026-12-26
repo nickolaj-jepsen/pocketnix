@@ -3,7 +3,7 @@
 Wayland apps in the guest show beside the terminals. The app's main screen, the
 [shell](#the-shell), is one strip of pages: every terminal and guest window, with
 the launcher last. A window can also have an Android task of its own (a freeform
-window when docked).
+window in Android's desktop mode).
 
 ```nix
 pocketnix.guest.gui = {

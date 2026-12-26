@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Manages the shortcut-launch splash state machine for [GuiWindowActivity], keeping the activity itself focused
- * on hosting popped-out and docked guest windows.
+ * on hosting popped-out guest windows.
  */
 internal class WindowSplashHost(
     private val activity: GuiWindowActivity,

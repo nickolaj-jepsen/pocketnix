@@ -24,7 +24,7 @@ import dev.nickolaj.pocketnix.coreui.RevealGesture
 import kotlin.math.max
 
 /**
- * The view a guest window shows in, for either host: its layers, its size
+ * The view a guest window shows in, for any host: its layers, its size
  * and scale (the size preset and the automatic fit), its zoom, the touches,
  * mouse events and keys that reach it, and its phone keyboard. Main thread
  * only.
@@ -151,8 +151,8 @@ class WindowSurface internal constructor(
             }
             relayout()
             settingsChanged()
-            // Docked moves and resizes come as two sizes in a row (the caption inset lands second), and
-            // the keyboard resizes a page in steps.
+            // A freeform window's moves and resizes come as two sizes in a row (the caption inset lands second),
+            // and the keyboard resizes a page in steps.
             if (resized) {
                 main.removeCallbacks(push)
                 main.postDelayed(push, RESIZE_DEBOUNCE_MS)

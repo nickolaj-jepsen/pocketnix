@@ -89,8 +89,9 @@ fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows
 
 /**
  * A guest window popped out of the strip: its own document task, so it has
- * its own Recents card and, docked, its own freeform window. The session
- * owns the window; this only shows it while Android keeps the activity.
+ * its own Recents card and, in Android's desktop mode, its own freeform
+ * window. The session owns the window; this only shows it while Android keeps
+ * the activity.
  *
  * Opened for an app instead (a home-screen shortcut, `ControlActivity`), it
  * first shows a splash: it boots the VM if needed, launches the app and
