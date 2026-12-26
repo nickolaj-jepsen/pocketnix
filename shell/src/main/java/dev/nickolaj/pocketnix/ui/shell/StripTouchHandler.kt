@@ -23,6 +23,7 @@ internal class StripTouchHandler(
     private val swipes: () -> Boolean,
     private val moving: () -> Boolean,
     private val overview: () -> Boolean,
+    private val verticalWorkspaces: () -> Boolean = { false },
     private val arrive: () -> Unit,
     private val onAction: (StripAction) -> Unit
 ) {
@@ -90,7 +91,7 @@ internal class StripTouchHandler(
         velocity = VelocityTracker.obtain()
         lifting = false
         arrive()
-        val action = touch.down(e.x - leftInset(), e.y, width().toFloat(), finger(e), swipes(), moving(), overview())
+        val action = touch.down(e.x - leftInset(), e.y, width().toFloat(), finger(e), swipes(), moving(), overview(), verticalWorkspaces())
         if (touch.waiting) Log.i(TAG, "a touch at the edge, ${e.x.toInt()},${e.y.toInt()} of ${width()}")
         return action
     }

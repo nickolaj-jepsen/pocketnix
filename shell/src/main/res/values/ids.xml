@@ -2,6 +2,7 @@
 <resources>
     <!-- The shell's composed views: each keeps its saved state under its own id. -->
     <item name="shell_launcher" type="id" />
+    <item name="shell_workspaces" type="id" />
     <item name="shell_pane" type="id" />
     <item name="shell_bar" type="id" />
     <item name="shell_footer" type="id" />

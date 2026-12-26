@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.Glyph
@@ -77,22 +79,24 @@ import dev.nickolaj.pocketnix.ui.GuestNeeds
 /** The strip's last page: the guest's state and what it needs, new terminals, and the guest's apps. */
 @Composable
 internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
-    val gui = remember(vm) { vm.features.requireFeature<GuiFeature>() }
+    val currentSession by vm.currentSession.collectAsState()
+    val gui = currentSession.parts.gui
     val session = gui.session
     val context = LocalContext.current
     val status by vm.status.collectAsState()
     val guest by vm.active.guest.collectAsState()
+    val workspaces by vm.workspaces.collectAsState()
     val capabilities by vm.active.capabilities.collectAsState()
     val verdict by vm.readiness.verdict.collectAsState()
     val prompts by vm.ui.requirements.collectAsState()
     val banners by vm.ui.banners.collectAsState()
-    val config by vm.control.config.collectAsState()
+    val config by currentSession.control.config.collectAsState()
     val ready by session.ready.collectAsState()
     val backend by gui.backends.active.collectAsState()
     val revision by session.catalog.revision.collectAsState()
-    val openings by vm.appOpener.openings.collectAsState()
-    val told by vm.appOpener.told.collectAsState()
-    val strip = vm.strip.strip.collectAsState()
+    val openings by currentSession.appOpener.openings.collectAsState()
+    val told by currentSession.appOpener.told.collectAsState()
+    val strip = currentSession.strip.strip.collectAsState()
     val inFront by remember { derivedStateOf { strip.value.focus == Focus.Launcher } }
     val listed = remember(revision) { session.catalog.apps.isNotEmpty() }
     // Before the agent sends a config, the app's own selections say so.
@@ -122,7 +126,16 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             list = list
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                GuestLine(guest.name, header, inFront, { vm.appUi.showStatus() }, { vm.appUi.askStop() })
+                GuestLine(
+                    name = guest.name,
+                    header = header,
+                    animated = inFront,
+                    workspaces = workspaces,
+                    onSwitch = { id -> vm.activate(id) },
+                    onHosts = { vm.appUi.showGuests() },
+                    onStatus = { vm.appUi.showStatus() },
+                    onStop = { vm.appUi.askStop() }
+                )
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
                 if (header.banners.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (b in header.banners) BannerLine(b) }
                 if (header.needs) Column { GuestNeeds(verdict, prompts) }
@@ -135,9 +148,18 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     }
 }
 
-/** The guest's [name] and state, which a tap opens in full, and while it runs what stops it. */
+/** The guest's [name] and state: opens a 1-tap host switcher when multiple hosts exist, or details directly for a single host. */
 @Composable
-private fun GuestLine(name: String, header: LauncherHeader, animated: Boolean, onStatus: () -> Unit, onStop: () -> Unit) {
+private fun GuestLine(
+    name: String,
+    header: LauncherHeader,
+    animated: Boolean,
+    workspaces: List<WorkspaceSummary>,
+    onSwitch: (String) -> Unit,
+    onHosts: () -> Unit,
+    onStatus: () -> Unit,
+    onStop: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val light = when (header.light) {
         Light.OFF -> colors.outline
@@ -156,28 +178,70 @@ private fun GuestLine(name: String, header: LauncherHeader, animated: Boolean, o
     } else {
         1f
     }
+    val multi = workspaces.size > 1
+    var switcherOpen by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerLow) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clickable(onClickLabel = "Show details") { guard("opening the status", onStatus) }
-                    .heightIn(min = 56.dp)
-                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.size(10.dp).alpha(dotAlpha).background(light, CircleShape))
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        header.status,
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+            Box(Modifier.weight(1f)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(onClickLabel = if (multi) "Switch host" else "Show details") {
+                            if (multi) switcherOpen = true else guard("opening the status", onStatus)
+                        }
+                        .heightIn(min = 56.dp)
+                        .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(10.dp).alpha(dotAlpha).background(light, CircleShape))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            header.status,
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            color = colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Canvas(Modifier.size(18.dp)) { chevronGlyph(colors.onSurfaceVariant, if (multi) 180f else 90f) }
                 }
-                Canvas(Modifier.size(18.dp)) { chevronGlyph(colors.onSurfaceVariant, 90f) }
+                if (multi) {
+                    DropdownMenu(switcherOpen, { switcherOpen = false }) {
+                        for (ws in workspaces) {
+                            DropdownMenuItem(
+                                text = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        StatusDot(ws, sizeDp = 8)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(ws.name, fontWeight = if (ws.focused) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(workspaceSubtitle(ws), color = colors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    switcherOpen = false
+                                    if (!ws.focused) guard("launcher: switch ${ws.id}") { onSwitch(ws.id) }
+                                }
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Host details") },
+                            onClick = {
+                                switcherOpen = false
+                                guard("opening the status", onStatus)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Manage hosts…") },
+                            onClick = {
+                                switcherOpen = false
+                                guard("opening hosts", onHosts)
+                            }
+                        )
+                    }
+                }
             }
             val stop = header.stop
             if (stop != null && header.light == Light.ON) {

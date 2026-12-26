@@ -60,6 +60,15 @@ interface StripCallbacks {
 
     /** The strip landed on another page, which has the view focus by now if it takes it. An open keyboard [stays], or is to be hidden. */
     fun keyboard(stays: Boolean)
+
+    /** Vertical workspace drag in the overview: [dy] px from touch down. */
+    fun workspaceDrag(dy: Float) {}
+
+    /** Vertical workspace drag ended at [dy] px and [vy] px/s. */
+    fun workspaceRelease(dy: Float, vy: Float) {}
+
+    /** Vertical workspace drag was cancelled. */
+    fun workspaceCancel() {}
 }
 
 /** Where a new [strip] takes the view, null to leave it be. The view is at, or flies to, [heading]; [holding] is its own word on [Strip.held]. */
@@ -113,6 +122,7 @@ class StripView(
         swipes = { swipes },
         moving = { motion.moving },
         overview = { overview },
+        verticalWorkspaces = { verticalWorkspaces },
         arrive = ::arrive,
         onAction = ::act
     )
@@ -163,6 +173,41 @@ class StripView(
 
     /** A swipe from the left or right edge moves the strip, but for a page with the whole screen or one that keeps its edges ([PageView.edgeSwipes]). */
     var edges = true
+
+    /** True when more than one host workspace exists: vertical drags in the overview switch workspaces instead of lifting/closing cards. */
+    var verticalWorkspaces = false
+
+    /** Vertical translation applied to the overview strip while dragging or animating between host workspaces. */
+    var workspaceOffsetPx = 0f
+        set(v) {
+            if (field == v) return
+            field = v
+            place()
+        }
+
+    private var workspaceAnim: ValueAnimator? = null
+
+    /** Smoothly animates [workspaceOffsetPx] from [from] back to 0. */
+    fun animateWorkspaceOffset(from: Float) {
+        workspaceAnim?.cancel()
+        if (!animates || from == 0f) {
+            workspaceOffsetPx = 0f
+            return
+        }
+        workspaceOffsetPx = from
+        workspaceAnim = ValueAnimator.ofFloat(from, 0f).apply {
+            duration = WORKSPACE_SLIDE_MS
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { workspaceOffsetPx = it.animatedValue as Float }
+            start()
+        }
+    }
+
+    /** Stops any running vertical workspace slide animation. */
+    fun stopWorkspaceAnimation() {
+        workspaceAnim?.cancel()
+        workspaceAnim = null
+    }
 
     /** Zoomed out: a tap picks a page, a swipe up asks to close it, and one down closes the overview. No page has the focus. */
     var overview: Boolean
@@ -363,7 +408,7 @@ class StripView(
             p.zoom(motion.zoom)
             p.translationX = geometry.translationX(i, motion.position - motion.shift(i), motion.zoom) +
                 if (wide < 0) 0f else geometry.aside(i, wide, left, right, motion.position, motion.zoom)
-            p.translationY = geometry.translationY(motion.zoom) + p.lifted
+            p.translationY = geometry.translationY(motion.zoom) + p.lifted + if (motion.zoom < 1f) workspaceOffsetPx else 0f
         }
         invalidate()
         // A page with the whole screen reaches further down. In the overview the pane may lie over that, or a low screen would hide it.
@@ -620,11 +665,40 @@ class StripView(
             is StripAction.Drop -> if (action.close) throwOut() else letDown()
 
             is StripAction.Tap -> {
-                val at = pageAt(action.x, action.y)?.let(stops::get)
-                settle()
-                at?.let(callbacks::go)
+                val closeKey = closeButtonAt(action.x, action.y)
+                if (closeKey != null) {
+                    settle()
+                    callbacks.close(closeKey)
+                } else {
+                    val at = pageAt(action.x, action.y)?.let(stops::get)
+                    settle()
+                    at?.let(callbacks::go)
+                }
             }
+
+            is StripAction.WorkspaceDrag -> callbacks.workspaceDrag(action.dy)
+
+            is StripAction.WorkspaceRelease -> callbacks.workspaceRelease(action.dy, action.vy)
+
+            StripAction.WorkspaceCancel -> callbacks.workspaceCancel()
         }
+    }
+
+    /** The window key whose overview caption close button contains ([x], [y]) in strip-local coordinates, or null. */
+    private fun closeButtonAt(x: Float, y: Float): WindowKey? {
+        if (!overview) return null
+        val zoom = motion.zoom
+        val margin = FrameDrawable.MARGIN_DP * density * zoom
+        for ((i, p) in pages.withIndex()) {
+            val key = p.key ?: continue
+            if (p.entry?.close == null) continue
+            if (!geometry.onScreen(i, motion.position, zoom)) continue
+            val left = StripGeometry.scaled(p.left.toFloat(), p.pivotX, zoom, p.translationX) + margin
+            val top = StripGeometry.scaled(p.top.toFloat(), p.pivotY, zoom, p.translationY) + margin
+            val cardWidth = p.width * zoom - 2 * margin
+            if (StripCaptions.closeHitRect(left, top, cardWidth, density).contains(x + laid.page.left, y)) return key
+        }
+        return null
     }
 
     /** The lifted page goes back to its place. */
@@ -640,7 +714,7 @@ class StripView(
         page.flyOff(-(page.height * motion.zoom + laid.page.top + overviewTop)) { page.key?.let(callbacks::close) }
     }
 
-    private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top, motion.position, motion.zoom, motion::shift)
+    private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top - if (motion.zoom < 1f) workspaceOffsetPx else 0f, motion.position, motion.zoom, motion::shift)
 
     private fun lift(l: StripAction.Lift) {
         if (!overview) return
@@ -695,6 +769,7 @@ class StripView(
         released = true
         holding = false
         stopTicking()
+        stopWorkspaceAnimation()
         touchHandler.dispose()
         pool.dispose()
         captions.dispose()
@@ -705,5 +780,8 @@ class StripView(
 
         /** The part of its height after which a page of the overview is closed. */
         const val CLOSE_PART = 1 / 3f
+
+        /** Duration of vertical workspace snap animation in the overview. */
+        const val WORKSPACE_SLIDE_MS = 180L
     }
 }

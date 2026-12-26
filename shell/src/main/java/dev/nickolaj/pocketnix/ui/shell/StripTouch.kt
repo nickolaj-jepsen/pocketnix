@@ -30,17 +30,27 @@ sealed interface StripAction {
 
     /** A tap in the overview. Lets go of a strip that was grabbed. */
     data class Tap(val x: Float, val y: Float) : StripAction
+
+    /** Vertical workspace drag in the overview: [dy] px from touch down (positive = down = previous host). */
+    data class WorkspaceDrag(val dy: Float) : StripAction
+
+    /** Vertical workspace drag ended at [dy] px and [vy] px/s. */
+    data class WorkspaceRelease(val dy: Float, val vy: Float) : StripAction
+
+    /** Vertical workspace drag cancelled or interrupted by a second finger. */
+    data object WorkspaceCancel : StripAction
 }
 
 /** Reads the touches on the strip, one at a time, in pixels. */
 class StripTouch(private val density: Float) {
-    private enum class State { PAGE, DRAG, CARD, LIFT, SPENT }
+    private enum class State { PAGE, DRAG, CARD, LIFT, WORKSPACE, SPENT }
 
     private val edge = EdgeGesture(density)
     private val drag = StripDrag(density)
 
-    // The drag began in the overview, where going down closes it.
+    // The drag began in the overview, where going down closes it (when not using vertical workspaces).
     private var closes = false
+    private var verticalWorkspaces = false
     private var state = State.SPENT
     private var downX = 0f
     private var downY = 0f
@@ -64,19 +74,20 @@ class StripTouch(private val density: Float) {
     val waiting: Boolean get() = state == State.PAGE && edge.waiting
 
     /** A touch began on a strip [width] wide. [moving] is a strip that flies, which the finger catches. For [finger] and [edges] see [EdgeGesture.down]. */
-    fun down(x: Float, y: Float, width: Float, finger: Boolean, edges: Boolean, moving: Boolean, overview: Boolean): StripAction {
+    fun down(x: Float, y: Float, width: Float, finger: Boolean, edges: Boolean, moving: Boolean, overview: Boolean, verticalWorkspaces: Boolean = false): StripAction {
         downX = x
         downY = y
         edge.stop()
         caught = moving && overview
         strayed = false
         far = false
+        this.verticalWorkspaces = overview && verticalWorkspaces
         state = when {
             overview -> State.CARD
             moving -> State.DRAG
             else -> State.PAGE
         }
-        closes = overview
+        closes = overview && !this.verticalWorkspaces
         drag.begin(x, y, sideways = true)
         if (state == State.PAGE) edge.down(x, y, width, finger, edges)
         return if (moving) StripAction.Grab else StripAction.None
@@ -94,8 +105,17 @@ class StripTouch(private val density: Float) {
 
             State.LIFT -> lift(y)
 
+            State.WORKSPACE -> StripAction.WorkspaceDrag(dy)
+
             State.CARD -> when {
                 hypot(dx, dy) <= SLOP_DP * density -> StripAction.None
+
+                verticalWorkspaces && abs(dy) > abs(dx) -> {
+                    state = State.WORKSPACE
+                    StripAction.WorkspaceDrag(dy)
+                }
+
+                verticalWorkspaces -> grab(x, y, sideways = true)
 
                 -dy > abs(dx) -> {
                     state = State.LIFT
@@ -130,6 +150,7 @@ class StripTouch(private val density: Float) {
         return when (was) {
             State.DRAG -> StripAction.Settle
             State.LIFT -> StripAction.Drop(close = false)
+            State.WORKSPACE -> StripAction.WorkspaceCancel
             State.CARD -> if (caught) StripAction.Settle else StripAction.None
             else -> StripAction.None
         }
@@ -145,6 +166,8 @@ class StripTouch(private val density: Float) {
                 lift(y)
                 StripAction.Drop(close = y < downY && (vy < -flick || (vy <= flick && far)))
             }
+
+            State.WORKSPACE -> StripAction.WorkspaceRelease(y - downY, vy)
 
             State.CARD -> if (!strayed) {
                 StripAction.Tap(downX, downY)
@@ -162,6 +185,7 @@ class StripTouch(private val density: Float) {
         when (was) {
             State.DRAG -> StripAction.Cancel
             State.LIFT -> StripAction.Drop(close = false)
+            State.WORKSPACE -> StripAction.WorkspaceCancel
             State.CARD -> if (caught) StripAction.Cancel else StripAction.None
             else -> StripAction.None
         }

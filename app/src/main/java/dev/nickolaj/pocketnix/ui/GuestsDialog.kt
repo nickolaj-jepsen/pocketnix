@@ -3,24 +3,28 @@ package dev.nickolaj.pocketnix.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,22 +37,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.WatchState
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
-import dev.nickolaj.pocketnix.coreui.SectionCard
-import dev.nickolaj.pocketnix.gui.closingWindows
+import dev.nickolaj.pocketnix.coreui.Glyph
+import dev.nickolaj.pocketnix.coreui.menuGlyph
+import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.gui.switchEnds
 
 private const val MAX_PORT = 65_535
@@ -86,12 +99,13 @@ internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit) {
 /** [edited], a filled-in add form, under the id its address gives it. */
 private fun asNewMachine(edited: GuestRecord): GuestRecord.Remote = (edited as GuestRecord.Remote).let { it.copy(id = GuestStore.idFrom(it.host)) }
 
-/** Every guest: choosing one switches to it, and each can be edited, a remote watched or removed. */
+/** Hosts sheet: tap a host to switch immediately, see live status across all hosts, connect/disconnect, edit, watch, or remove. */
 @Composable
-fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit) {
+fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     val guests by vm.guests.collectAsState()
     val active by vm.active.guest.collectAsState()
-    var switching by remember { mutableStateOf<GuestRecord?>(null) }
+    val workspaces by vm.workspaces.collectAsState()
+    val watchStates by vm.watches.states.collectAsState()
     var removing by remember { mutableStateOf<GuestRecord.Remote?>(null) }
     var editing by remember { mutableStateOf<GuestRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -99,8 +113,9 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
     val blocked = vm.switchBlocked()
     val removeFailed by vm.active.removeFailed.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val summaryById = remember(workspaces) { workspaces.associateBy { it.id } }
 
-    FullScreenSheet("Guests", onDismiss) {
+    FullScreenSheet("Hosts", onDismiss) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -116,38 +131,23 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
                 }
             }
             for (g in guests) {
-                val isCurrent = g.id == active.id
-                SectionCard {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !isCurrent && blocked == null, role = Role.RadioButton) { switching = g }
-                            .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(isCurrent, onClick = null, enabled = blocked == null)
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text(g.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                            Text(guestDetail(g), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        }
-                    }
-                    if (g is GuestRecord.Remote) {
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
-                        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                            WatchRow(vm, g, active = isCurrent)
-                        }
-                    }
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { editing = g }) { Text("Edit") }
-                        if (g is GuestRecord.Remote) {
-                            TextButton(
-                                onClick = { removing = g },
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
-                            ) { Text("Remove") }
-                        }
-                    }
-                }
+                HostCard(
+                    vm = vm,
+                    guest = g,
+                    summary = summaryById[g.id],
+                    watchState = watchStates[g.id],
+                    focused = g.id == active.id,
+                    switchEnabled = blocked == null,
+                    onSelect = {
+                        if (g.id != active.id) vm.activate(g.id)
+                        onDismiss()
+                    },
+                    onTogglePower = { up ->
+                        if (up) vm.appUi.askStop(g.id) else vm.startGuest(g.id)
+                    },
+                    onEdit = { editing = g },
+                    onRemove = { if (g is GuestRecord.Remote) removing = g }
+                )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { adding = true }) { Text("Add a machine") }
@@ -156,16 +156,6 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
         }
     }
 
-    switching?.let { to ->
-        ConfirmDialog(
-            "Switch to ${to.name}? ${switchEnds(active)} ${closingWindows(windowTitles())}".trim(),
-            onDismiss = { switching = null },
-            confirmLabel = "Switch"
-        ) {
-            vm.activate(to.id)
-            onDismiss()
-        }
-    }
     removing?.let { g ->
         val ends = if (g.id == active.id) " ${switchEnds(g)}" else ""
         ConfirmDialog(
@@ -180,9 +170,11 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
     }
     if (adding) {
         GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = { adding = false }) { edited ->
-            // A setup holds up a switch, as the dialog says: the machine waits in the list.
             val added = vm.active.addMachine(asNewMachine(edited))
-            if (blocked == null && added.id != active.id) switching = added
+            if (blocked == null && added.id != active.id) {
+                vm.activate(added.id)
+                onDismiss()
+            }
         }
     }
     if (addingTcp) {
@@ -191,6 +183,148 @@ fun GuestsDialog(vm: Vm, windowTitles: () -> List<String>, onDismiss: () -> Unit
             vm.active.add(r.copy(id = GuestStore.tcpRecord(r.host, r.port).id))
         }
     }
+}
+
+@Composable
+private fun HostCard(
+    vm: Vm,
+    guest: GuestRecord,
+    summary: WorkspaceSummary?,
+    watchState: WatchState?,
+    focused: Boolean,
+    switchEnabled: Boolean,
+    onSelect: () -> Unit,
+    onTogglePower: (currentlyUp: Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val up = summary?.connected == true
+    val phase = summary?.status?.phase ?: VmPhase.Stopped
+    val dotColor = when (phase) {
+        is VmPhase.Running -> colors.onTertiaryContainer
+        is VmPhase.Failed, is VmPhase.Refused -> colors.error
+        VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping -> colors.primary
+        VmPhase.Stopped -> if (summary?.watched == true) colors.primary.copy(alpha = 0.7f) else colors.outline
+    }
+    var sessions by remember(guest.id) { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(guest.id, watchState == WatchState.Up) {
+        sessions = if (!up && watchState == WatchState.Up) vm.watches.sessions(guest.id) else null
+    }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val statusLine = hostStatusLine(guest, summary, watchState, sessions)
+    val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
+
+    Surface(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = switchEnabled, role = Role.Button, onClickLabel = "Switch to ${guest.name}") { guard("hosts: select ${guest.id}", onSelect) },
+        shape = RoundedCornerShape(16.dp),
+        color = container
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(guest.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (focused) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = colors.primary) {
+                            Text("Active", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = colors.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    if ((summary?.attention ?: 0) > 0 && !focused) {
+                        Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
+                    }
+                }
+                Text(statusLine, color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(guestDetail(guest), color = colors.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (up) {
+                val stopLabel = if (guest is GuestRecord.Local) "Stop ${guest.name}" else "Disconnect ${guest.name}"
+                IconButton(
+                    onClick = { guard("hosts: power ${guest.id}") { onTogglePower(true) } },
+                    modifier = Modifier.semantics { contentDescription = stopLabel }
+                ) {
+                    Glyph { powerGlyph(it) }
+                }
+            }
+            Box {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.semantics { contentDescription = "Options for ${guest.name}" }
+                ) {
+                    Glyph { menuGlyph(it) }
+                }
+                DropdownMenu(menuOpen, { menuOpen = false }) {
+                    val actionLabel = when {
+                        up && guest is GuestRecord.Local -> "Stop VM"
+                        up -> "Disconnect"
+                        guest is GuestRecord.Local -> "Start VM"
+                        else -> "Connect"
+                    }
+                    DropdownMenuItem(
+                        text = { Text(actionLabel) },
+                        onClick = {
+                            menuOpen = false
+                            guard("hosts: toggle ${guest.id}") { onTogglePower(up) }
+                        }
+                    )
+                    if (guest is GuestRecord.Remote) {
+                        DropdownMenuItem(
+                            text = { Text(if (guest.watch) "Stop watching when disconnected" else "Watch when disconnected") },
+                            onClick = {
+                                menuOpen = false
+                                guard("hosts: watch ${guest.id}") { vm.active.setWatch(guest.id, !guest.watch) }
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Edit") },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        }
+                    )
+                    if (guest is GuestRecord.Remote) {
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text("Remove", color = colors.error) },
+                            onClick = {
+                                menuOpen = false
+                                onRemove()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watchState: WatchState?, sessions: List<String>?): String {
+    if (summary != null && summary.connected) {
+        val base = when (summary.status.phase) {
+            is VmPhase.Running -> if (guest is GuestRecord.Local) "Running" else "Connected"
+            else -> summary.status.short
+        }
+        return when (summary.pages) {
+            0 -> base
+            1 -> "$base · 1 page"
+            else -> "$base · ${summary.pages} pages"
+        }
+    }
+    if (guest is GuestRecord.Remote && guest.watch) {
+        watchLine(guest, active = false, watchState, sessions)?.let { return it }
+    }
+    val phase = summary?.status?.phase
+    if (phase != null && phase != VmPhase.Stopped) return summary.status.short
+    return if (guest is GuestRecord.Local) "Stopped" else "Disconnected"
 }
 
 /** The app's SSH key, for the machine's owner to authorize. */

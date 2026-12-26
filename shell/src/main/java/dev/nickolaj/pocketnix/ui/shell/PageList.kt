@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.WindowIcons
@@ -116,6 +118,10 @@ internal interface PageListActions {
 
     fun newTerminal()
 
+    fun switchWorkspace(id: String) {}
+
+    fun openHosts() {}
+
     fun dismiss()
 }
 
@@ -125,8 +131,10 @@ internal interface PageListActions {
  */
 @Composable
 internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListActions) {
-    val strip by host.strip.strip.collectAsState()
-    val entries by host.strip.entries.collectAsState()
+    val activeStrip by host.activeStrip.collectAsState()
+    val strip by activeStrip.strip.collectAsState()
+    val entries by activeStrip.entries.collectAsState()
+    val workspaces by host.workspaces.collectAsState()
     val canNewTerminal by host.canNewTerminal.collectAsState()
     val rows = remember(strip, entries) { pageRows(strip, entries) }
     val act by rememberUpdatedState(actions)
@@ -174,6 +182,10 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
             shadowElevation = 6.dp
         ) {
             Column(Modifier.padding(8.dp)) {
+                if (workspaces.size > 1) {
+                    HostSwitcherRow(workspaces, onPick = { act.switchWorkspace(it) }, onManage = { act.openHosts() })
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
+                }
                 LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, host.icons, act) } }
                 if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,6 +210,49 @@ private suspend fun PointerInputScope.deafUntil(time: Long) = awaitEachGesture {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         event.changes.forEach { it.consume() }
     } while (event.changes.any { it.pressed })
+}
+
+@Composable
+private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, onPick: (String) -> Unit, onManage: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(workspaces, key = { it.id }) { ws ->
+                val bg = if (ws.focused) colors.primaryContainer else colors.surfaceContainerHighest
+                val fg = if (ws.focused) colors.onPrimaryContainer else colors.onSurface
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(bg)
+                        .clickable(role = Role.Button) { guard("pages: host ${ws.id}") { onPick(ws.id) } }
+                        .semantics { selected = ws.focused }
+                        .heightIn(min = 36.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusDot(ws, sizeDp = 6)
+                    Text(ws.name, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold.takeIf { ws.focused }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (ws.pages > 0) {
+                        Text("${ws.pages}", color = fg.copy(alpha = 0.7f), fontSize = 11.sp)
+                    }
+                    if (ws.attention > 0 && !ws.focused) {
+                        Box(Modifier.size(6.dp).background(colors.primary, CircleShape))
+                    }
+                }
+            }
+        }
+        IconButton(
+            onClick = { guard("pages: manage hosts", onManage) },
+            modifier = Modifier.size(36.dp).semantics { contentDescription = "Manage hosts" }
+        ) {
+            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { plusGlyph(it) } }
+        }
+    }
 }
 
 @Composable

@@ -1,5 +1,8 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import dev.nickolaj.pocketnix.KnobRegistry
@@ -9,23 +12,23 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.WindowIcons
-import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.GuiWindowIcons
-import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 /** Connects `:shell`'s [ShellRoot] to [vm] and the app's feature UI contributions. */
 internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: WindowIcons) : ShellHost {
-    private val terminal: TerminalFeature = vm.features.requireFeature()
-
     override val strip: StripStore get() = vm.strip
+    override val activeStrip: StateFlow<StripStore> get() = vm.activeStrip
+    override val workspaces: StateFlow<List<WorkspaceSummary>> get() = vm.workspaces
     override val icons: WindowIcons = icons
     override val shellEdges: StateFlow<Boolean> = vm.settings.flow(KnobRegistry.shellEdges)
     override val dialogs: StateFlow<List<FeatureDialog>> get() = vm.ui.dialogs
@@ -39,7 +42,11 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
         .map { it.phase is VmPhase.Running }
         .stateIn(scope, SharingStarted.Eagerly, vm.status.value.phase is VmPhase.Running)
 
-    override fun newTerminal(): Boolean = terminal.openTabToType() != null
+    override fun newTerminal(): Boolean = vm.currentSession.value.parts.terminal.openTabToType() != null
+
+    override fun switchWorkspace(id: String): Boolean = vm.activate(id)
+
+    override fun openHosts() = vm.appUi.showGuests()
 
     override fun menuOpens() {
         guard("shell: readiness") { vm.readiness.check() }
@@ -55,9 +62,21 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
     override fun BannerOverlayContent(modifier: Modifier) = BannerOverlay(vm, modifier)
 
     companion object {
-        fun of(context: android.content.Context, vm: Vm, scope: CoroutineScope): AppShellHost {
-            val gui: GuiFeature = vm.features.requireFeature()
-            return AppShellHost(vm, scope, GuiWindowIcons(context.applicationContext, gui.session))
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun of(context: Context, vm: Vm, scope: CoroutineScope): AppShellHost {
+            val appContext = context.applicationContext
+            val dynamicIcons = object : WindowIcons {
+                private fun current(): WindowIcons = GuiWindowIcons(appContext, vm.currentSession.value.parts.gui.session)
+
+                override val revision: StateFlow<Int> = vm.currentSession
+                    .flatMapLatest { it.parts.gui.session.catalog.revision }
+                    .stateIn(scope, SharingStarted.Eagerly, vm.currentSession.value.parts.gui.session.catalog.revision.value)
+
+                override fun loadBitmap(app: String): Bitmap? = current().loadBitmap(app)
+
+                override fun fallbackDrawable(): Drawable? = current().fallbackDrawable()
+            }
+            return AppShellHost(vm, scope, dynamicIcons)
         }
     }
 }

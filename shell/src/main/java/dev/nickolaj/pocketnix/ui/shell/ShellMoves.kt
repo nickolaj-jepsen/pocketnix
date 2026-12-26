@@ -17,6 +17,12 @@ internal sealed interface ShellMove {
     data class Fullscreen(val key: WindowKey, val on: Boolean) : ShellMove
 
     data class Monitor(val key: WindowKey, val on: Boolean) : ShellMove
+
+    /** Moves [delta] steps in the vertical host workspace stack (-1 = previous, +1 = next). */
+    data class WorkspaceStep(val delta: Int) : ShellMove
+
+    /** Opens the host switcher (page list with host chips, or hosts sheet). */
+    data object Hosts : ShellMove
 }
 
 /**
@@ -46,6 +52,12 @@ internal fun shellMove(action: ShellAction, strip: Strip, overview: Boolean, ent
     }
 
     ShellAction.MONITOR -> (typing ?: strip.inFront(overview))?.let(entries::get)?.takeIf { it.setOnMonitor != null }?.let { ShellMove.Monitor(it.key, !it.onMonitor) }
+
+    ShellAction.WORKSPACE_PREV -> ShellMove.WorkspaceStep(-1)
+
+    ShellAction.WORKSPACE_NEXT -> ShellMove.WorkspaceStep(1)
+
+    ShellAction.HOSTS -> ShellMove.Hosts
 }
 
 /** The overview shows many pages, and none of them is in front. */

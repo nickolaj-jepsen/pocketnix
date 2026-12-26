@@ -312,9 +312,15 @@ private fun Title(state: BarState, act: BarActions, modifier: Modifier, cue: Cue
     PagesButton(state, act, modifier, cue, pressed, Alignment.Start) {
         val content by animateColorAsState(if (cue != null) colors.onSecondaryContainer else colors.onSurface, tween(BAR_ANIM_MS), label = "titleInk")
         val swap = state.swap.takeIf { cue == null }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val host = state.host.takeIf { cue == null && swap == null }
+        Row(horizontalArrangement = Arrangement.spacedBy(if (host != null) 5.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (swap != null) Canvas(Modifier.size(18.dp)) { swapGlyph(content) }
-            Text(cue?.label ?: swap ?: state.title, color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (host != null) {
+                Box(Modifier.size(6.dp).background(if (state.hostConnected) colors.primary else colors.outline, CircleShape))
+                Text(host, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("·", color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+            Text(cue?.label ?: swap ?: state.title, Modifier.weight(1f, fill = false), color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TickRow(state, Modifier.fillMaxWidth())
     }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,10 +63,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -73,6 +76,7 @@ import kotlinx.coroutines.launch
  * that: what the keyboard brings moves by translation, and the page in front is laid out anew once the keyboard is at rest.
  * The activity hands its lifecycle and keys on; everything is called on the main thread.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @SuppressLint("ViewConstructor")
 class ShellRoot(private val activity: ComponentActivity, private val host: ShellHost) :
     FrameLayout(activity),
@@ -80,7 +84,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "the shell failed", e) }
     )
-    private val store = host.strip
+    private val store: StripStore get() = host.activeStrip.value
     private val back = ShellBack(activity, ::goBack)
     private val shortcuts = Shortcuts(
         strip = { store.strip.value },
@@ -126,6 +130,10 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
     private var paneMade by mutableStateOf(false)
     private var zoom = StripZoom()
+    private var workspaces by mutableStateOf(host.workspaces.value)
+    private var workspaceOffsetPx by mutableFloatStateOf(0f)
+    private var overviewCardsTop by mutableIntStateOf(0)
+    private var workspaceLeaning = 0
 
     private val touchExploration = TouchExploration(activity) {
         ui = ui.setTouchExploration(it)
@@ -168,6 +176,41 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             // The overview's search isn't typing on a page.
             leftTyping.leaving(ui.typing(keyboard.stays) && (ui.typed || !ui.overview))
             if (!stays) hideKeyboard()
+        }
+
+        override fun workspaceDrag(dy: Float) {
+            val list = workspaces
+            val idx = list.indexOfFirst { it.focused }.coerceAtLeast(0)
+            strip.stopWorkspaceAnimation()
+            val offset = WorkspaceMotion.offset(dy, idx, list.size)
+            workspaceOffsetPx = offset
+            strip.workspaceOffsetPx = offset
+            val nextLean = WorkspaceMotion.leaning(dy, idx, list.size, density, workspaceLeaning)
+            if (nextLean != workspaceLeaning) {
+                feel(nextLean != 0)
+                workspaceLeaning = nextLean
+            }
+        }
+
+        override fun workspaceRelease(dy: Float, vy: Float) {
+            val list = workspaces
+            val idx = list.indexOfFirst { it.focused }.coerceAtLeast(0)
+            workspaceLeaning = 0
+            val targetIdx = WorkspaceMotion.target(dy, vy, idx, list.size, density)
+            if (targetIdx != idx && targetIdx in list.indices) {
+                switchWorkspaceAnimated(list[targetIdx].id, forward = targetIdx > idx)
+            } else {
+                val from = workspaceOffsetPx
+                workspaceOffsetPx = 0f
+                strip.animateWorkspaceOffset(from)
+            }
+        }
+
+        override fun workspaceCancel() {
+            workspaceLeaning = 0
+            val from = workspaceOffsetPx
+            workspaceOffsetPx = 0f
+            strip.animateWorkspaceOffset(from)
         }
     }
 
@@ -248,10 +291,37 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         override fun newTerminal() = move(ShellMove.NewTerminal)
 
+        override fun switchWorkspace(id: String) {
+            host.switchWorkspace(id)
+        }
+
+        override fun openHosts() {
+            showList(false)
+            host.openHosts()
+        }
+
         override fun dismiss() = showList(false)
     }
 
     private var strip = newStrip()
+    private val workspacesView = composed(R.id.shell_workspaces) {
+        if (ui.overview && !ui.searching && workspaces.size > 1) {
+            WorkspaceOverview(
+                workspaces = workspaces,
+                cardsTopPx = overviewCardsTop,
+                cardsBottomPx = zoom.bottom - normal.padding.top,
+                offsetPx = workspaceOffsetPx,
+                opacity = if (ui.leansOut) 1f else PANE_FAINT,
+                onSelect = { id ->
+                    val list = workspaces
+                    val cur = list.indexOfFirst { it.focused }
+                    val target = list.indexOfFirst { it.id == id }
+                    if (target >= 0 && target != cur) switchWorkspaceAnimated(id, forward = target > cur)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
     private val paneContent = composed(R.id.shell_pane) {
         val close = { guard("shell: closing the overview") { closeOverview() } }
         // Over the pages while it's searched: the keyboard leaves no room under them.
@@ -282,6 +352,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     init {
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(workspacesView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        workspacesView.visibility = GONE
         addView(pane, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(barView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         // Over the bar's gap, which it may cover.
@@ -364,10 +436,16 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         if (showing || disposed) return
         showing = true
         fun <T> follow(flow: Flow<T>, take: (T) -> Unit) = scope.launch { flow.collect { guard("shell") { take(it) } } }
-        follow(store.strip) { show() }
-        follow(store.entries) { show() }
+        follow(host.activeStrip.flatMapLatest { it.strip }) { show() }
+        follow(host.activeStrip.flatMapLatest { it.entries }) { show() }
+        follow(host.workspaces) { list ->
+            workspaces = list
+            strip.verticalWorkspaces = list.size > 1
+            updateWorkspacesOverlay()
+            updateBar()
+        }
         // The person asked for a page by other means than the strip's, as in a dialog: to see it, not its card.
-        follow(store.userFocusSeq.drop(1)) {
+        follow(host.activeStrip.flatMapLatest { it.userFocusSeq.drop(1) }) {
             // Later: the page may take a moment to reach the strip.
             post { guard("shell: closing the overview") { if (ui.overview) closeOverview() } }
         }
@@ -384,11 +462,35 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun show() {
         strip.show(store.strip.value, store.entries.value)
         // Showing it can have changed it.
-        titles()
+        updateBar()
     }
 
-    private fun titles() {
-        bar = barState(store.strip.value, store.entries.value, ui.overview, ui.list)
+    private fun updateBar() {
+        val multi = workspaces.size > 1
+        val current = workspaces.firstOrNull { it.focused }
+        bar = barState(
+            store.strip.value,
+            store.entries.value,
+            ui.overview,
+            ui.list,
+            host = if (multi) current?.name ?: host.guestName.value else null,
+            hostConnected = current?.connected == true
+        )
+    }
+
+    private fun switchWorkspaceAnimated(id: String, forward: Boolean) {
+        if (!host.switchWorkspace(id)) {
+            workspaceOffsetPx = 0f
+            strip.animateWorkspaceOffset(0f)
+            return
+        }
+        val slide = WORKSPACE_SLIDE_DP * density * if (forward) 1f else -1f
+        workspaceOffsetPx = 0f
+        strip.animateWorkspaceOffset(slide)
+    }
+
+    private fun updateWorkspacesOverlay() {
+        workspacesView.visibility = if (ui.overview && !ui.searching && workspaces.size > 1) VISIBLE else GONE
     }
 
     private fun goTo(to: Target) {
@@ -411,9 +513,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         listView.visibility = if (open) VISIBLE else GONE
         // A screen reader is to stay in the list and on the bar. The strip itself is no thing to it either way.
         val behind = if (open) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        for (v in listOf(pane, footer, banners)) v.importantForAccessibility = behind
+        for (v in listOf(workspacesView, pane, footer, banners)) v.importantForAccessibility = behind
         strip.importantForAccessibility = if (open) behind else IMPORTANT_FOR_ACCESSIBILITY_NO
-        titles()
+        updateBar()
         lift()
     }
 
@@ -440,8 +542,14 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // Before the strip flies back: with animations off that lands at once, and may bring the keyboard in again.
         if (!open) hideKeyboard()
         strip.overview = open
+        if (!open) {
+            workspaceLeaning = 0
+            workspaceOffsetPx = 0f
+            strip.stopWorkspaceAnimation()
+            strip.workspaceOffsetPx = 0f
+        }
         if (open) hideKeyboard()
-        titles()
+        updateBar()
         update()
     }
 
@@ -560,6 +668,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         strip.room(normal.padding.copy(bottom = bottom), if (ui.exploring) full.padding.copy(bottom = bottom) else full.padding)
 
         val placed = listOf(
+            workspacesView.margins(normal.padding.left, normal.padding.top, normal.padding.right, normal.padding.bottom + barHeight),
             barView.margins(normal.padding.left, 0, normal.padding.right, 0),
             footer.margins(normal.padding.left, 0, normal.padding.right, 0),
             banners.margins(now.padding.left, now.padding.top, now.padding.right, 0),
@@ -570,6 +679,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         barView.visibility = if (chrome.bar) VISIBLE else GONE
         if (!chrome.bar) showList(false)
         ui = ui.chromeUpdated(chrome.bar)
+        updateWorkspacesOverlay()
         showPane()
         lift()
         // A page is laid out for where the keyboard ends up, and not on its way.
@@ -611,6 +721,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun arrangeOverview(height: Int): Boolean {
         val pad = normal.padding
         val plan = overviewPlan((height - pad.top - pad.bottom - barHeight).coerceAtLeast(0), density)
+        overviewCardsTop = plan.cards
         strip.overviewTop = plan.cards
         return if (ui.searching) {
             pane.margins(pad.left, pad.top, pad.right, maxOf(pad.bottom, keyboard.target) + barHeight)
@@ -703,11 +814,29 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun move(m: ShellMove) {
         when (m) {
             is ShellMove.Go -> goTo(m.to)
+
             is ShellMove.Overview -> showOverview(m.open)
+
             ShellMove.NewTerminal -> if (host.newTerminal()) closeOverview()
+
             is ShellMove.Close -> closeWindow(m.key)
+
             is ShellMove.Fullscreen -> store.entries.value[m.key]?.setFullscreen?.invoke(m.on)
+
             is ShellMove.Monitor -> store.entries.value[m.key]?.setOnMonitor?.invoke(m.on)
+
+            is ShellMove.WorkspaceStep -> {
+                val list = workspaces
+                if (list.size > 1) {
+                    val cur = list.indexOfFirst { it.focused }.coerceAtLeast(0)
+                    val target = (cur + m.delta).coerceIn(0, list.lastIndex)
+                    if (target != cur) {
+                        if (ui.overview) switchWorkspaceAnimated(list[target].id, forward = target > cur) else host.switchWorkspace(list[target].id)
+                    }
+                }
+            }
+
+            ShellMove.Hosts -> if (workspaces.size > 1) showList(!ui.list) else host.openHosts()
         }
     }
 
@@ -785,6 +914,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         page = null
         strip = newStrip()
         strip.overview = ui.overview
+        strip.verticalWorkspaces = workspaces.size > 1
         strip.started = started
         addView(strip, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         update()
@@ -808,6 +938,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private companion object {
         const val TAG = "shell"
         const val FLOATING_CORNER_DP = 24
+        const val WORKSPACE_SLIDE_DP = 64f
 
         /** How strong the overview's pane is until letting go would open it. */
         const val PANE_FAINT = 0.4f

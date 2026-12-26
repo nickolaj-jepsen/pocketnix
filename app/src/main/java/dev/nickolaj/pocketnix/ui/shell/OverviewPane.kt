@@ -55,7 +55,8 @@ private const val TILES = 5
 /** What stands under the zoomed strip: search, and a few apps. [close] ends the overview once something was opened. It starts over when it's no longer [open]. */
 @Composable
 internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Modifier = Modifier) {
-    val gui = remember(vm) { vm.features.requireFeature<GuiFeature>() }
+    val currentSession by vm.currentSession.collectAsState()
+    val gui = currentSession.parts.gui
     val session = gui.session
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -63,8 +64,8 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
     val status by vm.status.collectAsState()
     val revision by session.catalog.revision.collectAsState()
     var query by remember { mutableStateOf("") }
-    val found = remember(revision, query) { session.catalog.matching(query) }
-    val quick = remember(revision) { session.catalog.quick(TILES - 1) }
+    val found = remember(session, revision, query) { session.catalog.matching(query) }
+    val quick = remember(session, revision) { session.catalog.quick(TILES - 1) }
 
     LaunchedEffect(open) { if (!open) query = "" }
 

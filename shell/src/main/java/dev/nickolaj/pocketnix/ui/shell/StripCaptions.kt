@@ -21,6 +21,7 @@ import androidx.core.graphics.withTranslation
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.WindowIcons
+import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.gridGlyph
 import dev.nickolaj.pocketnix.coreui.monitorGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
@@ -63,11 +64,19 @@ internal class StripCaptions(private val context: Context, private val density: 
         text.alpha = alpha
         val from = icon + BESIDE_DP * density
         val marked = page.entry?.onMonitor == true
-        val name = TextUtils.ellipsize(page.title, text, (width - if (marked) 2 * from else from).coerceAtLeast(0f), TextUtils.TruncateAt.END)
+        val closable = page.entry?.close != null
+        val closeRoom = if (closable) (CLOSE_ICON_DP + BESIDE_DP) * density else 0f
+        val name = TextUtils.ellipsize(page.title, text, (width - closeRoom - if (marked) 2 * from else from).coerceAtLeast(0f), TextUtils.TruncateAt.END)
         canvas.drawText(name, 0, name.length, left + from, middle - (text.ascent() + text.descent()) / 2, text)
-        if (!marked) return
-        square.offset(from + text.measureText(name, 0, name.length) + BESIDE_DP * density, 0f)
-        glyph(canvas, color, opacity) { monitorGlyph(it) }
+        if (marked) {
+            square.offset(from + text.measureText(name, 0, name.length) + BESIDE_DP * density, 0f)
+            glyph(canvas, color, opacity) { monitorGlyph(it) }
+        }
+        if (closable) {
+            val closeSize = CLOSE_ICON_DP * density
+            square.set(left + width - closeSize, middle - closeSize / 2, left + width, middle + closeSize / 2)
+            glyph(canvas, color, opacity) { closeGlyph(it) }
+        }
     }
 
     private fun glyph(canvas: Canvas, color: Int, opacity: Float, draw: DrawScope.(Color) -> Unit) {
@@ -121,8 +130,23 @@ internal class StripCaptions(private val context: Context, private val density: 
         private const val HEIGHT_DP = 28
         private const val GAP_DP = ROOM_DP - HEIGHT_DP
         private const val ICON_DP = 20
+        private const val CLOSE_ICON_DP = 20
+        private const val CLOSE_HIT_DP = 44
         private const val BESIDE_DP = 8
         private const val TEXT_SP = 14f
         private val MEDIUM: Typeface? by lazy { Typeface.create(Typeface.DEFAULT, 500, false) }
+
+        /** Pure bounds for [closeHitRect], testable on JVM without android.graphics.RectF stubs. */
+        data class CloseHit(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+            fun contains(x: Float, y: Float): Boolean = x in left..right && y in top..bottom
+        }
+
+        /** Touch target for the caption's close button of a card whose top edge is at [top], width [width]. */
+        fun closeHitRect(left: Float, top: Float, width: Float, density: Float): CloseHit {
+            val middle = top - (GAP_DP + HEIGHT_DP / 2f) * density
+            val cx = left + width - CLOSE_ICON_DP * density / 2f
+            val half = CLOSE_HIT_DP * density / 2f
+            return CloseHit(cx - half, middle - half, cx + half, middle + half)
+        }
     }
 }

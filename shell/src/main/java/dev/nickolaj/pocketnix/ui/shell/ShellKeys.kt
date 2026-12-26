@@ -16,7 +16,16 @@ enum class ShellAction {
     FULLSCREEN,
 
     /** Moves the window to the monitor, or back. */
-    MONITOR
+    MONITOR,
+
+    /** Switches to the previous host workspace (up in the vertical stack). */
+    WORKSPACE_PREV,
+
+    /** Switches to the next host workspace (down in the vertical stack). */
+    WORKSPACE_NEXT,
+
+    /** Opens the host switcher / page list. */
+    HOSTS
 }
 
 sealed interface KeyResult {
@@ -67,8 +76,11 @@ class ShellKeys(private val modifiers: Set<Modifier>) {
             160 to ShellAction.NEW_TERMINAL,
             51 to ShellAction.CLOSE,
             34 to ShellAction.FULLSCREEN,
-            41 to ShellAction.MONITOR
+            41 to ShellAction.MONITOR,
+            92 to ShellAction.WORKSPACE_PREV,
+            93 to ShellAction.WORKSPACE_NEXT,
+            35 to ShellAction.HOSTS
         )
-        val REPEATING = setOf(ShellAction.PREVIOUS, ShellAction.NEXT)
+        val REPEATING = setOf(ShellAction.PREVIOUS, ShellAction.NEXT, ShellAction.WORKSPACE_PREV, ShellAction.WORKSPACE_NEXT)
     }
 }
