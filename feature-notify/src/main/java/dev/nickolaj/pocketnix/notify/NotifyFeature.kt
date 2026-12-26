@@ -88,14 +88,13 @@ interface GuestNotices {
  * The guest's open questions come whole on every change ([Wire.TYPE_ASKS]), so
  * one that ended while the link was down goes with the next push.
  */
-class NotifyFeature(private val notices: GuestNotices) : Feature {
+open class NotifyFeature(private val notices: GuestNotices) : Feature {
     override val id = Wire.FEATURE_NOTIFY
 
     private class Live(val guest: String, val control: ControlChannel, val scope: CoroutineScope)
 
-    // The active guest's link, null while detached. Apart from [watched], as a
-    // guest's watch may still end after it attached as the active one.
-    @Volatile private var live: Live? = null
+    // Connected full-session links by guest id; may hold multiple hosts concurrently.
+    private val connected = java.util.concurrent.ConcurrentHashMap<String, Live>()
 
     // The watched guests' links, by guest id. Main thread only.
     private val watched = HashMap<String, Live>()
@@ -108,7 +107,8 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
     // cancel returns, so [GuestNotices.asks] may still list it. Main thread only.
     private val withdrawn = HashMap<String, MutableSet<Long>>()
 
-    // Whose questions a stop withdraws, also when a dropped link came first.
+    // Single-host attach compatibility: the guest attached via [attach], for [detach] and [events].
+    @Volatile private var attachedGuest: String? = null
     private var last: String? = null
 
     private val pushes: Map<String, (String, JSONObject) -> Unit> = mapOf(
@@ -117,29 +117,64 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
         Wire.TYPE_ASKS to ::asked
     )
 
-    override val events: Map<String, (JSONObject) -> Unit> = pushes.mapValues { (_, take) -> { ev -> live?.let { take(it.guest, ev) } } }
+    override val events: Map<String, (JSONObject) -> Unit> = pushes.mapValues { (_, take) -> { ev -> attachedGuest?.let { take(it, ev) } } }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val guest = host.guest.value.id
-        live = Live(guest, host.control, scope)
+        attachedGuest = guest
         last = guest
-        findShown(guest)
+        connect(guest, host.control, scope)
     }
 
     override fun detach(closeWindows: Boolean) {
-        live = null
-        if (!closeWindows) return
+        val guest = attachedGuest ?: last
+        attachedGuest = null
+        if (guest != null) disconnect(guest, closeWindows)
+        if (closeWindows) last = null
+    }
+
+    /** Registers a full-session link for [guest] until [disconnect]. Main thread only. */
+    fun connect(guest: String, control: ControlChannel, scope: CoroutineScope) {
+        connected[guest] = Live(guest, control, scope)
+        findShown(guest)
+    }
+
+    /** Ends [guest]'s full-session link; withdraws open questions when [withdraw] and no watch holds [guest]. Main thread only. */
+    fun disconnect(guest: String, withdraw: Boolean) {
+        connected.remove(guest)
+        if (!withdraw) return
         // A watch that took over already carries its questions.
-        last?.takeIf { it !in watched }?.let { guest -> takeDown(guest, shown.remove(guest).orEmpty()) }
-        last = null
+        if (guest !in watched) takeDown(guest, shown.remove(guest).orEmpty())
+    }
+
+    /** Takes a push from connected guest [guest]. Main thread only. */
+    fun pushedConnected(guest: String, ev: JSONObject) {
+        if (connected.containsKey(guest)) pushes[ev.optString("type")]?.invoke(guest, ev)
+    }
+
+    /** Per-guest [NotifyFeature] adapter that forwards attach, detach, pushes and answers into this shared [NotifyFeature]. */
+    fun sessionAdapter(guestId: String): NotifyFeature = object : NotifyFeature(notices) {
+        override val events: Map<String, (JSONObject) -> Unit> = pushes.keys.associateWith { { ev -> this@NotifyFeature.pushedConnected(guestId, ev) } }
+
+        override fun attach(host: FeatureHost, scope: CoroutineScope) = this@NotifyFeature.connect(guestId, host.control, scope)
+
+        override fun detach(closeWindows: Boolean) = this@NotifyFeature.disconnect(guestId, closeWindows)
+
+        override fun watch(guest: String, control: ControlChannel, scope: CoroutineScope) = this@NotifyFeature.watch(guest, control, scope)
+
+        override fun unwatch(guest: String, withdraw: Boolean) = this@NotifyFeature.unwatch(guest, withdraw)
+
+        override fun pushed(guest: String, ev: JSONObject) = this@NotifyFeature.pushed(guest, ev)
+
+        override fun answer(guest: String, id: Long, key: String?) = this@NotifyFeature.answer(guest, id, key)
     }
 
     /**
-     * Serves [guest], which isn't the active one, over [control] until [unwatch]:
+     * Serves [guest], which isn't connected in full, over [control] until [unwatch]:
      * its pushes come through [pushed], and its answers go out in [scope]. Main
      * thread only, as are [unwatch] and [pushed].
      */
-    fun watch(guest: String, control: ControlChannel, scope: CoroutineScope) {
+    open fun watch(guest: String, control: ControlChannel, scope: CoroutineScope) {
         watched[guest] = Live(guest, control, scope)
         findShown(guest)
     }
@@ -148,9 +183,9 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
      * Ends [guest]'s [watch]. Its questions stay on the phone for the next link
      * to it, unless [withdraw]: then nothing can answer them, and they go.
      */
-    fun unwatch(guest: String, withdraw: Boolean = false) {
+    open fun unwatch(guest: String, withdraw: Boolean = false) {
         watched.remove(guest)
-        if (!withdraw || live?.guest == guest) return
+        if (!withdraw || connected.containsKey(guest)) return
         // Also what an earlier process posted, without a watch in this one.
         takeDown(guest, shown.remove(guest).orEmpty() + notices.asks(guest))
     }
@@ -169,20 +204,20 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
 
     /**
      * Takes a push from watched guest [guest]. Only notifications and questions
-     * do anything, whatever the guest sends: it isn't the active one.
+     * do anything, whatever the guest sends: it isn't connected in full.
      */
-    fun pushed(guest: String, ev: JSONObject) {
+    open fun pushed(guest: String, ev: JSONObject) {
         if (guest in watched) pushes[ev.optString("type")]?.invoke(guest, ev)
     }
 
-    private fun link(guest: String): Live? = live?.takeIf { it.guest == guest } ?: watched[guest]
+    private fun link(guest: String): Live? = connected[guest] ?: watched[guest]
 
     private fun notified(guest: String, ev: JSONObject) {
         val n = GuestNotification.parse(ev)
         if (n != null) {
             notices.post(guest, n)
-        } else if (live?.guest == guest) {
-            // It would show as the active guest's, and an agent that can be watched sends an id.
+        } else if (connected.containsKey(guest)) {
+            // An agent that can be watched sends an id.
             notices.notice(ev.optString("title"), ev.optString("body"))
         }
     }
@@ -208,7 +243,7 @@ class NotifyFeature(private val notices: GuestNotices) : Feature {
      * has no link to go over, or fails on it, says so, or the tap would seem to have worked.
      * A question whose answer didn't get through is posted again by the next push that has it.
      */
-    fun answer(guest: String, id: Long, key: String?) {
+    open fun answer(guest: String, id: Long, key: String?) {
         val l = link(guest)
         if (l == null) {
             Log.i(TAG, "dropped an answer for guest $guest: no link to it")

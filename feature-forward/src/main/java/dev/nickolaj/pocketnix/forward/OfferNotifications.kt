@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
+import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.feature.forward.R
@@ -24,7 +26,9 @@ class OfferNotifications(private val context: Context) : OfferNotices {
         // Null only in JVM tests, which build the real features.
         manager?.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.forward_offers_channel), NotificationManager.IMPORTANCE_DEFAULT))
         // Offers are this process's: one that outlived a crash (and the VM) can't be answered.
-        guard("withdrawing stale offers") { manager.activeNotifications.filter { it.tag == TAG }.forEach { manager.cancel(TAG, it.id) } }
+        guard("withdrawing stale offers") {
+            manager.activeNotifications.filter { it.tag == TAG || it.tag?.startsWith("$TAG:") == true }.forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 
     override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) {
@@ -47,16 +51,18 @@ class OfferNotifications(private val context: Context) : OfferNotices {
             .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Allow", answer(port, guest.id, ForwardOfferReceiver.ACTION_ALLOW, lan)).build())
             .addAction(Notification.Action.Builder(null, "Dismiss", answer(port, guest.id, ForwardOfferReceiver.ACTION_DISMISS)).build())
-        manager.notify(TAG, port, b.build())
+        manager.notify(tag(guest.id), port, b.build())
     }
 
     override fun cancel(port: Int) = manager.cancel(TAG, port)
 
+    override fun cancel(port: Int, guest: String?) = manager.cancel(tag(guest), port)
+
     private fun answer(port: Int, guest: String, action: String, shownLan: Boolean = false): PendingIntent {
         val i = Intent(context, ForwardOfferReceiver::class.java)
             .setAction(action)
-            // PendingIntents differ by data, not extras: one per port and answer.
-            .setData(Uri.Builder().scheme("pocketnix-offer").authority(port.toString()).appendPath(action).build())
+            // PendingIntents differ by data, not extras: one per guest, port and answer.
+            .setData(Uri.Builder().scheme("pocketnix-offer").authority(port.toString()).appendPath(action).appendQueryParameter("guest", guest).build())
             .putExtra(ForwardOfferReceiver.EXTRA_PORT, port)
             .putExtra(ForwardOfferReceiver.EXTRA_LAN, shownLan)
             .putExtra(ForwardOfferReceiver.EXTRA_GUEST, guest)
@@ -64,9 +70,11 @@ class OfferNotifications(private val context: Context) : OfferNotices {
     }
 
     private companion object {
-        // Tagged, so ports don't collide with the app's other notification ids.
+        // Tagged, so ports don't collide with the app's other notification ids or another guest's same port.
         const val TAG = "forward-offer"
         const val CHANNEL = "forward-offers"
+
+        fun tag(guest: String?): String = if (guest == null || guest == GuestRecord.LOCAL_ID) TAG else "$TAG:$guest"
     }
 }
 
@@ -76,9 +84,10 @@ class ForwardOfferReceiver : BroadcastReceiver() {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
         val guest = intent.getStringExtra(EXTRA_GUEST)
         if (port <= 0) return@guard
+        val feature = guest?.let { context.featureHost.featureOf<ForwardFeature>(it) } ?: context.requireFeature<ForwardFeature>()
         when (intent.action) {
-            ACTION_ALLOW -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false), guest = guest)
-            ACTION_DISMISS -> context.requireFeature<ForwardFeature>().answerOfferLater(port, allow = false, guest = guest)
+            ACTION_ALLOW -> feature.answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false), guest = guest)
+            ACTION_DISMISS -> feature.answerOfferLater(port, allow = false, guest = guest)
         }
     }
 

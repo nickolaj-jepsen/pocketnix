@@ -92,9 +92,17 @@ interface FeatureHost {
 
     /** The registered feature of [type], attached or not, or null if this build has none. */
     fun <T : Feature> feature(type: KClass<T>): T?
+
+    /** The registered feature of [type] for guest [guestId], or null when that guest has no live session or feature. */
+    fun <T : Feature> featureOf(guestId: String, type: KClass<T>): T? = if (guestId == guest.value.id) feature(type) else null
+
+    /** Guests that currently have a live/connected session (including the focused guest if connected). */
+    val connectedGuests: List<GuestRecord> get() = listOf(guest.value)
 }
 
 inline fun <reified T : Feature> FeatureHost.feature(): T? = feature(T::class)
+
+inline fun <reified T : Feature> FeatureHost.featureOf(guestId: String): T? = featureOf(guestId, T::class)
 
 /** Build facts a library module can't read from its own BuildConfig. */
 data class AppInfo(

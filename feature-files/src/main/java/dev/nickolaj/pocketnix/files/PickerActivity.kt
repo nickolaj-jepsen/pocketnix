@@ -9,6 +9,7 @@ import android.util.Log
 import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.requireFeature
 import org.json.JSONObject
 
@@ -98,7 +99,14 @@ class PickerActivity :
         Thread({ runCatching { transfers.cancel(ref) }.onFailure { Log.w(TAG, "cancel $ref: ${it.message}") } }, "transfer").start()
     }
 
-    private fun transfers() = Transfers(applicationContext, featureHost.control, requireFeature<FilesFeature>()::files, intent.getStringExtra(EXTRA_GUEST)) { featureHost.guest.value.id }
+    private fun transfers(): Transfers {
+        val target = intent.getStringExtra(EXTRA_GUEST)
+        val feature = target?.let { featureHost.featureOf<FilesFeature>(it) } ?: requireFeature<FilesFeature>()
+        val control = feature.control() ?: featureHost.control
+        // A connected target guest can still receive its pick/save even when another workspace is focused.
+        val resolvedGuest = { if (target != null && featureHost.featureOf<FilesFeature>(target)?.files() != null) target else featureHost.guest.value.id }
+        return Transfers(applicationContext, control, feature::files, target, resolvedGuest)
+    }
 
     companion object {
         private const val TAG = "PickerActivity"
@@ -112,9 +120,9 @@ class PickerActivity :
         private const val EXTRA_NAME = "name"
         private const val EXTRA_MIME = "mime"
 
-        /** Starts the picker for a pick or save push of the active guest; once another is active, it says so and asks nothing. */
-        fun intent(context: Context, msg: JSONObject): Intent {
-            val guest = context.featureHost.guest.value.id
+        /** Starts the picker for a pick or save push of [guestId] (or the active guest if null). */
+        fun intent(context: Context, msg: JSONObject, guestId: String? = null): Intent {
+            val guest = guestId ?: context.featureHost.guest.value.id
             val types = msg.optJSONArray("types")?.let { a -> Array(a.length()) { a.getString(it) } } ?: emptyArray()
             return Intent(context, PickerActivity::class.java)
                 // Each request is its own activity; the data keeps their PendingIntents apart.

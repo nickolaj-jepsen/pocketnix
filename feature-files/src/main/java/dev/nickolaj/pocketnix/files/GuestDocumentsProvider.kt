@@ -24,6 +24,7 @@ import dev.nickolaj.pocketnix.agent.RangedFile
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.mimeTypeOf
 import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
@@ -53,28 +54,45 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     private fun documentsDir() = File(ctx.cacheDir, "documents")
 
-    private fun files(): GuestFiles = ctx.requireFeature<FilesFeature>().files() ?: throw FileNotFoundException("the VM isn't running; start it in pocketnix")
-
     private val guestId: String get() = ctx.featureHost.guest.value.id
 
-    /** [docId]'s path under the root; throws FileNotFoundException for another guest's. */
-    private fun path(docId: String): String {
-        val (guest, path) = splitDocId(docId) ?: throw IllegalArgumentException("bad document id $docId")
-        if (guest != guestId) throw FileNotFoundException("$docId is another guest's; switch to it in pocketnix")
-        return path
-    }
+    private fun featureFor(guest: String): FilesFeature? = ctx.featureHost.featureOf<FilesFeature>(guest)
+
+    private fun filesFor(guest: String): GuestFiles = featureFor(guest)?.files() ?: throw FileNotFoundException("the guest isn't running; connect it in pocketnix")
+
+    /** Splits [docId] into its guest id and path under the root. */
+    private fun split(docId: String): Pair<String, String> = splitDocId(docId) ?: throw IllegalArgumentException("bad document id $docId")
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
-        val host = ctx.featureHost.control.config.value?.hostname
-        val up = ctx.requireFeature<FilesFeature>().files() != null
-        c.newRow().apply {
-            add(Root.COLUMN_ROOT_ID, ROOT)
-            add(Root.COLUMN_DOCUMENT_ID, docId(guestId, ""))
-            add(Root.COLUMN_TITLE, ctx.getString(R.string.app_name))
-            add(Root.COLUMN_SUMMARY, if (up) host else "Start the VM to see its files")
-            add(Root.COLUMN_FLAGS, if (up) Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD else 0)
-            add(Root.COLUMN_ICON, R.drawable.ic_pocketnix)
+        val connected = ctx.featureHost.connectedGuests.mapNotNull { g ->
+            val f = featureFor(g.id)
+            if (f?.files() != null) g to f else null
+        }
+        if (connected.isEmpty()) {
+            val active = ctx.featureHost.guest.value
+            val f = featureFor(active.id) ?: ctx.requireFeature<FilesFeature>()
+            val up = f.files() != null
+            c.newRow().apply {
+                add(Root.COLUMN_ROOT_ID, rootId(active.id))
+                add(Root.COLUMN_DOCUMENT_ID, docId(active.id, ""))
+                add(Root.COLUMN_TITLE, ctx.getString(R.string.app_name))
+                add(Root.COLUMN_SUMMARY, if (up) f.hostname() else "Start the VM to see its files")
+                add(Root.COLUMN_FLAGS, if (up) Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD else 0)
+                add(Root.COLUMN_ICON, R.drawable.ic_pocketnix)
+            }
+        } else {
+            val singleLocal = connected.size == 1 && connected[0].first.id == GuestRecord.LOCAL_ID
+            for ((g, f) in connected) {
+                c.newRow().apply {
+                    add(Root.COLUMN_ROOT_ID, rootId(g.id))
+                    add(Root.COLUMN_DOCUMENT_ID, docId(g.id, ""))
+                    add(Root.COLUMN_TITLE, if (singleLocal) ctx.getString(R.string.app_name) else g.name)
+                    add(Root.COLUMN_SUMMARY, f.hostname() ?: g.name)
+                    add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
+                    add(Root.COLUMN_ICON, R.drawable.ic_pocketnix)
+                }
+            }
         }
         c.setNotificationUri(ctx.contentResolver, DocumentsContract.buildRootsUri(authority(ctx)))
         return c
@@ -82,12 +100,14 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        val f = ctx.requireFeature<FilesFeature>().files()
+        val (guest, path) = split(documentId)
+        val feature = featureFor(guest)
+        val f = feature?.files()
         when {
-            f != null -> row(c, call { f.stat(path(documentId)) })
+            f != null -> row(c, guest, feature.hostname(), call { f.stat(path) })
 
             // The root exists while stopped, so pickers can show why it's empty.
-            documentId == docId(guestId, "") -> row(c, GuestFile("", ctx.getString(R.string.app_name), dir = true, size = 0, mtime = 0, writable = false))
+            path.isEmpty() && guest == guestId -> row(c, guest, null, GuestFile("", ctx.getString(R.string.app_name), dir = true, size = 0, mtime = 0, writable = false))
 
             else -> throw FileNotFoundException(documentId)
         }
@@ -97,20 +117,23 @@ class GuestDocumentsProvider : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         c.setNotificationUri(ctx.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(ctx), parentDocumentId))
-        val f = ctx.requireFeature<FilesFeature>().files()
+        val (guest, path) = split(parentDocumentId)
+        val feature = featureFor(guest)
+        val f = feature?.files()
         if (f == null) {
             c.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Start the VM in pocketnix to see its files.") }
             return c
         }
-        for (e in call { f.list(path(parentDocumentId)) }.sortedWith(compareBy({ !it.dir }, { it.name.lowercase() }))) row(c, e)
+        val hostname = feature.hostname()
+        for (e in call { f.list(path) }.sortedWith(compareBy({ !it.dir }, { it.name.lowercase() }))) row(c, guest, hostname, e)
         return c
     }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        val f = files()
-        val p = path(documentId)
+        val (guestId, p) = split(documentId)
+        val f = filesFor(guestId)
         // A failed upload's copy stays this guest's, whoever is active when it closes.
-        val guest = ctx.featureHost.guest.value
+        val guest = ctx.featureHost.connectedGuests.firstOrNull { it.id == guestId } ?: ctx.featureHost.guest.value
         val ranged = call { f.openRanged(p, mode) } ?: return openCopy(f, guest, documentId, p, mode)
         // Its own thread: a slow guest read mustn't stall every other open file.
         val thread = HandlerThread("guest-document").apply { start() }
@@ -227,25 +250,28 @@ class GuestDocumentsProvider : DocumentsProvider() {
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        val (guest, parentPath) = split(parentDocumentId)
         val dir = mimeType == Document.MIME_TYPE_DIR
         var name = displayName
         if (!dir && !name.contains('.')) {
             MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)?.let { name = "$name.$it" }
         }
-        val made = call { files().create(path(parentDocumentId), name, dir) }
+        val made = call { filesFor(guest).create(parentPath, name, dir) }
         notifyChanged(parentDocumentId)
-        return docId(guestId, made.path)
+        return docId(guest, made.path)
     }
 
     override fun deleteDocument(documentId: String) {
-        call { files().delete(path(documentId)) }
+        val (guest, path) = split(documentId)
+        call { filesFor(guest).delete(path) }
         notifyChanged(parentOf(documentId))
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
-        val renamed = call { files().rename(path(documentId), displayName) }
+        val (guest, path) = split(documentId)
+        val renamed = call { filesFor(guest).rename(path, displayName) }
         notifyChanged(parentOf(documentId))
-        return docId(guestId, renamed.path)
+        return docId(guest, renamed.path)
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = documentIsChild(parentDocumentId, documentId)
@@ -259,15 +285,15 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    private fun row(c: MatrixCursor, f: GuestFile) {
+    private fun row(c: MatrixCursor, guest: String, hostname: String?, f: GuestFile) {
         var flags = 0
         if (f.writable) {
             flags = if (f.dir) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
             if (f.path.isNotEmpty()) flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
         }
         c.newRow().apply {
-            add(Document.COLUMN_DOCUMENT_ID, docId(guestId, f.path))
-            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { ctx.featureHost.control.config.value?.hostname ?: ctx.getString(R.string.app_name) })
+            add(Document.COLUMN_DOCUMENT_ID, docId(guest, f.path))
+            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { hostname ?: ctx.getString(R.string.app_name) })
             add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else mimeTypeOf(f.name))
             add(Document.COLUMN_SIZE, if (f.dir) null else f.size)
             add(Document.COLUMN_LAST_MODIFIED, f.mtime.takeIf { it > 0 })
@@ -309,6 +335,9 @@ class GuestDocumentsProvider : DocumentsProvider() {
         )
 
         fun authority(context: Context) = "${context.packageName}.files"
+
+        /** The root id for [guest]; local keeps [ROOT] so pinned bookmarks stay valid. */
+        fun rootId(guest: String): String = if (guest == GuestRecord.LOCAL_ID) ROOT else "$ROOT:$guest"
 
         /** The local guest's ids are the bare paths they were before guest records, so its kept grants still work. */
         fun docId(guest: String, path: String) = if (guest == GuestRecord.LOCAL_ID) "/$path" else "@$guest/$path"

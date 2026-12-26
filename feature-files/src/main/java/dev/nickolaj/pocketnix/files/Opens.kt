@@ -39,7 +39,13 @@ interface Starter {
  * (`AppForeground.visible`) becomes a notice, since Android lets only an app
  * in front start activities.
  */
-class Opens(private val foreground: StateFlow<Boolean>, private val starter: Starter, private val hostname: () -> String?) {
+class Opens(
+    private val foreground: StateFlow<Boolean>,
+    private val starter: Starter,
+    private val guestId: () -> String?,
+    private val hostname: () -> String?
+) {
+    constructor(foreground: StateFlow<Boolean>, starter: Starter, hostname: () -> String?) : this(foreground, starter, { null }, hostname)
     private val host get() = hostname() ?: "the guest"
 
     /** Acts on an open push: a URL, or a path under the files root. */
@@ -54,14 +60,14 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
         if (paths.isEmpty()) {
             shareText(msg.optString("text"))
         } else {
-            shareFiles({ c -> paths.map { documentUri(c, it) } }, paths.map(::mimeTypeOf), peerText(paths.joinToString(", ")))
+            shareFiles({ c -> paths.map { documentUri(c, it, guestId()) } }, paths.map(::mimeTypeOf), peerText(paths.joinToString(", ")))
         }
     }
 
     /** Acts on a pick or save push: Android's document picker, through [PickerActivity]. */
     fun pickOrSave(msg: JSONObject) {
         val (title, body) = if (msg.optString("type") == Wire.TYPE_PICK) "Pick files for $host" to "Tap to choose" else "Save ${peerText(msg.optString("name"))} from $host" to "Tap to choose where"
-        startOrNotify(title, body) { PickerActivity.intent(it, msg) }
+        startOrNotify(title, body) { PickerActivity.intent(it, msg, guestId()) }
     }
 
     /**
@@ -77,7 +83,7 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
 
     /** Opens the document at [path], relative to the files root, as [openUrl] does. */
     fun openDocument(path: String, chosen: Boolean = false) = open(path, chosen) { c ->
-        Intent(Intent.ACTION_VIEW).setDataAndType(documentUri(c, path), mimeTypeOf(path)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        Intent(Intent.ACTION_VIEW).setDataAndType(documentUri(c, path, guestId()), mimeTypeOf(path)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun open(rawWhat: String, chosen: Boolean, intent: IntentOf) {
@@ -135,7 +141,7 @@ class Opens(private val foreground: StateFlow<Boolean>, private val starter: Sta
 
         fun chooser(intent: Intent): Intent = Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        fun documentUri(c: Context, path: String): Uri = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(c), GuestDocumentsProvider.docId(c.featureHost.guest.value.id, path))
+        fun documentUri(c: Context, path: String, guest: String? = null): Uri = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(c), GuestDocumentsProvider.docId(guest ?: c.featureHost.guest.value.id, path))
 
         fun IntentOf.once(): IntentOf {
             var made: Intent? = null

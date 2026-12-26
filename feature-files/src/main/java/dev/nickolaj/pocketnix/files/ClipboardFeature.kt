@@ -100,7 +100,9 @@ class SeenClipboard<T : Any> {
 class ClipboardFeature(
     private val phone: PhoneClipboard,
     private val appVersion: String,
-    private val guests: ClipboardGuests
+    private val guests: ClipboardGuests,
+    /** Whether this feature's guest is the focused workspace; background hosts never read or overwrite Android's clipboard. */
+    private val isFocused: () -> Boolean = { true }
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_CLIPBOARD
@@ -183,7 +185,7 @@ class ClipboardFeature(
      * into a tab reads it whatever this decides ([Tabs.pasteClipboard]).
      */
     fun focused(read: () -> ClipData?) {
-        if (syncs(onPhone())) clipboardSeen(read())
+        if (isFocused() && syncs(onPhone())) clipboardSeen(read())
     }
 
     // Asked of the engine, as no link may be up to say.
@@ -193,7 +195,7 @@ class ClipboardFeature(
     private fun syncs(onPhone: Boolean) = onPhone || consent.granted()
 
     /** Drops what the app kept of Android's clipboard and of a clip for the next attach: only a focus gives a guest a clip again. */
-    private fun forgetSeen() {
+    fun forgetSeen() {
         // Before [withheld] ends: a paste meanwhile finds either the refusal or nothing.
         phone.forget()
         synchronized(lock) {
@@ -218,7 +220,7 @@ class ClipboardFeature(
      * given later isn't one for a clip seen before it.
      */
     fun offer(clip: ClipSnapshot) {
-        if (!syncs(onPhone())) {
+        if (!isFocused() || !syncs(onPhone())) {
             synchronized(lock) { pending = null }
             return
         }
@@ -265,6 +267,7 @@ class ClipboardFeature(
     }
 
     private fun guestText(ev: JSONObject) {
+        if (!isFocused()) return
         val copy = GuestCopy.parse(ev) ?: return
         val text = copy.text.orEmpty().take(MAX_INTENT_CHARS)
         phone.putText(label(), text, copy.sensitive)
@@ -272,6 +275,7 @@ class ClipboardFeature(
     }
 
     private fun guestData(l: Live, ev: JSONObject) {
+        if (!isFocused()) return
         phone.putData(label(), ev.optString("mime"), GuestCopy.parse(ev)?.sensitive == true) { out ->
             l.files.fetch(ev.optString("ref")) { _, _, input -> input.copyTo(out, GuestFiles.COPY_BUFFER) }
         }
@@ -281,6 +285,7 @@ class ClipboardFeature(
     private suspend fun paste(l: Live, ev: JSONObject) {
         val ref = ev.optString("ref")
         try {
+            if (!isFocused()) throw IOException("this guest isn't focused")
             if (synchronized(lock) { withheld }) throw IOException("the clipboard holds nothing for this guest")
             // The last thing before the app reads its clipboard: a consent taken back meanwhile leaves nothing to answer with.
             if (!syncs(l.onPhone)) throw IOException("this machine's clipboard isn't synced with the phone")

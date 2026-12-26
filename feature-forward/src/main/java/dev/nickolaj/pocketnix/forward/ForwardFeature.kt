@@ -40,6 +40,9 @@ interface OfferNotices {
     fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord)
 
     fun cancel(port: Int)
+
+    /** Withdraws [guest]'s offer of [port]; defaults to [cancel] for single-guest test fakes. */
+    fun cancel(port: Int, guest: String?) = cancel(port)
 }
 
 /**
@@ -58,7 +61,9 @@ class ForwardFeature(
     /** Outlives the attaches: an answer from a notification runs here. */
     private val scope: CoroutineScope,
     /** A monotonic clock in milliseconds. */
-    private val now: () -> Long = SystemClock::elapsedRealtime
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+    /** Shared across simultaneously connected guests to skip taken ports and name bind conflicts. */
+    private val registry: PortRegistry? = null
 ) : Feature {
     override val id = Wire.FEATURE_FORWARD
 
@@ -125,9 +130,10 @@ class ForwardFeature(
             _offers.collect { after ->
                 val n = after.noticesSince(noticed)
                 noticed = after
-                for (port in n.cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
+                val guestId = host.guest.value.id
+                for (port in n.cancel) guard("withdrawing the offer of $port") { notices.cancel(port, guestId) }
                 for (o in n.post) {
-                    val taken = after.takenPhonePorts(module)
+                    val taken = after.takenPhonePorts(module) + registry?.takenTcpPorts(guestId).orEmpty()
                     val phone = withContext(Dispatchers.IO) { pickPhonePort(o.phoneFrom, o.lan, taken) }
                     guard("offering ${o.port}") { notices.post(o, phone, o.lan, host.guest.value) }
                 }
@@ -148,20 +154,40 @@ class ForwardFeature(
     /** Applies [fw], of which [session] are allowed offers, retrying while some can't listen. */
     private suspend fun keep(fw: List<Forward>, session: List<Forward>, host: FeatureHost) {
         val dialer = host.dialer
-        _errors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
+        val guest = host.guest.value
+        _errors.value = applyForwards(fw, dialer, guest)
         listening.value = forwards.listening()
         if (dialer == null) return
         // A session forward that can't listen goes back to an offer rather than into the retries.
         for (f in session.filter { forwards.failure(it) != null }) {
-            _offers.update { it.bindFailed(f.guestPort, f.hostPort, "Phone port ${f.hostPort} couldn't listen.") }
+            val holder = registry?.ownerOf(f.hostPort, f.udp, guest.id)
+            val reason = if (holder != null) "Phone port ${f.hostPort} is in use by ${holder.name}." else "Phone port ${f.hostPort} couldn't listen."
+            _offers.update { it.bindFailed(f.guestPort, f.hostPort, reason) }
         }
-        // A port another app holds may come free (that app stopped): keep trying, less and less often.
+        // A port another app or host holds may come free: keep trying, less and less often.
         var wait = RETRY_MS
         while (_errors.value.isNotEmpty()) {
             delay(wait)
             wait = (wait * 2).coerceAtMost(RETRY_MAX_MS)
-            _errors.value = withContext(Dispatchers.IO) { forwards.apply(fw, dialer) }
+            _errors.value = applyForwards(fw, dialer, guest)
             listening.value = forwards.listening()
+        }
+    }
+
+    private suspend fun applyForwards(fw: List<Forward>, dialer: dev.nickolaj.pocketnix.agent.AgentDialer?, guest: GuestRecord): List<String> = withContext(Dispatchers.IO) {
+        val raw = forwards.apply(fw, dialer)
+        registry?.update(guest, forwards.allListening())
+        val reg = registry ?: return@withContext raw
+        val failures = forwards.failures()
+        if (failures.isEmpty()) return@withContext raw
+        failures.map { (f, msg) ->
+            val holder = reg.ownerOf(f.hostPort, f.udp, guest.id)
+            if (holder != null) {
+                val port = if (f.udp) "udp port ${f.hostPort}" else "port ${f.hostPort}"
+                "forward ${f.name}: $port is in use by ${holder.name}"
+            } else {
+                msg
+            }
         }
     }
 
@@ -170,6 +196,7 @@ class ForwardFeature(
         if (!closeWindows) return
         val attach = attachJob
         val before = closing
+        val guestId = host?.guest?.value?.id
         // Off the host's thread, as closing a stream may do I/O and apply may wait on another apply's binds.
         closing = scope.launch(Dispatchers.IO) {
             // A cancelled apply may be past its check and still to run: after this one, it would listen for a stopped guest.
@@ -177,11 +204,12 @@ class ForwardFeature(
             before?.join()
             guard("closing the forwards") {
                 _errors.value = forwards.apply(emptyList(), null)
+                if (guestId != null) registry?.clear(guestId)
                 listening.value = forwards.listening()
             }
         }
         _offers.value = ForwardOffers()
-        for (port in ForwardOffers().noticesSince(noticed).cancel) guard("withdrawing the offer of $port") { notices.cancel(port) }
+        for (port in ForwardOffers().noticesSince(noticed).cancel) guard("withdrawing the offer of $port") { notices.cancel(port, guestId) }
         noticed = ForwardOffers()
     }
 
@@ -212,7 +240,7 @@ class ForwardFeature(
         val module = module
         // Another Allow may take the picked port while this one probes: pick again then.
         repeat(ALLOW_ATTEMPTS) {
-            val taken = _offers.value.takenPhonePorts(module)
+            val taken = _offers.value.takenPhonePorts(module) + registry?.takenTcpPorts(host?.guest?.value?.id).orEmpty()
             val phone = withContext(Dispatchers.IO) { pickPhonePort(offer.phoneFrom, offer.lan, taken) }
             if (phone == null) {
                 _offers.update { it.allowFailed(port, "No phone port from ${offer.phoneFrom} up is free.") }

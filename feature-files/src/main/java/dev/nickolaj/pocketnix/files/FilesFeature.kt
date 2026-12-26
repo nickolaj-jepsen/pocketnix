@@ -77,6 +77,12 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
     /** The guest's files (the file provider and shares), or null while the agent can't serve them. */
     fun files(): GuestFiles? = live?.files
 
+    /** The guest's control channel while attached, or null. */
+    fun control(): ControlChannel? = live?.control
+
+    /** The guest's reported hostname while attached, or null. */
+    fun hostname(): String? = live?.control?.config?.value?.hostname
+
     /** Shares [text] into the guest as the share sheet does; returns where it landed, or throws. */
     suspend fun shareText(text: String): String {
         val control = live?.control ?: throw IOException("the VM isn't running")

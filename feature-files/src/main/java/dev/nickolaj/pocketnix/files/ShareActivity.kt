@@ -1,36 +1,34 @@
 package dev.nickolaj.pocketnix.files
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.peerText
-import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import kotlinx.coroutines.runBlocking
 
 /**
- * The share sheet's way into the guest: text and files land in
+ * The share sheet's way into a connected guest: text and files land in
  * `pocketnix.guest.share.directory` (the module's share command then runs on
- * each). Invisible; reports with a toast.
+ * each). When more than one guest is connected, asks which host to send to.
  */
 class ShareActivity :
     Activity(),
     Helper {
+    private var dialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // A rotation recreates the activity: the share already ran.
         if (savedInstanceState != null) {
-            finish()
-            return
-        }
-        val files = requireFeature<FilesFeature>().files()
-        if (files == null) {
-            Toast.makeText(this, "Start the VM in pocketnix first", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -40,12 +38,56 @@ class ShareActivity :
             finish()
             return
         }
-        // Now: a switch while this runs doesn't change where it went.
-        val to = featureHost.guest.value.name
+        val targets = shareTargets()
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "Start the VM in pocketnix first", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        if (targets.size == 1) {
+            val (guest, feature) = targets[0]
+            sendTo(guest, feature, uris, text)
+            return
+        }
+        val focusedId = featureHost.guest.value.id
+        val labels = targets.map { (g, _) -> if (g.id == focusedId) "${g.name} (active)" else g.name }.toTypedArray()
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Share to")
+            .setItems(labels) { _, which ->
+                val (guest, feature) = targets[which]
+                sendTo(guest, feature, uris, text)
+            }
+            .setOnCancelListener { finish() }
+            .show()
+    }
+
+    override fun onDestroy() {
+        dialog?.dismiss()
+        dialog = null
+        super.onDestroy()
+    }
+
+    private fun shareTargets(): List<Pair<GuestRecord, FilesFeature>> {
+        val focusedId = featureHost.guest.value.id
+        val live = featureHost.connectedGuests.mapNotNull { g ->
+            val f = featureHost.featureOf<FilesFeature>(g.id)
+            if (f?.files() != null) g to f else null
+        }
+        return live.sortedByDescending { (g, _) -> g.id == focusedId }
+    }
+
+    private fun sendTo(guest: GuestRecord, feature: FilesFeature, uris: List<Uri>, text: String?) {
+        val files = feature.files()
+        if (files == null) {
+            Toast.makeText(this, "${guest.name} is no longer connected", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        val to = guest.name
         Thread({
             val result = runCatching {
                 if (uris.isEmpty()) {
-                    runBlocking { requireFeature<FilesFeature>().shareText(text!!) }
+                    runBlocking { feature.shareText(text!!) }
                 } else {
                     uris.map { share(files, it) }.last()
                 }

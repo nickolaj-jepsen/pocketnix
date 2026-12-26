@@ -61,6 +61,14 @@ open class PortForwards(private val appVersion: String) {
     @Synchronized
     fun listening(): List<Forward> = active.keys.filter { !it.udp }
 
+    /** All TCP and UDP forwards currently listening on their phone port. */
+    @Synchronized
+    fun allListening(): List<Forward> = active.keys.toList()
+
+    /** Failed forwards and their bind error text. */
+    @Synchronized
+    fun failures(): Map<Forward, String> = HashMap(failed)
+
     /** Why [f], given to the last [apply], isn't listening; null when it is. */
     @Synchronized
     fun failure(f: Forward): String? = failed[f]
