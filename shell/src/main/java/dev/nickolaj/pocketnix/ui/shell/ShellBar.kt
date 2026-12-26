@@ -116,7 +116,7 @@ interface BarActions {
 
     fun hideKeyboard()
 
-    /** Opens the list of all pages, or closes it. */
+    /** Opens the list of all pages. With it open, does what [lastUsed] does, or without such a window closes it. */
     fun list()
 
     fun leaveFullscreen()
@@ -126,8 +126,8 @@ interface BarActions {
 }
 
 /**
- * The shell's bar: the title and the ticks of [state], and its buttons. A tap on the title lists the pages. A drag along any
- * of it moves the strip and one up takes it to the overview; one down puts that or the keyboard away. [lit] marks the
+ * The shell's bar: the title and the ticks of [state], and its buttons. A tap on the title lists the pages, and one more goes
+ * to the last used. A drag along any of it moves the strip and one up takes it to the overview; one down puts that or the keyboard away. [lit] marks the
  * overview's button, and [hides] the keyboard's: letting go does what it does. [menu] is read each time the menu opens, which [menuOpen] says it is;
  * [keyboard] is false where there's nothing to type into, and [exit] true over a page with the whole screen.
  *
@@ -297,7 +297,7 @@ private fun PagesButton(
             drawRoundRect(lit, Offset(-out, 0f), Size(size.width + out, size.height), CornerRadius(CUE_CORNER.toPx()))
         }.semantics(mergeDescendants = true) {
             role = Role.Button
-            onClick(LIST_PAGES) { guard("bar: pages", false) { act.list().let { true } } }
+            onClick(listLabel(state)) { guard("bar: pages", false) { act.list().let { true } } }
             customActions = barAccessibility(state, act)
         },
         Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
@@ -311,7 +311,11 @@ private fun Title(state: BarState, act: BarActions, modifier: Modifier, cue: Cue
     val colors = MaterialTheme.colorScheme
     PagesButton(state, act, modifier, cue, pressed, Alignment.Start) {
         val content by animateColorAsState(if (cue != null) colors.onSecondaryContainer else colors.onSurface, tween(BAR_ANIM_MS), label = "titleInk")
-        Text(cue?.label ?: state.title, color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val swap = state.swap.takeIf { cue == null }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (swap != null) Canvas(Modifier.size(18.dp)) { swapGlyph(content) }
+            Text(cue?.label ?: swap ?: state.title, color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         TickRow(state, Modifier.fillMaxWidth())
     }
 }
@@ -323,6 +327,8 @@ private fun Place(state: BarState, act: BarActions, modifier: Modifier, cue: Cue
     PagesButton(state, act, modifier, cue, pressed, Alignment.CenterHorizontally) {
         if (cue != null) {
             Canvas(Modifier.size(24.dp)) { with(cue) { glyph(colors.onSecondaryContainer) } }
+        } else if (state.swap != null) {
+            Canvas(Modifier.size(24.dp).semantics { contentDescription = state.swap }) { swapGlyph(colors.onSurface) }
         } else {
             val spoken = Modifier.semantics { contentDescription = state.title }
             val number = "${state.at + 1}/${state.pages}"
@@ -354,6 +360,9 @@ internal fun overviewLabel(state: BarState): String = when {
     else -> "Close overview"
 }
 
+/** What a tap on the title does now. */
+internal fun listLabel(state: BarState): String = if (state.swap != null) LAST_USED else LIST_PAGES
+
 private const val LAST_USED = "Last used window"
 private const val LIST_PAGES = "List all pages"
 
@@ -364,7 +373,7 @@ internal const val HIDE_KEYBOARD = "Hide keyboard"
 private fun barAccessibility(state: BarState, actions: BarActions, list: Boolean = false): List<CustomAccessibilityAction> {
     fun action(label: String, run: () -> Unit) = CustomAccessibilityAction(label) { guard("bar: $label", false) { run().let { true } } }
     return listOfNotNull(
-        if (list) action(LIST_PAGES) { actions.list() } else null,
+        if (list) action(listLabel(state)) { actions.list() } else null,
         action("Next") { actions.step(1) },
         action("Previous") { actions.step(-1) },
         action(overviewLabel(state)) { actions.overview() },

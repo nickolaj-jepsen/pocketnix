@@ -57,6 +57,17 @@ class BarStateTest {
     }
 
     @Test
+    fun withTheListOpenTheTitleSaysWhichWindowASecondTapGoesTo() {
+        val s = strip("a", "b", focus = on(0)).copy(recent = listOf(ColumnId(0), ColumnId(1)))
+        val entries = mapOf(entry("a"), entry("b"))
+        val open = barState(s, entries, overview = false, list = true)
+        assertEquals("Title of b", open.swap)
+        assertEquals("Last used window", listLabel(open))
+        assertEquals("List all pages", listLabel(barState(s, entries, overview = false)))
+        assertEquals("nowhere to go", null, barState(s.copy(recent = listOf(ColumnId(0))), entries, overview = false, list = true).swap)
+    }
+
+    @Test
     fun fewPagesAllHaveATick() {
         assertEquals(Ticks(first = 0, count = 5), ticks(5, 4, setOf(1)))
         assertEquals(Ticks(first = 0, count = 9), ticks(9, 8, emptySet()))

@@ -13,11 +13,13 @@ data class BarState(
     val wants: Map<Int, String> = emptyMap(),
     val overview: Boolean = false,
     /** There is a window that was used before: [Strip.lastUsed]. */
-    val lastUsed: Boolean = false
+    val lastUsed: Boolean = false,
+    /** That window's title while the list of the pages is open, as a tap on the title goes there then. */
+    val swap: String? = null
 )
 
 /** [entries] are the live windows' of [strip]. */
-fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boolean): BarState {
+fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boolean, list: Boolean = false): BarState {
     val stops = strip.stops
     val wants = strip.shown.withIndex().mapNotNull { (i, column) -> wanted(strip, entries, column)?.let { i to pageTitle(entries[it]) } }
     return BarState(
@@ -26,7 +28,8 @@ fun barState(strip: Strip, entries: Map<WindowKey, WindowEntry>, overview: Boole
         at = stops.indexOf(strip.focus).coerceAtLeast(0),
         wants = wants.toMap(),
         overview = overview,
-        lastUsed = strip.lastUsed != null
+        lastUsed = strip.lastUsed != null,
+        swap = strip.lastUsed?.takeIf { list }?.let { pageTitle(entries[strip.keyAt(it)]) }
     )
 }
 

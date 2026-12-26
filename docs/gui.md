@@ -78,7 +78,9 @@ same way.
   as using a page, and neither does passing one on the way to another. A keyboard that was
   up when the overview opened comes back on a terminal.
 - A tap on the bar's title lists all pages by name, in their order in the strip, with a
-  dot at those that want attention. A tap goes to one, and its × closes the window as its
+  dot at those that want attention and two arrows at the one you used before. The title has
+  that one's name then: a second tap goes to it, so two taps go back and forth between two
+  pages, while you type too. A tap in the list goes to a page, and its × closes the window as its
   menu does. **New terminal** and **Launcher** are at the bottom. The keyboard stays as it
   is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
@@ -99,7 +101,8 @@ same way.
   place: Esc, Ctrl, Tab, the arrows and Enter. A button beside them turns to the rest of
   [`extraKeys`](configuration.md#terminal), unless the screen has room for all of them at
   once. A swipe along the bar, up or down can begin on a key too, but for the arrows' and
-  one that repeats. A narrow screen has the page's number in the title's place.
+  one that repeats. A narrow screen has the page's number in the title's place, and two
+  arrows there while the list is open.
 - Over an app with the full screen, that bar comes and goes with the keyboard. It has a
   button that hides the keyboard where the title would be.
 - The composer, which **Compose** in a terminal's menu opens, stands between the bar and

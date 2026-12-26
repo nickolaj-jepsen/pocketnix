@@ -216,7 +216,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         override fun overview() = if (ui.overview && store.strip.value.lastUsed != null) lastUsed() else showOverview(!ui.overview)
 
-        override fun list() = showList(!ui.list)
+        override fun list() = if (ui.list && store.strip.value.lastUsed != null) lastUsed() else showList(!ui.list)
 
         override fun keyboard() {
             showList(false)
@@ -372,7 +372,11 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun show() {
         strip.show(store.strip.value, store.entries.value)
         // Showing it can have changed it.
-        bar = barState(store.strip.value, store.entries.value, ui.overview)
+        titles()
+    }
+
+    private fun titles() {
+        bar = barState(store.strip.value, store.entries.value, ui.overview, ui.list)
     }
 
     private fun goTo(to: Target) {
@@ -396,6 +400,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         val behind = if (open) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
         for (v in listOf(pane, footer, banners)) v.importantForAccessibility = behind
         strip.importantForAccessibility = if (open) behind else IMPORTANT_FOR_ACCESSIBILITY_NO
+        titles()
         lift()
     }
 
@@ -423,7 +428,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         if (!open) hideKeyboard()
         strip.overview = open
         if (open) hideKeyboard()
-        bar = barState(store.strip.value, store.entries.value, open)
+        titles()
         update()
     }
 

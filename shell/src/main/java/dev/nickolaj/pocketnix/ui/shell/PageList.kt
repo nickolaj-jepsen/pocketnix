@@ -1,10 +1,13 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -69,6 +74,7 @@ import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.gridGlyph
 import dev.nickolaj.pocketnix.coreui.monitorGlyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
+import dev.nickolaj.pocketnix.coreui.swapGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -85,10 +91,12 @@ data class PageRow(
     val current: Boolean,
     val closes: Boolean,
     /** [WindowEntry.onMonitor]. */
-    val onMonitor: Boolean = false
+    val onMonitor: Boolean = false,
+    /** It's [Strip.lastUsed]. */
+    val lastUsed: Boolean = false
 ) {
     /** What its marks tell the eye, for a screen reader; empty for none. */
-    val state: String get() = listOfNotNull("On the monitor".takeIf { onMonitor }, "Wants attention".takeIf { wants }).joinToString()
+    val state: String get() = listOfNotNull("Last used".takeIf { lastUsed }, "On the monitor".takeIf { onMonitor }, "Wants attention".takeIf { wants }).joinToString()
 }
 
 /** The pages of [strip] from left to right, but for the launcher. [entries] are its live windows'. */
@@ -96,7 +104,7 @@ fun pageRows(strip: Strip, entries: Map<WindowKey, WindowEntry>): List<PageRow> 
     val key = column.current?.key ?: return@mapNotNull null
     val entry = entries[key]
     val at = Focus.On(column.id)
-    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null, entry?.onMonitor == true)
+    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null, entry?.onMonitor == true, at == strip.lastUsed)
 }
 
 /** What the list of pages asks for. */
@@ -126,6 +134,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
     val density = LocalDensity.current
     val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value))
     val dismiss = { guard("pages: dismiss") { act.dismiss() } }
+    val opened = remember { SystemClock.uptimeMillis() }
     val enter = remember { Animatable(0f) }
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(LIST_ENTER_MS)) }
     val slidePx = with(density) { LIST_SLIDE_DP.dp.toPx() }
@@ -157,8 +166,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
                 .widthIn(max = MAX_WIDTH)
                 .fillMaxWidth()
                 .heightIn(max = with(density) { place.height.toDp() } - MARGIN * 2)
-                // Between the rows too, or a tap there would be one beside the list.
-                .pointerInput(Unit) {}
+                .pointerInput(Unit) { deafUntil(opened + viewConfiguration.doubleTapTimeoutMillis) }
                 .semantics { paneTitle = "Pages" },
             shape = RoundedCornerShape(24.dp),
             color = colors.surfaceContainerHigh,
@@ -176,6 +184,20 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
             }
         }
     }
+}
+
+/**
+ * Takes the touches that begin before [time] on the uptime clock: the second tap on a title that the list has come to cover.
+ * Being there, it also has those between the rows, or a tap there would be one beside the list.
+ */
+private suspend fun PointerInputScope.deafUntil(time: Long) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    if (down.uptimeMillis >= time) return@awaitEachGesture
+    down.consume()
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
 }
 
 @Composable
@@ -200,6 +222,7 @@ private fun PageLine(row: PageRow, icons: WindowIcons, actions: PageListActions)
                 WindowKind.WINDOW, WindowKind.DESKTOP -> AppIcon(icons, row.app)
             }
             Text(row.title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium.takeIf { row.current }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (row.lastUsed) CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { swapGlyph(it) } }
             if (row.onMonitor) CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { monitorGlyph(it) } }
             if (row.wants) Box(Modifier.size(TICK_DOT.dp).background(colors.primary, CircleShape))
         }

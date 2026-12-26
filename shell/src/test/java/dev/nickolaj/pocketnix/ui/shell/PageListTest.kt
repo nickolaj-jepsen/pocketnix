@@ -45,6 +45,13 @@ class PageListTest {
     }
 
     @Test
+    fun theLastUsedPageIsMarked() {
+        val rows = pageRows(strip.copy(recent = listOf(ColumnId(2), ColumnId(7), ColumnId(4))), mapOf(entry("a"), entry("b"), entry("c")))
+        assertEquals(listOf(false, false, true), rows.map { it.lastUsed })
+        assertEquals("Last used, Wants attention", rows[2].state)
+    }
+
+    @Test
     fun onlyAWindowThatCanCloseOffersIt() {
         assertEquals(listOf(true, false, false), pageRows(strip, mapOf(entry("a"), entry("b", closes = false))).map { it.closes })
     }
