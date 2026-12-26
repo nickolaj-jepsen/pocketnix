@@ -1,8 +1,10 @@
 package dev.nickolaj.pocketnix.terminal
 
 import android.content.ContextWrapper
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.terminal.TabAlerts.Companion.shouldNotify
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class TabAlertsTest {
@@ -40,6 +42,15 @@ class TabAlertsTest {
         console.sink.onOutput(bell, 0, bell.size)
         tabs.console.drainOutput()
         assertEquals(listOf(true), posted)
+    }
+
+    @Test
+    fun alertTagsSeparateHostsSoSameTabIdsDoNotCollide() {
+        val localTag = TabAlerts.notifyTag(GuestRecord.LOCAL_ID)
+        val deskTag = TabAlerts.notifyTag("desk")
+        val buildTag = TabAlerts.notifyTag("build")
+        assertNotEquals(localTag, deskTag)
+        assertNotEquals(deskTag, buildTag)
     }
 
     private class Idle : TerminalBackend {

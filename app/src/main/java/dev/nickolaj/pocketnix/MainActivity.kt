@@ -20,6 +20,7 @@ import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
 import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW
+import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW_GUEST
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
@@ -28,6 +29,8 @@ import dev.nickolaj.pocketnix.ui.shell.ShellRoot
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.isFresh
 import dev.nickolaj.pocketnix.ui.shell.windowLink
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: Vm get() = (applicationContext as PocketnixApp).vm
@@ -51,6 +54,12 @@ class MainActivity : ComponentActivity() {
         }
         guard("shell: create") { showShell(savedInstanceState) }
         if (isFresh(savedInstanceState != null, intent.flags)) cameForward(intent)
+        // Switching hosts while the app already has window focus won't re-fire onWindowFocusChanged.
+        lifecycleScope.launch {
+            vm.currentSession.drop(1).collect {
+                if (hasWindowFocus()) guard("clipboard: focus switch") { syncClipboard() }
+            }
+        }
     }
 
     private fun showShell(saved: Bundle?) {
@@ -121,6 +130,10 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
+        syncClipboard()
+    }
+
+    private fun syncClipboard() {
         requireFeature<ClipboardFeature>().focused { getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 } }
     }
 
@@ -130,19 +143,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(style, style)
     }
 
-    /** A tab notification opens its tab. */
+    /** A tab notification opens its tab, switching to its host first when it came from a background host. */
     private fun openTab(intent: Intent?) {
-        val id = intent?.getIntExtra(TabAlerts.EXTRA_TAB, -1) ?: -1
+        if (intent == null) return
+        val id = intent.getIntExtra(TabAlerts.EXTRA_TAB, -1)
         if (id < 0) return
+        val guest = intent.getStringExtra(TabAlerts.EXTRA_TAB_GUEST)
+        if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id) {
+            if (!guard("tab notification: switch guest", false) { vm.activate(guest) }) return
+        }
         terminal.tabs.select(id)
         shell?.closeOverview()
     }
 
-    /** A window's notification goes to it in the shell. Any app can send this too, so it does no more than that. */
+    /** A window's notification goes to it in the shell, switching hosts first when it belongs to another host. Any app can send this too, so it does no more than that. */
     private fun openWindow(intent: Intent) = guard("a window's notification") {
         val s = shell ?: return@guard
-        val key = windowLink(intent.getStringExtra(EXTRA_WINDOW), vm.active.guest.value.id)
+        val guest = intent.getStringExtra(EXTRA_WINDOW_GUEST)
+        val extra = intent.getStringExtra(EXTRA_WINDOW)
         intent.removeExtra(EXTRA_WINDOW)
+        intent.removeExtra(EXTRA_WINDOW_GUEST)
+        if (extra == null) return@guard
+        if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id && !vm.activate(guest)) return@guard
+        val key = windowLink(extra, vm.active.guest.value.id)
         key?.let(s::goTo)
     }
 

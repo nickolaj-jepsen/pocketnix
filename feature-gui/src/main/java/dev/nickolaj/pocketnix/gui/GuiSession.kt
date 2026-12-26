@@ -44,7 +44,7 @@ class GuiSession internal constructor(
     /** What unpacks commits' pixel data; asked for at the first commit, as GuiNative loads its library. */
     unpacker: () -> Unpacker,
     private val monitors: Monitors = AndroidMonitors(app, Handler(Looper.getMainLooper())),
-    private val tasks: WindowTasks = AndroidWindowTasks(app),
+    private val tasks: WindowTasks = AndroidWindowTasks(app) { guest().id },
     /** A canvas of a width and a height for a [still]. */
     stillCanvas: (Int, Int) -> StillCanvas = ::AndroidStillCanvas,
     monitorScreen: (GuiSession) -> MonitorScreen = { AndroidMonitorScreen(app, it) },
@@ -679,7 +679,13 @@ class GuiSession internal constructor(
 
 /** The window id in a task's base intent, or 0 for another kind of task. */
 internal val ActivityManager.AppTask.windowId: Int
-    get() = taskInfo.baseIntent.data?.let(GuiWindowActivity::parse)?.second ?: 0
+    get() = taskInfo.baseIntent.data?.let(GuiWindowActivity::parseWindow)?.id ?: 0
 
-internal fun windowUri(instance: String, id: Int): Uri = Uri.Builder().scheme(GuiWindowActivity.SCHEME).authority("window")
-    .appendPath(instance).appendPath(id.u.toString()).build()
+/** The guest id in a window task's base intent, defaulting to the local guest. */
+internal val ActivityManager.AppTask.windowGuest: String
+    get() = taskInfo.baseIntent.data?.let(GuiWindowActivity::parseWindow)?.guest ?: GuestRecord.LOCAL_ID
+
+internal fun windowUri(instance: String, id: Int, guest: String = GuestRecord.LOCAL_ID): Uri = Uri.Builder().scheme(GuiWindowActivity.SCHEME).authority("window")
+    .appendPath(instance).appendPath(id.u.toString())
+    .apply { if (guest != GuestRecord.LOCAL_ID) appendQueryParameter("guest", guest) }
+    .build()

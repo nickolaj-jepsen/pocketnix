@@ -248,7 +248,7 @@ internal class AppFeatures(
     )
 
     internal val terminal = TerminalFeature(
-        appTabs(app, console, appVersion, hostname) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
+        appTabs(app, console, appVersion, hostname, guestId = { guest().id }) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
         FontCache(File(app.cacheDir, "fonts"), appVersion),
         control,
         dialer,

@@ -56,7 +56,7 @@ internal class DebugDiagnostics(
         val curStrip = strip()
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
         add("state=$state phase=$phase link=${curControl.link.value} host=${curControl.config.value?.hostname}")
-        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
+        add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} up=${active.upGuests.value.sorted().joinToString(",")} local=${active.local.state.value} localEngine=${active.local.id}")
         add("vm process=${if (active.local.ownProcess) "own" else "app"}")
         addAll(watches.dump())
         add(checkpoint)

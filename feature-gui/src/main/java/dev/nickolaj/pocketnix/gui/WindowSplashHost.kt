@@ -1,7 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
 import android.app.ActivityManager
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -28,8 +27,7 @@ import kotlinx.coroutines.withContext
 internal class WindowSplashHost(
     private val activity: GuiWindowActivity,
     private val target: GuiWindowActivity.AppTarget,
-    private val feature: GuiFeature,
-    private val gui: GuiSession,
+    private val featureProvider: () -> GuiFeature,
     private val scope: CoroutineScope,
     private val handler: Handler,
     private val isBound: () -> Boolean,
@@ -37,6 +35,8 @@ internal class WindowSplashHost(
     private val iconBitmap: (AppEntry) -> Bitmap?,
     private val onWindowReady: (Int) -> Unit
 ) {
+    private val feature: GuiFeature get() = featureProvider()
+    private val gui: GuiSession get() = feature.session
     private var launch: Launch? = null
     private var watch: Job? = null
     private var splash: SplashView? = null
@@ -146,7 +146,7 @@ internal class WindowSplashHost(
             }
 
             is LaunchGuest.Other -> {
-                askSwitch(active, g.to)
+                switchAndLaunch(g.to)
                 return
             }
         }
@@ -157,26 +157,20 @@ internal class WindowSplashHost(
         }
     }
 
-    private fun askSwitch(active: GuestRecord, to: GuestRecord) {
+    /** Switches focus to [to] without closing other hosts' sessions, then retries the launch. */
+    private fun switchAndLaunch(to: GuestRecord) {
         activity.guestLifecycle.switchBlocked()?.let { why ->
             splash?.show(SplashStatus(why, failed = true))
             return
         }
-        AlertDialog.Builder(activity)
-            .setMessage("This app is on ${to.name}. Switch to it? ${switchEnds(active)}")
-            .setPositiveButton("Switch") { _, _ ->
-                splash?.show(SplashStatus("Switching to ${to.name}…"))
-                scope.launch {
-                    if (activity.guestLifecycle.activateAndWait(to.id, activity.featureHost.guest)) {
-                        startLaunch()
-                    } else {
-                        splash?.show(SplashStatus(activity.guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true))
-                    }
-                }
+        splash?.show(SplashStatus("Switching to ${to.name}…"))
+        scope.launch {
+            if (activity.guestLifecycle.activateAndWait(to.id, activity.featureHost.guest)) {
+                startLaunch()
+            } else {
+                splash?.show(SplashStatus(activity.guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true))
             }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> activity.finishAndRemoveTask() }
-            .setOnCancelListener { activity.finishAndRemoveTask() }
-            .show()
+        }
     }
 
     private fun follow(l: Launch) {

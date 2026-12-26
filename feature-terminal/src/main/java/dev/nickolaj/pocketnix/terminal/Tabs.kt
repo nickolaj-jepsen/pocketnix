@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.terminal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
@@ -349,5 +350,12 @@ internal fun Context.copyToClipboard(text: String) {
     cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
 }
 
-/** The app's tabs, starting with [console]'s; their alerts name [hostname] ([TabAlerts]). */
-fun appTabs(context: Context, console: ConsoleLog, appVersion: String, hostname: () -> String?, tabEngine: () -> TerminalEngine): Tabs = Tabs(context, console.backend(), appVersion, tabEngine = tabEngine).apply { alerts = TabAlerts(context, hostname) }
+/** The app's tabs, starting with [console]'s; their alerts name [hostname] and tag [guestId] ([TabAlerts]). */
+fun appTabs(
+    context: Context,
+    console: ConsoleLog,
+    appVersion: String,
+    hostname: () -> String?,
+    guestId: () -> String = { GuestRecord.LOCAL_ID },
+    tabEngine: () -> TerminalEngine
+): Tabs = Tabs(context, console.backend(), appVersion, tabEngine = tabEngine).apply { alerts = TabAlerts(context, hostname, guestId) }

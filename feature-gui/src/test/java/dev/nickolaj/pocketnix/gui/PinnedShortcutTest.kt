@@ -64,4 +64,13 @@ class PinnedShortcutTest {
         assertEquals("the local VM's RAM, behind a remote", false, guestRamOffered(dev.nickolaj.pocketnix.core.EngineCapabilities.REMOTE, mapped = true))
         assertEquals(false, guestRamOffered(avf, mapped = false))
     }
+
+    @Test
+    fun poppedOutWindowTargetPreservesOwningGuest() {
+        val localWindow = GuiWindowActivity.windowTarget("pocketnix-gui", "window", listOf("inst1", "7"), emptyMap<String, String>()::get)
+        assertEquals(GuiWindowActivity.WindowTarget("inst1", 7, GuestRecord.LOCAL_ID), localWindow)
+
+        val remoteWindow = GuiWindowActivity.windowTarget("pocketnix-gui", "window", listOf("inst2", "7"), mapOf("guest" to "desk")::get)
+        assertEquals(GuiWindowActivity.WindowTarget("inst2", 7, "desk"), remoteWindow)
+    }
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.KeysBeforeIme
 import dev.nickolaj.pocketnix.core.featureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
@@ -143,8 +144,9 @@ class GuiWindowActivity :
     )
     private var target: AppTarget? = null
     private var splashHost: WindowSplashHost? = null
+    private var boundGuestId: String = GuestRecord.LOCAL_ID
 
-    private val feature: GuiFeature get() = requireFeature()
+    private val feature: GuiFeature get() = featureHost.featureOf<GuiFeature>(boundGuestId) ?: requireFeature()
     private val gui: GuiSession get() = feature.session
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -160,20 +162,22 @@ class GuiWindowActivity :
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         target = intent.data?.let(::parseApp)
         target?.let { t ->
+            boundGuestId = t.guest
             guard("splash: create") {
-                splashHost = WindowSplashHost(this, t, feature, gui, scope, handler, { bound }, { started }, ::iconBitmap, ::showWindow).also {
+                splashHost = WindowSplashHost(this, t, { feature }, scope, handler, { bound }, { started }, ::iconBitmap, ::showWindow).also {
                     it.create(savedInstanceState, intent.flags)
                 }
             }
             return
         }
-        val window = intent.data?.let(::parse)
+        val window = intent.data?.let(::parseWindow)
+        if (window != null) boundGuestId = window.guest
         // A card from an earlier session, or a window that closed while its notification waited.
-        if (window == null || !gui.bind(this, taskId, window.first, window.second)) {
+        if (window == null || !gui.bind(this, taskId, window.instance, window.id)) {
             finishAndRemoveTask()
             return
         }
-        showWindow(window.second)
+        showWindow(window.id)
     }
 
     /** Shows bound window [id] in place of anything this showed before. */
@@ -400,6 +404,9 @@ class GuiWindowActivity :
     /** An app-list entry to launch, and the action ("" for none). [newWindow]: though the app has one open. */
     internal data class AppTarget(val app: String, val action: String, val guest: String = GuestRecord.LOCAL_ID, val newWindow: Boolean = false)
 
+    /** A popped-out window's compositor instance, toplevel id, and owning guest id. */
+    internal data class WindowTarget(val instance: String, val id: Int, val guest: String = GuestRecord.LOCAL_ID)
+
     companion object {
         internal const val SCHEME = "pocketnix-gui"
         private const val TAG = "GuiWindowActivity"
@@ -444,17 +451,21 @@ class GuiWindowActivity :
         internal fun isLaunchTask(t: ActivityManager.AppTask): Boolean = runCatching { t.taskInfo.baseIntent.data?.let(::parseApp) != null }.getOrDefault(false)
 
         /** Opens (or brings back) the task of toplevel [id]: one document per window, deduplicated by its URI. */
-        fun intent(context: Context, instance: String, id: Int): Intent = Intent(context, GuiWindowActivity::class.java)
-            .setData(windowUri(instance, id))
+        fun intent(context: Context, instance: String, id: Int, guest: String = GuestRecord.LOCAL_ID): Intent = Intent(context, GuiWindowActivity::class.java)
+            .setData(windowUri(instance, id, guest))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
 
         /** A window URI's compositor instance and toplevel id. */
-        fun parse(uri: Uri): Pair<String, Int>? {
-            if (uri.scheme != SCHEME || uri.host != "window") return null
-            val seg = uri.pathSegments
-            if (seg.size != 2) return null
-            val id = seg[1].toLongOrNull()?.takeIf { it in 1..0xffffffffL } ?: return null
-            return seg[0] to id.toInt()
+        fun parse(uri: Uri): Pair<String, Int>? = parseWindow(uri)?.let { it.instance to it.id }
+
+        /** A window URI's compositor instance, toplevel id, and owning guest id. */
+        internal fun parseWindow(uri: Uri): WindowTarget? = windowTarget(uri.scheme, uri.host, uri.pathSegments, uri::getQueryParameter)
+
+        internal fun windowTarget(scheme: String?, host: String?, path: List<String>, query: (String) -> String?): WindowTarget? {
+            if (scheme != SCHEME || host != "window") return null
+            if (path.size != 2) return null
+            val id = path[1].toLongOrNull()?.takeIf { it in 1..0xffffffffL } ?: return null
+            return WindowTarget(path[0], id.toInt(), query(GUEST_PARAM) ?: GuestRecord.LOCAL_ID)
         }
 
         /** Removes the window tasks [which] picks. */

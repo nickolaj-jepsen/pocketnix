@@ -326,7 +326,8 @@ stateDiagram-v2
 - What Android keeps for the app has to fit several guests:
   - Shortcuts: a pin is its guest's for good. A remote's id and intent name it,
     and the local guest's are as they were, so an old pin means the local guest.
-    Launching another guest's app asks to switch.
+    Launching another guest's app switches to that guest without ending the
+    previous guest's sessions.
   - Documents: `GuestDocumentsProvider` exposes one root per connected guest
     (`"guest"` for the local guest, `"guest:<id>"` for remotes). Each document id
     names its guest and routes to that guest's `FilesFeature`, so a grant kept

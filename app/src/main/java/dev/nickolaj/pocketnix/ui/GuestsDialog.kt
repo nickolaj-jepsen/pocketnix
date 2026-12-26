@@ -157,7 +157,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     }
 
     removing?.let { g ->
-        val ends = if (g.id == active.id) " ${switchEnds(g)}" else ""
+        val ends = if (summaryById[g.id]?.connected == true || g.id == active.id) " ${switchEnds(g)}" else ""
         ConfirmDialog(
             "Remove ${g.name}? Its settings and files on this phone go; the machine isn't touched.$ends",
             onDismiss = { removing = null },
