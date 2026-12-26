@@ -136,10 +136,12 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         override fun landed(at: Focus) {
             val again = leftTyping.landed(at, terminal = store.strip.value.keyAt(at)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE })
-            val (next, restore) = ui.landed(again, page != null, page?.keepsKeyboard == true, keyboard.stays)
+            // Before the page is asked for it: a landing can come ahead of what the store has yet to take.
+            val opened = store.landed(at)
+            // One that comes to the front because another closed in the list brings none: it would move the rows under the finger.
+            val (next, restore) = ui.landed(opened || (again && !ui.list), page != null, page?.keepsKeyboard == true, keyboard.stays)
             ui = next
             if (restore) page?.showKeyboard()
-            store.send(StripEvent.Landed(at))
         }
 
         override fun go(to: Focus) = pick(to)

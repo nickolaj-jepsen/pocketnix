@@ -127,7 +127,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
                 if (header.banners.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (b in header.banners) BannerLine(b) }
                 if (header.needs) Column { GuestNeeds(verdict, prompts) }
                 if (header.terminals) {
-                    NewTerminal(config?.profiles?.map { it.name }.orEmpty()) { profile -> vm.features.requireFeature<TerminalFeature>().openTab(profile) }
+                    NewTerminal(config?.profiles?.map { it.name }.orEmpty()) { profile -> vm.features.requireFeature<TerminalFeature>().openTabToType(profile) }
                 }
                 for (l in header.launches) LaunchProgress(l, inFront, { vm.appOpener.retry(l.id) }, { vm.appOpener.close(l.id) })
             }

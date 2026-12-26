@@ -119,6 +119,7 @@ same way.
   as it is, but before Android 16 it closes the keyboard first too.
 - A terminal that you left with the keyboard open for an app's window or the launcher has it
   again when you come back, whichever way. Between two terminals the keyboard stays as it is.
+  One that you open yourself comes with the keyboard.
 - An app with the full screen gets the edges too, without a wait. Back leaves the full
   screen. A swipe up from the bottom brings the bar, which has a button for that as well,
   and a touch on the app takes the bar away. While a screen reader such as TalkBack has the touches,

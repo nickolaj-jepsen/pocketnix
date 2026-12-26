@@ -275,6 +275,56 @@ class StripStoreTest {
         assertEquals("abc/7", store.front)
     }
 
+    private fun StripStore.lands() = onMain { landed(strip.value.focus) }
+
+    @Test
+    fun aTerminalOpenedToTypeInGetsTheKeyboardAsTheStripLandsOnIt() {
+        val store = store()
+        val tab = onMain { open().also { listed(it) } }
+        onMain { terminalRequests.request(key(tab), types = true) }
+        await("the pick") { store.strip.value.moves == 1L }
+        assertTrue(store.lands())
+        assertFalse("once", store.lands())
+    }
+
+    @Test
+    fun aLandingAheadOfTheRequestStillBringsTheKeyboard() {
+        val store = store()
+        val tab = onMain { open().also { listed(it) } }
+        await("the terminal") { store.front == "${tab.id}" }
+        assertTrue(
+            onMain {
+                terminalRequests.request(key(tab), types = true)
+                store.landed(store.strip.value.focus)
+            }
+        )
+    }
+
+    @Test
+    fun aLandingOnTheWayLeavesTheKeyboardToTheTerminalAwaited() {
+        val store = store()
+        val old = onMain { open(Origin.Restored).also { listed(it) } }
+        await("the old terminal") { store.row.size == 1 }
+        val new = onMain { open().also { terminalRequests.request(key(it), types = true) } }
+        await("the pick") { store.strip.value.moves == 1L }
+        assertFalse(store.lands())
+        onMain { listed(old, new) }
+        await("the new terminal") { store.front == "${new.id}" }
+        assertTrue(store.lands())
+    }
+
+    @Test
+    fun whoMovesOnFromATerminalOnItsWayGetsNoKeyboardThere() {
+        val store = store()
+        val tab = onMain { open().also { listed(it) } }
+        onMain { terminalRequests.request(key(tab), types = true) }
+        await("the pick") { store.strip.value.moves == 1L }
+        onMain { store.send(StripEvent.Go(Target.Launcher, By.USER)) }
+        assertFalse(store.lands())
+        onMain { store.send(StripEvent.Go(Target.Window(key(tab)), By.USER)) }
+        assertFalse(store.lands())
+    }
+
     // --- The start ---
 
     @Test

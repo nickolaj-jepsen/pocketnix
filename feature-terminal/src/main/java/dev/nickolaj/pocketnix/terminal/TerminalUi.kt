@@ -75,7 +75,7 @@ fun TerminalFeature.tabEntries(tab: Tab, canOpen: Boolean, shareTranscript: (Tab
         ended = tab.ended,
         canOpen = canOpen,
         rename = rename,
-        newTab = { (tab.kind as? Tab.Kind.Pty)?.let { openTab(it.profile) } },
+        newTab = { (tab.kind as? Tab.Kind.Pty)?.let { openTabToType(it.profile) } },
         shareTranscript = { shareTranscript(tab) },
         reopen = { reopenTab(tab.id)?.let { tabs.select(it.id) } }
     )
@@ -121,7 +121,7 @@ class TerminalUi(
     private val _composerOpen = MutableStateFlow(false)
 
     init {
-        tabs.onSelectTab = { tab -> focus.request(windowKeyOf(tab, feature.guest.value)) }
+        tabs.onSelectTab = { tab, types -> focus.request(windowKeyOf(tab, feature.guest.value), types = types) }
     }
 
     override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow

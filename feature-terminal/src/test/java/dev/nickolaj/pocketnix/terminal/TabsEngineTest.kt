@@ -55,7 +55,7 @@ class TabsEngineTest {
     @Test
     fun aTabOfAnotherEngineCanBeSelected() {
         val selected = ArrayList<Int>()
-        tabs.onSelectTab = { selected += it.id }
+        tabs.onSelectTab = { tab, _ -> selected += tab.id }
         val first = open(TermuxEngine)
         val other = open(Other)
         tabs.select(first.id)

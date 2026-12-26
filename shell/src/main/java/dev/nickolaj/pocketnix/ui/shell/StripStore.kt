@@ -69,6 +69,9 @@ class StripStore(
     /** A window the person picked before it was here: the strip forgets its own wish for another's. */
     private var awaited: Wish? = null
 
+    /** The window the person is about to type in, until the strip has landed on it or they move on. */
+    private var typesIn: Wish? = null
+
     /** The order as it was last handed to [unsaved], or read. */
     private var kept = SavedStrip()
 
@@ -90,6 +93,15 @@ class StripStore(
     /** Changes [strip] by [e]. */
     fun send(e: StripEvent) {
         guard("the strip") { if (running) update(e) else early += e }
+    }
+
+    /** The strip rests on [at] at full size: [StripEvent.Landed]. Whether the person asked for what's there to type in it, once for each time. */
+    fun landed(at: Focus): Boolean {
+        send(StripEvent.Landed(at))
+        val w = typesIn ?: return false
+        val here = w.key == _strip.value.keyAt(at)
+        if (here || w.moves != _strip.value.moves) typesIn = null
+        return here && w.moves == _strip.value.moves
     }
 
     /** Takes what the lists and focus requests have by now, which otherwise comes a moment later. */
@@ -134,6 +146,7 @@ class StripStore(
         taken.fill(null)
         _entries.value = emptyMap()
         awaited = null
+        typesIn = null
         kept = _strip.value.saved()
     }
 
@@ -165,6 +178,7 @@ class StripStore(
             change(if (stays) StripEvent.Mark(req.key) else StripEvent.Go(Target.Window(req.key), if (req.byGuest) By.GUEST else By.USER))
             if (!req.byGuest) {
                 awaited = Wish(req.key, _strip.value.moves).takeIf { _strip.value.columnOf(req.key) == null }
+                typesIn = Wish(req.key, _strip.value.moves).takeIf { req.types }
                 _userFocusSeq.update { it + 1 }
             }
         }

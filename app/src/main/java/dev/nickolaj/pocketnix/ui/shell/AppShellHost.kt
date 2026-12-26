@@ -37,7 +37,7 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
         .map { it.phase is VmPhase.Running }
         .stateIn(scope, SharingStarted.Eagerly, vm.status.value.phase is VmPhase.Running)
 
-    override fun newTerminal(): Boolean = terminal.openTab() != null
+    override fun newTerminal(): Boolean = terminal.openTabToType() != null
 
     override fun menuOpens() {
         guard("shell: readiness") { vm.readiness.check() }

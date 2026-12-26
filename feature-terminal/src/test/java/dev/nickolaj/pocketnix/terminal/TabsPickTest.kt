@@ -24,7 +24,7 @@ class TabsPickTest {
     @Test
     fun selectingATabInvokesTheCallbackEachTime() {
         val selected = ArrayList<Int>()
-        tabs.onSelectTab = { selected += it.id }
+        tabs.onSelectTab = { tab, _ -> selected += tab.id }
         val tab = open()
         tabs.select(tab.id)
         tabs.select(tab.id)
@@ -34,7 +34,7 @@ class TabsPickTest {
     @Test
     fun aTabThatIsNotThereInvokesNothing() {
         var called = false
-        tabs.onSelectTab = { called = true }
+        tabs.onSelectTab = { _, _ -> called = true }
         tabs.select(99)
         assertFalse(called)
     }
@@ -42,7 +42,7 @@ class TabsPickTest {
     @Test
     fun openingATabDoesNotMoveFocusOrSelect() {
         var called = false
-        tabs.onSelectTab = { called = true }
+        tabs.onSelectTab = { _, _ -> called = true }
         open(Origin.First)
         open(Origin.Restored)
         open(Origin.User)

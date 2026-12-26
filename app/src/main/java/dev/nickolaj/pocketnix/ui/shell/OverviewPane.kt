@@ -108,7 +108,7 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
                 Box(Modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT), contentAlignment = Alignment.CenterStart) {
                     Row {
                         LauncherTile("Terminal", {
-                            guard("overview: new terminal") { if (vm.features.requireFeature<TerminalFeature>().openTab() != null) opened() }
+                            guard("overview: new terminal") { if (vm.features.requireFeature<TerminalFeature>().openTabToType() != null) opened() }
                         }, Modifier.weight(1f), enabled = status.phase is VmPhase.Running) {
                             Box(Modifier.size(TILE_ICON).background(MaterialTheme.colorScheme.secondaryContainer, TILE_SHAPE), contentAlignment = Alignment.Center) {
                                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) { Glyph { terminalGlyph(it) } }

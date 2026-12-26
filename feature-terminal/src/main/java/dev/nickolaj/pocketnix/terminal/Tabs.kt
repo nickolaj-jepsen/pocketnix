@@ -86,8 +86,8 @@ class Tabs(
 
     @Volatile var alerts: Alerts? = null
 
-    /** Called when the user selects an existing tab (e.g. from a notification, console button or reopen). */
-    @Volatile var onSelectTab: ((Tab) -> Unit)? = null
+    /** Called at each [select], with its [types][select]. */
+    @Volatile var onSelectTab: ((Tab, types: Boolean) -> Unit)? = null
 
     /** Screens started and not yet stopped: a new instance's start can come before the old one's stop. */
     private var screensStarted = 0
@@ -201,11 +201,11 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
-    /** Asks the shell to show tab [id], picked by the person. */
-    fun select(id: Int) {
+    /** Asks the shell to show tab [id], picked by the person: with the keyboard, if it [types] in it at once. */
+    fun select(id: Int, types: Boolean = false) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
         if (id == console.id) _consoleOpen.value = true
-        onSelectTab?.invoke(tab)
+        onSelectTab?.invoke(tab, types)
     }
 
     /**

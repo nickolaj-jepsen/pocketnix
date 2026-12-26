@@ -242,6 +242,19 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun onlyATabThePersonOpensIsPickedToTypeIn() {
+        val guest = guest()
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val picked = ArrayList<Pair<Int, Boolean>>()
+        terminal.tabs.onSelectTab = { tab, types -> picked += tab.id to types }
+        harness.onHost { terminal.openTab() }
+        val tab = harness.onHost { terminal.openTabToType() }!!
+        assertEquals(listOf(tab.id to true), picked)
+    }
+
+    @Test
     fun noTabOpensWithoutAnAgent() {
         val terminal = feature(null)
         assertNull(harness.onHost { terminal.openTab() })
