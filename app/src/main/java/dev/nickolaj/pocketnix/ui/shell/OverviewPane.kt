@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -43,6 +44,7 @@ import dev.nickolaj.pocketnix.gui.LauncherTile
 import dev.nickolaj.pocketnix.gui.NO_MATCH
 import dev.nickolaj.pocketnix.gui.TILE_ICON
 import dev.nickolaj.pocketnix.gui.TILE_SHAPE
+import dev.nickolaj.pocketnix.gui.goTarget
 import dev.nickolaj.pocketnix.gui.matching
 import dev.nickolaj.pocketnix.gui.pinApp
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
@@ -56,6 +58,7 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
     val gui = remember(vm) { vm.features.requireFeature<GuiFeature>() }
     val session = gui.session
     val context = LocalContext.current
+    val focus = LocalFocusManager.current
     val latestClose by rememberUpdatedState(close)
     val status by vm.status.collectAsState()
     val revision by session.catalog.revision.collectAsState()
@@ -98,7 +101,7 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
                 }
             }
             LauncherSearch(query, { query = it }) {
-                found.firstOrNull()?.let { app -> launch(app, "", false) }
+                session.catalog.goTarget(query)?.let { app -> launch(app, "", false) } ?: focus.clearFocus()
             }
             if (query.isBlank()) {
                 // The results take the row's height, so the strip above doesn't move while someone types.
