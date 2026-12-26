@@ -220,7 +220,7 @@ class TerminalUi(
     // A page shows the composer only above the keyboard.
     private fun toggleComposerInPage() {
         toggleComposer()
-        if (composerOpen.value) screen.showKeyboard()
+        if (composerOpen.value) screen.compose()
     }
 
     private fun closeWindow(tab: Tab) = guard("closing the terminal") {

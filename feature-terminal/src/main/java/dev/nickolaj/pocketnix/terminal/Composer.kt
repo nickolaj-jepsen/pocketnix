@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -93,12 +94,23 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
 /** Whether the person types in a terminal's composer, also while it's out of sight, as it is without the keyboard. */
 internal class ComposerPlace {
     var typing = false
+
+    /** Gives the field the focus and the keyboard; null while there is no field. */
+    var show: (() -> Unit)? = null
+
+    /** The keyboard is to come up: it's the field's if the person types there. False when it isn't. */
+    fun takesKeyboard(): Boolean {
+        val field = show?.takeIf { typing } ?: return false
+        field()
+        return true
+    }
 }
 
 /** Gives the field the focus back where [place] says it had it, and [controller]'s terminal the keys while the field is gone. */
 @Composable
 private fun Modifier.keptFocus(controller: TerminalController, place: ComposerPlace): Modifier {
     val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (place.typing) field.requestFocus() }
     LaunchedEffect(focused) {
@@ -106,6 +118,17 @@ private fun Modifier.keptFocus(controller: TerminalController, place: ComposerPl
         if (!focused) withFrameNanos {}
         place.typing = focused
     }
-    DisposableEffect(controller) { onDispose { if (place.typing) guard("the composer's focus") { controller.focus() } } }
+    DisposableEffect(controller) {
+        val show = {
+            field.requestFocus()
+            keyboard?.show()
+            Unit
+        }
+        place.show = show
+        onDispose {
+            if (place.show === show) place.show = null
+            if (place.typing) guard("the composer's focus") { controller.focus() }
+        }
+    }
     return focusRequester(field).onFocusChanged { focused = it.isFocused }
 }

@@ -342,6 +342,24 @@ class TerminalPageTest {
     }
 
     @Test
+    fun composeOpensTheKeyboardForItsField() {
+        val page = page(open()).apply { flags(focused) }
+        var shown = 0
+        page.draft.place.show = { shown++ }
+        screen.compose()
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun theKeyboardIsTheTerminalsWhereNobodyTypesInTheComposer() {
+        val page = page(open()).apply { flags(focused) }
+        var shown = 0
+        page.draft.place.show = { shown++ }
+        page.controller.showKeyboard()
+        assertEquals(0, shown)
+    }
+
+    @Test
     fun theComposerClosesWithTheLastPage() {
         val first = page(open())
         val second = page(open())

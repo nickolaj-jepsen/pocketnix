@@ -83,9 +83,11 @@ internal class TerminalPages(
         TerminalPage(context, host, tab, terminal, this, settings, actions, scope, density(context), post).also { pages += it }
     }
 
-    /** Opens the keyboard for the page the person works in. */
-    fun showKeyboard() {
-        focusedPage?.controller?.showKeyboard()
+    /** Opens the keyboard on the page the person works in, for its composer. */
+    fun compose() {
+        val page = focusedPage ?: return
+        page.draft.place.typing = true
+        page.controller.showKeyboard()
     }
 
     /** Tab [tab]'s, as long as it's open. */

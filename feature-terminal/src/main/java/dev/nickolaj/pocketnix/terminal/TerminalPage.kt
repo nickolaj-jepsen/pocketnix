@@ -78,6 +78,7 @@ internal class TerminalPage(
         controller.onReopen = { id -> guard("reopening the terminal") { screen.reopen(id) } }
         controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
         controller.onDrawn = ::onDrawn
+        controller.takesKeyboard = draft.place::takesKeyboard
         // So that the terminal's colour fills the gap around it too: see [TerminalController.create].
         root.clipChildren = false
         root.addView(controller.create(), place)

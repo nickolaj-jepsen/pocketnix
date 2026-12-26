@@ -87,6 +87,9 @@ internal class TerminalController(
     /** Enter in ended tab [id][Tab.id], whose session the agent may still hold: the person wants it back. */
     var onReopen: (id: Int) -> Unit = {}
 
+    /** Takes the keyboard that [showKeyboard] opens for a text field beside the terminal; false to leave it to the terminal. */
+    var takesKeyboard: () -> Boolean = { false }
+
     /** See [TerminalSurface.Client.drawn]. */
     var onDrawn: () -> Unit = {}
 
@@ -242,13 +245,14 @@ internal class TerminalController(
         }
     }
 
-    /** Opens the keyboard for the terminal, once its window has the focus. */
+    /** Opens the keyboard for the terminal, or what [takesKeyboard], once the window has the focus. */
     fun showKeyboard() {
         if (!active) return
         val v = surface?.view ?: return
-        v.requestFocus()
+        val taken = takesKeyboard()
+        if (!taken) v.requestFocus()
         keyboardAwaitsWindow = !v.hasWindowFocus()
-        if (!keyboardAwaitsWindow) context.getSystemService(InputMethodManager::class.java)?.showSoftInput(v, 0)
+        if (!keyboardAwaitsWindow && !taken) context.getSystemService(InputMethodManager::class.java)?.showSoftInput(v, 0)
     }
 
     /**
