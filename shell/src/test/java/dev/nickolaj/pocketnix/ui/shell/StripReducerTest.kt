@@ -136,6 +136,33 @@ class StripReducerTest {
     }
 
     @Test
+    fun aWindowLaunchedBesideAPageGoesRightOfItWithTheFocus() {
+        val s = two.reduce(Go(Target.Launcher, USER)).reduce(Launch("l1", beside = two.at("t1").column)).guest(win("w1", launch = "l1"))
+        assertEquals(listOf("t1", "w1", "t2"), s.row)
+        assertEquals("w1", s.front)
+    }
+
+    @Test
+    fun aWindowLaunchedBesideAPageStandsThereThoughThePersonHasMoved() {
+        val s = two.reduce(Go(Target.Launcher, USER)).reduce(Launch("l1", beside = two.at("t1").column)).go("t2").guest(win("w1", launch = "l1"))
+        assertEquals(listOf("t1", "w1", "t2"), s.row)
+        assertEquals("t2", s.front)
+    }
+
+    @Test
+    fun aSecondLaunchLeavesTheFirstItsPlace() {
+        val first = two.reduce(Go(Target.Launcher, USER)).reduce(Launch("l1", beside = two.at("t1").column))
+        val s = first.go("t2").reduce(Go(Target.Launcher, USER)).reduce(Launch("l2")).guest(win("w1", launch = "l1"))
+        assertEquals(listOf("t1", "w1", "t2"), s.row)
+    }
+
+    @Test
+    fun aWindowLaunchedBesideAPageThatIsGoneGoesToTheEnd() {
+        val s = two.reduce(Go(Target.Launcher, USER)).reduce(Launch("l1", beside = two.at("t1").column)).terminals(term("t2")).guest(win("w1", launch = "l1"))
+        assertEquals(listOf("t2", "w1"), s.row)
+    }
+
+    @Test
     fun aWindowWithoutALaunchIsOfNoLaunch() {
         assertEquals("t1", two.reduce(Launch("")).guest(win("w1")).front)
     }

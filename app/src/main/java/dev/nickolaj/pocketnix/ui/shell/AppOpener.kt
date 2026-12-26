@@ -21,8 +21,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** An app that was started from the shell and has no window yet. [id] is its [Launch]'s. */
-internal data class Opening(val id: String, val app: AppEntry, val action: String, val newWindow: Boolean, val state: LaunchState)
+/** An app that was started from the shell and has no window yet. [id] is its [Launch]'s, and [beside] its [Launched.beside]. */
+internal data class Opening(val id: String, val app: AppEntry, val action: String, val newWindow: Boolean, val state: LaunchState, val beside: ColumnId? = null)
 
 /**
  * Opens the guest's apps from the shell, and follows each until it has a window. The launcher's page and the overview
@@ -70,16 +70,18 @@ internal class AppOpener(
 
     /**
      * Opens [app] as [openApp] does, or goes on waiting for it if it's on its way. Its window takes the focus only if the
-     * person waits for it in the launcher, where [toLauncher] takes them first.
+     * person waits for it in the launcher, where [toLauncher] takes them first: it then opens beside the page they were at.
      */
-    fun open(app: AppEntry, action: String = "", newWindow: Boolean = false, toLauncher: Boolean = false) = guard("opening ${app.id}") {
+    fun open(app: AppEntry, action: String = "", newWindow: Boolean = false, toLauncher: Boolean = false) = open(app, action, newWindow, toLauncher, beside = (strip.value.focus as? Focus.On)?.column.takeIf { toLauncher })
+
+    private fun open(app: AppEntry, action: String, newWindow: Boolean, toLauncher: Boolean, beside: ColumnId?) = guard("opening ${app.id}") {
         val same = _openings.value.filter { !newWindow && !it.newWindow && it.app.id == app.id && it.action == action }
         val waiting = same.firstOrNull { it.state !is LaunchState.Failed }
         if (waiting != null) {
             // The guest may have stopped since.
             val missing = startGuest()
             tell(toLauncher)
-            if (missing.isEmpty()) expect(waiting.id)
+            if (missing.isEmpty()) expect(waiting.id, beside ?: waiting.beside)
             return@guard
         }
         for (o in same) close(o.id)
@@ -91,7 +93,7 @@ internal class AppOpener(
 
             is AppOpening.Launched -> {
                 tell(toLauncher)
-                follow(opening.launch, app, newWindow)
+                follow(opening.launch, app, newWindow, beside)
             }
         }
     }
@@ -100,7 +102,7 @@ internal class AppOpener(
     fun retry(id: String) {
         val o = _openings.value.firstOrNull { it.id == id } ?: return
         close(id)
-        open(o.app, o.action, o.newWindow)
+        open(o.app, o.action, o.newWindow, toLauncher = false, o.beside)
     }
 
     /** The person stopped waiting for [id], or has read why it failed. */
@@ -114,13 +116,13 @@ internal class AppOpener(
         _told.update { it + 1 }
     }
 
-    private fun expect(id: String) {
+    private fun expect(id: String, beside: ColumnId?) {
         if (strip.value.focus != Focus.Launcher) return
-        send(StripEvent.Launch(id))
+        send(StripEvent.Launch(id, beside))
         following[id]?.moves = strip.value.moves
     }
 
-    private fun follow(launch: Launch, app: AppEntry, newWindow: Boolean) {
+    private fun follow(launch: Launch, app: AppEntry, newWindow: Boolean, beside: ColumnId?) {
         val id = launch.id
         val job = scope.launch(start = CoroutineStart.LAZY) {
             launch {
@@ -133,8 +135,8 @@ internal class AppOpener(
             launch.state.collect { s -> guard("launch $id") { changed(id, s) } }
         }
         following[id] = Following(job)
-        _openings.update { it + Opening(id, app, launch.action, newWindow, launch.state.value) }
-        expect(id)
+        _openings.update { it + Opening(id, app, launch.action, newWindow, launch.state.value, beside) }
+        expect(id, beside)
         job.start()
     }
 

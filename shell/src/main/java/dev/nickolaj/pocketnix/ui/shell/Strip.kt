@@ -46,6 +46,9 @@ sealed interface Focus {
 /** A window that is to have the focus once it's there and the strip is at rest, unless the person has moved since [moves]. [anew] is a [StripEvent.Anew] that waits for it. */
 data class Wish(val key: WindowKey, val moves: Long, val anew: Boolean = false)
 
+/** A launch the person began at [Strip.moves] [moves], from the overview with page [beside] in the middle, whose right neighbour the window becomes. */
+data class Launched(val moves: Long, val beside: ColumnId? = null)
+
 /** One guest's windows, in the order the person sees them. Changed only by [reduce]. */
 data class Strip(
     /** The guest's id; empty until [StripStore] has loaded one. */
@@ -66,8 +69,8 @@ data class Strip(
     val wish: Wish? = null,
     /** How often the person has moved. */
     val moves: Long = 0,
-    /** The launches the person began since the last move, with [moves] at the time. */
-    val launches: Map<String, Long> = emptyMap(),
+    /** The launches the person began, by their ids: those since the last move, and those that still have the page to stand beside. */
+    val launches: Map<String, Launched> = emptyMap(),
     /** Windows that want to be looked at because they opened, or a guest program asked for them, without getting the focus. */
     val unseen: Set<WindowKey> = emptySet(),
     /** Windows that are to have the whole screen while they have the focus. */
@@ -142,8 +145,8 @@ sealed interface StripEvent {
     /** A notification brought the app forward: Back is to leave it, and not to go to what was used before. */
     data object Anew : StripEvent
 
-    /** The person started an app; its windows carry [id]. */
-    data class Launch(val id: String) : StripEvent
+    /** The person started an app; its windows carry [id]. [beside] is [Launched.beside]. */
+    data class Launch(val id: String, val beside: ColumnId? = null) : StripEvent
 
     data class Fullscreen(val key: WindowKey, val on: Boolean) : StripEvent
 }

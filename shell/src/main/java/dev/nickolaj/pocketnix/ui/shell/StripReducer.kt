@@ -15,7 +15,7 @@ fun Strip.reduce(e: StripEvent): Strip = when (e) {
     is StripEvent.Browse -> copy(from = focus.takeIf { e.on })
     is StripEvent.Landed -> if (held || e.at != focus) this else landed()
     StripEvent.Anew -> anew()
-    is StripEvent.Launch -> if (e.id.isEmpty()) this else copy(launches = launches.filterValues { it == moves } + (e.id to moves))
+    is StripEvent.Launch -> if (e.id.isEmpty()) this else copy(launches = launches.filterValues { l -> l.moves == moves || columns.any { it.id == l.beside } } + (e.id to Launched(moves, e.beside)))
     is StripEvent.Fullscreen -> copy(fullscreen = if (e.on && columnOf(e.key) != null) fullscreen + e.key else fullscreen - e.key)
 }
 
@@ -89,7 +89,7 @@ private fun Strip.arrive(n: Seen, list: StripEvent.Windows, batch: Long, gone: (
 /** Whether [n], which a guest program opened, belongs to what the person is doing. */
 private fun Strip.follows(n: Seen, from: Origin.Guest): Boolean {
     val f = focusedPlace
-    return launches[from.launch] == moves || (f != null && (f.isOf(from.terminal) || f.sameApp(n)))
+    return launches[from.launch]?.moves == moves || (f != null && (f.isOf(from.terminal) || f.sameApp(n)))
 }
 
 /** Whether it's the terminal with the agent's id [terminal], or a window that one opened. */
@@ -108,10 +108,12 @@ private fun Strip.spotFor(n: Seen, list: StripEvent.Windows, batch: Long): Int {
     }
     // Nobody asked for one of these just now, so it has nothing to do with the focused one.
     if (n.origin == Origin.Restored) return columns.size
+    fun rightOf(i: Int) = after(i) { c -> c.id.n >= batch && c.windows.any { it.sameApp(n) } }
+    val beside = (n.origin as? Origin.Guest)?.let { launches[it.launch]?.beside }
+    columns.indexOfFirst { it.id == beside }.takeIf { it >= 0 }?.let { return rightOf(it) }
     val from = focusedPlace
     if (from == null || (n.origin != Origin.User && !from.sameApp(n))) return columns.size
-    val focused = columns.indexOfFirst { Focus.On(it.id) == focus }
-    return after(focused) { c -> c.id.n >= batch && c.windows.any { it.sameApp(n) } }
+    return rightOf(columns.indexOfFirst { Focus.On(it.id) == focus })
 }
 
 /** The index right of column [i] and the columns after it that are [with] it; hidden ones between those don't end the row. */

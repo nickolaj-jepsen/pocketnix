@@ -34,11 +34,13 @@ own.
 
 ```mermaid
 flowchart LR
-  launcher[started from the launcher] --> front[a page of the strip, in front]
+  launcher[started from the launcher] --> front[a page at the strip's end, in front]
+  overview[started from the overview] --> right[a page beside the one in the middle, in front]
   terminal[started in a terminal] --> beside[a page beside that terminal]
   other[started over ssh, a timer, D-Bus] --> last[a page at the strip's end]
 ```
 
+- The launcher shows how far an app is that you started from the overview, too.
 - A new window comes to the front if you're still waiting for it in the launcher, or
   are at the terminal or the app that opened it. Otherwise a dot in the bar marks its
   page.

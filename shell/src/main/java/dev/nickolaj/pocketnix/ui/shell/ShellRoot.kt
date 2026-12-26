@@ -437,7 +437,11 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         // Before the overview is open and once it closes, the touches are the strip's.
         override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) taking = ui.overview
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                taking = ui.overview
+                // What's tapped here is for the page that a flick has just brought to the middle.
+                if (taking) guard("shell: a touch under the pages") { strip.arrive() }
+            }
             return taking && super.dispatchTouchEvent(e)
         }
     }

@@ -94,6 +94,38 @@ class AppOpenerTest {
         assertEquals(key("2"), strip.value.focusedKey)
     }
 
+    private fun row() = strip.value.shown.map { it.current?.saved }
+
+    @Test
+    fun theOverviewOpensItBesideThePageInTheMiddle() {
+        windows("1", "2")
+        go(Target.Window(key("1")))
+        opener.open(foot, toLauncher = true)
+        windows("1", "2", "3", new = "3", launch = "l1")
+        assertEquals(listOf("1", "3", "2"), row())
+        assertEquals(key("3"), strip.value.focusedKey)
+    }
+
+    @Test
+    fun aSecondTryGoesBesideThatPageToo() {
+        windows("1", "2")
+        go(Target.Window(key("1")))
+        opener.open(foot, toLauncher = true)
+        launches.failed(GuiMessage.LaunchFailed("l1", LaunchState.EXEC, "no such file"))
+        opener.retry("l1")
+        windows("1", "2", "3", new = "3", launch = "l2")
+        assertEquals(listOf("1", "3", "2"), row())
+    }
+
+    @Test
+    fun theLauncherOpensItAtTheEnd() {
+        windows("1", "2")
+        go(Target.Launcher)
+        opener.open(foot)
+        windows("1", "2", "3", new = "3", launch = "l1")
+        assertEquals(listOf("1", "2", "3"), row())
+    }
+
     @Test
     fun anActivatedWindowIsGoneToAsThePersonsPick() {
         windows("1", "2")
