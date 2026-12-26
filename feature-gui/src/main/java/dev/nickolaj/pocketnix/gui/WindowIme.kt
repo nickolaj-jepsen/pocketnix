@@ -27,6 +27,7 @@ import dev.nickolaj.pocketnix.coreui.FnKeys
 import dev.nickolaj.pocketnix.coreui.KeyAction
 import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
+import java.lang.ref.WeakReference
 
 /**
  * A window's phone keyboard (docs/gui.md, Input): the InputConnection
@@ -75,8 +76,8 @@ internal class WindowIme(
     }
     private var batch = 0
 
-    // The window the keyboard was shown in, for a hide after the view left it.
-    private var insets: WindowInsetsController? = null
+    // The window the keyboard was shown in, for a hide after the view left it. Weak, as a monitor's trackpad outlives its activity.
+    private var insets = WeakReference<WindowInsetsController>(null)
 
     private val keyboard = WindowKeyboard(
         object : WindowKeyboard.Phone {
@@ -87,12 +88,12 @@ internal class WindowIme(
             }
 
             override fun show() {
-                insets = view.windowInsetsController
+                insets = WeakReference(view.windowInsetsController)
                 imm.showSoftInput(view, 0)
             }
 
             override fun hide() {
-                if (view.isAttachedToWindow) imm.hideSoftInputFromWindow(view.windowToken, 0) else insets?.hide(WindowInsets.Type.ime())
+                if (view.isAttachedToWindow) imm.hideSoftInputFromWindow(view.windowToken, 0) else insets.get()?.hide(WindowInsets.Type.ime())
             }
 
             override fun post(delayMs: Long, block: () -> Unit) {
