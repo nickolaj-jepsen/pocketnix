@@ -108,7 +108,10 @@ internal class AndroidMonitorScreen(private val app: Context, private val sessio
         current?.applyBars()
     }
 
-    override fun refused() = Toast.makeText(app, "The monitor isn't taking windows right now. Try again in a moment.", Toast.LENGTH_LONG).show()
+    override fun refused(shellThere: Boolean) {
+        val text = if (shellThere) "pocketnix is on the monitor itself. Move it back to the phone to show a window there." else "The monitor isn't taking windows right now. Try again in a moment."
+        Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+    }
 
     override fun toPhone() = shell.takeFocus()
 

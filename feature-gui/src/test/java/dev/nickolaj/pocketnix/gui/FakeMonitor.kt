@@ -53,6 +53,9 @@ internal class FakeScreen : MonitorScreen {
     /** How often it told of a refusal, and gave the phone the keys. */
     @Volatile var complaints = 0
 
+    /** Whether the last complaint was that the shell is on the monitor. */
+    @Volatile var shellThere = false
+
     @Volatile var toPhone = 0
 
     /** What it shows. */
@@ -69,8 +72,9 @@ internal class FakeScreen : MonitorScreen {
         }
     }
 
-    override fun refused() {
+    override fun refused(shellThere: Boolean) {
         complaints++
+        this.shellThere = shellThere
     }
 
     override fun toPhone() {

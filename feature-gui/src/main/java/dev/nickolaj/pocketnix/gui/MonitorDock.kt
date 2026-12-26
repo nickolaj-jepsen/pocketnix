@@ -116,7 +116,7 @@ internal class MonitorDock(
         if (waiting) {
             timer.schedule(RETRY_MS, retry)
         } else if (refused && back == null) {
-            screen.refused()
+            screen.refused(shellThere = screen.shellOn.value == m?.displayId)
         }
     }
 

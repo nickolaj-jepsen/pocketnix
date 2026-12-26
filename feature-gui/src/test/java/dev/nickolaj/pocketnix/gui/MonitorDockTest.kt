@@ -87,9 +87,21 @@ class MonitorDockTest : SessionRig() {
         session.showOnMonitor(FOOT)
         repeat(MonitorDock.TRIES) { askAgain() }
         assertEquals(1, screen.complaints)
+        assertFalse(screen.shellThere)
         screen.refusals = 0
         askAgain()
         assertNull(session.monitorOf(FOOT))
+    }
+
+    /** Waiting doesn't help there. */
+    @Test
+    fun aMonitorThatHasTheShellIsSaidToRefuseForThat() {
+        screen.refusals = Int.MAX_VALUE
+        screen.shellOn.value = WIDE.displayId
+        session.showOnMonitor(FOOT)
+        repeat(MonitorDock.TRIES) { askAgain() }
+        assertEquals(1, screen.complaints)
+        assertTrue(screen.shellThere)
     }
 
     @Test

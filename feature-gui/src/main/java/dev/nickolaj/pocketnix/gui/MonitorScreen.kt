@@ -19,8 +19,8 @@ internal interface MonitorScreen : Closeable {
     /** Shows window [id] on [m], in place of what's there; null when Android refuses it, which may pass. */
     fun show(id: Int, m: Monitor): DockedWindow?
 
-    /** Tells the person that Android kept refusing. */
-    fun refused()
+    /** Tells the person that Android kept refusing, which it does for as long as pocketnix itself is on the monitor ([shellThere]). */
+    fun refused(shellThere: Boolean)
 
     /** Brings the shell to the front on the phone, and with it the keys, which stay with a monitor that had them. */
     fun toPhone()
