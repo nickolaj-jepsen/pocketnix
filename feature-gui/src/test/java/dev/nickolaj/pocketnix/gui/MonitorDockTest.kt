@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -99,6 +100,16 @@ class MonitorDockTest : SessionRig() {
         askAgain()
         assertEquals(emptyList<FakeDocked>(), screen.took)
         assertEquals(0, screen.complaints)
+    }
+
+    @Test
+    fun aWaitEndsWithItsGuest() {
+        screen.refusals = 1
+        session.showOnMonitor(FOOT)
+        session.stop(closeWindows = true)
+        connect("i-2") { toplevel(FOOT, "another") }
+        askAgain()
+        assertEquals(emptyList<FakeDocked>(), screen.took)
     }
 
     @Test
@@ -236,6 +247,18 @@ class MonitorDockTest : SessionRig() {
         dock(TERM)
         plugInAgain()
         assertNull(session.monitorOf(FOOT))
+    }
+
+    @Test
+    fun aMonitorThatDropsAgainBeforeItTookItsWindowStillGetsIt() {
+        dock(FOOT)
+        monitors.unplug()
+        screen.refusals = 1
+        plugInAgain()
+        monitors.unplug()
+        askAgain()
+        plugInAgain()
+        assertNotNull(session.monitorOf(FOOT))
     }
 
     /** Nobody asked for the docking, so nobody waits for word of it. */
