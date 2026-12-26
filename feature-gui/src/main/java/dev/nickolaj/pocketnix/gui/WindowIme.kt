@@ -129,6 +129,12 @@ internal class WindowIme(
                         if (batch == 0) flush()
                     }
 
+                    // No restart: it loses the key being pressed on the phone's keyboard, at every letter of an address.
+                    TextInputModel.Agreement.COMPLETED -> {
+                        timer.cancel(resync)
+                        report()
+                    }
+
                     TextInputModel.Agreement.AHEAD -> {}
 
                     TextInputModel.Agreement.DISAGREES -> {
@@ -375,8 +381,10 @@ internal class WindowIme(
 
     private fun flush(hold: Boolean = true) {
         val was = model.held
-        send(model.flush(hold))
-        if (model.held && !was) {
+        val ops = model.flush(hold)
+        send(ops)
+        // What the client disagreed about is from before these edits: it has a round trip to answer them.
+        if ((model.held && !was) || (model.disagrees && ops.any { it is TextInputModel.Op.Edit })) {
             timer.cancel(resync)
             timer.schedule(RESYNC_MS, resync)
         }

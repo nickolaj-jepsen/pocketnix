@@ -719,6 +719,11 @@ Compositor → app, sent whole every time:
   knowledge. While it is below the last `ime` the app sent, `text`, `cursor`
   and `anchor` may not show the app's latest edits yet, and the app keeps
   its own copy of the text until a state catches up.
+- **Completions:** a client may add to what was typed. Firefox's address bar
+  does, and selects what it added, though GTK 3 tells only the cursor. The app
+  takes a state that differs from its copy only after the cursor as it comes,
+  and keeps the IME's connection and preedit: a restart loses the key being
+  pressed. Any other difference that lasts restarts the connection.
 - The app shows the phone keyboard for a session and hides it when the
   session ends, unless the user opened it with the keyboard button.
 

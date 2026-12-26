@@ -335,6 +335,38 @@ class TextInputModelTest {
     }
 
     @Test
+    fun aCompletionAfterTheCursorLeavesTheComposingTextAlone() {
+        val c = Client("youtube.com/", cursor = 1)
+        val m = session(c)
+        m.setComposingText("o", 1)
+        flush(m, c)
+        // The completion was selected, which the preedit replaced.
+        c.text = "y"
+        assertEquals(TextInputModel.Agreement.COMPLETED, m.client(c.state()))
+        assertNull("nothing to fix", m.resync())
+        assertTrue(m.composing)
+        assertEquals("yo", m.text)
+        m.commitText("ou ", 1)
+        flush(m, c)
+        assertEquals("you ", c.text)
+    }
+
+    @Test
+    fun aCompletionThatTheClientSaysIsSelectedIsReplacedByWhatIsTyped() {
+        val c = Client()
+        val m = session(c)
+        m.commitText("y", 1)
+        flush(m, c)
+        c.text = "youtube.com/"
+        c.anchor = c.text.length
+        assertEquals(TextInputModel.Agreement.COMPLETED, m.client(c.state()))
+        assertEquals(1 to 12, m.selectionStart to m.selectionEnd)
+        m.commitText("a", 1)
+        flush(m, c)
+        assertEquals("ya", c.text)
+    }
+
+    @Test
     fun withoutATextInputCommittedTextIsTyped() {
         val m = TextInputModel().apply { reset(Target.KEYS) }
         m.setComposingText("wor", 1)

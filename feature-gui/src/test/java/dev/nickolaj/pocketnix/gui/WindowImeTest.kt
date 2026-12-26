@@ -15,6 +15,7 @@ import org.junit.Test
 class WindowImeTest {
     private val window = 7
     private val frames = ArrayList<ByteArray>()
+    private var serial = 0
 
     private val session = object : WindowSession {
         override val currentTextInput = TextInputState.NONE
@@ -31,7 +32,7 @@ class WindowImeTest {
         override fun attach(h: WindowHost, parent: SurfaceControl, width: Int, height: Int) {}
         override fun detach(h: WindowHost) {}
         override fun windowState(h: WindowHost, s: WindowState) {}
-        override fun nextImeSerial() = 1
+        override fun nextImeSerial() = ++serial
         override fun typedOn(deviceId: Int) {}
     }
 
@@ -45,7 +46,7 @@ class WindowImeTest {
     private var bound = true
     private val ime = WindowIme(view, window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), bound = { bound }, imm = imm, timer = timer)
 
-    private fun field(session: Int) = TextInputState(window, session, applied = 0, text = "", cursor = 0, anchor = 0, purpose = "normal", hints = emptySet(), cursorRect = null)
+    private fun field(session: Int, text: String = "", cursor: Int = 0, anchor: Int = cursor) = TextInputState(window, session, applied = serial, text, cursor, anchor, purpose = "normal", hints = emptySet(), cursorRect = null)
 
     private fun json(f: ByteArray) = JSONObject(String(f, 5, f.size - 5))
 
@@ -123,5 +124,44 @@ class WindowImeTest {
         new.commitText("lo", 1)
         assertFalse(old.commitText("b", 1))
         assertEquals(listOf(2 to "hel", 2 to "lo"), commits().filter { it.second.isNotEmpty() })
+    }
+
+    /** What Firefox's address bar sends as it completes an address: it selects what it added, but GTK 3 tells only the cursor. */
+    @Test
+    fun anAddressCompletedAfterTheCursorKeepsTheConnection() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        for ((i, letter) in "you".withIndex()) {
+            assertTrue("$letter", c.commitText("$letter", 1))
+            ime.textInput(field(session = 1, text = "youtube.com/", cursor = i + 1))
+            timer.advance(1_000)
+        }
+        assertEquals(listOf(1 to "y", 1 to "o", 1 to "u"), commits())
+        assertEquals("tube.com/", c.getTextAfterCursor(20, 0).toString())
+    }
+
+    @Test
+    fun aClientThatChangedWhatIsBeforeTheCursorGetsANewConnection() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.commitText("y", 1)
+        ime.textInput(field(session = 1, text = "", cursor = 0))
+        timer.advance(1_000)
+        assertFalse(c.commitText("o", 1))
+    }
+
+    @Test
+    fun aStateFromBeforeAnEditIsntTakenWhileTheClientAnswersIt() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.commitText("y", 1)
+        // The client is about to put its cursor back.
+        ime.textInput(field(session = 1, text = "youtube.com/", cursor = 12))
+        timer.advance(150)
+        c.commitText("o", 1)
+        timer.advance(150)
+        ime.textInput(field(session = 1, text = "youtube.com/", cursor = 2))
+        timer.advance(1_000)
+        assertTrue(c.commitText("u", 1))
     }
 }

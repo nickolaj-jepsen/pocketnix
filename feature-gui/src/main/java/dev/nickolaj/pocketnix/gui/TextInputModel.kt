@@ -288,7 +288,7 @@ internal class TextInputModel {
         val newCursor: Int
         val newAnchor: Int
         if (composing) {
-            newText = text.removeRange(composeStart, composeEnd)
+            newText = uncomposed()
             preedit = text.substring(composeStart, composeEnd)
             newCursor = composeStart
             newAnchor = composeStart
@@ -471,11 +471,15 @@ internal class TextInputModel {
 
     // --- From the client ---
 
-    enum class Agreement { AGREES, CAUGHT_UP, AHEAD, DISAGREES }
+    enum class Agreement { AGREES, CAUGHT_UP, COMPLETED, AHEAD, DISAGREES }
+
+    /** Whether the client's last caught-up state wasn't the copy's, which [resync] would fix. */
+    val disagrees: Boolean get() = disagreeing != null
 
     /**
      * A `text-input` of this session. CAUGHT_UP: it agrees, which releases
-     * the [held] edit: flush. AHEAD: it doesn't reflect every edit sent yet.
+     * the [held] edit: flush. COMPLETED: the client added to what was typed,
+     * and the copy has it too. AHEAD: it doesn't reflect every edit sent yet.
      * DISAGREES: it does, but its text or selection isn't the copy's, which
      * [resync] fixes; a client often commits just before an edit arrives,
      * or between the keys it was sent, so wait for another state before
@@ -490,8 +494,45 @@ internal class TextInputModel {
             held = false
             return Agreement.CAUGHT_UP
         }
+        if (completes(s)) {
+            complete(s)
+            return Agreement.COMPLETED
+        }
         disagreeing = s
         return Agreement.DISAGREES
+    }
+
+    /**
+     * Whether [s] differs from the copy only after the cursor, or in a
+     * selection that starts there, as when Firefox's address bar completes an
+     * address. Not while the copy has edits to send, or the IME has its cursor
+     * away from the client's.
+     */
+    private fun completes(s: TextInputState): Boolean {
+        val at = min(s.anchor, s.cursor)
+        if (held || baseAnchor != baseCursor || at != baseCursor || uncomposed() != base) return false
+        val inPlace = if (composing) {
+            composeStart == at && s.anchor == s.cursor && selectionStart >= composeStart && selectionEnd <= composeEnd
+        } else {
+            anchor == at && cursor == at
+        }
+        return inPlace && s.text.orEmpty().regionMatches(0, base, 0, at)
+    }
+
+    /** Takes [s], which [completes] what's typed: the text before the cursor and the composing text stay. */
+    private fun complete(s: TextInputState) {
+        disagreeing = null
+        val t = s.text.orEmpty()
+        if (composing) {
+            text = text.substring(0, composeEnd) + t.substring(s.cursor)
+        } else {
+            text = t
+            anchor = s.anchor
+            cursor = s.cursor
+        }
+        base = t
+        baseAnchor = s.anchor
+        baseCursor = s.cursor
     }
 
     /**
@@ -507,7 +548,7 @@ internal class TextInputModel {
         val out = ArrayList<Op>()
         clearShown(out)
         val t = s.text.orEmpty()
-        val changed = t != (if (composing) text.removeRange(composeStart, composeEnd) else text)
+        val changed = t != uncomposed()
         text = t
         cursor = s.cursor
         anchor = s.anchor
@@ -519,6 +560,9 @@ internal class TextInputModel {
     }
 
     // --- Text and positions ---
+
+    /** The text without the composing text. */
+    private fun uncomposed(): String = if (composing) text.removeRange(composeStart, composeEnd) else text
 
     /** The composing region, else the selection: what an insertion replaces. */
     private fun replaced(): Pair<Int, Int> = if (composing) composeStart to composeEnd else selectionStart to selectionEnd
