@@ -17,6 +17,7 @@ import android.view.KeyEvent
 import android.view.PointerIcon
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -55,6 +56,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.KeysBeforeIme
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -246,12 +248,24 @@ class GuiWindowActivity :
                 .windowInsetsPadding(insets.union(WindowInsets.ime))
         ) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(factory = { s.root }, modifier = Modifier.fillMaxSize())
+                AndroidView(factory = { KeysFirst(it).apply { addView(s.root) } }, modifier = Modifier.fillMaxSize())
                 if (covered && barRevealed && !typing) RevealedBar(Modifier.align(Alignment.BottomCenter), bar)
             }
             if (!covered || typing) {
                 Box(Modifier.onSizeChanged { if (typing) typingRowHeight = it.height }) { bar() }
             }
+        }
+    }
+
+    /** Around the window's view, whose keys these are: sees them before Android's input method. */
+    private class KeysFirst(context: Context) : FrameLayout(context) {
+        private val beforeIme = KeysBeforeIme()
+
+        override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+            if (!guard("popped-out window: key before the input method", false) { beforeIme.takes(event, may = true) }) return super.dispatchKeyEventPreIme(event)
+            // From the top, the way of the keys that come out of the input method.
+            rootView.dispatchKeyEvent(event)
+            return true
         }
     }
 
