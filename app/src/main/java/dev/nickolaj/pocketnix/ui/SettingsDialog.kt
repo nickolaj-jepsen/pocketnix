@@ -2,33 +2,30 @@ package dev.nickolaj.pocketnix.ui
 
 import android.app.ActivityManager
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -38,9 +35,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -48,10 +44,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.core.view.WindowCompat
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.Vm
@@ -62,6 +54,10 @@ import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.coreui.FullScreenSheet
+import dev.nickolaj.pocketnix.coreui.SectionCard
+import dev.nickolaj.pocketnix.coreui.SheetLinkRow
+import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.engine.MemoryLimit
 import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds
@@ -93,48 +89,50 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     // Android's limit is on this process, which holds only a local VM.
     val limit = remember(local) { if (local) MemoryLimit.read(context) else null }
     val phoneMib = remember { phoneRamMib(context) }
+    val colors = MaterialTheme.colorScheme
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullScreenWindow()
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FullScreenSheet(if (local) "VM settings" else "${guest.name} settings", onDismiss) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            for (section in SettingsSection.entries) {
+                val shown = rows.filter { settingsSection(it) == section }
+                val folders = section == SettingsSection.GUEST && showFolders
+                if (shown.isEmpty() && !folders) continue
+                val folded = section == SettingsSection.DEVELOPER && !developerOpen
+                SectionHeader(
+                    if (section == SettingsSection.GUEST && !local) guest.name else section.title,
+                    foldable = section == SettingsSection.DEVELOPER,
+                    open = !folded
+                ) { developerOpen = !developerOpen }
+                if (folded) continue
+                if (section == SettingsSection.GUEST && local && !stopped && shown.any { it.knob.scope == KnobScope.BEFORE_BOOT }) {
                     Text(
-                        if (local) "VM settings" else "${guest.name} settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.weight(1f).semantics { heading() }
+                        "Changes here apply when the VM next starts or the guest reboots.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                     )
-                    TextButton(onClick = onDismiss) { Text("Done") }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-                    for (section in SettingsSection.entries) {
-                        val shown = rows.filter { settingsSection(it) == section }
-                        val folders = section == SettingsSection.GUEST && showFolders
-                        if (shown.isEmpty() && !folders) continue
-                        val folded = section == SettingsSection.DEVELOPER && !developerOpen
-                        SectionHeader(
-                            if (section == SettingsSection.GUEST && !local) guest.name else section.title,
-                            foldable = section == SettingsSection.DEVELOPER,
-                            open = !folded
-                        ) { developerOpen = !developerOpen }
-                        if (folded) continue
-                        if (section == SettingsSection.GUEST && local && !stopped && shown.any { it.knob.scope == KnobScope.BEFORE_BOOT }) {
-                            Text("Changes here apply when the VM next starts or the guest reboots.", style = MaterialTheme.typography.bodySmall)
+                SectionCard {
+                    shown.forEachIndexed { idx, row ->
+                        if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
+                        val field = form.field(row)
+                        val change = { v: Any ->
+                            form.edit(row, v)
+                            form.save(listOf(row))
                         }
-                        for (row in shown) {
-                            val field = form.field(row)
-                            val change = { v: Any ->
-                                form.edit(row, v)
-                                form.save(listOf(row))
-                            }
-                            if (row.knob === KnobRegistry.memoryMb) {
-                                MemorySlider(row, field as String, phoneMib, limit?.let { l -> { mib: Int -> l.warning(mib, vm.active.local.memoryBesideRamMib) } }, change)
-                            } else {
-                                Field(row, field, change)
-                            }
+                        if (row.knob === KnobRegistry.memoryMb) {
+                            MemorySlider(row, field as String, phoneMib, limit?.let { l -> { mib: Int -> l.warning(mib, vm.active.local.memoryBesideRamMib) } }, change)
+                        } else {
+                            Field(row, field, change)
                         }
-                        if (section == SettingsSection.APP) TextButton(onClick = { about = true }) { Text("About pocketnix") }
-                        if (folders) TextButton(onClick = { sharedFolders = true }) { Text("Android folders in the guest…") }
+                    }
+                    if (section == SettingsSection.APP) {
+                        if (shown.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
+                        SheetLinkRow("About pocketnix", onClick = { about = true })
+                    }
+                    if (folders) {
+                        if (shown.isNotEmpty()) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
+                        SheetLinkRow("Android folders in the guest", onClick = { sharedFolders = true })
                     }
                 }
             }
@@ -142,21 +140,6 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     }
     if (sharedFolders) SharedFoldersDialog { sharedFolders = false }
     if (about) AboutDialog(vm.features.app) { about = false }
-}
-
-/** Makes the dialog around it look like a screen of its own: nothing dimmed behind it, and the system bars' icons in the theme's colour. */
-@Composable
-private fun FullScreenWindow() {
-    val view = LocalView.current
-    val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.setDimAmount(0f)
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = light
-            isAppearanceLightNavigationBars = light
-        }
-    }
 }
 
 /** Where the settings show a row, in this order. */
@@ -194,16 +177,23 @@ private fun phoneRamMib(context: Context): Long? = runCatching {
 
 @Composable
 private fun SectionHeader(title: String, foldable: Boolean, open: Boolean, onToggle: () -> Unit) {
-    val base = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp)
-    Text(
-        if (foldable) "${if (open) "▾" else "▸"} $title" else title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = (if (foldable) base.clickable(onClickLabel = if (open) "Fold" else "Unfold", onClick = onToggle) else base).semantics {
-            heading()
-            if (foldable) stateDescription = if (open) "Expanded" else "Collapsed"
+    val primary = MaterialTheme.colorScheme.primary
+    val base = Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+    Row(
+        (if (foldable) base.clickable(onClickLabel = if (open) "Fold" else "Unfold", onClick = onToggle) else base)
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .semantics(mergeDescendants = true) {
+                heading()
+                if (foldable) stateDescription = if (open) "Expanded" else "Collapsed"
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = primary, modifier = Modifier.weight(1f))
+        if (foldable) {
+            Canvas(Modifier.size(18.dp)) { chevronGlyph(primary, if (open) 180f else 90f) }
         }
-    )
+    }
 }
 
 @Composable
@@ -212,10 +202,10 @@ private fun MemorySlider(row: KnobRow<*>, field: String, phoneMib: Long?, warnin
     val current = field.toIntOrNull()
     val bounds = remember(range, phoneMib, current) { memorySliderRange(range, phoneMib, current) }
     val value = (current ?: bounds.first).coerceIn(bounds.first, bounds.last)
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(row.label, Modifier.weight(1f))
-            Text("$value MB", style = MaterialTheme.typography.bodyMedium)
+            Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            Text("$value MB", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Slider(
             value = value.toFloat(),
@@ -290,7 +280,7 @@ private fun Field(row: KnobRow<*>, field: Any, onChange: (Any) -> Unit) {
         field is Boolean -> Toggle(row.label, field, onChange)
         row.knob.type == KnobType.ENUM -> Choices(row.label, row.knob.values, field as String, row.choiceLabels, onChange)
         row.knob.type == KnobType.INT -> NumberField(row.label, field as String, row.value(field) == null, row.knob.range, onChange)
-        else -> OutlinedTextField(field as String, onChange, label = { Text(row.label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        else -> OutlinedTextField(field as String, onChange, label = { Text(row.label) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 
@@ -299,8 +289,8 @@ internal fun choiceLabel(id: String, labels: Map<String, String>): String = labe
 
 @Composable
 private fun Choices(label: String, values: List<String>, selected: String, labels: Map<String, String>, onChange: (Any) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             values.forEachIndexed { i, v ->
                 SegmentedButton(
@@ -322,18 +312,23 @@ private fun NumberField(label: String, value: String, invalid: Boolean, range: I
         singleLine = true,
         isError = invalid,
         supportingText = if (invalid && range != null) ({ Text("${range.first}–${range.last}") }) else null,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
     )
 }
 
 @Composable
 private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value, role = Role.Switch, onValueChange = onChange),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically
     ) {
-        Text(label, Modifier.weight(1f))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Switch(value, onCheckedChange = null)
     }
 }

@@ -32,7 +32,7 @@ fun Glyph(draw: DrawScope.(Color) -> Unit) {
 private fun DrawScope.line(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
 /** ↵: a hook down from the top right, ending in an arrowhead at the left. */
-internal fun DrawScope.enterGlyph(color: Color) {
+fun DrawScope.enterGlyph(color: Color) {
     val w = size.width
     val style = line(w * 0.1f)
     drawPath(
@@ -241,4 +241,18 @@ fun DrawScope.powerGlyph(color: Color) {
 fun DrawScope.gridGlyph(color: Color) {
     val w = size.width
     for (x in 1..3) for (y in 1..3) drawCircle(color, w * 0.058f, Offset(w * x / 4, w * y / 4))
+}
+
+/** A check mark: selected or done. */
+fun DrawScope.checkGlyph(color: Color) {
+    val w = size.width
+    drawPath(
+        Path().apply {
+            moveTo(w * 0.2f, w * 0.52f)
+            lineTo(w * 0.42f, w * 0.74f)
+            lineTo(w * 0.8f, w * 0.3f)
+        },
+        color,
+        style = line(w * 0.085f)
+    )
 }

@@ -1,6 +1,8 @@
 package dev.nickolaj.pocketnix.coreui
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -122,12 +124,14 @@ private fun BarKey(key: ExtraKey, keys: PageKeys, touch: BarTouch, labelSize: Te
 
     // Its resting finger has sent something.
     var sent by remember { mutableStateOf(false) }
-    val (fill, content) = when {
+    val (targetFill, targetContent) = when {
         state == Modifiers.State.LOCKED -> colors.primary to colors.onPrimary
         sent || state == Modifiers.State.ONCE || state == Modifiers.State.HELD -> colors.secondaryContainer to colors.onSecondaryContainer
         pressed -> colors.onSurface.copy(alpha = 0.12f) to colors.onSurface
         else -> Color.Transparent to colors.onSurface
     }
+    val fill by animateColorAsState(targetFill, tween(KEY_ANIM_MS), label = "barKeyFill")
+    val content by animateColorAsState(targetContent, tween(KEY_ANIM_MS), label = "barKeyInk")
 
     fun atRest() = if (rest is Rest.Sends) keys.press(rest.key, rest.shifted) else keys.press(key.key)
     Box(
@@ -254,7 +258,7 @@ private class Place {
 private fun ArrowsStick(keys: PageKeys, touch: BarTouch, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val theme = MaterialTheme.colorScheme
-    val colors = remember(theme) { BarColors(theme.onSurface, theme.surfaceContainer, theme.surfaceContainerHighest) }
+    val colors = remember(theme) { BarColors.from(theme, pill = theme.surfaceContainerHigh) }
     var pad by remember { mutableStateOf(Pad.CLOSED) }
     var hot by remember { mutableStateOf<String?>(null) }
     var dismissedAt by remember { mutableLongStateOf(0L) }

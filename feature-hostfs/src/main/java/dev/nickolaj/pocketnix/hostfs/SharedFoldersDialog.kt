@@ -7,11 +7,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,8 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.coreui.FullScreenSheet
+import dev.nickolaj.pocketnix.coreui.SectionCard
 
 /**
  * The Android folders mounted in the guest, under
@@ -41,35 +50,55 @@ fun SharedFoldersDialog(onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf<SharedFolder?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> picked = uri }
+    val colors = MaterialTheme.colorScheme
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Android folders in the guest") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (folders.isEmpty()) Text("None yet. Each appears in the guest as ~/Android/<name> (the module's hostFolders.mountPoint), for the session user only.")
-                for (f in folders) {
-                    Column {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(f.name)
-                                Text(SharedFolders.location(f.uri), style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text("Writable", style = MaterialTheme.typography.bodySmall)
-                            Switch(f.writable, { store.update(f, writable = it) })
+    FullScreenSheet("Android folders", onDismiss) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (folders.isEmpty()) {
+                SectionCard {
+                    Text(
+                        "None yet. Each appears in the guest as ~/Android/<name> (the module's hostFolders.mountPoint), for the session user only.",
+                        Modifier.padding(16.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+            for (f in folders) {
+                SectionCard {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                            Text(SharedFolders.location(f.uri), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
-                        Row {
-                            TextButton(onClick = { renaming = f }) { Text("Rename") }
-                            TextButton(onClick = { store.remove(f) }) { Text("Stop sharing") }
-                        }
+                        Text("Writable", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Switch(f.writable, { store.update(f, writable = it) })
+                    }
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { renaming = f }) { Text("Rename") }
+                        TextButton(
+                            onClick = { store.remove(f) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.error)
+                        ) { Text("Stop sharing") }
                     }
                 }
-                (failure ?: agentError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = { TextButton(onClick = { pick.launch(null) }) { Text("Share a folder") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Done") } }
-    )
+            (failure ?: agentError)?.let {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
+                    Text(it, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onErrorContainer)
+                }
+            }
+            Button(onClick = { pick.launch(null) }) { Text("Share a folder") }
+        }
+    }
 
     picked?.let { uri ->
         NameDialog(store, SharedFolders.defaultName(uri), null, onDismiss = { picked = null }) { name ->
@@ -98,7 +127,8 @@ private fun NameDialog(store: FolderStore, initial: String, except: String?, onD
                 { name = it },
                 singleLine = true,
                 isError = problem != null,
-                supportingText = problem?.let { { Text(it) } }
+                supportingText = problem?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = { TextButton(enabled = problem == null, onClick = { onDone(name.trim()) }) { Text("OK") } },

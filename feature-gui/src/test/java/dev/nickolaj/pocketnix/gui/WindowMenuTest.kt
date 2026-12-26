@@ -20,10 +20,13 @@ class WindowMenuTest {
 
     @Test
     fun aWindowsMenuOnThePhoneHasItsSettings() {
-        val labels = labels(windowMenu(gui, 1, listOf(MenuAction(SHOW_ON_MONITOR))))
+        val menu = windowMenu(gui, 1, listOf(MenuAction(SHOW_ON_MONITOR)))
+        val labels = labels(menu)
         assertTrue(labels.any { it.startsWith("Size: ") })
         assertTrue(labels.any { it.startsWith("Input: ") })
         assertEquals(listOf("Reset to config", "Show on monitor", "Close"), labels.takeLast(3))
+        val sizes = menu.first { it.label.startsWith("Size: ") }.children
+        assertEquals(listOf(SizePreset.DESKTOP.label), sizes.filter { it.checked }.map { it.label })
     }
 
     @Test

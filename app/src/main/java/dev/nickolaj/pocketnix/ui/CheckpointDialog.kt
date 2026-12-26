@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -112,10 +114,13 @@ internal fun CheckpointDialog(
                     }) { Text("Make checkpoint") }
                 }
                 if (text.decide) {
-                    TextButton(onClick = {
-                        onDismiss()
-                        onDiscard()
-                    }) { Text("Discard changes") }
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            onDiscard()
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Discard changes") }
                     TextButton(onClick = {
                         onDismiss()
                         onKeep()

@@ -1,6 +1,9 @@
 package dev.nickolaj.pocketnix.coreui
 
 import android.os.SystemClock
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,10 +26,12 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -40,7 +45,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -86,8 +93,6 @@ internal const val REPEAT_INTERVAL_MS = 50L
 // A touch on the arrows key this soon after its open pad was dismissed is the tap that dismissed it.
 internal const val PAD_REOPEN_GUARD_MS = 300L
 
-private val ENTER_ACCENT = Color(0xff7ea6ff)
-
 private val PAD_KEY_WIDTH = 46.dp
 private val PAD_KEY_HEIGHT = 40.dp
 private val PAD_GAP = 6.dp
@@ -96,12 +101,34 @@ private val PAD_PADDING = 9.dp
 // Between the pad and the top of the arrows key.
 private val PAD_LIFT = 24.dp
 
-/** Colours derived from the content colour and the background the bar sits on, so they follow any theme. A [pill] of null darkens that. */
-internal class BarColors(val content: Color, background: Color, pill: Color? = null) {
-    val pill = pill ?: Color.Black.copy(alpha = 0.3f).compositeOver(background)
-    val outline = content.copy(alpha = 0.08f)
-    val panel = content.copy(alpha = 0.04f).compositeOver(background)
-    val pressed = content.copy(alpha = 0.15f)
+internal const val KEY_ANIM_MS = 90
+private const val PAD_ENTER_MS = 110
+
+/** Colours for the extra keys bar and arrow pad, derived from Material 3's [ColorScheme]. */
+internal class BarColors(
+    val content: Color,
+    val pill: Color,
+    val outline: Color,
+    val panel: Color,
+    val pressed: Color,
+    val primary: Color,
+    val onPrimary: Color,
+    val secondaryContainer: Color,
+    val onSecondaryContainer: Color
+) {
+    companion object {
+        fun from(theme: ColorScheme, content: Color = theme.onSurface, pill: Color = theme.surfaceContainerHigh): BarColors = BarColors(
+            content = content,
+            pill = pill,
+            outline = theme.outlineVariant.copy(alpha = 0.6f),
+            panel = theme.surfaceContainerHighest,
+            pressed = content.copy(alpha = 0.14f),
+            primary = theme.primary,
+            onPrimary = theme.onPrimary,
+            secondaryContainer = theme.secondaryContainer,
+            onSecondaryContainer = theme.onSecondaryContainer
+        )
+    }
 }
 
 /**
@@ -119,7 +146,15 @@ fun ExtraKeysBar(
     background: Color = MaterialTheme.colorScheme.background
 ) {
     val content = LocalContentColor.current
-    val colors = remember(content, background) { BarColors(content, background) }
+    val theme = MaterialTheme.colorScheme
+    val colors = remember(content, background, theme) {
+        val pill = if (background == theme.surfaceContainer || background == theme.background) {
+            theme.surfaceContainerHigh
+        } else {
+            content.copy(alpha = 0.08f).compositeOver(background)
+        }
+        BarColors.from(theme, content, pill)
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).height(48.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -173,15 +208,19 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
     val states by modifiers.states.collectAsState()
     val mod = (action as? KeyAction.Toggle)?.modifier
     val modState = mod?.let(states::get)
-    val fill = when (modState) {
-        Modifiers.State.ONCE, Modifiers.State.HELD -> colors.content.copy(alpha = 0.18f)
-        Modifiers.State.LOCKED -> colors.content.copy(alpha = 0.35f)
-        else -> Color.Transparent
+    var pressed by remember { mutableStateOf(false) }
+    val (targetFill, targetContent) = when {
+        modState == Modifiers.State.LOCKED -> colors.primary to colors.onPrimary
+        modState == Modifiers.State.ONCE || modState == Modifiers.State.HELD -> colors.secondaryContainer to colors.onSecondaryContainer
+        pressed -> colors.pressed to colors.content
+        else -> Color.Transparent to colors.content
     }
+    val fill by animateColorAsState(targetFill, tween(KEY_ANIM_MS), label = "extraKeyFill")
+    val ink by animateColorAsState(targetContent, tween(KEY_ANIM_MS), label = "extraKeyInk")
     Box(
         modifier
             .padding(horizontal = 1.dp, vertical = 8.dp)
-            .background(fill, RoundedCornerShape(8.dp))
+            .background(fill, RoundedCornerShape(10.dp))
             // The gestures are raw pointer input, which a screen reader can't trigger.
             .semantics {
                 role = Role.Button
@@ -221,6 +260,7 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
                     // Holding a key repeats it, and a modifier applies to the keys typed meanwhile, as on a hardware keyboard.
                     val repeat = if (mod == null) scope.repeatKey(key.key, onKey, touch::repeated) else null
                     var typed = false
+                    pressed = true
                     mod?.let { modifiers.hold(it, Modifiers.Holder.TOUCH) }
                     // The gesture is cancelled when the key changes under the finger (a live config push).
                     try {
@@ -228,11 +268,15 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
                             // The final pass sees the pager's consumption of a sideways swipe, which is no key press.
                             val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: break
                             if (change.isConsumed) touch.cancel() else touch.moved(change.position.x, change.position.y)
-                            if (!touch.holds) repeat?.cancel()
+                            if (!touch.holds) {
+                                repeat?.cancel()
+                                pressed = false
+                            }
                             if (change.isConsumed || !change.pressed) break
                         }
                     } finally {
                         repeat?.cancel()
+                        pressed = false
                         typed = mod != null && !modifiers.letGo(mod, Modifiers.Holder.TOUCH)
                     }
                     when (if (typed) null else touch.lifted()) {
@@ -244,11 +288,11 @@ private fun TextKey(key: ExtraKey, modifiers: Modifiers, onKey: (String) -> Unit
             },
         contentAlignment = Alignment.Center
     ) {
-        Text(key.label ?: ExtraKeys.label(key.key), color = colors.content, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
+        Text(key.label ?: ExtraKeys.label(key.key), color = ink, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false)
         key.popup?.let {
             Text(
                 ExtraKeys.label(it),
-                color = colors.content.copy(alpha = 0.5f),
+                color = ink.copy(alpha = 0.55f),
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.align(Alignment.TopEnd).padding(end = 2.dp)
@@ -378,9 +422,22 @@ internal class PadPosition(private val lift: Int, private val placed: (IntOffset
 
 @Composable
 internal fun ArrowPad(hot: String?, onKey: (String) -> Unit, colors: BarColors) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(PAD_ENTER_MS)) }
     Column(
-        Modifier.shadow(8.dp, shape).background(colors.panel, shape).padding(PAD_PADDING),
+        Modifier
+            .graphicsLayer {
+                alpha = progress.value
+                val s = 0.92f + 0.08f * progress.value
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            }
+            .shadow(8.dp, shape)
+            .background(colors.panel, shape)
+            .border(1.dp, colors.outline, shape)
+            .padding(PAD_PADDING),
         verticalArrangement = Arrangement.spacedBy(PAD_GAP),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -398,12 +455,14 @@ internal fun ArrowPad(hot: String?, onKey: (String) -> Unit, colors: BarColors) 
 private fun PadKey(key: String, degrees: Float, hot: String?, onKey: (String) -> Unit, colors: BarColors) {
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
+    val active = pressed || hot == key
+    val bg by animateColorAsState(if (active) colors.secondaryContainer else colors.pill, tween(KEY_ANIM_MS), label = "padKeyBg")
+    val ink by animateColorAsState(if (active) colors.onSecondaryContainer else colors.content, tween(KEY_ANIM_MS), label = "padKeyInk")
     val shape = RoundedCornerShape(8.dp)
     Box(
         Modifier
             .size(PAD_KEY_WIDTH, PAD_KEY_HEIGHT)
-            .background(colors.pill, shape)
-            .background(if (pressed || hot == key) colors.pressed else Color.Transparent, shape)
+            .background(bg, shape)
             .semantics {
                 role = Role.Button
                 contentDescription = ExtraKeys.spoken(key)
@@ -428,16 +487,16 @@ private fun PadKey(key: String, degrees: Float, hot: String?, onKey: (String) ->
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(22.dp)) { chevronGlyph(colors.content, degrees) }
+        Canvas(Modifier.size(22.dp)) { chevronGlyph(ink, degrees) }
     }
 }
 
 @Composable
 private fun ActionsPill(onKey: (String) -> Unit, onKeyboard: () -> Unit, colors: BarColors, modifier: Modifier) {
     Row(modifier.pill(colors).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        ActionButton("Enter", { onKey("ENTER") }) { Canvas(Modifier.size(24.dp)) { enterGlyph(ENTER_ACCENT) } }
+        ActionButton("Enter", colors, { onKey("ENTER") }) { Canvas(Modifier.size(24.dp)) { enterGlyph(colors.primary) } }
         Divider(colors)
-        ActionButton("Keyboard", onKeyboard) { Canvas(Modifier.size(24.dp)) { keyboardGlyph(colors.content, colors.pill) } }
+        ActionButton("Keyboard", colors, onKeyboard) { Canvas(Modifier.size(24.dp)) { keyboardGlyph(colors.content, colors.pill) } }
     }
 }
 
@@ -447,11 +506,16 @@ private fun Divider(colors: BarColors) {
 }
 
 @Composable
-private fun ActionButton(description: String, action: () -> Unit, glyph: @Composable () -> Unit) {
+private fun ActionButton(description: String, colors: BarColors, action: () -> Unit, glyph: @Composable () -> Unit) {
+    var pressed by remember { mutableStateOf(false) }
+    val bg by animateColorAsState(if (pressed) colors.pressed else Color.Transparent, tween(KEY_ANIM_MS), label = "actionBtnBg")
     Box(
         Modifier
             .width(44.dp)
             .fillMaxHeight()
+            .padding(vertical = 4.dp)
+            .clip(CircleShape)
+            .background(bg)
             .semantics {
                 role = Role.Button
                 contentDescription = description
@@ -463,7 +527,13 @@ private fun ActionButton(description: String, action: () -> Unit, glyph: @Compos
             .pointerInput(action) {
                 awaitEachGesture {
                     awaitFirstDown()
-                    if (waitForUpOrCancellation() != null) guard("key bar: $description") { action() }
+                    pressed = true
+                    val up = try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed = false
+                    }
+                    if (up != null) guard("key bar: $description") { action() }
                 }
             },
         contentAlignment = Alignment.Center

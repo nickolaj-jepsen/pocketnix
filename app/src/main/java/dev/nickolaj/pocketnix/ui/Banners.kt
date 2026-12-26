@@ -1,11 +1,15 @@
 package dev.nickolaj.pocketnix.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -15,9 +19,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
@@ -34,25 +39,40 @@ internal fun statusText(status: GuestStatus): String = when (val phase = status.
 }
 
 @Composable
-internal fun BannerLine(b: Banner) {
-    val color = LocalContentColor.current.copy(alpha = 0.8f)
+internal fun BannerLine(b: Banner, elevation: Dp = 0.dp) {
+    val colors = MaterialTheme.colorScheme
+    val (container, content, actionColor) = when (b.tone) {
+        BannerTone.ERROR -> Triple(colors.errorContainer, colors.onErrorContainer, colors.onErrorContainer)
+        BannerTone.ACCENT -> Triple(colors.secondaryContainer, colors.onSecondaryContainer, colors.onSecondaryContainer)
+        BannerTone.NEUTRAL -> Triple(colors.surfaceContainerHighest, colors.onSurface, colors.primary)
+    }
     val overflow = if (b.maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
     val announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-    if (b.actions.isEmpty()) {
-        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = announced.padding(horizontal = 8.dp))
-        return
-    }
-    val buttons: @Composable () -> Unit = { for (a in b.actions) TextButton(onClick = { guard(a.label) { a.run() } }) { Text(a.label) } }
-    if (b.actions.size > BUTTONS_BESIDE) {
-        Column(announced.fillMaxWidth().padding(horizontal = 8.dp)) {
-            Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow)
-            FlowRow(Modifier.align(Alignment.End)) { buttons() }
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = container,
+        contentColor = content,
+        shadowElevation = elevation
+    ) {
+        val textStyle = MaterialTheme.typography.bodySmall
+        if (b.actions.isEmpty()) {
+            Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = announced.padding(horizontal = 14.dp, vertical = 10.dp))
+            return@Surface
         }
-        return
-    }
-    Row(announced.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(b.text, color = color, fontSize = 12.sp, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f))
-        buttons()
+        val btnColors = ButtonDefaults.textButtonColors(contentColor = actionColor)
+        val buttons: @Composable () -> Unit = { for (a in b.actions) TextButton(onClick = { guard(a.label) { a.run() } }, colors = btnColors) { Text(a.label) } }
+        if (b.actions.size > BUTTONS_BESIDE) {
+            Column(announced.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.padding(end = 6.dp))
+                FlowRow(Modifier.align(Alignment.End)) { buttons() }
+            }
+            return@Surface
+        }
+        Row(announced.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
+            buttons()
+        }
     }
 }
 

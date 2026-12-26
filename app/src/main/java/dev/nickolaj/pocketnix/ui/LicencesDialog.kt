@@ -3,14 +3,14 @@ package dev.nickolaj.pocketnix.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +23,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.coreui.FullScreenSheet
+import dev.nickolaj.pocketnix.coreui.SectionCard
+import dev.nickolaj.pocketnix.coreui.SheetLinkRow
 
 private const val ASSETS_DIR = "licences"
 
@@ -52,54 +55,70 @@ fun LicencesDialog(onDismiss: () -> Unit) {
     val notices = remember { parseNotices(assets.open("$ASSETS_DIR/index.tsv").bufferedReader().use { it.readText() }) }
     var open by remember { mutableStateOf<Notice?>(null) }
     val shown = open
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(shown?.name ?: "Licences") },
-        text = {
-            if (shown == null) {
-                NoticeList(notices) { open = it }
-            } else {
-                val texts = remember(shown) {
-                    shown.texts.map { assets.open("$ASSETS_DIR/$it").bufferedReader().use { r -> r.readText() } }
-                }
-                NoticeTexts(shown, texts)
+    FullScreenSheet(
+        title = shown?.name ?: "Licences",
+        onDismiss = onDismiss,
+        dismissLabel = "Close",
+        onBack = shown?.let { { open = null } }
+    ) {
+        if (shown == null) {
+            NoticeList(notices, Modifier.weight(1f)) { open = it }
+        } else {
+            val texts = remember(shown) {
+                shown.texts.map { assets.open("$ASSETS_DIR/$it").bufferedReader().use { r -> r.readText() } }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = shown?.let { { TextButton(onClick = { open = null }) { Text("Back") } } }
-    )
+            NoticeTexts(shown, texts, Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable
-private fun NoticeList(notices: List<Notice>, onOpen: (Notice) -> Unit) {
+private fun NoticeList(notices: List<Notice>, modifier: Modifier, onOpen: (Notice) -> Unit) {
     val uri = LocalUriHandler.current
     val source = remember { qemuSourceUrl(BuildConfig.VERSION_NAME.removeSuffix("-debug")) }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Column(Modifier.fillMaxWidth().clickable { uri.openUri(source) }) {
-                Text("This app carries a modified QEMU: its row lists the changes. Its source is published beside the APK:")
-                Text(source, color = MaterialTheme.colorScheme.primary)
+            SectionCard {
+                Column(Modifier.fillMaxWidth().clickable { uri.openUri(source) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "This app carries a modified QEMU: its row lists the changes. Its source is published beside the APK:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
         items(notices) { notice ->
-            Column(Modifier.fillMaxWidth().clickable { onOpen(notice) }) {
-                Text(listOf(notice.name, notice.version).filter { it.isNotEmpty() }.joinToString(" "))
-                Text(notice.licence, style = MaterialTheme.typography.bodySmall)
+            SectionCard {
+                SheetLinkRow(
+                    label = listOf(notice.name, notice.version).filter { it.isNotEmpty() }.joinToString(" "),
+                    detail = notice.licence,
+                    onClick = { onOpen(notice) }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NoticeTexts(notice: Notice, texts: List<String>) {
-    SelectionContainer {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun NoticeTexts(notice: Notice, texts: List<String>, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    SelectionContainer(modifier) {
+        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text(notice.licence)
-                Text(notice.upstream, style = MaterialTheme.typography.bodySmall)
-                Text(notice.carried, style = MaterialTheme.typography.bodySmall)
+                SectionCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(notice.licence, style = MaterialTheme.typography.titleMedium)
+                        Text(notice.upstream, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(notice.carried, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
             }
-            items(texts) { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+            items(texts) {
+                SectionCard {
+                    Text(it, Modifier.padding(14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 }

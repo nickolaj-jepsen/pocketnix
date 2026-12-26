@@ -4,25 +4,40 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
-import android.util.TypedValue
-import android.view.Gravity
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.TextView
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.graphics.withTranslation
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat
 import androidx.core.view.accessibility.AccessibilityViewCommand
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.ShellPage
+import dev.nickolaj.pocketnix.coreui.WindowIcons
+import dev.nickolaj.pocketnix.coreui.gridGlyph
+import dev.nickolaj.pocketnix.coreui.terminalGlyph
+import kotlin.math.roundToInt
 
 /** A page's place in the strip: its live view while it has one, what covers that, and the frame. The strip moves and scales it. */
 @SuppressLint("ViewConstructor")
@@ -33,7 +48,8 @@ internal class PageHolder(
     private val density: Float,
     private var colors: ShellColors,
     private val owner: Owner,
-    private val launcher: View? = null
+    private val launcher: View? = null,
+    private val icons: WindowIcons? = null
 ) : FrameLayout(activity) {
     interface Owner {
         /** A page has its first picture, or is gone. */
@@ -59,7 +75,7 @@ internal class PageHolder(
 
     // Of a window: what stands over the live view.
     private val cover: ImageView?
-    private val card: TextView?
+    private val card: PlaceholderCard?
 
     var page: PageView? = null
         private set
@@ -81,7 +97,7 @@ internal class PageHolder(
         set(v) {
             field = v
             if (v != null) content = v.page
-            card?.text = title
+            card?.title = title
             if (reach == Reach.CARD) applyReach()
         }
 
@@ -147,10 +163,7 @@ internal class PageHolder(
             addView(launcher, fill())
         } else {
             cover = ImageView(activity).apply { scaleType = ImageView.ScaleType.FIT_START }
-            card = TextView(activity).apply {
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, CARD_TEXT_SP)
-            }
+            card = PlaceholderCard(activity, key?.kind, density, icons)
             addView(cover, fill())
             addView(card, fill())
         }
@@ -169,14 +182,14 @@ internal class PageHolder(
         colors = c
         frame.colors = c
         cover?.setBackgroundColor(c.surface)
-        card?.setBackgroundColor(c.surface)
-        card?.setTextColor(c.onSurfaceVariant)
+        card?.paint(c)
     }
 
-    /** A finger holds it [by] pixels from its place. */
-    fun lift(by: Float) {
+    /** A finger holds it [by] pixels from its place; [closeAt] is the close threshold when closable. */
+    fun lift(by: Float, closeAt: Float = 0f) {
         stopLift()
         lifted = by
+        frame.closeProgress = if (closeAt > 0f && by < 0f) (-by / closeAt).coerceIn(0f, 1f) else 0f
         onLifted()
     }
 
@@ -186,6 +199,7 @@ internal class PageHolder(
         ask()
         stopLift()
         closing = false
+        frame.closeProgress = 0f
         if (lifted != 0f) glide(0f)
     }
 
@@ -368,6 +382,89 @@ internal class PageHolder(
 
         /** How long a page may take over its still, while it keeps what it holds. */
         const val STILL_TIMEOUT_MS = 500L
-        private const val CARD_TEXT_SP = 20f
+        private const val CARD_TEXT_SP = 18f
+        private const val CARD_ICON_BOX_DP = 56
+        private const val CARD_ICON_DP = 28
+        private const val CARD_ICON_CORNER_DP = 16
+        private const val CARD_GAP_DP = 14
+    }
+
+    /** Shown when a page has neither a live picture nor a still yet: a subtle icon badge over its title. */
+    @SuppressLint("ViewConstructor")
+    private class PlaceholderCard(
+        context: Context,
+        private val kind: WindowKind?,
+        private val density: Float,
+        private val icons: WindowIcons?
+    ) : View(context) {
+        private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val badgeRect = RectF()
+        private val glyphs = CanvasDrawScope()
+        private val fallback: Drawable? by lazy { icons?.fallbackDrawable() }
+        private var colors = ShellColors(0, 0, 0, 0)
+
+        var title: String = ""
+            set(v) {
+                if (field == v) return
+                field = v
+                invalidate()
+            }
+
+        fun paint(c: ShellColors) {
+            colors = c
+            setBackgroundColor(c.surface)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            val box = CARD_ICON_BOX_DP * density
+            val gap = CARD_GAP_DP * density
+            val fontScale = resources?.configuration?.fontScale?.takeIf { it > 0f } ?: 1f
+            textPaint.textSize = CARD_TEXT_SP * density * fontScale
+            textPaint.color = colors.onSurfaceVariant
+            val textHeight = textPaint.descent() - textPaint.ascent()
+            val totalHeight = box + gap + textHeight
+            val top = cy - totalHeight / 2f
+
+            badgeRect.set(cx - box / 2f, top, cx + box / 2f, top + box)
+            badgePaint.color = colors.backdrop
+            val corner = CARD_ICON_CORNER_DP * density
+            canvas.drawRoundRect(badgeRect, corner, corner, badgePaint)
+
+            val icon = CARD_ICON_DP * density
+            val ix = cx - icon / 2f
+            val iy = top + (box - icon) / 2f
+            when (kind) {
+                WindowKind.TERMINAL, WindowKind.CONSOLE -> drawGlyph(canvas, ix, iy, icon) { terminalGlyph(it) }
+
+                WindowKind.WINDOW, WindowKind.DESKTOP -> {
+                    val d = fallback
+                    if (d != null) {
+                        d.setBounds(ix.roundToInt(), iy.roundToInt(), (ix + icon).roundToInt(), (iy + icon).roundToInt())
+                        d.draw(canvas)
+                    } else {
+                        drawGlyph(canvas, ix, iy, icon) { gridGlyph(it) }
+                    }
+                }
+
+                null -> drawGlyph(canvas, ix, iy, icon) { gridGlyph(it) }
+            }
+
+            val maxW = (width - 32 * density).coerceAtLeast(0f)
+            val ellipsized = TextUtils.ellipsize(title, textPaint, maxW, TextUtils.TruncateAt.END)
+            canvas.drawText(ellipsized, 0, ellipsized.length, cx, top + box + gap - textPaint.ascent(), textPaint)
+        }
+
+        private fun drawGlyph(canvas: Canvas, left: Float, top: Float, side: Float, draw: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit) {
+            val scale = Density(density)
+            canvas.withTranslation(left, top) {
+                glyphs.draw(scale, LayoutDirection.Ltr, ComposeCanvas(this), Size(side, side)) {
+                    draw(Color(colors.onSurfaceVariant))
+                }
+            }
+        }
     }
 }

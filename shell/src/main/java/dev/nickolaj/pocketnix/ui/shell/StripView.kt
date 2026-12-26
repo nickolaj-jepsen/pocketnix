@@ -97,7 +97,8 @@ class StripView(
         onPick = callbacks::go,
         onClose = callbacks::close,
         onRemoved = { gone -> if (touchHandler.lifted === gone) touchHandler.lifted = null },
-        onPlanned = ::tell
+        onPlanned = ::tell,
+        icons = icons
     )
 
     private val touchHandler = StripTouchHandler(
@@ -653,7 +654,7 @@ class StripView(
         val page = touchHandler.lifted ?: return
         val closes = page.entry?.close != null
         // One that can't be closed resists.
-        page.lift(if (closes) l.dy else l.dy * StripMotion.RESISTANCE)
+        page.lift(if (closes) l.dy else l.dy * StripMotion.RESISTANCE, closeAt = if (closes) geometry.height * motion.zoom * CLOSE_PART else 0f)
         if (page.closing == (closes && l.far)) return
         page.closing = !page.closing
         callbacks.threshold(page.closing)

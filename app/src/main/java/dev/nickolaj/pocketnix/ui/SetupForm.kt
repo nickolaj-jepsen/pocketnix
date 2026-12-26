@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +37,10 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.coreui.Draw
+import dev.nickolaj.pocketnix.coreui.checkGlyph
+import dev.nickolaj.pocketnix.coreui.closeGlyph
 
 /** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
 internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
@@ -54,10 +57,14 @@ internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>) {
 
 @Composable
 internal fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Before the VM can start:", style = MaterialTheme.typography.titleMedium)
         for (p in prompts) {
-            Text("✗ ${p.text}")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(16.dp)) { closeGlyph(colors.error) }
+                Text(p.text, style = MaterialTheme.typography.bodyMedium)
+            }
             p.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
         }
         Spacer(Modifier.padding(4.dp))
@@ -74,11 +81,11 @@ internal fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPromp
     val byId = prompts.associateBy { it.requirement.id }
     val current = steps.indexOfFirst { !it.satisfied }
     val firstCommand = steps.indexOfFirst { !it.satisfied && it.command }
-    val dim = LocalContentColor.current.copy(alpha = 0.7f)
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("Set up pocketnix", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text("${steps.count { it.satisfied }} of ${steps.size} done", color = dim, fontSize = 13.sp)
+            Text("${steps.count { it.satisfied }} of ${steps.size} done", style = MaterialTheme.typography.bodySmall, color = dim)
         }
         steps.forEachIndexed { i, step ->
             val prompt = byId[step.id]
@@ -87,21 +94,21 @@ internal fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPromp
                 if (i == firstCommand) {
                     Text(
                         "Android lets only adb grant this. Run it from a computer with the phone connected, or let pocketnix provision run it for you.",
-                        color = dim,
-                        fontSize = 13.sp
+                        style = MaterialTheme.typography.bodySmall,
+                        color = dim
                     )
                 }
                 when {
                     step.command -> CommandBlock(step.fix)
-                    prompt != null && prompt.text.isNotEmpty() -> Text(prompt.text, fontSize = 14.sp)
-                    prompt?.content == null -> Text(step.fix, fontSize = 14.sp)
+                    prompt != null && prompt.text.isNotEmpty() -> Text(prompt.text, style = MaterialTheme.typography.bodyMedium)
+                    prompt?.content == null -> Text(step.fix, style = MaterialTheme.typography.bodyMedium)
                 }
                 prompt?.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
                 prompt?.content?.let { key(step.id) { it.Draw() } }
             }
         }
         for (p in prompts.filter { p -> steps.none { it.id == p.requirement.id } }) {
-            if (p.text.isNotEmpty()) Text(p.text)
+            if (p.text.isNotEmpty()) Text(p.text, style = MaterialTheme.typography.bodyMedium)
             p.content?.let { key(p.requirement.id) { it.Draw() } }
         }
     }
@@ -110,33 +117,30 @@ internal fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPromp
 /** One of [SetupSteps]: its [number] or a tick, its [title], and below it [body]. */
 @Composable
 internal fun Step(number: Int, title: String, done: Boolean, current: Boolean, body: @Composable () -> Unit) {
-    val content = LocalContentColor.current
-    val accent = MaterialTheme.colorScheme.primary
+    val colors = MaterialTheme.colorScheme
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(
             Modifier
                 .size(28.dp)
-                .background(if (done) accent else Color.Transparent, CircleShape)
-                .border(1.5.dp, if (done || current) accent else content.copy(alpha = 0.3f), CircleShape),
+                .background(if (done) colors.primary else Color.Transparent, CircleShape)
+                .border(1.5.dp, if (done || current) colors.primary else colors.outlineVariant, CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                if (done) "✓" else "$number",
-                color = if (done) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else if (current) {
-                    accent
-                } else {
-                    content.copy(alpha = 0.6f)
-                },
-                fontSize = 13.sp
-            )
+            if (done) {
+                Canvas(Modifier.size(16.dp)) { checkGlyph(colors.onPrimary) }
+            } else {
+                Text(
+                    "$number",
+                    color = if (current) colors.primary else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (done) content.copy(alpha = 0.6f) else content,
+                color = if (done) colors.onSurfaceVariant else colors.onSurface,
                 modifier = Modifier
                     .padding(top = 2.dp)
                     .clearAndSetSemantics { contentDescription = "Step $number, $title, ${if (done) "done" else "to do"}" }
@@ -150,21 +154,20 @@ internal fun Step(number: Int, title: String, done: Boolean, current: Boolean, b
 @Composable
 internal fun CommandBlock(command: String) {
     val context = LocalContext.current
-    val content = LocalContentColor.current
     Row(
         Modifier
             .fillMaxWidth()
-            .background(content.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SelectionContainer(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(command, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
-        TextButton(onClick = {
+        CopyButton("Copy") {
             guard("copying an adb command") {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("adb command", command))
             }
-        }) { Text("Copy") }
+        }
     }
 }

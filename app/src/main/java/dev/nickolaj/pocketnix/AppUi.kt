@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
@@ -120,7 +121,7 @@ internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}
     } else if (work != null) {
         add(Banner(BANNER_CHECKPOINT, workText(work)))
     } else {
-        state.failure?.let { add(Banner(BANNER_CHECKPOINT, it, listOf(UiAction("OK", dismiss)))) }
+        state.failure?.let { add(Banner(BANNER_CHECKPOINT, it, listOf(UiAction("OK", dismiss)), tone = BannerTone.ERROR)) }
     }
 }
 
@@ -132,7 +133,8 @@ internal fun jobsBanner(jobs: List<String>, allow: () -> Unit = {}, decline: () 
         Banner(
             BANNER_JOBS,
             "This guest has jobs to start it for: ${peerText(jobs.joinToString())}. Android allows that only with unrestricted battery use.",
-            listOf(UiAction("Allow", allow), UiAction("Not now", decline))
+            listOf(UiAction("Allow", allow), UiAction("Not now", decline)),
+            tone = BannerTone.ACCENT
         )
     )
 }
@@ -157,20 +159,21 @@ internal fun appBanners(
     val console = UiAction(ACTION_CONSOLE, showConsole).takeIf { capabilities.console }
     val hostKey = link.hostKey
     if (hostKey != null) {
-        add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey))))
+        val tone = if (hostKey.pinned == null) BannerTone.ACCENT else BannerTone.ERROR
+        add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey)), tone = tone))
     } else if (phase is VmPhase.Failed) {
-        add(Banner(BANNER_FAILED, phase.message, listOfNotNull(console, UiAction("Copy key", copySshKey).takeIf { link.keyRefused })))
+        add(Banner(BANNER_FAILED, phase.message, listOfNotNull(console, UiAction("Copy key", copySshKey).takeIf { link.keyRefused }), tone = BannerTone.ERROR))
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
         add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals."))
     }
-    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries."))
+    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries.", tone = BannerTone.ERROR))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
-            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console shows the boot.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) })))
+            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console shows the boot.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
-            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?"))
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", tone = BannerTone.ERROR))
         }
     }
 }
@@ -295,8 +298,8 @@ class AppUi(
             showConsole = showConsole,
             guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
-            reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), vm::reboot) },
-            restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", vm::restartWithBootMenu) },
+            reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), "Reboot", destructive = true, yes = vm::reboot) },
+            restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", "Restart", destructive = true, yes = vm::restartWithBootMenu) },
             startBootMenu = { vm.start(bootMenu = true) },
             openCheckpoint = ::openCheckpoint
         )
@@ -357,9 +360,11 @@ class AppUi(
         ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askKeep, ::askDiscard, dismiss) }
     }
 
-    private fun askKeep() = askOfCheckpoint(vm.checkpoints::keep) { at -> "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this." }
+    private fun askKeep() = askOfCheckpoint("Delete checkpoint", destructive = true, yes = vm.checkpoints::keep) { at ->
+        "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this."
+    }
 
-    private fun askDiscard() = askOfCheckpoint(vm.checkpoints::discard) { at ->
+    private fun askDiscard() = askOfCheckpoint("Discard changes", destructive = true, yes = vm.checkpoints::discard) { at ->
         listOfNotNull(
             "Go back to the disk as it was at $at? Everything done in the guest since is lost, its files included.",
             "The services and packages you chose in the app go back too.".takeIf { vm.checkpoints.hasChoices() },
@@ -367,18 +372,21 @@ class AppUi(
         ).joinToString(" ")
     }
 
-    private fun askOfCheckpoint(yes: () -> Unit, question: (at: String) -> String) {
+    private fun askOfCheckpoint(confirmLabel: String, destructive: Boolean, yes: () -> Unit, question: (at: String) -> String) {
         val taken = vm.checkpoints.state.value.taken ?: return
-        confirm(question(checkpointTime(taken.at)), yes)
+        confirm(question(checkpointTime(taken.at)), confirmLabel, destructive, yes)
     }
 
     /** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
     fun askStop() {
         val question = vm.stopQuestion() ?: return vm.stop()
-        confirm(question, vm::stop)
+        val label = if (vm.status.value.boots) "Stop" else "Disconnect"
+        confirm(question, label, destructive = true, yes = vm::stop)
     }
 
-    private fun confirm(question: String, yes: () -> Unit) = open.show("app.confirm") { dismiss -> ComposeContent { ConfirmDialog(question, dismiss, yes) } }
+    private fun confirm(question: String, confirmLabel: String = "Yes", destructive: Boolean = false, yes: () -> Unit) = open.show("app.confirm") { dismiss ->
+        ComposeContent { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = destructive, onYes = yes) }
+    }
 
     private companion object {
         const val TAG = "AppUi"

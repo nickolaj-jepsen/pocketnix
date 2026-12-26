@@ -28,6 +28,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.engine.Launched
 import kotlinx.coroutines.delay
 
@@ -104,16 +105,17 @@ internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, 
     // Read during composition: a throw here would kill the app and the VM.
     val rows = remember(tick) { guard("reading the status", emptyList()) { statusDetails(facts()) } }
     val context = LocalContext.current
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Status") },
         text = {
             SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for ((label, value) in rows) {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text(label, Modifier.width(76.dp), style = MaterialTheme.typography.labelLarge)
-                            Text(value, Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -128,9 +130,9 @@ internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, 
                         show()
                     }) { Text("Console") }
                 }
-                TextButton(onClick = {
+                CopyButton("Copy") {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix status", statusReport(rows)))
-                }) { Text("Copy") }
+                }
             }
         }
     )

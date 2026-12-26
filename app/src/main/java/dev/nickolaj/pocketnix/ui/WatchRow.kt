@@ -38,7 +38,9 @@ internal fun WatchRow(vm: Vm, g: GuestRecord.Remote, active: Boolean) {
     ) {
         Column(Modifier.weight(1f)) {
             Text("Watch when another guest is active", style = MaterialTheme.typography.bodyMedium)
-            watchLine(g, active, state, sessions)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            watchLine(g, active, state, sessions)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Switch(g.watch, onCheckedChange = null)
     }

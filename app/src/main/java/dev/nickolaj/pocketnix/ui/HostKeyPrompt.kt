@@ -1,10 +1,18 @@
 package dev.nickolaj.pocketnix.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,29 +85,53 @@ internal fun hostKeyAddress(guest: GuestRecord?, refusal: HostKeyRefusal): Strin
 @Composable
 internal fun HostKeyDialog(refusal: HostKeyRefusal, address: String, onConfirm: () -> Unit, onDecline: () -> Unit) {
     val pinned = refusal.pinned
+    val changed = pinned != null
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDecline,
-        title = { Text(if (pinned == null) "Trust this machine?" else "This machine's key changed") },
+        title = { Text(if (!changed) "Trust this machine?" else "This machine's key changed", color = if (changed) colors.error else colors.onSurface) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (pinned == null) {
-                    Text("This is the first connection to $address. Compare this fingerprint with the machine's own host key, which ssh-keygen -lf prints for a file such as /etc/ssh/ssh_host_ed25519_key.pub:")
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!changed) {
+                    Text(
+                        "This is the first connection to $address. Compare this fingerprint with the machine's own host key, which ssh-keygen -lf prints for a file such as /etc/ssh/ssh_host_ed25519_key.pub:",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Fingerprint(refusal.offered)
                 } else {
-                    Text("$address shows another host key than the one you confirmed. A reinstalled machine, or a guest edited to point at another machine, does that. So does someone intercepting the connection.")
-                    Text("Confirmed before:")
+                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
+                        Text(
+                            "$address shows another host key than the one you confirmed. A reinstalled machine, or a guest edited to point at another machine, does that. So does someone intercepting the connection.",
+                            Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onErrorContainer
+                        )
+                    }
+                    Text("Confirmed before:", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     Fingerprint(pinned)
-                    Text("Shown now:")
+                    Text("Shown now:", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     Fingerprint(refusal.offered)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(if (pinned == null) "Trust and connect" else "Use the new key") } },
-        dismissButton = { TextButton(onClick = onDecline) { Text(if (pinned == null) "Not now" else "Keep refusing") } }
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                colors = if (changed) ButtonDefaults.textButtonColors(contentColor = colors.error) else ButtonDefaults.textButtonColors()
+            ) { Text(if (!changed) "Trust and connect" else "Use the new key") }
+        },
+        dismissButton = { TextButton(onClick = onDecline) { Text(if (!changed) "Not now" else "Keep refusing") } }
     )
 }
 
 @Composable
 private fun Fingerprint(text: String) {
-    Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+    SelectionContainer {
+        Text(
+            text,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp)).padding(10.dp)
+        )
+    }
 }

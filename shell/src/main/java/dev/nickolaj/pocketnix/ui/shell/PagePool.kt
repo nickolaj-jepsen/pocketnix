@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.coreui.PageFlags
+import dev.nickolaj.pocketnix.coreui.WindowIcons
 
 /**
  * Owns the strip's [PageHolder] pool, [StillCache], and the re-entrant [plan] loop that assigns live views,
@@ -25,7 +26,8 @@ internal class PagePool(
     private val onClose: (WindowKey) -> Unit,
     private val onRemoved: (PageHolder) -> Unit,
     private val onPlanned: () -> Unit,
-    private val stills: StillCache<WindowKey, Bitmap> = StillCache()
+    private val stills: StillCache<WindowKey, Bitmap> = StillCache(),
+    private val icons: WindowIcons? = null
 ) {
     private val holders = HashMap<WindowKey, PageHolder>()
     private val owner = Owner()
@@ -101,7 +103,7 @@ internal class PagePool(
             stills.remove(key)
         }
         pages = keys.map { key ->
-            holders.getOrPut(key) { PageHolder(context, key, density, colors, owner).also(::added) }.also { take(it, key, entries[key]) }
+            holders.getOrPut(key) { PageHolder(context, key, density, colors, owner, icons = icons).also(::added) }.also { take(it, key, entries[key]) }
         } + launcherHolder
         if (launcherHolder.parent == null) added(launcherHolder)
     }

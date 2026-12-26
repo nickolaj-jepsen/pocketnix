@@ -1,11 +1,15 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -31,14 +35,18 @@ internal fun BannerOverlay(vm: Vm, modifier: Modifier = Modifier) {
     val overWindow by remember { derivedStateOf { strip.value.focus != Focus.Launcher } }
     val overConsole by remember { derivedStateOf { strip.value.focusedKey?.kind == WindowKind.CONSOLE } }
     val banners = if (overConsole) overConsole(all) else all
-    if (banners.isEmpty() || !overWindow) return
-    Surface(
-        modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shadowElevation = 6.dp
+    AnimatedVisibility(
+        visible = banners.isNotEmpty() && overWindow,
+        modifier = modifier.fillMaxWidth(),
+        enter = fadeIn(tween(150)) + slideInVertically(tween(180)) { -it / 3 },
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { -it / 3 }
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) { for (b in banners) BannerLine(b) }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (b in banners) BannerLine(b, elevation = 4.dp)
+        }
     }
 }
 

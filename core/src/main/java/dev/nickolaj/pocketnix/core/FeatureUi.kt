@@ -25,12 +25,16 @@ interface FeatureUi {
 /** A labelled action; [run] is called on the main thread. */
 data class UiAction(val label: String, val run: () -> Unit)
 
+/** Visual emphasis of a [Banner]. */
+enum class BannerTone { NEUTRAL, ACCENT, ERROR }
+
 /** A message over the main screen; [text] is cut off after [maxLines]. */
 data class Banner(
     val id: String,
     val text: String,
     val actions: List<UiAction> = emptyList(),
-    val maxLines: Int = Int.MAX_VALUE
+    val maxLines: Int = Int.MAX_VALUE,
+    val tone: BannerTone = BannerTone.NEUTRAL
 )
 
 /**
@@ -44,6 +48,7 @@ data class MenuEntry(
     val children: List<MenuEntry> = emptyList(),
     /** Shown at the top level of the shell menu rather than under the guest row. */
     val appWide: Boolean = false,
+    val checked: Boolean = false,
     val run: () -> Unit = {}
 )
 

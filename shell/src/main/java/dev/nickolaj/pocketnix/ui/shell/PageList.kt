@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -122,12 +126,16 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
     val density = LocalDensity.current
     val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value))
     val dismiss = { guard("pages: dismiss") { act.dismiss() } }
+    val enter = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { enter.animateTo(1f, tween(LIST_ENTER_MS)) }
+    val slidePx = with(density) { LIST_SLIDE_DP.dp.toPx() }
 
     val edges = with(density) { Modifier.absolutePadding(left = place.left.toDp(), right = place.right.toDp(), bottom = place.bottom.toDp()) }
     Box(Modifier.fillMaxSize().then(with(density) { Modifier.padding(bottom = place.bottom.toDp()) })) {
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = enter.value }
                 .background(SCRIM)
                 .pointerInput(Unit) { detectTapGestures { dismiss() } }
                 .semantics {
@@ -141,6 +149,10 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
     Box(Modifier.fillMaxSize().then(edges), AbsoluteAlignment.BottomLeft) {
         Surface(
             Modifier
+                .graphicsLayer {
+                    alpha = enter.value
+                    translationY = (1f - enter.value) * slidePx
+                }
                 .padding(MARGIN)
                 .widthIn(max = MAX_WIDTH)
                 .fillMaxWidth()
@@ -254,3 +266,5 @@ private val LINE_HEIGHT = LINE_DP.dp
 private val MARGIN = 8.dp
 private val MAX_WIDTH = 480.dp
 private val SCRIM = Color.Black.copy(alpha = 0.32f)
+private const val LIST_ENTER_MS = 160
+private const val LIST_SLIDE_DP = 20

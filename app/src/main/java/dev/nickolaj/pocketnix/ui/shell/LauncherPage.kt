@@ -1,5 +1,11 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -115,9 +122,9 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             list = list
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                GuestLine(guest.name, header, { vm.appUi.showStatus() }, { vm.appUi.askStop() })
+                GuestLine(guest.name, header, inFront, { vm.appUi.showStatus() }, { vm.appUi.askStop() })
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
-                if (header.banners.isNotEmpty()) Column { for (b in header.banners) BannerLine(b) }
+                if (header.banners.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (b in header.banners) BannerLine(b) }
                 if (header.needs) Column { GuestNeeds(verdict, prompts) }
                 if (header.terminals) {
                     NewTerminal(config?.profiles?.map { it.name }.orEmpty()) { profile -> vm.features.requireFeature<TerminalFeature>().openTab(profile) }
@@ -130,33 +137,52 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
 
 /** The guest's [name] and state, which a tap opens in full, and while it runs what stops it. */
 @Composable
-private fun GuestLine(name: String, header: LauncherHeader, onStatus: () -> Unit, onStop: () -> Unit) {
+private fun GuestLine(name: String, header: LauncherHeader, animated: Boolean, onStatus: () -> Unit, onStop: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val light = when (header.light) {
         Light.OFF -> colors.outline
         Light.BUSY -> colors.primary
-        Light.ON -> colors.onTertiaryContainer
+        Light.ON -> colors.primary
         Light.FAILED -> colors.error
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier
-                .weight(1f)
-                .clickable(onClickLabel = "Show details") { guard("opening the status", onStatus) }
-                .heightIn(min = 48.dp)
-                .padding(start = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(8.dp).background(light, CircleShape))
-            Column {
-                Text(name, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(header.status, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.onSurfaceVariant, fontSize = 14.sp)
+    val dotAlpha = if (header.light == Light.BUSY && animated) {
+        val pulse = rememberInfiniteTransition(label = "guestPulse")
+        pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "guestDotAlpha"
+        ).value
+    } else {
+        1f
+    }
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = colors.surfaceContainerLow) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(onClickLabel = "Show details") { guard("opening the status", onStatus) }
+                    .heightIn(min = 56.dp)
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(10.dp).alpha(dotAlpha).background(light, CircleShape))
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        header.status,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Canvas(Modifier.size(18.dp)) { chevronGlyph(colors.onSurfaceVariant, 90f) }
             }
-        }
-        val stop = header.stop
-        if (stop != null && header.light == Light.ON) {
-            IconButton({ guard("launcher: $stop", onStop) }, Modifier.size(48.dp).semantics { contentDescription = stop }) { Glyph { powerGlyph(it) } }
+            val stop = header.stop
+            if (stop != null && header.light == Light.ON) {
+                IconButton({ guard("launcher: $stop", onStop) }, Modifier.size(48.dp).semantics { contentDescription = stop }) { Glyph { powerGlyph(it) } }
+            }
         }
     }
 }

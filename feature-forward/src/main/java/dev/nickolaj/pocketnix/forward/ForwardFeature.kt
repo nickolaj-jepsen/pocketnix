@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.PortListeners
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.FeatureUi
@@ -90,7 +91,7 @@ class ForwardFeature(
     private val module: List<Forward> get() = host?.let { h -> h.control.config.value?.forwards.orEmpty().takeIf { h.engine.value.localDisk } }.orEmpty()
 
     override val ui: FeatureUi = Contributions(
-        _errors.map { errs -> errs.map { Banner("forward-error:$it", it) } }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+        _errors.map { errs -> errs.map { Banner("forward-error:$it", it, tone = BannerTone.ERROR) } }.stateIn(scope, SharingStarted.Eagerly, emptyList())
     )
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {

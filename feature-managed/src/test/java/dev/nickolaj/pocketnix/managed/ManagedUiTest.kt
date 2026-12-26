@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.managed
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,6 +16,7 @@ class ManagedUiTest {
     fun aGuestThePhoneIsWorkingOnShowsItsLastLogLine() {
         val b = updatesBanner(managed = true, updates(busy = true).copy(log = listOf("one", "two")), syncError = null)
         assertEquals("Switching… two", b?.text)
+        assertEquals(BannerTone.NEUTRAL, b?.tone)
         assertEquals(listOf("Details"), b?.actions?.map { it.label })
     }
 
@@ -33,6 +35,7 @@ class ManagedUiTest {
     fun aFailedSyncCanBeRetriedOnceTheGuestIsIdle() {
         val idle = updatesBanner(managed = true, updates(), syncError = "no network")
         assertEquals(true, idle?.text?.contains("no network"))
+        assertEquals(BannerTone.ERROR, idle?.tone)
         assertEquals(listOf("Retry", "Details"), idle?.actions?.map { it.label })
         assertEquals(listOf("Details"), updatesBanner(managed = true, updates(busy = true), syncError = "no network")?.actions?.map { it.label })
     }

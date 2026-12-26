@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,7 +33,7 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.Glyph
-import dev.nickolaj.pocketnix.coreui.plusGlyph
+import dev.nickolaj.pocketnix.coreui.terminalGlyph
 import dev.nickolaj.pocketnix.gui.AppCatalog
 import dev.nickolaj.pocketnix.gui.AppEntry
 import dev.nickolaj.pocketnix.gui.AppTile
@@ -80,25 +81,39 @@ internal fun OverviewPane(vm: Vm, open: Boolean, close: () -> Unit, modifier: Mo
 
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
         Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            LauncherSearch(query, { query = it })
-            // The results take the row's height, so the strip above doesn't move while someone types.
-            Box(Modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT), contentAlignment = Alignment.CenterStart) {
-                when {
-                    query.isBlank() -> Row {
+            if (query.isNotBlank()) {
+                Box(Modifier.weight(1f, fill = false).fillMaxWidth().heightIn(min = ROW_HEIGHT), contentAlignment = Alignment.BottomStart) {
+                    if (found.isEmpty()) {
+                        Text(NO_MATCH, Modifier.padding(horizontal = 8.dp, vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(TILES),
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(found, key = { it.id }) { app -> AppTile(session, app, launch, pin, Modifier.fillMaxWidth()) }
+                        }
+                    }
+                }
+            }
+            LauncherSearch(query, { query = it }) {
+                found.firstOrNull()?.let { app -> launch(app, "", false) }
+            }
+            if (query.isBlank()) {
+                // The results take the row's height, so the strip above doesn't move while someone types.
+                Box(Modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT), contentAlignment = Alignment.CenterStart) {
+                    Row {
                         LauncherTile("Terminal", {
                             guard("overview: new terminal") { if (vm.features.requireFeature<TerminalFeature>().openTab() != null) opened() }
                         }, Modifier.weight(1f), enabled = status.phase is VmPhase.Running) {
-                            Box(Modifier.size(TILE_ICON).background(MaterialTheme.colorScheme.surfaceContainerHigh, TILE_SHAPE), contentAlignment = Alignment.Center) {
-                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { Glyph { plusGlyph(it) } }
+                            Box(Modifier.size(TILE_ICON).background(MaterialTheme.colorScheme.secondaryContainer, TILE_SHAPE), contentAlignment = Alignment.Center) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSecondaryContainer) { Glyph { terminalGlyph(it) } }
                             }
                         }
                         for (app in quick) AppTile(session, app, launch, pin, Modifier.weight(1f))
                         repeat(TILES - 1 - quick.size) { Box(Modifier.weight(1f)) }
                     }
-
-                    found.isEmpty() -> Text(NO_MATCH, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                    else -> LazyRow { items(found, key = { it.id }) { app -> AppTile(session, app, launch, pin, Modifier.fillParentMaxWidth(1f / TILES)) } }
                 }
             }
         }

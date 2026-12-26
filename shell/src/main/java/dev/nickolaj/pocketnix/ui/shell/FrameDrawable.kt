@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import dev.nickolaj.pocketnix.core.guard
+import kotlin.math.roundToInt
 
 /** The colours the strip draws with, as ARGB. */
 data class ShellColors(
@@ -17,7 +18,9 @@ data class ShellColors(
     val surface: Int,
     val onSurfaceVariant: Int,
     val outlineVariant: Int,
-    val onSurface: Int = onSurfaceVariant
+    val onSurface: Int = onSurfaceVariant,
+    val errorContainer: Int = surface,
+    val onErrorContainer: Int = onSurface
 ) {
     companion object {
         /** The phone's dynamic colours, light or dark as [context]'s configuration is. */
@@ -27,7 +30,9 @@ data class ShellColors(
                 context.getColor(system.system_surface_dark),
                 context.getColor(system.system_on_surface_variant_dark),
                 context.getColor(system.system_outline_variant_dark),
-                context.getColor(system.system_on_surface_dark)
+                context.getColor(system.system_on_surface_dark),
+                context.getColor(system.system_error_container_dark),
+                context.getColor(system.system_on_error_container_dark)
             )
         } else {
             ShellColors(
@@ -35,7 +40,9 @@ data class ShellColors(
                 context.getColor(system.system_surface_light),
                 context.getColor(system.system_on_surface_variant_light),
                 context.getColor(system.system_outline_variant_light),
-                context.getColor(system.system_on_surface_light)
+                context.getColor(system.system_on_surface_light),
+                context.getColor(system.system_error_container_light),
+                context.getColor(system.system_on_error_container_light)
             )
         }
     }
@@ -48,7 +55,10 @@ data class ShellColors(
 class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable() {
     private val mask = Path()
     private val backdrop = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
 
     var colors = colors
         set(v) {
@@ -72,6 +82,15 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
             invalidateSelf()
         }
 
+    /** How far toward the close threshold the page has been lifted, in `0f..1f`. */
+    var closeProgress = 0f
+        set(v) {
+            val clamped = v.coerceIn(0f, 1f)
+            if (field == clamped) return
+            field = clamped
+            invalidateSelf()
+        }
+
     /** The page is veiled, with a × on it. */
     var closing = false
         set(v) {
@@ -89,7 +108,7 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         }
 
     override fun draw(canvas: Canvas) = guard("strip: frame") {
-        if (closing) veil(canvas)
+        if (closing || closeProgress > 0f) veil(canvas)
         if (!shown) return@guard
         val b = bounds
         val margin = MARGIN_DP * density
@@ -106,7 +125,7 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         mask.addRoundRect(left, top, right, bottom, corner, corner, Path.Direction.CW)
         backdrop.color = colors.backdrop
         canvas.drawPath(mask, backdrop)
-        line.color = colors.outlineVariant
+        line.color = if (closing) colors.onErrorContainer else colors.outlineVariant
         line.strokeWidth = LINE_DP * density / zoom
         // Its inner side on the page's edge, with the corners concentric.
         val out = line.strokeWidth / 2
@@ -114,17 +133,21 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
     }
 
     private fun veil(canvas: Canvas) {
-        backdrop.color = colors.surface
-        backdrop.alpha = VEIL_ALPHA
+        val progress = if (closing) 1f else closeProgress
+        backdrop.color = if (closing) colors.errorContainer else colors.surface
+        backdrop.alpha = (VEIL_ALPHA * progress).roundToInt()
         canvas.drawRect(bounds, backdrop)
         backdrop.alpha = 255
-        val arm = CROSS_DP * density / zoom / 2
+        if (!closing && progress < 0.25f) return
+        val arm = CROSS_DP * density / zoom / 2 * (0.75f + 0.25f * progress)
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
-        line.color = colors.onSurface
+        line.color = if (closing) colors.onErrorContainer else colors.onSurface
+        line.alpha = (255 * ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)).roundToInt()
         line.strokeWidth = CROSS_LINE_DP * density / zoom
         canvas.drawLine(x - arm, y - arm, x + arm, y + arm, line)
         canvas.drawLine(x - arm, y + arm, x + arm, y - arm, line)
+        line.alpha = 255
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -141,7 +164,7 @@ class FrameDrawable(private val density: Float, colors: ShellColors) : Drawable(
         /** Material 3's Large corner. */
         const val CORNER_DP = 16
         private const val LINE_DP = 1
-        private const val VEIL_ALPHA = 178
+        private const val VEIL_ALPHA = 196
         private const val CROSS_DP = 32
         private const val CROSS_LINE_DP = 3
     }

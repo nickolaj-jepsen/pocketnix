@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
@@ -94,7 +95,8 @@ class GuiUi(
         listOf(
             UiAction("Show") { entry(front)?.setOnMonitor?.invoke(true) },
             UiAction("Not now") { backends.wayland.declineMonitor() }
-        )
+        ),
+        tone = BannerTone.ACCENT
     )
 
     private fun entry(key: WindowKey): WindowEntry? = windows.value.entries.firstOrNull { it.key == key }
@@ -166,7 +168,7 @@ class GuiUi(
         if (!g.closeEndsDesktop) return g.requestClose(id)
         open.show(DIALOG_CLOSE_DESKTOP) { dismiss ->
             ComposeContent {
-                ConfirmDialog("End the desktop and every app in it?", onDismiss = dismiss) { g.requestClose(id) }
+                ConfirmDialog("End the desktop and every app in it?", onDismiss = dismiss, confirmLabel = "End desktop", destructive = true) { g.requestClose(id) }
             }
         }
     }

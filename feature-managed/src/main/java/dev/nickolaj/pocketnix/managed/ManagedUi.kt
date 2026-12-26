@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Banner
+import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
@@ -83,7 +84,12 @@ fun updatesBanner(managed: Boolean, u: Updates?, syncError: String?, retry: () -
         failed != null -> "Your settings aren't applied yet: $failed"
         else -> "An update waits for your yes to compile on the phone."
     }
-    return Banner(BANNER_UPDATES, text, listOfNotNull(failed?.let { UiAction("Retry", retry) }, UiAction("Details", details)), BANNER_LINES)
+    val tone = when {
+        failed != null -> BannerTone.ERROR
+        u.blocked != null -> BannerTone.ACCENT
+        else -> BannerTone.NEUTRAL
+    }
+    return Banner(BANNER_UPDATES, text, listOfNotNull(failed?.let { UiAction("Retry", retry) }, UiAction("Details", details)), BANNER_LINES, tone = tone)
 }
 
 /**

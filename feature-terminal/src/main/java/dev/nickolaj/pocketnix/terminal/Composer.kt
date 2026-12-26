@@ -1,14 +1,19 @@
 package dev.nickolaj.pocketnix.terminal
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,11 +28,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.enterGlyph
 
 /**
  * A native text field over the keyboard, for the IME's autocorrect and
@@ -39,13 +48,19 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
     // Starts at the text's end, for a field that comes back to be typed on in.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
+    val colors = MaterialTheme.colorScheme
+    val hasText = text.isNotEmpty()
 
     // Kept when no running tab took it, so a dictated paragraph isn't lost to an ended tab.
     fun send(submit: Boolean) {
         if (controller.paste(text, submit)) text = ""
     }
-    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextField(
             value = field,
             onValueChange = {
                 field = it
@@ -53,11 +68,25 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
             },
             modifier = Modifier.weight(1f).keptFocus(controller, place),
             maxLines = 4,
-            placeholder = { Text("Compose", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) },
+            placeholder = { Text("Compose", color = colors.onSurfaceVariant) },
+            shape = RoundedCornerShape(22.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = colors.surfaceContainerHigh,
+                unfocusedContainerColor = colors.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent
+            ),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)
         )
-        TextButton(onClick = { send(submit = false) }) { Text("Paste") }
-        Button(onClick = { send(submit = true) }) { Text("Send") }
+        TextButton(enabled = hasText, onClick = { send(submit = false) }) { Text("Paste") }
+        FilledIconButton(
+            enabled = hasText,
+            onClick = { send(submit = true) },
+            modifier = Modifier.semantics { contentDescription = "Send" }
+        ) {
+            val ink = if (hasText) colors.onPrimary else colors.onSurface.copy(alpha = 0.38f)
+            Canvas(Modifier.size(20.dp)) { enterGlyph(ink) }
+        }
     }
 }
 

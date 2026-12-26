@@ -84,7 +84,7 @@ private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
             MenuAction(
                 "Size: ${choice.size.label}",
                 children = SizePreset.entries.map { p ->
-                    MenuAction(checked(p == choice.size, p.label)) { gui.appSettings.setSize(app, p) }
+                    MenuAction(p.label, checked = p == choice.size) { gui.appSettings.setSize(app, p) }
                 }
             )
         )
@@ -94,13 +94,13 @@ private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
                 children = InputMode.entries.map { m ->
                     // A client without wl_touch gets Pointer mode instead (gui-protocol.md, Touch).
                     val label = if (m == InputMode.TOUCH && !gui.hasTouch(id)) "${m.label} (this app has no touch)" else m.label
-                    MenuAction(checked(m == choice.input, label)) { gui.appSettings.setInput(app, m) }
+                    MenuAction(label, checked = m == choice.input) { gui.appSettings.setInput(app, m) }
                 }
             )
         )
         // Pinch and pan are pocketnix's in the other modes; in Touch mode they're the app's unless this is on.
         if (surface != null && choice.input == InputMode.TOUCH) {
-            add(MenuAction(checked(surface.zooming, "Zoom")) { surface.zooming = !surface.zooming })
+            add(MenuAction("Zoom", checked = surface.zooming) { surface.zooming = !surface.zooming })
         }
         if (surface != null && surface.zoom.zoomed) {
             add(
@@ -113,8 +113,6 @@ private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
         if (choice.overridden) add(MenuAction("Reset to config") { gui.appSettings.reset(app) })
     }
 }
-
-private fun checked(on: Boolean, label: String) = if (on) "✓ $label" else label
 
 /**
  * The slim bar along the bottom of a window on the phone: the keyboard
@@ -178,4 +176,4 @@ private fun BarGlyph(draw: DrawScope.(Color) -> Unit) {
     Canvas(Modifier.size(20.dp)) { draw(color) }
 }
 
-const val BAR_HEIGHT = 36
+const val BAR_HEIGHT = 44
