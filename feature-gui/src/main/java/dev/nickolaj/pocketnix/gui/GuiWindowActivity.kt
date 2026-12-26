@@ -42,7 +42,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -176,30 +175,22 @@ class GuiWindowActivity :
         windowId = id
         bound = true
         splashHost?.clearSplash()
-        show(
-            WindowSurface(this, gui, this, { bound }) { attached ->
-                WindowSurface.Flags(
-                    focused = focused && attached,
-                    visible = attached && started,
-                    maximized = !isInMultiWindowMode,
-                    fullscreen = fullscreen
-                )
-            }
-        )
-        if (gui.fullscreen(id)) fullscreen(true)
-    }
-
-    private fun show(s: WindowSurface) {
+        val s = WindowSurface(this, gui, this, { bound }) { attached ->
+            WindowSurface.Flags(
+                focused = focused && attached,
+                visible = attached && started,
+                maximized = !isInMultiWindowMode,
+                fullscreen = fullscreen
+            )
+        }
         surface = s
         keyboardAction = s.ime::toggleKeyboard
-        setContent {
-            // Keyed, as Compose would keep the last content's view otherwise.
-            PocketnixTheme { key(s) { WindowContent(s) } }
-        }
+        setContent { PocketnixTheme { WindowContent(s) } }
         toplevelChanged()
         // The activity started before its window existed.
         if (started) s.pushState()
         if (focused) s.input.focused()
+        if (gui.fullscreen(id)) fullscreen(true)
     }
 
     /**
