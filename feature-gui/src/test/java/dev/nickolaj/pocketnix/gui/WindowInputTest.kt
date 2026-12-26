@@ -79,6 +79,15 @@ class WindowInputTest {
         assertEquals(listOf(GuiWire.MODIFIERS), types)
     }
 
+    /** AltGr went up in the guest as the touch moved Android's focus. */
+    @Test
+    fun aTouchUnderAnAltGrTheGuestHasNoKeyForIsNoAltClick() {
+        input.modifiers(MotionEvent.ACTION_DOWN, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON)
+        assertEquals(emptyList<Int>(), types)
+        input.modifiers(MotionEvent.ACTION_DOWN, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON)
+        assertEquals(listOf(GuiWire.MODIFIERS), types)
+    }
+
     @Test
     fun aModifierHeldInAnotherWindowIsNewToThisOne() {
         for (tell in listOf(guest::tellChanged, guest::tellHeld)) {

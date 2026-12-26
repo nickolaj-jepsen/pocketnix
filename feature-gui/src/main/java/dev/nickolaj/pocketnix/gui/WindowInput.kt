@@ -71,7 +71,7 @@ internal class WindowInput(
             // One that Android makes up says nothing is held.
             MotionEvent.ACTION_CANCEL -> {}
 
-            else -> guest.tellHeld(window, EvdevKeys.mods(metaState))?.let(send)
+            else -> guest.tellHeld(window, keys.mods(metaState))?.let(send)
         }
     }
 

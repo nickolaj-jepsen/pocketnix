@@ -28,9 +28,8 @@ internal class HardwareKeys(private val window: Int, private val guest: GuestMod
         // Clients repeat keys themselves.
         if (repeat) return emptyList()
         if (keyCode == KeyEvent.KEYCODE_ALT_RIGHT) altGr = down
-        val needsAltGr = !altGr && metaState and KeyEvent.META_ALT_MASK == KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON
-        // Told of Alt without its key, the guest would take AltGr's character for a shortcut.
-        val mods = EvdevKeys.mods(if (needsAltGr) metaState and KeyEvent.META_ALT_MASK.inv() else metaState)
+        val needsAltGr = needsAltGr(metaState)
+        val mods = mods(metaState)
         if (!down) {
             released[code] = downTime
             return release(keyCode, code, mods, cancelled)
@@ -40,6 +39,12 @@ internal class HardwareKeys(private val window: Int, private val guest: GuestMod
         // With its release gone by, nothing else would let go of the key.
         return if (released[code] == downTime) press + release(keyCode, code, held) else press
     }
+
+    /** The MOD_* bits for [metaState]. Told of Alt without AltGr's key, the guest would take its character, or a click, for Alt's. */
+    fun mods(metaState: Int): Int = EvdevKeys.mods(if (needsAltGr(metaState)) metaState and KeyEvent.META_ALT_MASK.inv() else metaState)
+
+    /** AltGr alone is held, and its key is up in the guest. */
+    private fun needsAltGr(metaState: Int) = !altGr && metaState and KeyEvent.META_ALT_MASK == KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON
 
     private fun press(keyCode: Int, code: Int, mods: Int, needsAltGr: Boolean): List<ByteArray> {
         val key = Gui.key(window, code, true)
