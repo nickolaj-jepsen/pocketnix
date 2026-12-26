@@ -42,7 +42,8 @@ class WindowImeTest {
         override fun hasWindowFocus() = windowFocused
     }
     private val timer = ManualTimer()
-    private val ime = WindowIme(view, window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), imm = imm, timer = timer)
+    private var bound = true
+    private val ime = WindowIme(view, window, session, WindowInput(window, session::send, { 1f }, Zoom(), session.modifiers), Zoom(), bound = { bound }, imm = imm, timer = timer)
 
     private fun field(session: Int) = TextInputState(window, session, applied = 0, text = "", cursor = 0, anchor = 0, purpose = "normal", hints = emptySet(), cursorRect = null)
 
@@ -92,6 +93,22 @@ class WindowImeTest {
         timer.advance(0)
         assertFalse(old.commitText("b", 1))
         assertEquals(listOf(2 to "a"), commits())
+    }
+
+    /** The key's release goes to the view that has the window by then, so a press here would stay down. */
+    @Test
+    fun aViewThatLostTheWindowTypesNothingMoreButTheWordItHad() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.setComposingText("hel", 1)
+        bound = false
+        frames.clear()
+        assertFalse(c.commitText("hello", 1))
+        assertFalse(c.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_H)))
+        assertFalse(ime.connect(EditorInfo()).commitText("x", 1))
+        assertEquals(emptyList<ByteArray>(), frames)
+        ime.release()
+        assertEquals(listOf(1 to "hel"), commits())
     }
 
     @Test

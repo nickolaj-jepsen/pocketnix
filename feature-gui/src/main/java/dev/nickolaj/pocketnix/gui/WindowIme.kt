@@ -46,6 +46,8 @@ internal class WindowIme(
     private val anchored: Boolean = true,
     /** Whether the window may take the view focus, and show or hide the keyboard ([WindowKeyboard]). */
     mayType: () -> Boolean = { true },
+    /** Whether the host still shows the window: no connection of a dismissed host's types into it. */
+    private val bound: () -> Boolean = { true },
     private val imm: InputMethodManager = view.context.getSystemService(InputMethodManager::class.java),
     private val timer: Timer = MainTimer("window ${window.u}: keyboard")
 ) {
@@ -447,10 +449,10 @@ internal class WindowIme(
     /**
      * One IME connection. Every edit goes to the model, and the client
      * hears of it once the outermost batch ends; a connection from before a
-     * restart does nothing.
+     * restart does nothing, nor does one of a view that lost the window.
      */
     private inner class Connection(private val gen: Int) : BaseInputConnection(view, true) {
-        private val live: Boolean get() = gen == generation
+        private val live: Boolean get() = gen == generation && bound()
 
         private inline fun edit(what: String, typed: Boolean = true, block: () -> Unit): Boolean {
             if (!live) return false

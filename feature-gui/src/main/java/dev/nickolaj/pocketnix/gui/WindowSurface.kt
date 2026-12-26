@@ -77,7 +77,7 @@ class WindowSurface internal constructor(
     var scale = remote?.monitor?.scale ?: density
         private set
     internal val input = WindowInput(id, session::send, { scale }, zoom, session.modifiers)
-    internal val ime = WindowIme(remote?.pad ?: view, id, session, input, zoom, anchored = remote == null, mayType)
+    internal val ime = WindowIme(remote?.pad ?: view, id, session, input, zoom, anchored = remote == null, mayType, bound)
 
     /** The view's size in pixels: the window's, before zoom. */
     var width = 0
