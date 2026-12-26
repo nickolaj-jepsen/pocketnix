@@ -31,7 +31,6 @@ internal class PadPage(context: Context, private val window: MonitorWindow, page
         // An older page may not have been released yet.
         (pad.parent as? ViewGroup)?.removeView(pad)
         view.addView(pad)
-        pad.setOnKeyListener { _, _, e -> guard("$what: key", false) { window.padKey(e) } }
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)

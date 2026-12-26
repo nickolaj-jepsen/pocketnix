@@ -27,7 +27,11 @@ internal class MonitorWindow(
     private var bound = true
 
     /** The app's context, as it goes from page to page, and those from activity to activity. */
-    val pad = PadView(app).apply { keepScreenOn = true }
+    val pad = PadView(app).apply {
+        keepScreenOn = true
+        // Not a page's: the pad outlives its pages, and would keep the last one's activity.
+        setOnKeyListener { _, _, e -> guard("trackpad of window ${this@MonitorWindow.windowId.u}: key", false) { padKey(e) } }
+    }
 
     // The page that has the pad, and what the strip said of it.
     private var page: PadPage? = null
@@ -65,7 +69,7 @@ internal class MonitorWindow(
     }
 
     /** A key typed on the phone, which the shell didn't take. */
-    fun padKey(e: KeyEvent): Boolean = bound && pageFlags.focused && surface.key(e)
+    private fun padKey(e: KeyEvent): Boolean = bound && pageFlags.focused && surface.key(e)
 
     /** The monitor's screen has Android's window focus, or lost it. */
     fun monitorFocus(on: Boolean) {
