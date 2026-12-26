@@ -89,10 +89,30 @@ class ActiveGuest(
     /** Whether the local VM may boot from its disk as it is; whoever answers no says why itself. */
     private val mayBoot: () -> Boolean = { true },
     /** Last chance to see local tabs and windows before a switch detaches them. */
-    private val leavingLocal: () -> Unit = {}
+    private val leavingLocal: () -> Unit = {},
+    /** Keep remote connections warm across switches so multiple hosts run concurrently. */
+    private val keepSessions: Boolean = false,
+    /** Called after a remote guest is removed, in addition to [features]. */
+    private val onGuestRemoved: (GuestRecord.Remote) -> Unit = {},
+    /** Control channel of guest [id], for graceful poweroff when [keepSessions] is true. */
+    private val controlOf: (String) -> ControlChannel = { control },
+    /** Called synchronously right after [store.activate] switches focus when [keepSessions] is true. */
+    private val onActiveChanged: (GuestRecord) -> Unit = {}
 ) {
     private val localSettings = settings.of(store.local)
     private val _local = MutableStateFlow(localEngine(store.local.engineId))
+
+    // Live remote connections kept across switches when [keepSessions] is true.
+    private val remotes = LinkedHashMap<String, Connection>()
+    private val remoteFlows = HashMap<String, MutableStateFlow<VmEngine>>()
+    private val remoteWatchers = HashMap<String, kotlinx.coroutines.Job>()
+    private val _upGuests = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Every guest id whose engine is currently up (local and any connected remotes). */
+    val upGuests: StateFlow<Set<String>> = _upGuests.asStateFlow()
+
+    /** Per-guest stopping flags, for simultaneous multi-host control. */
+    private val stoppingIds = MutableStateFlow<Set<String>>(emptySet())
 
     /**
      * The phone's VM: one per app, whichever guest is active. The record's
@@ -173,27 +193,88 @@ class ActiveGuest(
 
     init {
         scope.launch {
-            engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
-                // A switch may overtake its old engine's last state on its way here.
-                if (e === engine.value) control.follow(s, e.dialer, boots = e.capabilities.power) { !e.capabilities.power && appVisible() }
-            }
+            localState.collect { refreshUpGuests() }
         }
-        scope.launch {
-            // On the thread that switches guests, which drops the link first: an Up seen here is the active guest's.
-            control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
-                settings.agentSeen(up.features)
-                localSettings.reread()
+        if (!keepSessions) {
+            scope.launch {
+                engine.flatMapLatest { e -> e.state.map { e to it } }.collect { (e, s) ->
+                    // A switch may overtake its old engine's last state on its way here.
+                    if (e === engine.value) control.follow(s, e.dialer, boots = e.capabilities.power) { !e.capabilities.power && appVisible() }
+                }
+            }
+            scope.launch {
+                // On the thread that switches guests, which drops the link first: an Up seen here is the active guest's.
+                control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
+                    settings.agentSeen(up.features)
+                    localSettings.reread()
+                }
             }
         }
     }
 
-    private fun connectionTo(g: GuestRecord) = Connection(
-        g,
-        when (g) {
-            is GuestRecord.Local -> local
-            is GuestRecord.Remote -> remoteEngine(g)
+    private fun refreshUpGuests() {
+        val up = buildSet {
+            if (_local.value.state.value.up()) add(GuestRecord.LOCAL_ID)
+            for ((id, conn) in remotes) if (conn.engine.state.value.up()) add(id)
+            val activeConn = _connection.value
+            if (activeConn.engine.state.value.up()) add(activeConn.record.id)
         }
-    )
+        _upGuests.value = up
+    }
+
+    private fun watchRemote(id: String, engine: VmEngine) {
+        remoteWatchers.remove(id)?.cancel()
+        remoteWatchers[id] = scope.launch {
+            engine.state.collect { refreshUpGuests() }
+        }
+    }
+
+    /** The engine flow for guest [id], creating a stopped engine if none exists yet. */
+    fun engineFlow(id: String): StateFlow<VmEngine> {
+        if (id == GuestRecord.LOCAL_ID) return _local
+        return remoteFlows.getOrPut(id) {
+            val g = store.find(id) as? GuestRecord.Remote
+            val conn = remotes[id] ?: g?.let { makeRemoteConnection(it) }
+            MutableStateFlow(conn?.engine ?: _connection.value.engine)
+        }
+    }
+
+    /** The current [Connection] for guest [id], or null if [id] isn't in [store]. */
+    fun connectionOf(id: String): Connection? {
+        val g = store.find(id) ?: return null
+        if (g is GuestRecord.Local) return Connection(g, local)
+        val existing = remotes[id]
+        if (existing != null && (existing.engine.state.value.up() || existing.record == g)) return existing
+        return connectionTo(g)
+    }
+
+    /** Whether guest [id] is currently stopping. */
+    fun stoppingOf(id: String): StateFlow<Boolean> = combine(stoppingIds, _stopping, guest, localStopping) { ids, activeStop, cur, locStop ->
+        id in ids || (id == cur.id && activeStop) || (id == GuestRecord.LOCAL_ID && locStop)
+    }.stateIn(scope, SharingStarted.Eagerly, id in stoppingIds.value)
+
+    private fun makeRemoteConnection(g: GuestRecord.Remote): Connection {
+        val conn = Connection(g, remoteEngine(g))
+        if (keepSessions) {
+            remotes[g.id] = conn
+            remoteFlows.getOrPut(g.id) { MutableStateFlow(conn.engine) }.value = conn.engine
+            watchRemote(g.id, conn.engine)
+        }
+        return conn
+    }
+
+    private fun connectionTo(g: GuestRecord): Connection = when (g) {
+        is GuestRecord.Local -> Connection(g, local)
+
+        is GuestRecord.Remote -> {
+            val existing = if (keepSessions) remotes[g.id] else null
+            if (existing != null && (existing.engine.state.value.up() || existing.record == g)) {
+                existing
+            } else {
+                makeRemoteConnection(g)
+            }
+        }
+    }
 
     private fun reconnect() {
         _connection.value = connectionTo(guest.value)
@@ -218,8 +299,8 @@ class ActiveGuest(
         if (guest.value is GuestRecord.Local && !engine.value.state.value.up()) reconnect()
     }
 
-    /** Whether the local VM runs behind another active guest or as the active one. */
-    fun anyUp(): Boolean = local.state.value.up() || engine.value.state.value.up()
+    /** Whether the local VM or any connected remote runs. */
+    fun anyUp(): Boolean = local.state.value.up() || engine.value.state.value.up() || remotes.values.any { it.engine.state.value.up() }
 
     /** Why a switch can't happen now, or null. */
     fun switchBlocked(): String? = if (_diskHeld.value) "The VM's disk is busy; switch guests when it's done." else blocker()
@@ -251,6 +332,13 @@ class ActiveGuest(
 
     private fun switchTo(to: GuestRecord) {
         if (guest.value is GuestRecord.Local) leavingLocal()
+        if (keepSessions) {
+            changeRecord { store.activate(to.id) }
+            onActiveChanged(guest.value)
+            _stopping.value = to.id in stoppingIds.value || (to is GuestRecord.Local && localStopping.value)
+            refreshUpGuests()
+            return
+        }
         val old = engine.value
         // A remote is nothing but the app's link to it; the local VM stays up.
         if (old !== local) old.forceStop()
@@ -324,6 +412,47 @@ class ActiveGuest(
         val now = engine.value
         prepare(now)
         boot(now)
+    }
+
+    /** Boots or connects guest [id], whether focused or not. */
+    fun start(id: String, prepare: (VmEngine) -> Unit = {}) {
+        if (id == guest.value.id) return start(prepare)
+        val g = store.find(id) ?: return
+        if (g is GuestRecord.Local) {
+            startLocal()
+            return
+        }
+        val remote = g as GuestRecord.Remote
+        val conn = connectionOf(id) ?: return
+        if (conn.engine.state.value.up()) return
+        val fresh = if (conn.record != remote) makeRemoteConnection(remote) else conn
+        prepare(fresh.engine)
+        fresh.engine.start(settings.of(remote)::vm, console)
+        keepAlive()
+        refreshUpGuests()
+    }
+
+    /** Stops guest [id] (gracefully for local, disconnect for remote), whether focused or not. */
+    fun stop(id: String, ask: suspend (VmEngine) -> Boolean = { false }) {
+        if (id == guest.value.id && !keepSessions) return stop()
+        val g = store.find(id) ?: return
+        if (g is GuestRecord.Local) {
+            scope.launch { stopLocal { ask(local) } }
+            return
+        }
+        val conn = remotes[id] ?: return
+        if (id in stoppingIds.value) return
+        stoppingIds.value += id
+        if (id == guest.value.id) _stopping.value = true
+        scope.launch {
+            try {
+                powerDown(conn.engine) { false }
+            } finally {
+                stoppingIds.value -= id
+                if (id == guest.value.id) _stopping.value = false
+                refreshUpGuests()
+            }
+        }
     }
 
     private fun boot(e: VmEngine) {
@@ -497,11 +626,12 @@ class ActiveGuest(
     /** [powerDown]'s ask of the active guest, which runs on [e]. */
     private suspend fun askPoweroff(e: VmEngine): Boolean {
         if (!e.capabilities.power) return false
+        val ch = controlOf(guest.value.id)
         if (e.ownProcess) {
             // Its VM may be one this process has only just found running, and its agent about to be reached.
-            withTimeoutOrNull(REACH_MS) { combine(control.link, e.state) { link, s -> link != ControlChannel.Link.Down || !s.up() }.first { it } }
+            withTimeoutOrNull(REACH_MS) { combine(ch.link, e.state) { link, s -> link != ControlChannel.Link.Down || !s.up() }.first { it } }
         }
-        return control.link.value is ControlChannel.Link.Up && control.request(Wire.TYPE_POWEROFF)
+        return ch.link.value is ControlChannel.Link.Up && ch.request(Wire.TYPE_POWEROFF)
     }
 
     /** Stops the active guest at once (its agent may be what's broken), then runs [then]. */
@@ -518,7 +648,13 @@ class ActiveGuest(
 
     /** Stores an edit of [record], whose pin stays the store's; a connected remote takes it at its next start. */
     fun edit(record: GuestRecord) {
-        if (record.id != guest.value.id) return store.edit(record)
+        if (record.id != guest.value.id) {
+            store.edit(record)
+            if (keepSessions && record is GuestRecord.Remote && remotes[record.id]?.engine?.state?.value?.up() != true) {
+                makeRemoteConnection(record)
+            }
+            return
+        }
         changeRecord {
             store.edit(record)
             true
@@ -535,7 +671,11 @@ class ActiveGuest(
      * @return false when the guest is gone, or its pin or address isn't what [refusal] was shown against
      */
     fun pinHostKey(refusal: HostKeyRefusal): Boolean {
-        if (refusal.guest != guest.value.id) return store.pinHostKey(refusal)
+        if (refusal.guest != guest.value.id) {
+            if (!store.pinHostKey(refusal)) return false
+            if (keepSessions) (store.find(refusal.guest) as? GuestRecord.Remote)?.let(::makeRemoteConnection)
+            return true
+        }
         if (!changeRecord { store.pinHostKey(refusal) }) return false
         start()
         return true
@@ -573,11 +713,15 @@ class ActiveGuest(
             }
             return true
         }
+        remoteWatchers.remove(id)?.cancel()
+        remotes.remove(id)?.engine?.forceStop()
+        remoteFlows.remove(id)
+        refreshUpGuests()
         data.delete(g)
         if (!store.deleteFiles(id)) return false
         store.remove(id)
         settings.forget(g)
-        features().guestRemoved(g)
+        if (keepSessions) onGuestRemoved(g) else features().guestRemoved(g)
         return true
     }
 

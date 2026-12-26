@@ -58,9 +58,18 @@ class Watches(
     private val notify: NotifyFeature,
     private val appVersion: String,
     private val main: CoroutineScope,
+    /** Guest ids that already have a live full session and therefore don't need a redundant watch stream. */
+    private val connected: StateFlow<Set<String>>,
     /** What reaches a remote, or null where this build can't; its callbacks are `watchDialer`'s, and may come on any thread. */
     private val dialerTo: (GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit) -> RemoteDialer?
 ) {
+    constructor(
+        store: GuestStore,
+        notify: NotifyFeature,
+        appVersion: String,
+        main: CoroutineScope,
+        dialerTo: (GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit) -> RemoteDialer?
+    ) : this(store, notify, appVersion, main, MutableStateFlow(emptySet()), dialerTo)
     private val watches = LinkedHashMap<String, Watch>()
     private var resumed = false
 
@@ -78,7 +87,7 @@ class Watches(
     val running: StateFlow<List<GuestRecord.Remote>> = _running.asStateFlow()
 
     init {
-        main.launch { merge(store.guests, store.active).collect { follow() } }
+        main.launch { merge(store.guests, store.active, connected).collect { follow() } }
     }
 
     /** From now on what's wanted is watched; until then a process started for something else opens no connection. */
@@ -94,8 +103,9 @@ class Watches(
 
     private fun follow() {
         val active = store.active.value.id
+        val live = connected.value
         val on = store.guests.value.filterIsInstance<GuestRecord.Remote>().filter { it.watch }.associateBy { it.id }
-        val inactive = on - active
+        val inactive = on - active - live
         val wanted = if (resumed) inactive else emptyMap()
         for ((id, w) in watches.toMap()) {
             if (wanted[id] == w.record) continue
@@ -131,7 +141,7 @@ class Watches(
     /** One line for each remote that's to be watched, for the debug dump. */
     fun dump(): List<String> = store.guests.value.filterIsInstance<GuestRecord.Remote>().filter { it.watch }.map { r ->
         val state = when (val s = watches[r.id]?.state) {
-            null -> if (r.id == store.active.value.id) "active" else "waiting"
+            null -> if (r.id == store.active.value.id || r.id in connected.value) "active" else "waiting"
             WatchState.Connecting -> "connecting"
             WatchState.Up -> "up"
             WatchState.TooOld -> "too-old"

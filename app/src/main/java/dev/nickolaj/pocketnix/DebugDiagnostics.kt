@@ -30,10 +30,10 @@ internal class DebugDiagnostics(
     private val app: Context,
     private val settings: Settings,
     private val console: ConsoleLog,
-    private val control: ControlChannel,
-    private val parts: AppFeatures,
+    private val control: () -> ControlChannel,
+    private val parts: () -> AppFeatures,
     private val watches: Watches,
-    private val strip: StripStore
+    private val strip: () -> StripStore
 ) {
     /** The limiter kill this process told the user of, for the debug dump. */
     @Volatile private var limiterKill: LimiterKills.Exit? = null
@@ -51,24 +51,27 @@ internal class DebugDiagnostics(
     // Peers' text goes in here, and it all reaches the terminal that asked.
     private fun dumpLines(state: VmState, phase: VmPhase, active: ActiveGuest, checkpoint: String, jobs: String, sshKey: String, featureLines: List<String>, only: Int?, lines: Int): List<String> = buildList {
         val engine = active.engine.value
+        val curControl = control()
+        val curParts = parts()
+        val curStrip = strip()
         // The CLI's vmStateField, vmPhaseRunning and dumpPhase read this line's start.
-        add("state=$state phase=$phase link=${control.link.value} host=${control.config.value?.hostname}")
+        add("state=$state phase=$phase link=${curControl.link.value} host=${curControl.config.value?.hostname}")
         add("guests active=${active.guest.value.id} all=${active.guests.value.joinToString(",") { it.id }} local=${active.local.state.value} localEngine=${active.local.id}")
         add("vm process=${if (active.local.ownProcess) "own" else "app"}")
         addAll(watches.dump())
         add(checkpoint)
         add(jobs)
         add(sshKey)
-        add(parts.terminal.themeLine())
-        add("${engineLine(engine.launched)} audio=${parts.audio.status.name.lowercase()}")
+        add(curParts.terminal.themeLine())
+        add("${engineLine(engine.launched)} audio=${curParts.audio.status.name.lowercase()}")
         // The CLI's dumpReboots reads this line.
         add("guest reboots=${engine.guestReboots}")
-        add(stripLine(strip.strip.value))
+        add(stripLine(curStrip.strip.value))
         limiterKill?.let { add("limiter kill at=${it.timestamp} description=${it.description}") }
         addAll(featureLines)
-        for (line in parts.managed.log(lines)) add("|log| $line")
-        addAll(parts.terminal.tabLines(only, lines))
-        if (only == null) for (line in parts.gui.backend.dump()) add("gui $line")
+        for (line in curParts.managed.log(lines)) add("|log| $line")
+        addAll(curParts.terminal.tabLines(only, lines))
+        if (only == null) for (line in curParts.gui.backend.dump()) add("gui $line")
     }
 
     /**
@@ -104,10 +107,11 @@ internal class DebugDiagnostics(
      * and any other feature's [Feature.stats] under its id.
      */
     fun debugStats(launched: Launched?): String {
-        val selectedWindow = strip.strip.value.focusedKey?.let(parts::guiWindowId) ?: 0
-        val out = statsJson(parts.gui.stats(), launched).put("terminal", parts.terminal.debugStats(selectedWindow))
-        for (f in parts.list) {
-            if (f === parts.gui || f === parts.terminal) continue
+        val curParts = parts()
+        val selectedWindow = strip().strip.value.focusedKey?.let(curParts::guiWindowId) ?: 0
+        val out = statsJson(curParts.gui.stats(), launched).put("terminal", curParts.terminal.debugStats(selectedWindow))
+        for (f in curParts.list) {
+            if (f === curParts.gui || f === curParts.terminal) continue
             f.stats()?.let { out.put(f.id, it) }
         }
         return out.toString()

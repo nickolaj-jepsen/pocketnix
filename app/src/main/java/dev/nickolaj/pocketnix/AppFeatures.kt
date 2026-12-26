@@ -33,6 +33,7 @@ import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
+import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.gui.BANNER_MONITOR
 import dev.nickolaj.pocketnix.gui.GuestPackage
 import dev.nickolaj.pocketnix.gui.GuiBackends
@@ -126,11 +127,15 @@ internal class AndroidGuestData(private val context: Context, private val folder
     }
 }
 
-/** [ClipboardGuests] over the guest list, [connection] and each guest's file of [Settings.PREFS]. */
-private class AppClipboardGuests(private val prefs: (String) -> KnobPrefs, private val active: () -> GuestRecord, private val connection: () -> Connection) : ClipboardGuests {
+/** [ClipboardGuests] over the guest list, [connectionOf] and each guest's file of [Settings.PREFS]. */
+private class AppClipboardGuests(
+    private val prefs: (String) -> KnobPrefs,
+    private val active: () -> GuestRecord,
+    private val connectionOf: (GuestRecord) -> Connection
+) : ClipboardGuests {
     override val saved get() = active()
-    override val connected get() = connection().record
-    override val engine get() = connection().capabilities
+    override val connected get() = connectionOf(active()).record
+    override val engine get() = connectionOf(active()).capabilities
 
     override fun read(guest: GuestRecord, key: String) = of(guest).read(key, KnobType.STRING) as String?
 
@@ -181,6 +186,7 @@ internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGues
 internal interface AppFeatureHost {
     val capabilities: StateFlow<EngineCapabilities>
     val connection: Connection
+    fun connectionOf(guest: GuestRecord): Connection = connection
     val checkpointAllocated: Long
     val unattendedJob: Boolean
     val disk: StateFlow<List<Requirement>>
@@ -205,7 +211,17 @@ internal class AppFeatures(
     prefs: (String) -> KnobPrefs,
     /** The host of these features, reached lazily after [Vm] finishes building. */
     private val host: AppFeatureHost,
-    dialer: () -> AgentDialer?
+    dialer: () -> AgentDialer?,
+    /** The guest these features belong to; defaults to [GuestStore.active] for single-session callers. */
+    private val guest: () -> GuestRecord = { guests.active.value },
+    /** Shared process-wide notification feature, when running multiple concurrent sessions. */
+    private val sharedNotify: NotifyFeature? = null,
+    /** Shared port ledger across concurrent sessions; null for isolated tests. */
+    private val portRegistry: PortRegistry? = null,
+    /** Whether this session's guest is currently focused; gates clipboard sync. */
+    private val isFocused: () -> Boolean = { true },
+    /** Shared notification poster; created if omitted. */
+    guestNotifications: GuestNotifications? = null
 ) {
 
     private val appVersion = appInfo.helloName
@@ -240,20 +256,21 @@ internal class AppFeatures(
         { settings.terminalColors },
         { settings.terminalColors = it },
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
-        guestId = { guests.active.value.id },
+        guestId = { guest().id },
         actions = terminalActions,
         uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, host.capabilities) },
-        firstTab = { guests.active.value !is GuestRecord.Local || !host.unattendedJob }
+        firstTab = { guest() !is GuestRecord.Local || !host.unattendedJob }
     )
     internal val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
-    private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope)
-    private val notifications = GuestNotifications(app, hostname, guests)
-    internal val notify = NotifyFeature(notifications)
-    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), hostname)
+    private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope, registry = portRegistry)
+    private val notifications = guestNotifications ?: GuestNotifications(app, hostname, guests)
+    internal val notify = sharedNotify ?: NotifyFeature(notifications)
+    private val notifyEntry: Feature = sharedNotify?.sessionAdapter(guest().id) ?: notify
+    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), { guest().id }, hostname)
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
-    private val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, { guests.active.value }) { host.connection })
+    internal val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, guest, host::connectionOf), isFocused)
     private val hostFeature = HostFeature(HostMonitor(app))
-    internal val managed = ManagedFeature(AndroidManaged(app, { host.checkpointAllocated }) { SetupService.start(app) }, ManagedPrefs(app) { guests.active.value }, appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
+    internal val managed = ManagedFeature(AndroidManaged(app, { host.checkpointAllocated }) { SetupService.start(app) }, ManagedPrefs(app, guest), appInfo, settings, KnobRegistry.releaseUrl, scope) { f ->
         ManagedUi(
             f,
             control,
@@ -272,13 +289,13 @@ internal class AppFeatures(
     /** The form that makes the local guest's disk. */
     val setupForm = ComposeContent { SetupCard(onConnect = { host.addMachine() }, emulatedNote = host.setupNote()) }
 
-    private val folders = SharedFolders(app, { guests.active.value }, { guests.guests.value })
+    private val folders = SharedFolders(app, guest, { guests.guests.value })
     private val hostFs = HostFsFeature(
         folders,
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
-    private val session = GuiSession(app, appVersion, { guests.active.value })
-    private val backends = GuiBackends(session, VideoBackend(app, appVersion, { guests.active.value }), scope)
+    private val session = GuiSession(app, appVersion, guest)
+    private val backends = GuiBackends(session, VideoBackend(app, appVersion, guest), scope)
 
     internal val gui = GuiFeature(
         backends,
@@ -298,7 +315,7 @@ internal class AppFeatures(
     fun guiWindowId(key: dev.nickolaj.pocketnix.core.WindowKey): Int = backends.windowOf(key)
 
     /** In attach order; they detach in reverse. */
-    val list: List<Feature> = listOf(hostFeature, terminal, forward, audio, notify, hostFs, files, clipboard, managed, gui)
+    val list: List<Feature> = listOf(hostFeature, terminal, forward, audio, notifyEntry, hostFs, files, clipboard, managed, gui)
 
     /** The managed choices of the local guest, whichever is active. */
     val localManaged: ManagedStore = ManagedPrefs(app) { guests.local }

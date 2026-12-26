@@ -33,22 +33,25 @@ fun vmNotice(
     localKeepsItself: Boolean = false,
     work: String? = null,
     watching: List<String> = emptyList(),
-    job: String? = null
+    job: String? = null,
+    othersConnected: List<String> = emptyList()
 ): VmNotice {
     if (work != null) return VmNotice("${guest.name}: $work", stoppable = false, off = false)
     val remote = guest is GuestRecord.Remote
     val localBehind = remote && local.up() && !localKeepsItself
     val off = status.phase.off || (!remote && localKeepsItself)
     val watches = "Watching ${watching.joinToString()}".takeIf { watching.isNotEmpty() }
+    val others = "Also connected: ${othersConnected.joinToString()}".takeIf { othersConnected.isNotEmpty() }
     val running = job?.let { "Running the $it" }
     val text = listOfNotNull(
         // Its own notification says it already.
-        "${guest.name}: ${notificationText(status)}".takeIf { remote || !localKeepsItself || (watches == null && running == null) },
+        "${guest.name}: ${notificationText(status)}".takeIf { remote || !localKeepsItself || (watches == null && running == null && others == null) },
         "$localName is still running".takeIf { localBehind && running == null },
+        others,
         running?.let { if (remote) "$it on $localName" else it },
         watches
     ).joinToString(". ")
-    return VmNotice(text, stoppable = !off, off = off && !localBehind && watches == null && running == null, stopLabel = if (remote) "Disconnect" else "Stop")
+    return VmNotice(text, stoppable = !off, off = off && !localBehind && others == null && watches == null && running == null, stopLabel = if (remote) "Disconnect" else "Stop")
 }
 
 /**

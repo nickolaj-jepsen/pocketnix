@@ -32,7 +32,9 @@ class GuestNotifications(
     private val context: Context,
     /** The active guest's, null until its config came. */
     private val hostname: () -> String?,
-    private val guests: GuestStore
+    private val guests: GuestStore,
+    /** Hostname of any connected guest by id, or null if unknown. */
+    private val hostnameOf: (String) -> String? = { null }
 ) : GuestNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private var nextNotice = NOTICE_BASE
@@ -72,7 +74,7 @@ class GuestNotifications(
             .setData(uri(guest, n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
-        val machine = machine(guest, guests.active.value, hostname(), guests.guests.value)
+        val machine = hostnameOf(guest) ?: machine(guest, guests.active.value, hostname(), guests.guests.value)
         val b = Notification.Builder(context, channel)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { machine ?: "pocketnix" } })

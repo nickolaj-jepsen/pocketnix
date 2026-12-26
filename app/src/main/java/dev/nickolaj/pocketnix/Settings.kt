@@ -110,6 +110,9 @@ class Settings(
     /** [to]'s values, whichever guest this follows. */
     fun of(to: GuestRecord) = Settings(prefs, { to }, inputs)
 
+    /** Values following [guest], whichever guest this follows. */
+    fun of(guest: () -> GuestRecord) = Settings(prefs, guest, inputs)
+
     private fun storeOf(knob: Knob<*>, g: GuestRecord) = if (knob.perGuest) ownOf(g) else shared
 
     /** Whether [knob] is shown and takes its extra. */

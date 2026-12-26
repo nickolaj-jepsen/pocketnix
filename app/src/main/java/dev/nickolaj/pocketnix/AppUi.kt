@@ -218,33 +218,30 @@ class AppUi(
     private val open = OpenDialogs()
     private val verdict = vm.readiness.verdict
 
-    /** When the agent last came up, on [clock]; null while it's down. */
-    private var agentUpSince: Long? = null
-
-    init {
-        scope.launch { vm.control.link.collect { agentUpSince = if (it is ControlChannel.Link.Up) agentUpSince ?: clock() else null } }
+    /** Opens the active guest's state in full. */
+    fun showStatus() = open.show(MENU_STATUS) { dismiss ->
+        ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
     }
+
+    /** Opens the hosts sheet to switch, connect, disconnect, edit or add machines. */
+    fun showGuests() = open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, dismiss) } }
 
     /** What the status sheet shows of the active guest now. */
     internal fun statusFacts(): StatusFacts {
         val guest = vm.active.guest.value
         val engine = vm.engine.value
         val local = guest is GuestRecord.Local
+        val upSince = vm.currentSession.value.agentUpSince
         return StatusFacts(
             guest,
             vm.status.value,
             engine.id,
-            vm.control.link.value,
+            vm.link.value,
             memoryMb = if (local) vm.settings[KnobRegistry.memoryMb] else null,
             cpus = if (local) vm.settings[KnobRegistry.cpus] else null,
             launched = engine.launched,
-            agentUpMs = agentUpSince?.let { clock() - it }
+            agentUpMs = upSince?.let { clock() - it }
         )
-    }
-
-    /** Opens the active guest's state in full. */
-    fun showStatus() = open.show(MENU_STATUS) { dismiss ->
-        ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
     }
 
     /** The active guest's refused host key, and the question about it. */
@@ -295,7 +292,7 @@ class AppUi(
         checkpointLabel(guest is GuestRecord.Local, DiskImage.file(app).exists(), taken)
     }
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.control.link, vm.state, vm.engine, verdict, checkpointEntry) { link, state, engine, verdict, checkpoint ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.link, vm.state, vm.engine, verdict, checkpointEntry) { link, state, engine, verdict, checkpoint ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = state.up(),
@@ -306,7 +303,7 @@ class AppUi(
             checkpoint = checkpoint,
             status = ::showStatus,
             showConsole = showConsole,
-            guests = { open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, windowTitles, dismiss) } } },
+            guests = ::showGuests,
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), "Reboot", destructive = true, yes = vm::reboot) },
             restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", "Restart", destructive = true, yes = vm::restartWithBootMenu) },
@@ -392,6 +389,13 @@ class AppUi(
         val question = vm.stopQuestion() ?: return vm.stop()
         val label = if (vm.status.value.boots) "Stop" else "Disconnect"
         confirm(question, label, destructive = true, yes = vm::stop)
+    }
+
+    /** Stops guest [id], asking [Vm.stopQuestion] first, if there is one. */
+    fun askStop(id: String) {
+        val question = vm.stopQuestion(id) ?: return vm.stopGuest(id)
+        val label = if (id == GuestRecord.LOCAL_ID) "Stop" else "Disconnect"
+        confirm(question, label, destructive = true) { vm.stopGuest(id) }
     }
 
     private fun confirm(question: String, confirmLabel: String = "Yes", destructive: Boolean = false, yes: () -> Unit) = open.show("app.confirm") { dismiss ->

@@ -9,9 +9,11 @@ import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowList
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 
 /** How [MainUi] orders each kind across contributors; by default, contributor by contributor. */
@@ -32,24 +34,61 @@ fun <T> ranked(list: List<T>, order: List<String>, key: (T) -> String): List<T> 
  * what's here follows them: a feature empties a list on detach, or keeps what
  * outlives its link, as tabs do.
  */
-class MainUi(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUiOrder = MainUiOrder()) {
-    val banners: StateFlow<List<Banner>> = union(scope, contributors.map { it.banners }, order.banners)
-
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainUi private constructor(
+    val banners: StateFlow<List<Banner>>,
     /** The ⋮ menu's entries, but for those of the window in front: the shell puts the guest's behind a row of their own. */
-    val menuEntries: StateFlow<List<MenuEntry>> = union(scope, contributors.map { it.menuEntries }, order.menu)
-    val dialogs: StateFlow<List<FeatureDialog>> = union(scope, contributors.map { it.dialogs })
-    val requirements: StateFlow<List<RequirementPrompt>> = union(scope, contributors.map { it.requirements })
+    val menuEntries: StateFlow<List<MenuEntry>>,
+    val dialogs: StateFlow<List<FeatureDialog>>,
+    val requirements: StateFlow<List<RequirementPrompt>>,
+    /** The first contributor's that has one. */
+    val undo: StateFlow<UndoOffer?>,
+    private val windowsProvider: () -> List<StateFlow<WindowList>>,
+    private val focusProvider: () -> List<StateFlow<WindowFocusRequest?>>
+) {
+    constructor(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUiOrder = MainUiOrder()) : this(
+        banners = union(scope, contributors.map { it.banners }, order.banners),
+        menuEntries = union(scope, contributors.map { it.menuEntries }, order.menu),
+        dialogs = union(scope, contributors.map { it.dialogs }),
+        requirements = union(scope, contributors.map { it.requirements }),
+        undo = combine(contributors.map { it.undo }) { now -> now.firstNotNullOfOrNull { it } }
+            .stateIn(scope, SharingStarted.Eagerly, contributors.firstNotNullOfOrNull { it.undo.value }),
+        windowsProvider = { contributors.map { it.windows } },
+        focusProvider = { contributors.map { it.focusRequests } }
+    )
 
     /** Each contributor's windows, apart: whether one is missing or gone is for its own list to say. */
-    val windows: List<StateFlow<WindowList>> = contributors.map { it.windows }
+    val windows: List<StateFlow<WindowList>> get() = windowsProvider()
 
     /** Each contributor's window focus requests, apart so each keeps its own sequence. */
-    val focusRequests: List<StateFlow<WindowFocusRequest?>> = contributors.map { it.focusRequests }
+    val focusRequests: List<StateFlow<WindowFocusRequest?>> get() = focusProvider()
 
-    /** The first contributor's that has one. */
-    val undo: StateFlow<UndoOffer?> = combine(contributors.map { it.undo }) { now -> now.firstNotNullOfOrNull { it } }
-        .stateIn(scope, SharingStarted.Eagerly, contributors.firstNotNullOfOrNull { it.undo.value })
+    companion object {
+        /** Reactive [MainUi] combining a static [base] contributor with the currently focused workspace's [dynamic] contributors. */
+        fun dynamic(
+            scope: CoroutineScope,
+            base: FeatureUi,
+            dynamic: StateFlow<List<FeatureUi>>,
+            order: MainUiOrder = MainUiOrder()
+        ): MainUi {
+            fun <T> merge(pick: (FeatureUi) -> StateFlow<List<T>>, sort: (List<T>) -> List<T> = { it }): StateFlow<List<T>> = dynamic.flatMapLatest { rest ->
+                val all = (listOf(base) + rest).map(pick)
+                combine(all) { now -> sort(now.flatMap { it }) }
+            }.stateIn(scope, SharingStarted.Eagerly, sort((listOf(base) + dynamic.value).flatMap { pick(it).value }))
 
-    private fun <T> union(scope: CoroutineScope, lists: List<StateFlow<List<T>>>, order: (List<T>) -> List<T> = { it }): StateFlow<List<T>> = combine(lists) { now -> order(now.flatMap { it }) }
-        .stateIn(scope, SharingStarted.Eagerly, order(lists.flatMap { it.value }))
+            return MainUi(
+                banners = merge({ it.banners }, order.banners),
+                menuEntries = merge({ it.menuEntries }, order.menu),
+                dialogs = merge({ it.dialogs }),
+                requirements = merge({ it.requirements }),
+                undo = dynamic.flatMapLatest { rest -> combine((listOf(base) + rest).map { it.undo }) { now -> now.firstNotNullOfOrNull { it } } }
+                    .stateIn(scope, SharingStarted.Eagerly, (listOf(base) + dynamic.value).firstNotNullOfOrNull { it.undo.value }),
+                windowsProvider = { (listOf(base) + dynamic.value).map { it.windows } },
+                focusProvider = { (listOf(base) + dynamic.value).map { it.focusRequests } }
+            )
+        }
+
+        private fun <T> union(scope: CoroutineScope, lists: List<StateFlow<List<T>>>, order: (List<T>) -> List<T> = { it }): StateFlow<List<T>> = combine(lists) { now -> order(now.flatMap { it }) }
+            .stateIn(scope, SharingStarted.Eagerly, order(lists.flatMap { it.value }))
+    }
 }

@@ -6,12 +6,15 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.util.Log
+import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -19,12 +22,11 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
-import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.Shell
 import dev.nickolaj.pocketnix.core.VmState
-import dev.nickolaj.pocketnix.core.WindowKind
-import dev.nickolaj.pocketnix.core.dirIn
-import dev.nickolaj.pocketnix.core.peerText
-import dev.nickolaj.pocketnix.core.vmPhase
+import dev.nickolaj.pocketnix.core.WindowKey
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.AndroidDiskFs
@@ -34,51 +36,55 @@ import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.host.HostMonitor
+import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.ManagedFeature
+import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.service.GuestJobService
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.ui.MainUi
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
-import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.StripStore
 import java.io.Closeable
+import kotlin.reflect.KClass
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The app's guests ([active]), the agent's control link, and the features
- * ([features]) that run on the active one. Owned by [PocketnixApp]; a
- * foreground service keeps the process alive while a guest that lives in it is
- * up or a machine is watched ([VmService]), and another a local VM in its own process ([VmHostService]).
+ * The app's guests ([active]), their concurrent per-host [GuestSession]s, and the
+ * shared Android integrations. Owned by [PocketnixApp]; a foreground service keeps
+ * the process alive while any guest that lives in it is up or a machine is watched
+ * ([VmService]), and another a local VM in its own process ([VmHostService]).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class Vm internal constructor(
     private val app: Context,
     /** Where everything of the VM's runs: the main thread in the app. */
     main: CoroutineDispatcher = Dispatchers.Main.immediate,
     /** The same thread, but never at once: see [StripStore]. */
-    posted: CoroutineDispatcher = Dispatchers.Main,
+    private val posted: CoroutineDispatcher = Dispatchers.Main,
     private val engines: AppEngines = AppEngines(app, BuildConfig.DEBUG),
     diskFs: DiskFs = AndroidDiskFs(app.filesDir),
     /** Starts a foreground service; throws where Android refuses it. */
@@ -103,11 +109,27 @@ class Vm internal constructor(
     private val guestStore = GuestStore(app.filesDir, AppEngines.DEFAULT_LOCAL) { legacyTcpSeed(sharedPrefs, appInfo.debug) }
     val settings = Settings(prefs, { guestStore.active.value }, KnobInputs(appInfo, runnable))
     val console = ConsoleLog()
-    val control = ControlChannel(scope, appInfo.helloName)
+
+    private val sharedNotifications = GuestNotifications(app, { control.config.value?.hostname }, guestStore) { id ->
+        sessionMap[id]?.control?.config?.value?.hostname
+    }
+    private val sharedNotify = NotifyFeature(sharedNotifications)
+    private val portRegistry = PortRegistry()
+    private val sharedFolders = SharedFolders(app, { guestStore.active.value }, { guestStore.guests.value })
+
+    private val sessionMap = LinkedHashMap<String, GuestSession>()
+    private val _sessions = MutableStateFlow<Map<String, GuestSession>>(emptyMap())
+    internal val sessions: StateFlow<Map<String, GuestSession>> = _sessions.asStateFlow()
+
+    @Volatile
+    private var screenShown = false
+
+    private var activeShell: Shell? = null
 
     private val featureHost = object : AppFeatureHost {
         override val capabilities: StateFlow<EngineCapabilities> get() = active.capabilities
         override val connection: Connection get() = active.connection.value
+        override fun connectionOf(guest: GuestRecord): Connection = active.connectionOf(guest.id) ?: active.connection.value
         override val checkpointAllocated: Long get() = checkpoints.state.value.taken?.allocated ?: 0L
         override val unattendedJob: Boolean get() = jobs.unattended
         override val disk: StateFlow<List<Requirement>> get() = appUi.disk
@@ -119,18 +141,6 @@ class Vm internal constructor(
         override fun reboot() = this@Vm.reboot()
     }
 
-    private val parts: AppFeatures = AppFeatures(app, scope, appInfo, settings, guestStore, console, control, prefs, featureHost) { active.engine.value.dialer }
-
-    private val engineKnob = engineKnob(guestStore)
-
-    /** Every knob this build has: [KnobRegistry.all] over its features. */
-    val knobs: List<Knob<*>> = KnobRegistry.all(parts.list, listOf(engineKnob))
-
-    /** The settings dialog's rows, in order. */
-    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
-        KnobRow(parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
-        KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
-
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
     val active: ActiveGuest = ActiveGuest(
         guestStore,
@@ -138,22 +148,82 @@ class Vm internal constructor(
         engines::remote,
         settings,
         console,
-        control,
+        ControlChannel(scope, appInfo.helloName),
         scope,
         appInfo.debug,
         { features },
-        parts.guestData(),
+        AndroidGuestData(app, sharedFolders),
         ::startService,
-        parts::switchBlocker,
+        { localSession.parts.switchBlocker() },
         { memoryMb, besideRamMib -> diagnostics.warnMemoryLimit(memoryMb, besideRamMib) },
         { AppForeground.process.visible.value },
         DiskLock.claim(app, CHECKPOINT_HOLDER),
         mayBoot = { checkpoints.settle() },
-        leavingLocal = { jobs.leavingLocal() }
+        leavingLocal = { jobs.leavingLocal() },
+        keepSessions = true,
+        onGuestRemoved = ::onGuestRemoved,
+        controlOf = { id -> sessionMap[id]?.control ?: localSession.control },
+        onActiveChanged = ::syncCurrentSession
     )
 
+    private fun ensureSession(record: GuestRecord): GuestSession {
+        sessionMap[record.id]?.let { return it }
+        val sessionConsole = if (record is GuestRecord.Local) console else ConsoleLog()
+        val s = GuestSession(
+            id = record.id,
+            initialRecord = record,
+            parentScope = scope,
+            posted = posted,
+            app = app,
+            appInfo = appInfo,
+            guestStore = guestStore,
+            vmSettings = settings,
+            prefs = prefs,
+            console = sessionConsole,
+            active = active,
+            sharedNotify = sharedNotify,
+            guestNotifications = sharedNotifications,
+            portRegistry = portRegistry,
+            vmHost = featureHost,
+            appVisible = { AppForeground.process.visible.value },
+            startIfReady = { startIfReady(record.id) },
+            onAgentUp = ::onSessionAgentUp,
+            onLocalConfig = ::onLocalConfig
+        )
+        sessionMap[record.id] = s
+        _sessions.value = sessionMap.toMap()
+        return s
+    }
+
+    internal val localSession: GuestSession = ensureSession(guestStore.local)
+
+    private val _currentSession = MutableStateFlow(ensureSession(guestStore.active.value))
+    internal val currentSession: StateFlow<GuestSession> = _currentSession.asStateFlow()
+
+    /** The focused guest's control channel. */
+    val control: ControlChannel get() = _currentSession.value.control
+
+    /** Reactive flow of the focused guest's control channel. */
+    val controlFlow: StateFlow<ControlChannel> = _currentSession.map { it.control }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.control)
+
+    /** Reactive flow of the focused guest's control link. */
+    val link: StateFlow<ControlChannel.Link> = _currentSession.flatMapLatest { it.control.link }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.control.link.value)
+
+    /** The focused guest's features. */
+    val features: Features get() = _currentSession.value.features
+
+    private val engineKnob = engineKnob(guestStore)
+
+    /** Every knob this build has: [KnobRegistry.all] over its features. */
+    val knobs: List<Knob<*>> = KnobRegistry.all(localSession.parts.list, listOf(engineKnob))
+
+    /** The settings dialog's rows, in order. */
+    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
+        KnobRow(localSession.parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
+        KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
+
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
-    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), parts.localManaged, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }
+    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), localSession.parts.localManaged, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
     override val guests: StateFlow<List<GuestRecord>> get() = active.guests
@@ -171,7 +241,7 @@ class Vm internal constructor(
     private fun lostOnTheWay(): String? = if (active.local.state.value is VmState.Failed) outOfReach() else null
 
     /** Why the disk mustn't be copied or replaced now, or null. */
-    private fun checkpointBlocked(): String? = parts.checkpointBlocker()
+    private fun checkpointBlocked(): String? = localSession.parts.checkpointBlocker()
         ?: jobs.hold.value?.let { "The guest is running the $it; try again when that's done." }
         ?: outOfReach()
 
@@ -183,10 +253,10 @@ class Vm internal constructor(
         world,
         object : JobHost {
             override val visible: StateFlow<Boolean> get() = AppForeground.process.visible
-            override val tabChanges: Flow<*> get() = parts.useChanges
-            override val tabRuns: Boolean get() = parts.inUse()
+            override val tabChanges: Flow<*> get() = localSession.parts.useChanges
+            override val tabRuns: Boolean get() = localSession.parts.inUse()
 
-            override fun openTab() = parts.ensureTab()
+            override fun openTab() = localSession.parts.ensureTab()
 
             override fun blocked(): String? = active.switchBlocked()
                 ?: checkpoints.state.value.work?.let(::workText)
@@ -200,25 +270,16 @@ class Vm internal constructor(
         scope
     )
 
-    private val _agentLate = MutableStateFlow(false)
+    /** The focused guest runs but its agent hasn't answered in its engine's [VmEngine.agentLateMs]. */
+    val agentLate: StateFlow<Boolean> = _currentSession.flatMapLatest { it.agentLate }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.agentLate.value)
 
-    /** The guest runs but its agent hasn't answered in its engine's [VmEngine.agentLateMs]: maybe a generation that won't boot. */
-    val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
+    /** What every status surface shows for the focused guest. */
+    override val status: StateFlow<GuestStatus> = _currentSession.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.status.value)
 
-    private fun statusOf(phase: VmPhase, guest: GuestRecord) = GuestStatus(phase, boots = guest is GuestRecord.Local)
+    /** The machines watched beside connected sessions. */
+    val watches = Watches(guestStore, sharedNotify, appInfo.helloName, scope, active.upGuests, engines::watchDialer)
 
-    /** What every status surface shows (see [vmPhase]). */
-    override val status: StateFlow<GuestStatus> =
-        combine(
-            combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) },
-            active.guest,
-            ::statusOf
-        ).stateIn(scope, SharingStarted.Eagerly, statusOf(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), active.guest.value))
-
-    /** The machines watched beside the active guest. */
-    val watches = Watches(guestStore, parts.notify, appInfo.helloName, scope, engines::watchDialer)
-
-    private val keeper = ServiceKeeper(scope, active, status, control, settings, checkpoints, watches, jobs, engines, startKeeper)
+    private val keeper = ServiceKeeper(scope, active, status, controlFlow, settings, checkpoints, watches, jobs, engines, startKeeper)
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while a keeper is needed. */
     val notice: StateFlow<VmNotice> get() = keeper.notice
@@ -229,21 +290,43 @@ class Vm internal constructor(
     /** [wakeHolders] that this process keeps the phone awake for. */
     val wakeHoldersHere: StateFlow<List<WakeHolder>?> get() = keeper.wakeHoldersHere
 
-    /** The features, attached while the agent is connected. */
-    val features: Features = Features(
-        scope,
-        parts.list,
-        control,
-        { active.engine.value.dialer },
-        state.map { it == VmState.Running }.stateIn(scope, SharingStarted.Eagerly, state.value == VmState.Running),
-        active.capabilities,
-        active.guest,
-        appInfo,
-        settings,
-        AppForeground.process.visible
-    ) { ev ->
-        // [jobs] hears it on its own stream.
-        if (ev.optString("type") != Wire.TYPE_JOB_STATE) Log.i(TAG, "ignoring agent push ${peerText(ev.optString("type"))}")
+    private fun onSessionAgentUp(guest: GuestRecord, up: ControlChannel.Link.Up) {
+        if (guest.id == active.guest.value.id) settings.reread()
+        if (guest is GuestRecord.Local) {
+            active.forLocal.reread()
+            if (localSession.capabilities.value.localDisk) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching { DiskImage.setBalloon(app, up.storageBalloon) }.onFailure { Log.w(TAG, "disk balloon mark: ${it.message}") }
+                }
+            }
+        }
+    }
+
+    private fun onLocalConfig(cfg: GuestConfig) {
+        active.forLocal.guestGpu = cfg.gpu
+        active.forLocal.guestGui = localSession.parts.hasGui(cfg)
+        jobs.declared(cfg.jobs)
+    }
+
+    private fun onGuestRemoved(g: GuestRecord.Remote) {
+        val removed = sessionMap.remove(g.id)
+        if (removed != null) {
+            _sessions.value = sessionMap.toMap()
+            removed.features.guestRemoved(g)
+            removed.close()
+        }
+        localSession.features.guestRemoved(g)
+    }
+
+    private fun syncCurrentSession(g: GuestRecord) {
+        val prev = _currentSession.value
+        val next = ensureSession(g)
+        if (prev !== next) {
+            if (screenShown) prev.parts.tabs.screenStopped()
+            prev.parts.clipboard.forgetSeen()
+            _currentSession.value = next
+            if (screenShown) next.parts.tabs.screenStarted()
+        }
     }
 
     init {
@@ -253,45 +336,62 @@ class Vm internal constructor(
             runCatching { sshKeys.identity() }.onFailure { Log.w(TAG, "no SSH key: $it") }
         }
         scope.launch {
-            control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
-                if (active.capabilities.value.localDisk) {
-                    withContext(Dispatchers.IO) {
-                        runCatching { DiskImage.setBalloon(app, up.storageBalloon) }.onFailure { Log.w(TAG, "disk balloon mark: ${it.message}") }
-                    }
-                }
-            }
+            active.guest.collect { g -> syncCurrentSession(g) }
         }
         scope.launch {
-            // Down, not Refused: an agent that answers (a version mismatch) booted fine.
-            combine(state, control.link, active.engine) { s, link, e -> e.agentLateMs.takeIf { s == VmState.Running && link is ControlChannel.Link.Down } }
-                .distinctUntilChanged()
-                .collectLatest { lateMs ->
-                    _agentLate.value = false
-                    if (lateMs != null) {
-                        delay(lateMs)
-                        _agentLate.value = true
-                    }
-                }
-        }
-        scope.launch {
-            combine(AppForeground.process.visible, active.state, active.localState) { visible, guest, local -> visible || guest.up() || local.up() }.first { it }
+            combine(AppForeground.process.visible, active.state, active.localState, active.upGuests) { visible, guest, local, up ->
+                visible || guest.up() || local.up() || up.isNotEmpty()
+            }.first { it }
             watches.resume()
         }
         scope.launch { settings.flow(KnobRegistry.forceNoAvf).collect { active.followLocalEngine() } }
-        scope.launch {
-            // Kept for the next start: the GPU is fixed while the VM runs.
-            control.config.map { it?.gpu }.distinctUntilChanged().collect { if (it != null) settings.guestGpu = it }
-        }
-        scope.launch {
-            // Kept for the next start: so is the RAM.
-            control.config.map { c -> c?.let(parts::hasGui) }.distinctUntilChanged().collect { if (it != null) settings.guestGui = it }
-        }
-        scope.launch {
-            // The phone starts no machine but its own, so another's jobs are none.
-            control.config.map { c -> c?.jobs?.takeIf { active.guest.value is GuestRecord.Local } }.distinctUntilChanged().collect { if (it != null) jobs.declared(it) }
-        }
         scope.launch { settings.flow(KnobRegistry.wakeLocks).drop(1).collect { jobs.repair() } }
     }
+
+    /** Registers [MainActivity]'s screen visibility so the focused session's terminals draw. */
+    fun screenStarted() {
+        screenShown = true
+        _currentSession.value.parts.tabs.screenStarted()
+    }
+
+    /** Reports that [MainActivity] stopped so terminals pause redrawing. */
+    fun screenStopped() {
+        screenShown = false
+        for (s in sessionMap.values) s.parts.tabs.screenStopped()
+    }
+
+    /** Registers the main activity's [Shell], ending any previous one. */
+    fun <S : Shell> newShell(make: () -> S): S {
+        guard("the older shell's end") { activeShell?.dispose() }
+        activeShell = null
+        return make().also { activeShell = it }
+    }
+
+    /** Ends [s] along with its activity, though the next one may already be active. */
+    fun endShell(s: Shell) {
+        if (activeShell === s) activeShell = null
+        s.dispose()
+    }
+
+    /** Offers the main screen's shell a key from a popped-out or monitor window. */
+    fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = guard("the shell's key", false) { activeShell?.key(e, window, release) == true }
+
+    /** Looks up a feature on the focused guest (or the shared [NotifyFeature]). */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Feature> feature(type: KClass<T>): T? = if (type == NotifyFeature::class) sharedNotify as T else _currentSession.value.features.feature(type)
+
+    /** Looks up a feature on guest [guestId] (or the shared [NotifyFeature]). */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Feature> featureOf(guestId: String, type: KClass<T>): T? = if (type == NotifyFeature::class) sharedNotify as T else sessionMap[guestId]?.features?.feature(type)
+
+    /** Guests with a live/connected session, in store order. */
+    fun connectedGuests(): List<GuestRecord> {
+        val up = active.upGuests.value
+        return guestStore.guests.value.filter { it.id in up }
+    }
+
+    /** The session for guest [id], or null if it hasn't been opened yet. */
+    internal fun sessionOf(id: String): GuestSession? = sessionMap[id]
 
     /**
      * Boots the active guest without asking what's missing: an engine that can't
@@ -304,9 +404,30 @@ class Vm internal constructor(
         if (active.guest.value is GuestRecord.Local) jobs.claim()
         active.start { e ->
             if (bootMenu && e.capabilities.bootMenu) {
-                parts.showConsole()
+                localSession.parts.showConsole()
                 BootMenu(console, scope).tap()
             }
+        }
+    }
+
+    /** Boots or connects guest [id], whether focused or not. */
+    fun startGuest(id: String) {
+        val rec = guestStore.find(id) ?: return
+        ensureSession(rec)
+        if (rec is GuestRecord.Local) jobs.claim()
+        active.start(id)
+    }
+
+    /** Stops guest [id] (gracefully for local, disconnects for remote), whether focused or not. */
+    fun stopGuest(id: String) {
+        if (id == active.guest.value.id && id == GuestRecord.LOCAL_ID) {
+            stop()
+            return
+        }
+        val session = sessionMap[id]
+        active.stop(id) { e ->
+            if (!e.capabilities.power || session == null) return@stop false
+            session.control.link.value is ControlChannel.Link.Up && session.control.request(Wire.TYPE_POWEROFF)
         }
     }
 
@@ -327,11 +448,15 @@ class Vm internal constructor(
 
     /** What was in the way of a remote's dials may have gone: they needn't wait out their backoff. Any thread. */
     fun retryNow() {
-        control.retryNow()
+        for (s in _sessions.value.values) s.control.retryNow()
         watches.retryNow()
     }
 
-    override fun activate(id: String): Boolean = active.activate(id)
+    override fun activate(id: String): Boolean {
+        val rec = guestStore.find(id) ?: return false
+        ensureSession(rec)
+        return active.activate(id)
+    }
 
     override fun switchBlocked(): String? = active.switchBlocked()
 
@@ -354,9 +479,18 @@ class Vm internal constructor(
     fun restartWithBootMenu() = active.forceStop { start(bootMenu = true) }
 
     /** Whether the guests can start: what every way of starting one but a scripted [start] goes by. */
-    val readiness = Readiness(app, active, runnable, scope, combine(parts.setup, settings.flow(KnobRegistry.forceNoAvf)) { _, _ -> })
+    val readiness = Readiness(app, active, runnable, scope, combine(localSession.parts.setup, settings.flow(KnobRegistry.forceNoAvf)) { _, _ -> })
 
     override fun startIfReady(): List<Requirement> = readiness.check().unmet.also { if (it.isEmpty()) start() }
+
+    private fun startIfReady(id: String): List<Requirement> = if (id == active.guest.value.id) {
+        startIfReady()
+    } else if (id == GuestRecord.LOCAL_ID) {
+        readiness.local().unmet.also { if (it.isEmpty()) startGuest(id) }
+    } else {
+        startGuest(id)
+        emptyList()
+    }
 
     /**
      * The phone just booted: the local VM starts if the user asked for that and
@@ -374,12 +508,12 @@ class Vm internal constructor(
     /** What the app itself does to the local guest's disk now, with its VM off, or null. */
     fun diskWorkUnderWay(): String? = when {
         active.diskHeld.value -> "a checkpoint is being made or restored"
-        parts.setup.value is ManagedFeature.Setup.Working -> "a setup is under way in the app"
+        localSession.parts.setup.value is ManagedFeature.Setup.Working -> "a setup is under way in the app"
         else -> null
     }
 
     /** The first screen's setup form, a disk's prompt. */
-    internal val setupForm get() = parts.setupForm
+    internal val setupForm get() = localSession.parts.setupForm
 
     /** The line that lets this app log in to a machine ([dev.nickolaj.pocketnix.engine.remote.SshIdentity.authorizedLine]); null when no key can be made. */
     suspend fun sshAuthorizedLine(): String? = withContext(Dispatchers.IO) { runCatching { sshKeys.identity().authorizedLine }.getOrNull() }
@@ -390,37 +524,63 @@ class Vm internal constructor(
     }
 
     /** Stops the active guest: see [ActiveGuest.stop]. */
-    fun stop() = active.stop()
-
-    /** What to ask before a [stop] that a person pressed; null to stop at once, with no window open and no terminal running. */
-    fun stopQuestion(): String? = parts.stopQuestion(active.capabilities.value.power, active.guest.value.name)
-
-    /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, parts::windowTitles, ::checkpointBlocked, parts::showConsole)
-
-    /** The main screen's state: the VM's and the features' contributions. */
-    val ui = MainUi(scope, listOf(appUi) + parts.list.mapNotNull { it.ui }, mainUiOrder)
-
-    /** The shell's windows, in its order. */
-    val strip = StripStore(scope, posted, ui.windows, ui.focusRequests, active.guest, { id -> guestStore.find(id)?.dirIn(app.filesDir) }, onFocused = { key ->
-        val tabId = when (key?.kind) {
-            WindowKind.CONSOLE -> parts.tabs.console.id
-            WindowKind.TERMINAL -> key.id.toIntOrNull()
-            else -> null
-        }
-        parts.tabs.focusChanged(tabId)
-        parts.gui.backends.front.value = key
-    })
-
-    private val diagnostics = DebugDiagnostics(app, settings, console, control, parts, watches, strip)
-
-    /** Opens the guest's apps for the shell's launcher page and its overview. */
-    internal val appOpener = parts.gui.backends.let { gui ->
-        gui.wayland.launched = { strip.send(StripEvent.Launch(it)) }
-        AppOpener(scope, strip.strip, strip::send, active.guest, ::startIfReady, { app, action, newWindow -> gui.wayland.openApp(app, action, newWindow, tell = false) }, gui.wayland.launches, gui::keyOf) {
-            gui.active.first { it.launcher == null }::open
+    fun stop() {
+        val current = active.guest.value
+        if (current is GuestRecord.Remote) {
+            stopGuest(current.id)
+        } else {
+            active.stop()
         }
     }
+
+    /** What to ask before a [stop] that a person pressed; null to stop at once, with no window open and no terminal running. */
+    fun stopQuestion(): String? = stopQuestion(active.guest.value.id)
+
+    /** What to ask before stopping guest [id]; null to stop at once. */
+    fun stopQuestion(id: String): String? {
+        val s = sessionMap[id] ?: return null
+        return s.parts.stopQuestion(s.capabilities.value.power, s.record.value.name)
+    }
+
+    /** The VM's own part of the main screen. */
+    val appUi = AppUi(this, app, scope, { _currentSession.value.parts.windowTitles() }, ::checkpointBlocked, { _currentSession.value.parts.showConsole() })
+
+    /** The main screen's state: the VM's and the focused session's feature contributions. */
+    val ui = MainUi.dynamic(
+        scope,
+        appUi,
+        _currentSession.map { it.featureUis }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.featureUis),
+        mainUiOrder
+    )
+
+    /** The focused guest's strip. */
+    val strip: StripStore get() = _currentSession.value.strip
+
+    /** Reactive flow of the focused guest's [StripStore], for [dev.nickolaj.pocketnix.ui.shell.ShellRoot]. */
+    val activeStrip: StateFlow<StripStore> = _currentSession.map { it.strip }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.strip)
+
+    /** Live workspace summaries for every known guest, in store order, for the shell's vertical overview & host switcher. */
+    val workspaces: StateFlow<List<WorkspaceSummary>> = combine(active.guests, active.guest, _sessions, watches.states) { all, focused, map, watchStates ->
+        Triple(all, focused.id, map to watchStates)
+    }.flatMapLatest { (all, focusedId, pair) ->
+        val (map, watchStates) = pair
+        val perGuest = all.map { rec ->
+            val s = map[rec.id]
+            if (s != null) {
+                combine(s.record, s.status, s.state, s.strip.strip, s.strip.entries) { _, _, _, _, _ ->
+                    s.summary(focusedId, watchStates[rec.id])
+                }
+            } else {
+                flowOf(disconnectedSummary(rec, focusedId, watchStates[rec.id]))
+            }
+        }
+        if (perGuest.isEmpty()) flowOf(emptyList()) else combine(perGuest) { it.toList() }
+    }.stateIn(scope, SharingStarted.Eagerly, guestStore.guests.value.map { disconnectedSummary(it, guestStore.active.value.id, null) })
+
+    private val diagnostics = DebugDiagnostics(app, settings, console, { control }, { _currentSession.value.parts }, watches) { strip }
+
+    /** Opens the focused guest's apps for the shell's launcher page and its overview. */
+    internal val appOpener: AppOpener get() = _currentSession.value.appOpener
 
     /** Debug builds, over adb: where scripted operations run, outliving the activity that started them. */
     val debugScope: CoroutineScope get() = scope
@@ -431,14 +591,14 @@ class Vm internal constructor(
     /** Debug builds, over adb: see [DebugDiagnostics.debugStats]. */
     fun debugStats(): String = diagnostics.debugStats(active.engine.value.launched)
 
-    /** Stops the control link, unregisters system callbacks, closes closeable features and cancels [scope]. */
+    /** Stops every session's control link, unregisters system callbacks, closes closeable features and cancels [scope]. */
     override fun close() {
         networkCallback?.let { cb ->
             networkCallback = null
             runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
         }
-        control.stop()
-        for (f in parts.list) runCatching { (f as? Closeable)?.close() }
+        for (s in sessionMap.values.toList()) s.close()
+        sessionMap.clear()
         scope.cancel()
     }
 
@@ -455,5 +615,26 @@ class Vm internal constructor(
 
         /** [DiskLock]'s holder for a copy of the disk, beside the engines' ids. */
         const val CHECKPOINT_HOLDER = "checkpoint"
+
+        fun disconnectedSummary(rec: GuestRecord, focusedId: String, watchState: WatchState?): WorkspaceSummary {
+            val remote = rec as? GuestRecord.Remote
+            return WorkspaceSummary(
+                id = rec.id,
+                name = rec.name,
+                local = rec is GuestRecord.Local,
+                status = GuestStatus(dev.nickolaj.pocketnix.core.VmPhase.Stopped, boots = rec is GuestRecord.Local),
+                connected = false,
+                watched = remote?.watch == true,
+                watchDetail = when (watchState) {
+                    null -> null
+                    WatchState.Connecting -> "Watching…"
+                    WatchState.Up -> "Watching"
+                    is WatchState.Unreachable -> "Unreachable"
+                    WatchState.TooOld -> "Agent too old"
+                    is WatchState.Failed -> "Watch failed"
+                },
+                focused = rec.id == focusedId
+            )
+        }
     }
 }

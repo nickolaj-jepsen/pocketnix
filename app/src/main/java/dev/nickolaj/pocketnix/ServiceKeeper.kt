@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,11 +36,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Keeps [VmService] and [VmHostService] running while anything needs them, and
  * owns the foreground notification state and wake-lock holder flows.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ServiceKeeper(
     scope: CoroutineScope,
     private val active: ActiveGuest,
     private val status: StateFlow<GuestStatus>,
-    control: ControlChannel,
+    control: StateFlow<ControlChannel>,
     settings: Settings,
     private val checkpoints: Checkpoints,
     private val watches: Watches,
@@ -64,11 +66,19 @@ internal class ServiceKeeper(
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
-        combine(active.guest, status, active.localState, active.guests, localKeepsItself, active.diskHeld, checkpoints.state, watches.running, jobs.hold) { noticeNow() }
+        combine(
+            combine(active.guest, status, active.localState, active.guests, localKeepsItself) { _, _, _, _, _ -> },
+            combine(active.diskHeld, checkpoints.state, watches.running, jobs.hold, active.upGuests) { _, _, _, _, _ -> }
+        ) { _, _ -> noticeNow() }
             .stateIn(scope, SharingStarted.Eagerly, noticeNow())
 
     private val guestHolders: StateFlow<List<WakeHolder>?> =
-        combine(control.wake, control.link, active.state, settings.flow(KnobRegistry.wakeLocks)) { wake, link, s, allowed ->
+        combine(
+            control.flatMapLatest { it.wake },
+            control.flatMapLatest { it.link },
+            active.state,
+            settings.flow(KnobRegistry.wakeLocks)
+        ) { wake, link, s, allowed ->
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -102,15 +112,22 @@ internal class ServiceKeeper(
     }
 
     private fun noticeNow(): VmNotice {
+        val current = active.guest.value
+        val up = active.upGuests.value
+        val othersConnected = active.guests.value
+            .filterIsInstance<GuestRecord.Remote>()
+            .filter { it.id != current.id && it.id in up }
+            .map { it.name }
         val notice = vmNotice(
-            active.guest.value,
+            current,
             status.value,
             active.localState.value,
             active.guests.value.first().name,
             localKeepsItself.value,
             work = diskWork(),
             watching = watches.running.value.map { it.name },
-            job = jobs.hold.value
+            job = jobs.hold.value,
+            othersConnected = othersConnected
         )
         // [status] follows the engine a moment late: a VM just started again must keep the service that kept its disk's work.
         return if (notice.off && mainKeeps()) notice.copy(off = false) else notice
@@ -120,13 +137,13 @@ internal class ServiceKeeper(
     private fun diskWork(): String? = if (active.diskHeld.value) checkpoints.state.value.work?.let(::workText) ?: "Working on the VM's disk…" else null
 
     /**
-     * Something needs this process and so [VmService]: a remote's connection, a watched machine's, a local VM that lives in it
+     * Something needs this process and so [VmService]: any connected remote, a watched machine, a local VM that lives in it
      * or that has only this process to keep its own, work on the disk of one that's off, or a job, which sees to the VM's end.
      */
     private fun mainKeeps(): Boolean {
         val local = active.local
-        val remoteUp = active.engine.value.let { it !== local && it.state.value.up() }
-        return remoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || jobs.hold.value != null
+        val anyRemoteUp = (active.upGuests.value - GuestRecord.LOCAL_ID).isNotEmpty() || active.engine.value.let { it !== local && it.state.value.up() }
+        return anyRemoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || jobs.hold.value != null
     }
 
     /** [JobHost.keep]: a service that [waitMs] hears nothing of counts as refused. */

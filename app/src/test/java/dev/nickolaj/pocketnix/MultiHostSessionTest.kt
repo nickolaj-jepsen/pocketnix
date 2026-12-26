@@ -1,0 +1,143 @@
+package dev.nickolaj.pocketnix
+
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.service.vmNotice
+import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import java.nio.file.Files
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Concurrent multi-host sessions in the real [Vm]: local and remotes staying warm side by side. */
+class MultiHostSessionTest {
+    private val files = Files.createTempDirectory("multi-host").toFile()
+    private val phone = RigAgent()
+    private val desk = RigAgent()
+    private val lab = RigAgent()
+    private val rig = VmRig(files, phone.dialer)
+
+    @After
+    fun tearDown() {
+        rig.close()
+        phone.close()
+        desk.close()
+        lab.close()
+        files.deleteRecursively()
+    }
+
+    private fun ptyTabs(guestId: String): List<Tab> = rig.vm.featureOf(guestId, TerminalFeature::class)!!.tabs.all().filter { it.kind is Tab.Kind.Pty }
+
+    @Test
+    fun switchingKeepsBothLocalAndRemoteSessionsAndTabsWarm() {
+        rig.vm.features.requireFeature<TerminalFeature>().tabs.alerts = null
+        rig.boot()
+        rig.await("local first tab") { phone.tabsOpened.get() == 1 && ptyTabs(GuestRecord.LOCAL_ID).any { it.agentId.isNotEmpty() } }
+        val localTab = ptyTabs(GuestRecord.LOCAL_ID).single()
+
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        val deskId = rig.onMain { rig.vm.active.guest.value.id }
+        rig.vm.featureOf(deskId, TerminalFeature::class)!!.tabs.alerts = null
+        rig.awaitUp()
+        rig.await("remote first tab") { desk.tabsOpened.get() == 1 && ptyTabs(deskId).any { it.agentId.isNotEmpty() } }
+        val deskTab = ptyTabs(deskId).single()
+
+        assertEquals("local tab stayed open", 0, phone.tabsEnded.get())
+        assertEquals("both guests connected", setOf(GuestRecord.LOCAL_ID, deskId), rig.onMain { rig.vm.connectedGuests().map { it.id }.toSet() })
+
+        // Switch back to local: neither host tears down its tabs.
+        rig.onMain { rig.vm.activate(GuestRecord.LOCAL_ID) }
+        assertEquals("remote tab stayed open", 0, desk.tabsEnded.get())
+        assertSame("local tab preserved without reconnect", localTab, rig.onMain { ptyTabs(GuestRecord.LOCAL_ID).single() })
+
+        // Switch back to desk: same warm remote tab is immediately there.
+        rig.onMain { rig.vm.activate(deskId) }
+        assertSame("remote tab preserved without reconnect", deskTab, rig.onMain { ptyTabs(deskId).single() })
+        assertEquals("no redundant tab opens on local", 1, phone.tabsOpened.get())
+        assertEquals("no redundant tab opens on remote", 1, desk.tabsOpened.get())
+    }
+
+    @Test
+    fun disconnectingOneRemoteLeavesOtherConnectedRemoteIntact() {
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        val deskId = rig.onMain { rig.vm.active.guest.value.id }
+        rig.vm.featureOf(deskId, TerminalFeature::class)!!.tabs.alerts = null
+        rig.awaitUp()
+        rig.await("desk tab") { desk.tabsOpened.get() == 1 }
+
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${lab.port}") }
+        val labId = rig.onMain { rig.vm.active.guest.value.id }
+        rig.vm.featureOf(labId, TerminalFeature::class)!!.tabs.alerts = null
+        rig.awaitUp()
+        rig.await("lab tab") { lab.tabsOpened.get() == 1 }
+
+        assertEquals(setOf(deskId, labId), rig.onMain { rig.vm.connectedGuests().map { it.id }.toSet() })
+
+        // Disconnect background remote desk while lab stays focused and connected.
+        rig.onMain { rig.vm.stopGuest(deskId) }
+        rig.await("desk disconnected") { deskId !in rig.vm.active.upGuests.value }
+        assertEquals(listOf(labId), rig.onMain { rig.vm.connectedGuests().map { it.id } })
+        assertEquals("lab stayed connected", 0, lab.tabsEnded.get())
+        assertEquals(labId, rig.onMain { rig.vm.active.guest.value.id })
+    }
+
+    @Test
+    fun workspacesReflectLiveConnectionStateAndFocus() {
+        rig.boot()
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        val deskId = rig.onMain { rig.vm.active.guest.value.id }
+        rig.awaitUp()
+        rig.await("workspaces updated") {
+            val ws = rig.vm.workspaces.value
+            ws.size == 2 && ws.all { it.connected } && ws.first { it.id == deskId }.focused && !ws.first { it.id == GuestRecord.LOCAL_ID }.focused
+        }
+    }
+
+    @Test
+    fun unfocusedHostClipboardDoesNotReadAndroidClipboard() {
+        rig.boot()
+        val localClipboard = rig.vm.featureOf(GuestRecord.LOCAL_ID, ClipboardFeature::class)!!
+        var readLocalWhileFocused = false
+        rig.onMain {
+            localClipboard.focused {
+                readLocalWhileFocused = true
+                null
+            }
+        }
+        assertTrue(readLocalWhileFocused)
+
+        // Switch focus to remote: local clipboard is now backgrounded and must not read Android's clipboard.
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        rig.awaitUp()
+        var readLocalWhileBackground = false
+        rig.onMain {
+            localClipboard.focused {
+                readLocalWhileBackground = true
+                null
+            }
+        }
+        assertFalse(readLocalWhileBackground)
+    }
+
+    @Test
+    fun vmNoticeStaysOnWhenAnotherRemoteIsConnected() {
+        val local = GuestRecord.Local("Phone", "avf")
+        val notice = vmNotice(
+            guest = local,
+            status = GuestStatus(VmPhase.Stopped, boots = true),
+            local = VmState.Stopped,
+            localName = "Phone",
+            othersConnected = listOf("Desk")
+        )
+        assertFalse(notice.off)
+        assertTrue(notice.text, "Desk" in notice.text)
+    }
+}

@@ -51,17 +51,21 @@ class PocketnixApp :
     }
 
     override val dialer: AgentDialer? get() = vm.features.dialer
-    override val control: ControlChannel get() = vm.features.control
-    override val link: StateFlow<ControlChannel.Link> get() = vm.features.link
-    override val engine: StateFlow<EngineCapabilities> get() = vm.features.engine
-    override val guest: StateFlow<GuestRecord> get() = vm.features.guest
+    override val control: ControlChannel get() = vm.control
+    override val link: StateFlow<ControlChannel.Link> get() = vm.link
+    override val engine: StateFlow<EngineCapabilities> get() = vm.active.capabilities
+    override val guest: StateFlow<GuestRecord> get() = vm.active.guest
     override val app: AppInfo get() = vm.features.app
-    override val knobs: KnobValues get() = vm.features.knobs
+    override val knobs: KnobValues get() = vm.settings
     override val appForeground: StateFlow<Boolean> get() = vm.features.appForeground
 
-    override fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = vm.features.shellKey(e, window, release)
+    override fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = vm.shellKey(e, window, release)
 
-    override fun <T : Feature> feature(type: KClass<T>): T? = vm.features.feature(type)
+    override fun <T : Feature> feature(type: KClass<T>): T? = vm.feature(type)
+
+    override fun <T : Feature> featureOf(guestId: String, type: KClass<T>): T? = vm.featureOf(guestId, type)
+
+    override val connectedGuests: List<GuestRecord> get() = vm.connectedGuests()
 
     override val state: StateFlow<VmState> get() = vm.state
     override val status: StateFlow<GuestStatus> get() = vm.status

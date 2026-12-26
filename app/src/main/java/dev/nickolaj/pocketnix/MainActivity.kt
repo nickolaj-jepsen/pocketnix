@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         // A page is a text editor to Android, which would open the keyboard with the app.
         val adjust = window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE.inv()
         window.setSoftInputMode(adjust or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
-        val root = vm.features.newShell { ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope)) }
+        val root = vm.newShell { ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope)) }
         shell = root
         setContentView(root)
         if (isFresh(saved != null, intent.flags)) openWindow(intent)
@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        terminal.tabs.screenStarted()
+        vm.screenStarted()
         guard("shell: start") { shell?.start() }
         // A VM started from the background (adb, a locked phone) may run without its service.
         vm.retryService()
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         away = true
         guard("shell: stop") { shell?.stop() }
-        terminal.tabs.screenStopped()
+        vm.screenStopped()
         super.onStop()
     }
 
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        guard("shell: destroy") { shell?.let(vm.features::endShell) }
+        guard("shell: destroy") { shell?.let(vm::endShell) }
         super.onDestroy()
     }
 
@@ -151,11 +151,12 @@ class MainActivity : ComponentActivity() {
         if (away && intent.getBooleanExtra(EXTRA_NOTICE, false)) vm.strip.send(StripEvent.Anew)
     }
 
-    /** A tapped guest notification without a default action is gone, which its program may wait for. */
+    /** A tapped guest notification without a default action is gone, and switches to that host if it isn't focused. */
     private fun guestNotificationOpened(intent: Intent?) {
         if (intent == null || !GuestNotifications.isNotificationTap(intent.component?.className, intent.flags)) return
         val guest = intent.getStringExtra(GuestNotificationReceiver.EXTRA_GUEST) ?: return
         val id = intent.getLongExtra(GuestNotificationReceiver.EXTRA_ID, 0L)
         if (id != 0L) requireFeature<NotifyFeature>().answer(guest, id, null)
+        if (guest != vm.active.guest.value.id) guard("notification: switch guest") { vm.activate(guest) }
     }
 }
