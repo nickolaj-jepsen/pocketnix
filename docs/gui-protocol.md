@@ -566,7 +566,9 @@ its zoom transform before sending it.
   the keyboard focus.
 - Android's Alt is on for AltGr too. While the right Alt (KEY 100) is pressed
   and has level 3 on in the guest's layout, the compositor ignores bit 2,
-  unless the left Alt (KEY 56) is pressed as well.
+  unless the left Alt (KEY 56) is pressed as well. For a key pressed with an
+  AltGr that the guest doesn't have down, as an input method can hand one back
+  late, the app leaves out bit 2 and presses KEY 100 around the key's press.
 - Clients repeat keys themselves, so the app drops events with
   `getRepeatCount() > 0`.
 - When keyboard focus leaves a window, the compositor releases the keys it

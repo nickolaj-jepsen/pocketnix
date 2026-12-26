@@ -10,17 +10,24 @@ import org.junit.Test
 class HardwareKeysTest {
     private val guest = GuestModifiers()
     private val frames = ArrayList<String>()
+    private var clock = 0L
+    private val pressed = HashMap<Key, Long>()
 
     /** One surface showing window [id], as docking and undocking make a new one. */
     private inner class Surface(private val id: Int = 7) {
         private val keys = HardwareKeys(id, guest)
         val input = WindowInput(id, { frames += decode(it) }, { 1f }, Zoom(), guest)
 
-        fun press(key: Key, meta: Int = 0, repeat: Boolean = false) = send(key, down = true, meta, repeat)
+        /** A press [at] its time, which the key's release has too. */
+        fun press(key: Key, meta: Int = 0, repeat: Boolean = false, at: Long = ++clock) {
+            pressed[key] = at
+            send(key, down = true, meta, repeat)
+        }
+
         fun release(key: Key, meta: Int = 0, cancelled: Boolean = false) = send(key, down = false, meta, cancelled = cancelled)
 
         private fun send(key: Key, down: Boolean, meta: Int, repeat: Boolean = false, cancelled: Boolean = false) {
-            for (f in checkNotNull(keys.key(key.code, key.scan, down, meta, repeat, cancelled))) frames += decode(f)
+            for (f in checkNotNull(keys.key(key.code, key.scan, down, meta, pressed.getOrPut(key) { ++clock }, repeat, cancelled))) frames += decode(f)
         }
 
         private fun decode(f: ByteArray): String {
@@ -48,6 +55,7 @@ class HardwareKeysTest {
         CTRL(KeyEvent.KEYCODE_CTRL_LEFT, 29),
         SHIFT(KeyEvent.KEYCODE_SHIFT_LEFT, 42),
         ALT(KeyEvent.KEYCODE_ALT_LEFT, 56),
+        ALT_GR(KeyEvent.KEYCODE_ALT_RIGHT, 100),
         CAPS(KeyEvent.KEYCODE_CAPS_LOCK, 58),
         NUM(KeyEvent.KEYCODE_NUM_LOCK, 69)
     }
@@ -167,19 +175,68 @@ class HardwareKeysTest {
     }
 
     @Test
+    fun aPressHandedBackAfterItsReleaseIsATap() {
+        val s = Surface()
+        s.release(Key.H)
+        assertEquals(listOf("H down", "H up"), sent { s.press(Key.H, at = pressed.getValue(Key.H)) })
+        assertEquals("the next is held", listOf("H down"), sent { s.press(Key.H) })
+    }
+
+    @Test
+    fun aPressHandedBackLateHasItsOwnModifiersAndLeavesThoseHeldNow() {
+        val s = Surface()
+        s.release(Key.H)
+        val at = pressed.getValue(Key.H)
+        s.press(Key.CTRL, CTRL)
+        assertEquals(listOf("mods 0", "H down", "H up", "mods $MOD_CTRL"), sent { s.press(Key.H, at = at) })
+    }
+
+    @Test
+    fun aShiftHandedBackLateDoesNotStayDown() {
+        val s = Surface()
+        s.release(Key.SHIFT)
+        assertEquals(listOf("SHIFT down", "mods $MOD_SHIFT", "SHIFT up", "mods 0"), sent { s.press(Key.SHIFT, SHIFT, at = pressed.getValue(Key.SHIFT)) })
+    }
+
+    @Test
+    fun aLockHandedBackLateIsAsAndroidHasIt() {
+        val s = Surface()
+        s.release(Key.CAPS, CAPS)
+        assertEquals("the press turns the guest's off again", listOf("CAPS down", "CAPS up", "mods $MOD_CAPS"), sent { s.press(Key.CAPS, at = pressed.getValue(Key.CAPS)) })
+    }
+
+    @Test
+    fun aCharacterUnderAHeldAltGrIsOneMoreKey() {
+        val s = Surface()
+        assertEquals(listOf("ALT_GR down", "mods $MOD_ALT"), sent { s.press(Key.ALT_GR, ALT_GR) })
+        assertEquals(listOf("H down"), sent { s.press(Key.H, ALT_GR) })
+    }
+
+    @Test
+    fun aCharacterHandedBackAfterAltGrWentUpHasItAgain() {
+        val s = Surface()
+        s.press(Key.ALT_GR, ALT_GR)
+        s.release(Key.ALT_GR)
+        assertEquals(listOf("ALT_GR down", "H down", "ALT_GR up"), sent { s.press(Key.H, ALT_GR) })
+        assertEquals("no Alt stays", listOf("H up"), sent { s.release(Key.H, ALT_GR) })
+    }
+
+    @Test
     fun aKeyTheGuestHasNoCodeForIsLeftToAndroid() {
-        assertNull(HardwareKeys(7, guest).key(KeyEvent.KEYCODE_UNKNOWN, 0, down = true, metaState = 0))
+        assertNull(HardwareKeys(7, guest).key(KeyEvent.KEYCODE_UNKNOWN, 0, down = true, metaState = 0, downTime = 1))
     }
 
     private companion object {
         const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
         const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         const val ALT = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        const val ALT_GR = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_RIGHT_ON
         const val CAPS = KeyEvent.META_CAPS_LOCK_ON
         const val NUM = KeyEvent.META_NUM_LOCK_ON
 
         const val MOD_SHIFT = GuiWire.MOD_SHIFT
         const val MOD_CTRL = GuiWire.MOD_CTRL
+        const val MOD_ALT = GuiWire.MOD_ALT
         const val MOD_CAPS = GuiWire.MOD_CAPS
         const val MOD_NUM = GuiWire.MOD_NUM
     }

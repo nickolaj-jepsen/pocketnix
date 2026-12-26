@@ -553,7 +553,7 @@ internal class WindowIme(
 
         override fun sendKeyEvent(event: KeyEvent): Boolean {
             if (!live) return false
-            guard("window ${window.u}: ime key") { virtualKey(event) }
+            guard("window ${window.u}: ime key") { if (handedBack(event.deviceId, event.scanCode)) key(event) else virtualKey(event) }
             return true
         }
 
@@ -626,6 +626,12 @@ internal class WindowIme(
         private const val KEY_X = 45
         private const val KEY_C = 46
         private const val KEY_V = 47
+
+        /**
+         * Whether a key that an input method sends is a hardware keyboard's, handed back unused. One of its own names the
+         * virtual keyboard, though Gboard's have a scan code. Without a scan code a key has no place on the guest's keyboard.
+         */
+        fun handedBack(deviceId: Int, scanCode: Int): Boolean = deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD && scanCode != 0
 
         /** EditorInfo's inputType and imeOptions for a text input's content purpose and hints. */
         fun editorType(purpose: String, hints: Set<String>): Pair<Int, Int> {

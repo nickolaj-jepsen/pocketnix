@@ -147,7 +147,7 @@ internal class WindowInput(
         // Menu is a system key, but on a keyboard it's the guest's context-menu key.
         if (e.isSystem && e.keyCode != KeyEvent.KEYCODE_MENU) return false
         val scanCode = if (e.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) 0 else e.scanCode
-        val frames = keys.key(e.keyCode, scanCode, e.action == KeyEvent.ACTION_DOWN, e.metaState, repeat = e.repeatCount > 0, cancelled = e.isCanceled) ?: return false
+        val frames = keys.key(e.keyCode, scanCode, e.action == KeyEvent.ACTION_DOWN, e.metaState, e.downTime, repeat = e.repeatCount > 0, cancelled = e.isCanceled) ?: return false
         frames.forEach(send)
         return true
     }

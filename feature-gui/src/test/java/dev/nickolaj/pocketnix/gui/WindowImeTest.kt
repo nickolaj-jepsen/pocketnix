@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.SurfaceControl
 import android.view.View
@@ -54,6 +55,15 @@ class WindowImeTest {
         ime.virtualKey(KeyEvent.KEYCODE_C, char = 'c'.code, down = true, KeyEvent.META_CTRL_ON)
         assertEquals(listOf(GuiWire.MODIFIERS, GuiWire.JSON, GuiWire.MODIFIERS), frames.map { it[0].toInt() })
         assertEquals("c", json(frames[1]).getString("text"))
+    }
+
+    @Test
+    fun aHardwareKeyThatAnInputMethodHandsBackIsNoVirtualKeyboards() {
+        assertTrue(WindowIme.handedBack(deviceId = 7, scanCode = 30))
+        assertTrue("a phone's built-in keyboard", WindowIme.handedBack(deviceId = 0, scanCode = 30))
+        assertFalse(WindowIme.handedBack(KeyCharacterMap.VIRTUAL_KEYBOARD, scanCode = 0))
+        assertFalse("Gboard's own", WindowIme.handedBack(KeyCharacterMap.VIRTUAL_KEYBOARD, scanCode = 30))
+        assertFalse("nowhere on a keyboard", WindowIme.handedBack(deviceId = 0, scanCode = 0))
     }
 
     @Test
