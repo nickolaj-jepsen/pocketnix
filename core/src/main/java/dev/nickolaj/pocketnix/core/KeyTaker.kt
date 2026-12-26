@@ -11,3 +11,9 @@ fun interface KeyTaker {
      */
     fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean
 }
+
+/** What a main activity shows. Main thread only. */
+interface Shell : KeyTaker {
+    /** Lets go of every page, for good. Can be called again. */
+    fun dispose()
+}

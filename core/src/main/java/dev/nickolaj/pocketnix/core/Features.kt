@@ -71,7 +71,21 @@ class Features(
     }
 
     /** The main screen's shell, while there is one. Main thread only. */
-    var shell: KeyTaker? = null
+    var shell: Shell? = null
+        private set
+
+    /** Makes a main activity's shell. That of an older one, which may not be destroyed yet, ends first: the two would take the strip's pages from each other. */
+    fun <S : Shell> newShell(make: () -> S): S {
+        guard("the older shell's end") { shell?.dispose() }
+        shell = null
+        return make().also { shell = it }
+    }
+
+    /** [s] ends along with its activity, though the next one may be here already. */
+    fun endShell(s: Shell) {
+        if (shell === s) shell = null
+        s.dispose()
+    }
 
     override fun shellKey(e: KeyEvent, window: WindowKey, release: (KeyEvent) -> Unit): Boolean = guard("the shell's key", false) { shell?.key(e, window, release) == true }
 

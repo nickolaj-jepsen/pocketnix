@@ -34,6 +34,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -132,6 +133,16 @@ class FeatureHostTest {
         ContextWrapper(null),
         FeatureHost by host
 
+    private class FakeShell(keys: KeyTaker = KeyTaker { _, _, _ -> false }) :
+        Shell,
+        KeyTaker by keys {
+        var disposals = 0
+
+        override fun dispose() {
+            disposals++
+        }
+    }
+
     private class Absent : Feature {
         override val id = "absent"
         override fun attach(host: FeatureHost, scope: CoroutineScope) {}
@@ -146,16 +157,35 @@ class FeatureHostTest {
         val e = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M)
         val released = mutableListOf<KeyEvent>()
         assertFalse("without a main screen", app.shellKey(e, window, released::add))
-        host.shell = KeyTaker { key, of, release ->
-            release(key)
-            of == window
+        host.newShell {
+            FakeShell { key, of, release ->
+                release(key)
+                of == window
+            }
         }
         assertTrue(app.shellKey(e, window, released::add))
         assertSame("the window gets the releases", e, released.single())
-        host.shell = KeyTaker { _, _, _ -> false }
+        host.newShell { FakeShell { _, _, _ -> false } }
         assertFalse(app.shellKey(e, window, released::add))
-        host.shell = KeyTaker { _, _, _ -> error("the shell failed") }
+        host.newShell { FakeShell { _, _, _ -> error("the shell failed") } }
         assertFalse("the key is the window's", app.shellKey(e, window, released::add))
+    }
+
+    /** Android can make the next main activity before it destroys the last one. */
+    @Test
+    fun aNewShellEndsAnOlderOneAndOutlivesIt() {
+        val host = host(Agent(), emptyList())
+        val older = host.newShell { FakeShell() }
+        val newer = host.newShell {
+            assertEquals("the pages are free by the time it's made", 1, older.disposals)
+            FakeShell()
+        }
+        host.endShell(older)
+        assertSame(newer, host.shell)
+        assertEquals(0, newer.disposals)
+        host.endShell(newer)
+        assertNull(host.shell)
+        assertEquals(1, newer.disposals)
     }
 
     @Test

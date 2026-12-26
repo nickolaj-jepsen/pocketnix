@@ -45,9 +45,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
-import dev.nickolaj.pocketnix.core.KeyTaker
 import dev.nickolaj.pocketnix.core.KeysBeforeIme
 import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.core.Shell
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.guard
@@ -76,7 +76,7 @@ import kotlinx.coroutines.launch
 @SuppressLint("ViewConstructor")
 class ShellRoot(private val activity: ComponentActivity, private val host: ShellHost) :
     FrameLayout(activity),
-    KeyTaker {
+    Shell {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "the shell failed", e) }
     )
@@ -751,6 +751,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     /** The phone's colours or its density may be others now. */
     fun configurationChanged() {
+        if (disposed) return
         val now = resources.displayMetrics.density
         if (now == density) return strip.colors(ShellColors.of(activity))
         density = now
@@ -774,8 +775,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         s.dispose()
     }
 
-    /** Lets go of every page, for good. */
-    fun dispose() {
+    override fun dispose() {
         if (disposed) return
         disposed = true
         scope.cancel()

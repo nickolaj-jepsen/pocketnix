@@ -57,9 +57,8 @@ class MainActivity : ComponentActivity() {
         // A page is a text editor to Android, which would open the keyboard with the app.
         val adjust = window.attributes.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE.inv()
         window.setSoftInputMode(adjust or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
-        val root = ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope))
+        val root = vm.features.newShell { ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope)) }
         shell = root
-        vm.features.shell = root
         setContentView(root)
         if (isFresh(saved != null, intent.flags)) openWindow(intent)
     }
@@ -103,9 +102,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // The next one may be here already.
-        if (vm.features.shell === shell) vm.features.shell = null
-        guard("shell: destroy") { shell?.dispose() }
+        guard("shell: destroy") { shell?.let(vm.features::endShell) }
         super.onDestroy()
     }
 
