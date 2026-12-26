@@ -140,6 +140,8 @@ abstract class SessionRig {
     protected class Host(override val windowId: Int) : WindowHost {
         @Volatile var dismissed = false
 
+        @Volatile var cursor = ""
+
         /** What it was told, in order. */
         val fullscreen = CopyOnWriteArrayList<Boolean>()
         override val surface: WindowSurface? = null
@@ -149,7 +151,10 @@ abstract class SessionRig {
 
         override fun toplevelChanged() {}
         override fun settingsChanged() {}
-        override fun cursor(name: String) {}
+        override fun cursor(name: String) {
+            cursor = name
+        }
+
         override fun minimize() {}
         override fun fullscreen(on: Boolean) {
             fullscreen += on

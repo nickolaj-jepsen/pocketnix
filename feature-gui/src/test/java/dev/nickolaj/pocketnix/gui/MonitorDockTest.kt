@@ -319,6 +319,21 @@ class MonitorDockTest : SessionRig() {
         assertTrue(session.fullscreen(FOOT))
     }
 
+    /** The compositor tells of a cursor only as it changes. */
+    @Test
+    fun aWindowKeepsItsCursorWhereverItGoes() {
+        dock(FOOT)
+        settle { json(JSONObject().put("type", "cursor").put("window", FOOT).put("name", "text")) }
+        session.showOnPhone(FOOT)
+        val page = Host(FOOT)
+        assertTrue(session.bindPage(page, FOOT, "i-1"))
+        idle()
+        assertEquals("text", page.cursor)
+        val activity = activity(FOOT)
+        idle()
+        assertEquals("text", activity.cursor)
+    }
+
     @Test
     fun aGuestsActivationTakesNoKeysFromTheMonitor() {
         dock(FOOT).focused = true

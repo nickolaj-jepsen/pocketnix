@@ -201,13 +201,20 @@ internal class GuiWindowRegistry(
     fun bind(h: WindowHost, taskId: Int, instance: String, id: Int): Boolean = guard("window ${id.u}: bind", false) {
         if (!bindHost(h, id) { instance == state.instance && !inApp(it) }) return@guard false
         views[id]?.taskId = taskId
+        // Later: its surface is still to be made.
+        onMain("window ${id.u}: cursor") { views[id]?.takeIf { it.host === h }?.let { h.cursor(it.cursor) } }
         true
     }
 
     fun bindPage(h: WindowHost, id: Int, instance: String): Boolean = guard("window ${id.u}: bind a page", false) {
         if (!bindHost(h, id) { instance == state.instance && inApp(it) && dockingOf(id) == 0 }) return@guard false
         // Later: a page is still being made here, and the strip has yet to get it.
-        onMain("window ${id.u}: full screen") { views[id]?.takeIf { it.host === h }?.let { h.fullscreen(it.fullscreen) } }
+        onMain("window ${id.u}: as its client has it") {
+            views[id]?.takeIf { it.host === h }?.let {
+                h.fullscreen(it.fullscreen)
+                h.cursor(it.cursor)
+            }
+        }
         true
     }
 
