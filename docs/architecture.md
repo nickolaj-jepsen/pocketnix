@@ -291,17 +291,19 @@ stateDiagram-v2
 
 ## Guests
 
-- The app keeps a list of guests, with one active: the local VM and any number
-  of remotes (`core.GuestRecord`, stored by `core.GuestStore` in
-  `filesDir/guests.json`). The active one alone is what tabs, windows, Stop, the
-  tile, the clipboard, files, forwards and every feature but notifications act on.
+- The app keeps a list of guests: the local VM and any number of remotes
+  (`core.GuestRecord`, stored by `core.GuestStore` in `filesDir/guests.json`).
+  One guest is focused at a time (what the shell shows, and what the clipboard
+  and the tile act on), while each guest the user switched to or started keeps
+  its own live `GuestSession` (`ControlChannel`, tabs, windows, port forwards,
+  shared folders, and notifications) until explicitly disconnected or stopped.
 - Watched guests: a remote the user opted in (`GuestRecord.Remote.watch`) keeps a
-  `watch` stream while it isn't the active guest (`Watches`). It carries the
+  `watch` stream whenever it doesn't have a live session (`Watches`). It carries the
   machine's notifications and questions, their answers, and the names of its
   terminal sessions when the app asks. Both ends hold to that: the agent keeps
   watchers apart from the streams its other features push to, and the app reads
   nothing else, as the machine may lie. A watching phone never counts as a connected
-  app, and nothing on the stream can change which guest is active. A watch goes by
+  app, and nothing on the stream can change which guest is focused. A watch goes by
   the host key a normal connection pinned and never asks about one. The foreground
   service stays for it with every guest stopped, and a process started for a tile or
   a broadcast opens none: watches begin once the app is on screen or a guest is up.
@@ -311,29 +313,39 @@ stateDiagram-v2
   costs the remotes their entries: the store keeps it aside and starts over.
   An older app ignores the list. A stored id goes into file names, so the store
   refuses one that isn't safe as a file name.
-- A switch ends the old guest's windows and takes its tabs off the screen, but
-  tells its agent to close none of their sessions. Only the app's streams
-  close, so the local VM keeps running behind another guest, and going back
-  gives each session that guest's agent kept a tab again, under its agent id,
-  replaying the output the agent kept. A close the app owes an agent it couldn't
-  reach waits for that guest's next attach. Only the local VM holds guest RAM,
-  takes Android's memory limit and boots with the phone. The foreground service
-  stays while it runs, as it dies with the process, or leaves it to its own
-  process's service where it has one, and a stop of a remote only disconnects.
+- Switching changes which `GuestSession` is focused without closing the previous
+  guest's streams, so its tabs, windows, port forwards and notifications stay
+  live in the background. Disconnecting a remote closes only the app's streams
+  while leaving its agent sessions running, so reconnecting gives each session
+  a tab again, under its agent id, replaying the output the agent kept; a close
+  the app owes an agent it couldn't reach waits for that guest's next attach.
+  Only the local VM holds guest RAM, takes Android's memory limit and boots with
+  the phone. The foreground service stays while the local VM, any connected
+  remote, or any watched remote is up, or leaves the local VM to its own
+  process's service where it has one.
 - What Android keeps for the app has to fit several guests:
   - Shortcuts: a pin is its guest's for good. A remote's id and intent name it,
     and the local guest's are as they were, so an old pin means the local guest.
     Launching another guest's app asks to switch.
-  - Documents: there is one root, the active guest's. A remote's document ids
-    name it, so a grant another app kept fails while another guest is active,
-    rather than reaching the same path there.
+  - Documents: `GuestDocumentsProvider` exposes one root per connected guest
+    (`"guest"` for the local guest, `"guest:<id>"` for remotes). Each document id
+    names its guest and routes to that guest's `FilesFeature`, so a grant kept
+    for one guest never reaches another.
+  - Share: `ShareActivity` shares directly when one guest is connected and asks
+    which connected guest to share to when several are connected.
+  - Port forwards: `PortRegistry` tracks phone-side ports across all connected
+    guests. Auto-picked ports skip ports held by another guest, explicit bind
+    conflicts name the holding guest, and forward-offer notifications tag and
+    route back to their guest.
   - A SAF tree permission is released only when no guest's list names the URI.
-  - Notification channels are shared. A notification carries its guest: a
-    remote's tag names it, so another guest's same id can't replace it. An answer
-    goes to its guest, over the active link or the watch, and is dropped with a
-    notice when there is neither. A pick or save notice's is dropped while another
-    guest is active. A question leaves with its guest's link, unless a watch takes
-    over, and returns with the next link while it's open.
+  - Notification channels are shared. `NotifyFeature` serves every connected
+    guest alongside watched remotes. A notification carries its guest: a
+    remote's tag names it, so another guest's same id can't replace it. Tapping
+    a background guest's notification switches to that guest. An answer goes to
+    its guest, over its session link or watch, and is dropped with a notice when
+    there is neither. A pick or save notice routes to its guest's `FilesFeature`.
+    A question leaves with its guest's link, unless a watch takes over, and
+    returns with the next link while it's open.
 
 ## Integrations
 
@@ -379,8 +391,9 @@ guest isn't the active one, since that state ends with the stream that sent it l
   bridge never offers a guest's back to Wayland. A clip marked sensitive
   doesn't cross to a guest off the phone by itself, as text, types or bytes;
   the mark is the copying app's choice, so it won't protect an unmarked secret
-  on a machine opted in to sharing. What the app
-  saw of the clipboard ends with a switch of guests, or when it finds it empty.
+  on a machine opted in to sharing. Only the focused guest reads or overwrites
+  Android's clipboard (`ClipboardFeature.isFocused`), and what a guest saw of
+  the clipboard clears when focus leaves it or when it finds it empty.
 - File provider: a `DocumentsProvider` over `files.root`. Reads are ranged
   over one stream per open descriptor. Writes go to a temporary file beside
   the target, which the writer's close fsyncs and renames over it, so readers

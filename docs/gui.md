@@ -71,9 +71,14 @@ same way.
   which one. Until then nothing has happened, and going back takes it back. The
   overview's button lights up once letting go would open it; while you type, the bar's
   title says so instead.
-- In the overview, a swipe or a flick up on a page closes it: a × on the page says when
-  it has gone far enough. A drag down, on the pages or on the bar, brings the page in the
-  middle back to full size. The pages beside one that closed slide together.
+- In the overview, a tap on a closable page's corner × closes it. With one host, a
+  swipe or flick up on a page also closes it (a × on the page says when it has gone far
+  enough), and a drag down on the pages or on the bar brings the page in the middle back
+  to full size. With several hosts, each host's strip is a vertical workspace: swipe up
+  or down to move between hosts, tap a peeking neighbour row above or below the strip to
+  jump to it, and use the right-edge indicator rail to see which workspace is active;
+  tap a card, drag down on the bar, or press Back to leave the overview. The pages beside
+  one that closed slide together.
 - The overview's button opens it too. In the overview the same button, now with two
   arrows, goes to the window you used before the one you came from, so pressing it twice
   goes back and forth between two windows. Looking around in the overview doesn't count
@@ -82,9 +87,10 @@ same way.
 - A tap on the bar's title lists all pages by name, in their order in the strip, with a
   dot at those that want attention and two arrows at the one you used before. The title has
   that one's name then: a second tap goes to it, so two taps go back and forth between two
-  pages, while you type too. A tap in the list goes to a page, and its × closes the window as its
-  menu does. **New terminal** and **Launcher** are at the bottom. The keyboard stays as it
-  is; on a low screen the list covers the bar.
+  pages, while you type too. With several hosts, a row of host chips at the top switches
+  hosts in one tap beside a button for the **Hosts** sheet. A tap in the list goes to a
+  page, and its × closes the window as its menu does. **New terminal** and **Launcher**
+  are at the bottom. The keyboard stays as it is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
   first, whose button lights up or whose title says so, then the overview, then a bar that was swiped in over
   the full screen.
@@ -93,8 +99,9 @@ same way.
   feedback turns it off.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
-  A tap on it opens the details, from where the console opens too. On other pages the
-  menu has the state.
+  With one host, a tap opens its details (from where the console opens too); with several
+  hosts, a tap opens a host switcher menu with **Host details** and **Manage hosts…**.
+  On other pages the menu has the state.
 - Banners, such as one about an agent that is late, lie over the top of the page in
   front. The launcher has them among its own content.
 - The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are
@@ -135,9 +142,9 @@ same way.
   screen. A swipe up from the bottom brings the bar, which has a button for that as well,
   and a touch on the app takes the bar away. While a screen reader such as TalkBack has the touches,
   the bar stays, and the app ends above it.
-- On a hardware keyboard, Ctrl+Alt with a key moves the strip instead of going to
-  the guest, and Ctrl+Alt+M takes the window in front to a [monitor](#on-a-monitor) or
-  back; `ShellKeys` has the keys.
+- On a hardware keyboard, Ctrl+Alt with a key moves the strip, switches host workspaces,
+  opens the **Hosts** sheet, or takes the window in front to a [monitor](#on-a-monitor)
+  or back instead of going to the guest; `ShellKeys` has the keys.
 - The colours follow Android's light or dark setting, and so do most apps
   ([Phone state](configuration.md#phone-state)). A terminal keeps its own
   ([`theme.colors`](configuration.md#terminal)), and so do the apps of a remote machine.
@@ -180,13 +187,15 @@ same way.
 
 ## Window controls
 
-- The bar along the bottom has the title, a tick for each page of the strip, which only
+- The bar along the bottom has the title (prefixed with a status dot and the host's name
+  when several hosts are configured), a tick for each page of the strip, which only
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
   While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the
   guest's name and state, and **Settings**. Everything about the guest is behind that row:
-  its details, its console, updates, the list of guests, reboot and the like. In the
-  overview and on the launcher the menu has those two alone.
+  its details, its console, updates, the **Hosts** sheet (live status for every host,
+  one-tap switching, inline stop/disconnect, and per-host actions), reboot and the like.
+  In the overview and on the launcher the menu has those two alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
