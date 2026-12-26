@@ -24,9 +24,16 @@ new ones. `video.sh -h` lists its arguments; its ports are the `console_port` li
   comments say how to use them. `guest-client` names its unit afresh each run: a reused name
   replays the old unit's journal.
 - `video.sh --no-desktop -- scripts/emulator/monitor.sh`: a `wev` window on a monitor, which is one of
-  Android's overlay displays. It checks the window's size there, the phone as its trackpad and
-  keyboard, Home, and the way back when the display goes. An overlay has no refresh rate to choose
-  and shares the phone's screen, so real monitors, mice and frame pacing are left to a phone.
+  Android's overlay displays, with the launcher and bars Android puts on one. It checks the window's
+  room there with Android's bars hidden and shown, its page as the trackpad and soft keyboard, that
+  a hardware keyboard's keys reach it from both sides and after All Apps or the notification shade
+  had them, another page and Home in front, and each way there and back: the menu, Ctrl+Alt+M, the
+  banner, a short unplugging and one for good.
+  Run it with `--api` 36, 37.0 and 37.2, as the monitor's bars differ: on 36 they hide only while the
+  monitor has the keys and there's no status bar to open the shade from, and before 37.2 no taskbar
+  stays to open All Apps from. It prints `SKIP` for those steps.
+  An overlay has no refresh rate to choose, and its clicks are injected, so real monitors, bars that a
+  mouse at the edge brings in and frame pacing are left to a phone.
 
 One run at a time holds `$XDG_RUNTIME_DIR/pocketnix-video-harness.lock` (`video.sh` exits when `XDG_RUNTIME_DIR` is unset); another waits, says so
 and has no timeout, and touches nothing in the state directory until it has the lock. `--keep`
