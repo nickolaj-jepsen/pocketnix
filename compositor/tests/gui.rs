@@ -2497,6 +2497,33 @@ fn a_key_held_while_its_toplevel_changes_windows_is_let_go() {
     held(id, Some(&parent), main);
 }
 
+/// Android's Alt doesn't change as the dialog goes, so the app sends no MODIFIERS for the next key.
+#[test]
+fn a_modifier_held_while_a_dialog_closes_stays_on() {
+    let mut host = DialogHost::start("held-dialog-closes");
+    let (window, main) = (host.window, host.client.surface.clone());
+    let outer = host.dialog(60, 40);
+    let inner = host.client.dialog(&outer.toplevel, 40, 30, 4);
+    host.settle();
+    host.app.key(window, KEY_LEFTALT, true);
+    host.app.modifiers(window, MOD_ALT);
+    next_presses(&mut host.client, 1);
+    for (dialog, below) in [(&inner, &outer.surface), (&outer, &main)] {
+        dialog.toplevel.destroy();
+        dialog.xdg_surface.destroy();
+        dialog.surface.destroy();
+        host.settle();
+        assert_eq!(host.client.state.keyboard_surface.as_ref(), Some(below));
+        host.app.key(window, KEY_2, true);
+        assert_eq!(next_presses(&mut host.client, 1), [(0x32, true)]);
+        host.app.key(window, KEY_2, false);
+    }
+    host.app.key(window, KEY_LEFTALT, false);
+    host.app.modifiers(window, 0);
+    host.settle();
+    assert_eq!(host.client.state.mods_depressed, 0);
+}
+
 #[test]
 fn keys_for_a_window_that_doesnt_exist_reach_nobody() {
     let (_compositor, mut app, mut client, window) = start_typing("no-window");

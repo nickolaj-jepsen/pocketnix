@@ -300,7 +300,15 @@ impl XdgShellHandler for State {
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         let focused = self.seat.get_keyboard().and_then(|k| k.current_focus());
         if focused.as_ref() == Some(surface.wl_surface()) {
-            self.set_keyboard_focus(None);
+            // Straight to the dialog's parent: None in between would release the keys held.
+            let target = surface_id(surface.wl_surface())
+                .and_then(|id| self.tree.of.get(&id).copied())
+                .filter(|(_, parent)| *parent != 0)
+                .and_then(|(window, parent)| {
+                    self.focus.insert(window, parent);
+                    self.focus_target(window)
+                });
+            self.set_keyboard_focus(target);
         }
         if let Some(id) = surface_id(surface.wl_surface()) {
             self.forget_toplevel(id);
