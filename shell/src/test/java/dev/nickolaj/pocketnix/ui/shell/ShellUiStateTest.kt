@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,13 +20,12 @@ class ShellUiStateTest {
         assertFalse(closed.overview)
         assertTrue(closed.typed)
 
-        val (landed, restore) = closed.landed(first, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
+        val (landed, restore) = closed.landed(wanted = false, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
         assertTrue(restore)
         assertFalse(landed.typed)
         assertTrue(landed.returning)
-        assertNull(landed.returnsTo)
 
-        val (launcherLanded, launcherRestore) = closed.landed(Focus.Launcher, hasPage = false, pageKeepsKeyboard = false, keyboardStays = false)
+        val (launcherLanded, launcherRestore) = closed.landed(wanted = true, hasPage = false, pageKeepsKeyboard = false, keyboardStays = false)
         assertFalse(launcherRestore)
         assertFalse(launcherLanded.typed)
     }
@@ -68,15 +66,14 @@ class ShellUiStateTest {
     }
 
     @Test
-    fun backReturnsKeyboardOnlyToItsTargetPage() {
-        val state = ShellUiState().setReturnsTo(first)
-        val (other, otherRestore) = state.landed(second, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
-        assertFalse(otherRestore)
-        assertNull(other.returnsTo)
+    fun aPageGetsTheKeyboardWhereItIsWanted() {
+        val (left, restore) = ShellUiState().landed(wanted = false, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
+        assertFalse(restore)
+        assertFalse(left.returning)
 
-        val (target, targetRestore) = state.landed(first, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
-        assertTrue(targetRestore)
-        assertTrue(target.returning)
+        val (wanted, shown) = ShellUiState().landed(wanted = true, hasPage = true, pageKeepsKeyboard = true, keyboardStays = false)
+        assertTrue(shown)
+        assertTrue(wanted.returning)
     }
 
     @Test

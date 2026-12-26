@@ -135,8 +135,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         override fun settled(at: Focus) = store.send(StripEvent.Settled(at))
 
         override fun landed(at: Focus) {
-            leftTyping.landed(at)
-            val (next, restore) = ui.landed(at, page != null, page?.keepsKeyboard == true, keyboard.stays)
+            val again = leftTyping.landed(at, terminal = store.strip.value.keyAt(at)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE })
+            val (next, restore) = ui.landed(again, page != null, page?.keepsKeyboard == true, keyboard.stays)
             ui = next
             if (restore) page?.showKeyboard()
             store.send(StripEvent.Landed(at))
@@ -690,14 +690,6 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         take(BackOrder.step(s.before != null, ui.list, ui.overview, fullscreen, closes) { page?.endSelection() == true })
     }
 
-    private fun goBefore() {
-        val s = store.strip.value
-        // Terminals pass the keyboard on as it is, and there the person has put it away.
-        val terminal = front?.at?.let(s::keyAt)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE }
-        ui = ui.setReturnsTo(s.before?.takeIf { !terminal && it in leftTyping })
-        goTo(Target.Back)
-    }
-
     private fun take(step: BackOrder.Step) {
         when (step) {
             BackOrder.Step.DONE -> {}
@@ -720,7 +712,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
                 store.send(StripEvent.Fullscreen(it, false))
             }
 
-            BackOrder.Step.PREVIOUS -> goBefore()
+            BackOrder.Step.PREVIOUS -> goTo(Target.Back)
 
             BackOrder.Step.LEAVE -> activity.moveTaskToBack(true)
         }

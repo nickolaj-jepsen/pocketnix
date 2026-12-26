@@ -7,43 +7,65 @@ import org.junit.Test
 class LeftTypingTest {
     private val a = Focus.On(ColumnId(1))
     private val b = Focus.On(ColumnId(2))
-    private val left = LeftTyping().apply { landed(a) }
+    private val left = LeftTyping().apply { land(a) }
+
+    private fun LeftTyping.land(at: Focus, terminal: Boolean = false) = landed(at, terminal)
+
+    /** Leaves the page in front for [to], with the keyboard [up] until then. */
+    private fun go(to: Focus, up: Boolean, terminal: Boolean = false): Boolean {
+        left.leaving(up)
+        return left.land(to, terminal)
+    }
 
     @Test
-    fun aPageLeftWithTheKeyboardUpIsRemembered() {
-        left.leaving(true)
-        left.landed(b)
-        assertTrue(a in left)
-        assertFalse(b in left)
+    fun aPageLeftWithTheKeyboardUpHasItAgain() {
+        assertFalse(go(b, up = true))
+        assertTrue(go(a, up = false))
+        assertFalse("nobody typed there", go(b, up = false))
     }
 
     @Test
     fun onlyTheLastTimeCounts() {
-        left.leaving(true)
-        left.landed(b)
-        left.leaving(false)
-        left.landed(a)
-        left.leaving(false)
-        left.landed(b)
-        assertFalse(a in left)
+        go(b, up = true)
+        go(a, up = false)
+        go(b, up = false)
+        assertFalse(go(a, up = false))
+    }
+
+    @Test
+    fun aPageLeftForATerminalWithoutTheKeyboardStaysSo() {
+        go(b, up = true, terminal = true)
+        assertFalse(go(a, up = false))
+    }
+
+    @Test
+    fun aTerminalIsNoReasonOnceItIsLeft() {
+        go(b, up = true, terminal = true)
+        go(Focus.Launcher, up = false)
+        assertTrue(go(a, up = false))
+    }
+
+    @Test
+    fun aLandingOnTheSamePageBringsNothingBack() {
+        go(b, up = true)
+        assertTrue(go(a, up = false))
+        assertFalse(go(a, up = false))
     }
 
     @Test
     fun lookingAroundInTheOverviewLeavesNoPage() {
         left.leaving(true)
         left.leaving(false)
-        left.landed(a)
-        assertFalse(a in left)
-        left.leaving(false)
-        left.landed(b)
-        assertFalse("nor does it count the next time", a in left)
+        assertFalse(left.land(a))
+        go(b, up = false)
+        assertFalse("nor does it count the next time", go(a, up = false))
     }
 
     @Test
     fun thePageTheOverviewWasOpenedFromIsLeftOnceAnotherIsPicked() {
         left.leaving(true)
         left.leaving(false)
-        left.landed(b)
-        assertTrue(a in left)
+        left.land(b)
+        assertTrue(go(a, up = false))
     }
 }

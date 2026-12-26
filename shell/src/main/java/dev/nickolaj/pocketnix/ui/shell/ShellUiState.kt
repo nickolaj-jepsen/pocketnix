@@ -19,8 +19,6 @@ internal data class ShellUiState(
     val typed: Boolean = false,
     /** The keyboard was asked to return and Android hasn't reported it yet. */
     val returning: Boolean = false,
-    /** The page a Back is heading to when the keyboard should return there. */
-    val returnsTo: Focus? = null,
     /** The overview closed from search, which covered the pages: hide the pane immediately. */
     val searchLeft: Boolean = false,
     /** Letting go of the strip now would open the overview, or it is open. */
@@ -49,8 +47,6 @@ internal data class ShellUiState(
     fun setHides(on: Boolean): ShellUiState = if (hides == on) this else copy(hides = on)
 
     fun setLeansOut(on: Boolean): ShellUiState = if (leansOut == on) this else copy(leansOut = on)
-
-    fun setReturnsTo(target: Focus?): ShellUiState = copy(returnsTo = target)
 
     /** The menu has the entries of the page it opened on. */
     fun frontChanged(sameAt: Boolean, fullscreen: Boolean): ShellUiState = copy(revealed = revealed && sameAt && fullscreen, menu = menu && sameAt)
@@ -84,14 +80,13 @@ internal data class ShellUiState(
     }
 
     /**
-     * Handles the strip landing on [at] at full size. Returns the updated state and whether the page
-     * should be asked to show its keyboard.
+     * Handles the strip landing on a page at full size, where the keyboard may be [wanted] whether or not it was up in the
+     * overview. Returns the updated state and whether the page should be asked to show its keyboard.
      */
-    fun landed(at: Focus, hasPage: Boolean, pageKeepsKeyboard: Boolean, keyboardStays: Boolean): Pair<ShellUiState, Boolean> {
-        val restore = hasPage && (typed || at == returnsTo)
+    fun landed(wanted: Boolean, hasPage: Boolean, pageKeepsKeyboard: Boolean, keyboardStays: Boolean): Pair<ShellUiState, Boolean> {
+        val restore = hasPage && (typed || wanted)
         val next = copy(
             typed = false,
-            returnsTo = null,
             returning = if (restore) pageKeepsKeyboard && !keyboardStays else returning
         )
         return next to restore

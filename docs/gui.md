@@ -116,9 +116,9 @@ same way.
 - In the overview Back returns to the page you opened it from, wherever you have looked
   since. A swipe down goes to the page in the middle.
 - Android's Back button closes the keyboard first; its Back gesture leaves the keyboard
-  as it is, but before Android 16 it closes the keyboard first too. A terminal that you
-  left with the keyboard open for an app's window or the launcher has it again when Back
-  returns to it.
+  as it is, but before Android 16 it closes the keyboard first too.
+- A terminal that you left with the keyboard open for an app's window or the launcher has it
+  again when you come back, whichever way. Between two terminals the keyboard stays as it is.
 - An app with the full screen gets the edges too, without a wait. Back leaves the full
   screen. A swipe up from the bottom brings the bar, which has a button for that as well,
   and a touch on the app takes the bar away. While a screen reader such as TalkBack has the touches,
