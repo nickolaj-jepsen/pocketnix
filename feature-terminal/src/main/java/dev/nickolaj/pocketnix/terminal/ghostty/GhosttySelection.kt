@@ -32,6 +32,9 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
     var stored: String? = null
 
     private var actionMode: ActionMode? = null
+
+    /** Where in the view the toolbar was last placed. */
+    private var toolbarAt: Rect? = null
     private val first = Handle(android.R.attr.textSelectHandleLeft, 3f / 4)
     private val last = Handle(android.R.attr.textSelectHandleRight, 1f / 4)
 
@@ -53,6 +56,7 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
         view.removeCallbacks(showToolbarAgain)
         actionMode?.finish()
         actionMode = null
+        toolbarAt = null
         view.model?.clearSelection()
         view.invalidate()
     }
@@ -66,7 +70,7 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
         return text
     }
 
-    /** Places the handles after a draw, or ends a selection the terminal has dropped: its text went, or scrolled away. */
+    /** Places the handles and the toolbar after a draw, or ends a selection the terminal has dropped: its text went, or scrolled away. */
     fun render(grid: GhosttyGrid) {
         if (!active) return
         val cells = grid.selection
@@ -76,6 +80,12 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
         }
         first.moveTo(view.pointX(cells.startColumn), view.pointY(cells.startRow + 1))
         last.moveTo(view.pointX(cells.endColumn + 1), view.pointY(cells.endRow + 1))
+        // Only when they moved: a busy terminal draws all the time, and each call restarts the toolbar's own wait to show.
+        val now = contentRect(cells)
+        if (now != toolbarAt) {
+            toolbarAt = now
+            actionMode?.invalidateContentRect()
+        }
     }
 
     /** Hides the toolbar while a finger moves, as the Termux view does, and brings it back after. */
@@ -151,16 +161,20 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
                 override fun onDestroyActionMode(mode: ActionMode) = Unit
 
                 override fun onGetContentRect(mode: ActionMode, v: View, outRect: Rect) {
-                    val cells = view.grid.selection ?: return
-                    val x1 = view.pointX(cells.startColumn)
-                    val x2 = view.pointX(cells.endColumn)
-                    val top = (view.pointY(cells.startRow - 1) + first.height).coerceAtMost(view.height)
-                    val bottom = (view.pointY(cells.endRow + 1) + first.height).coerceAtMost(view.height)
-                    outRect.set(minOf(x1, x2), top, maxOf(x1, x2), bottom)
+                    outRect.set(contentRect(view.grid.selection ?: return))
                 }
             },
             ActionMode.TYPE_FLOATING
         )
+    }
+
+    /** What of the view the toolbar keeps clear of. */
+    private fun contentRect(cells: SelectedCells): Rect {
+        val x1 = view.pointX(cells.startColumn)
+        val x2 = view.pointX(cells.endColumn)
+        val top = (view.pointY(cells.startRow - 1) + first.height).coerceAtMost(view.height)
+        val bottom = (view.pointY(cells.endRow + 1) + first.height).coerceAtMost(view.height)
+        return Rect(minOf(x1, x2), top, maxOf(x1, x2), bottom)
     }
 
     private fun more() {
