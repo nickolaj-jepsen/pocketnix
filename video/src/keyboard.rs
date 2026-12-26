@@ -2,7 +2,7 @@
 //! Keyboard layout and Typing text). The compositor has the same rules over Smithay's keyboard.
 
 use anyhow::{Context, Result, bail};
-use pocketnix_common::altgr::{KEY_RIGHTALT, means_alt};
+use pocketnix_common::altgr::{KEY_LEFTALT, KEY_RIGHTALT, means_alt};
 use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -22,7 +22,9 @@ pub struct Keyboard {
     keymap: xkb::Keymap,
     /// The layout and variant asked for last.
     names: (String, String),
-    /// MODIFIERS' bits, but for an Alt that is AltGr's.
+    /// MODIFIERS' bits, as the app sent them last.
+    android_mods: u8,
+    /// `android_mods`, but for an Alt that is AltGr's.
     mods: u8,
     held: BTreeSet<u32>,
 }
@@ -32,7 +34,7 @@ impl Keyboard {
     pub fn new() -> Result<Self> {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
         let keymap = compile(&context, "", "").context("the default keymap")?;
-        Ok(Self { context, keymap, names: Default::default(), mods: 0, held: BTreeSet::new() })
+        Ok(Self { context, keymap, names: Default::default(), android_mods: 0, mods: 0, held: BTreeSet::new() })
     }
 
     /// Makes `vk` use the keymap, and sets the modifiers again, as a new keymap starts without them.
@@ -69,6 +71,7 @@ impl Keyboard {
     }
 
     fn told(&mut self, mods: u8) {
+        self.android_mods = mods;
         self.mods = mods;
         self.drop_altgrs_alt();
     }
@@ -87,6 +90,10 @@ impl Keyboard {
     fn hold(&mut self, key: u32, pressed: bool) {
         if pressed {
             self.held.insert(key);
+            if key == KEY_LEFTALT {
+                // Beside AltGr no MODIFIERS follows, as Android's Alt was on already.
+                self.mods |= self.android_mods & MOD_ALT;
+            }
         } else {
             self.held.remove(&key);
         }
@@ -252,7 +259,6 @@ fn send_keymap(vk: &ZwpVirtualKeyboardV1, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pocketnix_common::altgr::KEY_LEFTALT;
 
     fn us() -> (xkb::Context, xkb::Keymap) {
         let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
@@ -304,6 +310,26 @@ mod tests {
         assert_eq!(typed(&keyboard), (Some('@'), true));
         keyboard.hold(KEY_LEFTALT, false);
         assert_eq!(typed(&keyboard), (Some('@'), false));
+    }
+
+    /// Android's Alt is on for AltGr already, so the app sends no MODIFIERS for the left one.
+    #[test]
+    fn the_left_alt_pressed_beside_altgr_is_alt() {
+        let mut keyboard = keyboard("dk");
+        keyboard.hold(KEY_RIGHTALT, true);
+        keyboard.told(MOD_ALT);
+        keyboard.hold(KEY_LEFTALT, true);
+        assert_eq!(typed(&keyboard), (Some('@'), true));
+        keyboard.hold(KEY_RIGHTALT, false);
+        assert_eq!(typed(&keyboard), (Some('2'), true));
+    }
+
+    #[test]
+    fn the_left_alt_without_modifiers_leaves_no_alt_on() {
+        let mut keyboard = keyboard("dk");
+        keyboard.hold(KEY_LEFTALT, true);
+        keyboard.hold(KEY_LEFTALT, false);
+        assert_eq!(typed(&keyboard), (Some('2'), false));
     }
 
     #[test]
