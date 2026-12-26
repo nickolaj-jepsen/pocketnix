@@ -110,4 +110,8 @@ type SessionInfo struct {
 	// End is the bytes of output the session has made: a reattach naming it
 	// as the offset gets only what follows.
 	End int64 `json:"end"`
+	// Idle says that the session is a shell waiting for a command, with
+	// nothing else running in it. One without it may be busy, or its agent
+	// may not know.
+	Idle bool `json:"idle,omitempty"`
 }

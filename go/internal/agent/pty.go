@@ -72,9 +72,12 @@ type session struct {
 	// profile and command are what the tab asked for, for a tab the app opens
 	// for the session after a restart.
 	profile, command string
-	cmd              *exec.Cmd
-	ptmx             *os.File
-	exited           chan struct{} // closed once the program is reaped
+	// shell is the file of the login shell the session is; nil for a program
+	// the profile or the tab named.
+	shell  os.FileInfo
+	cmd    *exec.Cmd
+	ptmx   *os.File
+	exited chan struct{} // closed once the program is reaped
 
 	mu     sync.Mutex
 	ring   ring
@@ -122,6 +125,11 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 		rejectErr(c, err)
 		return
 	}
+	var shell os.FileInfo
+	if prof.Command == "" {
+		// Now: an update of the guest can put another one there.
+		shell, _ = os.Stat(cmd.Path)
+	}
 	tab := newTabID()
 	// The compositor reads it from a client's environment to place its windows.
 	cmd.Env = append(cmd.Env, "POCKETNIX_TAB="+tab)
@@ -144,7 +152,7 @@ func (t *terminal) servePTY(c net.Conn, hello protocol.Hello, v int) {
 	}
 	// Without a reattach to come, the stream's end is its tab's.
 	legacy := hello.Features[protocol.FeatureTerminal] < protocol.TerminalReattachVersion
-	s := &session{id: tab, t: t, place: place, profile: prof.Name, command: hello.Command, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, life: newLifecycle(a, legacy)}
+	s := &session{id: tab, t: t, place: place, profile: prof.Name, command: hello.Command, shell: shell, cmd: cmd, ptmx: ptmx, exited: make(chan struct{}), ring: ring{size: SessionRing}, life: newLifecycle(a, legacy)}
 	t.add(s)
 	go s.run()
 	s.serve(a)
@@ -495,12 +503,14 @@ func (t *terminal) list(protocol.Request) (any, error) {
 	}
 	t.mu.Unlock()
 	out := protocol.Sessions{Type: protocol.TypeSessions, Sessions: []protocol.SessionInfo{}}
+	others := sessionsWithOthers()
 	for _, s := range all {
 		s.mu.Lock()
-		if s.life.refusal() == refusedNot {
-			out.Sessions = append(out.Sessions, protocol.SessionInfo{Tab: s.id, Profile: s.profile, Command: s.command, End: s.ring.end})
-		}
+		taken, end := s.life.refusal() != refusedNot, s.ring.end
 		s.mu.Unlock()
+		if !taken {
+			out.Sessions = append(out.Sessions, protocol.SessionInfo{Tab: s.id, Profile: s.profile, Command: s.command, End: end, Idle: s.atPrompt(others)})
+		}
 	}
 	sort.Slice(out.Sessions, func(i, j int) bool { return out.Sessions[i].Tab < out.Sessions[j].Tab })
 	return out, nil
