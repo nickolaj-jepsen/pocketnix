@@ -16,6 +16,8 @@ import dev.nickolaj.pocketnix.coreui.FnKeys
 import dev.nickolaj.pocketnix.coreui.KeyAction
 import dev.nickolaj.pocketnix.coreui.Modifier
 import dev.nickolaj.pocketnix.coreui.Modifiers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One view that shows a tab, always of the same engine: feeds it extra keys
@@ -255,6 +257,11 @@ internal class TerminalController(
         if (!keyboardAwaitsWindow && !taken) context.getSystemService(InputMethodManager::class.java)?.showSoftInput(v, 0)
     }
 
+    /** Returns once the window has the focus, which a menu has until it's gone from the screen, or after [WINDOW_MS]. */
+    suspend fun awaitWindow() {
+        withTimeoutOrNull(WINDOW_MS) { while (surface?.view?.hasWindowFocus() == false) delay(WINDOW_POLL_MS) }
+    }
+
     /**
      * Types [text] into the current tab as a paste (bracketed when the app
      * asked); [submit] presses Enter. False when no running session took it.
@@ -354,5 +361,7 @@ internal class TerminalController(
         const val MIN_TEXT_PX = 12
         const val MAX_TEXT_PX = 96
         const val TEXT_SIZE_DELAY_MS = 150L
+        const val WINDOW_MS = 500L
+        const val WINDOW_POLL_MS = 16L
     }
 }

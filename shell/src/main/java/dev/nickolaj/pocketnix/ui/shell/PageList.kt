@@ -139,7 +139,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
     LaunchedEffect(Unit) { enter.animateTo(1f, tween(LIST_ENTER_MS)) }
     val slidePx = with(density) { LIST_SLIDE_DP.dp.toPx() }
 
-    val edges = with(density) { Modifier.absolutePadding(left = place.left.toDp(), right = place.right.toDp(), bottom = place.bottom.toDp()) }
+    val edges = with(density) { Modifier.absolutePadding(left = place.left.toDp(), right = place.right.toDp(), bottom = (place.bottom + place.clear).toDp()) }
     Box(Modifier.fillMaxSize().then(with(density) { Modifier.padding(bottom = place.bottom.toDp()) })) {
         Box(
             Modifier

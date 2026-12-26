@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowKey
@@ -42,6 +43,7 @@ class FeatureUiContributionTest {
         private val dialogs = MutableStateFlow(emptyList<FeatureDialog>())
         private val prompts = MutableStateFlow(emptyList<RequirementPrompt>())
         private val windows = MutableStateFlow(WindowList())
+        val undo = MutableStateFlow<UndoOffer?>(null)
 
         override val ui = object : FeatureUi {
             override val banners = this@Fake.banners
@@ -50,6 +52,7 @@ class FeatureUiContributionTest {
             override val requirements = prompts
             override val windows = this@Fake.windows
             override val focusRequests = MutableStateFlow<WindowFocusRequest?>(null)
+            override val undo = this@Fake.undo
         }
 
         override fun attach(host: FeatureHost, scope: CoroutineScope) {
@@ -100,6 +103,17 @@ class FeatureUiContributionTest {
         assertEquals(everyKind(), harness.onHost { shown(ui) })
         harness.start(agent.dialer, listOf(one, two))
         awaitShown(ui, "one", "two")
+    }
+
+    @Test
+    fun anyFeaturesUndoIsOfferedUntilItEndsIt() {
+        val one = Fake("one")
+        val two = Fake("two")
+        val ui = mainUi(one, two)
+        two.undo.value = UndoOffer("undo of two") {}
+        harness.awaitTrue("the offer") { ui.undo.value?.text == "undo of two" }
+        two.undo.value = null
+        harness.awaitTrue("its end") { ui.undo.value == null }
     }
 
     @Test

@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.RequirementPrompt
+import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowList
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +45,10 @@ class MainUi(scope: CoroutineScope, contributors: List<FeatureUi>, order: MainUi
 
     /** Each contributor's window focus requests, apart so each keeps its own sequence. */
     val focusRequests: List<StateFlow<WindowFocusRequest?>> = contributors.map { it.focusRequests }
+
+    /** The first contributor's that has one. */
+    val undo: StateFlow<UndoOffer?> = combine(contributors.map { it.undo }) { now -> now.firstNotNullOfOrNull { it } }
+        .stateIn(scope, SharingStarted.Eagerly, contributors.firstNotNullOfOrNull { it.undo.value })
 
     private fun <T> union(scope: CoroutineScope, lists: List<StateFlow<List<T>>>, order: (List<T>) -> List<T> = { it }): StateFlow<List<T>> = combine(lists) { now -> order(now.flatMap { it }) }
         .stateIn(scope, SharingStarted.Eagerly, order(lists.flatMap { it.value }))

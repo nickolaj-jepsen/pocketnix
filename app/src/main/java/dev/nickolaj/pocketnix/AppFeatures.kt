@@ -326,12 +326,12 @@ internal class AppFeatures(
     fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
 
     /** Emits when [inUse] may have changed. */
-    val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.revision, backends.stripWindows) { _, _, _ -> }
+    val useChanges: Flow<*> = combine(terminal.tabs.tabs, terminal.tabs.closing, terminal.tabs.revision, backends.stripWindows) { _, _, _, _ -> }
 
     /** A terminal tab's session runs in the active guest, or a window of it is open. */
     fun inUse(): Boolean = terminalRuns() || windowTitles().isNotEmpty()
 
-    private fun terminalRuns() = terminal.tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
+    private fun terminalRuns() = terminal.tabs.open().any { it.kind is Tab.Kind.Pty && it.model.running }
 
     /**
      * [Vm.stopQuestion] for the active guest, [name], which the app has [power] over or not: only with it does a stop end

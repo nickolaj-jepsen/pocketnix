@@ -20,10 +20,16 @@ interface FeatureUi {
 
     /** The feature's latest request to focus a window in the strip; null before the first. */
     val focusRequests: StateFlow<WindowFocusRequest?>
+
+    /** What the person did last and can take back for a moment; null for nothing. The feature ends it itself. */
+    val undo: StateFlow<UndoOffer?>
 }
 
 /** A labelled action; [run] is called on the main thread. */
 data class UiAction(val label: String, val run: () -> Unit)
+
+/** Says in [text] what was done, which [undo], called on the main thread, takes back. One that came too late does nothing. */
+class UndoOffer(val text: String, val undo: () -> Unit)
 
 /** Visual emphasis of a [Banner]. */
 enum class BannerTone { NEUTRAL, ACCENT, ERROR }

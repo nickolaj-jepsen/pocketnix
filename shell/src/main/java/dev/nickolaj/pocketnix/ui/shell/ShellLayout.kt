@@ -50,17 +50,23 @@ internal fun lift(ime: Int, open: Int, footer: Int, gap: Int, below: Int = 0): L
 /** What's free below the page in front and the bar for the keyboard to cover: [coveredHeight]'s. Under a bar that stays, a [fullscreen] page ends where any other does. */
 internal fun freeUnder(fullscreen: Boolean, barStays: Boolean, normal: Sides, full: Sides): Int = if (fullscreen && !barStays) full.bottom else normal.bottom
 
-/** Where the list of pages is, in pixels: between the shell's sides, its lower edge [bottom] over the shell's, and at most [height] high. */
-internal data class ListPlace(val left: Int = 0, val right: Int = 0, val bottom: Int = 0, val height: Int = 0)
+/**
+ * Where the list of pages is, in pixels: between the shell's sides, its lower edge [clear] over [bottom], which is over the
+ * shell's, and at most [height] high. What's behind the list is dimmed down to [bottom].
+ */
+internal data class ListPlace(val left: Int = 0, val right: Int = 0, val bottom: Int = 0, val height: Int = 0, val clear: Int = 0)
 
 /**
  * The list stands on the bar, whose top is [bar] over the lower edge of a shell [height] high. Where that leaves less than
  * [LIST_LEAST_DP] under [pad]'s top, as in landscape with the keyboard open, it covers the bar and stands on [ime], the keyboard.
+ * On the bar it leaves [clear] free, for what else stands there.
  */
-internal fun listPlace(height: Int, pad: Sides, bar: Int, ime: Int, density: Float): ListPlace {
+internal fun listPlace(height: Int, pad: Sides, bar: Int, ime: Int, density: Float, clear: Int = 0): ListPlace {
     val room = height - pad.top
-    val bottom = if (room - bar >= LIST_LEAST_DP * density) bar else maxOf(ime, pad.bottom)
-    return ListPlace(pad.left, pad.right, bottom, (room - bottom).coerceAtLeast(0))
+    val onBar = room - bar >= LIST_LEAST_DP * density
+    val bottom = if (onBar) bar else maxOf(ime, pad.bottom)
+    val free = if (onBar) clear else 0
+    return ListPlace(pad.left, pad.right, bottom, (room - bottom - free).coerceAtLeast(0), free)
 }
 
 /** The list's last row and three pages, with what's around them. */

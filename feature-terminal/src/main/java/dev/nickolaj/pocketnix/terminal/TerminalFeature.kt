@@ -56,13 +56,15 @@ class TerminalFeature(
     /** Builds its part of the main screen; null for none. */
     uiOf: ((TerminalFeature) -> FeatureUi)? = null,
     /** Whether the guest may get its first tab unasked, for [GuestSessions]; [ensureTab] when that becomes true. */
-    firstTab: () -> Boolean = { true }
+    firstTab: () -> Boolean = { true },
+    /** How long [idle] waits for the agent, in ms. */
+    idleAnswerMs: Long = GuestSessions.IDLE_ANSWER_MS
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_TERMINAL
 
     /** The tabs' sessions in the guest. */
-    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId, firstTab)
+    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId, idleAnswerMs, firstTab)
 
     /** [GuestSessions.restored]. */
     val restored: StateFlow<Boolean> get() = sessions.restored
@@ -74,7 +76,7 @@ class TerminalFeature(
     private var stopped = false
 
     /** Whether the agent may still run the session of a tab whose stream was lost, for the next link to continue: a stop of the guest would end it. */
-    val runsDetached: Boolean get() = !stopped && tabs.all().any { it.session?.canContinue == true }
+    val runsDetached: Boolean get() = !stopped && tabs.open().any { it.session?.canContinue == true }
 
     private val _guest = MutableStateFlow(guestId())
 
@@ -158,6 +160,9 @@ class TerminalFeature(
 
     /** [GuestSessions.reopen]. */
     fun reopenTab(id: Int): Tab? = sessions.reopen(id)
+
+    /** [GuestSessions.idle]. */
+    suspend fun idle(tab: Tab): Boolean = sessions.idle(tab)
 
     /** Starts every ended terminal tab again, each in its place. */
     fun reopenEndedTabs() {

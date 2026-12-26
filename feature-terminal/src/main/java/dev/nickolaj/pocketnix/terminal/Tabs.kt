@@ -20,9 +20,12 @@ class Tab(
     val engine: TerminalEngine,
     /** What [model] runs on in the guest, across reattaches; null for the console. */
     val session: TabSession? = null,
-    /** How the tab came to be; a reopen keeps it. */
-    val origin: Origin = Origin.User
+    origin: Origin = Origin.User
 ) {
+    /** How the tab came to be; a reopen keeps it. */
+    var origin: Origin = origin
+        internal set
+
     sealed interface Kind {
         /** The hvc0 console: always there, never closed, the way in when the agent isn't. */
         data object Console : Kind
@@ -201,9 +204,10 @@ class Tabs(
         _revision.update { it + 1 }
     }
 
-    /** Asks the shell to show tab [id], picked by the person: with the keyboard, if it [types] in it at once. */
+    /** Asks the shell to show tab [id], picked by the person: with the keyboard, if it [types] in it at once. One that is [closing] stays. */
     fun select(id: Int, types: Boolean = false) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
+        if (_closing.value?.id == id) keep()
         if (id == console.id) _consoleOpen.value = true
         onSelectTab?.invoke(tab, types)
     }
@@ -220,6 +224,32 @@ class Tabs(
 
     private fun focusedTab(): Tab? = _tabs.value.firstOrNull { it.id == _focused.value }
 
+    private val _closing = MutableStateFlow<Tab?>(null)
+
+    /** The tab that [closeSoon] took off the screen: one of [tabs] still, with its session running, until [keep] or [settle]. */
+    val closing: StateFlow<Tab?> = _closing.asStateFlow()
+
+    /** Takes tab [id] off the screen as [close] does, to close at the next [settle]. There is one such tab: another closes now. */
+    fun closeSoon(id: Int) {
+        val tab = _tabs.value.firstOrNull { it.id == id } ?: return
+        if (tab.kind == Tab.Kind.Console || _closing.value?.id == id) return
+        settle()
+        _closing.value = tab
+        alerts?.seen(tab)
+        if (_focused.value == id) _focused.value = NO_TAB
+    }
+
+    /** The [closing] tab stays, in its place and without the focus. */
+    fun keep() {
+        _closing.value?.origin = Origin.Restored
+        _closing.value = null
+    }
+
+    /** Closes the [closing] tab. */
+    fun settle() {
+        close(_closing.value?.id ?: return)
+    }
+
     /** Closes tab [id]. What shows after it is the strip's to decide, reported back via [focusChanged]. */
     fun close(id: Int) {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return
@@ -227,6 +257,8 @@ class Tabs(
         tab.model.finish()
         tab.session?.closeForGood()
         _tabs.value -= tab
+        // After: before, it would be back for a moment.
+        if (_closing.value?.id == id) _closing.value = null
         alerts?.seen(tab)
         if (_focused.value == id) _focused.value = NO_TAB
     }
@@ -238,9 +270,10 @@ class Tabs(
 
     /**
      * Takes every terminal tab off the screen without closing its session: each ends as a lost link, which an agent that
-     * keeps sessions holds for a reattach, and none is closed for good, as [close] does.
+     * keeps sessions holds for a reattach, and none is closed for good, as [close] does. But the [closing] one is closed.
      */
     fun releaseAll() {
+        settle()
         val released = _tabs.value.filter { it.kind != Tab.Kind.Console }
         for (tab in released) tab.model.disconnect()
         _tabs.value -= released.toSet()
@@ -275,6 +308,9 @@ class Tabs(
     }
 
     fun all(): List<Tab> = _tabs.value
+
+    /** [all] but the [closing] one. */
+    fun open(): List<Tab> = _tabs.value.filter { it.id != _closing.value?.id }
 
     private inner class Events(private val model: TerminalModel) : TerminalModel.Listener {
         override fun screenChanged() {

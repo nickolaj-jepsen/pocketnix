@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Origin
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -29,6 +31,7 @@ class GuestSessions(
     private val appVersion: String,
     /** The active guest's id: whose agent a close is owed to. */
     private val guestId: () -> String,
+    private val idleAnswerMs: Long = IDLE_ANSWER_MS,
     /** Whether a guest left with no running tab gets one, asked each time; after a no, [ensureTab] is the caller's. */
     private val firstTab: () -> Boolean = { true }
 ) {
@@ -134,10 +137,12 @@ class GuestSessions(
     private suspend fun restore() {
         val dialer = reachable() ?: return
         val hadRunning = anyRunning()
+        val shown = tabs.all().mapTo(HashSet()) { it.agentId }
         // Before the list, which would give a closed tab's session a tab again.
         owed.deliver(guestId(), dialer)
         val live = try {
-            liveSessions()
+            // Not one whose tab closed while the agent answered.
+            liveSessions().filter { s -> s.tab !in shown || tabs.all().any { it.agentId == s.tab } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -168,20 +173,32 @@ class GuestSessions(
         return unshown.take(Wire.MAX_SESSIONS).count { open(Tab.Kind.Pty(it.profile.ifEmpty { "shell" }, it.command.ifEmpty { null }), it.tab, Origin.Restored) != null }
     }
 
-    private class Live(val tab: String, val profile: String, val command: String)
+    /** Whether the agent says that [tab]'s session is a shell at its prompt, with nothing else in it; false when it can't say, or not in time. */
+    suspend fun idle(tab: Tab): Boolean {
+        val id = tab.agentId
+        if (id.isEmpty() || !kept) return false
+        return withTimeoutOrNull(idleAnswerMs) {
+            runSuspendCatching { liveSessions().any { it.tab == id && it.idle } }.onFailure { Log.w(TAG, "idle: ${it.message}") }.getOrDefault(false)
+        } ?: false
+    }
+
+    private class Live(val tab: String, val profile: String, val command: String, val idle: Boolean)
 
     /** The agent's live sessions, in its order; an entry that isn't one, or is out of bounds, is left out. */
     private suspend fun liveSessions(): List<Live> {
         val a = control.call(JSONObject().put("type", Wire.TYPE_SESSIONS)).optJSONArray("sessions") ?: return emptyList()
         return (0 until a.length()).mapNotNull { i ->
             val s = a.optJSONObject(i) ?: return@mapNotNull null
-            val live = Live(s.optString("tab"), s.optString("profile"), s.optString("command"))
+            val live = Live(s.optString("tab"), s.optString("profile"), s.optString("command"), s.optBoolean("idle"))
             live.takeIf { it.tab.isNotEmpty() && it.tab.length <= MAX_TAB_ID_CHARS && it.profile.length <= MAX_PROFILE_CHARS && it.command.length <= MAX_COMMAND_CHARS }
         }
     }
 
     internal companion object {
         const val TAG = "GuestSessions"
+
+        /** The person waits for this one, and a page swiped away comes back by itself after `PageHolder`'s `REFUSED_MS`. */
+        const val IDLE_ANSWER_MS = 700L
 
         /** The longest session id, profile and command a sessions answer may give: anything longer is no session. */
         const val MAX_TAB_ID_CHARS = 128

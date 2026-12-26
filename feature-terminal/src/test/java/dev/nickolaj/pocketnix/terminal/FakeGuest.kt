@@ -39,8 +39,14 @@ internal class FakeGuest(
     /** The tab ids its sessions request lists as live. */
     @Volatile var live: List<String> = emptyList()
 
+    /** Those of [live] that it says are idle. */
+    @Volatile var idle: Set<String> = emptySet()
+
     /** The sessions request's whole answer, instead of [live]'s. */
     @Volatile var listing: JSONArray? = null
+
+    /** Holds the answers to its sessions requests, made up when they came, until it's down. */
+    @Volatile var holdList: CountDownLatch? = null
 
     /** Whether its sessions request is refused. */
     @Volatile var listFails = false
@@ -83,7 +89,8 @@ internal class FakeGuest(
                             c.send(JSONObject().put("type", Wire.TYPE_ERROR).put("id", req.getInt("id")).put("code", Wire.CODE_BUSY).put("message", "busy"))
                             continue
                         }
-                        val sessions = listing ?: JSONArray(live.map { JSONObject().put("tab", it).put("profile", "shell").put("end", 0) })
+                        val sessions = listing ?: JSONArray(live.map { JSONObject().put("tab", it).put("profile", "shell").put("end", 0).apply { if (it in idle) put("idle", true) } })
+                        holdList?.await()
                         c.send(JSONObject().put("type", Wire.TYPE_SESSIONS).put("id", req.getInt("id")).put("sessions", sessions))
                     }
                 }.apply { isDaemon = true }.start()

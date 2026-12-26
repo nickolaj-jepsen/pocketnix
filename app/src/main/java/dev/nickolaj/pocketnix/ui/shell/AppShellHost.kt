@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -29,6 +30,7 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
     override val shellEdges: StateFlow<Boolean> = vm.settings.flow(KnobRegistry.shellEdges)
     override val dialogs: StateFlow<List<FeatureDialog>> get() = vm.ui.dialogs
     override val menuEntries: StateFlow<List<MenuEntry>> get() = vm.ui.menuEntries
+    override val undo: StateFlow<UndoOffer?> get() = vm.ui.undo
     override val guestName: StateFlow<String> = vm.active.guest
         .map { it.name }
         .stateIn(scope, SharingStarted.Eagerly, vm.active.guest.value.name)

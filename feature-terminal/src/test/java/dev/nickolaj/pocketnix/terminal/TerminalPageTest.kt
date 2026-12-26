@@ -21,6 +21,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,6 +130,21 @@ class TerminalPageTest {
         val before = engine.made.single().draws
         page.flags(focused)
         assertEquals(before, engine.made.single().draws)
+    }
+
+    @Test
+    fun aMenuOverThePageIsWaitedForButNotForGood() {
+        val tab = open()
+        val other = open()
+        page(tab).flags(focused)
+        val surface = engine.made.single()
+        val waiting = scope.launch { screen.awaitWindow(tab.id) }
+        assertTrue(waiting.isActive)
+        surface.windowFocus = true
+        runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { waiting.join() } }
+        surface.windowFocus = false
+        assertTrue("a page nobody works in", scope.launch { screen.awaitWindow(other.id) }.isCompleted)
+        runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { screen.awaitWindow(tab.id) } }
     }
 
     @Test

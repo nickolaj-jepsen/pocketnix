@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,6 +72,54 @@ class TabsPickTest {
         tabs.close(first.id)
         assertEquals(Tabs.NO_TAB, tabs.focused.value)
         assertTrue(last.attention)
+    }
+
+    @Test
+    fun aTabThatIsClosingLosesTheFocusAndItsAlertAndRunsOn() {
+        val seen = ArrayList<Tab>()
+        tabs.alerts = object : Tabs.Alerts {
+            override fun alert(tab: Tab, watched: Boolean, screenShown: Boolean, title: String?, body: String?) = Unit
+
+            override fun seen(tab: Tab) {
+                seen += tab
+            }
+        }
+        val tab = open()
+        tabs.focusChanged(tab.id)
+        tabs.closeSoon(tab.id)
+        assertEquals(listOf(tab), seen)
+        assertEquals(Tabs.NO_TAB, tabs.focused.value)
+        assertSame(tab, tabs.closing.value)
+        assertTrue(tab in tabs.all() && tab.model.running)
+        assertFalse(tab in tabs.open())
+        tabs.settle()
+        assertNull(tabs.closing.value)
+        assertFalse(tab in tabs.all())
+    }
+
+    @Test
+    fun aKeptTabComesBackWithoutTheFocusThatANewOneTakes() {
+        val tab = open(Origin.User)
+        tabs.closeSoon(tab.id)
+        tabs.keep()
+        assertNull(tabs.closing.value)
+        assertEquals(Origin.Restored, tab.origin)
+    }
+
+    @Test
+    fun aSelectedTabIsClosingNoMore() {
+        val tab = open()
+        tabs.closeSoon(tab.id)
+        tabs.select(tab.id)
+        assertNull(tabs.closing.value)
+        tabs.settle()
+        assertTrue(tab in tabs.all())
+    }
+
+    @Test
+    fun theConsoleIsNeverClosing() {
+        tabs.closeSoon(tabs.console.id)
+        assertNull(tabs.closing.value)
     }
 
     @Test

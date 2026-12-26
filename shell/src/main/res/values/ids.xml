@@ -7,5 +7,6 @@
     <item name="shell_footer" type="id" />
     <item name="shell_banners" type="id" />
     <item name="shell_list" type="id" />
+    <item name="shell_undo" type="id" />
     <item name="shell_dialogs" type="id" />
 </resources>

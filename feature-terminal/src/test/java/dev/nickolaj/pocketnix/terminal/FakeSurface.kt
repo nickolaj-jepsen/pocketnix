@@ -16,7 +16,11 @@ internal class FakeSurface(
     var textPx = 0
     var selecting = false
 
+    @Volatile var windowFocus = false
+
     override val view: View = object : View(ContextWrapper(null)) {
+        override fun hasWindowFocus() = windowFocus
+
         override fun invalidate() {
             repaints++
         }

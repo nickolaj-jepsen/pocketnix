@@ -114,6 +114,22 @@ class GuestSessionsTest {
     }
 
     @Test
+    fun aTabClosedWhileTheSessionsAreListedStaysClosed() {
+        val guest = guest(tabIds = listOf("s-1", "s-2"))
+        connect(guest)
+        val tab = opened(guest)
+        opened(guest)
+        guest.live = listOf("s-1", "s-2")
+        guest.holdList = CountDownLatch(1)
+        linkUp()
+        harness.awaitTrue("the request") { guest.listed.get() > 0 }
+        harness.onHost { tabs.close(tab.id) }
+        guest.holdList!!.countDown()
+        harness.awaitTrue("the restore") { sessions.restored.value }
+        assertEquals(listOf("s-2"), ptyTabs().map { it.agentId })
+    }
+
+    @Test
     fun droppedTabsContinueInPlaceAndOnlyUnshownSessionsGetNewTabs() {
         val guest = guest()
         connect(guest)

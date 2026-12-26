@@ -118,6 +118,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private var ui by mutableStateOf(ShellUiState())
     private var gap by mutableIntStateOf(0)
     private var listPlace by mutableStateOf(ListPlace())
+
+    /** What the list leaves free over the bar for [undo]. */
+    private var listClears = 0
     private val leftTyping = LeftTyping()
 
     /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
@@ -271,6 +274,10 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     // Separate ComposeViews: listView hides pane/footer/banners from TalkBack, and barView/footer translate independently with the IME.
     private val banners = composed(R.id.shell_banners) { host.BannerOverlayContent(Modifier.fillMaxWidth()) }
     private val listView = composed(R.id.shell_list) { if (ui.list) PageList(host, listPlace, listActions) }
+    private val undo = composed(R.id.shell_undo) {
+        val offer by host.undo.collectAsState()
+        UndoBar(offer)
+    }
     private val dialogs = composed(R.id.shell_dialogs) { Dialogs() }
 
     init {
@@ -283,6 +290,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // Over the bar too, which it leaves free where it can.
         addView(listView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         listView.visibility = GONE
+        // Over the list, where a page can close too.
+        addView(undo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         // Dialogs have windows of their own.
         addView(dialogs, LayoutParams(0, 0))
         pane.addView(paneContent)
@@ -291,6 +300,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         footer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             // Not now: it lays the page in front out again, and this is a layout.
             if (bottom - top != oldBottom - oldTop) post { guard("shell: the footer's height") { update() } }
+        }
+        undo.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (ui.list && bottom - top != oldBottom - oldTop) post { guard("shell: the undo's height") { lift() } }
         }
         setWindowInsetsAnimationCallback(KeyboardMotion())
         controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -395,6 +407,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // The toolbar and the handles are in windows of their own, which would stay over the list.
         if (open) page?.endSelection()
         ui = ui.setList(open)
+        listClears = 0
         listView.visibility = if (open) VISIBLE else GONE
         // A screen reader is to stay in the list and on the bar. The strip itself is no thing to it either way.
         val behind = if (open) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -550,6 +563,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             barView.margins(normal.padding.left, 0, normal.padding.right, 0),
             footer.margins(normal.padding.left, 0, normal.padding.right, 0),
             banners.margins(now.padding.left, now.padding.top, now.padding.right, 0),
+            undo.margins(normal.padding.left, 0, normal.padding.right, bottom),
             arrangeOverview(height)
         )
         if (true in placed) requestLayout()
@@ -577,7 +591,12 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         val up = lift(keyboard.now, keyboard.open, footerHeight, normal.padding.bottom, below = if (chrome.passing) barHeight + normal.padding.bottom else 0)
         barView.translationY = -up.bar.toFloat()
         footer.translationY = -up.footer.toFloat()
-        if (ui.list) listPlace = listPlace(height, normal.padding, normal.padding.bottom + barHeight + up.bar, keyboard.now, density)
+        // Not with a bar that leaves the screen.
+        undo.translationY = -up.bar.coerceAtLeast(0).toFloat()
+        if (!ui.list) return
+        // Not less again: the rows would move under a finger once the offer is over.
+        listClears = maxOf(listClears, undo.height)
+        listPlace = listPlace(height, normal.padding, normal.padding.bottom + barHeight + up.bar, keyboard.now, density, listClears)
     }
 
     /** Whether they're others than before, and so the shell is to be laid out: this doesn't ask for it, as it may be in one. */

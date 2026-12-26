@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.terminal
 
 import android.content.Context
 import android.util.Log
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
@@ -241,6 +242,10 @@ class TerminalActions(
     private val control: ControlChannel,
     private val links: TerminalLinks
 ) {
+    /** How long the person gets to take something back: longer where Android's accessibility settings say so. */
+    fun undoMs(): Long = context.getSystemService(AccessibilityManager::class.java)
+        ?.getRecommendedTimeoutMillis(UNDO_MS, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)?.toLong() ?: UNDO_MS.toLong()
+
     /** Opens a link printed in a tab, if it is one Android may: see [classifyLink]. */
     fun open(url: String) = guard("opening $url") {
         when (val target = classifyLink(url, control.config.value?.hostname?.ifEmpty { null })) {
@@ -311,5 +316,6 @@ class TerminalActions(
 
     private companion object {
         const val TAG = "TerminalActions"
+        const val UNDO_MS = 5_000
     }
 }

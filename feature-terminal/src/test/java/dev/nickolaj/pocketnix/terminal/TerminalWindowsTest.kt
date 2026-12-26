@@ -20,6 +20,8 @@ import dev.nickolaj.pocketnix.coreui.ShellPage
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.After
@@ -46,7 +48,8 @@ class TerminalWindowsTest {
         "test",
         { null },
         {},
-        guestId = { active?.first ?: "A" }
+        guestId = { active?.first ?: "A" },
+        idleAnswerMs = FeatureHarness.TIMEOUT_MS
     )
     private val tabs = feature.tabs
     private val settings = TerminalSettings(
@@ -54,7 +57,9 @@ class TerminalWindowsTest {
         Knob("textSize", KnobType.INT, 20, Visibility.Always, KnobScope.LIVE, perGuest = false),
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { 1f }) }
+
+    @Volatile private var undoMs = 60_000L
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { 1f }, { undoMs }) }
 
     @After
     fun tearDown() {
@@ -209,7 +214,7 @@ class TerminalWindowsTest {
         val tab = harness.onHost { tabs.open(Tab.Kind.Pty("shell"), backend) }
         val w = await("the tab") { it.entries.isNotEmpty() }.entries.single()
         harness.onHost { w.close!!() }
-        assertEquals(1, harness.onHost { ui.dialogs.value.size })
+        harness.awaitTrue("the question") { ui.dialogs.value.size == 1 }
         assertEquals(1, list().entries.size)
         harness.onHost {
             backend.sink.onExit(0, null)
@@ -218,6 +223,134 @@ class TerminalWindowsTest {
         }
         await("the close") { it.entries.isEmpty() }
         assertNull(harness.failures.poll())
+    }
+
+    /** Two terminals, whose agent says that their shells wait at the prompt, but not those of [busy]. */
+    private fun twoShells(busy: Set<String> = emptySet()): FakeGuest {
+        val guest = guest().apply {
+            live = listOf("s-1", "s-2")
+            idle = setOf("s-1", "s-2") - busy
+        }
+        start(guest)
+        await("the restore") { it.complete && it.entries.size == 2 }
+        return guest
+    }
+
+    private fun WindowList.saved() = entries.map { it.saved }
+
+    private fun entry(saved: String) = list().entries.single { it.saved == saved }
+
+    private fun close(saved: String) = entry(saved).let { harness.onHost { it.close!!() } }
+
+    private fun undo() = harness.onHost { ui.undo.value!!.undo() }
+
+    @Test
+    fun anIdleShellClosesWithoutAskingAndItsPlaceIsKept() {
+        val guest = twoShells()
+        close("s-1")
+        val now = await("the close") { it.entries.size == 1 }
+        assertEquals(listOf("s-2"), now.saved())
+        assertEquals(setOf("s-1"), now.away)
+        assertEquals(0, harness.onHost { ui.dialogs.value.size })
+        harness.awaitTrue("the offer") { ui.undo.value?.text == "Closed shell" }
+        assertTrue("its session runs on", guest.closes.isEmpty())
+    }
+
+    @Test
+    fun anUndoneCloseBringsTheTerminalBack() {
+        val guest = twoShells()
+        val before = entry("s-1")
+        close("s-1")
+        harness.awaitTrue("the offer") { ui.undo.value != null }
+        undo()
+        await("its return") { it.entries.size == 2 }
+        val after = entry("s-1")
+        assertEquals(before.key, after.key)
+        assertSame(before.page, after.page)
+        assertEquals(emptySet<String>(), list().away)
+        harness.awaitTrue("the offer's end") { ui.undo.value == null }
+        assertTrue(guest.closes.isEmpty())
+        assertNull("nobody was at it", ui.focusRequests.value)
+    }
+
+    @Test
+    fun aTerminalThatWasInFrontIsInFrontAgainAfterAnUndo() {
+        twoShells()
+        val entry = entry("s-1")
+        harness.onHost { (entry.page as ShellPage).open(ContextWrapper(null), NoHost).flags(PageFlags(focused = true, visible = true)) }
+        close("s-1")
+        harness.awaitTrue("the offer") { ui.undo.value != null }
+        undo()
+        await("its return") { it.entries.size == 2 }
+        assertEquals(entry.key, ui.focusRequests.value?.key)
+    }
+
+    @Test
+    fun aCloseNobodyUndoesEndsTheSession() {
+        undoMs = 1
+        val guest = twoShells()
+        close("s-1")
+        assertEquals("s-1", guest.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        await("its place's end") { it.away.isEmpty() && it.entries.size == 1 }
+        harness.awaitTrue("the offer's end") { ui.undo.value == null }
+    }
+
+    @Test
+    fun theNextCloseEndsTheOneBefore() {
+        val guest = twoShells()
+        close("s-1")
+        harness.awaitTrue("the offer") { ui.undo.value != null }
+        val first = ui.undo.value!!
+        close("s-2")
+        assertEquals("s-1", guest.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
+        assertEquals(setOf("s-2"), await("the second close") { it.entries.isEmpty() }.away)
+        harness.onHost { first.undo() }
+        assertEquals("an old offer brings nothing back", emptyList<String>(), list().saved())
+    }
+
+    @Test
+    fun aBusyShellAsks() {
+        twoShells(busy = setOf("s-1"))
+        close("s-1")
+        harness.awaitTrue("the question") { ui.dialogs.value.size == 1 }
+        assertEquals(listOf("s-1", "s-2"), list().saved())
+        assertNull(ui.undo.value)
+    }
+
+    @Test
+    fun anAgentThatCannotListItsSessionsLeavesTheQuestion() {
+        val guest = twoShells()
+        guest.listFails = true
+        close("s-1")
+        harness.awaitTrue("the question") { ui.dialogs.value.size == 1 }
+        assertEquals(listOf("s-1", "s-2"), list().saved())
+    }
+
+    @Test
+    fun aTerminalWhoseLinkDropsBeforeTheAgentAnswersAsks() {
+        val guest = twoShells(busy = setOf("s-1"))
+        val tab = harness.onHost { tabs.all().first { it.agentId == "s-1" } }
+        val asked = guest.listed.get()
+        guest.holdList = CountDownLatch(1)
+        close("s-1")
+        harness.awaitTrue("the agent is asked") { guest.listed.get() > asked }
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the lost stream") {
+            tab.drainOutput()
+            tab.ended
+        }
+        guest.holdList!!.countDown()
+        harness.awaitTrue("the question") { ui.dialogs.value.size == 1 }
+        assertTrue(harness.onHost { tab in tabs.all() })
+    }
+
+    @Test
+    fun aSwitchOfGuestClosesWhatWaitedForAnUndo() {
+        val guest = twoShells()
+        close("s-1")
+        harness.awaitTrue("the offer") { ui.undo.value != null }
+        harness.onHost { tabs.releaseAll() }
+        assertEquals("s-1", guest.closes.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS))
     }
 
     private fun lost(): Tab {

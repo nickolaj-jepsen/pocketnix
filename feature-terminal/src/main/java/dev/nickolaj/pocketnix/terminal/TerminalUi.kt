@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
+import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowFocusRequest
 import dev.nickolaj.pocketnix.core.WindowFocusRequests
@@ -19,12 +20,16 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.ShellPage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 const val RENAME = "Rename…"
 private const val NEW_TAB = "New tab"
@@ -107,12 +112,14 @@ fun terminalMenuEntries(
 class TerminalUi(
     private val feature: TerminalFeature,
     private val control: ControlChannel,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     settings: TerminalSettings,
     private val actions: TerminalActions,
     /** The active engine's. */
     private val capabilities: StateFlow<EngineCapabilities>,
-    density: (Context) -> Float = { it.resources.displayMetrics.density }
+    density: (Context) -> Float = { it.resources.displayMetrics.density },
+    /** How long a closed terminal can come back, in ms. */
+    private val undoMs: () -> Long = actions::undoMs
 ) : NoFeatureUi() {
     private val tabs = feature.tabs
     private val open = OpenDialogs()
@@ -171,25 +178,28 @@ class TerminalUi(
     private val pages = HashMap<Int, ShellPage>()
 
     // Read here and not from what the flows hand over, which can be from different moments: a complete list of older tabs would lose places.
-    override val windows: StateFlow<WindowList> = combine(listOf(tabs.tabs, tabs.revision, tabs.consoleOpen, feature.restored, feature.guest, capabilities)) { windowList() }
+    override val windows: StateFlow<WindowList> = combine(listOf(tabs.tabs, tabs.closing, tabs.revision, tabs.consoleOpen, feature.restored, feature.guest, capabilities)) { windowList() }
         .stateIn(scope, SharingStarted.Eagerly, WindowList())
 
     private fun windowList(): WindowList {
         val all = tabs.all()
         pages.keys.retainAll(all.mapTo(HashSet()) { it.id })
         screen.keepDrafts(all)
+        val closing = tabs.closing.value
         val host = feature.guest.value
         // A local VM behind another guest keeps its console, which isn't that guest's.
         val consoleShows = tabs.consoleOpen.value && capabilities.value.console
         return WindowList(
             host = host,
             kinds = setOf(WindowKind.TERMINAL, WindowKind.CONSOLE),
-            entries = all.mapNotNull { tab ->
+            entries = all.filter { it.id != closing?.id }.mapNotNull { tab ->
                 when (tab.kind) {
                     Tab.Kind.Console -> window(tab, windowKeyOf(tab, host)).takeIf { consoleShows }
                     is Tab.Kind.Pty -> window(tab, windowKeyOf(tab, host))
                 }
             },
+            // Its place is still there for an undo.
+            away = setOfNotNull(closing?.agentId),
             complete = feature.restored.value
         )
     }
@@ -238,8 +248,57 @@ class TerminalUi(
     // An agent not heard from yet counts as one that does.
     private fun ControlChannel.Link.servesTerminal() = (this as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_TERMINAL) != false
 
+    // The tabs whose close waits for the agent.
+    private val asking = HashSet<Int>()
+
     private fun close(tab: Tab) {
         if (!tab.model.running) return tabs.close(tab.id)
+        if (!asking.add(tab.id)) return
+        scope.launch {
+            val idle = try {
+                // A page that goes under a menu takes the keyboard with it: Android gives nothing the input before the window has the focus.
+                feature.idle(tab).also { if (it) screen.awaitWindow(tab.id) }
+            } finally {
+                asking -= tab.id
+            }
+            guard("closing the terminal") {
+                when {
+                    tab !in tabs.all() -> {}
+
+                    // One whose link dropped meanwhile may still be busy in the guest.
+                    !tab.model.running && (idle || tab.session?.canContinue != true) -> tabs.close(tab.id)
+
+                    idle -> closeSoon(tab)
+
+                    else -> confirmClose(tab)
+                }
+            }
+        }
+    }
+
+    private var wasInFront = false
+    private var settling: Job? = null
+
+    private fun closeSoon(tab: Tab) {
+        wasInFront = screen.isFocused(tab.id)
+        tabs.closeSoon(tab.id)
+        settling?.cancel()
+        settling = scope.launch {
+            delay(undoMs())
+            tabs.settle()
+        }
+    }
+
+    override val undo: StateFlow<UndoOffer?> = tabs.closing.map { tab -> tab?.let { UndoOffer("Closed ${it.title}") { takeBack(it) } } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    private fun takeBack(tab: Tab) {
+        if (tabs.closing.value !== tab) return
+        // Selected, it has the focus again too.
+        if (wasInFront) tabs.select(tab.id) else tabs.keep()
+    }
+
+    private fun confirmClose(tab: Tab) {
         open.show("terminal.close") { dismiss ->
             ComposeContent { ConfirmDialog("Close ${tab.title}? What runs in it gets a hangup.", dismiss, confirmLabel = "Close", destructive = true) { tabs.close(tab.id) } }
         }

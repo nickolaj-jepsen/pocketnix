@@ -114,6 +114,11 @@ internal class TerminalPages(
     /** Whether tab [tab]'s page is the one the person works in. */
     fun isFocused(tab: Int): Boolean = focusedPage?.tab == tab
 
+    /** Waits for a menu over tab [tab]'s page to be gone, if that's the one the person works in. */
+    suspend fun awaitWindow(tab: Int) {
+        focusedPage?.takeIf { it.tab == tab }?.controller?.awaitWindow()
+    }
+
     fun pageFocused(page: TerminalPage) {
         focusedPage = page
         controller = page.controller

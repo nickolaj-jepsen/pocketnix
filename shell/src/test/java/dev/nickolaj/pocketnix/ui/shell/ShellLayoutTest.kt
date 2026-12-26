@@ -99,8 +99,16 @@ class ShellLayoutTest {
     }
 
     @Test
+    fun theListMakesRoomOverTheBarAndWhatIsBehindItIsDimmedThereToo() {
+        val pad = Sides(top = 50, bottom = 100)
+        assertEquals(ListPlace(bottom = 268, height = 1554, clear = 128), listPlace(2000, pad, bar = 268, ime = 0, density = 2f, clear = 128))
+        assertEquals("which never takes it off the bar", ListPlace(bottom = 268, height = 354, clear = 128), listPlace(800, pad, bar = 268, ime = 0, density = 2f, clear = 128))
+    }
+
+    @Test
     fun onALowScreenTheListCoversTheBar() {
         val pad = Sides(top = 50, bottom = 100)
+        assertEquals("and makes no room", ListPlace(bottom = 500, height = 450), listPlace(1000, pad, bar = 800, ime = 500, density = 2f, clear = 128))
         assertEquals("down to the keyboard", ListPlace(bottom = 500, height = 450), listPlace(1000, pad, bar = 800, ime = 500, density = 2f))
         assertEquals("or to Android's own bar", ListPlace(bottom = 100, height = 350), listPlace(500, pad, bar = 268, ime = 0, density = 2f))
     }

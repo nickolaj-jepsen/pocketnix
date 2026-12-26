@@ -116,6 +116,11 @@ same way.
   Back never closes a window or reaches the app in it.
 - A notification that brings pocketnix to the front starts afresh: Back from what it
   opened leaves again. So does a restart of the app.
+- Closing a terminal asks first while something runs in it. A shell that waits at its prompt
+  with nothing in the background closes at once, and **Undo** over the bar brings it back for a
+  few seconds, in its place and as it was. Whether one waits is the guest's to say, and it goes
+  by the marks of [`terminal.shellIntegration`](options.md): without them, or an answer, you
+  get the question.
 - When the page in front closes, you are back where you were too, or on its neighbour if
   that was nowhere. In the overview it's always the neighbour.
 - In the overview Back returns to the page you opened it from, wherever you have looked

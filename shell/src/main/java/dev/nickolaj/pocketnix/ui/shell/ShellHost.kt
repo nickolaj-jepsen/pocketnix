@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.core.UndoOffer
 import dev.nickolaj.pocketnix.coreui.WindowIcons
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,6 +16,9 @@ interface ShellHost {
     val shellEdges: StateFlow<Boolean>
     val dialogs: StateFlow<List<FeatureDialog>>
     val menuEntries: StateFlow<List<MenuEntry>>
+
+    /** What the person can take back now, shown over the bar. */
+    val undo: StateFlow<UndoOffer?>
     val guestName: StateFlow<String>
     val guestStatus: StateFlow<GuestStatus>
     val canNewTerminal: StateFlow<Boolean>

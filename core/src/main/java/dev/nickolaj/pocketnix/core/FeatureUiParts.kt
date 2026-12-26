@@ -13,6 +13,7 @@ open class NoFeatureUi : FeatureUi {
     override val requirements: StateFlow<List<RequirementPrompt>> = MutableStateFlow(emptyList())
     override val windows: StateFlow<WindowList> = MutableStateFlow(WindowList())
     override val focusRequests: StateFlow<WindowFocusRequest?> = MutableStateFlow(null)
+    override val undo: StateFlow<UndoOffer?> = MutableStateFlow(null)
 }
 
 /** The monotonic stream of a feature's [WindowFocusRequest]s, backing [FeatureUi.focusRequests]. */
