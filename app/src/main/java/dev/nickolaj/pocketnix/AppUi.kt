@@ -70,6 +70,10 @@ const val BANNER_JOBS = "app.jobs"
 /** The label of what opens the console, in the menu and on a banner. */
 internal const val ACTION_CONSOLE = "Console"
 
+/** What starts a guest whose last start failed, and what connects a machine. */
+internal const val ACTION_TRY_AGAIN = "Try again"
+internal const val ACTION_CONNECT = "Connect"
+
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
 internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
 
@@ -154,7 +158,11 @@ internal fun appBanners(
     showConsole: () -> Unit = {},
     bootMenu: () -> Unit = {},
     reviewHostKey: () -> Unit = {},
-    copySshKey: () -> Unit = {}
+    copySshKey: () -> Unit = {},
+    /** Starts the guest, or connects; null while it lacks something it needs. */
+    start: (() -> Unit)? = null,
+    /** Dials a machine again at once. */
+    retry: () -> Unit = {}
 ): List<Banner> = buildList {
     val console = UiAction(ACTION_CONSOLE, showConsole).takeIf { capabilities.console }
     val hostKey = link.hostKey
@@ -162,9 +170,9 @@ internal fun appBanners(
         val tone = if (hostKey.pinned == null) BannerTone.ACCENT else BannerTone.ERROR
         add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey)), tone = tone))
     } else if (phase is VmPhase.Failed) {
-        add(Banner(BANNER_FAILED, phase.message, listOfNotNull(console, UiAction("Copy key", copySshKey).takeIf { link.keyRefused }), tone = BannerTone.ERROR))
+        add(Banner(BANNER_FAILED, phase.message, listOfNotNull(start?.let { UiAction(ACTION_TRY_AGAIN, it) }, console, UiAction("Copy key", copySshKey).takeIf { link.keyRefused }), tone = BannerTone.ERROR))
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
-        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals."))
+        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals.", listOfNotNull(start?.let { UiAction(ACTION_CONNECT, it) })))
     }
     if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries.", tone = BannerTone.ERROR))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
@@ -173,7 +181,7 @@ internal fun appBanners(
             add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console shows the boot.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
-            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", tone = BannerTone.ERROR))
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction("Retry", retry)), tone = BannerTone.ERROR))
         }
     }
 }
@@ -256,7 +264,7 @@ class AppUi(
 
     private val remoteSignals = combine(hostKey.pending, vm.active.keyRefused, vm.active.dialFailure, ::RemoteSignals)
 
-    private val ownBanners = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, combine(remoteSignals, hasCheckpoint, ::Pair)) { refused, state, status, engine, (signals, checkpoint) ->
+    private val ownBanners = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, combine(remoteSignals, hasCheckpoint, verdict, ::Triple)) { refused, state, status, engine, (signals, checkpoint, verdict) ->
         appBanners(
             refused,
             state.up(),
@@ -268,7 +276,9 @@ class AppUi(
             showConsole = showConsole,
             bootMenu = vm::restartWithBootMenu,
             reviewHostKey = hostKey::review,
-            copySshKey = ::copySshKey
+            copySshKey = ::copySshKey,
+            start = { vm.start() }.takeIf { verdict.unmet.isEmpty() },
+            retry = vm::retryNow
         )
     }
 

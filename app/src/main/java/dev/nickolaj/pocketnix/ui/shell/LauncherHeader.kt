@@ -1,6 +1,8 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.ACTION_CONNECT
 import dev.nickolaj.pocketnix.ACTION_CONSOLE
+import dev.nickolaj.pocketnix.ACTION_TRY_AGAIN
 import dev.nickolaj.pocketnix.BANNER_FAILED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
@@ -27,7 +29,7 @@ internal data class LauncherHeader(
     val failure: String? = null,
     /** What there is to do about [failure] beside the page's own buttons. */
     val failureActions: List<UiAction> = emptyList(),
-    /** The other banners, whose way to the console is a button of the page's. */
+    /** The other banners, without the actions the page has buttons for. */
     val banners: List<Banner> = emptyList(),
     /** What the guest needs before it can start is to show. */
     val needs: Boolean = false,
@@ -43,6 +45,9 @@ internal enum class Light { OFF, BUSY, ON, FAILED }
 
 /** An app on its way, or why it isn't. [id] is its [Opening]'s. */
 internal data class LaunchLine(val id: String, val app: String, val status: SplashStatus)
+
+/** The banners' actions that are buttons of the page's too. */
+private val OWN_BUTTONS = setOf(ACTION_CONSOLE, ACTION_TRY_AGAIN, ACTION_CONNECT)
 
 internal fun launcherHeader(
     status: GuestStatus,
@@ -64,7 +69,7 @@ internal fun launcherHeader(
     val phase = status.phase
     val needs = showsRequirements(phase, missing)
     val running = phase is VmPhase.Running
-    val (failed, others) = banners.map { b -> b.copy(actions = b.actions.filter { it.label != ACTION_CONSOLE }) }.partition { it.id == BANNER_FAILED }
+    val (failed, others) = banners.map { b -> b.copy(actions = b.actions.filter { it.label !in OWN_BUTTONS }) }.partition { it.id == BANNER_FAILED }
     return LauncherHeader(
         status = when {
             phase is VmPhase.Failed -> if (status.boots) "The VM failed" else "Connecting failed"
@@ -79,8 +84,8 @@ internal fun launcherHeader(
         },
         start = when {
             !phase.off || needs -> null
-            phase is VmPhase.Failed -> "Try again"
-            else -> if (status.boots) "Start" else "Connect"
+            phase is VmPhase.Failed -> ACTION_TRY_AGAIN
+            else -> if (status.boots) "Start" else ACTION_CONNECT
         },
         stop = if (phase.off || phase == VmPhase.Stopping) {
             null

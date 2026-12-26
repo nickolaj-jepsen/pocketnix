@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import dev.nickolaj.pocketnix.BANNER_AGENT_LATE
 import dev.nickolaj.pocketnix.BANNER_FAILED
+import dev.nickolaj.pocketnix.BANNER_NOT_CONNECTED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Requirement
@@ -124,7 +125,7 @@ class LauncherHeaderTest {
 
     @Test
     fun aFailureIsSaidOnceAndKeepsWhatIsToDoAboutIt() {
-        val h = header(VmPhase.Failed("refused"), banners = listOf(Banner(BANNER_FAILED, "refused", listOf("Console", "Copy key").map { UiAction(it) {} }), Banner("other", "other")))
+        val h = header(VmPhase.Failed("refused"), banners = listOf(Banner(BANNER_FAILED, "refused", listOf("Try again", "Console", "Copy key").map { UiAction(it) {} }), Banner("other", "other")))
         assertEquals("refused", h.failure)
         assertEquals(listOf("Copy key"), h.failureActions.map { it.label })
         assertEquals(listOf("other"), h.banners.map { it.id })
@@ -137,11 +138,13 @@ class LauncherHeaderTest {
         assertEquals(listOf(BANNER_AGENT_LATE to listOf("Boot menu")), shown.map { b -> b.id to b.actions.map { it.label } })
     }
 
-    /** The page has a button for that. */
     @Test
-    fun noBannerOffersTheConsoleASecondTime() {
+    fun noBannerOffersWhatThePageHasAButtonFor() {
         val h = header(VmPhase.AgentLate, banners = listOf(Banner(BANNER_AGENT_LATE, "late", listOf("Console", "Boot menu").map { UiAction(it) {} })))
         assertEquals(listOf("Boot menu"), h.banners.single().actions.map { it.label })
+        val off = header(VmPhase.Stopped, boots = false, banners = listOf(Banner(BANNER_NOT_CONNECTED, "off", listOf(UiAction("Connect") {}))))
+        assertEquals("Connect", off.start)
+        assertEquals(emptyList<UiAction>(), off.banners.single().actions)
     }
 
     @Test

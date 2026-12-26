@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
@@ -133,12 +134,14 @@ class RemoteUiTest {
     private val remote = EngineCapabilities.REMOTE
     private val local = AvfEngine.CAPABILITIES
 
-    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, link: RemoteSignals = RemoteSignals()) = appBanners(false, true, phase, capabilities, link)
+    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, link: RemoteSignals = RemoteSignals(), start: (() -> Unit)? = null, retry: () -> Unit = {}) = appBanners(false, true, phase, capabilities, link, start = start, retry = retry)
+
+    private fun Banner.labels() = actions.map { it.label }
 
     @Test
     fun aLateAgentOnARemoteGetsNoBootAdvice() {
         val b = banners(VmPhase.AgentLate, remote).single { it.id == BANNER_AGENT_LATE }
-        assertTrue(b.actions.isEmpty())
+        assertEquals(listOf("Retry"), b.labels())
         assertFalse(b.text, b.text.contains("console"))
         assertEquals(listOf("Console", "Boot menu"), banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }.actions.map { it.label })
     }
@@ -155,6 +158,21 @@ class RemoteUiTest {
     fun aRemoteNotConnectedSaysSoOverItsEmptyScreen() {
         assertEquals(listOf(BANNER_NOT_CONNECTED), banners(VmPhase.Stopped, remote).map { it.id })
         assertTrue("the phone's VM has its Start", banners(VmPhase.Stopped, local).isEmpty())
+    }
+
+    @Test
+    fun aBannerHasTheButtonForWhatItSays() {
+        val pressed = ArrayList<String>()
+        fun press(phase: VmPhase, label: String) = banners(phase, remote, start = { pressed += "start" }, retry = { pressed += "retry" }).single().actions.single { it.label == label }.run()
+        press(VmPhase.Stopped, "Connect")
+        press(VmPhase.Failed("x"), "Try again")
+        press(VmPhase.AgentLate, "Retry")
+        assertEquals(listOf("start", "start", "retry"), pressed)
+    }
+
+    @Test
+    fun aGuestThatLacksSomethingIsNotStartedFromABanner() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("x"))) assertEquals("$phase", emptyList<String>(), banners(phase, remote, start = null).single().labels())
     }
 
     @Test
