@@ -81,11 +81,17 @@ internal data class OverviewPlan(
 )
 
 /** The cards stand in the middle of what's left over the pane, in a pages' place [height] pixels high. */
-internal fun overviewPlan(height: Int, density: Float): OverviewPlan {
+internal fun overviewPlan(height: Int, density: Float, multiHost: Boolean = false): OverviewPlan {
     val cards = (height * StripGeometry.OVERVIEW_ZOOM).roundToInt()
     val caption = (StripCaptions.ROOM_DP * density).roundToInt()
-    val left = height - cards - caption - (PANE_DP * density).roundToInt()
-    val top = caption + left.coerceAtLeast(0) / 2
+    val left = (height - cards - caption - (PANE_DP * density).roundToInt()).coerceAtLeast(0)
+    val extraTop = if (multiHost) {
+        val bottomReserve = (WORKSPACE_BOTTOM_DP * density).roundToInt()
+        maxOf(left - bottomReserve, left / 2).coerceAtMost(left)
+    } else {
+        left / 2
+    }
+    val top = caption + extraTop
     return OverviewPlan(top, top + cards)
 }
 
@@ -110,4 +116,7 @@ internal fun paneLook(overview: Boolean, searching: Boolean, zoom: StripZoom, to
 )
 
 /** The search field and a row of apps. */
-private const val PANE_DP = 156
+internal const val PANE_DP = 156
+
+/** Room kept under the zoomed cards for a peeking next workspace pill when several hosts exist. */
+private const val WORKSPACE_BOTTOM_DP = 44

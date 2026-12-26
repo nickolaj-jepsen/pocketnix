@@ -177,11 +177,15 @@ class StripView(
     /** True when more than one host workspace exists: vertical drags in the overview switch workspaces instead of lifting/closing cards. */
     var verticalWorkspaces = false
 
+    /** Notified on every change to [workspaceOffsetPx] so overview chrome glides in sync with the cards. */
+    var onWorkspaceOffset: ((Float) -> Unit)? = null
+
     /** Vertical translation applied to the overview strip while dragging or animating between host workspaces. */
     var workspaceOffsetPx = 0f
         set(v) {
             if (field == v) return
             field = v
+            onWorkspaceOffset?.invoke(v)
             place()
         }
 

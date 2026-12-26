@@ -72,4 +72,13 @@ class VerticalWorkspacesTest {
         assertEquals(ShellMove.WorkspaceStep(1), shellMove(ShellAction.WORKSPACE_NEXT, strip, overview = true))
         assertEquals(ShellMove.Hosts, shellMove(ShellAction.HOSTS, strip, overview = false))
     }
+
+    @Test
+    fun multiHostOverviewPlanReservesTopAndBottomPeekRoom() {
+        val single = overviewPlan(800, 1f, multiHost = false)
+        val multi = overviewPlan(800, 1f, multiHost = true)
+        assertTrue("more room above cards for top peek + active host header", multi.cards > single.cards)
+        val roomBelowCardsAbovePane = (800 - PANE_DP) - multi.pane
+        assertTrue("room kept between cards and overview pane for bottom peek: $roomBelowCardsAbovePane", roomBelowCardsAbovePane >= 44)
+    }
 }

@@ -133,6 +133,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private var workspaces by mutableStateOf(host.workspaces.value)
     private var workspaceOffsetPx by mutableFloatStateOf(0f)
     private var overviewCardsTop by mutableIntStateOf(0)
+    private var overviewCardsBottom by mutableIntStateOf(0)
+    private var overviewAvailHeight by mutableIntStateOf(0)
     private var workspaceLeaning = 0
 
     private val touchExploration = TouchExploration(activity) {
@@ -163,6 +165,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         override fun zoom(zoom: StripZoom) {
             this@ShellRoot.zoom = zoom
+            overviewCardsBottom = (zoom.bottom - normal.padding.top).coerceAtLeast(0)
             showPane()
         }
 
@@ -309,7 +312,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             WorkspaceOverview(
                 workspaces = workspaces,
                 cardsTopPx = overviewCardsTop,
-                cardsBottomPx = zoom.bottom - normal.padding.top,
+                cardsBottomPx = overviewCardsBottom,
+                availHeightPx = overviewAvailHeight,
                 offsetPx = workspaceOffsetPx,
                 opacity = if (ui.leansOut) 1f else PANE_FAINT,
                 onSelect = { id ->
@@ -318,6 +322,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
                     val target = list.indexOfFirst { it.id == id }
                     if (target >= 0 && target != cur) switchWorkspaceAnimated(id, forward = target > cur)
                 },
+                onOpenHosts = { host.openHosts() },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -352,9 +357,10 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     init {
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(pane, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Over pane so peeking workspace pills and the right-edge rail take taps; empty area falls through.
         addView(workspacesView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         workspacesView.visibility = GONE
-        addView(pane, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(barView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         // Over the bar's gap, which it may cover.
         addView(footer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -389,7 +395,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     private fun newStrip(): StripView {
         val launcher = composed(R.id.shell_launcher) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) { host.LauncherContent(Modifier.fillMaxSize()) } }
-        return StripView(activity, launcher, ShellColors.of(activity), callbacks, host.icons, density)
+        return StripView(activity, launcher, ShellColors.of(activity), callbacks, host.icons, density).apply {
+            onWorkspaceOffset = { workspaceOffsetPx = it }
+        }
     }
 
     @Composable
@@ -439,9 +447,11 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         follow(host.activeStrip.flatMapLatest { it.strip }) { show() }
         follow(host.activeStrip.flatMapLatest { it.entries }) { show() }
         follow(host.workspaces) { list ->
+            val hadMulti = workspaces.size > 1
             workspaces = list
-            strip.verticalWorkspaces = list.size > 1
-            updateWorkspacesOverlay()
+            val multi = list.size > 1
+            strip.verticalWorkspaces = multi
+            if (hadMulti != multi) update() else updateWorkspacesOverlay()
             updateBar()
         }
         // The person asked for a page by other means than the strip's, as in a dialog: to see it, not its card.
@@ -720,8 +730,11 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     /** Divides a shell [height] pixels high between the zoomed pages and what's under them; whether that's [margins] news. */
     private fun arrangeOverview(height: Int): Boolean {
         val pad = normal.padding
-        val plan = overviewPlan((height - pad.top - pad.bottom - barHeight).coerceAtLeast(0), density)
+        val avail = (height - pad.top - pad.bottom - barHeight).coerceAtLeast(0)
+        val plan = overviewPlan(avail, density, multiHost = workspaces.size > 1)
+        overviewAvailHeight = avail
         overviewCardsTop = plan.cards
+        if (overviewCardsBottom == 0) overviewCardsBottom = plan.pane
         strip.overviewTop = plan.cards
         return if (ui.searching) {
             pane.margins(pad.left, pad.top, pad.right, maxOf(pad.bottom, keyboard.target) + barHeight)

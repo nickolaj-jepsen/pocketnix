@@ -6,13 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -48,9 +45,11 @@ internal fun WorkspaceOverview(
     workspaces: List<WorkspaceSummary>,
     cardsTopPx: Int,
     cardsBottomPx: Int,
+    availHeightPx: Int,
     offsetPx: Float,
     opacity: Float,
     onSelect: (String) -> Unit,
+    onOpenHosts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (workspaces.size <= 1 || opacity <= 0.01f) return
@@ -59,39 +58,50 @@ internal fun WorkspaceOverview(
     val previous = workspaces.getOrNull(currentIndex - 1)
     val next = workspaces.getOrNull(currentIndex + 1)
     val density = LocalDensity.current
+    val pxPerDp = density.density
+    val captionPx = StripCaptions.ROOM_DP * pxPerDp
+    val topRoomPx = (cardsTopPx - captionPx).coerceAtLeast(0f)
+    val paneTopPx = (availHeightPx - PANE_DP * pxPerDp).coerceAtLeast(cardsBottomPx.toFloat())
+    val bottomRoomPx = (paneTopPx - cardsBottomPx).coerceAtLeast(0f)
+    val hasTopPeekRoom = topRoomPx >= MIN_TOP_PEEK_ROOM_DP * pxPerDp
+    val hasBottomPeekRoom = bottomRoomPx >= MIN_BOTTOM_PEEK_ROOM_DP * pxPerDp
+    val showTopPeek = previous != null && hasTopPeekRoom
 
     Box(modifier.fillMaxSize().graphicsLayer { alpha = opacity }) {
         // Peeking previous workspace at the top edge, sliding with [offsetPx].
-        if (previous != null) {
+        if (previous != null && hasTopPeekRoom) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 6.dp)
+                    .padding(horizontal = 24.dp, vertical = 2.dp)
                     .graphicsLayer { translationY = offsetPx }
             ) {
                 PeekingWorkspaceRow(previous, onClick = { onSelect(previous.id) })
             }
         }
 
-        // Active host pill just above the zoomed cards' captions.
-        val headerY = with(density) { (cardsTopPx - (StripCaptions.ROOM_DP * this.density) - HEADER_GAP_DP * this.density).coerceAtLeast(if (previous != null) PEEK_RESERVE_DP * this.density else 6f * this.density) }
+        // Active host pill right above the zoomed cards' captions; tap to manage hosts.
+        val headerHeightPx = ACTIVE_HEADER_DP * pxPerDp
+        val headerY = (topRoomPx - headerHeightPx - 2f * pxPerDp)
+            .coerceAtLeast(if (showTopPeek) (PEEK_ROW_DP + 4f) * pxPerDp else 2f * pxPerDp)
         Box(
             Modifier
                 .align(Alignment.TopCenter)
                 .graphicsLayer { translationY = headerY + offsetPx }
         ) {
-            ActiveWorkspaceHeader(current)
+            ActiveWorkspaceHeader(current, onClick = onOpenHosts)
         }
 
-        // Peeking next workspace just below the zoomed cards.
-        if (next != null) {
+        // Peeking next workspace centered in the free space between the zoomed cards and [OverviewPane].
+        if (next != null && hasBottomPeekRoom) {
+            val nextY = cardsBottomPx + ((bottomRoomPx - PEEK_ROW_DP * pxPerDp) / 2f).coerceAtLeast(4f * pxPerDp)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
-                    .graphicsLayer { translationY = cardsBottomPx + with(density) { 8.dp.toPx() } + offsetPx }
+                    .graphicsLayer { translationY = nextY + offsetPx }
             ) {
                 PeekingWorkspaceRow(next, onClick = { onSelect(next.id) })
             }
@@ -109,15 +119,18 @@ internal fun WorkspaceOverview(
 }
 
 @Composable
-private fun ActiveWorkspaceHeader(ws: WorkspaceSummary) {
+private fun ActiveWorkspaceHeader(ws: WorkspaceSummary, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button, onClickLabel = "Manage hosts", onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
         contentColor = colors.onSurface
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -136,22 +149,21 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .alpha(PEEK_ALPHA)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClickLabel = "Switch to ${ws.name}", onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.surfaceContainerHigh,
         contentColor = colors.onSurface
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusDot(ws)
-            Column(Modifier.weight(1f)) {
-                Text(ws.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(workspaceSubtitle(ws), color = colors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text(ws.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("·", color = colors.onSurfaceVariant, fontSize = 11.sp)
+            Text(workspaceSubtitle(ws), Modifier.weight(1f), color = colors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Compact miniature preview pills of open pages on this host.
             val shown = ws.pageTitles.take(MAX_PREVIEW_PILLS)
             if (shown.isNotEmpty()) {
@@ -161,7 +173,7 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
                             Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(colors.surfaceContainerHighest)
-                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Text(t.ifEmpty { "Window" }, fontSize = 10.sp, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -241,7 +253,9 @@ fun workspaceSubtitle(ws: WorkspaceSummary): String = when {
     else -> if (ws.local) "Stopped" else "Disconnected"
 }
 
-private const val PEEK_ALPHA = 0.82f
-private const val PEEK_RESERVE_DP = 56f
-private const val HEADER_GAP_DP = 28f
+private const val PEEK_ALPHA = 0.85f
+private const val PEEK_ROW_DP = 30f
+private const val ACTIVE_HEADER_DP = 24f
+private const val MIN_TOP_PEEK_ROOM_DP = 54f
+private const val MIN_BOTTOM_PEEK_ROOM_DP = 34f
 private const val MAX_PREVIEW_PILLS = 2
