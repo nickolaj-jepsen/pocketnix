@@ -141,11 +141,22 @@ class WindowImeTest {
     }
 
     @Test
-    fun aClientThatChangedWhatIsBeforeTheCursorGetsANewConnection() {
+    fun aBackspaceThatTookOnlyTheCompletionKeepsTheConnection() {
+        ime.textInput(field(session = 1, text = "youtube.com/", cursor = 4))
+        val c = ime.connect(EditorInfo())
+        ime.virtualKey(KeyEvent.KEYCODE_DEL, char = 0, down = true, metaState = 0)
+        ime.textInput(field(session = 1, text = "yout", cursor = 4))
+        timer.advance(1_000)
+        assertTrue(c.commitText("u", 1))
+        assertEquals("youtu", c.getTextBeforeCursor(20, 0).toString())
+    }
+
+    @Test
+    fun aClientThatChangedTheTextUnderTheCursorGetsANewConnection() {
         ime.textInput(field(session = 1))
         val c = ime.connect(EditorInfo())
         c.commitText("y", 1)
-        ime.textInput(field(session = 1, text = "", cursor = 0))
+        ime.textInput(field(session = 1, text = "Y", cursor = 1))
         timer.advance(1_000)
         assertFalse(c.commitText("o", 1))
     }

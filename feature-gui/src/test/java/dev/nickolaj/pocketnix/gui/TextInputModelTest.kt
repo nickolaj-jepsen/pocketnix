@@ -310,9 +310,9 @@ class TextInputModelTest {
         c.cursor = 0
         c.anchor = 0
         assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state()))
-        val (ops, changed) = m.resync()!!
+        val (ops, startOver) = m.resync()!!
         assertTrue(ops.isEmpty())
-        assertTrue(changed)
+        assertFalse("its new cursor tells the IME", startOver)
         assertEquals("", m.text)
     }
 
@@ -326,12 +326,29 @@ class TextInputModelTest {
         c.cursor = 1
         c.anchor = 1
         m.client(c.state())
-        val (ops, changed) = m.resync()!!
+        val (ops, startOver) = m.resync()!!
         c.apply(ops)
         assertEquals("", c.preedit)
-        assertEquals(false, changed)
+        assertFalse(startOver)
         assertFalse(m.composing)
         assertEquals(1, m.cursor)
+    }
+
+    @Test
+    fun anImeStartsOverOnTextThatChangedUnderItsCursorOrItsComposingText() {
+        val c = Client("abc")
+        val m = session(c)
+        c.text = "ABC"
+        m.client(c.state())
+        assertTrue("the cursor didn't move", m.resync()!!.second)
+
+        m.setComposingText("x", 1)
+        flush(m, c)
+        c.text = ""
+        c.cursor = 0
+        c.anchor = 0
+        m.client(c.state())
+        assertTrue("it was composing", m.resync()!!.second)
     }
 
     @Test

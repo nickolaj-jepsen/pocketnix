@@ -129,7 +129,6 @@ internal class WindowIme(
                         if (batch == 0) flush()
                     }
 
-                    // No restart: it loses the key being pressed on the phone's keyboard, at every letter of an address.
                     TextInputModel.Agreement.COMPLETED -> {
                         timer.cancel(resync)
                         report()
@@ -161,13 +160,14 @@ internal class WindowIme(
             if (model.held) flush(hold = false)
             return
         }
-        val (ops, textChanged) = fixed
+        val (ops, startOver) = fixed
         send(ops)
-        if (textChanged) restart() else report()
+        if (startOver) restart() else report()
     }
 
     /**
-     * Has the IME start over on the text as it is now. Without the window's focus
+     * Has the IME start over on the text as it is now, which loses the key being
+     * pressed on the phone's keyboard: only where [report] won't do. Without the window's focus
      * Android would end the connection and make no other, which loses hardware keys
      * too, so until the focus is back the old connection types into the new text.
      */

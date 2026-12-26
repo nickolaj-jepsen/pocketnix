@@ -538,8 +538,10 @@ internal class TextInputModel {
     /**
      * Takes the client's last disagreeing state as the text, dropping the
      * composing text (its preedit too: the client moved on). Null when
-     * there's nothing to fix; else the ops to send and whether the text
-     * itself changed, which the IME must hear of. A [held] edit is dropped.
+     * there's nothing to fix; else the ops to send and whether the IME must
+     * start over: the text changed, and the new selection alone doesn't tell
+     * it, as the cursor is where it was or the IME was composing. A [held]
+     * edit is dropped.
      */
     fun resync(): Pair<List<Op>, Boolean>? {
         val s = disagreeing ?: return null
@@ -548,7 +550,8 @@ internal class TextInputModel {
         val out = ArrayList<Op>()
         clearShown(out)
         val t = s.text.orEmpty()
-        val changed = t != uncomposed()
+        val untold = composing || (selectionStart == min(s.anchor, s.cursor) && selectionEnd == max(s.anchor, s.cursor))
+        val startOver = t != uncomposed() && untold
         text = t
         cursor = s.cursor
         anchor = s.anchor
@@ -556,7 +559,7 @@ internal class TextInputModel {
         base = t
         baseCursor = s.cursor
         baseAnchor = s.anchor
-        return out to changed
+        return out to startOver
     }
 
     // --- Text and positions ---
