@@ -27,28 +27,32 @@
       root = ./..;
       fileset = lib.fileset.unions [fileset ../rust/pocketnix-common];
     };
+  # Whether or not the tests run.
+  base = {
+    pname = "pocketnix-compositor";
+    version = lib.fileContents ../VERSION;
+
+    nativeBuildInputs = [pkg-config];
+    # zstd: nixpkgs' cargo setup hook sets ZSTD_SYS_USE_PKG_CONFIG, so under rustPlatform
+    # zstd-sys links the system's library instead of building its own.
+    buildInputs = [libxkbcommon zstd];
+
+    meta = {
+      description = "pocketnix's guest Wayland compositor, serving windows to the app";
+      license = lib.licenses.asl20;
+      mainProgram = "pocketnix-compositor";
+      platforms = lib.platforms.linux;
+    };
+  };
   common =
-    {
-      pname = "pocketnix-compositor";
-      version = lib.fileContents ../VERSION;
+    base
+    // {
       src = source (
         if withTests
         then ../compositor
         else lib.fileset.difference ../compositor ../compositor/tests
       );
-
-      nativeBuildInputs = [pkg-config];
-      # zstd: nixpkgs' cargo setup hook sets ZSTD_SYS_USE_PKG_CONFIG, so under rustPlatform
-      # zstd-sys links the system's library instead of building its own.
-      buildInputs = [libxkbcommon zstd];
       doCheck = withTests;
-
-      meta = {
-        description = "pocketnix's guest Wayland compositor, serving windows to the app";
-        license = lib.licenses.asl20;
-        mainProgram = "pocketnix-compositor";
-        platforms = lib.platforms.linux;
-      };
     }
     // lib.optionalAttrs withTests {
       # tests/gui.rs runs foot against the compositor when FOOT is set.
@@ -78,29 +82,30 @@ in
         checkFlags = [oneTestAtATime];
       })
   else let
-    craneCommon =
-      common
-      // {
-        cargoToml = ../compositor/Cargo.toml;
-        cargoLock = ../compositor/Cargo.lock;
-        cargoVendorDir = craneLib.vendorCargoDeps {cargoLock = ../compositor/Cargo.lock;};
-        cargoExtraArgs = "--manifest-path compositor/Cargo.toml";
-        # Align cargo's target dir with crane's cargoArtifacts copy at $PWD/target.
-        CARGO_TARGET_DIR = "target";
-      };
+    crane = {
+      cargoToml = ../compositor/Cargo.toml;
+      cargoLock = ../compositor/Cargo.lock;
+      cargoVendorDir = craneLib.vendorCargoDeps {cargoLock = ../compositor/Cargo.lock;};
+      cargoExtraArgs = "--manifest-path compositor/Cargo.toml";
+      # Align cargo's target dir with crane's cargoArtifacts copy at $PWD/target.
+      CARGO_TARGET_DIR = "target";
+    };
   in
-    craneLib.buildPackage (craneCommon
+    craneLib.buildPackage (common
+      // crane
       // {
-        # From the source with tests/ whether or not this build runs them, so both share it: crane
-        # stubs the compositor's own code, and the dependencies change only with Cargo.lock.
-        cargoArtifacts = craneLib.buildDepsOnly (craneCommon
+        # Of `base`, and from the source with tests/, whether or not this build runs them, so both share
+        # it, dev-dependencies and all: crane stubs the compositor's own code, and the dependencies change
+        # only with Cargo.lock.
+        cargoArtifacts = craneLib.buildDepsOnly (base
+          // crane
           // {
             src = source ../compositor;
           });
         cargoTestExtraArgs = "-- ${oneTestAtATime}";
         checkPhaseCargoCommand = ''
-          cargo clippy --offline --all-targets ${craneCommon.cargoExtraArgs} -- -D warnings
-          cargoWithProfile test ${craneCommon.cargoExtraArgs} -- ${oneTestAtATime}
+          cargo clippy --offline --all-targets ${crane.cargoExtraArgs} -- -D warnings
+          cargoWithProfile test ${crane.cargoExtraArgs} -- ${oneTestAtATime}
         '';
         # crane's installFromCargoBuildLog runs cargo metadata from $PWD (source/), not compositor/.
         doNotPostBuildInstallCargoBinaries = true;
