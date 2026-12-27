@@ -223,6 +223,8 @@ internal class TerminalController(
     /** Sends the key with [ExtraKeys]' name [key] as if typed. */
     fun press(key: String) {
         val s = surface ?: return
+        // Ahead of a modifier too, which is for what comes after it.
+        s.settle()
         when (val a = ExtraKeys.action(key)) {
             is KeyAction.Toggle -> {
                 modifiers.tap(a.modifier)
@@ -266,7 +268,11 @@ internal class TerminalController(
      * Types [text] into the current tab as a paste (bracketed when the app
      * asked); [submit] presses Enter. False when no running session took it.
      */
-    fun paste(text: String, submit: Boolean): Boolean = surface?.model?.paste(text, submit) == true
+    fun paste(text: String, submit: Boolean): Boolean {
+        val s = surface ?: return false
+        s.settle()
+        return s.model?.paste(text, submit) == true
+    }
 
     /** Whether the current tab's engine offers [jumpToPrompt]. */
     val jumpsToPrompts: Boolean get() = surface?.jumpsToPrompts == true
@@ -335,7 +341,9 @@ internal class TerminalController(
         override fun copy(text: String) = context.copyToClipboard(text)
 
         override fun pasteRequested() {
-            surface?.model?.let(tabs::pasteClipboard)
+            val s = surface ?: return
+            s.settle()
+            s.model?.let(tabs::pasteClipboard)
         }
 
         override fun readModifier(modifier: Modifier): Boolean = modifiers.consume(modifier)

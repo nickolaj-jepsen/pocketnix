@@ -24,6 +24,8 @@ internal class GhosttySurface(context: Context, client: TerminalSurface.Client) 
 
     override fun setTypeface(typeface: Typeface) = terminal.setTypeface(typeface)
 
+    override fun settle() = terminal.settle()
+
     override fun typeKey(keyCode: Int) = terminal.typeKey(keyCode)
 
     override fun typeCodePoint(codePoint: Int) = terminal.typeCodePoint(codePoint)

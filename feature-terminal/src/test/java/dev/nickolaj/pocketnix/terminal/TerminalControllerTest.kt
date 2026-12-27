@@ -141,6 +141,42 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun aBarKeyFollowsWhatTheKeyboardIsComposing() {
+        val c = controller()
+        c.show(open())
+        val surface = plain.made.single()
+        surface.composing = "ls"
+        c.press("ENTER")
+        surface.composing = "a"
+        c.press("/")
+        assertEquals("ls<66>a/", surface.typed.toString())
+    }
+
+    @Test
+    fun aModifierIsForWhatComesAfterIt() {
+        val c = controller()
+        c.show(open())
+        val surface = plain.made.single()
+        surface.composing = "ls"
+        c.press("CTRL")
+        assertEquals("ls", surface.typed.toString())
+        assertTrue(modifiers.active(Modifier.CTRL))
+    }
+
+    @Test
+    fun aPasteFollowsWhatTheKeyboardIsComposing() {
+        val c = controller()
+        c.show(open())
+        val surface = plain.made.single()
+        surface.composing = "ls"
+        c.paste("-la", submit = false)
+        assertEquals("ls", surface.typed.toString())
+        surface.composing = "ls"
+        surface.client!!.pasteRequested()
+        assertEquals("lsls", surface.typed.toString())
+    }
+
+    @Test
     fun aHeldKeyIsLetGoWhenTheWindowLosesFocus() {
         val view = controller().apply { active = true }.view!!
         modifiers.hold(Modifier.CTRL, Modifiers.Holder.VOLUME_KEY)

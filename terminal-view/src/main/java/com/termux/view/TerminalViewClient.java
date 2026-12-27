@@ -1,10 +1,11 @@
-// Modified by the pocketnix project, 2026-11-04: context menu, copy and paste go through the client.
+// Modified by the pocketnix project, 2026-12-27: context menu, copy, paste and the input connection go through the client.
 package com.termux.view;
 
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.inputmethod.InputConnection;
 
 import com.termux.terminal.TerminalSession;
 
@@ -42,6 +43,9 @@ public interface TerminalViewClient {
     void copyModeChanged(boolean copyMode);
 
 
+
+    /** The connection for a phone's keyboard, which types through {@link TerminalView#typeText} and {@link TerminalView#onKeyDown}. */
+    InputConnection onCreateInputConnection();
 
     boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session);
 

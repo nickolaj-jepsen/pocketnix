@@ -1,6 +1,8 @@
 package dev.nickolaj.pocketnix.terminal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PasteTest {
@@ -18,6 +20,12 @@ class PasteTest {
     @Test
     fun newlinesBecomeCarriageReturns() {
         assertEquals("\u001b[200~a\rb\rc\u001b[201~", Paste.encode("a\nb\r\nc", bracketed = true, submit = false))
+    }
+
+    @Test
+    fun onlyMoreAfterALineEndMakesAPaste() {
+        for (text in listOf("a\nb", "a\r\nb\r\n", "a\rb", "\na", "a\n\n")) assertTrue(text, Paste.isPasted(text))
+        for (text in listOf("", "a", "a b", "\n", "\n\n", "a\n", "a\r\n")) assertFalse(text, Paste.isPasted(text))
     }
 
     @Test

@@ -16,13 +16,15 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.Scroller
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.terminal.TerminalKeyboard
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
+import dev.nickolaj.pocketnix.terminal.TypedInto
+import dev.nickolaj.pocketnix.terminal.isModifier
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -55,6 +57,17 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     private var fling: Fling? = null
     private val touch = TerminalTouch(ViewConfiguration.getDoubleTapTimeout().toLong())
     private var scaleFactor = 1f
+
+    private val keyboard = TerminalKeyboard(
+        this,
+        object : TypedInto {
+            override val attached get() = model != null
+            override fun type(text: String) = typeText(text)
+            override fun key(keyCode: Int) = keyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
+            override fun paste(text: String) = model?.paste(text, submit = false).let {}
+        },
+        client::pasteRequested
+    )
 
     // A drag's wheel events stay at the cell it began on.
     private var wheelDownTime = -1L
@@ -106,6 +119,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     fun attach(model: GhosttyModel) {
+        settle()
         selection.stop()
         this.model = model
         wantFullFrame = true
@@ -117,6 +131,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     fun detach() {
+        settle()
         selection.stop()
         stopFling()
         model = null
@@ -419,34 +434,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         // Some keyboards keep their state under TYPE_NULL, as the Termux view's notes tell.
         outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
-        return object : BaseInputConnection(this, true) {
-            override fun finishComposingText(): Boolean {
-                super.finishComposingText()
-                editable?.let {
-                    typeText(it)
-                    it.clear()
-                }
-                return true
-            }
-
-            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
-                super.commitText(text, newCursorPosition)
-                if (model == null) return true
-                editable?.let {
-                    typeText(it)
-                    it.clear()
-                }
-                return true
-            }
-
-            override fun deleteSurroundingText(leftLength: Int, rightLength: Int): Boolean {
-                // Samsung's keyboard asks for more than one with its spell check on.
-                val delete = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)
-                repeat(leftLength) { sendKeyEvent(delete) }
-                return super.deleteSurroundingText(leftLength, rightLength)
-            }
-        }
+        return keyboard.connect()
     }
+
+    /** See [TerminalSurface.settle]. */
+    fun settle() = keyboard.settle()
 
     private fun typeText(text: CharSequence) {
         selection.stop()
@@ -491,6 +483,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!event.isSystem && !isModifier(keyCode)) settle()
+        return keyDown(keyCode, event)
+    }
+
+    private fun keyDown(keyCode: Int, event: KeyEvent): Boolean {
         val m = model ?: return true
         selection.stop()
         if (client.onKeyDown(keyCode, event)) {
@@ -500,10 +497,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             return true
         }
         if (event.isSystem) return super.onKeyDown(keyCode, event)
-        if (event.action == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            event.characters?.let(m::write)
-            return true
-        }
         if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) return super.onKeyDown(keyCode, event)
 
         val metaState = event.metaState
@@ -590,6 +583,14 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (!Character.isValidCodePoint(codePoint)) return
         // Left Alt is an escape first, which readline's Alt+B and Alt+F read.
         m.write((if (alt) "\u001b" else "") + String(Character.toChars(codePoint)))
+    }
+
+    @Suppress("DEPRECATION") // KeyEvent.characters: text a keyboard sends as a key is there and nowhere else.
+    override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+        val text = event.characters.takeIf { keyCode == KeyEvent.KEYCODE_UNKNOWN } ?: return super.onKeyMultiple(keyCode, repeatCount, event)
+        settle()
+        typeText(text)
+        return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {

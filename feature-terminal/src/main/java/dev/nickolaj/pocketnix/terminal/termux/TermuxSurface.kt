@@ -11,8 +11,11 @@ import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.terminal.TerminalKeyboard
 import dev.nickolaj.pocketnix.terminal.TerminalModel
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
+import dev.nickolaj.pocketnix.terminal.TypedInto
+import dev.nickolaj.pocketnix.terminal.isModifier
 import java.lang.ref.WeakReference
 
 /** A [TerminalSurface] on the vendored [TerminalView]; it draws only [TermuxModel]s. */
@@ -21,6 +24,17 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         setTerminalViewClient(ViewClient())
         setTerminalCursorBlinkerRate(BLINK_MS)
     }
+
+    private val keyboard = TerminalKeyboard(
+        terminal,
+        object : TypedInto {
+            override val attached get() = terminal.mEmulator != null
+            override fun type(text: String) = terminal.typeText(text)
+            override fun key(keyCode: Int) = terminal.keyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
+            override fun paste(text: String) = model?.paste(text, submit = false).let {}
+        },
+        client::pasteRequested
+    )
 
     // Held here, as the model holds it weakly: models outlive the screen. Detached,
     // the view mustn't start its blinker, which would root it in the Choreographer.
@@ -35,6 +49,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         private set
 
     override fun attach(model: TerminalModel) {
+        settle()
         (this.model as? TermuxModel)?.let(::leave)
         this.model = model
         model as TermuxModel
@@ -44,6 +59,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
     }
 
     override fun detach() {
+        settle()
         (model as? TermuxModel)?.let(::leave)
         model = null
         terminal.detachSession()
@@ -61,6 +77,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
     override fun setTypeface(typeface: Typeface) = terminal.setTypeface(typeface)
 
     private fun setCursorBlink(enabled: Boolean) = terminal.setTerminalCursorBlinkerState(enabled, true)
+
+    override fun settle() = keyboard.settle()
 
     override fun typeKey(keyCode: Int) = terminal.onKeyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
 
@@ -94,6 +112,19 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
                 client.drawn()
             }
         }
+
+        override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+            if (!event.isSystem && !isModifier(keyCode)) settle()
+            return keyDown(keyCode, event)
+        }
+
+        override fun onKeyMultiple(keyCode: Int, repeatCount: Int, event: KeyEvent): Boolean {
+            settle()
+            return super.onKeyMultiple(keyCode, repeatCount, event)
+        }
+
+        /** The key alone, ahead of what is still being composed. */
+        fun keyDown(keyCode: Int, event: KeyEvent) = super.onKeyDown(keyCode, event)
     }
 
     private inner class ViewClient : TerminalViewClient {
@@ -108,6 +139,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun shouldUseCtrlSpaceWorkaround() = false
         override fun isTerminalViewSelected() = true
         override fun copyModeChanged(copyMode: Boolean) {}
+
+        override fun onCreateInputConnection() = keyboard.connect()
 
         override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession?) = client.onKeyDown(keyCode, e)
 

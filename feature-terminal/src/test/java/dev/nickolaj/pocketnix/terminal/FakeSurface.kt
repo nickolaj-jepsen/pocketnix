@@ -18,6 +18,10 @@ internal class FakeSurface(
 
     @Volatile var windowFocus = false
 
+    /** What the phone's keyboard still composes, typed at a [settle], and what was typed through the surface. */
+    var composing = ""
+    val typed = StringBuilder()
+
     override val view: View = object : View(ContextWrapper(null)) {
         override fun hasWindowFocus() = windowFocus
 
@@ -46,8 +50,20 @@ internal class FakeSurface(
     }
 
     override fun setTypeface(typeface: Typeface) = Unit
-    override fun typeKey(keyCode: Int) = Unit
-    override fun typeCodePoint(codePoint: Int) = Unit
+
+    override fun settle() {
+        typed.append(composing)
+        composing = ""
+    }
+
+    override fun typeKey(keyCode: Int) {
+        typed.append("<$keyCode>")
+    }
+
+    override fun typeCodePoint(codePoint: Int) {
+        typed.appendCodePoint(codePoint)
+    }
+
     override fun hyperlinkAt(x: Float, y: Float): String? = null
     override val storedSelection: String? = null
     override fun clearStoredSelection() = Unit
