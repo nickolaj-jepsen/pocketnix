@@ -464,8 +464,8 @@ set. The app applies a group atomically: every commit in it lands in one
 `SurfaceControl.Transaction`, never across two. A surface appears at most
 once in a group, and no JSON or other frame comes between a group's commits.
 The compositor groups synchronized subsurfaces with their parent's commit
-(children first), every restack or move that one Wayland commit causes, and
-each window's replay.
+(the bottom of the stack first), every restack or move that one Wayland commit
+causes, and each window's replay.
 
 ### Buffer rotation
 

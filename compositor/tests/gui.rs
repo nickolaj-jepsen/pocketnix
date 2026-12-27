@@ -50,6 +50,8 @@ use wayland_client::protocol::wl_seat::WlSeat;
 use wayland_client::protocol::wl_shm;
 use wayland_client::protocol::wl_shm::WlShm;
 use wayland_client::protocol::wl_shm_pool::WlShmPool;
+use wayland_client::protocol::wl_subcompositor::WlSubcompositor;
+use wayland_client::protocol::wl_subsurface::WlSubsurface;
 use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::protocol::wl_touch;
 use wayland_client::protocol::wl_touch::WlTouch;
@@ -219,6 +221,7 @@ struct Commit {
     surface: u32,
     window: u32,
     seq: u32,
+    z: u16,
     x: i32,
     y: i32,
     dst_width: u32,
@@ -252,6 +255,8 @@ struct Layer {
 struct App {
     stream: UnixStream,
     layers: HashMap<u32, Layer>,
+    /// Each shown surface's last commit, which places it.
+    placed: HashMap<u32, Commit>,
     auto_ack: bool,
     hashed: usize,
     /// ICON frames: size, key and PNG.
@@ -290,6 +295,7 @@ impl App {
         let mut app = App {
             stream,
             layers: HashMap::new(),
+            placed: HashMap::new(),
             auto_ack: false,
             hashed: 0,
             icons: Vec::new(),
@@ -321,6 +327,7 @@ impl App {
         let mut app = App {
             stream,
             layers: HashMap::new(),
+            placed: HashMap::new(),
             auto_ack: true,
             hashed: 0,
             icons: Vec::new(),
@@ -515,6 +522,7 @@ impl App {
             surface: be32(&p, 4),
             window: be32(&p, 8),
             seq: be32(&p, 12),
+            z: u16::from_be_bytes([p[16], p[17]]),
             x: be32(&p, 24) as i32,
             y: be32(&p, 28) as i32,
             dst_width: be32(&p, 32),
@@ -546,6 +554,9 @@ impl App {
         if c.flags & FLAG_HIDDEN != 0 {
             self.layers.remove(&c.surface);
             self.in_video.remove(&c.surface);
+            self.placed.remove(&c.surface);
+        } else {
+            self.placed.insert(c.surface, c.clone());
         }
         if c.flags & FLAG_BUFFER != 0 && c.encoding == ENCODING_VIDEO {
             self.video_commit(&c, raw);
@@ -613,6 +624,16 @@ impl App {
             self.presented(c.window, c.seq);
         }
         c
+    }
+
+    /// The size of the surface `window` shows at `x`, `y`, window pixels.
+    fn shown_at(&self, window: u32, x: i32, y: i32) -> Option<(u32, u32)> {
+        let covers = |c: &&Commit| {
+            c.window == window
+                && (c.x..c.x + c.dst_width as i32).contains(&x)
+                && (c.y..c.y + c.dst_height as i32).contains(&y)
+        };
+        self.placed.values().filter(covers).max_by_key(|c| c.z).map(|c| (c.dst_width, c.dst_height))
     }
 
     /// A VIDEO commit, checked as the spec has the app check it. It leaves no reference copy.
@@ -871,20 +892,40 @@ impl Pattern {
         let geometry = self.state.popup_geometry.unwrap();
         let (w, h) = (geometry.2, geometry.3);
 
-        // SAFETY: memfd_create with a valid C string.
-        let fd = unsafe { libc::memfd_create(c"popup".as_ptr(), libc::MFD_CLOEXEC) };
-        assert!(fd >= 0);
-        // SAFETY: a fresh descriptor we own.
-        let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-        file.write_all_at(&pattern(w, h, 7), 0).unwrap();
-        let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
-        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ());
+        let buffer = self.one_buffer(w, h, 7);
         surface.attach(Some(&buffer), 0, 0);
         surface.damage_buffer(0, 0, w, h);
         surface.commit();
         self.conn.flush().unwrap();
         self.popup_surface = Some(surface);
         geometry
+    }
+
+    /// A buffer of its own, with pattern `seed`.
+    fn one_buffer(&self, w: i32, h: i32, seed: u32) -> WlBuffer {
+        // SAFETY: memfd_create with a valid C string.
+        let fd = unsafe { libc::memfd_create(c"buffer".as_ptr(), libc::MFD_CLOEXEC) };
+        assert!(fd >= 0);
+        // SAFETY: a fresh descriptor we own.
+        let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+        file.write_all_at(&pattern(w, h, seed), 0).unwrap();
+        let pool = self.shm.create_pool(file.as_fd(), w * h * 4, &self.qh, ());
+        pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, &self.qh, ())
+    }
+
+    /// A desynchronized subsurface of `parent` at `at`, drawn `w` × `h`: it shows, and moves in
+    /// the stack, when `parent` next commits.
+    fn subsurface(&mut self, parent: &WlSurface, at: (i32, i32), w: i32, h: i32) -> (WlSurface, WlSubsurface) {
+        let subcompositor: WlSubcompositor = self.registry.bind(&self.qh, 1..=1, ()).unwrap();
+        let surface = self.compositor.create_surface(&self.qh, ());
+        let subsurface = subcompositor.get_subsurface(&surface, parent, &self.qh, ());
+        subsurface.set_position(at.0, at.1);
+        subsurface.set_desync();
+        let buffer = self.one_buffer(w, h, 7);
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, w, h);
+        surface.commit();
+        (surface, subsurface)
     }
 
     fn text_input(&mut self) -> ZwpTextInputV3 {
@@ -2101,6 +2142,46 @@ fn touch_lands_on_the_surface_under_each_point() {
     client.dispatch_until("the cancel", |s| s.touch.iter().any(|e| e == "cancel"));
 }
 
+/// What a window shows at a point is what the pointer is on there.
+#[test]
+fn subsurfaces_stack_as_their_client_placed_them() {
+    let (_compositor, mut app, mut client, window) = start_typing("subsurfaces");
+    let root = client.surface.clone();
+    let (above, _above) = client.subsurface(&root, (20, 20), 50, 50);
+    let (nested, _nested) = client.subsurface(&above, (10, 10), 20, 20);
+    let (under_above, sub) = client.subsurface(&above, (-10, -10), 30, 30);
+    sub.place_below(&above);
+    let (_, sub) = client.subsurface(&root, (100, -20), 40, 40);
+    sub.place_below(&root);
+    let (sibling, sibling_sub) = client.subsurface(&root, (60, 20), 45, 45);
+    above.commit();
+    root.commit();
+
+    let check = |app: &mut App, client: &mut Pattern, points: &[(i32, i32, &WlSurface, (u32, u32))]| {
+        client.roundtrip();
+        app.sync();
+        for (x, y, surface, size) in points {
+            assert_eq!(app.shown_at(window, *x, *y), Some(*size), "shown at {x},{y}");
+            app.motion(window, *x as f32, *y as f32);
+            app.sync();
+            client.roundtrip();
+            assert_eq!(client.state.pointer_surface.as_ref(), Some(*surface), "the pointer at {x},{y}");
+        }
+    };
+    check(&mut app, &mut client, &[
+        (35, 35, &nested, (20, 20)),
+        (25, 25, &above, (50, 50)),
+        (15, 15, &under_above, (30, 30)),
+        (110, 10, &root, (200, 100)),
+        (65, 30, &sibling, (45, 45)),
+    ]);
+    assert!(app.placed.values().any(|c| c.z == 0 && c.dst_width == 40), "what's below the root is the bottom");
+
+    sibling_sub.place_below(&above);
+    root.commit();
+    check(&mut app, &mut client, &[(65, 30, &above, (50, 50)), (90, 30, &sibling, (45, 45))]);
+}
+
 /// The app sends POINTER_LEAVE a moment late, when the pointer may be pressed in the next window.
 #[test]
 fn a_late_pointer_leave_leaves_the_next_windows_press_alone() {
@@ -2807,6 +2888,8 @@ impl Dispatch<XdgPopup, ()> for Wl {
     }
 }
 
+wayland_client::delegate_noop!(Wl: ignore WlSubcompositor);
+wayland_client::delegate_noop!(Wl: ignore WlSubsurface);
 wayland_client::delegate_noop!(Wl: ignore XdgPositioner);
 
 impl Dispatch<XdgToplevel, ()> for Wl {

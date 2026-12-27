@@ -292,6 +292,7 @@ impl State {
     }
 }
 
+/// Adds `surface` and its subsurfaces to `out`, in their stacking order.
 fn push_tree(
     surface: &WlSurface,
     origin: Point<i32, Logical>,
@@ -307,7 +308,8 @@ fn push_tree(
             Point::from((0, 0))
         }
     }
-    compositor::with_surface_tree_downward(
+    // smithay's upward is bottom to top, as `out` is.
+    compositor::with_surface_tree_upward(
         surface,
         (origin, parent),
         |_, d, (loc, _)| {
