@@ -13,13 +13,15 @@ internal class ManualTimer : Timer {
         due.remove(r)
     }
 
+    /** Runs what falls due, each at its time, and what that schedules in turn. */
     fun advance(ms: Long) {
-        now += ms
-        for ((r, at) in due.entries.toList()) {
-            if (at <= now) {
-                due.remove(r)
-                r.run()
-            }
+        val end = now + ms
+        while (true) {
+            val (r, at) = due.entries.filter { it.value <= end }.minByOrNull { it.value } ?: break
+            due.remove(r)
+            now = maxOf(now, at)
+            r.run()
         }
+        now = end
     }
 }

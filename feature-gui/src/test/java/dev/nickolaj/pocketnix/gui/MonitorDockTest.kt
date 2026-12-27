@@ -29,7 +29,7 @@ class MonitorDockTest : SessionRig() {
     private fun docking(id: Int) = session.windows.value.inApp.first { it.id == id }.docking
 
     /** Time for the monitor to be asked once more. */
-    private fun askAgain() = retries.advance(1_000)
+    private fun askAgain() = retries.advance(MonitorDock.RETRY_MS)
 
     private fun activate(id: Int) = settle { json(JSONObject().put("type", "activate").put("window", id)) }
 

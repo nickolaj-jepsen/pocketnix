@@ -188,8 +188,7 @@ class WindowSurface internal constructor(
             setOnTouchListener { v, e ->
                 // The listener consumes the touch, so the view never takes focus itself.
                 if (!v.isFocused && mayType()) v.requestFocus()
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
-                guard("window ${id.u}: touch", false) { bound() && touch(e) }
+                typing(e) { guard("window ${id.u}: touch", false) { bound() && touch(e) } }
             }
             setOnGenericMotionListener { _, e -> guard("window ${id.u}: motion", false) { bound() && motion(e) } }
         }
@@ -197,10 +196,15 @@ class WindowSurface internal constructor(
             pad.connect = { out -> guard("window ${id.u}: input connection", null) { ime.connect(out) } }
             pad.setOnTouchListener { v, e ->
                 if (!v.isFocused && mayType()) v.requestFocus()
-                if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
-                guard("window ${id.u}: trackpad", false) { bound() && padTouch(e) }
+                typing(e) { guard("window ${id.u}: trackpad", false) { bound() && padTouch(e) } }
             }
         }
+    }
+
+    /** Has the phone keyboard's text follow what touch [e] does as [handle] sends it. */
+    private inline fun typing(e: MotionEvent, handle: () -> Boolean): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) ime.touched()
+        return handle().also { if (e.actionMasked == MotionEvent.ACTION_UP) ime.lifted() }
     }
 
     private fun touch(e: MotionEvent): Boolean {

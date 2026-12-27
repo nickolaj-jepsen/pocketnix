@@ -64,7 +64,7 @@ internal class TextInputModel {
         /** A text input that sends its surrounding text. */
         CLIENT,
 
-        /** A text input without surrounding text: committed text, deletes and moves go as keys; the preedit as edits. */
+        /** A text input that has sent no surrounding text yet, if it ever does: committed text, deletes and moves go as keys; the preedit as edits. */
         BLIND
     }
 
@@ -98,10 +98,35 @@ internal class TextInputModel {
     val selectionEnd: Int get() = max(anchor, cursor)
     val composing: Boolean get() = composeStart in 0 until composeEnd
 
+    /**
+     * Whether the composing text is a word the client had already, which is edited where it stands. Made a preedit,
+     * it would leave the client's text, and be lost with a client that drops its preedit.
+     */
+    private var inPlace = false
+    private val preediting: Boolean get() = composing && !inPlace
+
     // The client's text, without its preedit, as last known or as the edits sent so far leave it.
     private var base = ""
     private var baseAnchor = 0
     private var baseCursor = 0
+
+    /** A client's text and selection. */
+    private data class Place(val text: String, val anchor: Int, val cursor: Int) {
+        // A field that Chromium emptied has no text at all.
+        constructor(s: TextInputState) : this(s.text.orEmpty(), if (s.text == null) 0 else s.anchor, if (s.text == null) 0 else s.cursor)
+    }
+
+    private val sent: Place get() = Place(base, baseAnchor, baseCursor)
+
+    // What the client had before the last edit or key that changed it, while its next state may still say so.
+    private var before: Place? = null
+
+    // What the client told last, caught up or not.
+    private var told: Place? = null
+
+    // The last edit committed the preedit as it was. Chromium sees no change in that, and until there's one it
+    // neither tells of the text nor deletes from it.
+    private var untold = false
 
     // The preedit the client shows, and its cursor in bytes.
     private var shown = ""
@@ -120,8 +145,17 @@ internal class TextInputModel {
     var held = false
         private set
 
+    /** The client rewrites what's typed, and so makes the preedit text: every word is edited [inPlace]. */
+    private var rewrites = false
+
+    // The client made the preedit text, and has yet to tell how much of it.
+    private var absorbing = false
+
+    // The client was asked, by [ask], and hasn't been sent anything since.
+    private var asked = false
+
     // The client's last caught-up state that disagrees, until resync or a state that agrees.
-    private var disagreeing: TextInputState? = null
+    private var disagreeing: Place? = null
 
     /** Starts over for [target]: a new session with the client's [state], or no text input. */
     fun reset(target: Target, state: TextInputState? = null) {
@@ -130,16 +164,20 @@ internal class TextInputModel {
         text = t
         cursor = state?.cursor?.takeIf { target == Target.CLIENT } ?: 0
         anchor = state?.anchor?.takeIf { target == Target.CLIENT } ?: 0
-        composeStart = -1
-        composeEnd = -1
-        base = t
-        baseCursor = cursor
-        baseAnchor = anchor
+        clearComposing()
+        predictBase()
+        before = null
+        told = sent
+        untold = false
+        doubted = false
         shown = ""
         shownBegin = 0
         shownEnd = 0
         lastSerial = 0
         held = false
+        rewrites = false
+        absorbing = false
+        asked = false
         disagreeing = null
     }
 
@@ -155,6 +193,7 @@ internal class TextInputModel {
     fun setComposingText(t: CharSequence, newCursorPosition: Int) {
         val (a, b) = replaced()
         replace(a, b, t.toString())
+        if (rewrites) inPlace = true
         if (t.isEmpty()) clearComposing() else setComposing(a, a + t.length)
         place(a, a + t.length, newCursorPosition)
     }
@@ -162,7 +201,9 @@ internal class TextInputModel {
     fun setComposingRegion(start: Int, end: Int) {
         val a = boundary(min(start, end).coerceIn(0, text.length))
         val b = boundary(max(start, end).coerceIn(0, text.length))
-        if (a == b) clearComposing() else setComposing(a, b)
+        if (a == b) return clearComposing()
+        if (!preediting || a != composeStart || b != composeEnd) inPlace = true
+        setComposing(a, b)
     }
 
     fun finishComposingText() = clearComposing()
@@ -229,39 +270,55 @@ internal class TextInputModel {
         } else {
             offsetByCodePoints(cursor, -1) to cursor
         }
-        val known = disagreeing == null && base == text
+        // Also while the client disagrees: not predicted, the delete would be sent again as an edit.
+        val known = base == text
         if (a < b) {
             replace(a, b, "")
             anchor = a
             cursor = a
-            if (known) predictBase()
+            if (known) predict()
         }
         return Op.Key(if (forward) KEY_DELETE else KEY_BACKSPACE)
     }
 
     /** Left or Right as a key, which moves or collapses the selection by a character. Flush first. */
     fun moveKey(right: Boolean): Op {
-        val known = disagreeing == null && base == text && baseCursor == cursor && baseAnchor == anchor
+        val known = sent == Place(text, anchor, cursor)
         val to = when {
             anchor != cursor -> if (right) selectionEnd else selectionStart
             else -> offsetByCodePoints(cursor, if (right) 1 else -1)
         }
         anchor = to
         cursor = to
-        if (known) predictBase()
+        if (known) predict()
         return Op.Key(if (right) KEY_RIGHT else KEY_LEFT)
     }
 
     /** Return without surrounding text starts a new line the copy can't follow: forget what it held. */
     fun newLine() {
+        unpredicted()
         if (target == Target.CLIENT) return
         text = ""
         anchor = 0
         cursor = 0
         clearComposing()
-        base = ""
-        baseAnchor = 0
-        baseCursor = 0
+        predictBase()
+    }
+
+    /**
+     * The client gets a key or a touch that may move its cursor, or change its
+     * text: what it tells from now on is no late word of an edit, and it's worth
+     * an [ask].
+     */
+    fun unpredicted() {
+        before = null
+        doubted = true
+    }
+
+    private fun predict() {
+        before = sent
+        untold = false
+        predictBase()
     }
 
     private fun predictBase() {
@@ -279,16 +336,29 @@ internal class TextInputModel {
      * [held]), and nothing while an edit is held.
      */
     fun flush(hold: Boolean = true): List<Op> {
+        val was = sent
+        return ops(hold).also {
+            if (sent != was) before = was
+            if (it.isNotEmpty()) asked = false
+        }
+    }
+
+    private fun ops(hold: Boolean): List<Op> {
         val out = ArrayList<Op>()
         if (held && hold) return out
         held = false
+        if (absorbing) {
+            clearShown(out)
+            if (hold) return held(out)
+            absorbing = false
+        }
         val waits = hold && target == Target.CLIENT
         val newText: String
         val preedit: String
         val newCursor: Int
         val newAnchor: Int
-        if (composing) {
-            newText = uncomposed()
+        if (preediting) {
+            newText = committed()
             preedit = text.substring(composeStart, composeEnd)
             newCursor = composeStart
             newAnchor = composeStart
@@ -334,6 +404,16 @@ internal class TextInputModel {
                 moveTo(out, if (baseCursor < p) p else e)
                 if (waits) return held(out)
             }
+            if (untold && target == Target.CLIENT && replacing == null && p < e) {
+                clearShown(out)
+                deleteByKeys(out, p, e)
+                untold = false
+                base = base.removeRange(p, e)
+                baseCursor = p
+                baseAnchor = p
+                if (waits && (newText != base || sentPreedit.isNotEmpty())) return held(out)
+                return out + ops(hold)
+            }
             afterEdit = p + r.length
             val moveAfter = afterEdit != newCursor || newAnchor != newCursor
             val keep = if (moveAfter) "" else sentPreedit
@@ -371,18 +451,19 @@ internal class TextInputModel {
                 // The deletes exclude a selection, which the commit replaces.
                 val lo = min(baseAnchor, baseCursor)
                 val hi = max(baseAnchor, baseCursor)
-                out += Op.Edit(ImeEdit(Utf8.length(base, from, lo), Utf8.length(base, hi, to), r, preedit, pb, pe))
+                val e = ImeEdit(Utf8.length(base, from, lo), Utf8.length(base, hi, to), r, preedit, pb, pe)
+                // Chromium deletes from the text it last told of, and tells of an edit only with the next `done`.
+                if ((e.deleteBefore > 0 || e.deleteAfter > 0) && told != sent) out += same()
+                untold = r.isNotEmpty() && r == shown && from == to
+                out += Op.Edit(e)
                 shown = preedit
                 shownBegin = pb
                 shownEnd = pe
             }
 
             Target.BLIND, Target.KEYS -> {
-                val back = codePoints(base, from, baseCursor)
-                val forward = codePoints(base, baseCursor, to)
-                if (back + forward > 0) clearShown(out)
-                if (back > 0) out += Op.Key(KEY_BACKSPACE, back)
-                if (forward > 0) out += Op.Key(KEY_DELETE, forward)
+                if (from < to) clearShown(out)
+                deleteByKeys(out, from, to)
                 // A client that sends no text can't be seen to drop an edit (foot ignores a `done` that
                 // crossed one of its commits): what's committed goes as keys, only the preedit as an edit.
                 if (r.isNotEmpty()) {
@@ -397,6 +478,14 @@ internal class TextInputModel {
                 }
             }
         }
+    }
+
+    /** The keys that delete [from, to) of the client's text, whose cursor is in or beside it. */
+    private fun deleteByKeys(out: MutableList<Op>, from: Int, to: Int) {
+        val back = codePoints(base, from, baseCursor)
+        val forward = codePoints(base, baseCursor, to)
+        if (back > 0) out += Op.Key(KEY_BACKSPACE, back)
+        if (forward > 0) out += Op.Key(KEY_DELETE, forward)
     }
 
     private fun show(out: MutableList<Op>, preedit: String, pb: Int, pe: Int) {
@@ -462,7 +551,7 @@ internal class TextInputModel {
 
     /** The preedit's cursor in bytes: the selection's, where it is within the composing text, else its end. */
     private fun preeditCursor(preedit: String): Pair<Int, Int> {
-        if (!composing || selectionStart < composeStart || selectionEnd > composeEnd) {
+        if (!preediting || selectionStart < composeStart || selectionEnd > composeEnd) {
             val end = Utf8.length(preedit)
             return end to end
         }
@@ -471,101 +560,176 @@ internal class TextInputModel {
 
     // --- From the client ---
 
-    enum class Agreement { AGREES, CAUGHT_UP, COMPLETED, AHEAD, DISAGREES }
+    enum class Agreement { AGREES, CAUGHT_UP, COMPLETED, AHEAD, DISAGREES, ANSWERED }
 
-    /** Whether the client's last caught-up state wasn't the copy's, which [resync] would fix. */
+    /** Whether the client's last caught-up state wasn't the copy's, which [ask] and [resync] would settle. */
     val disagrees: Boolean get() = disagreeing != null
+
+    // Whether the client may have more to tell than it did.
+    private var doubted = false
+
+    /** Whether the client is to be [ask]ed what it has. */
+    val asks: Boolean get() = !asked && (disagrees || (doubted && target == Target.CLIENT))
 
     /**
      * A `text-input` of this session. CAUGHT_UP: it agrees, which releases
      * the [held] edit: flush. COMPLETED: the client added to what was typed,
      * and the copy has it too. AHEAD: it doesn't reflect every edit sent yet.
-     * DISAGREES: it does, but its text or selection isn't the copy's, which
-     * [resync] fixes; a client often commits just before an edit arrives,
-     * or between the keys it was sent, so wait for another state before
-     * calling it.
+     * DISAGREES: it does, but its text or selection isn't the copy's. A client
+     * commits between the keys it was sent, and Firefox and Chromium often tell
+     * only of the edit before, so wait for another state before you [ask].
+     * ANSWERED: it disagrees when asked: [resync].
      */
     fun client(s: TextInputState): Agreement {
-        if (target != Target.CLIENT || s.text == null) return Agreement.AGREES
+        if (target == Target.KEYS || (target == Target.BLIND && s.text == null)) return Agreement.AGREES
+        val now = Place(s)
+        told = now
         if (s.applied < lastSerial) return Agreement.AHEAD
-        if (s.text == base && s.cursor == baseCursor && s.anchor == baseAnchor) {
-            disagreeing = null
+        if (now == sent && !absorbing) {
+            // Chromium tells of a field's text only once there is some.
+            target = Target.CLIENT
+            before = null
+            untold = false
+            agreed()
             if (!held) return Agreement.AGREES
             held = false
             return Agreement.CAUGHT_UP
         }
-        if (completes(s)) {
-            complete(s)
+        if (absorbs(now)) {
+            rewrites = true
+            absorbing = true
+            inPlace = true
+            take(now)
+            disagreeing = now
+            return Agreement.CAUGHT_UP
+        }
+        if (!absorbing && (completes(now) || recased(now))) {
+            complete(now)
             return Agreement.COMPLETED
         }
-        disagreeing = s
-        return Agreement.DISAGREES
+        disagreeing = now
+        if (!asked) return Agreement.DISAGREES
+        before = null
+        return Agreement.ANSWERED
     }
 
+    private fun agreed() {
+        disagreeing = null
+        asked = false
+    }
+
+    /** Has the client tell what it has by now: a `done` that changes nothing, which it answers if that's something new. */
+    fun ask(): Op {
+        asked = true
+        doubted = false
+        return same()
+    }
+
+    private fun same() = Op.Edit(ImeEdit(preedit = shown, preeditCursorBegin = shownBegin, preeditCursorEnd = shownEnd))
+
     /**
-     * Whether [s] differs from the copy only after the cursor, or in a
+     * Whether [now] differs from the copy only after the cursor, or in a
      * selection that starts there, as when Firefox's address bar completes an
      * address. Not while the copy has edits to send, or the IME has its cursor
      * away from the client's.
      */
-    private fun completes(s: TextInputState): Boolean {
-        val at = min(s.anchor, s.cursor)
-        if (held || baseAnchor != baseCursor || at != baseCursor || uncomposed() != base) return false
-        val inPlace = if (composing) {
-            composeStart == at && s.anchor == s.cursor && selectionStart >= composeStart && selectionEnd <= composeEnd
+    private fun completes(now: Place): Boolean {
+        val at = min(now.anchor, now.cursor)
+        if (held || baseAnchor != baseCursor || at != baseCursor || committed() != base) return false
+        val there = if (preediting) {
+            composeStart == at && now.anchor == now.cursor && selectionStart >= composeStart && selectionEnd <= composeEnd
         } else {
             anchor == at && cursor == at
         }
-        return inPlace && s.text.orEmpty().regionMatches(0, base, 0, at)
-    }
-
-    /** Takes [s], which [completes] what's typed: the text before the cursor and the composing text stay. */
-    private fun complete(s: TextInputState) {
-        disagreeing = null
-        val t = s.text.orEmpty()
-        if (composing) {
-            text = text.substring(0, composeEnd) + t.substring(s.cursor)
-        } else {
-            text = t
-            anchor = s.anchor
-            cursor = s.cursor
-        }
-        base = t
-        baseAnchor = s.anchor
-        baseCursor = s.cursor
+        return there && now.text.regionMatches(0, base, 0, at)
     }
 
     /**
-     * Takes the client's last disagreeing state as the text, dropping the
-     * composing text (its preedit too: the client moved on). Null when
-     * there's nothing to fix; else the ops to send and whether the IME must
-     * start over: the text changed, and the new selection alone doesn't tell
-     * it, as the cursor is where it was or the IME was composing. A [held]
-     * edit is dropped.
+     * Whether [now] has the preedit's start as text, as when a page rewrites
+     * the field on each input: that ends the composition, and the next preedit
+     * adds to it.
+     */
+    private fun absorbs(now: Place): Boolean {
+        val more = now.cursor - baseCursor
+        return preediting && !held && now.anchor == now.cursor && baseAnchor == baseCursor && more in 1..shown.length &&
+            now.text.regionMatches(baseCursor, shown, 0, more, ignoreCase = true) && now.text.removeRange(baseCursor, now.cursor) == base
+    }
+
+    /** Whether [now] is the copy but for upper and lower case, as in a field that upper-cases what's typed. */
+    private fun recased(now: Place): Boolean = (inPlace || rewrites) && !held && sent == Place(text, anchor, cursor) &&
+        now.anchor == anchor && now.cursor == cursor && now.text.length == text.length && now.text.equals(text, ignoreCase = true)
+
+    /** Takes [now], which [completes] what's typed: the text before the cursor and a preedit stay. */
+    private fun complete(now: Place) {
+        agreed()
+        if (preediting) {
+            text = text.substring(0, composeEnd) + now.text.substring(now.cursor)
+        } else {
+            text = now.text
+            anchor = now.anchor
+            cursor = now.cursor
+            if (composing && composeEnd > min(anchor, cursor)) clearComposing()
+        }
+        take(now)
+    }
+
+    /** The client has [now], which nothing sent accounts for. */
+    private fun take(now: Place) {
+        target = Target.CLIENT
+        base = now.text
+        baseAnchor = now.anchor
+        baseCursor = now.cursor
+        before = null
+        untold = false
+    }
+
+    /**
+     * Takes the client's last disagreeing state as the text, once it was
+     * [ask]ed. A preedit stays, at the client's cursor: it's typed, and nowhere
+     * else. Null when there's nothing to fix, as when all the client told is
+     * the text from before the last edit: Firefox doesn't answer, and tells of
+     * an edit with the next one. Else the ops to send and whether the IME must start over: the text changed, and the
+     * new selection alone doesn't tell it, as the cursor is where it was or
+     * the IME was composing a word of that text. A [held] edit is dropped.
      */
     fun resync(): Pair<List<Op>, Boolean>? {
-        val s = disagreeing ?: return null
-        disagreeing = null
+        val now = disagreeing ?: return null
+        agreed()
+        if (now == before) return null
         held = false
+        if (absorbing) {
+            // All of the word that the client has is text, which the copy's word replaces.
+            absorbing = false
+            take(now)
+            return ops(hold = true) to false
+        }
+        if (preediting) {
+            val word = text.substring(composeStart, composeEnd)
+            val at = min(now.anchor, now.cursor)
+            val by = at - composeStart
+            anchor = (anchor + by).coerceIn(at, at + word.length)
+            cursor = (cursor + by).coerceIn(at, at + word.length)
+            text = now.text.replaceRange(at, at, word)
+            setComposing(at, at + word.length)
+            take(Place(now.text, at, at))
+            return emptyList<Op>() to false
+        }
         val out = ArrayList<Op>()
         clearShown(out)
-        val t = s.text.orEmpty()
-        val untold = composing || (selectionStart == min(s.anchor, s.cursor) && selectionEnd == max(s.anchor, s.cursor))
-        val startOver = t != uncomposed() && untold
-        text = t
-        cursor = s.cursor
-        anchor = s.anchor
+        val untold = composing || (selectionStart == min(now.anchor, now.cursor) && selectionEnd == max(now.anchor, now.cursor))
+        val startOver = now.text != text && untold
+        text = now.text
+        cursor = now.cursor
+        anchor = now.anchor
         clearComposing()
-        base = t
-        baseCursor = s.cursor
-        baseAnchor = s.anchor
+        take(now)
         return out to startOver
     }
 
     // --- Text and positions ---
 
-    /** The text without the composing text. */
-    private fun uncomposed(): String = if (composing) text.removeRange(composeStart, composeEnd) else text
+    /** The text without the preedit. */
+    private fun committed(): String = if (preediting) text.removeRange(composeStart, composeEnd) else text
 
     /** The composing region, else the selection: what an insertion replaces. */
     private fun replaced(): Pair<Int, Int> = if (composing) composeStart to composeEnd else selectionStart to selectionEnd
@@ -601,6 +765,7 @@ internal class TextInputModel {
     private fun clearComposing() {
         composeStart = -1
         composeEnd = -1
+        inPlace = false
     }
 
     /** [i] moved back off the middle of a surrogate pair. */

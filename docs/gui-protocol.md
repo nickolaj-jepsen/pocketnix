@@ -737,9 +737,17 @@ Compositor → app, sent whole every time:
   address bar completes what's typed, and selects what it added, though GTK 3
   tells only the cursor. The app takes a state that differs from its copy only
   after the cursor as it comes, preedit and all, and any other once the
-  difference lasts. It tells the IME by the new selection, and restarts the
-  IME's connection only when that doesn't say it: the cursor is where it was,
-  or the IME was composing. A restart loses the key being pressed.
+  difference lasts. A preedit stays, at the client's cursor. The app tells the
+  IME by the new selection, and restarts the IME's connection only when that
+  doesn't say it: the cursor is where it was, or the IME was composing a word
+  of that text. A restart loses the key being pressed.
+- **Late states:** Chromium tells of an edit only with the next `done`, and
+  Firefox with the next edit. So before the app takes a state that differs, it
+  asks: it sends an `ime` that changes nothing (the same preedit, if there is
+  one), and a state that comes after that is the client's word. Without one, a
+  state that shows the text from before the last edit is late, and the app's
+  copy stands. The app asks after a touch too, as it can't tell where that put
+  the cursor.
 - The app shows the phone keyboard for a session and hides it when the
   session ends, unless the user opened it with the keyboard button.
 
@@ -759,9 +767,30 @@ except that the preedit cursor defaults to the end of `preedit`.
   at the cursor, and shows `preedit` there with its cursor at
   `preeditCursorBegin`..`preeditCursorEnd` (bytes of `preedit`, both -1 to
   hide it).
+- An `ime` whose `commit` is too long for one Wayland message (4096 bytes with
+  its header) is several `done`s: the commit is split between characters, the
+  first has the deletes and the last the preedit. `applied` names the `ime` only
+  once the client has had the last. A preedit too long for one message is cut
+  short at a character and shows its beginning. Meanwhile the app's later input
+  waits, as for a long `text`, and the rest is dropped if the session ends or
+  the client stops reading for a while (`STALL`).
 - So `preedit` replaces the preedit: an `ime` that keeps one repeats it.
   Android's `setComposingText` is a `preedit`; `commitText` a `commit` with
   no `preedit`; `finishComposingText` a `commit` of the composing text.
+- A `preedit` is only for what the client doesn't have yet. A word it has, which
+  the IME takes back with `setComposingRegion`, stays in its text, and the IME's
+  changes to it are deletes and commits there: taken out to be a preedit it
+  would be lost, as Firefox goes on reporting it and GTK and Qt drop a preedit
+  when the user taps elsewhere. For the same reason the app commits a preedit
+  before a touch, a click or the loss of the focus reaches the client.
+- A page that rewrites its field on each input, to upper-case it say, ends
+  Chromium's composition, and the preedit is text of its own. The app sees that
+  in the state, and edits every word of that session in place.
+- Chromium deletes from the text it last told of. The app sends an `ime` that
+  changes nothing ahead of one that deletes from text no state has shown. A
+  `commit` of just what the preedit was is no change to Chromium, which goes on
+  telling the text from before it; until a state shows it, deletes there are
+  BackSpace and Delete presses.
 - `serial`: the app's own count of `ime` messages on the connection, from 1.
 - `session`: the session the IME's edit was made in. The compositor drops
   an `ime` whose session isn't the current one: the user moved to another
@@ -782,7 +811,8 @@ except that the preedit cursor defaults to the end of `preedit`.
   and a client that commits on its own (foot commits a cursor rectangle
   after every redraw) ignores a `done` whose serial is behind its own count.
   So for such a text input the app sends committed text as `text` and only
-  the preedit as `ime`.
+  the preedit as `ime`. Chromium has no `text` for an empty field, and sends it
+  once there is some: the app then goes by it.
 
 ### Units
 

@@ -107,7 +107,7 @@ class TextInputModelTest {
 
     /**
      * Flushes [m] into [c], with the client's state releasing a held edit,
-     * and checks the client ended up with the copy's text.
+     * and checks the client ended up showing the copy's text.
      */
     private fun flush(m: TextInputModel, c: Client): List<Op> {
         val ops = ArrayList<Op>()
@@ -118,11 +118,7 @@ class TextInputModelTest {
             m.lastSerial = c.serial
         } while (m.held && m.client(c.state()) == TextInputModel.Agreement.CAUGHT_UP)
         assertTrue("nothing left held", !m.held)
-        val committed = if (m.composing) m.text.removeRange(m.composeStart, m.composeEnd) else m.text
-        if (m.target != Target.KEYS) {
-            assertEquals("the client's text", committed, c.text)
-            assertEquals("the client's preedit", if (m.composing) m.text.substring(m.composeStart, m.composeEnd) else "", c.preedit)
-        }
+        if (m.target != Target.KEYS) assertEquals("the client's text and preedit", m.text, c.text.replaceRange(c.cursor, c.cursor, c.preedit))
         return ops
     }
 
@@ -161,6 +157,7 @@ class TextInputModelTest {
         // One UTF-16 unit of the emoji: the whole emoji goes.
         m.deleteSurroundingText(1, 0)
         assertEquals(listOf(Op.Edit(ImeEdit(deleteBefore = 4))), flush(m, c))
+        m.client(c.state())
         m.deleteSurroundingTextInCodePoints(1, 0)
         assertEquals(listOf(Op.Edit(ImeEdit(deleteBefore = 2))), flush(m, c))
         assertEquals("a", c.text)
@@ -177,35 +174,49 @@ class TextInputModelTest {
     }
 
     @Test
-    fun recomposingAWordTakesItBackIntoThePreedit() {
+    fun aWordTheImeComposesAgainIsEditedWhereItStands() {
         val c = Client("hello world")
         val m = session(c)
         m.setComposingRegion(6, 11)
-        flush(m, c)
-        assertEquals("hello ", c.text)
-        assertEquals("world", c.preedit)
+        assertEquals(emptyList<Op>(), flush(m, c))
         m.setComposingText("words", 1)
         flush(m, c)
-        m.finishComposingText()
-        flush(m, c)
         assertEquals("hello words", c.text)
+        assertEquals("nothing a client could drop", "", c.preedit)
+        m.finishComposingText()
+        assertEquals(emptyList<Op>(), flush(m, c))
         assertEquals(11, c.cursor)
+
+        // The next word is a preedit as any.
+        m.commitText(" ", 1)
+        m.setComposingText("a", 1)
+        flush(m, c)
+        assertEquals("a", c.preedit)
     }
 
     @Test
-    fun aComposingRegionAwayFromTheCursorMovesTheCursorThere() {
+    fun aPreeditThatTheImeWidensToTheWordBeforeItIsCommitted() {
+        val c = Client("foot")
+        val m = session(c)
+        m.setComposingText("ball", 1)
+        flush(m, c)
+        m.setComposingRegion(0, 8)
+        flush(m, c)
+        assertEquals("football", c.text)
+        assertEquals("", c.preedit)
+    }
+
+    @Test
+    fun aComposingRegionAwayFromTheCursorMovesTheCursorOnlyForAnEdit() {
         val c = Client("hello world")
         val m = session(c)
         m.setComposingRegion(0, 5)
-        val ops = flush(m, c)
-        assertTrue("arrows, not the text resent", ops.none { it is Op.Edit && it.edit.commit.isNotEmpty() })
-        assertEquals(0, c.cursor)
+        assertEquals(emptyList<Op>(), flush(m, c))
+        assertEquals(11, c.cursor)
         m.commitText("Hello", 1)
         flush(m, c)
         assertEquals("Hello world", c.text)
-        m.setSelection(11, 11)
-        flush(m, c)
-        assertEquals(11, c.cursor)
+        assertEquals(5, c.cursor)
     }
 
     @Test
@@ -252,9 +263,7 @@ class TextInputModelTest {
         c.apply(first)
         assertEquals(TextInputModel.Agreement.CAUGHT_UP, m.client(c.state()))
         c.apply(m.flush())
-        assertEquals(" ", c.text)
-        assertEquals("hello", c.preedit)
-        assertEquals(0, c.cursor)
+        assertEquals("hello ", c.text)
     }
 
     @Test
@@ -267,8 +276,7 @@ class TextInputModelTest {
         assertTrue(m.held)
         c.apply(m.flush(hold = false))
         assertTrue(!m.held)
-        assertEquals(" ", c.text)
-        assertEquals("hello", c.preedit)
+        assertEquals("hello ", c.text)
     }
 
     @Test
@@ -279,6 +287,24 @@ class TextInputModelTest {
         c.apply(op)
         assertEquals("ab", m.text)
         assertEquals(TextInputModel.Agreement.AGREES, m.client(c.state()))
+    }
+
+    @Test
+    fun aDeleteKeyWhileTheClientDisagreesIsSentOnce() {
+        // The first took the completion alone, and the next come before that has lasted.
+        val c = Client("youtube.com/", cursor = 7)
+        val m = session(c)
+        m.deleteKey(forward = false)
+        c.text = "youtube"
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state()))
+        repeat(3) {
+            assertEquals(emptyList<Op>(), m.flush(hold = false))
+            c.apply(m.deleteKey(forward = false))
+            m.client(c.state())
+        }
+        m.resync()
+        assertEquals("yout", c.text)
+        assertEquals("yout", m.text)
     }
 
     @Test
@@ -295,13 +321,113 @@ class TextInputModelTest {
     }
 
     @Test
+    fun aStateFromJustBeforeAnEditIsLate() {
+        // Firefox tells of an edit in a page with the next one.
+        val c = Client("abc")
+        val m = session(c)
+        val late = c.state()
+        m.commitText("d", 1)
+        flush(m, c)
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(late.copy(applied = c.serial)))
+        c.apply(m.ask())
+        m.lastSerial = c.serial
+        assertNull("it doesn't answer", m.resync())
+        assertEquals("abcd", m.text)
+    }
+
+    @Test
+    fun aClientThatAnswersWithTheTextFromBeforeAnEditRefusedIt() {
+        val c = Client("abc")
+        val m = session(c)
+        val refused = c.state()
+        m.commitText("d", 1)
+        flush(m, c)
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(refused.copy(applied = c.serial)))
+        assertTrue(m.asks)
+        c.apply(m.ask())
+        m.lastSerial = c.serial
+        assertFalse("once", m.asks)
+        assertEquals(TextInputModel.Agreement.ANSWERED, m.client(refused.copy(applied = c.serial)))
+        m.resync()
+        assertEquals("abc", m.text)
+    }
+
+    /** Chromium deletes from the text it last told of, and tells of an edit with the next `done`. */
+    @Test
+    fun aDeleteFromTextTheClientHasntToldOfHasItTellFirst() {
+        val c = Client()
+        val m = session(c)
+        m.commitText("ab", 1)
+        flush(m, c)
+        m.deleteSurroundingText(1, 0)
+        assertEquals(listOf(Op.Edit(ImeEdit()), Op.Edit(ImeEdit(deleteBefore = 1))), flush(m, c))
+        m.client(c.state())
+        m.deleteSurroundingText(1, 0)
+        assertEquals(listOf(Op.Edit(ImeEdit(deleteBefore = 1))), flush(m, c))
+    }
+
+    /** Chromium takes a commit of the preedit for no change, and neither tells of it nor deletes from it. */
+    @Test
+    fun aCommittedPreeditIsDeletedWithKeysUntilTheClientTellsOfIt() {
+        val c = Client()
+        val m = session(c)
+        m.setComposingText("cta", 1)
+        flush(m, c)
+        m.finishComposingText()
+        flush(m, c)
+        m.deleteSurroundingText(3, 0)
+        m.commitText("act", 1)
+        assertEquals(listOf(Op.Key(TextInputModel.KEY_BACKSPACE, 3), Op.Edit(ImeEdit(commit = "act"))), flush(m, c))
+        m.client(c.state())
+        m.deleteSurroundingText(3, 0)
+        assertEquals(listOf(Op.Edit(ImeEdit(deleteBefore = 3))), flush(m, c))
+    }
+
+    /** A page that rewrites its field on each input ends Chromium's composition, and the preedit is text. */
+    @Test
+    fun aFieldThatUpperCasesWhatIsComposedHasItOnce() {
+        val c = Client()
+        val m = session(c)
+
+        fun upperCased() {
+            val at = c.cursor + c.preedit.length
+            c.text = c.text.replaceRange(c.cursor, c.cursor, c.preedit).uppercase()
+            c.cursor = at
+            c.anchor = at
+            c.preedit = ""
+        }
+
+        fun send(ops: List<Op>) {
+            c.apply(ops)
+            m.lastSerial = c.serial
+            upperCased()
+        }
+
+        for (word in listOf("h", "he", "hel")) {
+            m.setComposingText(word, 1)
+            send(m.flush())
+            if (m.client(c.state()) == TextInputModel.Agreement.CAUGHT_UP) {
+                send(m.flush())
+                m.client(c.state())
+                send(m.resync()!!.first)
+                m.client(c.state())
+            }
+        }
+        m.commitText("hello", 1)
+        send(m.flush())
+        assertEquals("HELLO", c.text)
+        assertEquals(TextInputModel.Agreement.COMPLETED, m.client(c.state()))
+        assertEquals("HELLO", m.text)
+    }
+
+    @Test
     fun aClientThatChangedItsTextIsFollowedOnlyIfItStaysChanged() {
         val c = Client("abc")
         val m = session(c)
-        m.commitText("d", 1)
+        m.setSelection(1, 1)
         flush(m, c)
-        // A commit that crossed the edit: it claims the serial but shows the text before it.
-        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state().copy(text = "abc", cursor = 3, anchor = 3)))
+        // Between the two keys that took it there.
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state().copy(cursor = 2, anchor = 2)))
         assertEquals(TextInputModel.Agreement.AGREES, m.client(c.state()))
         assertNull("the next state agreed: nothing to fix", m.resync())
 
@@ -317,33 +443,33 @@ class TextInputModelTest {
     }
 
     @Test
-    fun aResyncDropsTheComposingText() {
+    fun aResyncKeepsThePreeditAtTheClientsCursor() {
         val c = Client("abc")
         val m = session(c)
-        m.setComposingText("x", 1)
+        m.setComposingText("xy", 1)
         flush(m, c)
-        // The user tapped elsewhere in the field.
         c.cursor = 1
         c.anchor = 1
         m.client(c.state())
         val (ops, startOver) = m.resync()!!
-        c.apply(ops)
-        assertEquals("", c.preedit)
+        assertTrue(ops.isEmpty())
         assertFalse(startOver)
-        assertFalse(m.composing)
-        assertEquals(1, m.cursor)
+        assertEquals("axybc", m.text)
+        assertEquals(3, m.cursor)
+        m.commitText("xyz", 1)
+        flush(m, c)
+        assertEquals("axyzbc", c.text)
     }
 
     @Test
-    fun anImeStartsOverOnTextThatChangedUnderItsCursorOrItsComposingText() {
+    fun anImeStartsOverOnTextThatChangedUnderItsCursorOrTheWordItComposes() {
         val c = Client("abc")
         val m = session(c)
         c.text = "ABC"
         m.client(c.state())
         assertTrue("the cursor didn't move", m.resync()!!.second)
 
-        m.setComposingText("x", 1)
-        flush(m, c)
+        m.setComposingRegion(0, 3)
         c.text = ""
         c.cursor = 0
         c.anchor = 0
@@ -404,6 +530,40 @@ class TextInputModelTest {
         assertEquals(listOf(Op.Edit(ImeEdit(preedit = "hel"))), flush(m, c))
         m.commitText("hello", 1)
         assertEquals(listOf(Op.Edit(ImeEdit()), Op.Type("hello")), flush(m, c))
+    }
+
+    /** Chromium has no text to tell of in an empty field, and then does. */
+    @Test
+    fun aTextInputThatComesToHaveTextIsFollowed() {
+        val c = Client()
+        val m = TextInputModel().apply { reset(Target.BLIND, c.state().copy(text = null)) }
+        m.setComposingText("h", 1)
+        flush(m, c)
+        assertEquals(TextInputModel.Agreement.AGREES, m.client(c.state().copy(text = null)))
+        assertEquals(Target.BLIND, m.target)
+        assertEquals(TextInputModel.Agreement.AGREES, m.client(c.state()))
+        assertEquals(Target.CLIENT, m.target)
+        m.commitText("hello ", 1)
+        assertEquals(listOf(Op.Edit(ImeEdit(commit = "hello "))), flush(m, c))
+
+        // Emptied again, as a chat does with what's sent.
+        m.newLine()
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state().copy(text = null)))
+        m.resync()
+        assertEquals("", m.text)
+    }
+
+    @Test
+    fun aTextInputWhoseFirstTextIsntWhatWasTypedIsFollowedOnceThatLasts() {
+        val c = Client()
+        val m = TextInputModel().apply { reset(Target.BLIND, c.state().copy(text = null)) }
+        m.commitText("hello", 1)
+        flush(m, c)
+        c.cursor = 0
+        c.anchor = 0
+        assertEquals(TextInputModel.Agreement.DISAGREES, m.client(c.state()))
+        m.resync()
+        assertEquals("hello", m.textAfterCursor(9))
     }
 
     @Test

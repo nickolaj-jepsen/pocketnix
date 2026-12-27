@@ -136,9 +136,11 @@ internal class WindowIme(
 
                     TextInputModel.Agreement.AHEAD -> {}
 
-                    TextInputModel.Agreement.DISAGREES -> {
+                    TextInputModel.Agreement.DISAGREES -> resyncLater()
+
+                    TextInputModel.Agreement.ANSWERED -> {
                         timer.cancel(resync)
-                        timer.schedule(RESYNC_MS, resync)
+                        resync()
                     }
                 }
                 cursorAnchor()
@@ -152,8 +154,13 @@ internal class WindowIme(
         }
     }
 
-    /** The client's text differs from the copy's for longer than a commit's round trip: the client's wins. */
+    /** The client's text differs from the copy's for longer than a commit's round trip, or may: it's asked, and then its own wins. */
     private fun resync() {
+        if (model.asks) {
+            send(listOf(model.ask()))
+            timer.schedule(RESYNC_MS - ASK_MS, resync)
+            return
+        }
         val fixed = model.resync()
         if (fixed == null) {
             // No state showed the keys a held edit waits for, but they've landed by now.
@@ -163,6 +170,17 @@ internal class WindowIme(
         val (ops, startOver) = fixed
         send(ops)
         if (startOver) restart() else report()
+    }
+
+    private fun resyncLater() {
+        timer.cancel(resync)
+        timer.schedule(if (model.asks) ASK_MS else RESYNC_MS, resync)
+    }
+
+    /** A key, a touch or a button goes to the client that may move its cursor, or change its text. */
+    private fun unpredicted() {
+        model.unpredicted()
+        if (model.asks) resyncLater()
     }
 
     /**
@@ -195,18 +213,37 @@ internal class WindowIme(
     /** See [WindowKeyboard.dismissed]. */
     fun keyboardDismissed() = keyboard.dismissed()
 
-    /** The window gained or lost Android's window focus. */
+    /** The window gained or lost Android's window focus: call it before the guest hears. */
     fun windowFocus(focused: Boolean) {
+        if (!focused && model.composing) {
+            // The client's text input goes with the focus, and a preedit with that. The IME can't be told till it's back.
+            settle()
+            stale = true
+        }
         // While focus listeners run, the IMM may not serve the view yet.
         if (focused && stale) timer.schedule(0, restartLate)
         keyboard.windowFocus(focused, inSession = state.active)
     }
 
-    /** The window's page in the shell gained or lost the strip's focus. */
-    fun pageFocus(focused: Boolean) = keyboard.pageFocus(focused)
+    /** The window's page in the shell gained or lost the strip's focus: call it before the guest hears. */
+    fun pageFocus(focused: Boolean) {
+        if (!focused) settle()
+        keyboard.pageFocus(focused)
+    }
 
-    /** A touch went down on the window. */
-    fun touched() = keyboard.touched()
+    /**
+     * A touch or a mouse button goes down on the window: call it before the guest
+     * hears. Where it lands the client may leave the field, or move its cursor, and
+     * GTK 4 and Qt drop a preedit then.
+     */
+    fun touched() {
+        settle()
+        unpredicted()
+        keyboard.touched()
+    }
+
+    /** What was [touched] is up: only then is it a click, which may move the cursor again. */
+    fun lifted() = unpredicted()
 
     // --- Keys ---
 
@@ -221,6 +258,7 @@ internal class WindowIme(
             if (e.isSystem && e.keyCode != KeyEvent.KEYCODE_MENU) return false
             if (e.action == KeyEvent.ACTION_DOWN) {
                 settle()
+                unpredicted()
                 onTyped()
             }
             session.typedOn(e.deviceId)
@@ -310,6 +348,7 @@ internal class WindowIme(
         }
         if (m and (GuiWire.MOD_CTRL or GuiWire.MOD_ALT or GuiWire.MOD_LOGO) != 0) {
             settle()
+            unpredicted()
             // The keysym's level gives Shift: Ctrl+Shift+C is Ctrl with "C".
             input.type(if (m and GuiWire.MOD_SHIFT != 0) text.uppercase() else text, m and GuiWire.MOD_SHIFT.inv())
             return
@@ -339,13 +378,15 @@ internal class WindowIme(
             predicted && keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> model.moveKey(right = false)
             predicted && keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> model.moveKey(right = true)
             keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> model.newLine()
+            else -> model.unpredicted()
         }
+        if (model.asks) resyncLater()
         input.tap(code, 1, mods)
         onTyped()
         report()
     }
 
-    /** Commits the composing text and sends whatever is pending, before keys that act where it stands. */
+    /** Commits the composing text and sends whatever is pending, before a key or a touch that acts where it stands. */
     private fun settle() {
         model.finishComposingText()
         // The key that follows can't wait with a held edit, and mustn't overtake it.
@@ -384,10 +425,7 @@ internal class WindowIme(
         val ops = model.flush(hold)
         send(ops)
         // What the client disagreed about is from before these edits: it has a round trip to answer them.
-        if ((model.held && !was) || (model.disagrees && ops.any { it is TextInputModel.Op.Edit })) {
-            timer.cancel(resync)
-            timer.schedule(RESYNC_MS, resync)
-        }
+        if ((model.held && !was) || (model.disagrees && ops.any { it is TextInputModel.Op.Edit })) resyncLater()
         report()
     }
 
@@ -585,6 +623,7 @@ internal class WindowIme(
             }
             guard("window ${window.u}: ime menu action") {
                 settle()
+                unpredicted()
                 input.tap(key, 1, GuiWire.MOD_CTRL)
                 onTyped()
             }
@@ -632,6 +671,9 @@ internal class WindowIme(
     companion object {
         // Longer than a client's round trip for an edit, so a commit that crossed one isn't taken for a change.
         private const val RESYNC_MS = 200L
+
+        // Of RESYNC_MS, how long a client that disagrees has before it's asked.
+        private const val ASK_MS = 60L
 
         private const val KEY_A = 30
         private const val KEY_X = 45

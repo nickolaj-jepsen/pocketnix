@@ -151,6 +151,35 @@ class WindowImeTest {
         assertEquals("youtu", c.getTextBeforeCursor(20, 0).toString())
     }
 
+    /** GTK 4 and Qt drop the preedit of a field that's left, and Firefox loses what's typed next. */
+    @Test
+    fun aWordBeingComposedIsCommittedBeforeATouchLands() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.setComposingText("hel", 1)
+        ime.touched()
+        assertEquals(listOf("", "hel"), commits().map { it.second })
+        assertTrue("the same connection goes on", c.commitText("lo", 1))
+    }
+
+    @Test
+    fun aWordBeingComposedIsCommittedBeforeTheGuestHearsThatTheFocusWent() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.setComposingText("hel", 1)
+        ime.pageFocus(false)
+        assertEquals(listOf("", "hel"), commits().map { it.second })
+
+        c.setComposingText("lo", 1)
+        frames.clear()
+        ime.windowFocus(false)
+        assertEquals(listOf("lo"), commits().map { it.second })
+        // The keyboard still composes it, for all it knows.
+        ime.windowFocus(true)
+        timer.advance(0)
+        assertFalse(c.setComposingText("lop", 1))
+    }
+
     @Test
     fun aClientThatChangedTheTextUnderTheCursorGetsANewConnection() {
         ime.textInput(field(session = 1))
@@ -159,6 +188,34 @@ class WindowImeTest {
         ime.textInput(field(session = 1, text = "Y", cursor = 1))
         timer.advance(1_000)
         assertFalse(c.commitText("o", 1))
+    }
+
+    @Test
+    fun aClientThatStillTellsOfTheTextBeforeAnEditIsAskedAndThenBelievedToHaveIt() {
+        ime.textInput(field(session = 1))
+        val c = ime.connect(EditorInfo())
+        c.commitText("y", 1)
+        ime.textInput(field(session = 1))
+        frames.clear()
+        timer.advance(1_000)
+        assertEquals(listOf(1 to ""), commits())
+        assertTrue(c.commitText("o", 1))
+        assertEquals("yo", c.getTextBeforeCursor(9, 0).toString())
+    }
+
+    /** Firefox tells where a tap put its cursor only when something comes after it. */
+    @Test
+    fun aClientIsAskedWhereAClickPutItsCursor() {
+        ime.textInput(field(session = 1, text = "hello", cursor = 5))
+        val c = ime.connect(EditorInfo())
+        ime.touched()
+        ime.lifted()
+        timer.advance(100)
+        assertEquals(listOf(1 to ""), commits())
+        ime.textInput(field(session = 1, text = "hello", cursor = 2))
+        assertEquals("he", c.getTextBeforeCursor(9, 0).toString())
+        timer.advance(1_000)
+        assertEquals("asked once", 1, commits().size)
     }
 
     @Test
