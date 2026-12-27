@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A PR's newer push ends its older run. Each push to main has a group of its own: prerelease publishes
+# what each passed.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Only aarch64 pushes what it builds to the pocketnix Cachix cache, so desktops
 # download those builds instead of emulating them, and qemu-android pushes two paths
 # by name. The others build what we don't publish, and fork PRs have no token and only read.
@@ -15,9 +21,19 @@ on:
 # it was built from, so an old or missing one costs time and nothing else. NIX_CONFIG names them, as
 # cachix-action's user config replaces every substituter an earlier config added.
 jobs:
+  # Every system's outputs evaluate, the x86_64 ones included.
+  evaluate:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix flake check --no-build --all-systems
+
   # The guest's own AVF image, booted and switched under QEMU TCG.
   aarch64:
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # Ubuntu 24.04 strips unprivileged user namespaces of capabilities, and systemd-repart
@@ -29,20 +45,22 @@ jobs:
         with:
           name: pocketnix
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      # Every system's outputs evaluate, the x86_64 ones included.
-      - run: nix flake check --no-build --all-systems
       - run: nix flake check -L
       # The compositor package too: it's what GUI guests run, and desktops fetch it from the cache.
       - run: nix build -L .#pocketnix-compositor
 
-  # After aarch64, whose push gives avf-boot's image here its aarch64 contents. With no
-  # binfmt, a path missing from the cache (a fork PR can't push) fails instead of emulating.
+  # x86_64's checks, a job for each group of nix/check.nix that needs nothing of aarch64's. Apart, a compiler
+  # doesn't use up the timeouts of a check that boots a guest.
   x86_64:
-    needs: aarch64
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [cheap, vm-a, vm-b]
     runs-on: ubuntu-latest
-    env:
+    timeout-minutes: 45
+    env: &x86_64-env
       NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/compositor?trusted=true file:///home/runner/ci-store/ghostty?trusted=true
-    steps:
+    steps: &x86_64-steps
       - uses: actions/checkout@v4
       - name: Let systemd-repart unshare
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -54,6 +72,7 @@ jobs:
           key: compositor-deps-${{ hashFiles('flake.lock', 'VERSION', 'nix/compositor.nix', 'compositor/Cargo.*', 'rust/pocketnix-common/Cargo.toml') }}
       - name: Restore the instrumented libghostty-vt
         id: ghostty
+        if: matrix.group == 'cheap'
         uses: actions/cache/restore@v4
         with:
           path: ~/ci-store/ghostty
@@ -73,10 +92,7 @@ jobs:
         with:
           name: pocketnix
           skipPush: true
-      # Builds before the checks that boot a guest, whose timeouts a compiler beside them can use up.
-      - run: nix run .#check -- --no-gradle -- -L
-      # The rest of the flake's outputs, and any check the first step left out.
-      - run: nix flake check -L
+      - run: nix run .#check -- --group ${{ matrix.group }} -- -L
       # These two are keyed by their inputs, so a save never replaces one.
       - name: Keep the compositor's dependencies
         id: keep-compositor
@@ -89,13 +105,25 @@ jobs:
           key: ${{ steps.compositor.outputs.cache-primary-key }}
       - name: Keep the instrumented libghostty-vt
         id: keep-ghostty
-        if: ${{ !cancelled() && steps.ghostty.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && matrix.group == 'cheap' && steps.ghostty.outputs.cache-hit != 'true' }}
         run: scripts/ci-keep.sh ~/ci-store/ghostty "$(nix eval --raw .#checks.x86_64-linux.ghostty-fuzz.library)"
       - if: ${{ !cancelled() && steps.keep-ghostty.outputs.key }}
         uses: actions/cache/save@v4
         with:
           path: ~/ci-store/ghostty
           key: ${{ steps.ghostty.outputs.cache-primary-key }}
+
+  # After aarch64, whose push gives the image here its aarch64 contents. With no
+  # binfmt, a path missing from the cache (a fork PR can't push) fails instead of emulating.
+  x86_64-image:
+    needs: aarch64
+    strategy:
+      matrix:
+        group: [image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: *x86_64-env
+    steps: *x86_64-steps
 
   # QEMU's binaries for `nix develop`, with their licences, and their source first, so that a binary is
   # never up without it. Their build needs the NDK, whose terms forbid redistributing it, so the action
@@ -104,6 +132,7 @@ jobs:
   qemu-android:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
@@ -126,6 +155,7 @@ jobs:
     needs: qemu-android
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/compositor?trusted=true file:///home/runner/ci-store/ghostty?trusted=true
     steps:

@@ -15,7 +15,7 @@ system runs which.
 For a gate over the whole change (a plan's "Done when", say), run
 `nix run .#check` with no names, not `nix flake check`: a format or unit-test
 failure then shows in a minute, not after twenty of VM tests, and it ends with
-CI's gradle line.
+CI's gradle line. `--group cheap` stops before the VM tests.
 
 ## Fast first
 
@@ -82,7 +82,7 @@ Fast loops run inside `nix develop`.
 Then `nix fmt`.
 
 On x86_64, `nix run .#check` and `nix flake check` skip the aarch64-only checks; `nix flake check
---no-build --all-systems` (CI's first step) still evaluates them. Building one
+--no-build --all-systems` (CI's `evaluate` job) still evaluates them. Building one
 there goes through binfmt or the remote builder ("What it costs"), except
 `base-boot`, which binfmt can't build.
 

@@ -7,6 +7,7 @@
 {
   pkgs,
   moduleSettings,
+  guestChecks,
 }: let
   inherit (pkgs) lib;
   wire = import ./wire.nix;
@@ -65,8 +66,9 @@
       # cache <workflow> <name>: every cachix-action and `cachix push` is for this cache, there is
       # an action, and no job that builds the Android SDK (`.#gradle`, `.#qemu-android*`, `nix develop`) lets its
       # action push: the SDK is unfree, and a filter doesn't stop it going in a closure. And no job on
-      # an x86_64 runner that builds the checks (`nix flake check` without `--no-build`) pushes: they hold
+      # an x86_64 runner that builds the checks (`nix flake check` without `--no-build`, or `.#check`) pushes: they hold
       # test closures, the x264-linked video bridge among them. Only aarch64's checks are the guest's.
+      # groups <workflow> <names>: its jobs' matrices run exactly these groups of the checks.
       # gate <workflow> <ci workflow file>: a push to main publishes only after ci's whole run on that
       # same commit, and only that commit's SHA is named: in a run `workflow_run` starts, `github.sha`
       # is main's tip, so a tag made from it can be another commit's.
@@ -165,11 +167,15 @@
           [ -z "$publishing" ] || { echo "$file: these jobs build the Android SDK or QEMU and publish: $publishing" >&2; exit 1; }
           checksPushed=$(jq -r '.jobs // {} | to_entries[]
             | select((.value."runs-on" // "") | test("arm") | not)
-            | select(any(.value.steps // [] | .[]; (.run // "") | split("\n") | any(test("nix flake check") and (test("--no-build") | not))))
+            | select(any(.value.steps // [] | .[]; (.run // "") | split("\n") | any((test("nix flake check") and (test("--no-build") | not)) or test("\\.#check( |$)"))))
             | select(any(.value.steps[]; (((.uses // "") | startswith("cachix/cachix-action")) and .with.skipPush != true) or ((.run // "") | test("cachix push"))))
             | .key' <<<"$parsed")
           [ -z "$checksPushed" ] || { echo "$file: these jobs build x86_64 checks and push: $checksPushed" >&2; exit 1; }
           [ -z "$leaking" ] || { echo "$file: these jobs build the Android SDK and let cachix-action push: $leaking" >&2; exit 1; }
+          ;;
+        groups)
+          diff -u --label "flake.nix's guestChecks, and cheap" <(tr ' ' '\n' <<<"$3" | sort) \
+            --label "$file's jobs" <(jq -r '.jobs // {} | .[] | .strategy.matrix.group // [] | .[]' <<<"$parsed" | sort)
           ;;
         gate)
           ci=$(yq -r .name "$3")
@@ -239,6 +245,10 @@
       cacheStep = readOnlyCache;
       extraRun = "nix flake check -L";
     };
+    "x86_64 building a group of the checks, reading only" = fixture {
+      cacheStep = readOnlyCache;
+      extraRun = "nix run .#check -- --group cheap";
+    };
     "QEMU's source, then its binaries, by name" = qemuPublish {};
   };
   # QEMU's one publishing job; each of `refusedCache`'s differs from it in the one way its name says.
@@ -262,6 +272,9 @@
         steps = [cacheStep {run = lib.concatLines lines;}] ++ extraSteps;
       };
     };
+  # `nix run .#check`'s groups: a job for each, or its checks run nowhere.
+  groups = ["cheap"] ++ lib.attrNames guestChecks;
+  groupJobs = names: json "workflow.yml" {jobs.checks.strategy.matrix.group = names;};
   refusedAssets = {
     "a name one character off" = fixture {names = [(oneCharOff (lib.head assetNames))] ++ lib.tail assetNames;};
     "a name missing" = fixture {names = lib.tail assetNames;};
@@ -319,6 +332,7 @@
     "no cache step" = fixture {cacheStep = {run = "true";};};
     "a push to another cache" = fixture {extraRun = "cachix push ${oneCharOff cache.name} /nix/store/x";};
     "x86_64 building the checks under an action that pushes" = fixture {extraRun = "nix flake check -L";};
+    "x86_64 building a group of the checks under an action that pushes" = fixture {extraRun = "nix run .#check -- --group cheap";};
     "x86_64 building the checks and pushing by hand" = fixture {
       cacheStep = readOnlyCache;
       extraRun = "nix flake check -L\ncachix push ${cache.name} /nix/store/x";
@@ -443,6 +457,9 @@ in
     ${check} guard ${../.github/workflows/release.yml} ${namesFile assetNames}
     ${check} cache ${../.github/workflows/release.yml} ${lib.escapeShellArg cache.name}
     ${check} cache ${../.github/workflows/ci.yml} ${lib.escapeShellArg cache.name}
+    ${check} groups ${groupJobs groups} ${lib.escapeShellArg (toString groups)}
+    refused 'a group no job runs' ${check} groups ${groupJobs (lib.tail groups)} ${lib.escapeShellArg (toString groups)}
+    ${check} groups ${../.github/workflows/ci.yml} ${lib.escapeShellArg (toString groups)}
     ${check} guard ${../.github/workflows/prerelease.yml} ${namesFile assetNames}
     ${check} gate ${../.github/workflows/prerelease.yml} ${../.github/workflows/ci.yml}
     ${check} cache ${../.github/workflows/prerelease.yml} ${lib.escapeShellArg cache.name}
