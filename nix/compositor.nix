@@ -78,7 +78,7 @@ in
       }
       // lib.optionalAttrs withTests {
         # preCheck runs in the source root, before the hook enters buildAndTestSubdir.
-        preCheck = "cargo clippy --offline --all-targets --manifest-path compositor/Cargo.toml -- -D warnings";
+        preCheck = "cargo clippy --release --offline --all-targets --manifest-path compositor/Cargo.toml -- -D warnings";
         checkFlags = [oneTestAtATime];
       })
   else let
@@ -104,7 +104,7 @@ in
           });
         cargoTestExtraArgs = "-- ${oneTestAtATime}";
         checkPhaseCargoCommand = ''
-          cargo clippy --offline --all-targets ${crane.cargoExtraArgs} -- -D warnings
+          cargo clippy --release --offline --all-targets ${crane.cargoExtraArgs} -- -D warnings
           cargoWithProfile test ${crane.cargoExtraArgs} -- ${oneTestAtATime}
         '';
         # crane's installFromCargoBuildLog runs cargo metadata from $PWD (source/), not compositor/.
