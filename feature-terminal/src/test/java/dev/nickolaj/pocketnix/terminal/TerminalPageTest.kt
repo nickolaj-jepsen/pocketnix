@@ -136,9 +136,9 @@ class TerminalPageTest {
     fun aMenuOverThePageIsWaitedForButNotForGood() {
         val tab = open()
         val other = open()
-        page(tab).flags(focused)
+        val page = page(tab).apply { flags(focused) }
         val surface = engine.made.single()
-        val waiting = scope.launch { screen.awaitWindow(tab.id) }
+        val waiting = scope.launch { page.controller.awaitWindow(limitMs = 10 * FeatureHarness.TIMEOUT_MS) }
         assertTrue(waiting.isActive)
         surface.windowFocus = true
         runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { waiting.join() } }

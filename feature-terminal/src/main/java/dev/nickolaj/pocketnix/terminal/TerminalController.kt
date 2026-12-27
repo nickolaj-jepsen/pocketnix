@@ -257,9 +257,9 @@ internal class TerminalController(
         if (!keyboardAwaitsWindow && !taken) context.getSystemService(InputMethodManager::class.java)?.showSoftInput(v, 0)
     }
 
-    /** Returns once the window has the focus, which a menu has until it's gone from the screen, or after [WINDOW_MS]. */
-    suspend fun awaitWindow() {
-        withTimeoutOrNull(WINDOW_MS) { while (surface?.view?.hasWindowFocus() == false) delay(WINDOW_POLL_MS) }
+    /** Returns once the window has the focus, which a menu has until it's gone from the screen, or after [limitMs]. */
+    suspend fun awaitWindow(limitMs: Long = WINDOW_MS) {
+        withTimeoutOrNull(limitMs) { while (surface?.view?.hasWindowFocus() == false) delay(WINDOW_POLL_MS) }
     }
 
     /**
