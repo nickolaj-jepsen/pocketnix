@@ -2,6 +2,7 @@
 //! method, on the main loop's thread.
 
 use anyhow::{Context, Result, anyhow};
+use pocketnix_common::ime::Ime;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
@@ -34,7 +35,7 @@ use crate::bridge::Bridge;
 use crate::desktop;
 use crate::encoder::PixelOrder;
 use crate::keyboard::Keyboard;
-use crate::proto::{self, Ime, Input};
+use crate::proto::{self, Input};
 use crate::stream::{Captured, Item, Mapping, Stream};
 
 /// A failed capture is tried again after this, not at once in a loop.
@@ -99,15 +100,16 @@ pub(crate) struct InputMethod {
     current: ImFields,
     /// `done`s so far, which `commit` must echo: wlroots drops a commit with any other serial.
     dones: u32,
-    /// `ime`s not known to have landed; the first is out when `checking`.
-    queue: VecDeque<Ime>,
+    /// `ime`s not known to have landed, in pieces, each with whether it's its `ime`'s last; the
+    /// first is out when `checking`.
+    queue: VecDeque<(Ime, bool)>,
     /// A sync follows the first's commit: a `done` before its answer crossed the commit, which
     /// then went nowhere.
     checking: bool,
     crossed: bool,
     session: u32,
     sessions: u32,
-    /// The last `ime` serial applied by a commit, and that serial when the client last committed.
+    /// The last `ime` that landed whole, and that when the client last committed.
     sent_serial: u32,
     applied: u32,
     /// The last `text-input` the stream got.
@@ -588,15 +590,16 @@ impl Desktop {
         self.v120_rest = (0, 0);
     }
 
-    /// An `ime` from the app, as one input-method commit, in order.
+    /// An `ime` from the app, as one input-method commit or as many as it takes, in order.
     pub(crate) fn on_ime(&mut self, m: Ime) {
-        self.im.queue.push_back(m);
+        self.im.queue.extend(m.pieces().into_iter().map(|m| (m, false)));
+        self.im.queue.back_mut().expect("an ime is one piece at least").1 = true;
         self.send_next_ime();
     }
 
     fn send_next_ime(&mut self) {
         while !self.im.checking {
-            let Some(m) = self.im.queue.front() else {
+            let Some((m, _)) = self.im.queue.front() else {
                 return;
             };
             // An edit of a session gone by was meant for text that isn't there.
@@ -617,7 +620,6 @@ impl Desktop {
                 self.input_method.set_preedit_string(m.preedit.clone(), begin, cursor_end);
             }
             self.input_method.commit(self.im.dones);
-            self.im.sent_serial = m.serial;
             self.im.checking = true;
             self.im.crossed = false;
             self.conn.display().sync(&self.qh, ());
@@ -627,8 +629,10 @@ impl Desktop {
     /// The compositor has read the commit: it landed unless a `done` crossed it.
     pub(crate) fn on_ime_checked(&mut self) {
         self.im.checking = false;
-        if !self.im.crossed {
-            self.im.queue.pop_front();
+        if !self.im.crossed
+            && let Some((m, true)) = self.im.queue.pop_front()
+        {
+            self.im.sent_serial = m.serial;
         }
         self.send_next_ime();
     }

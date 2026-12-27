@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result, bail};
 use pocketnix_common::framing::{Fields, json_line};
+use pocketnix_common::ime::Ime;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -131,20 +132,6 @@ pub enum TouchEvent {
     Up { id: u32 },
     Cancel,
     Frame,
-}
-
-/// An `ime`, whose fields docs/gui-protocol.md defines.
-#[derive(Deserialize, Debug, PartialEq, Default)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Ime {
-    pub session: u32,
-    pub serial: u32,
-    pub delete_before: u32,
-    pub delete_after: u32,
-    pub commit: String,
-    pub preedit: String,
-    pub preedit_cursor_begin: Option<i32>,
-    pub preedit_cursor_end: Option<i32>,
 }
 
 #[derive(Debug, PartialEq)]

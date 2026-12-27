@@ -2,7 +2,7 @@
 //! to Android's IME (docs/gui-protocol.md, Text input). Smithay's own
 //! serves text input only to an input-method-v2 client.
 
-use serde::Deserialize;
+use pocketnix_common::ime::Ime;
 use serde_json::Value;
 use serde_json::json;
 use smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3;
@@ -88,19 +88,6 @@ pub struct TextInputs {
     pub hold: bool,
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ImeMsg {
-    session: u32,
-    serial: u32,
-    delete_before: u32,
-    delete_after: u32,
-    commit: String,
-    preedit: String,
-    preedit_cursor_begin: Option<i32>,
-    preedit_cursor_end: Option<i32>,
-}
-
 pub fn create_global(dh: &DisplayHandle) {
     dh.create_global::<State, ZwpTextInputManagerV3, ()>(1, ());
 }
@@ -150,6 +137,7 @@ impl State {
 
     /// A new app connection: sessions and `ime` serials start over.
     pub fn reset_text_input(&mut self) {
+        self.drop_ime();
         self.ti.active = None;
         self.ti.session = 0;
         self.ti.sessions = 0;
@@ -230,13 +218,15 @@ impl State {
         })
     }
 
-    /// An edit from Android's IME, as one text-input-v3 `done`.
-    pub fn on_ime(&mut self, m: ImeMsg) {
-        let Some(n) = self.ti.active_index() else { return };
-        // The session the app knows must still be this text input's.
-        if m.session == 0 || m.session != self.ti.session || Some(self.ti.key(n)) != self.ti.active {
-            return;
-        }
+    /// The active text input, if `m` was made in its session: the app may not know of a later one.
+    pub fn ime_target(&self, m: &Ime) -> Option<usize> {
+        let n = self.ti.active_index()?;
+        (m.session != 0 && m.session == self.ti.session && Some(self.ti.key(n)) == self.ti.active).then_some(n)
+    }
+
+    /// An edit from Android's IME, as one text-input-v3 `done`. `whole` when no more of it follows.
+    pub fn send_ime(&mut self, m: Ime, whole: bool) {
+        let Some(n) = self.ime_target(&m) else { return };
         let i = &mut self.ti.instances[n];
         if m.delete_before != 0 || m.delete_after != 0 {
             i.resource.delete_surrounding_text(m.delete_before, m.delete_after);
@@ -251,7 +241,9 @@ impl State {
             i.resource.preedit_string(Some(m.preedit), begin, end);
         }
         i.resource.done(i.commits);
-        i.sent_serial = m.serial;
+        if whole {
+            i.sent_serial = m.serial;
+        }
     }
 
     fn text_input_created(&mut self, resource: ZwpTextInputV3) {

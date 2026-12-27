@@ -2564,6 +2564,80 @@ fn a_locks_key_turns_it_on_and_off() {
     }
 }
 
+/// A client typing into its one text input, which is enabled: that and its session.
+fn start_ime(app: &mut App, client: &mut Pattern) -> (ZwpTextInputV3, u64) {
+    let ti = client.text_input();
+    client.dispatch_until("the text input's enter", |s| s.ti_entered.is_some());
+    ti.enable();
+    ti.commit();
+    client.roundtrip();
+    let state = app.wait_json_where("text-input", |v| v["session"] != 0);
+    (ti, state["session"].as_u64().unwrap())
+}
+
+/// A Wayland message holds 4096 bytes: a longer commit or preedit ended the client.
+#[test]
+fn a_long_ime_goes_in_parts() {
+    let (_compositor, mut app, mut client, window) = start_typing("long-ime");
+    let (ti, session) = start_ime(&mut app, &mut client);
+    // The longest that go whole: 4083 bytes of commit and 4075 of preedit.
+    let (most, preedit) = ("a".repeat(4083), "b".repeat(4075));
+    app.send_json(json!({"type": "ime", "session": session, "serial": 1, "commit": most, "preedit": preedit}));
+    app.sync();
+    client.roundtrip();
+    assert_eq!(client.state.ti, [format!("commit {most}"), format!("preedit {preedit} 4075 4075"), "done 1".into()]);
+
+    client.state.ti.clear();
+    let commit = "é語".repeat(1700);
+    app.send_json(json!({"type": "ime", "session": session, "serial": 2, "deleteBefore": 2, "commit": commit, "preedit": "語".repeat(1400)}));
+    app.key(window, KEY_A, true);
+    app.sync();
+    client.roundtrip();
+    let events = &client.state.ti;
+    let kinds: Vec<&str> = events.iter().map(|e| e.split(' ').next().unwrap()).collect();
+    assert_eq!(kinds, ["delete", "commit", "done", "commit", "done", "commit", "preedit", "done"]);
+    assert_eq!(events.iter().filter_map(|e| e.strip_prefix("commit ")).collect::<String>(), commit);
+    assert_eq!(events[6], format!("preedit {} 4074 4074", "語".repeat(1358)));
+    assert_eq!(client.state.keys, [(KEY_A, 1)]);
+    ti.commit();
+    client.roundtrip();
+    app.wait_json_where("text-input", |v| v["applied"] == 2);
+}
+
+/// One that fills the client's socket is applied only when all of it is.
+#[test]
+fn a_long_ime_waits_for_a_busy_client() {
+    let (compositor, mut app, mut client, window) = start_typing("busy-ime");
+    let (ti, session) = start_ime(&mut app, &mut client);
+    let commit = "a".repeat(600_000);
+    let committed = |c: &Pattern| c.state.ti.iter().filter_map(|e| e.strip_prefix("commit ")).map(str::len).sum::<usize>();
+    app.send_json(json!({"type": "ime", "session": session, "serial": 1, "commit": commit}));
+    app.key(window, KEY_A, true);
+    app.sync();
+    ti.set_surrounding_text("part".into(), 4, 4);
+    ti.commit();
+    client.conn.flush().unwrap();
+    assert_eq!(app.wait_json_where("text-input", |v| v["text"] == "part")["applied"], 0);
+    client.dispatch_until("the key after it", |s| s.keys == [(KEY_A, 1)]);
+    assert_eq!(committed(&client), 600_000);
+    ti.commit();
+    client.roundtrip();
+    app.wait_json_where("text-input", |v| v["applied"] == 1);
+
+    // A new connection counts its serials anew: the rest of the old one's edit doesn't get there.
+    client.state.ti.clear();
+    app.send_json(json!({"type": "ime", "session": session, "serial": 2, "commit": commit}));
+    app.sync();
+    let mut app = connect_ready(&compositor);
+    app.sync();
+    client.roundtrip();
+    ti.set_surrounding_text("new".into(), 3, 3);
+    ti.commit();
+    client.roundtrip();
+    assert_eq!(app.wait_json_where("text-input", |v| v["text"] == "new")["applied"], 0);
+    assert!(committed(&client) < 600_000);
+}
+
 /// More key presses than a client's socket holds, to one that isn't reading for the moment.
 #[test]
 fn a_long_text_waits_for_a_busy_client_and_keeps_its_place() {

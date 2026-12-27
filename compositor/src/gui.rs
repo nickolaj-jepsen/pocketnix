@@ -421,7 +421,7 @@ impl State {
         }
     }
 
-    /// A frame that waited for a text to be typed.
+    /// A frame that waited for a text to go out.
     pub fn take_frame(&mut self, id: u64, ty: u8, payload: &[u8]) {
         if let Err(e) = self.on_frame(id, ty, payload) {
             self.fail(id, e, true);

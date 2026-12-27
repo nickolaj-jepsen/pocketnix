@@ -1,5 +1,5 @@
-//! Typed text goes to its client in slices, as the client reads them (docs/gui-protocol.md, Typing
-//! text): what a client's full socket and a few KB more don't hold disconnects it.
+//! A long text goes to its client in parts, as the client reads them (docs/gui-protocol.md, Typing
+//! text and `ime`): what a client's full socket and a few KB more don't hold disconnects it.
 
 use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
@@ -17,6 +17,7 @@ use smithay::reexports::calloop::timer::Timer;
 use smithay::reexports::wayland_server::Resource;
 use tracing::warn;
 
+use pocketnix_common::ime::Ime;
 use pocketnix_common::xkb_text::Step;
 use pocketnix_common::xkb_text::Typing;
 
@@ -36,10 +37,16 @@ pub struct TextMsg {
     pub text: String,
 }
 
-/// A text not all typed yet, and what waits for its end.
+/// A text on its way.
+enum Text {
+    Typed(u32, Typing),
+    Ime(VecDeque<Ime>),
+}
+
+/// A text that isn't all out, and what waits for its end.
 #[derive(Default)]
 pub struct Pending {
-    text: Option<(u32, Typing)>,
+    text: Option<Text>,
     /// The frames the app sent since that must not overtake it: connection, type and payload.
     held: VecDeque<(u64, u8, Vec<u8>)>,
     /// Waiting for the client to read: its socket's source and the [STALL] timer.
@@ -50,12 +57,35 @@ impl State {
     /// The `text` message: types `text` into `window` as key presses.
     pub fn type_text(&mut self, m: TextMsg) {
         if self.focus_window(m.window) {
-            self.pending.text = Some((m.window, Typing::new(&m.text)));
-            self.type_on(false);
+            self.pending.text = Some(Text::Typed(m.window, Typing::new(&m.text)));
+            self.send_on(false);
         }
     }
 
-    /// Whether the frame has to wait for a text that's still being typed; if so it's kept.
+    /// The `ime` message.
+    pub fn on_ime(&mut self, m: Ime) {
+        match <[Ime; 1]>::try_from(m.pieces()) {
+            Ok([m]) => self.send_ime(m, true),
+            Err(pieces) => {
+                self.pending.text = Some(Text::Ime(pieces.into()));
+                self.send_on(false);
+            }
+        }
+    }
+
+    /// Drops what's left of an `ime`, whose session and serial are a past connection's.
+    pub fn drop_ime(&mut self) {
+        if !matches!(self.pending.text, Some(Text::Ime(_))) {
+            return;
+        }
+        self.pending.text = None;
+        if let Some((source, timer)) = self.pending.wait.take() {
+            self.lh.remove(source);
+            self.lh.remove(timer);
+        }
+    }
+
+    /// Whether the frame has to wait for a text that isn't all out; if so it's kept.
     pub fn held_back(&mut self, conn: u64, ty: u8, payload: &[u8], json_type: &str) -> bool {
         let ordered = match ty {
             protocol::JSON => matches!(json_type, "text" | "ime" | "keyboard-layout" | "window"),
@@ -73,37 +103,61 @@ impl State {
         self.pending.held.retain(|(c, ..)| *c != conn);
     }
 
-    /// Types what the client has room for, and waits for more when that isn't all. `give_up` when
-    /// it takes no more.
-    fn type_on(&mut self, give_up: bool) {
-        let Some((window, mut typing)) = self.pending.text.take() else { return };
-        let Some(keyboard) = self.seat.get_keyboard() else { return };
+    /// Sends what the client has room for, and waits for more when that isn't all. `give_up` when it
+    /// takes no more.
+    fn send_on(&mut self, give_up: bool) {
+        let Some(mut text) = self.pending.text.take() else { return };
         let mut steps = 0;
         loop {
-            let socket = if !give_up && self.focus_window(window) { self.focused_socket() } else { None };
+            let socket = if !give_up && self.still_wanted(&text) { self.focused_socket() } else { None };
             match socket {
                 Some(socket) if steps == STEPS || !writable(&socket) => {
-                    self.pending.text = Some((window, typing));
+                    self.pending.text = Some(text);
                     return self.wait_for(socket);
                 }
                 Some(_) => {}
                 None => {
-                    let left = typing.stop();
-                    if left > 0 {
-                        warn!("typing: window {window} takes no more: {left} characters dropped");
+                    if text.stop() {
+                        warn!("the client takes no more of a long text: the rest is dropped");
                     }
                 }
             }
             steps += 1;
-            match self.next_step(&keyboard, &mut typing) {
-                Some(Step::Press(strokes)) => strokes.into_iter().for_each(|s| self.press(&keyboard, s)),
-                Some(Step::Keymap(keymap)) => self.swap_keymap(&keyboard, keymap),
-                None => break,
+            if !self.send_part(&mut text) {
+                return;
             }
         }
-        if typing.dropped() > 0 {
-            warn!("typing: no key for {} characters", typing.dropped());
+    }
+
+    fn still_wanted(&mut self, text: &Text) -> bool {
+        match text {
+            Text::Typed(window, _) => self.focus_window(*window),
+            Text::Ime(pieces) => pieces.front().is_some_and(|m| self.ime_target(m).is_some()),
         }
+    }
+
+    /// Sends the next part; false when there was none.
+    fn send_part(&mut self, text: &mut Text) -> bool {
+        let typing = match text {
+            Text::Typed(_, typing) => typing,
+            Text::Ime(pieces) => {
+                let Some(m) = pieces.pop_front() else { return false };
+                self.send_ime(m, pieces.is_empty());
+                return true;
+            }
+        };
+        let Some(keyboard) = self.seat.get_keyboard() else { return false };
+        match self.next_step(&keyboard, typing) {
+            Some(Step::Press(strokes)) => strokes.into_iter().for_each(|s| self.press(&keyboard, s)),
+            Some(Step::Keymap(keymap)) => self.swap_keymap(&keyboard, keymap),
+            None => {
+                if typing.dropped() > 0 {
+                    warn!("typing: no key for {} characters", typing.dropped());
+                }
+                return false;
+            }
+        }
+        true
     }
 
     /// The keyboard's client's socket; None when there is none, or it's gone.
@@ -124,8 +178,8 @@ impl State {
         let writable = match writable {
             Ok(token) => token,
             Err(e) => {
-                warn!("typing: waiting for the client: {e}");
-                return self.type_on(true);
+                warn!("waiting for a client to read: {e}");
+                return self.send_on(true);
             }
         };
         let stall = self.lh.insert_source(Timer::from_duration(STALL), |_, _, state| {
@@ -138,20 +192,30 @@ impl State {
         match stall {
             Ok(timer) => self.pending.wait = Some((writable, timer)),
             Err(e) => {
-                warn!("typing: the stall timer: {e}");
+                warn!("the stall timer: {e}");
                 self.lh.remove(writable);
-                self.type_on(true);
+                self.send_on(true);
             }
         }
     }
 
-    /// Types on, and once it's all typed takes the frames that waited for that.
+    /// Sends on, and once it's all out takes the frames that waited for that.
     fn resume(&mut self, give_up: bool) {
-        self.type_on(give_up);
+        self.send_on(give_up);
         while self.pending.text.is_none()
             && let Some((conn, ty, payload)) = self.pending.held.pop_front()
         {
             self.take_frame(conn, ty, &payload);
+        }
+    }
+}
+
+impl Text {
+    /// Leaves out what's to come; whether that's anything.
+    fn stop(&mut self) -> bool {
+        match self {
+            Text::Typed(_, typing) => typing.stop() > 0,
+            Text::Ime(pieces) => !std::mem::take(pieces).is_empty(),
         }
     }
 }
