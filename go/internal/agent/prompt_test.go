@@ -75,6 +75,8 @@ func promptShell() {
 			in.ReadString('\n')
 		case "exec":
 			lines(false)
+			// The marks alone would have it at its prompt.
+			fmt.Print("\x1b]133;D;0\aleaving ")
 			syscall.Exec(sleep, []string{"sleep", "3600"}, os.Environ())
 		}
 		fmt.Print("\x1b]133;D;0\a")
@@ -128,7 +130,7 @@ func TestSessionsSayWhichShellWaitsAtItsPrompt(t *testing.T) {
 	}
 	say("", "prompt> ")
 	eventually(t, "idle shell after the function", idle)
-	p.Write([]byte("exec\r"))
+	say("exec", "leaving ")
 	eventually(t, "end of the idle shell once another program is in its place", func() bool { return !idle() })
 }
 

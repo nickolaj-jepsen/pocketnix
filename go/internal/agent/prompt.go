@@ -44,12 +44,14 @@ var (
 
 // commandEnded reports whether the shell that printed out runs no command, not
 // one of its own functions either: such a one can read keys as the shell's
-// prompt does, and fish marks a prompt for its `read`. A shell without marks
-// may always run one. whole is whether out has all the shell ever printed.
+// prompt does, and fish marks a prompt for its `read`. A shell without marks,
+// or without those of a start, may always run one. whole is whether out has all
+// the shell ever printed. The marks don't say whose they are: a function that
+// waits for a key after a marked shell in it ended passes for a prompt.
 func commandEnded(out []byte, whole bool) bool {
 	started, ended := bytes.LastIndex(out, startMark), bytes.LastIndex(out, endMark)
-	if started < 0 && ended < 0 {
-		return whole && bytes.Contains(out, promptMark)
+	if started < 0 {
+		return whole && ended < 0 && bytes.Contains(out, promptMark)
 	}
 	return ended > started
 }

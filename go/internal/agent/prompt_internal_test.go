@@ -37,7 +37,8 @@ func TestCommandEndedByItsMarks(t *testing.T) {
 		{"a command that marks a prompt of its own", prompt + "deploy" + start + prompt, false, false},
 		{"a shell without marks", "$ ls", false, false},
 		{"a command whose start is no longer kept", strings.Repeat("x", 100) + prompt, true, false},
-		{"a command's end alone", end + prompt, true, true},
+		{"a shell that marks no starts", prompt + "deploy" + end + prompt + "deploy", false, false},
+		{"a command's end alone", end + prompt, true, false},
 	} {
 		if got := commandEnded([]byte(c.out), !c.cut); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
