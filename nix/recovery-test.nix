@@ -14,8 +14,6 @@
   # ssh with the test's key; and no AVF, which a test VM doesn't have.
   guest = {lib, ...}: {
     imports = [self.nixosModules.managed ./managed/configuration.nix];
-    # Its options manual would rebuild the node for every option's text; the options-doc check renders them.
-    documentation.nixos.enable = false;
     # scp carries the folder from one node to the other.
     environment.systemPackages = [pkgs.openssh];
     pocketnix.guest = {
@@ -41,6 +39,7 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-recovery";
+    defaults = ./test-node.nix;
 
     nodes = {
       phone = guest;

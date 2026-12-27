@@ -43,7 +43,6 @@
   '';
 
   machine = {nodes, ...}: {
-    documentation.nixos.enable = false;
     environment.systemPackages = [pkgs.git];
     programs.fish.enable = true;
     programs.ssh.extraConfig = ''
@@ -68,6 +67,7 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-task-move";
+    defaults = ./test-node.nix;
 
     nodes = {
       desktop = machine;

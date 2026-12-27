@@ -39,6 +39,7 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-sandbox";
+    defaults = ./test-node.nix;
 
     nodes.web = {nodes, ...}: {
       networking.firewall = {
@@ -61,8 +62,6 @@ in
 
     nodes.phone = {nodes, ...}: {
       imports = [self.nixosModules.default];
-      # Its options manual would rebuild the node for every option's text; the options-doc check renders them.
-      documentation.nixos.enable = false;
       pocketnix.guest = {
         enable = true;
         avf.enable = false;
