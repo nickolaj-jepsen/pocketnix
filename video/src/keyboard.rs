@@ -1,16 +1,16 @@
 //! The virtual keyboard's keymap, MODIFIERS and typing text as key presses (docs/gui-protocol.md,
 //! Keyboard layout and Typing text). The compositor has the same rules over Smithay's keyboard.
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use pocketnix_common::altgr::{KEY_LEFTALT, KEY_RIGHTALT, means_alt};
-use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
+use pocketnix_common::xkb_text::{EVDEV_OFFSET, Step, Stroke, Typing};
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Write;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use wayland_client::protocol::wl_keyboard::KeyState;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
-use xkbcommon::xkb::{self, Keysym};
+use xkbcommon::xkb;
 
 use crate::proto::{MOD_ALT, MOD_CAPS, MOD_CTRL, MOD_LOGO, MOD_NUM, MOD_SHIFT};
 
@@ -154,70 +154,37 @@ impl Keyboard {
     /// The `text` message: types `text` as key presses, with characters the keymap lacks on spare
     /// keycodes until the end of the message.
     pub fn type_text(&mut self, vk: &ZwpVirtualKeyboardV1, time: u32, text: &str) {
-        let chars: Vec<Char> = text
-            .chars()
-            .filter_map(|c| match c {
-                '\n' => Some(Char::Fixed(Stroke { key: KEY_ENTER, mods: None })),
-                '\t' => Some(Char::Fixed(Stroke { key: KEY_TAB, mods: None })),
-                c if c.is_control() => None,
-                c => Some(Char::Sym(xkb::utf32_to_keysym(c as u32))),
-            })
-            .collect();
-        let syms: Vec<Keysym> = chars
-            .iter()
-            .filter_map(|c| match c {
-                Char::Sym(s) => Some(*s),
-                Char::Fixed(_) => None,
-            })
-            .collect();
         let (held, locked) = self.masks();
-        let mut found: Vec<Option<Stroke>> = syms.iter().map(|s| find_key(&self.keymap, held, locked, 0, *s)).collect();
-        let mut missing: Vec<Keysym> = syms.iter().zip(&found).filter(|(_, k)| k.is_none()).map(|(s, _)| *s).collect();
-        missing.sort_by_key(|s| s.raw());
-        missing.dedup();
-
-        let mut extended = false;
-        if !missing.is_empty() {
-            match self.extended_keymap(&missing).and_then(|(text, keymap)| {
-                send_keymap(vk, &text)?;
-                Ok(keymap)
-            }) {
-                Ok(keymap) => {
-                    extended = true;
-                    self.send_modifiers(vk);
-                    found = syms.iter().map(|s| find_key(&keymap, held, locked, 0, *s)).collect();
-                }
-                Err(e) => eprintln!("typing: {e:#}"),
+        let mut keymap = self.keymap.clone();
+        let mut typing = Typing::new(text);
+        while let Some(step) = typing.next(&keymap, held, locked, 0) {
+            match step {
+                Step::Press(strokes) => strokes.into_iter().for_each(|s| self.press(vk, time, s)),
+                Step::Keymap(text) => match self.compile_text(&text).and_then(|k| {
+                    send_keymap(vk, &text)?;
+                    Ok(k)
+                }) {
+                    Ok(k) => {
+                        keymap = k;
+                        self.send_modifiers(vk);
+                    }
+                    Err(e) => eprintln!("typing: {e:#}"),
+                },
             }
         }
-
-        let mut found = found.into_iter();
-        for c in &chars {
-            let stroke = match c {
-                Char::Fixed(s) => Some(*s),
-                Char::Sym(_) => found.next().flatten(),
-            };
-            if let Some(stroke) = stroke {
-                self.press(vk, time, stroke);
-            }
-        }
-        if extended && let Err(e) = self.install(vk) {
-            eprintln!("typing: restoring the keymap: {e:#}");
+        if typing.dropped() > 0 {
+            eprintln!("typing: no key for {} characters", typing.dropped());
         }
     }
 
-    fn extended_keymap(&self, missing: &[Keysym]) -> Result<(String, xkb::Keymap)> {
-        let Some(text) = with_extra_syms(&self.keymap, missing) else {
-            bail!("no spare keycode for {} symbols", missing.len());
-        };
-        let keymap = xkb::Keymap::new_from_string(
+    fn compile_text(&self, text: &str) -> Result<xkb::Keymap> {
+        xkb::Keymap::new_from_string(
             &self.context,
-            text.clone(),
+            text.to_owned(),
             xkb::KEYMAP_FORMAT_TEXT_V1,
             xkb::KEYMAP_COMPILE_NO_FLAGS,
         )
-        .context("the keymap with extra symbols doesn't compile")?;
-        Ok((text, keymap))
+        .context("a keymap with extra symbols doesn't compile")
     }
 
     fn press(&self, vk: &ZwpVirtualKeyboardV1, time: u32, stroke: Stroke) {
@@ -227,7 +194,7 @@ impl Keyboard {
             let mods = (held & !(s | l3)) | if shift { s } else { 0 } | if level3 { l3 } else { 0 };
             vk.modifiers(mods, 0, locked, 0);
         }
-        let key = if stroke.mods.is_some() { stroke.key - EVDEV_OFFSET } else { stroke.key };
+        let key = stroke.key - EVDEV_OFFSET;
         vk.key(time, key, KeyState::Pressed.into());
         vk.key(time, key, KeyState::Released.into());
         if stroke.mods.is_some() {
@@ -259,20 +226,6 @@ fn send_keymap(vk: &ZwpVirtualKeyboardV1, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn us() -> (xkb::Context, xkb::Keymap) {
-        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-        let keymap = compile(&context, "us", "").unwrap();
-        (context, keymap)
-    }
-
-    #[test]
-    fn a_shifted_character_needs_shift() {
-        let (_c, keymap) = us();
-        let stroke = find_key(&keymap, 0, 0, 0, xkb::utf32_to_keysym('A' as u32)).unwrap();
-        assert_eq!(stroke.key - EVDEV_OFFSET, 30);
-        assert_eq!(stroke.mods, Some((true, false)));
-    }
 
     const KEY_2: u32 = 3;
 
@@ -345,22 +298,10 @@ mod tests {
         let mut keyboard = keyboard("us");
         keyboard.hold(KEY_RIGHTALT, true);
         keyboard.told(MOD_ALT);
-        let (dk, us) = (compile(&keyboard.context, "dk", "").unwrap(), us().1);
+        let [dk, us] = ["dk", "us"].map(|l| compile(&keyboard.context, l, "").unwrap());
         keyboard.set_keymap(dk);
         assert_eq!(typed(&keyboard), (Some('@'), false));
         keyboard.set_keymap(us);
         assert_eq!(typed(&keyboard), (Some('2'), true));
-    }
-
-    #[test]
-    fn a_missing_character_compiles_onto_a_spare_keycode() {
-        let (context, keymap) = us();
-        let sym = xkb::utf32_to_keysym('é' as u32);
-        assert!(find_key(&keymap, 0, 0, 0, sym).is_none());
-        let text = with_extra_syms(&keymap, &[sym]).unwrap();
-        let extended =
-            xkb::Keymap::new_from_string(&context, text, xkb::KEYMAP_FORMAT_TEXT_V1, xkb::KEYMAP_COMPILE_NO_FLAGS)
-                .unwrap();
-        assert!(find_key(&extended, 0, 0, 0, sym).is_some());
     }
 }

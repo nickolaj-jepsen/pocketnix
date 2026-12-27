@@ -2560,6 +2560,19 @@ fn a_locks_key_turns_it_on_and_off() {
     }
 }
 
+/// The characters outnumber the keymap's unused keycodes.
+#[test]
+fn text_with_many_characters_the_keymap_lacks_types_them_all() {
+    let (_compositor, mut app, mut client, window) = start_typing("many-missing");
+    let text: String = ('一'..).step_by(7).take(400).collect();
+    app.text(window, &text);
+    app.text(window, "a");
+    let presses: Vec<u32> = next_presses(&mut client, 401).into_iter().map(|(sym, _)| sym).collect();
+    let unicode = |c: char| 0x0100_0000 + c as u32;
+    assert_eq!(presses, text.chars().map(unicode).chain([0x61]).collect::<Vec<u32>>());
+    client.dispatch_until("the layout's keymap", |s| s.keymaps.last() == s.keymaps.first());
+}
+
 #[test]
 fn a_locks_key_that_is_another_key_isnt_tapped() {
     for option in ["ctrl:nocaps", "caps:escape", "caps:ctrl_modifier", "caps:escape_shifted_capslock"] {

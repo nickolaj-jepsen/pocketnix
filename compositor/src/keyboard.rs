@@ -6,7 +6,6 @@ use smithay::backend::input::KeyState;
 use smithay::input::keyboard::FilterResult;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::keyboard::KeyboardTarget;
-use smithay::input::keyboard::Keysym;
 use smithay::input::keyboard::ModifiersState;
 use smithay::input::keyboard::XkbConfig;
 use smithay::input::keyboard::xkb;
@@ -19,7 +18,7 @@ use crate::protocol;
 use crate::state::State;
 
 use pocketnix_common::altgr::means_alt;
-use pocketnix_common::xkb_text::{Char, EVDEV_OFFSET, KEY_ENTER, KEY_TAB, Stroke, find_key, with_extra_syms};
+use pocketnix_common::xkb_text::{EVDEV_OFFSET, Step, Stroke, Typing};
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -101,69 +100,27 @@ impl State {
             return;
         }
         let Some(keyboard) = self.seat.get_keyboard() else { return };
-        let chars: Vec<Char> = m
-            .text
-            .chars()
-            .filter_map(|c| match c {
-                '\n' => Some(Char::Fixed(Stroke { key: KEY_ENTER + EVDEV_OFFSET, mods: None })),
-                '\t' => Some(Char::Fixed(Stroke { key: KEY_TAB + EVDEV_OFFSET, mods: None })),
-                c if c.is_control() => None,
-                c => Some(Char::Sym(xkb::utf32_to_keysym(c as u32))),
-            })
-            .collect();
-        let syms: Vec<Keysym> = chars
-            .iter()
-            .filter_map(|c| match c {
-                Char::Sym(s) => Some(*s),
-                Char::Fixed(_) => None,
-            })
-            .collect();
-        let mut found = self.find_keys(&keyboard, &syms);
-        let mut missing: Vec<Keysym> = syms.iter().zip(&found).filter(|(_, k)| k.is_none()).map(|(s, _)| *s).collect();
-        missing.sort_by_key(|s| s.raw());
-        missing.dedup();
-
-        // Missing characters go on spare keycodes, and the keymap comes back after. A new keymap
-        // starts from the keys held alone: the locks and MODIFIERS' held modifiers are set again.
-        let modifiers = keyboard.modifier_state();
-        let mut original = None;
-        if !missing.is_empty() {
-            let (current, extended) = keyboard.with_xkb_state(self, |ctx| {
-                let xkb = ctx.xkb().lock().unwrap();
-                // SAFETY: the keymap reference doesn't outlive this closure.
-                let keymap = unsafe { xkb.keymap() };
-                (keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1), with_extra_syms(keymap, &missing))
-            });
-            match extended.map(|k| keyboard.set_keymap_from_string(self, k)) {
-                Some(Ok(())) => {
-                    original = Some(current);
-                    self.set_modifiers(&keyboard, modifiers);
-                    found = self.find_keys(&keyboard, &syms);
+        let mut typing = Typing::new(&m.text);
+        while let Some(step) = self.next_step(&keyboard, &mut typing) {
+            match step {
+                Step::Press(strokes) => strokes.into_iter().for_each(|s| self.press(&keyboard, s)),
+                Step::Keymap(keymap) => {
+                    // A new keymap starts from the keys held alone: the locks and MODIFIERS' held
+                    // modifiers are set again.
+                    let modifiers = keyboard.modifier_state();
+                    match keyboard.set_keymap_from_string(self, keymap) {
+                        Ok(()) => self.set_modifiers(&keyboard, modifiers),
+                        Err(e) => warn!("typing: a keymap didn't compile: {e}"),
+                    }
                 }
-                Some(Err(e)) => warn!("typing: the keymap with extra symbols didn't compile: {e}"),
-                None => warn!("typing: no spare keycode for {} symbols", missing.len()),
             }
         }
-
-        let mut found = found.into_iter();
-        for c in &chars {
-            let stroke = match c {
-                Char::Fixed(s) => Some(*s),
-                Char::Sym(_) => found.next().flatten(),
-            };
-            if let Some(stroke) = stroke {
-                self.press(&keyboard, stroke);
-            }
-        }
-        if let Some(original) = original {
-            match keyboard.set_keymap_from_string(self, original) {
-                Ok(()) => self.set_modifiers(&keyboard, modifiers),
-                Err(e) => warn!("typing: restoring the keymap: {e}"),
-            }
+        if typing.dropped() > 0 {
+            warn!("typing: no key for {} characters", typing.dropped());
         }
     }
 
-    fn find_keys(&mut self, keyboard: &KeyboardHandle<State>, syms: &[Keysym]) -> Vec<Option<Stroke>> {
+    fn next_step(&mut self, keyboard: &KeyboardHandle<State>, typing: &mut Typing) -> Option<Step> {
         keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the keymap and state references don't outlive this closure.
@@ -171,7 +128,7 @@ impl State {
             let held = live.serialize_mods(xkb::STATE_MODS_DEPRESSED);
             let locked = live.serialize_mods(xkb::STATE_MODS_LOCKED);
             let group = live.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE);
-            syms.iter().map(|s| find_key(keymap, held, locked, group, *s)).collect()
+            typing.next(keymap, held, locked, group)
         })
     }
 
