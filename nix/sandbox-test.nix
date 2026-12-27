@@ -308,6 +308,8 @@ in
           phone.wait_until_succeeds(f"grep -x closed {STATE}/*/upper/started", timeout=30)
           phone.succeed("systemctl kill --kill-whom=main --signal=HUP closed.service")
           phone.wait_until_fails("pgrep -fx 'sleep 4[23]4[23]4[23]'", timeout=30)
+          # The run keeps its session a little longer than its processes.
+          phone.wait_until_succeeds(alice("pocketnix-sandbox list | grep -w kept"), timeout=30)
           settle("apply")
           assert outside("cat started") == "closed\n"
     '';
