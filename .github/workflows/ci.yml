@@ -199,6 +199,15 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/*.toml', '**/*.gradle.kts') }}
           restore-keys: gradle-
+      # Gradle's build cache: a task whose declared inputs are the same isn't run again (AndroidDefaults.kt
+      # and app/build.gradle.kts declare what the tests read besides).
+      - name: Restore gradle's build cache
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: build-cache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: build-cache-
       - uses: cachix/install-nix-action@v31
       # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
       # closure with it, whatever a pushFilter says: gradle's closure holds them. So this job only
@@ -210,6 +219,18 @@ jobs:
       # The JVM tests run against the real agent, compositor and foot; assembleRelease
       # (unsigned here) runs R8, whose rules only a release build exercises. nix/check.nix runs the same tasks.
       - run: nix run .#gradle -- assembleDebug assembleRelease testDebugUnitTest lintDebug --console=plain
+      # Without what it hasn't written for days, or it would only grow: a task still in use writes its own again.
+      - name: Trim gradle's build cache
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p ~/.gradle/caches/build-cache-1
+          find ~/.gradle/caches/build-cache-1 -type f -mtime +5 -delete
+          du -sh ~/.gradle/caches/build-cache-1
+      - if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
       # The libraries the gradle app names, once `nix run` has built them all: these two are keyed by
       # their inputs, so a save never replaces one.
       - name: Keep libghostty-vt and its JNI library
