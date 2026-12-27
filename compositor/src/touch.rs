@@ -3,15 +3,12 @@
 
 use std::collections::HashMap;
 
-use smithay::backend::input::TouchSlot;
 use smithay::input::SeatState;
 use smithay::input::touch::DownEvent;
 use smithay::input::touch::GrabStartData;
 use smithay::input::touch::MotionEvent;
-use smithay::input::touch::OrientationEvent;
-use smithay::input::touch::ShapeEvent;
-use smithay::input::touch::TouchGrab;
-use smithay::input::touch::TouchInnerHandle;
+use smithay::input::touch::TouchDownGrab;
+use smithay::input::touch::TouchTarget;
 use smithay::input::touch::UpEvent;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::DataInit;
@@ -19,6 +16,8 @@ use smithay::reexports::wayland_server::Dispatch;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::ClientId;
+use smithay::reexports::wayland_server::protocol::wl_data_device;
+use smithay::reexports::wayland_server::protocol::wl_data_device::WlDataDevice;
 use smithay::reexports::wayland_server::protocol::wl_seat;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -30,12 +29,17 @@ use smithay::utils::SERIAL_COUNTER;
 use smithay::utils::Serial;
 use smithay::wayland::seat::SeatUserData;
 use smithay::wayland::seat::TouchUserData;
+use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::selection::data_device::DataDeviceUserData;
 
 use crate::state::State;
 
 /// A point that is down, by window and Android pointer id.
 pub struct TouchPoint {
-    pub slot: u32,
+    slot: u32,
+    /// The surface it went down on, which it keeps, and that surface's origin, window logical.
+    surface: WlSurface,
+    origin: Point<f64, Logical>,
     /// Where it is now, window logical.
     pub at: Point<f64, Logical>,
     pub serial: Serial,
@@ -45,6 +49,10 @@ pub struct TouchPoint {
 #[derive(Default)]
 pub struct Touch {
     pub points: HashMap<(u32, u32), TouchPoint>,
+    /// The point a client's drag and drop follows: it goes to smithay's grab, not to its surface.
+    pub drag: Option<(u32, u32)>,
+    /// Surfaces sent events since the last frame.
+    unframed: Vec<WlSurface>,
     /// Live `wl_touch` objects per client.
     pub clients: HashMap<ClientId, usize>,
 }
@@ -58,76 +66,6 @@ impl Touch {
     fn free_slot(&self) -> u32 {
         (0..).find(|s| !self.points.values().any(|p| p.slot == *s)).unwrap_or(0)
     }
-}
-
-/// Each point keeps the surface it went down on: smithay's default grab
-/// would send every later point to the first one's.
-pub struct PerPointGrab(GrabStartData<State>);
-
-impl PerPointGrab {
-    pub fn new() -> Self {
-        Self(GrabStartData {
-            focus: None,
-            slot: TouchSlot::from(None),
-            location: Point::default(),
-        })
-    }
-}
-
-impl TouchGrab<State> for PerPointGrab {
-    fn down(
-        &mut self,
-        data: &mut State,
-        handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
-        event: &DownEvent,
-        seq: Serial,
-    ) {
-        handle.down(data, focus, event, seq);
-    }
-
-    fn up(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, event: &UpEvent, seq: Serial) {
-        handle.up(data, event, seq);
-    }
-
-    fn motion(
-        &mut self,
-        data: &mut State,
-        handle: &mut TouchInnerHandle<'_, State>,
-        focus: Option<(WlSurface, Point<f64, Logical>)>,
-        event: &MotionEvent,
-        seq: Serial,
-    ) {
-        handle.motion(data, focus, event, seq);
-    }
-
-    fn frame(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
-        handle.frame(data, seq);
-    }
-
-    fn cancel(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, seq: Serial) {
-        handle.cancel(data, seq);
-    }
-
-    fn shape(&mut self, data: &mut State, handle: &mut TouchInnerHandle<'_, State>, event: &ShapeEvent, seq: Serial) {
-        handle.shape(data, event, seq);
-    }
-
-    fn orientation(
-        &mut self,
-        data: &mut State,
-        handle: &mut TouchInnerHandle<'_, State>,
-        event: &OrientationEvent,
-        seq: Serial,
-    ) {
-        handle.orientation(data, event, seq);
-    }
-
-    fn start_data(&self) -> &GrabStartData<State> {
-        &self.0
-    }
-
-    fn unset(&mut self, _data: &mut State) {}
 }
 
 impl State {
@@ -155,43 +93,53 @@ impl State {
         if !self.client_has_touch(&surface) {
             return;
         }
-        let Some(touch) = self.seat.get_touch() else { return };
         let slot = self.touch.free_slot();
         let serial = SERIAL_COUNTER.next_serial();
         let event = DownEvent {
             slot: Some(slot).into(),
-            location: p,
+            location: p - origin,
             serial,
             time: self.time_ms(),
         };
-        touch.down(self, Some((surface.clone(), origin)), &event);
+        let seat = self.seat.clone();
+        surface.down(&seat, self, &event, SERIAL_COUNTER.next_serial());
+        self.touch.unframed.push(surface.clone());
         let keyboard = self.seat.get_keyboard().and_then(|k| k.current_focus());
         if let Some(client) = surface.client()
             && keyboard.and_then(|k| k.client()).is_some_and(|k| k.id() == client.id())
         {
             self.input_serials.push(serial, client.id());
         }
-        self.touch.points.insert((window, id), TouchPoint { slot, at: p, serial });
+        self.touch.points.insert((window, id), TouchPoint { slot, surface, origin, at: p, serial });
     }
 
     pub fn touch_motion(&mut self, window: u32, id: u32, x: f32, y: f32) {
         let p = self.to_logical(window, x, y);
         let Some(point) = self.touch.points.get_mut(&(window, id)) else { return };
         point.at = p;
-        let slot = point.slot;
+        let (slot, surface, origin) = (point.slot, point.surface.clone(), point.origin);
         if let Some(drag) = &self.drag
             && drag.touch == Some((window, id))
         {
             let offset = drag.start_offset + (p - drag.start).to_i32_round();
             self.dialogs.entry(drag.dialog).or_default().offset = Some(offset);
         }
-        let Some(touch) = self.seat.get_touch() else { return };
-        let event = MotionEvent {
+        let mut event = MotionEvent {
             slot: Some(slot).into(),
             location: p,
             time: self.time_ms(),
         };
-        touch.motion(self, None, &event);
+        let seat = self.seat.clone();
+        if self.touch.drag == Some((window, id)) {
+            let over = self.hit_test(window, p);
+            if let Some(touch) = seat.get_touch() {
+                touch.motion(self, over, &event);
+            }
+            return;
+        }
+        event.location -= origin;
+        surface.motion(&seat, self, &event, SERIAL_COUNTER.next_serial());
+        self.touch.unframed.push(surface);
     }
 
     pub fn touch_up(&mut self, window: u32, id: u32) {
@@ -199,43 +147,57 @@ impl State {
         if self.drag.as_ref().is_some_and(|d| d.touch == Some((window, id))) {
             self.drag = None;
         }
-        let Some(touch) = self.seat.get_touch() else { return };
         let event = UpEvent {
             slot: Some(point.slot).into(),
             serial: SERIAL_COUNTER.next_serial(),
             time: self.time_ms(),
         };
-        touch.up(self, &event);
+        let seat = self.seat.clone();
+        if self.touch.drag == Some((window, id)) {
+            self.touch.drag = None;
+            if let Some(touch) = seat.get_touch() {
+                touch.up(self, &event);
+            }
+            return;
+        }
+        point.surface.up(&seat, self, &event, SERIAL_COUNTER.next_serial());
+        self.touch.unframed.push(point.surface);
     }
 
     pub fn touch_frame(&mut self) {
-        if let Some(touch) = self.seat.get_touch() {
-            touch.frame(self);
+        let seat = self.seat.clone();
+        // The one sequence number makes it one frame for a client with several of the surfaces.
+        let seq = SERIAL_COUNTER.next_serial();
+        for surface in std::mem::take(&mut self.touch.unframed) {
+            surface.frame(&seat, self, seq);
         }
     }
 
     /// Ends every point in `window` without effect.
     pub fn touch_cancel(&mut self, window: u32) {
-        let points: Vec<(u32, u32)> = self.touch.points.keys().filter(|(w, _)| *w == window).copied().collect();
-        if points.is_empty() {
-            return;
-        }
         if self.drag.as_ref().is_some_and(|d| d.touch.is_some_and(|(w, _)| w == window)) {
             self.drag = None;
         }
-        let Some(touch) = self.seat.get_touch() else { return };
-        // Smithay cancels only the points with events since the last frame:
-        // a motion where each point already is gives every one of them one.
-        for key in points {
-            let Some(point) = self.touch.points.remove(&key) else { continue };
+        let seat = self.seat.clone();
+        let ended: Vec<((u32, u32), TouchPoint)> = self.touch.points.extract_if(|(w, _), _| *w == window).collect();
+        let seq = SERIAL_COUNTER.next_serial();
+        for (key, point) in ended {
+            if self.touch.drag != Some(key) {
+                self.touch.unframed.retain(|s| *s != point.surface);
+                point.surface.cancel(&seat, self, seq);
+                continue;
+            }
+            self.touch.drag = None;
+            let Some(touch) = seat.get_touch() else { continue };
+            // Smithay's grab drops on what the point is over, even when cancelled.
             let event = MotionEvent {
                 slot: Some(point.slot).into(),
                 location: point.at,
                 time: self.time_ms(),
             };
             touch.motion(self, None, &event);
+            touch.cancel(self);
         }
-        touch.cancel(self);
     }
 
     /// Cancels the points of windows that are gone.
@@ -259,6 +221,51 @@ impl State {
             .iter()
             .find(|(_, p)| p.serial == serial)
             .map(|(k, p)| (*k, p.at))
+    }
+}
+
+impl Dispatch<WlDataDevice, DataDeviceUserData> for State {
+    /// Smithay starts a drag and drop only for the serial of the seat's one grab, which can't stand
+    /// for several points: this sets one for the point the request names.
+    fn request(
+        state: &mut State,
+        client: &Client,
+        resource: &WlDataDevice,
+        request: wl_data_device::Request,
+        data: &DataDeviceUserData,
+        dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, State>,
+    ) {
+        let mut asked = None;
+        if let wl_data_device::Request::StartDrag { serial, .. } = &request
+            && !state.dnd_active
+            && let Some((key, point)) = state.touch.points.iter().find(|(_, p)| p.serial == Serial::from(*serial))
+            && point.surface.client().is_some_and(|c| c.id() == client.id())
+            && let Some(touch) = state.seat.get_touch()
+        {
+            let start_data = GrabStartData {
+                focus: Some((point.surface.clone(), point.origin)),
+                slot: Some(point.slot).into(),
+                location: point.at,
+            };
+            asked = Some(*key);
+            touch.set_grab(state, TouchDownGrab { start_data, touch_points: 1 }, Serial::from(*serial));
+        }
+        <DataDeviceState as Dispatch<WlDataDevice, DataDeviceUserData, State>>::request(
+            state, client, resource, request, data, dh, data_init,
+        );
+        if asked.is_none() {
+            return;
+        }
+        if state.dnd_active {
+            state.touch.drag = asked;
+        } else if let Some(touch) = state.seat.get_touch() {
+            touch.unset_grab(state);
+        }
+    }
+
+    fn destroyed(state: &mut State, client: ClientId, resource: &WlDataDevice, data: &DataDeviceUserData) {
+        <DataDeviceState as Dispatch<WlDataDevice, DataDeviceUserData, State>>::destroyed(state, client, resource, data);
     }
 }
 

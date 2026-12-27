@@ -38,6 +38,13 @@ use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_callback;
 use wayland_client::protocol::wl_callback::WlCallback;
 use wayland_client::protocol::wl_compositor::WlCompositor;
+use wayland_client::protocol::wl_data_device;
+use wayland_client::protocol::wl_data_device::WlDataDevice;
+use wayland_client::protocol::wl_data_device_manager::DndAction;
+use wayland_client::protocol::wl_data_device_manager::WlDataDeviceManager;
+use wayland_client::protocol::wl_data_offer::WlDataOffer;
+use wayland_client::protocol::wl_data_source;
+use wayland_client::protocol::wl_data_source::WlDataSource;
 use wayland_client::protocol::wl_keyboard;
 use wayland_client::protocol::wl_keyboard::WlKeyboard;
 use wayland_client::protocol::wl_pointer;
@@ -741,6 +748,10 @@ struct Wl {
     touch: Vec<String>,
     /// The surface each `down` went to, in order.
     touch_surfaces: Vec<WlSurface>,
+    touch_serials: Vec<u32>,
+    /// wl_data_device's and the drag's wl_data_source's events, by name.
+    dnd: Vec<&'static str>,
+    drag_offer: Option<WlDataOffer>,
     popup_done: bool,
     /// The surface the text input last entered, and its events.
     ti_entered: Option<WlSurface>,
@@ -2142,6 +2153,61 @@ fn touch_lands_on_the_surface_under_each_point() {
     client.dispatch_until("the cancel", |s| s.touch.iter().any(|e| e == "cancel"));
 }
 
+/// One finger drags, the other goes on touching what it's on.
+#[test]
+fn a_drag_and_drop_follows_a_finger() {
+    let (_compositor, mut app, mut client, window) = start_typing("touch-drag");
+    let manager: WlDataDeviceManager = client.registry.bind(&client.qh, 3..=3, ()).unwrap();
+    let device = manager.get_data_device(&client.seat, &client.qh, ());
+    let (dragging, other) = (1, 2);
+    let settle = |app: &mut App, client: &mut Pattern| {
+        app.sync();
+        client.roundtrip();
+    };
+
+    for (cancel, end) in [(false, ["drop", "drop performed", "leave"].as_slice()), (true, &["leave", "cancelled"])] {
+        client.state.touch.clear();
+        client.state.dnd.clear();
+        app.touch_down(window, other, 100.0, 50.0);
+        app.touch_down(window, dragging, 10.0, 10.0);
+        settle(&mut app, &mut client);
+        let source = manager.create_data_source(&client.qh, ());
+        source.offer("text/plain".into());
+        source.set_actions(DndAction::Copy);
+        device.start_drag(Some(&source), &client.surface, None, *client.state.touch_serials.last().unwrap());
+        settle(&mut app, &mut client);
+        for x in [20.0, 30.0] {
+            app.touch_motion(window, dragging, x, 10.0);
+            settle(&mut app, &mut client);
+        }
+        assert_eq!(client.state.dnd, ["enter", "motion"], "cancel: {cancel}");
+        app.touch_motion(window, other, 110.0, 50.0);
+        settle(&mut app, &mut client);
+        assert_eq!(client.state.touch.last_chunk(), Some(&["motion 0 110 50".to_owned(), "frame".to_owned()]));
+
+        client.state.dnd.clear();
+        client.state.touch.clear();
+        if cancel {
+            app.send_binary(0x43, &[&window.to_be_bytes()]);
+        } else {
+            app.touch_up(window, dragging);
+            app.touch_up(window, other);
+        }
+        settle(&mut app, &mut client);
+        assert_eq!(client.state.dnd, end, "cancel: {cancel}");
+        // The dragging finger's own end isn't the client's to see: the drag took it over.
+        let touch: &[&str] = if cancel { &["cancel"] } else { &["up 0", "frame"] };
+        assert_eq!(client.state.touch, touch, "cancel: {cancel}");
+    }
+
+    // The next touch is an ordinary one again.
+    client.state.touch.clear();
+    app.touch_down(window, dragging, 10.0, 10.0);
+    app.touch_up(window, dragging);
+    settle(&mut app, &mut client);
+    assert_eq!(client.state.touch, ["down 0 10 10", "frame", "up 0", "frame"]);
+}
+
 /// What a window shows at a point is what the pointer is on there.
 #[test]
 fn subsurfaces_stack_as_their_client_placed_them() {
@@ -2888,6 +2954,8 @@ impl Dispatch<XdgPopup, ()> for Wl {
     }
 }
 
+wayland_client::delegate_noop!(Wl: ignore WlDataDeviceManager);
+wayland_client::delegate_noop!(Wl: ignore WlDataOffer);
 wayland_client::delegate_noop!(Wl: ignore WlSubcompositor);
 wayland_client::delegate_noop!(Wl: ignore WlSubsurface);
 wayland_client::delegate_noop!(Wl: ignore XdgPositioner);
@@ -2954,8 +3022,9 @@ impl Dispatch<WlSeat, ()> for Wl {
 impl Dispatch<WlTouch, ()> for Wl {
     fn event(state: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
-            wl_touch::Event::Down { surface, id, x, y, .. } => {
+            wl_touch::Event::Down { surface, id, x, y, serial, .. } => {
                 state.touch.push(format!("down {id} {x} {y}"));
+                state.touch_serials.push(serial);
                 state.touch_surfaces.push(surface);
             }
             wl_touch::Event::Motion { id, x, y, .. } => state.touch.push(format!("motion {id} {x} {y}")),
@@ -2982,6 +3051,40 @@ impl Dispatch<ZwpTextInputV3, ()> for Wl {
                 state.ti.push(format!("delete {before_length} {after_length}"))
             }
             zwp_text_input_v3::Event::Done { serial } => state.ti.push(format!("done {serial}")),
+            _ => {}
+        }
+    }
+}
+
+/// Takes whatever is dragged over it, as a copy.
+impl Dispatch<WlDataDevice, ()> for Wl {
+    fn event(state: &mut Self, _: &WlDataDevice, event: wl_data_device::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        state.dnd.push(match event {
+            wl_data_device::Event::DataOffer { id } => {
+                state.drag_offer = Some(id);
+                return;
+            }
+            wl_data_device::Event::Enter { serial, .. } => {
+                let offer = state.drag_offer.as_ref().unwrap();
+                offer.accept(serial, Some("text/plain".into()));
+                offer.set_actions(DndAction::Copy, DndAction::Copy);
+                "enter"
+            }
+            wl_data_device::Event::Motion { .. } => "motion",
+            wl_data_device::Event::Drop => "drop",
+            wl_data_device::Event::Leave => "leave",
+            _ => return,
+        });
+    }
+
+    wayland_client::event_created_child!(Wl, WlDataDevice, [wl_data_device::EVT_DATA_OFFER_OPCODE => (WlDataOffer, ())]);
+}
+
+impl Dispatch<WlDataSource, ()> for Wl {
+    fn event(state: &mut Self, _: &WlDataSource, event: wl_data_source::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_data_source::Event::Cancelled => state.dnd.push("cancelled"),
+            wl_data_source::Event::DndDropPerformed => state.dnd.push("drop performed"),
             _ => {}
         }
     }

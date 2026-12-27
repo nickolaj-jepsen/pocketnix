@@ -719,7 +719,7 @@ impl State {
 
     /// The topmost surface of `window` that takes input at `p` (window
     /// logical coordinates), with its origin.
-    fn hit_test(&self, window: u32, p: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+    pub fn hit_test(&self, window: u32, p: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         self.hit_layer(window, p).map(|(s, o, _)| (s, o))
     }
 
@@ -889,7 +889,7 @@ impl State {
             return;
         }
         let Some(pointer) = self.seat.get_pointer() else { return };
-        if !self.dnd_active {
+        if !self.dnd_active || self.touch.drag.is_some() {
             let time = self.time_ms();
             for button in std::mem::take(&mut self.pressed_buttons) {
                 let event = ButtonEvent {

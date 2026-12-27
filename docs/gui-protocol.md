@@ -609,6 +609,10 @@ gets Pointer mode instead.
   xdg-activation tokens (when the client has keyboard focus), `xdg_popup.grab`
   and `xdg_toplevel.move`, which for a dialog follows that point until it
   ends.
+- A client's drag and drop (`wl_data_device.start_drag`) with a DOWN's serial
+  follows that point, whose events go to the drag from then on instead of to
+  its surface: UP drops, and CANCEL ends the drag without a drop. Other points
+  stay as they are.
 - The app sends TOUCH_FRAME after each Android `MotionEvent`'s changes, and
   the compositor then sends `wl_touch.frame` to each client it sent touch
   events since the last one.

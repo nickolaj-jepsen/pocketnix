@@ -20,6 +20,8 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::ClientId;
+use smithay::reexports::wayland_server::protocol::wl_data_device_manager::WlDataDeviceManager;
+use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::Logical;
@@ -31,6 +33,7 @@ use smithay::wayland::cursor_shape::CursorShapeManagerState;
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::selection::data_device::DataSourceUserData;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
 use smithay::wayland::selection::{ext_data_control, wlr_data_control};
 use smithay::wayland::shell::xdg::PopupSurface;
@@ -58,7 +61,6 @@ use crate::launcher::InputSerials;
 use crate::scene::Layer;
 use crate::surface::with_surf;
 use crate::text_input::TextInputs;
-use crate::touch::PerPointGrab;
 use crate::touch::Touch;
 use crate::watch::Inotify;
 use crate::windows::Dialog;
@@ -235,7 +237,7 @@ impl State {
         seat.add_keyboard(Default::default(), 400, 25)
             .map_err(|e| anyhow::anyhow!("keyboard: {e:?}"))?;
         seat.add_pointer();
-        seat.add_touch_with_default_grab(|| Box::new(PerPointGrab::new()));
+        seat.add_touch();
         crate::text_input::create_global(dh);
 
         let primary_selection_state = PrimarySelectionState::new::<Self>(dh);
@@ -592,7 +594,11 @@ smithay::delegate_shm!(State);
 smithay::reexports::wayland_server::delegate_global_dispatch!(State: [WlSeat: smithay::wayland::seat::SeatGlobalData<State>] => SeatState<State>);
 smithay::reexports::wayland_server::delegate_dispatch!(State: [smithay::reexports::wayland_server::protocol::wl_pointer::WlPointer: smithay::wayland::seat::PointerUserData<State>] => SeatState<State>);
 smithay::reexports::wayland_server::delegate_dispatch!(State: [smithay::reexports::wayland_server::protocol::wl_keyboard::WlKeyboard: smithay::wayland::seat::KeyboardUserData<State>] => SeatState<State>);
-smithay::delegate_data_device!(State);
+// The data device as smithay::delegate_data_device! has it, but for wl_data_device, which
+// crate::touch dispatches for drags by touch.
+smithay::reexports::wayland_server::delegate_global_dispatch!(State: [WlDataDeviceManager: ()] => DataDeviceState);
+smithay::reexports::wayland_server::delegate_dispatch!(State: [WlDataDeviceManager: ()] => DataDeviceState);
+smithay::reexports::wayland_server::delegate_dispatch!(State: [WlDataSource: DataSourceUserData] => DataDeviceState);
 smithay::delegate_primary_selection!(State);
 smithay::delegate_ext_data_control!(State);
 smithay::delegate_data_control!(State);
