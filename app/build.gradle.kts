@@ -74,6 +74,17 @@ android {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    // PackageCycleTest's: which modules there are, and their sources.
+    inputs.files(rootProject.subprojects.map { fileTree(it.projectDir.resolve("src/main/java")) + files(it.projectDir.resolve("build.gradle.kts")) })
+        .withPropertyName("everyModulesSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    // GuestNotificationTest's.
+    inputs.file("src/main/AndroidManifest.xml")
+        .withPropertyName("sourceManifest")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":core"))
     implementation(project(":core-ui"))

@@ -24,8 +24,8 @@ import org.junit.Test
  * with the compositor's. Opt-in through POCKETNIX_COMPOSITOR, the compositor
  * binary, which `nix run .#gradle` sets.
  *
- * The client is foot from PATH, or POCKETNIX_GUI_CLIENT (a shell command,
- * e.g. a full path to gtk3-widget-factory).
+ * The client is POCKETNIX_FOOT or else foot from PATH, or POCKETNIX_GUI_CLIENT
+ * (a shell command, e.g. a full path to gtk3-widget-factory).
  */
 class CompositorIntegrationTest {
     private lateinit var dir: File
@@ -74,7 +74,7 @@ class CompositorIntegrationTest {
             listOf("sh", "-c", custom)
         } else {
             // Scrolls on its own: whole-window damage that the compositor sends as scrolls and rects.
-            listOf("foot", "sh", "-c", "for i in \$(seq 1 2000); do echo line \$i; sleep 0.01; done; sleep 600")
+            listOf(System.getenv("POCKETNIX_FOOT") ?: "foot", "sh", "-c", "for i in \$(seq 1 2000); do echo line \$i; sleep 0.01; done; sleep 600")
         }
         client = try {
             ProcessBuilder(cmd)
