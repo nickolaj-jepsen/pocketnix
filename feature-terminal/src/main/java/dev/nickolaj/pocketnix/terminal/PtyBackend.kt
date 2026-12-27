@@ -156,10 +156,12 @@ class PtyBackend(
     override fun write(data: ByteArray, offset: Int, count: Int) {
         connected.await()
         val s = stream ?: throw IOException("not connected")
-        val frame = Frames.encode(Frames.DATA, data, offset, count)
-        synchronized(s) {
-            s.output.write(frame)
-            s.output.flush()
+        for (from in offset until offset + count step Frames.MAX_PAYLOAD) {
+            val frame = Frames.encode(Frames.DATA, data, from, minOf(Frames.MAX_PAYLOAD, offset + count - from))
+            synchronized(s) {
+                s.output.write(frame)
+                s.output.flush()
+            }
         }
     }
 

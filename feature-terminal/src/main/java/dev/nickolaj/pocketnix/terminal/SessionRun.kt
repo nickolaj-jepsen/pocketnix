@@ -5,6 +5,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -135,9 +136,22 @@ internal class SessionRun(
                     backend.write(chunk, 0, chunk.size)
                 }
             } catch (t: Throwable) {
-                // The session runs until the backend reports its end; what's typed until then has nowhere to go.
-                Log.w(TAG, "the backend's write failed: $t")
-                close()
+                if (!closed) failed(t)
+            }
+        }
+
+        // What the backend had written of the chunk is unknown, so nothing can follow it. Left running, the session would
+        // show output and take no key: as a lost link its tab says so, and Enter there brings it back.
+        private fun failed(t: Throwable) {
+            Log.w(TAG, "the backend's write failed: $t")
+            closed = true
+            queue.clear()
+            // A program's end cuts its input off too, and is on its way behind the output: it closes this.
+            if (queue.poll(END_WAIT_MS, TimeUnit.MILLISECONDS) === END) return
+            try {
+                backend.disconnect()
+            } catch (t: Throwable) {
+                Log.e(TAG, "the backend's disconnect failed", t)
             }
         }
 
@@ -365,6 +379,9 @@ internal class SessionRun(
 
         /** Input held for a backend that isn't reading: room for a large paste. */
         const val MAX_PENDING_INPUT = 8 shl 20
+
+        /** How long a session whose input broke has to end by itself before it's disconnected. */
+        private const val END_WAIT_MS = 1000L
 
         /** How long a program may hold the screen; it can't push this back without showing a frame. */
         const val MAX_HOLD_MS = 1000L

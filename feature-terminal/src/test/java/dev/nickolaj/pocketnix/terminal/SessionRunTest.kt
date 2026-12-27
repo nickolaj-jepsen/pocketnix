@@ -1,8 +1,10 @@
 package dev.nickolaj.pocketnix.terminal
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -386,26 +388,49 @@ class SessionRunTest {
     }
 
     @Test
-    fun afterAFailedWriteInputIsDroppedAndTheSessionRunsOn() {
+    fun aFailedWriteDisconnectsRatherThanLeavingATabThatTakesNoKeys() {
         val writes = mutableListOf<String>()
-        val failed = CountDownLatch(1)
-        val engine = Engine()
+        val dropped = CountDownLatch(1)
         val backend = object : Backend() {
             override fun write(data: ByteArray, offset: Int, count: Int) {
                 synchronized(writes) { writes += String(data, offset, count) }
-                failed.countDown()
                 throw IllegalStateException("not an IOException")
             }
+
+            override fun disconnect() {
+                dropped.countDown()
+                sink.onExit(null, "lost")
+            }
         }
-        val run = run(engine, backend)
+        val run = run(Engine(), backend)
         run.send("first".toByteArray())
-        assertTrue(failed.await(5, TimeUnit.SECONDS))
+        assertTrue(dropped.await(5, TimeUnit.SECONDS))
         run.send("second".toByteArray())
-        backend.out("more")
+        await("the end") { turns.posted.isNotEmpty() }
         turns.runAll()
-        assertEquals("more", engine.taken.toString())
-        assertTrue(run.running)
-        assertEquals(listOf("first"), synchronized(writes) { writes.toList() })
+        assertFalse(run.running)
+        assertEquals("nothing may follow what was cut", listOf("first"), synchronized(writes) { writes.toList() })
+    }
+
+    @Test
+    fun aWriteThatFailsAsTheProgramEndsLeavesTheEndAsItWas() {
+        val writer = AtomicReference<Thread>()
+        val backend = object : Backend() {
+            override fun write(data: ByteArray, offset: Int, count: Int) {
+                writer.set(Thread.currentThread())
+                sink.onExit(3, null)
+                throw IOException("broken pipe")
+            }
+        }
+        val engine = Engine()
+        val run = run(engine, backend)
+        run.send("late".toByteArray())
+        await("the end") { turns.posted.isNotEmpty() }
+        turns.runAll()
+        writer.get().join(5_000)
+        assertFalse(writer.get().isAlive)
+        assertEquals(0, backend.disconnects)
+        assertTrue("code 3" in engine.taken)
     }
 
     @Test

@@ -14,7 +14,10 @@ interface TerminalBackend {
      */
     fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: Sink)
 
-    /** Sends terminal input. Called on the model's writer thread; may block. */
+    /**
+     * Sends terminal input. Called on the model's writer thread; may block. After a throw it gets no more, and is told to
+     * [disconnect] unless it reports its end.
+     */
     @Throws(IOException::class)
     fun write(data: ByteArray, offset: Int, count: Int)
 

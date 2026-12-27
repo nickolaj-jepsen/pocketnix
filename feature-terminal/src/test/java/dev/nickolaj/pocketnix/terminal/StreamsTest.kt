@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.Frames
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.TcpDialer
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.OutputStream
@@ -63,6 +64,28 @@ class StreamsTest {
         val sent = hello.poll(5, TimeUnit.SECONDS) ?: error("no Hello")
         assertEquals("/nix/store/x-hello/bin/hello", sent.optString("command"))
         pty.close()
+    }
+
+    @Test
+    fun inputLongerThanAFrameArrivesWholeAndInOrder() {
+        val typed = ByteArrayOutputStream()
+        val ended = CountDownLatch(1)
+        val agent = FakeAgent { c ->
+            while (true) {
+                val f = Frames.read(c.input) ?: break
+                if (f.type == Frames.DATA) typed.write(f.payload)
+                if (f.type == Frames.CLOSE) break
+            }
+            ended.countDown()
+        }.also { servers += it }
+        val pty = PtyBackend(agent.dialer, null, "test")
+        pty.start(80, 24, 1, 1, RecordingSink())
+        val paste = ByteArray(2 * Frames.MAX_PAYLOAD + 3) { it.toByte() }
+        pty.write(byteArrayOf(1) + paste + byteArrayOf(2), 1, paste.size)
+        pty.write("ls".toByteArray(), 0, 2)
+        pty.close()
+        assertTrue(ended.await(5, TimeUnit.SECONDS))
+        assertArrayEquals(paste + "ls".toByteArray(), typed.toByteArray())
     }
 
     @Test
