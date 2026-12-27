@@ -355,6 +355,18 @@ impl App {
         self.send_binary(0x31, &[&window.to_be_bytes(), &[mods]]);
     }
 
+    fn motion(&mut self, window: u32, x: f32, y: f32) {
+        self.send_binary(0x20, &[&window.to_be_bytes(), &f(x), &f(y)]);
+    }
+
+    fn left_button(&mut self, window: u32, x: f32, y: f32, pressed: bool) {
+        self.send_binary(0x21, &[&window.to_be_bytes(), &f(x), &f(y), &BTN_LEFT.to_be_bytes(), &[pressed as u8]]);
+    }
+
+    fn pointer_leave(&mut self, window: u32) {
+        self.send_binary(0x23, &[&window.to_be_bytes()]);
+    }
+
     fn text(&mut self, window: u32, text: &str) {
         self.send_json(json!({"type": "text", "window": window, "text": text}));
     }
@@ -2074,6 +2086,30 @@ fn touch_lands_on_the_surface_under_each_point() {
     client.dispatch_until("the cancel", |s| s.touch.iter().any(|e| e == "cancel"));
 }
 
+/// The app sends POINTER_LEAVE a moment late, when the pointer may be pressed in the next window.
+#[test]
+fn a_late_pointer_leave_leaves_the_next_windows_press_alone() {
+    let (compositor, mut app, mut first, a) = start_typing("late-leave");
+    let (mut second, b) = focused_client(&compositor, &mut app);
+    app.motion(a, 10.0, 10.0);
+    app.motion(b, 10.0, 10.0);
+    app.left_button(b, 10.0, 10.0, true);
+    app.pointer_leave(a);
+    app.sync();
+    first.roundtrip();
+    second.roundtrip();
+    assert!(first.state.pointer.contains(&"leave".to_owned()), "the first window kept the pointer: {:?}", first.state.pointer);
+    let pressed = format!("button {BTN_LEFT} 1");
+    let (_, after) = second.state.pointer.split_at(second.state.pointer.iter().position(|e| *e == pressed).unwrap() + 1);
+    assert!(after.iter().all(|e| e == "frame"), "after the press: {after:?}");
+
+    // Its own leave still ends it.
+    app.pointer_leave(b);
+    app.sync();
+    second.roundtrip();
+    assert!(second.state.pointer.contains(&"leave".to_owned()), "{:?}", second.state.pointer);
+}
+
 #[test]
 fn a_new_window_opens_at_its_apps_size_factor() {
     let entry = "[Desktop Entry]\nType=Application\nName=Pattern\nExec=true\n";
@@ -2828,6 +2864,7 @@ impl Dispatch<WlPointer, ()> for Wl {
                 state.pointer.push(format!("button {button} {}", s as u32))
             }
             wl_pointer::Event::Motion { .. } => state.pointer.push("motion".into()),
+            wl_pointer::Event::Leave { .. } => state.pointer.push("leave".into()),
             wl_pointer::Event::Axis { axis: WEnum::Value(a), value, .. } => {
                 state.pointer.push(format!("axis {} {value}", a as u32))
             }

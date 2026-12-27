@@ -865,6 +865,10 @@ impl State {
     }
 
     fn pointer_leave(&mut self, window: u32) {
+        // It can come late, once the pointer is in another window.
+        if self.pointer_window != Some(window) {
+            return;
+        }
         let Some(pointer) = self.seat.get_pointer() else { return };
         if !self.dnd_active {
             let time = self.time_ms();
@@ -885,9 +889,7 @@ impl State {
         };
         pointer.motion(self, None, &event);
         pointer.frame(self);
-        if self.pointer_window == Some(window) {
-            self.pointer_window = None;
-        }
+        self.pointer_window = None;
     }
 
     /// Moves the keyboard to `window`; false, leaving it where it is, when there is no such window.

@@ -531,7 +531,7 @@ its zoom transform before sending it.
 | POINTER_MOTION `0x20` | `[window u32][x f32][y f32]`. Implies pointer enter. |
 | POINTER_BUTTON `0x21` | `[window u32][x f32][y f32][button u32][state u8]`: `button` a Linux `BTN_*` code (`BTN_LEFT` 0x110, `BTN_RIGHT` 0x111, `BTN_MIDDLE` 0x112, `BTN_SIDE` 0x113, `BTN_EXTRA` 0x114); `state` 1 pressed, 0 released. |
 | POINTER_AXIS `0x22` | `[window u32][x f32][y f32][source u8][stop u8][dx f32][dy f32][v120x i32][v120y i32]`: `source` 0 wheel, 1 finger, 2 continuous, 3 wheel tilt; `stop` bit 0 horizontal, bit 1 vertical (finger lifted); `dx`/`dy` in window pixels; `v120x`/`v120y` in 1/120 notches, 0 when not a wheel. Positive is right and down, Wayland's direction, so Android's `AXIS_VSCROLL` is negated. The compositor moves the pointer to `x`,`y` in a `wl_pointer.frame` of its own before the axis events' frame: GTK keeps a frame's axis events back when the frame also has a motion, and never scrolls. |
-| POINTER_LEAVE `0x23` | `[window u32]`. |
+| POINTER_LEAVE `0x23` | `[window u32]`. One for a window the pointer has left for another does nothing: the app sends it late. |
 | KEY `0x30` | `[window u32][key u32][state u8]`: `key` a Linux evdev `KEY_*` code (XKB keycode − 8); `state` 1 pressed, 0 released. |
 | MODIFIERS `0x31` | `[window u32][mods u8]`: bit 0 shift, 1 ctrl, 2 alt, 3 logo, 4 caps lock, 5 num lock. |
 | TOUCH_DOWN `0x40` | `[window u32][id u32][x f32][y f32]`: a touch point went down. |
