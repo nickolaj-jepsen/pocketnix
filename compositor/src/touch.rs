@@ -139,8 +139,7 @@ impl State {
         if self.touch.points.contains_key(&(window, id)) {
             self.touch_up(window, id);
         }
-        let scale = self.window_scale(window);
-        let p: Point<f64, Logical> = (x as f64 / scale, y as f64 / scale).into();
+        let p = self.to_logical(window, x, y);
         let hit = self.hit_layer(window, p);
         if hit.as_ref().is_some_and(|(_, _, t)| self.blocked_by_modal(*t)) {
             return;
@@ -176,8 +175,7 @@ impl State {
     }
 
     pub fn touch_motion(&mut self, window: u32, id: u32, x: f32, y: f32) {
-        let scale = self.window_scale(window);
-        let p: Point<f64, Logical> = (x as f64 / scale, y as f64 / scale).into();
+        let p = self.to_logical(window, x, y);
         let Some(point) = self.touch.points.get_mut(&(window, id)) else { return };
         point.at = p;
         let slot = point.slot;

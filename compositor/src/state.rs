@@ -110,6 +110,19 @@ pub struct WindowCfg {
     pub fullscreen: bool,
 }
 
+impl WindowCfg {
+    /// Its size in logical pixels, or None while the app leaves it to the client.
+    pub fn logical_size(&self) -> Option<Size<i32, Logical>> {
+        let scale = if self.scale > 0.0 { self.scale } else { 1.0 };
+        (self.width > 0 && self.height > 0).then(|| {
+            Size::from((
+                (self.width as f64 / scale).round().max(1.0) as i32,
+                (self.height as f64 / scale).round().max(1.0) as i32,
+            ))
+        })
+    }
+}
+
 pub struct State {
     pub dh: DisplayHandle,
     pub lh: LoopHandle<'static, State>,
@@ -487,13 +500,7 @@ impl State {
 /// A window's state from the app's `window` message; `activated` only while
 /// the window's own toplevel has its focus.
 pub fn apply_window_cfg(s: &mut ToplevelState, cfg: &WindowCfg, has_focus: bool) {
-    let scale = if cfg.scale > 0.0 { cfg.scale } else { 1.0 };
-    s.size = (cfg.width > 0 && cfg.height > 0).then(|| {
-        Size::from((
-            (cfg.width as f64 / scale).round().max(1.0) as i32,
-            (cfg.height as f64 / scale).round().max(1.0) as i32,
-        ))
-    });
+    s.size = cfg.logical_size();
     for (state, on) in [
         (xdg_toplevel::State::Activated, cfg.focused && has_focus),
         (xdg_toplevel::State::Suspended, !cfg.visible),

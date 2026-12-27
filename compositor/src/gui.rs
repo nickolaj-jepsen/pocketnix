@@ -54,6 +54,9 @@ use crate::state::WindowCfg;
 use crate::state::apply_window_cfg;
 use crate::video::EncoderFactory;
 
+/// `wl_fixed`'s smallest step, logical pixels: the last position a client can be told inside an edge.
+const EDGE: f64 = 1.0 / 256.0;
+
 pub struct Gui {
     pub conns: HashMap<u64, Conn>,
     pub active: Option<u64>,
@@ -696,6 +699,24 @@ impl State {
         }
     }
 
+    /// A position in window pixels, in the window's logical coordinates. The logical size is
+    /// rounded, so the last pixels can lie past it: they count as its edge.
+    pub fn to_logical(&self, window: u32, x: f32, y: f32) -> Point<f64, Logical> {
+        let scale = self.window_scale(window);
+        let mut p = Point::from((x as f64 / scale, y as f64 / scale));
+        if let Some(cfg) = self.windows.get(&window)
+            && let Some(size) = cfg.logical_size()
+        {
+            if x < cfg.width as f32 {
+                p.x = p.x.min(size.w as f64 - EDGE);
+            }
+            if y < cfg.height as f32 {
+                p.y = p.y.min(size.h as f64 - EDGE);
+            }
+        }
+        p
+    }
+
     /// The topmost surface of `window` that takes input at `p` (window
     /// logical coordinates), with its origin.
     fn hit_test(&self, window: u32, p: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
@@ -723,8 +744,7 @@ impl State {
     }
 
     fn pointer_motion(&mut self, window: u32, x: f32, y: f32) {
-        let scale = self.window_scale(window);
-        let p: Point<f64, Logical> = (x as f64 / scale, y as f64 / scale).into();
+        let p = self.to_logical(window, x, y);
         if let Some(drag) = &self.drag
             && drag.window == window
             && drag.touch.is_none()
@@ -761,8 +781,7 @@ impl State {
     fn pointer_button(&mut self, window: u32, x: f32, y: f32, button: u32, pressed: bool) {
         self.pointer_motion(window, x, y);
         let Some(pointer) = self.seat.get_pointer() else { return };
-        let scale = self.window_scale(window);
-        let hit = self.hit_layer(window, (x as f64 / scale, y as f64 / scale).into()).map(|(_, _, t)| t);
+        let hit = self.hit_layer(window, self.to_logical(window, x, y)).map(|(_, _, t)| t);
         if pressed && hit.is_some_and(|t| self.blocked_by_modal(t)) {
             // A modal dialog's parent takes no presses.
             self.swallowed_buttons.insert(button);
@@ -820,7 +839,7 @@ impl State {
         self.pointer_frame();
         let Some(pointer) = self.seat.get_pointer() else { return };
         let scale = self.window_scale(window);
-        let hit = self.hit_layer(window, (x as f64 / scale, y as f64 / scale).into()).map(|(_, _, t)| t);
+        let hit = self.hit_layer(window, self.to_logical(window, x, y)).map(|(_, _, t)| t);
         if hit.is_some_and(|t| self.blocked_by_modal(t)) {
             pointer.frame(self);
             return;

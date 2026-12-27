@@ -367,6 +367,21 @@ impl App {
         self.send_binary(0x23, &[&window.to_be_bytes()]);
     }
 
+    fn touch_down(&mut self, window: u32, id: u32, x: f32, y: f32) {
+        self.send_binary(0x40, &[&window.to_be_bytes(), &id.to_be_bytes(), &f(x), &f(y)]);
+        self.send_binary(0x44, &[&window.to_be_bytes()]);
+    }
+
+    fn touch_motion(&mut self, window: u32, id: u32, x: f32, y: f32) {
+        self.send_binary(0x42, &[&window.to_be_bytes(), &id.to_be_bytes(), &f(x), &f(y)]);
+        self.send_binary(0x44, &[&window.to_be_bytes()]);
+    }
+
+    fn touch_up(&mut self, window: u32, id: u32) {
+        self.send_binary(0x41, &[&window.to_be_bytes(), &id.to_be_bytes()]);
+        self.send_binary(0x44, &[&window.to_be_bytes()]);
+    }
+
     fn text(&mut self, window: u32, text: &str) {
         self.send_json(json!({"type": "text", "window": window, "text": text}));
     }
@@ -2108,6 +2123,42 @@ fn a_late_pointer_leave_leaves_the_next_windows_press_alone() {
     app.sync();
     second.roundtrip();
     assert!(second.state.pointer.contains(&"leave".to_owned()), "{:?}", second.state.pointer);
+}
+
+/// 1080 pixels at 2.625 are 411.4 logical, so a window of 411 ends inside its last pixel.
+#[test]
+fn a_windows_last_pixels_are_inside_it() {
+    let compositor = Compositor::start("last-pixels");
+    let mut app = connect_ready(&compositor);
+    let (px, scale, logical) = (1080, 2.625, 411);
+    app.send_json(json!({"type": "output", "width": px, "height": px, "scale": scale, "refresh": 60000}));
+    app.sync();
+    let mut client = Pattern::connect(&compositor, logical, logical);
+    client.draw(&pattern(logical, logical, 0), [0, 0, logical, logical], false);
+    let window = app.wait_json("toplevel")["id"].as_u64().unwrap() as u32;
+    app.send_json(json!({"type": "window", "id": window, "width": px, "height": px, "scale": scale, "focused": true, "visible": true}));
+    let (middle, last) = (px as f32 / 2.0, px as f32 - 1.0);
+    for (x, y) in [(last, middle), (middle, last), (last, last)] {
+        client.state.pointer.clear();
+        client.state.touch.clear();
+        app.left_button(window, x, y, true);
+        app.left_button(window, x, y, false);
+        app.touch_down(window, 0, x, y);
+        app.touch_up(window, 0);
+        app.sync();
+        client.roundtrip();
+        assert!(client.state.pointer.contains(&format!("button {BTN_LEFT} 1")), "a click at {x},{y}: {:?}", client.state.pointer);
+        assert!(client.state.touch.contains(&"up 0".to_owned()), "a touch at {x},{y}: {:?}", client.state.touch);
+    }
+
+    // A drag that leaves the window goes on past its edge.
+    client.state.touch.clear();
+    app.touch_down(window, 0, middle, middle);
+    app.touch_motion(window, 0, px as f32 + 105.0, middle);
+    app.sync();
+    client.roundtrip();
+    let x: f64 = client.state.touch.iter().find_map(|e| e.strip_prefix("motion 0 ")?.split(' ').next()?.parse().ok()).unwrap();
+    assert!((x - 451.4).abs() < 0.1, "the drag is at {x}");
 }
 
 #[test]

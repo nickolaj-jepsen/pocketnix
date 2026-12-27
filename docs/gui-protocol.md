@@ -522,6 +522,8 @@ a buffer that's two or three commits behind.
 The app reports input in window pixels, relative to the window's origin. The
 compositor divides by the window's scale, hit-tests the window's surfaces
 (input regions, popups, subsurfaces, dialogs) and sends the Wayland events.
+Where the window's logical size was rounded down, its last pixels lie past it:
+they count as its edge.
 The app does no hit-testing. Event times come from the compositor's clock on
 receipt. Zoom is the app's alone: it maps a position on the view back through
 its zoom transform before sending it.
