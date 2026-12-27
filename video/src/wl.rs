@@ -115,6 +115,54 @@ impl InputMethod {
     fn wants(&self, m: &Ime) -> bool {
         m.session != 0 && m.session == self.session && self.current.active
     }
+
+    /// The app counts its sessions and `ime` serials from each stream's start.
+    fn begin_stream(&mut self) {
+        self.sessions = 0;
+        self.sent = None;
+        self.sent_serial = 0;
+        self.applied = 0;
+    }
+
+    fn done(&mut self) {
+        self.dones = self.dones.wrapping_add(1);
+        let was_active = self.current.active;
+        self.current = self.pending.clone();
+        self.applied = self.sent_serial;
+        if self.current.active && (!was_active || self.activated) {
+            self.sessions += 1;
+            self.session = self.sessions;
+        }
+        if !self.current.active {
+            self.session = 0;
+        }
+        self.activated = false;
+    }
+
+    /// The `text-input` message.
+    fn message(&self) -> Value {
+        let c = &self.current;
+        if c.active {
+            let (text, cursor, anchor) = match &c.surrounding {
+                Some((text, cursor, anchor)) => (Value::from(text.as_str()), *cursor, *anchor),
+                None => (Value::Null, 0, 0),
+            };
+            let hints: Vec<&str> =
+                HINTS.iter().enumerate().filter(|(bit, _)| c.hint & (1 << bit) != 0).map(|(_, h)| *h).collect();
+            json!({
+                "type": "text-input", "window": 1, "session": self.session, "applied": self.applied,
+                "text": text, "cursor": cursor, "anchor": anchor,
+                "cause": if c.cause_input_method { "input-method" } else { "other" },
+                "purpose": PURPOSES.get(c.purpose as usize).copied().unwrap_or("normal"),
+                "hints": hints, "cursorRect": null,
+            })
+        } else {
+            json!({
+                "type": "text-input", "window": 0, "session": 0, "applied": 0, "text": null,
+                "cursor": 0, "anchor": 0, "cause": "other", "purpose": "normal", "hints": [], "cursorRect": null,
+            })
+        }
+    }
 }
 
 /// The connection to a running desktop and what lives as long as it.
@@ -210,8 +258,7 @@ fn now_ms() -> u32 {
 impl Desktop {
     /// A new stream's start: what the last one knew of this is gone.
     pub(crate) fn begin_stream(&mut self) {
-        self.im.sessions = 0;
-        self.im.sent = None;
+        self.im.begin_stream();
         self.position = None;
     }
 
@@ -637,27 +684,7 @@ impl Desktop {
             im.sessions += 1;
             im.session = im.sessions;
         }
-        let c = &im.current;
-        let msg = if c.active {
-            let (text, cursor, anchor) = match &c.surrounding {
-                Some((text, cursor, anchor)) => (Value::from(text.as_str()), *cursor, *anchor),
-                None => (Value::Null, 0, 0),
-            };
-            let hints: Vec<&str> =
-                HINTS.iter().enumerate().filter(|(bit, _)| c.hint & (1 << bit) != 0).map(|(_, h)| *h).collect();
-            json!({
-                "type": "text-input", "window": 1, "session": im.session, "applied": im.applied,
-                "text": text, "cursor": cursor, "anchor": anchor,
-                "cause": if c.cause_input_method { "input-method" } else { "other" },
-                "purpose": PURPOSES.get(c.purpose as usize).copied().unwrap_or("normal"),
-                "hints": hints, "cursorRect": null,
-            })
-        } else {
-            json!({
-                "type": "text-input", "window": 0, "session": 0, "applied": 0, "text": null,
-                "cursor": 0, "anchor": 0, "cause": "other", "purpose": "normal", "hints": [], "cursorRect": null,
-            })
-        };
+        let msg = im.message();
         if im.sent.as_ref() != Some(&msg) {
             stream.send(proto::json_frame(&msg));
             im.sent = Some(msg);
@@ -666,20 +693,8 @@ impl Desktop {
 
     /// The input method's `done`: its state takes effect, and it counts for every commit after.
     pub(crate) fn on_im_done(&mut self, stream: Option<&Stream>) {
-        let im = &mut self.im;
-        im.dones = im.dones.wrapping_add(1);
         self.queue.done();
-        let was_active = im.current.active;
-        im.current = im.pending.clone();
-        im.applied = im.sent_serial;
-        if im.current.active && (!was_active || im.activated) {
-            im.sessions += 1;
-            im.session = im.sessions;
-        }
-        if !im.current.active {
-            im.session = 0;
-        }
-        im.activated = false;
+        self.im.done();
         if let Some(stream) = stream
             && stream.unanswered_hello.is_none()
         {
@@ -699,6 +714,18 @@ fn whole_steps(rest: &mut i32, v120: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_stream_has_no_ime_applied() {
+        let mut im = InputMethod { sent_serial: 5, ..Default::default() };
+        im.pending.active = true;
+        im.done();
+        assert_eq!(im.message()["applied"], 5);
+        im.begin_stream();
+        assert_eq!(im.message()["applied"], 0);
+        im.done();
+        assert_eq!(im.message()["applied"], 0, "the client changed something since");
+    }
 
     #[test]
     fn whole_steps_keeps_the_remainder() {
