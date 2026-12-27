@@ -12,12 +12,13 @@
 in
   pkgs.writeShellApplication {
     name = "gradle";
-    runtimeInputs = android.packages ++ [pkgs.git pkgs.foot pkgs.coreutils];
+    runtimeInputs = android.packages ++ [pkgs.git pkgs.coreutils];
     runtimeEnv =
       android.env
       // {
         POCKETNIX_AGENT = pkgs.lib.getExe' pocketnix "pocketnix-agent";
         POCKETNIX_COMPOSITOR = pkgs.lib.getExe pocketnix-compositor;
+        POCKETNIX_FOOT = pkgs.lib.getExe pkgs.foot;
         # ssh-keygen sits beside it.
         POCKETNIX_SSHD = pkgs.lib.getExe' pkgs.openssh "sshd";
         POCKETNIX_GHOSTTY_JNI = "${ghostty.jni}/lib";

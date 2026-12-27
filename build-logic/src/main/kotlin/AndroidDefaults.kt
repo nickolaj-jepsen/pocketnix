@@ -33,8 +33,9 @@ internal fun Project.configureAndroidDefaults() {
         lint.disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
     }
     tasks.withType<Test>().configureEach {
-        // The integration tests' opt-ins (nix run .#gradle sets them): inputs, so setting one reruns the tests.
-        for (name in listOf("POCKETNIX_AGENT", "POCKETNIX_COMPOSITOR", "POCKETNIX_GUI_CLIENT", "POCKETNIX_SSHD")) {
+        // The integration tests' opt-ins (nix run .#gradle sets them): inputs, so setting one reruns the tests. What a
+        // test takes from the environment or another module and isn't declared here or there, the build cache replays over.
+        for (name in listOf("POCKETNIX_AGENT", "POCKETNIX_COMPOSITOR", "POCKETNIX_FOOT", "POCKETNIX_GUI_CLIENT", "POCKETNIX_SSHD", "FONTCONFIG_FILE")) {
             inputs.property(name, providers.environmentVariable(name).orElse(""))
         }
         // CI's log is all there is of a failure there: its exception in full, and what the test printed.
