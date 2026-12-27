@@ -43,7 +43,6 @@ use tracing::warn;
 use crate::emitter::Emitter;
 use crate::emitter::GuiEmitter;
 use crate::keyboard::LOCKS;
-use crate::keyboard::TextMsg;
 use crate::protocol;
 use crate::protocol::Fields;
 use crate::protocol::FrameReader;
@@ -52,6 +51,7 @@ use crate::state::Settings;
 use crate::state::State;
 use crate::state::WindowCfg;
 use crate::state::apply_window_cfg;
+use crate::typing::TextMsg;
 use crate::video::EncoderFactory;
 
 /// `wl_fixed`'s smallest step, logical pixels: the last position a client can be told inside an edge.
@@ -343,30 +343,32 @@ impl State {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return PostAction::Continue,
                 Err(e) => {
-                    self.fail(id, e);
+                    self.fail(id, e, false);
                     return PostAction::Remove;
                 }
             };
             if let Err(e) = self.on_frame(id, frame.0, &frame.1) {
-                self.fail(id, e);
+                self.fail(id, e, false);
                 return PostAction::Remove;
             }
         }
     }
 
-    /// Ends a connection over a protocol error, telling the app why.
-    fn fail(&mut self, id: u64, err: anyhow::Error) {
+    /// Ends a connection over a protocol error, telling the app why. `remove_source` as in
+    /// [Self::close_conn].
+    fn fail(&mut self, id: u64, err: anyhow::Error, remove_source: bool) {
         warn!("GUI protocol error: {err:#}");
         if let Some(conn) = self.gui.conns.get(&id) {
             conn.send(protocol::json_frame(&json!({"type": "error", "message": format!("{err:#}")})));
         }
-        self.close_conn(id, false, false);
+        self.close_conn(id, remove_source, false);
     }
 
     /// `remove_source` when not called from the connection's own source;
     /// `discard` drops whatever is still queued for it.
     fn close_conn(&mut self, id: u64, remove_source: bool, discard: bool) {
         let Some(mut conn) = self.gui.conns.remove(&id) else { return };
+        self.forget_held(id);
         if remove_source && let Some(token) = conn.token.take() {
             self.lh.remove(token);
         }
@@ -419,6 +421,13 @@ impl State {
         }
     }
 
+    /// A frame that waited for a text to be typed.
+    pub fn take_frame(&mut self, id: u64, ty: u8, payload: &[u8]) {
+        if let Err(e) = self.on_frame(id, ty, payload) {
+            self.fail(id, e, true);
+        }
+    }
+
     fn on_frame(&mut self, id: u64, ty: u8, payload: &[u8]) -> Result<()> {
         let ready = self.gui.conns.get(&id).is_some_and(|c| c.ready);
         if !ready {
@@ -433,14 +442,18 @@ impl State {
             return self.hello(id, serde_json::from_value(msg).context("malformed hello")?, video_surfaces);
         }
         let mut f = Fields::new(payload);
-        if matches!(ty, protocol::POINTER_MOTION..=protocol::TOUCH_FRAME) {
+        let msg: Value = match ty {
+            protocol::JSON => serde_json::from_slice(payload).context("malformed JSON")?,
+            _ => Value::Null,
+        };
+        if self.held_back(id, ty, payload, msg.get("type").and_then(Value::as_str).unwrap_or_default()) {
+            return Ok(());
+        }
+        if protocol::is_input(ty) {
             self.touched(Fields::new(payload).u32()?);
         }
         match ty {
-            protocol::JSON => {
-                let msg: Value = serde_json::from_slice(payload).context("malformed JSON")?;
-                self.on_json(id, msg)?;
-            }
+            protocol::JSON => self.on_json(id, msg)?,
             protocol::PRESENTED => {
                 let (window, seq) = (f.u32()?, f.u32()?);
                 let time = self.time_ms();

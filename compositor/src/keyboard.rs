@@ -1,4 +1,4 @@
-//! The guest's keymap and typing text as key presses
+//! The guest's keymap, and characters as key presses
 //! (docs/gui-protocol.md, Keyboard layout and Typing text).
 
 use serde::Deserialize;
@@ -25,13 +25,6 @@ use pocketnix_common::xkb_text::{EVDEV_OFFSET, Step, Stroke, Typing};
 pub struct LayoutMsg {
     pub layout: String,
     pub variant: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub struct TextMsg {
-    pub window: u32,
-    pub text: String,
 }
 
 /// A lock MODIFIERS has a `bit` for, and the KEY code that is it in an ordinary layout.
@@ -94,33 +87,17 @@ impl State {
         self.keyboard_layout = want;
     }
 
-    /// The `text` message: types `text` into `window` as key presses.
-    pub fn type_text(&mut self, m: TextMsg) {
-        if !self.focus_window(m.window) {
-            return;
-        }
-        let Some(keyboard) = self.seat.get_keyboard() else { return };
-        let mut typing = Typing::new(&m.text);
-        while let Some(step) = self.next_step(&keyboard, &mut typing) {
-            match step {
-                Step::Press(strokes) => strokes.into_iter().for_each(|s| self.press(&keyboard, s)),
-                Step::Keymap(keymap) => {
-                    // A new keymap starts from the keys held alone: the locks and MODIFIERS' held
-                    // modifiers are set again.
-                    let modifiers = keyboard.modifier_state();
-                    match keyboard.set_keymap_from_string(self, keymap) {
-                        Ok(()) => self.set_modifiers(&keyboard, modifiers),
-                        Err(e) => warn!("typing: a keymap didn't compile: {e}"),
-                    }
-                }
-            }
-        }
-        if typing.dropped() > 0 {
-            warn!("typing: no key for {} characters", typing.dropped());
+    /// Puts another keymap in place. One starts from the keys held alone: the locks and MODIFIERS'
+    /// held modifiers are set again.
+    pub fn swap_keymap(&mut self, keyboard: &KeyboardHandle<State>, keymap: String) {
+        let modifiers = keyboard.modifier_state();
+        match keyboard.set_keymap_from_string(self, keymap) {
+            Ok(()) => self.set_modifiers(keyboard, modifiers),
+            Err(e) => warn!("typing: a keymap didn't compile: {e}"),
         }
     }
 
-    fn next_step(&mut self, keyboard: &KeyboardHandle<State>, typing: &mut Typing) -> Option<Step> {
+    pub fn next_step(&mut self, keyboard: &KeyboardHandle<State>, typing: &mut Typing) -> Option<Step> {
         keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the keymap and state references don't outlive this closure.
@@ -132,7 +109,7 @@ impl State {
         })
     }
 
-    fn press(&mut self, keyboard: &KeyboardHandle<State>, stroke: Stroke) {
+    pub fn press(&mut self, keyboard: &KeyboardHandle<State>, stroke: Stroke) {
         let saved = keyboard.modifier_state();
         if let Some((shift, level3)) = stroke.mods {
             let mut m = saved;

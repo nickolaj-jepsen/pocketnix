@@ -62,6 +62,7 @@ use crate::scene::Layer;
 use crate::surface::with_surf;
 use crate::text_input::TextInputs;
 use crate::touch::Touch;
+use crate::typing::Pending;
 use crate::watch::Inotify;
 use crate::windows::Dialog;
 use crate::windows::Drag;
@@ -209,6 +210,7 @@ pub struct State {
     pub input_serials: InputSerials,
     pub touch: Touch,
     pub ti: TextInputs,
+    pub pending: Pending,
 
     pub env: Env,
     pub apps: AppList,
@@ -323,6 +325,7 @@ impl State {
             input_serials: InputSerials::default(),
             touch: Touch::default(),
             ti: TextInputs::default(),
+            pending: Pending::default(),
             env: Env::from_process(),
             apps: AppList::default(),
             hashes: HashCache::default(),

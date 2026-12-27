@@ -17,6 +17,11 @@ pub fn frame(ty: u8, payload: &[u8]) -> Vec<u8> {
     pocketnix_common::framing::frame(ty, payload, MAX_FRAME_PAYLOAD)
 }
 
+/// Whether a frame of this type is the app's input.
+pub fn is_input(ty: u8) -> bool {
+    matches!(ty, POINTER_MOTION..=TOUCH_FRAME)
+}
+
 pub fn json_frame(value: &serde_json::Value) -> Vec<u8> {
     pocketnix_common::framing::json_frame(JSON, value, MAX_FRAME_PAYLOAD)
 }

@@ -120,6 +120,12 @@ impl Typing {
         }
     }
 
+    /// Leaves out the characters still to come, and returns how many: what's left is the layout's
+    /// keymap coming back.
+    pub fn stop(&mut self) -> usize {
+        std::mem::take(&mut self.chars).len()
+    }
+
     /// How many characters no keymap could type.
     pub fn dropped(&self) -> usize {
         self.dropped

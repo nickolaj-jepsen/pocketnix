@@ -2404,8 +2404,12 @@ fn text_input_bridges_the_ime() {
 
 /// The keysym each key press typed, from the keymap and modifiers in effect.
 fn typed(s: &Wl) -> Vec<u32> {
+    keysyms(s, &s.presses)
+}
+
+fn keysyms(s: &Wl, presses: &[(u32, usize, u32, u32, u32)]) -> Vec<u32> {
     let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    s.presses
+    presses
         .iter()
         .map(|(key, keymap, depressed, locked, group)| {
             let keymap = xkb::Keymap::new_from_string(&ctx, s.keymaps[*keymap].clone(), xkb::KEYMAP_FORMAT_TEXT_V1, 0).unwrap();
@@ -2558,6 +2562,73 @@ fn a_locks_key_turns_it_on_and_off() {
         app.modifiers(window, mods);
         assert_eq!(since(&mut app, &mut client), (taps(keys), locked), "for {mods:#b}");
     }
+}
+
+/// More key presses than a client's socket holds, to one that isn't reading for the moment.
+#[test]
+fn a_long_text_waits_for_a_busy_client_and_keeps_its_place() {
+    let (_compositor, mut app, mut client, window) = start_typing("long-text");
+    app.text(window, &"a".repeat(20_000));
+    app.key(window, KEY_2, true);
+    app.key(window, KEY_2, false);
+    app.keyboard_layout("dk");
+    app.text(window, &("å".repeat(3) + "語"));
+    app.key(window, KEY_KP7, true);
+    app.sync();
+    client.dispatch_until("the last key", |s| s.keys.last() == Some(&(KEY_KP7, 1)));
+    let keys: Vec<u32> = client.state.presses.iter().map(|p| p.0).collect();
+    let (text, after) = keys.split_at(20_000);
+    assert!(text.iter().all(|k| *k == KEY_A));
+    assert_eq!((after[0], after.last()), (KEY_2, Some(&KEY_KP7)));
+    assert_eq!(keysyms(&client.state, &client.state.presses[20_001..20_005]), [0xe5, 0xe5, 0xe5, 0x0100_8a9e]);
+    assert_eq!(client.state.keymaps.len(), 4, "us, dk, dk with one more, dk");
+    assert_eq!(client.state.keymaps[1], client.state.keymaps[3]);
+}
+
+/// A client that reads no more costs the others a wait, not their input.
+#[test]
+fn a_long_text_to_a_hung_client_ends() {
+    let (compositor, mut app, mut hung, a) = start_typing("hung-text");
+    let (mut other, b) = focused_client(&compositor, &mut app);
+    app.show(a, true);
+    app.text(a, &("語".to_owned() + &"a".repeat(20_000)));
+    app.show(b, true);
+    app.key(b, KEY_A, true);
+    other.dispatch_until("the next window's key", |s| s.keys.contains(&(KEY_A, 1)));
+    assert_eq!(other.state.keymaps.first(), other.state.keymaps.last(), "the layout's keymap is back");
+    hung.dispatch_until("the text it has", |s| !s.keyboard_focus);
+    assert!(hung.state.presses.len() < 20_000);
+}
+
+#[test]
+fn a_long_text_outlives_its_connection_but_what_waited_for_it_doesnt() {
+    let (compositor, mut app, mut client, window) = start_typing("text-reconnect");
+    app.text(window, &"a".repeat(20_000));
+    app.key(window, KEY_2, true);
+    app.sync();
+    drop(app);
+    let mut app = connect_ready(&compositor);
+    app.key(window, KEY_KP7, true);
+    client.dispatch_until("the new connection's key", |s| s.keys.last() == Some(&(KEY_KP7, 1)));
+    let keys: Vec<u32> = client.state.presses.iter().map(|p| p.0).collect();
+    assert_eq!((keys.len(), keys[19_999..].to_vec()), (20_001, vec![KEY_A, KEY_KP7]));
+}
+
+#[test]
+fn a_long_text_ends_with_its_client() {
+    let (compositor, mut app, client, a) = start_typing("gone-text");
+    let (mut other, b) = focused_client(&compositor, &mut app);
+    app.show(a, true);
+    app.text(a, &("語".to_owned() + &"a".repeat(20_000)));
+    app.show(b, true);
+    app.key(b, KEY_A, true);
+    app.sync();
+    assert!(!other.state.keys.contains(&(KEY_A, 1)));
+    let started = Instant::now();
+    drop(client);
+    other.dispatch_until("the next window's key", |s| s.keys.contains(&(KEY_A, 1)));
+    assert!(started.elapsed() < Duration::from_secs(3), "it waited for a client that's gone");
+    assert_eq!(other.state.keymaps.first(), other.state.keymaps.last(), "the layout's keymap is back");
 }
 
 /// The characters outnumber the keymap's unused keycodes.

@@ -23,6 +23,7 @@ mod stats;
 mod surface;
 mod text_input;
 mod touch;
+mod typing;
 mod video;
 mod watch;
 mod windows;
@@ -31,6 +32,7 @@ use std::ffi::OsString;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixListener;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -47,7 +49,6 @@ use smithay::reexports::calloop::channel::Event;
 use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::ping::make_ping;
 use smithay::reexports::wayland_server::Display;
-use smithay::wayland::compositor::CompositorClientState;
 use smithay::wayland::socket::ListeningSocketSource;
 use tracing::info;
 
@@ -262,11 +263,8 @@ fn main() -> Result<()> {
         Ok(PostAction::Continue)
     })?;
 
-    let new_client = |dh: &mut smithay::reexports::wayland_server::DisplayHandle, stream| {
-        let data = Arc::new(ClientState {
-            compositor_state: CompositorClientState::default(),
-        });
-        if let Err(e) = dh.insert_client(stream, data) {
+    let new_client = |dh: &mut smithay::reexports::wayland_server::DisplayHandle, stream: UnixStream| {
+        if let Err(e) = ClientState::new(&stream).and_then(|data| dh.insert_client(stream, Arc::new(data))) {
             tracing::warn!("adding a Wayland client: {e}");
         }
     };

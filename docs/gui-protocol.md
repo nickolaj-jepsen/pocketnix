@@ -686,6 +686,11 @@ combination.
   the layout's keymap again at the end of the message. A text that misses more
   keysyms than there are unused keycodes goes through several such keymaps.
   Each keymap change keeps the modifiers and locks as they were.
+- A long text goes out as the client reads it, since one whose socket is full
+  gets disconnected. The app's later input, `text`, `ime`, `keyboard-layout`
+  and `window` messages wait for its end, in their order. The rest of the text
+  is dropped when its window goes, and when the client has stopped reading for
+  a while (`STALL`).
 
 ## Text input
 

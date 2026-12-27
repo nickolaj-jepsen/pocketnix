@@ -1,5 +1,6 @@
 //! Smithay protocol handler implementations and per-client state for [State].
 
+use std::os::unix::net::UnixStream;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -501,9 +502,28 @@ impl XdgForeignHandler for State {
 
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// The client's socket, which it doesn't see close while this is open.
+    socket: Mutex<Option<UnixStream>>,
+}
+
+impl ClientState {
+    pub fn new(stream: &UnixStream) -> std::io::Result<Self> {
+        Ok(Self {
+            compositor_state: CompositorClientState::default(),
+            socket: Mutex::new(Some(stream.try_clone()?)),
+        })
+    }
+
+    /// A descriptor of its own for the client's socket, or None when it's disconnected.
+    pub fn socket(&self) -> Option<UnixStream> {
+        self.socket.lock().unwrap().as_ref()?.try_clone().ok()
+    }
 }
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        self.socket.lock().unwrap().take();
+    }
 }
