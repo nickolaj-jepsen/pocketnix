@@ -138,9 +138,9 @@ class CheckpointsTest {
     fun keepLeavesARunningVmAlone() {
         takeThenChange()
         start()
-        rig.onMain { checkpoints.keep() }
+        val deleting = Held("rename") { checkpoints.keep() }
         assertEquals(Checkpoints.Work.Deleting, state.work)
-        awaitIdle()
+        deleting.release()
         assertNull(state.taken)
         assertNull(state.failure)
         assertFalse(copy.exists())
@@ -150,19 +150,19 @@ class CheckpointsTest {
         assertTrue(running())
     }
 
-    /** The copy, held in its first write until [release]. */
-    private inner class Copying {
+    /** [operation], held at its first [call] to the disk's files until [release]. */
+    private inner class Held(call: String, operation: () -> Unit) {
         private val begun = CountDownLatch(1)
         private val go = CountDownLatch(1)
 
         init {
-            fs.before = { call, _ ->
-                if (call == "write") {
+            fs.before = { made, _ ->
+                if (made == call) {
                     begun.countDown()
                     go.await(10, TimeUnit.SECONDS)
                 }
             }
-            rig.onMain { checkpoints.take() }
+            rig.onMain { operation() }
             assertTrue(begun.await(10, TimeUnit.SECONDS))
         }
 
@@ -176,7 +176,7 @@ class CheckpointsTest {
     @Test
     fun aCancelBringsTheVmBackWithoutAWord() {
         start()
-        val copying = Copying()
+        val copying = Held("write") { checkpoints.take() }
         assertFalse(running())
         assertTrue(state.work is Checkpoints.Work.Copying)
         rig.onMain { checkpoints.cancel() }
@@ -189,7 +189,7 @@ class CheckpointsTest {
 
     @Test
     fun aSecondTapIsIgnored() {
-        val copying = Copying()
+        val copying = Held("write") { checkpoints.take() }
         rig.onMain { checkpoints.discard() }
         rig.onMain { checkpoints.keep() }
         assertTrue(state.work is Checkpoints.Work.Copying)
