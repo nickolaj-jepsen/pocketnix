@@ -322,7 +322,7 @@
             || { echo 'docs/gui-protocol.md "Frame types" and nix/wire.nix'"'"'s gui.frames differ' >&2; exit 1; }
           # Built first: the copies of nix/wire.nix's release section that can't import it.
           : ${import ./nix/wire-release-check.nix {
-            inherit pkgs;
+            inherit pkgs guestChecks;
             moduleSettings = self.nixosConfigurations.base.config.nix.settings;
           }}
           touch $out
