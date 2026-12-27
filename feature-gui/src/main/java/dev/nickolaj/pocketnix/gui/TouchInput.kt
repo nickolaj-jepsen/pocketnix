@@ -194,13 +194,15 @@ internal data class Spread(val x: Float, val y: Float, val span: Float) {
     }
 }
 
-/** How far a finger may move and still tap, and how long a press is long. */
-internal class TouchSlop(val slop: Float, val longPressMs: Long, val tapMs: Long)
+/** How far a finger may move and still tap, how long a press is long, and how soon a tap may follow one to double it. */
+internal class TouchSlop(val slop: Float, val longPressMs: Long, val tapMs: Long, val doubleTapMs: Long)
 
 /**
  * Pointer mode: the finger marks the spot. A tap clicks there, a long press
  * right-clicks, a drag drags with the left button, and two fingers scroll
- * or pinch (gui-protocol.md, Pointer and Trackpad modes).
+ * or pinch (gui-protocol.md, Pointer and Trackpad modes). A tap that soon
+ * follows one beside it clicks where that one did: a finger never hits the
+ * same spot twice, and toolkits take clicks a few pixels apart for two.
  */
 internal class PointerGestures(
     private val window: Int,
@@ -219,9 +221,15 @@ internal class PointerGestures(
     private var y = 0f
     private var twoAt = 0L
     private val two = TwoFingers(window, send, zoom, zoomed, config.slop)
+
+    // The last tap, null when something else came after it, and the spot in view pixels that it and its repeats click.
+    private var tappedAt: Long? = null
+    private var tapX = 0f
+    private var tapY = 0f
     private val longPress = Runnable {
         if (state == State.PRESSED) {
             state = State.LONG
+            moveTo(downX, downY)
             click(GuiWire.BTN_RIGHT)
         }
     }
@@ -231,7 +239,12 @@ internal class PointerGestures(
             MotionEvent.ACTION_DOWN -> {
                 downX = t.xs[0]
                 downY = t.ys[0]
-                moveTo(t, 0)
+                if (!repeats(t.time)) {
+                    tapX = downX
+                    tapY = downY
+                    moveTo(downX, downY)
+                }
+                tappedAt = null
                 state = State.PRESSED
                 timer.schedule(config.longPressMs, longPress)
             }
@@ -253,10 +266,10 @@ internal class PointerGestures(
                     timer.cancel(longPress)
                     state = State.DRAGGING
                     send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, true))
-                    moveTo(t, 0)
+                    moveTo(t.xs[0], t.ys[0])
                 }
 
-                State.DRAGGING -> moveTo(t, 0)
+                State.DRAGGING -> moveTo(t.xs[0], t.ys[0])
 
                 State.TWO -> two.move(t)
 
@@ -277,10 +290,13 @@ internal class PointerGestures(
             MotionEvent.ACTION_UP -> {
                 timer.cancel(longPress)
                 when (state) {
-                    State.PRESSED -> click(GuiWire.BTN_LEFT)
+                    State.PRESSED -> {
+                        click(GuiWire.BTN_LEFT)
+                        tappedAt = t.time
+                    }
 
                     State.DRAGGING -> {
-                        moveTo(t, 0)
+                        moveTo(t.xs[0], t.ys[0])
                         send(Gui.pointerButton(window, x, y, GuiWire.BTN_LEFT, false))
                     }
 
@@ -304,9 +320,15 @@ internal class PointerGestures(
         }
     }
 
-    private fun moveTo(t: Touches, i: Int) {
-        val wx = zoom.windowX(t.xs[i])
-        val wy = zoom.windowY(t.ys[i])
+    /** Whether a finger down at [time] taps again where it last did. */
+    private fun repeats(time: Long): Boolean {
+        val last = tappedAt ?: return false
+        return time - last <= config.doubleTapMs && hypot(downX - tapX, downY - tapY) <= 2 * config.slop
+    }
+
+    private fun moveTo(viewX: Float, viewY: Float) {
+        val wx = zoom.windowX(viewX)
+        val wy = zoom.windowY(viewY)
         if (wx == x && wy == y && state != State.IDLE) return
         x = wx
         y = wy

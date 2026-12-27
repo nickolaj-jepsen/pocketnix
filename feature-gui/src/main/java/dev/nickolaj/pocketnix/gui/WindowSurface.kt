@@ -126,7 +126,7 @@ class WindowSurface internal constructor(
     // The touch modes, and the one the current gesture started in.
     private val timer = MainTimer("window ${id.u}: touch timer")
     private val slop = ViewConfiguration.get(remote?.pad?.context ?: context).let {
-        TouchSlop(it.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong(), TAP_MS)
+        TouchSlop(it.scaledTouchSlop.toFloat(), ViewConfiguration.getLongPressTimeout().toLong(), TAP_MS, ViewConfiguration.getDoubleTapTimeout().toLong())
     }
     private val touchPoints = TouchPoints(id, session::send, zoom)
     private val pointer = PointerGestures(id, session::send, zoom, ::panned, timer, slop)

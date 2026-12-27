@@ -632,7 +632,9 @@ above, and need nothing else on the wire.
 - Pointer: a tap is a `BTN_LEFT` press and release at the finger, a long
   press a `BTN_RIGHT` click, and a two-finger drag POINTER_AXIS with source
   finger, with the stop bits when the fingers lift. The finger marks the
-  spot, so the app draws no cursor.
+  spot, so the app draws no cursor. A tap that soon follows one beside it
+  clicks where that one did, as toolkits want a double click's clicks within a
+  few pixels.
 - Trackpad: the app keeps the cursor's position, moves it by the finger's
   relative motion (clamped to the window), sends it as POINTER_MOTION and
   clicks there. `wl_pointer` positions are absolute and the app needs the

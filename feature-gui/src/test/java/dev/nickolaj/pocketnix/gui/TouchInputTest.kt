@@ -12,7 +12,7 @@ class TouchInputTest {
     private val send: (ByteArray) -> Unit = { frames += decode(it) }
     private val zoom = Zoom().apply { layout(1000, 2000, 1000, 2000) }
     private val timer = ManualTimer()
-    private val slop = TouchSlop(slop = 10f, longPressMs = 400, tapMs = 300)
+    private val slop = TouchSlop(slop = 10f, longPressMs = 400, tapMs = 300, doubleTapMs = 300)
 
     /** The wire frames as short text, positions in window pixels. */
     private fun decode(f: ByteArray): String {
@@ -117,6 +117,43 @@ class TouchInputTest {
         g.on(ev(MotionEvent.ACTION_MOVE, p(0, 103, 202)))
         g.on(ev(MotionEvent.ACTION_UP, p(0, 103, 202)))
         assertEquals(listOf("motion 100,200", "left down 100,200", "left up 100,200"), frames)
+    }
+
+    private fun PointerGestures.tap(x: Number, y: Number) {
+        on(ev(MotionEvent.ACTION_DOWN, p(0, x, y)))
+        time += 50
+        on(ev(MotionEvent.ACTION_UP, p(0, x, y)))
+    }
+
+    /** GTK takes clicks a few pixels apart for two single ones. */
+    @Test
+    fun aTapThatSoonFollowsOneBesideItClicksTheSameSpot() {
+        val g = pointer()
+        g.tap(100, 200)
+        time += 150
+        g.tap(112, 205)
+        assertEquals(listOf("motion 100,200", "left down 100,200", "left up 100,200", "left down 100,200", "left up 100,200"), frames)
+    }
+
+    @Test
+    fun aTapThatComesLaterOrFurtherAwayClicksItsOwnSpot() {
+        val g = pointer()
+        g.tap(100, 200)
+        time += 500
+        g.tap(112, 205)
+        time += 150
+        g.tap(160, 205)
+        assertEquals(listOf("motion 100,200", "motion 112,205", "motion 160,205"), frames.filter { it.startsWith("motion") })
+    }
+
+    @Test
+    fun aLongPressThatFollowsATapIsAtItsOwnSpot() {
+        val g = pointer()
+        g.tap(100, 200)
+        time += 150
+        g.on(ev(MotionEvent.ACTION_DOWN, p(0, 112, 205)))
+        timer.advance(400)
+        assertEquals(listOf("motion 112,205", "right down 112,205", "right up 112,205"), frames.takeLast(3))
     }
 
     @Test

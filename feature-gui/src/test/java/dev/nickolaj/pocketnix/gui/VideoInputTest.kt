@@ -15,7 +15,7 @@ class VideoInputTest {
     // A view of 1000 × 2000 over a stream of half that.
     private val send: (ByteArray) -> Unit = { f -> VideoInput.adapt(f, 0.5f, 0.5f, settling)?.let { frames += decode(it) } }
     private val zoom = Zoom().apply { layout(1000, 2000, 0, 0) }
-    private val slop = TouchSlop(slop = 10f, longPressMs = 400, tapMs = 300)
+    private val slop = TouchSlop(slop = 10f, longPressMs = 400, tapMs = 300, doubleTapMs = 300)
     private val noTimer = object : Timer {
         override fun schedule(delayMs: Long, r: Runnable) {}
         override fun cancel(r: Runnable) {}
