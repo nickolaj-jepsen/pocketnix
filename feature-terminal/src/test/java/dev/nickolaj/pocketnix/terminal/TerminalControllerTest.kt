@@ -164,6 +164,16 @@ class TerminalControllerTest {
     }
 
     @Test
+    fun shiftIsForTheNextOfTheBarsLetters() {
+        val c = controller()
+        c.show(open())
+        c.press("SHIFT")
+        c.press("a")
+        c.press("b")
+        assertEquals("Ab", plain.made.single().typed.toString())
+    }
+
+    @Test
     fun aPasteFollowsWhatTheKeyboardIsComposing() {
         val c = controller()
         c.show(open())

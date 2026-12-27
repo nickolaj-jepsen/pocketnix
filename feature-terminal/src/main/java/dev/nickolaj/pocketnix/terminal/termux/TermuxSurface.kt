@@ -129,6 +129,9 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
             return super.onKeyMultiple(keyCode, repeatCount, event)
         }
 
+        // As the other modifiers; for a character inputCodePoint's client does it.
+        override fun handleKeyCode(keyCode: Int, keyMod: Int) = super.handleKeyCode(keyCode, keyMod).also { if (it) client.readModifier(Modifier.FN) }
+
         /** The key alone, ahead of what is still being composed. */
         fun keyDown(keyCode: Int, event: KeyEvent) = super.onKeyDown(keyCode, event)
     }
@@ -150,7 +153,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
         override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession?) = client.onKeyDown(keyCode, e)
 
-        override fun onAccent(event: KeyEvent, unicodeChar: Int, shortcut: Boolean) = keyboard.onAccent(event, unicodeChar, shortcut)
+        override fun onAccent(event: KeyEvent, unicodeChar: Int, shortcut: Boolean) = keyboard.onAccent(event, unicodeChar, shortcut).also { if (it) client.readModifier(Modifier.FN) }
 
         override fun onKeyUp(keyCode: Int, e: KeyEvent) = client.onKeyUp(keyCode, e)
 

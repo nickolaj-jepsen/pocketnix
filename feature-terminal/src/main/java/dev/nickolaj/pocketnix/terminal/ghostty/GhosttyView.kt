@@ -520,7 +520,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (client.fnActive()) effective = effective or KeyEvent.META_FUNCTION_ON
 
         val char = event.getUnicodeChar(effective)
-        if (keyboard.onAccent(event, char, shortcut = control || leftAlt) || (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift))) return true
+        if (keyboard.onAccent(event, char, shortcut = control || leftAlt) || (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift))) {
+            // As the other modifiers above; for a character inputCodePoint's client does it.
+            client.readModifier(Modifier.FN)
+            return true
+        }
         if (char == 0) return false
         inputCodePoint(event.deviceId, char, control, leftAlt)
         return true

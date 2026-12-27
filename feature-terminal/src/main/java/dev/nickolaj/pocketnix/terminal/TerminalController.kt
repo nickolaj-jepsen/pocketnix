@@ -233,7 +233,7 @@ internal class TerminalController(
 
             is KeyAction.Code -> s.typeKey(a.keyCode)
 
-            is KeyAction.Text -> a.text.codePoints().forEach(s::typeCodePoint)
+            is KeyAction.Text -> a.text.codePoints().forEach { s.typeCodePoint(if (modifiers.consume(Modifier.SHIFT)) Character.toUpperCase(it) else it) }
         }
     }
 
