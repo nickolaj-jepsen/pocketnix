@@ -32,6 +32,10 @@
     pkgs.stdenvNoCC.mkDerivation {
       pname = "libghostty-vt-${name}";
       inherit version src env postPatch;
+      # A static library needs nothing of the store: its debug info only names Zig's, the NDK's and the SDK's
+      # sources, and as references those would put gigabytes, unfree ones too, in the closure of all that links it.
+      __structuredAttrs = true;
+      unsafeDiscardReferences.out = true;
       nativeBuildInputs = [zig pkgs.git pkgs.pkg-config];
       dontConfigure = true;
       # The ELF files are Android's or go inside another library.
