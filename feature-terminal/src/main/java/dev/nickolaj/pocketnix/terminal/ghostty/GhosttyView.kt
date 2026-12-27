@@ -21,7 +21,9 @@ import android.view.inputmethod.InputConnection
 import android.widget.Scroller
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.terminal.PointerEvent
 import dev.nickolaj.pocketnix.terminal.TerminalKeyboard
+import dev.nickolaj.pocketnix.terminal.TerminalMouse
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
 import dev.nickolaj.pocketnix.terminal.TypedInto
 import dev.nickolaj.pocketnix.terminal.isModifier
@@ -70,10 +72,40 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         client::pasteRequested
     )
 
-    // A drag's wheel events stay at the cell it began on.
-    private var wheelDownTime = -1L
-    private var wheelColumn = 0
-    private var wheelRow = 0
+    private val mouse = TerminalMouse(
+        context,
+        object : TerminalMouse.Target {
+            override val selecting get() = selection.active
+            override val programGetsMouse get() = model?.let(::programGetsMouse) == true
+
+            override fun send(what: TerminalMouse.Button, at: PointerEvent) {
+                val action = when (what) {
+                    TerminalMouse.Button.PRESS -> MOUSE_PRESS
+                    TerminalMouse.Button.MOTION -> MOUSE_MOTION
+                    TerminalMouse.Button.RELEASE -> MOUSE_RELEASE
+                }
+                sendMouse(cellAt(at.x, at.y, at.metaState), action, MOUSE_LEFT)
+            }
+
+            override fun onTap(x: Float, y: Float) {
+                requestFocus()
+                client.onTap(x, y)
+            }
+
+            override fun onContextMenu(x: Float, y: Float) = client.onContextMenu(x, y)
+
+            override fun onPaste() {
+                requestFocus()
+                client.pasteRequested()
+            }
+        }
+    )
+
+    /** Where the program is told of the mouse: a cell on screen, and the modifiers held there. */
+    private class MouseCell(val column: Int, val row: Int, val metaState: Int)
+
+    // The wheel events of a drag, and of its fling, stay at the cell it began to scroll on.
+    private var dragCell: MouseCell? = null
 
     val fontWidth: Float get() = renderer.fontWidth
 
@@ -121,6 +153,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     fun attach(model: GhosttyModel) {
         settle()
+        mouse.release()
         selection.stop()
         this.model = model
         wantFullFrame = true
@@ -132,6 +165,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     fun detach() {
         settle()
+        mouse.release()
         selection.stop()
         stopFling()
         model = null
@@ -253,7 +287,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     private fun onTapped(e: MotionEvent): Boolean {
-        if (model == null || !touch.taps(e.eventTime)) return true
+        if (model == null || mouse.touchpadGesture || !touch.taps(e.eventTime)) return true
         if (selection.active) {
             selection.stop()
             return true
@@ -266,8 +300,9 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     private fun onLifted(e: MotionEvent) {
         val m = model ?: return
         if (programGetsMouse(m) && !e.isFromSource(InputDevice.SOURCE_MOUSE) && !selection.active && touch.clicks) {
-            sendMouse(e, MOUSE_PRESS, MOUSE_LEFT)
-            sendMouse(e, MOUSE_RELEASE, MOUSE_LEFT)
+            val cell = cellAt(e.x, e.y, e.metaState)
+            sendMouse(cell, MOUSE_PRESS, MOUSE_LEFT)
+            sendMouse(cell, MOUSE_RELEASE, MOUSE_LEFT)
         }
     }
 
@@ -277,15 +312,11 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     private fun onDrag(e: MotionEvent, dy: Float): Boolean {
         val m = model ?: return true
-        val toProgram = touchReachesProgram(m)
-        // A held mouse button is its motion; a finger never is, as no press came before it.
-        if (toProgram && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            sendMouse(e, MOUSE_MOTION, MOUSE_LEFT)
-        } else {
-            scrollBy(e, touch.drag(dy, renderer.lineSpacing), toProgram)
-        }
+        scrollBy(dragCell(e), touch.drag(dy, renderer.lineSpacing), touchReachesProgram(m))
         return true
     }
+
+    private fun dragCell(e: MotionEvent) = dragCell ?: cellAt(e.x, e.y, e.metaState).also { dragCell = it }
 
     private fun onFlung(e: MotionEvent, velocityY: Float): Boolean {
         val m = model ?: return true
@@ -296,7 +327,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         val toProgram = touchReachesProgram(m)
         val range = if (toProgram) -grid.rows / 2..grid.rows / 2 else flingRange(grid.topRow, grid.scrollOffset)
         scroller.fling(0, 0, 0, -(velocityY * FLING_SCALE).toInt(), 0, 0, range.first, range.last)
-        fling = Fling(m, e, toProgram, range.last).also(::post)
+        fling = Fling(m, dragCell(e), toProgram, range.last).also(::post)
         return true
     }
 
@@ -310,7 +341,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     /** Scrolls [m] on as [scroller] says, by rows and not to one: output moves the rows on meanwhile. */
-    private inner class Fling(private val m: GhosttyModel, private val e: MotionEvent, private val toProgram: Boolean, private val bottom: Int) : Runnable {
+    private inner class Fling(private val m: GhosttyModel, private val cell: MouseCell, private val toProgram: Boolean, private val bottom: Int) : Runnable {
         private val tracking = m.mouseTracking
         private val alternate = m.alternateScreen
         private val returns = m.returnsToBottom
@@ -334,26 +365,26 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
                 stopFling()
                 return
             }
-            scrollBy(e, rows, toProgram)
+            scrollBy(cell, rows, toProgram)
             if (more) post(this)
         }
     }
 
     private fun onLongPressed(e: MotionEvent) {
-        if (model == null || scales.isInProgress || selection.active) return
+        if (model == null || scales.isInProgress || mouse.touchpadGesture || selection.active) return
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         if (requestFocus()) selection.startWord(viewportRowAt(e.y), columnAt(e.x))
         touch.longPressed()
     }
 
-    /** Scrolls the program that reads the mouse, with [toProgram], or else less and its like, or the view. */
-    private fun scrollBy(e: MotionEvent, rowsDown: Int, toProgram: Boolean) {
+    /** Scrolls the program that reads the mouse, at [cell], with [toProgram], or else less and its like, or the view. */
+    private fun scrollBy(cell: MouseCell, rowsDown: Int, toProgram: Boolean) {
         val m = model ?: return
         if (rowsDown == 0) return
         val up = rowsDown < 0
         val rows = abs(rowsDown)
         when {
-            toProgram -> repeat(rows) { sendWheel(e, up) }
+            toProgram -> repeat(rows) { sendMouse(cell, MOUSE_PRESS, if (up) MOUSE_WHEEL_UP else MOUSE_WHEEL_DOWN) }
 
             // What makes less scroll, which takes the alternate screen without a mouse.
             m.alternateScreen -> repeat(rows) { m.scrollKey(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN) }
@@ -365,28 +396,19 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         }
     }
 
-    private fun sendWheel(e: MotionEvent, up: Boolean) {
-        if (wheelDownTime != e.downTime) {
-            wheelDownTime = e.downTime
-            wheelColumn = columnAt(e.x)
-            wheelRow = viewportRowAt(e.y)
-        }
-        sendMouseAt(wheelColumn, wheelRow, MOUSE_PRESS, if (up) MOUSE_WHEEL_UP else MOUSE_WHEEL_DOWN, e.metaState)
-    }
-
-    private fun sendMouse(e: MotionEvent, action: Int, button: Int) = sendMouseAt(columnAt(e.x), viewportRowAt(e.y), action, button, e.metaState)
+    private fun cellAt(x: Float, y: Float, metaState: Int) = MouseCell(columnAt(x), viewportRowAt(y), metaState)
 
     // The middle of the cell, as the encoder works out its own cell from pixels.
-    private fun sendMouseAt(column: Int, row: Int, action: Int, button: Int, metaState: Int) {
-        val x = cellMiddle(column, sizedColumns, cellWidth())
-        val y = cellMiddle(row, sizedRows, renderer.lineSpacing)
-        model?.mouse(action, button, x, y, metaState)
+    private fun sendMouse(cell: MouseCell, action: Int, button: Int) {
+        val x = cellMiddle(cell.column, sizedColumns, cellWidth())
+        val y = cellMiddle(cell.row, sizedRows, renderer.lineSpacing)
+        model?.mouse(action, button, x, y, cell.metaState)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         val m = model ?: return false
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.action == MotionEvent.ACTION_SCROLL) {
-            scrollBy(event, if (event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0f) -WHEEL_ROWS else WHEEL_ROWS, programGetsMouse(m))
+            scrollBy(cellAt(event.x, event.y, event.metaState), mouse.wheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL)), programGetsMouse(m))
             return true
         }
         return false
@@ -394,29 +416,13 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val m = model ?: return true
-        if (event.action == MotionEvent.ACTION_DOWN) touch.down(stopFling(), grid.topRow < 0)
-        if (selection.active) {
-            selection.touched(event)
-            recognize(event)
-            return true
+        if (model == null) return true
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            touch.down(stopFling(), grid.topRow < 0)
+            dragCell = null
         }
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            when {
-                event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) -> {
-                    if (event.action == MotionEvent.ACTION_DOWN) client.onContextMenu(event.x, event.y)
-                    return true
-                }
-
-                event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> client.pasteRequested()
-
-                touchReachesProgram(m) -> when (event.action) {
-                    MotionEvent.ACTION_DOWN -> sendMouse(event, MOUSE_PRESS, MOUSE_LEFT)
-                    MotionEvent.ACTION_UP -> sendMouse(event, MOUSE_RELEASE, MOUSE_LEFT)
-                    MotionEvent.ACTION_MOVE -> sendMouse(event, MOUSE_MOTION, MOUSE_LEFT)
-                }
-            }
-        }
+        if (mouse.touch(PointerEvent(event))) return true
+        if (selection.active) selection.touched(event)
         recognize(event)
         return true
     }
@@ -520,7 +526,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (client.fnActive()) effective = effective or KeyEvent.META_FUNCTION_ON
 
         val char = event.getUnicodeChar(effective)
-        if (keyboard.onAccent(event, char, shortcut = control || leftAlt) || (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift))) {
+        if (keyboard.onAccent(event, char, shortcut = control || leftAlt) || (!event.isFunctionPressed && typeSpecialKey(m, keyCode, keyMeta, shift))) {
             // As the other modifiers above; for a character inputCodePoint's client does it.
             client.readModifier(Modifier.FN)
             return true
@@ -531,13 +537,10 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     // Shift with page up or down scrolls the view rather than going to the program.
-    private fun typeSpecialKey(m: GhosttyModel, event: KeyEvent, keyCode: Int, keyMeta: Int, shift: Boolean): Boolean {
+    private fun typeSpecialKey(m: GhosttyModel, keyCode: Int, keyMeta: Int, shift: Boolean): Boolean {
         if (shift && (keyCode == KeyEvent.KEYCODE_PAGE_UP || keyCode == KeyEvent.KEYCODE_PAGE_DOWN)) {
             val rows = if (keyCode == KeyEvent.KEYCODE_PAGE_UP) -grid.rows else grid.rows
-            val now = event.eventTime
-            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 0f, 0f, 0)
-            scrollBy(down, rows, programGetsMouse(m))
-            down.recycle()
+            scrollBy(MouseCell(0, 0, 0), rows, programGetsMouse(m))
             return true
         }
         return m.key(keyCode, keyMeta)
@@ -591,7 +594,10 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     // A selection's handles and toolbar are windows of their own: they'd stay over whatever shows here instead.
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility != VISIBLE) selection.stop()
+        if (visibility != VISIBLE) {
+            mouse.release()
+            selection.stop()
+        }
         updateBlink()
     }
 
@@ -602,11 +608,13 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) mouse.release()
         updateBlink()
     }
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (!gainFocus) mouse.release()
         updateBlink()
     }
 
@@ -617,6 +625,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        mouse.release()
         stopFling()
         selection.stop()
         blink.update(false)
@@ -630,7 +639,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         const val FRAME_BYTES = 1 shl 18
         const val BLANK = 0xff000000.toInt()
         const val FLING_SCALE = 0.25f
-        const val WHEEL_ROWS = 3
 
         // The Termux view's getCursorY: a handle's touch point sits this far below its row.
         const val HANDLE_OFFSET = 40

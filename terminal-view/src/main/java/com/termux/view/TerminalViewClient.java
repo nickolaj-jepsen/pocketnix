@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-27: context menu, copy, paste, dead keys and the input connection go through the client.
+// Modified by the pocketnix project, 2026-12-27: context menu, copy, paste, a mouse's buttons, dead keys and the input connection go through the client.
 package com.termux.view;
 
 import android.view.KeyEvent;
@@ -59,13 +59,22 @@ public interface TerminalViewClient {
 
     boolean onLongPress(MotionEvent event);
 
-    /** A context menu is wanted at view-relative pixels: More on a selection, or a mouse's right button. */
+    /**
+     * A touch event ahead of the view's gestures, which don't get it if this is true: a mouse's buttons are the client's
+     * to handle, with {@link TerminalView#sendMouseEventCode} for a program that reads them.
+     */
+    boolean onMouseEvent(MotionEvent event);
+
+    /** The rows down that a mouse's wheel scrolls, turned by {@code turn}, {@link MotionEvent#AXIS_VSCROLL}. */
+    int onMouseWheel(float turn);
+
+    /** A context menu is wanted at view-relative pixels: More on a selection. */
     void onContextMenu(float x, float y);
 
     /** The user copied this selected text. */
     void onCopySelection(String text);
 
-    /** The user asked to paste, on a selection or with a mouse's middle button; never from guest output. */
+    /** The user asked to paste, on a selection; never from guest output. */
     void onPasteRequested();
 
 

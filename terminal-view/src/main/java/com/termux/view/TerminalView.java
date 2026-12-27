@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-27: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client, which also makes the input connection and keeps a dead key's accent; cell and link lookup; output keeps a scrolled-back view in place; a touch stops a fling and a pinch does not scroll; not final, so the adapter can time onDraw; a session can be detached.
+// Modified by the pocketnix project, 2026-12-27: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client, which also has a mouse's buttons, makes the input connection and keeps a dead key's accent; cell and link lookup; output keeps a scrolled-back view in place; a touch stops a fling and a pinch does not scroll; not final, so the adapter can time onDraw; a session can be detached.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -88,10 +88,9 @@ public class TerminalView extends View {
     float mScaleFactor = 1.f;
     final GestureAndScaleRecognizer mGestureRecognizer;
 
-    /** Keep track of where mouse touch event started which we report as mouse scroll. */
-    private int mMouseScrollStartX = -1, mMouseScrollStartY = -1;
-    /** Keep track of the time when a touch event leading to sending mouse scroll events started. */
-    private long mMouseStartDownTime = -1;
+    /** The {column, row} the touch began to scroll on, where the wheel events of its drag and fling stay; null before. */
+    @Nullable
+    private int[] mDragCell;
 
     final Scroller mScroller;
 
@@ -160,8 +159,8 @@ public class TerminalView extends View {
                 if (mEmulator != null && mEmulator.isMouseTrackingActive() && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
                     // for zooming.
-                    sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, true);
-                    sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, false);
+                    sendMouseEventCode(event.getX(), event.getY(), TerminalEmulator.MOUSE_LEFT_BUTTON, true);
+                    sendMouseEventCode(event.getX(), event.getY(), TerminalEmulator.MOUSE_LEFT_BUTTON, false);
                     return true;
                 }
                 scrolledWithFinger = false;
@@ -189,19 +188,11 @@ public class TerminalView extends View {
                     scrolledWithFinger = true;
                     return true;
                 }
-                if (mEmulator.isMouseTrackingActive() && e.isFromSource(InputDevice.SOURCE_MOUSE)) {
-                    // If moving with mouse pointer while pressing button, report that instead of scroll.
-                    // This means that we never report moving with button press-events for touch input,
-                    // since we cannot just start sending these events without a starting press event,
-                    // which we do not do for touch input, only mouse in onTouchEvent().
-                    sendMouseEventCode(e, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
-                } else {
-                    scrolledWithFinger = true;
-                    distanceY += mScrollRemainder;
-                    int deltaRows = (int) (distanceY / mRenderer.mFontLineSpacing);
-                    mScrollRemainder = distanceY - deltaRows * mRenderer.mFontLineSpacing;
-                    doScroll(e, deltaRows);
-                }
+                scrolledWithFinger = true;
+                distanceY += mScrollRemainder;
+                int deltaRows = (int) (distanceY / mRenderer.mFontLineSpacing);
+                mScrollRemainder = distanceY - deltaRows * mRenderer.mFontLineSpacing;
+                doScroll(dragCell(e), deltaRows);
                 return true;
             }
 
@@ -224,6 +215,7 @@ public class TerminalView extends View {
                     mScroller.fling(0, mTopRow, 0, -(int) (velocityY * SCALE), 0, 0, -mEmulator.getScreen().getActiveTranscriptRows(), 0);
                 }
 
+                final int[] cell = dragCell(e2);
                 post(new Runnable() {
                     private int mLastY = 0;
 
@@ -237,7 +229,7 @@ public class TerminalView extends View {
                         boolean more = mScroller.computeScrollOffset();
                         int newY = mScroller.getCurrY();
                         int diff = mouseTrackingAtStartOfFling ? (newY - mLastY) : (newY - mTopRow);
-                        doScroll(e2, diff);
+                        doScroll(cell, diff);
                         mLastY = newY;
                         if (more) post(this);
                     }
@@ -249,6 +241,9 @@ public class TerminalView extends View {
             @Override
             public boolean onDown(float x, float y) {
                 mScroller.abortAnimation();
+                // A touch that was cancelled never came to onUp().
+                scrolledWithFinger = false;
+                mScrollRemainder = 0.0f;
                 // Why is true not returned here?
                 // https://developer.android.com/training/gestures/detector.html#detect-a-subset-of-supported-gestures
                 // Although setting this to true still does not solve the following errors when long pressing in terminal view text area
@@ -592,12 +587,15 @@ public class TerminalView extends View {
      * @return Array with the column and row.
      */
     public int[] getColumnAndRow(MotionEvent event, boolean relativeToScroll) {
-        int column = (int) (event.getX() / mRenderer.mFontWidth);
-        int row = (int) ((event.getY() - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing);
+        int[] columnAndRow = getColumnAndRow(event.getX(), event.getY());
         if (relativeToScroll) {
-            row += mTopRow;
+            columnAndRow[1] += mTopRow;
         }
-        return new int[] { column, row };
+        return columnAndRow;
+    }
+
+    private int[] getColumnAndRow(float x, float y) {
+        return new int[] { (int) (x / mRenderer.mFontWidth), (int) ((y - mRenderer.mFontLineSpacingAndAscent) / mRenderer.mFontLineSpacing) };
     }
 
     /**
@@ -635,31 +633,27 @@ public class TerminalView extends View {
         return text;
     }
 
-    /** Send a single mouse event code to the terminal. */
-    void sendMouseEventCode(MotionEvent e, int button, boolean pressed) {
-        int[] columnAndRow = getColumnAndRow(e, false);
-        int x = columnAndRow[0] + 1;
-        int y = columnAndRow[1] + 1;
-        if (pressed && (button == TerminalEmulator.MOUSE_WHEELDOWN_BUTTON || button == TerminalEmulator.MOUSE_WHEELUP_BUTTON)) {
-            if (mMouseStartDownTime == e.getDownTime()) {
-                x = mMouseScrollStartX;
-                y = mMouseScrollStartY;
-            } else {
-                mMouseStartDownTime = e.getDownTime();
-                mMouseScrollStartX = x;
-                mMouseScrollStartY = y;
-            }
-        }
-        mEmulator.sendMouseEvent(button, x, y, pressed);
+    /** Send a single mouse event code to the terminal, at view-relative pixels. */
+    public void sendMouseEventCode(float x, float y, int button, boolean pressed) {
+        sendMouseEventCode(getColumnAndRow(x, y), button, pressed);
     }
 
-    /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel. */
-    void doScroll(MotionEvent event, int rowsDown) {
+    private void sendMouseEventCode(int[] cell, int button, boolean pressed) {
+        mEmulator.sendMouseEvent(button, cell[0] + 1, cell[1] + 1, pressed);
+    }
+
+    private int[] dragCell(MotionEvent event) {
+        if (mDragCell == null) mDragCell = getColumnAndRow(event.getX(), event.getY());
+        return mDragCell;
+    }
+
+    /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel, at a {column, row} on screen. */
+    void doScroll(int[] cell, int rowsDown) {
         boolean up = rowsDown < 0;
         int amount = Math.abs(rowsDown);
         for (int i = 0; i < amount; i++) {
             if (mEmulator.isMouseTrackingActive()) {
-                sendMouseEventCode(event, up ? TerminalEmulator.MOUSE_WHEELUP_BUTTON : TerminalEmulator.MOUSE_WHEELDOWN_BUTTON, true);
+                sendMouseEventCode(cell, up ? TerminalEmulator.MOUSE_WHEELUP_BUTTON : TerminalEmulator.MOUSE_WHEELDOWN_BUTTON, true);
             } else if (mEmulator.isAlternateBufferActive()) {
                 // Send up and down key events for scrolling, which is what some terminals do to make scroll work in
                 // e.g. less, which shifts to the alt screen without mouse handling.
@@ -677,8 +671,7 @@ public class TerminalView extends View {
     public boolean onGenericMotionEvent(MotionEvent event) {
         if (mEmulator != null && event.isFromSource(InputDevice.SOURCE_MOUSE) && event.getAction() == MotionEvent.ACTION_SCROLL) {
             // Handle mouse wheel scrolling.
-            boolean up = event.getAxisValue(MotionEvent.AXIS_VSCROLL) > 0.0f;
-            doScroll(event, up ? -3 : 3);
+            doScroll(getColumnAndRow(event.getX(), event.getY()), mClient.onMouseWheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL)));
             return true;
         }
         return false;
@@ -689,31 +682,12 @@ public class TerminalView extends View {
     @TargetApi(23)
     public boolean onTouchEvent(MotionEvent event) {
         if (mEmulator == null) return true;
-        final int action = event.getAction();
-
-        if (isSelectingText()) {
-            updateFloatingToolbarVisibility(event);
-            mGestureRecognizer.onTouchEvent(event);
-            return true;
-        } else if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            if (event.isButtonPressed(MotionEvent.BUTTON_SECONDARY)) {
-                if (action == MotionEvent.ACTION_DOWN) mClient.onContextMenu(event.getX(), event.getY());
-                return true;
-            } else if (event.isButtonPressed(MotionEvent.BUTTON_TERTIARY)) {
-                if (action == MotionEvent.ACTION_DOWN) mClient.onPasteRequested();
-            } else if (mEmulator.isMouseTrackingActive()) { // BUTTON_PRIMARY.
-                switch (event.getAction()) {
-                    case MotionEvent.ACTION_DOWN:
-                    case MotionEvent.ACTION_UP:
-                        sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON, event.getAction() == MotionEvent.ACTION_DOWN);
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        sendMouseEventCode(event, TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED, true);
-                        break;
-                }
-            }
+        if (event.getAction() == MotionEvent.ACTION_DOWN) {
+            mScroller.abortAnimation();
+            mDragCell = null;
         }
-
+        if (mClient.onMouseEvent(event)) return true;
+        if (isSelectingText()) updateFloatingToolbarVisibility(event);
         mGestureRecognizer.onTouchEvent(event);
         return true;
     }
@@ -999,10 +973,7 @@ public class TerminalView extends View {
                 // shift+page_up and shift+page_down should scroll scrollback history instead of
                 // scrolling command history or changing pages
                 if (shiftDown) {
-                    long time = SystemClock.uptimeMillis();
-                    MotionEvent motionEvent = MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, 0, 0, 0);
-                    doScroll(motionEvent, keyCode == KeyEvent.KEYCODE_PAGE_UP ? -mEmulator.mRows : mEmulator.mRows);
-                    motionEvent.recycle();
+                    doScroll(new int[] { 0, 0 }, keyCode == KeyEvent.KEYCODE_PAGE_UP ? -mEmulator.mRows : mEmulator.mRows);
                     return true;
                 }
         }

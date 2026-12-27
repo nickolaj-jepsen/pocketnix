@@ -2,17 +2,21 @@ package dev.nickolaj.pocketnix.terminal.termux
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalSession
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import dev.nickolaj.pocketnix.coreui.Modifier
+import dev.nickolaj.pocketnix.terminal.PointerEvent
 import dev.nickolaj.pocketnix.terminal.TerminalKeyboard
 import dev.nickolaj.pocketnix.terminal.TerminalModel
+import dev.nickolaj.pocketnix.terminal.TerminalMouse
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
 import dev.nickolaj.pocketnix.terminal.TypedInto
 import dev.nickolaj.pocketnix.terminal.isModifier
@@ -37,6 +41,33 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         client::pasteRequested
     )
 
+    private val mouse = TerminalMouse(
+        context,
+        object : TerminalMouse.Target {
+            override val selecting get() = terminal.isSelectingText
+            override val programGetsMouse get() = terminal.mEmulator?.isMouseTrackingActive == true
+
+            override fun send(what: TerminalMouse.Button, at: PointerEvent) {
+                // The emulator writes a release whether or not the program reads the mouse.
+                if (!programGetsMouse) return
+                val button = if (what == TerminalMouse.Button.MOTION) TerminalEmulator.MOUSE_LEFT_BUTTON_MOVED else TerminalEmulator.MOUSE_LEFT_BUTTON
+                terminal.sendMouseEventCode(at.x, at.y, button, what != TerminalMouse.Button.RELEASE)
+            }
+
+            override fun onTap(x: Float, y: Float) {
+                terminal.requestFocus()
+                client.onTap(x, y)
+            }
+
+            override fun onContextMenu(x: Float, y: Float) = client.onContextMenu(x, y)
+
+            override fun onPaste() {
+                terminal.requestFocus()
+                client.pasteRequested()
+            }
+        }
+    )
+
     // Held here, as the model holds it weakly: models outlive the screen. Detached,
     // the view mustn't start its blinker, which would root it in the Choreographer.
     private val cursorBlink: (Boolean) -> Unit = { if (terminal.isAttachedToWindow) setCursorBlink(it) }
@@ -51,6 +82,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun attach(model: TerminalModel) {
         settle()
+        mouse.release()
         (this.model as? TermuxModel)?.let(::leave)
         this.model = model
         model as TermuxModel
@@ -61,6 +93,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun detach() {
         settle()
+        mouse.release()
         (model as? TermuxModel)?.let(::leave)
         model = null
         terminal.detachSession()
@@ -132,6 +165,26 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         // As the other modifiers; for a character inputCodePoint's client does it.
         override fun handleKeyCode(keyCode: Int, keyMod: Int) = super.handleKeyCode(keyCode, keyMod).also { if (it) client.readModifier(Modifier.FN) }
 
+        override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+            super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+            if (!gainFocus) mouse.release()
+        }
+
+        override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+            super.onWindowFocusChanged(hasWindowFocus)
+            if (!hasWindowFocus) mouse.release()
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            if (!isVisible) mouse.release()
+        }
+
+        override fun onDetachedFromWindow() {
+            super.onDetachedFromWindow()
+            mouse.release()
+        }
+
         /** The key alone, ahead of what is still being composed. */
         fun keyDown(keyCode: Int, event: KeyEvent) = super.onKeyDown(keyCode, event)
     }
@@ -140,7 +193,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun onScale(scale: Float) = client.onScale(scale)
 
         override fun onSingleTapUp(e: MotionEvent?) {
-            if (e != null) client.onTap(e.x, e.y)
+            if (e != null && !mouse.touchpadGesture) client.onTap(e.x, e.y)
         }
 
         override fun shouldBackButtonBeMappedToEscape() = false
@@ -157,7 +210,12 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
         override fun onKeyUp(keyCode: Int, e: KeyEvent) = client.onKeyUp(keyCode, e)
 
-        override fun onLongPress(event: MotionEvent?) = false
+        // True keeps the view from starting a selection.
+        override fun onLongPress(event: MotionEvent?) = mouse.touchpadGesture
+
+        override fun onMouseEvent(event: MotionEvent) = mouse.touch(PointerEvent(event))
+
+        override fun onMouseWheel(turn: Float) = mouse.wheel(turn)
 
         override fun onContextMenu(x: Float, y: Float) = client.onContextMenu(x, y)
 
