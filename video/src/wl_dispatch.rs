@@ -59,19 +59,18 @@ ignore_events!(
     ZwlrOutputModeV1,
 );
 
-impl Dispatch<wl_callback::WlCallback, ()> for Bridge {
+/// The syncs after `ime`s, by [InputQueue::check](crate::input_queue::InputQueue::check).
+impl Dispatch<wl_callback::WlCallback, u32> for Bridge {
     fn event(
         state: &mut Self,
         _: &wl_callback::WlCallback,
         event: wl_callback::Event,
-        _: &(),
+        check: &u32,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_callback::Event::Done { .. } = event
-            && let Some(d) = state.desktop.as_mut()
-        {
-            d.on_ime_checked();
+        if let wl_callback::Event::Done { .. } = event {
+            state.ime_checked(*check);
         }
     }
 }

@@ -9,6 +9,7 @@ mod contact;
 mod desktop;
 mod encoder;
 mod handover;
+mod input_queue;
 mod keyboard;
 mod proto;
 mod stream;

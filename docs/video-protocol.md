@@ -155,6 +155,12 @@ when a field wants a keyboard: `window` is 1, or 0 for none, and `cursorRect` ma
 null. Without
 an input method a guest's client offers none, and `text` still types.
 
+An edit goes through the desktop's compositor, which ignores one that crosses a
+change of the client's, so the bridge finds out whether an `ime` landed and sends it
+again if not. All input after an `ime` waits for that and stays in the app's order. An
+`ime` that keeps being crossed is given up in the end, and what waits when the stream
+ends goes out before the release below.
+
 When the stream ends, the bridge releases every key, button and touch point the app
 held.
 

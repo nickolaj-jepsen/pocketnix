@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, anyhow};
 use pocketnix_common::ime::Ime;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +34,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1:
 use crate::bridge::Bridge;
 use crate::desktop;
 use crate::encoder::PixelOrder;
+use crate::input_queue::{InputQueue, Queued};
 use crate::keyboard::Keyboard;
 use crate::proto::{self, Input};
 use crate::stream::{Captured, Item, Mapping, Stream};
@@ -100,13 +101,6 @@ pub(crate) struct InputMethod {
     current: ImFields,
     /// `done`s so far, which `commit` must echo: wlroots drops a commit with any other serial.
     dones: u32,
-    /// `ime`s not known to have landed, in pieces, each with whether it's its `ime`'s last; the
-    /// first is out when `checking`.
-    queue: VecDeque<(Ime, bool)>,
-    /// A sync follows the first's commit: a `done` before its answer crossed the commit, which
-    /// then went nowhere.
-    checking: bool,
-    crossed: bool,
     session: u32,
     sessions: u32,
     /// The last `ime` that landed whole, and that when the client last committed.
@@ -114,6 +108,13 @@ pub(crate) struct InputMethod {
     applied: u32,
     /// The last `text-input` the stream got.
     sent: Option<Value>,
+}
+
+impl InputMethod {
+    /// Whether an `ime` is for the text input that is up: another's was meant for text that isn't there.
+    fn wants(&self, m: &Ime) -> bool {
+        m.session != 0 && m.session == self.session && self.current.active
+    }
 }
 
 /// The connection to a running desktop and what lives as long as it.
@@ -134,6 +135,7 @@ pub struct Desktop {
     keyboard: Keyboard,
     input_method: ZwpInputMethodV2,
     pub(crate) im: InputMethod,
+    pub(crate) queue: InputQueue,
     /// What the output was last set to.
     pub(crate) size: Option<(u32, u32, f64)>,
     /// Sent to the output manager, with no answer yet.
@@ -210,7 +212,6 @@ impl Desktop {
     pub(crate) fn begin_stream(&mut self) {
         self.im.sessions = 0;
         self.im.sent = None;
-        self.im.queue.clear();
         self.position = None;
     }
 
@@ -282,6 +283,7 @@ impl Desktop {
             keyboard,
             input_method,
             im: InputMethod::default(),
+            queue: InputQueue::default(),
             size: None,
             applying: None,
             next_apply: None,
@@ -590,51 +592,38 @@ impl Desktop {
         self.v120_rest = (0, 0);
     }
 
-    /// An `ime` from the app, as one input-method commit or as many as it takes, in order.
-    pub(crate) fn on_ime(&mut self, m: Ime) {
-        self.im.queue.extend(m.pieces().into_iter().map(|m| (m, false)));
-        self.im.queue.back_mut().expect("an ime is one piece at least").1 = true;
-        self.send_next_ime();
+    /// The next of the app's input that may go.
+    pub(crate) fn next_item(&mut self) -> Option<Queued> {
+        let im = &self.im;
+        self.queue.next(|m| im.wants(m))
     }
 
-    fn send_next_ime(&mut self) {
-        while !self.im.checking {
-            let Some((m, _)) = self.im.queue.front() else {
-                return;
-            };
-            // An edit of a session gone by was meant for text that isn't there.
-            if m.session == 0 || m.session != self.im.session || !self.im.current.active {
-                self.im.queue.pop_front();
-                continue;
-            }
-            if m.delete_before != 0 || m.delete_after != 0 {
-                self.input_method.delete_surrounding_text(m.delete_before, m.delete_after);
-            }
-            if !m.commit.is_empty() {
-                self.input_method.commit_string(m.commit.clone());
-            }
-            if !m.preedit.is_empty() {
-                let end = m.preedit.len() as i32;
-                let begin = m.preedit_cursor_begin.unwrap_or(end);
-                let cursor_end = m.preedit_cursor_end.unwrap_or(end);
-                self.input_method.set_preedit_string(m.preedit.clone(), begin, cursor_end);
-            }
-            self.input_method.commit(self.im.dones);
-            self.im.checking = true;
-            self.im.crossed = false;
-            self.conn.display().sync(&self.qh, ());
+    /// An `ime` as one input-method commit, with the sync that tells whether it landed.
+    pub(crate) fn send_ime(&mut self, m: Ime) {
+        if !self.im.wants(&m) {
+            return;
         }
+        if m.delete_before != 0 || m.delete_after != 0 {
+            self.input_method.delete_surrounding_text(m.delete_before, m.delete_after);
+        }
+        if !m.commit.is_empty() {
+            self.input_method.commit_string(m.commit);
+        }
+        if !m.preedit.is_empty() {
+            let end = m.preedit.len() as i32;
+            let begin = m.preedit_cursor_begin.unwrap_or(end);
+            let cursor_end = m.preedit_cursor_end.unwrap_or(end);
+            self.input_method.set_preedit_string(m.preedit, begin, cursor_end);
+        }
+        self.input_method.commit(self.im.dones);
+        self.conn.display().sync(&self.qh, self.queue.check());
     }
 
-    /// The compositor has read the commit: it landed unless a `done` crossed it.
-    pub(crate) fn on_ime_checked(&mut self) {
-        self.im.checking = false;
-        if !self.im.crossed
-            && let Some((m, true)) = self.im.queue.pop_front()
-        {
-            self.im.sent_serial = m.serial;
+    /// The answer to the sync `check`.
+    pub(crate) fn on_ime_checked(&mut self, check: u32) {
+        if let Some(serial) = self.queue.checked(check) {
+            self.im.sent_serial = serial;
         }
-        self.send_next_ime();
     }
 
     /// Sends the app the text input's state, when it's new. `replay` is a new stream's start, which
@@ -679,7 +668,7 @@ impl Desktop {
     pub(crate) fn on_im_done(&mut self, stream: Option<&Stream>) {
         let im = &mut self.im;
         im.dones = im.dones.wrapping_add(1);
-        im.crossed = true;
+        self.queue.done();
         let was_active = im.current.active;
         im.current = im.pending.clone();
         im.applied = im.sent_serial;

@@ -15,6 +15,7 @@ use wayland_client::globals::registry_queue_init;
 use wayland_client::{Connection, EventQueue};
 
 use crate::desktop;
+use crate::input_queue::Queued;
 use crate::proto::{self, Hello, Incoming};
 use crate::stream::{Cmd, Cmds, Stream};
 use crate::touch::Touchscreen;
@@ -175,48 +176,81 @@ impl Bridge {
     }
 
     fn on_message(&mut self, message: Incoming) {
-        let Some(d) = self.desktop.as_mut() else {
+        let (Some(d), Some(stream)) = (self.desktop.as_mut(), self.stream.as_mut()) else {
             return;
         };
         match message {
             Incoming::Keyframe => d.renew_fresh_capture(),
             Incoming::Touch(event) => {
-                if let (Some(touch), Some(stream)) = (self.touch.as_mut(), &self.stream) {
-                    let (width, height, _) = stream.announced;
-                    let handled = touch.handle(event, (width, height));
-                    self.touch_handled(handled);
-                }
+                let (width, height, _) = stream.announced;
+                d.queue.push(Queued::Touch(event, (width, height)));
             }
-            Incoming::Input(input) => {
-                if let Some(stream) = &self.stream {
-                    d.on_input(input, stream.announced);
-                }
-            }
+            Incoming::Input(input) => d.queue.push(Queued::Input(input, stream.announced)),
             Incoming::Output { width, height, scale } => {
-                let Some(stream) = self.stream.as_mut() else {
-                    return;
-                };
                 stream.output_pending = true;
                 let (keep_w, keep_h, keep_s) = stream.announced;
                 let (w, h) = proto::even_size(width, height).unwrap_or((keep_w, keep_h));
                 let s = if scale > 0.0 { proto::usable_scale(scale) } else { keep_s };
                 d.request_output(w, h, s);
             }
-            Incoming::Layout { layout, variant } => d.set_layout(layout, variant),
-            Incoming::Text(text) => d.type_text(&text),
-            Incoming::Ime(ime) => d.on_ime(ime),
+            Incoming::Layout { layout, variant } => d.queue.push(Queued::Layout { layout, variant }),
+            Incoming::Text(text) => d.queue.push(Queued::Text(text)),
+            Incoming::Ime(ime) => d.queue.push_ime(ime),
             Incoming::Close => self.close_desktop(),
             Incoming::Presented(_) | Incoming::Skipped => {}
+        }
+        self.run_input();
+    }
+
+    /// Carries out the app's input as far as it may go.
+    fn run_input(&mut self) {
+        while let Some(item) = self.desktop.as_mut().and_then(Desktop::next_item) {
+            self.carry_out(item);
+        }
+    }
+
+    fn carry_out(&mut self, item: Queued) {
+        let Some(d) = self.desktop.as_mut() else { return };
+        match item {
+            Queued::Input(input, size) => d.on_input(input, size),
+            Queued::Text(text) => d.type_text(&text),
+            Queued::Layout { layout, variant } => d.set_layout(layout, variant),
+            Queued::Ime { piece, .. } => d.send_ime(piece),
+            Queued::Touch(event, size) => {
+                if let Some(touch) = self.touch.as_mut() {
+                    let handled = touch.handle(event, size);
+                    self.touch_handled(handled);
+                }
+            }
+        }
+    }
+
+    /// The answer to an `ime`'s sync, which the input behind it waited for.
+    pub(crate) fn ime_checked(&mut self, check: u32) {
+        if let Some(d) = self.desktop.as_mut() {
+            d.on_ime_checked(check);
+        }
+        self.run_input();
+    }
+
+    /// The app's input is over: what still waits goes out, and what's held goes up.
+    fn end_input(&mut self) {
+        let left = self.desktop.as_mut().map(|d| d.queue.drain()).unwrap_or_default();
+        for item in left {
+            self.carry_out(item);
+        }
+        self.release_touch();
+        if let Some(d) = self.desktop.as_mut() {
+            d.release_input();
         }
     }
 
     /// `close`: the desktop and its clients end, and then the stream.
     fn close_desktop(&mut self) {
-        if let Some(d) = self.desktop.as_mut() {
-            d.release_input();
+        self.end_input();
+        if let Some(d) = self.desktop.as_ref() {
             let _ = d.flush();
         }
-        self.release_touch();
         self.desktop = None;
         self.queue = None;
         desktop::stop(&self.options);
@@ -244,9 +278,8 @@ impl Bridge {
         if let Some(stream) = self.stream.take() {
             stream.abort();
         }
-        self.release_touch();
+        self.end_input();
         if let Some(d) = self.desktop.as_mut() {
-            d.release_input();
             d.stop_capture();
         }
     }
