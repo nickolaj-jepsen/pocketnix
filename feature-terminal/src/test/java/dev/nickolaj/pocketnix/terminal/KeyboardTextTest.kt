@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,6 +23,10 @@ class KeyboardTextTest {
         override fun paste(text: String) {
             log += "paste:$text"
         }
+
+        override fun write(text: String) {
+            log += "write:$text"
+        }
     }
 
     private inner class Held : KeyboardText.Held {
@@ -36,7 +41,8 @@ class KeyboardTextTest {
 
     private val terminal = Terminal()
     private val held = Held()
-    private val keyboard = KeyboardText(terminal, held)
+    private val deadKeys = DeadKeys({ _, _ -> 0 }, terminal::write)
+    private val keyboard = KeyboardText(terminal, held, deadKeys)
 
     private fun commit(text: String) {
         held.text = text
@@ -90,6 +96,13 @@ class KeyboardTextTest {
     fun aLineEndOfTwoCharactersIsOneEnter() {
         commit("ls\r\n")
         assertEquals(listOf("type:ls\n"), log)
+    }
+
+    @Test
+    fun aWaitingAccentGoesAheadOfTheText() {
+        deadKeys.press(0x00B4 or KeyCharacterMap.COMBINING_ACCENT, backspace = false, shortcut = false, repeated = false)
+        commit("ls")
+        assertEquals(listOf("write:´", "type:ls"), log)
     }
 
     @Test

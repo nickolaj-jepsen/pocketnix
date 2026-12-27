@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-27: context menu, copy, paste and the input connection go through the client.
+// Modified by the pocketnix project, 2026-12-27: context menu, copy, paste, dead keys and the input connection go through the client.
 package com.termux.view;
 
 import android.view.KeyEvent;
@@ -48,6 +48,12 @@ public interface TerminalViewClient {
     InputConnection onCreateInputConnection();
 
     boolean onKeyDown(int keyCode, KeyEvent e, TerminalSession session);
+
+    /**
+     * A key that types {@code unicodeChar}, 0 for none and with {@link android.view.KeyCharacterMap#COMBINING_ACCENT} for
+     * a dead key, is about to be typed: a waiting accent goes on it, or ahead of it. True if the key is used up by that.
+     */
+    boolean onAccent(KeyEvent event, int unicodeChar, boolean shortcut);
 
     boolean onKeyUp(int keyCode, KeyEvent e);
 

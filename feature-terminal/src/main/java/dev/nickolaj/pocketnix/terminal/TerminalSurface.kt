@@ -31,7 +31,7 @@ interface TerminalSurface {
     /** Sets the typeface, which can resize the model. */
     fun setTypeface(typeface: Typeface)
 
-    /** Types what the phone's keyboard is still composing, which a key or a paste that comes now has to follow. */
+    /** Types what still waits to be: what the phone's keyboard is composing, and a dead key's accent. What is typed next follows it. */
     fun settle()
 
     /** Types Android key [keyCode] as if pressed, modifiers and [Client] included. */

@@ -25,6 +25,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalKeyboard
 import dev.nickolaj.pocketnix.terminal.TerminalSurface
 import dev.nickolaj.pocketnix.terminal.TypedInto
 import dev.nickolaj.pocketnix.terminal.isModifier
+import dev.nickolaj.pocketnix.terminal.plainAccent
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -52,7 +53,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     private var sizedRows = 0
     private var sizedCellWidth = 0
     private var sizedCellHeight = 0
-    private var combiningAccent = 0
     private val scroller = Scroller(context)
     private var fling: Fling? = null
     private val touch = TerminalTouch(ViewConfiguration.getDoubleTapTimeout().toLong())
@@ -65,6 +65,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             override fun type(text: String) = typeText(text)
             override fun key(keyCode: Int) = keyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
             override fun paste(text: String) = model?.paste(text, submit = false).let {}
+            override fun write(text: String) = model?.write(text).let {}
         },
         client::pasteRequested
     )
@@ -124,7 +125,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         this.model = model
         wantFullFrame = true
         sized = false
-        combiningAccent = 0
         model.scrollToBottom()
         updateSize()
         invalidate()
@@ -135,7 +135,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         selection.stop()
         stopFling()
         model = null
-        combiningAccent = 0
         updateBlink()
         invalidate()
     }
@@ -483,7 +482,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (!event.isSystem && !isModifier(keyCode)) settle()
+        if (!event.isSystem && !isModifier(keyCode)) keyboard.settleText()
         return keyDown(keyCode, event)
     }
 
@@ -498,6 +497,8 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         }
         if (event.isSystem) return super.onKeyDown(keyCode, event)
         if (keyCode == KeyEvent.KEYCODE_LANGUAGE_SWITCH) return super.onKeyDown(keyCode, event)
+        // Before it uses up a modifier armed on the bar, which is for the key it comes with.
+        if (isModifier(keyCode)) return false
 
         val metaState = event.metaState
         val control = event.isCtrlPressed || client.readModifier(Modifier.CTRL)
@@ -510,7 +511,6 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (event.isAltPressed || leftAlt) keyMeta = keyMeta or KeyEvent.META_ALT_ON
         if (shift) keyMeta = keyMeta or KeyEvent.META_SHIFT_ON
         if (event.isNumLockOn) keyMeta = keyMeta or KeyEvent.META_NUM_LOCK_ON
-        if (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift)) return true
 
         // Ctrl is handled here, and left Alt goes to the terminal; right Alt composes characters.
         var bitsToClear = KeyEvent.META_CTRL_MASK
@@ -519,21 +519,10 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
         if (shift) effective = effective or KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
         if (client.fnActive()) effective = effective or KeyEvent.META_FUNCTION_ON
 
-        var result = event.getUnicodeChar(effective)
-        if (result == 0) return false
-        val previousAccent = combiningAccent
-        if (result and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            if (combiningAccent != 0) inputCodePoint(event.deviceId, combiningAccent, control, leftAlt)
-            combiningAccent = result and KeyCharacterMap.COMBINING_ACCENT_MASK
-        } else {
-            if (combiningAccent != 0) {
-                val combined = KeyCharacterMap.getDeadChar(combiningAccent, result)
-                if (combined > 0) result = combined
-                combiningAccent = 0
-            }
-            inputCodePoint(event.deviceId, result, control, leftAlt)
-        }
-        if (combiningAccent != previousAccent) invalidate()
+        val char = event.getUnicodeChar(effective)
+        if (keyboard.onAccent(event, char, shortcut = control || leftAlt) || (!event.isFunctionPressed && typeSpecialKey(m, event, keyCode, keyMeta, shift))) return true
+        if (char == 0) return false
+        inputCodePoint(event.deviceId, char, control, leftAlt)
         return true
     }
 
@@ -571,15 +560,7 @@ internal class GhosttyView(context: Context, private val client: TerminalSurface
             }
         }
         if (codePoint < 0) return
-        // A Bluetooth keyboard's own takes on what terminal programs expect in ASCII.
-        if (source > SOURCE_SOFT_KEYBOARD) {
-            codePoint = when (codePoint) {
-                0x02DC -> '~'.code
-                0x02CB -> '`'.code
-                0x02C6 -> '^'.code
-                else -> codePoint
-            }
-        }
+        if (source > SOURCE_SOFT_KEYBOARD) codePoint = plainAccent(codePoint)
         if (!Character.isValidCodePoint(codePoint)) return
         // Left Alt is an escape first, which readline's Alt+B and Alt+F read.
         m.write((if (alt) "\u001b" else "") + String(Character.toChars(codePoint)))

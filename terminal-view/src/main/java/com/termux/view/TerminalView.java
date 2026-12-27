@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-27: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client, which also makes the input connection; cell and link lookup; output keeps a scrolled-back view in place; a touch stops a fling and a pinch does not scroll; not final, so the adapter can time onDraw; a session can be detached.
+// Modified by the pocketnix project, 2026-12-27: paints and blinks through FrameScheduler and CursorBlinker; a context menu or paste goes to the client, which also makes the input connection and keeps a dead key's accent; cell and link lookup; output keeps a scrolled-back view in place; a touch stops a fling and a pinch does not scroll; not final, so the adapter can time onDraw; a session can be detached.
 package com.termux.view;
 
 import android.annotation.SuppressLint;
@@ -97,9 +97,6 @@ public class TerminalView extends View {
 
     /** What was left in from scrolling movement. */
     float mScrollRemainder;
-
-    /** If non-zero, this is the last unicode code point received if that was a combining character. */
-    int mCombiningAccent;
 
     /**
      * The current AutoFill type returned for {@link View#getAutofillType()} by {@link #getAutofillType()}.
@@ -359,7 +356,6 @@ public class TerminalView extends View {
         mCursorBlinker.stop();
         mTermSession = session;
         mEmulator = null;
-        mCombiningAccent = 0;
 
         // The emulator's cached value will be read in `updateSize()` when emulator is set.
         setTopRow(0, false);
@@ -379,7 +375,6 @@ public class TerminalView extends View {
         mCursorBlinker.stop();
         mTermSession = null;
         mEmulator = null;
-        mCombiningAccent = 0;
         setTopRow(0, false);
         invalidate();
     }
@@ -875,11 +870,6 @@ public class TerminalView extends View {
         if (event.isAltPressed() || leftAltDown) keyMod |= KeyHandler.KEYMOD_ALT;
         if (shiftDown) keyMod |= KeyHandler.KEYMOD_SHIFT;
         if (event.isNumLockOn()) keyMod |= KeyHandler.KEYMOD_NUM_LOCK;
-        // https://github.com/termux/termux-app/issues/731
-        if (!event.isFunctionPressed() && handleKeyCode(keyCode, keyMod)) {
-            if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCode() took key event");
-            return true;
-        }
 
         // Clear Ctrl since we handle that ourselves:
         int bitsToClear = KeyEvent.META_CTRL_MASK;
@@ -897,27 +887,17 @@ public class TerminalView extends View {
         int result = event.getUnicodeChar(effectiveMetaState);
         if (TERMINAL_VIEW_KEY_LOGGING_ENABLED)
             mClient.logInfo(LOG_TAG, "KeyEvent#getUnicodeChar(" + effectiveMetaState + ") returned: " + result);
+        if (mClient.onAccent(event, result, controlDown || leftAltDown)) return true;
+        // https://github.com/termux/termux-app/issues/731
+        if (!event.isFunctionPressed() && handleKeyCode(keyCode, keyMod)) {
+            if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "handleKeyCode() took key event");
+            return true;
+        }
         if (result == 0) {
             return false;
         }
 
-        int oldCombiningAccent = mCombiningAccent;
-        if ((result & KeyCharacterMap.COMBINING_ACCENT) != 0) {
-            // If entered combining accent previously, write it out:
-            if (mCombiningAccent != 0)
-                inputCodePoint(event.getDeviceId(), mCombiningAccent, controlDown, leftAltDown);
-            mCombiningAccent = result & KeyCharacterMap.COMBINING_ACCENT_MASK;
-        } else {
-            if (mCombiningAccent != 0) {
-                int combinedChar = KeyCharacterMap.getDeadChar(mCombiningAccent, result);
-                if (combinedChar > 0) result = combinedChar;
-                mCombiningAccent = 0;
-            }
-            inputCodePoint(event.getDeviceId(), result, controlDown, leftAltDown);
-        }
-
-        if (mCombiningAccent != oldCombiningAccent) invalidate();
-
+        inputCodePoint(event.getDeviceId(), result, controlDown, leftAltDown);
         return true;
     }
 

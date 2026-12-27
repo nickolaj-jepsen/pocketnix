@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.terminal
 
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
@@ -19,13 +20,16 @@ internal interface TypedInto {
     fun key(keyCode: Int)
 
     fun paste(text: String)
+
+    /** Types [text] as it is, without the modifiers. */
+    fun write(text: String)
 }
 
 /**
  * What a phone's keyboard types, in the order it does. The text it is composing shows nowhere and waits in [held], until
  * the keyboard commits it, or something comes that it has to be there for.
  */
-internal class KeyboardText(private val terminal: TypedInto, private val held: Held) {
+internal class KeyboardText(private val terminal: TypedInto, private val held: Held, private val deadKeys: DeadKeys) {
     /** The text the connection holds for the keyboard. */
     interface Held {
         /** Empties it. */
@@ -51,6 +55,7 @@ internal class KeyboardText(private val terminal: TypedInto, private val held: H
 
     private fun send(text: String) {
         if (text.isEmpty() || !terminal.attached) return
+        deadKeys.settle()
         if (Paste.isPasted(text)) terminal.paste(text) else terminal.type(text.replace("\r\n", "\n"))
     }
 }
@@ -62,20 +67,30 @@ internal class TerminalKeyboard(
     /** The keyboard's own Paste. */
     private val pasteClipboard: () -> Unit
 ) {
+    private val deadKeys = DeadKeys(KeyCharacterMap::getDeadChar, terminal::write)
     private var connection: Connection? = null
 
     /** For [view]'s onCreateInputConnection. */
     fun connect(): InputConnection = Connection().also { connection = it }
 
-    /** See [KeyboardText.settle]. */
+    /** See [TerminalSurface.settle]. */
     fun settle() {
+        settleText()
+        deadKeys.settle()
+    }
+
+    /** See [KeyboardText.settle]. */
+    fun settleText() {
         connection?.text?.settle()
     }
+
+    /** See [DeadKeys.press]; [event]'s key types [char]. */
+    fun onAccent(event: KeyEvent, char: Int, shortcut: Boolean): Boolean = deadKeys.press(char, event.keyCode == KeyEvent.KEYCODE_DEL, shortcut, event.repeatCount > 0)
 
     private inner class Connection :
         BaseInputConnection(view, true),
         KeyboardText.Held {
-        val text = KeyboardText(terminal, this)
+        val text = KeyboardText(terminal, this, deadKeys)
 
         override fun take(): String {
             val held = editable ?: return ""

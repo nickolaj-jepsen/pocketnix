@@ -32,6 +32,7 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
             override fun type(text: String) = terminal.typeText(text)
             override fun key(keyCode: Int) = terminal.keyDown(keyCode, KeyEvent(KeyEvent.ACTION_DOWN, keyCode)).let {}
             override fun paste(text: String) = model?.paste(text, submit = false).let {}
+            override fun write(text: String) = model?.write(text).let {}
         },
         client::pasteRequested
     )
@@ -114,7 +115,12 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         }
 
         override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-            if (!event.isSystem && !isModifier(keyCode)) settle()
+            if (isModifier(keyCode)) {
+                stopTextSelectionMode()
+                // Before it uses up a modifier armed on the bar, which is for the key it comes with.
+                return false
+            }
+            if (!event.isSystem) keyboard.settleText()
             return keyDown(keyCode, event)
         }
 
@@ -143,6 +149,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun onCreateInputConnection() = keyboard.connect()
 
         override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession?) = client.onKeyDown(keyCode, e)
+
+        override fun onAccent(event: KeyEvent, unicodeChar: Int, shortcut: Boolean) = keyboard.onAccent(event, unicodeChar, shortcut)
 
         override fun onKeyUp(keyCode: Int, e: KeyEvent) = client.onKeyUp(keyCode, e)
 
