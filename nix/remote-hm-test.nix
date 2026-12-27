@@ -52,10 +52,10 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-remote-hm";
+    defaults = ./test-node.nix;
 
     nodes.remote = {
       imports = [home-manager.nixosModules.home-manager];
-      documentation.nixos.enable = false;
       home-manager.users.alice = {
         imports = [self.homeManagerModules.remote];
         home = {
@@ -67,7 +67,10 @@ in
         # They're what read home.sessionVariables.
         programs.bash.enable = true;
         programs.zsh.enable = true;
-        programs.fish.enable = true;
+        programs.fish = {
+          enable = true;
+          generateCompletions = false;
+        };
       };
       specialisation.starship.configuration.home-manager.users.alice.programs.starship.enable = true;
       specialisation.hooks-off.configuration.home-manager.users.alice.pocketnix.remote.terminal.shellIntegration = false;

@@ -9,12 +9,11 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-managed";
+    defaults = ./test-node.nix;
 
     # The module's own default host name, which the seed's flake names.
     nodes.pocketnix = {
       imports = [self.nixosModules.managed ./managed/configuration.nix];
-      # Its options manual would rebuild the node for every option's text; the options-doc check renders them.
-      documentation.nixos.enable = false;
       pocketnix.guest = {
         avf.enable = false;
         agent.listen = ["tcp:127.0.0.1:9100"];

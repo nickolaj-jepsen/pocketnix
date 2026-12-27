@@ -1243,7 +1243,6 @@
 
   node = backends: {
     imports = [self.nixosModules.default ../example/configuration.nix];
-    documentation.nixos.enable = false;
     pocketnix.guest = {
       avf.enable = false;
       agent.listen = ["tcp:127.0.0.1:9100"];
@@ -1269,6 +1268,7 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-video";
+    defaults = ./test-node.nix;
     # gui.enable sets an overlay.
     node.pkgsReadOnly = false;
 

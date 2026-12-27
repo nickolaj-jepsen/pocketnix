@@ -21,11 +21,10 @@
 in
   pkgs.testers.runNixOSTest {
     name = "pocketnix-remote";
+    defaults = ./test-node.nix;
 
     nodes.remote = {
       imports = [self.nixosModules.remote];
-      # Its options manual would rebuild the node for every option's text; the options-doc check renders them.
-      documentation.nixos.enable = false;
       pocketnix.remote = {
         enable = true;
         user = "alice";
