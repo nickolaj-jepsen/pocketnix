@@ -145,9 +145,11 @@ internal class SessionRun(
         private fun failed(t: Throwable) {
             Log.w(TAG, "the backend's write failed: $t")
             closed = true
-            queue.clear()
             // A program's end cuts its input off too, and is on its way behind the output: it closes this.
-            if (queue.poll(END_WAIT_MS, TimeUnit.MILLISECONDS) === END) return
+            do {
+                val left = queue.poll(END_WAIT_MS, TimeUnit.MILLISECONDS)
+                if (left === END) return
+            } while (left != null)
             try {
                 backend.disconnect()
             } catch (t: Throwable) {
