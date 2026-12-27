@@ -9,9 +9,11 @@ on:
 # download those builds instead of emulating them, and qemu-android pushes two paths
 # by name. The others build what we don't publish, and fork PRs have no token and only read.
 #
-# What no job may push but every run would rebuild (libghostty-vt, whose notices a push would
-# leave behind, and gradle's downloads) goes in this repository's Actions cache instead: a
-# file:// binary cache restored before Nix starts and saved after the build. It is never Cachix.
+# What no job may push but every run would rebuild goes in this repository's Actions cache instead:
+# file:// binary caches under ~/ci-store, restored before Nix starts and written by scripts/ci-keep.sh.
+# They are never Cachix, and never hold the SDK or NDK. Nix takes a path from one only for the very inputs
+# it was built from, so an old or missing one costs time and nothing else. NIX_CONFIG names them, as
+# cachix-action's user config replaces every substituter an earlier config added.
 jobs:
   # The guest's own AVF image, booted and switched under QEMU TCG.
   aarch64:
@@ -38,17 +40,25 @@ jobs:
   x86_64:
     needs: aarch64
     runs-on: ubuntu-latest
+    env:
+      NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/compositor?trusted=true file:///home/runner/ci-store/ghostty?trusted=true
     steps:
       - uses: actions/checkout@v4
       - name: Let systemd-repart unshare
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Restore the compositor's dependencies
+        id: compositor
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/ci-store/compositor
+          key: compositor-deps-${{ hashFiles('flake.lock', 'VERSION', 'nix/compositor.nix', 'compositor/Cargo.*', 'rust/pocketnix-common/Cargo.toml') }}
       - name: Restore the instrumented libghostty-vt
         id: ghostty
         uses: actions/cache/restore@v4
         with:
-          path: ~/ci-store
+          path: ~/ci-store/ghostty
           key: ghostty-x86_64-${{ hashFiles('flake.lock', 'nix/ghostty.nix') }}
-      - run: mkdir -p ~/ci-store
+      - run: mkdir -p ~/ci-store/{compositor,ghostty}
       - name: Let the Nix sandbox use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -56,10 +66,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: cachix/install-nix-action@v31
         with:
-          extra_nix_config: |
-            system-features = nixos-test benchmark big-parallel kvm
-            extra-substituters = file:///home/runner/ci-store?trusted=true
-      # Reads aarch64's pushes. Its checks hold the x264-linked video bridge and other test
+          extra_nix_config: system-features = nixos-test benchmark big-parallel kvm
+      # Reads aarch64's pushes. The checks hold the x264-linked video bridge and other test
       # closures, which a push would publish with no source beside them.
       - uses: cachix/cachix-action@v16
         with:
@@ -69,21 +77,24 @@ jobs:
       - run: nix run .#check -- --no-gradle -- -L
       # The rest of the flake's outputs, and any check the first step left out.
       - run: nix flake check -L
-      # Even after another check failed, but only once the library is built: the cache is keyed
-      # by its inputs, so a save never replaces it.
-      - name: Keep the instrumented libghostty-vt
-        id: keep
-        if: ${{ !cancelled() && steps.ghostty.outputs.cache-hit != 'true' }}
-        run: |
-          drv=$(nix eval --raw .#checks.x86_64-linux.ghostty-fuzz.drvPath)
-          { nix-store -qR --include-outputs "$drv" 2>/dev/null || true; } | { grep -E -- '-libghostty-vt-[^/]*$' || true; } | { grep -v '\.drv$' || true; } > kept
-          # The daemon, as root, made the store's directories when it read it as a substituter.
-          sudo chown -R "$USER" ~/ci-store
-          [ ! -s kept ] || { xargs nix copy --to "file://$HOME/ci-store" < kept && echo kept=true >> "$GITHUB_OUTPUT"; }
-      - if: ${{ steps.keep.outputs.kept == 'true' }}
+      # These two are keyed by their inputs, so a save never replaces one.
+      - name: Keep the compositor's dependencies
+        id: keep-compositor
+        if: ${{ !cancelled() && steps.compositor.outputs.cache-hit != 'true' }}
+        run: scripts/ci-keep.sh ~/ci-store/compositor "$(nix eval --raw .#pocketnix-compositor.cargoArtifacts)"
+      - if: ${{ !cancelled() && steps.keep-compositor.outputs.key }}
         uses: actions/cache/save@v4
         with:
-          path: ~/ci-store
+          path: ~/ci-store/compositor
+          key: ${{ steps.compositor.outputs.cache-primary-key }}
+      - name: Keep the instrumented libghostty-vt
+        id: keep-ghostty
+        if: ${{ !cancelled() && steps.ghostty.outputs.cache-hit != 'true' }}
+        run: scripts/ci-keep.sh ~/ci-store/ghostty "$(nix eval --raw .#checks.x86_64-linux.ghostty-fuzz.library)"
+      - if: ${{ !cancelled() && steps.keep-ghostty.outputs.key }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/ci-store/ghostty
           key: ${{ steps.ghostty.outputs.cache-primary-key }}
 
   # QEMU's binaries for `nix develop`, with their licences, and their source first, so that a binary is
@@ -115,15 +126,23 @@ jobs:
     needs: qemu-android
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    env:
+      NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/compositor?trusted=true file:///home/runner/ci-store/ghostty?trusted=true
     steps:
       - uses: actions/checkout@v4
       - name: Restore libghostty-vt and its JNI library
         id: ghostty
         uses: actions/cache/restore@v4
         with:
-          path: ~/ci-store
+          path: ~/ci-store/ghostty
           key: ghostty-android-${{ hashFiles('flake.lock', 'nix/ghostty.nix', 'nix/android.nix', 'feature-terminal/src/main/cpp/ghostty_*') }}
-      - run: mkdir -p ~/ci-store
+      - name: Restore the compositor's dependencies
+        id: compositor
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/ci-store/compositor
+          key: compositor-deps-${{ hashFiles('flake.lock', 'VERSION', 'nix/compositor.nix', 'compositor/Cargo.*', 'rust/pocketnix-common/Cargo.toml') }}
+      - run: mkdir -p ~/ci-store/{compositor,ghostty}
       # Gradle's downloads: a Maven hiccup otherwise fails the build.
       - uses: actions/cache@v4
         with:
@@ -133,8 +152,6 @@ jobs:
           key: gradle-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle/*.toml', '**/*.gradle.kts') }}
           restore-keys: gradle-
       - uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: extra-substituters = file:///home/runner/ci-store?trusted=true
       # The Android SDK and NDK are unfree, with no redistribution, and a pushed path takes its
       # closure with it, whatever a pushFilter says: gradle's closure holds them. So this job only
       # reads, and publishes nothing: an APK's source sits beside a release's APK only.
@@ -145,20 +162,26 @@ jobs:
       # The JVM tests run against the real agent, compositor and foot; assembleRelease
       # (unsigned here) runs R8, whose rules only a release build exercises. nix/check.nix runs the same tasks.
       - run: nix run .#gradle -- assembleDebug assembleRelease testDebugUnitTest lintDebug --console=plain
-      # The libraries the gradle app names, once `nix run` has built them all: the cache is keyed
-      # by their inputs, so a save never replaces it.
+      # The libraries the gradle app names, once `nix run` has built them all: these two are keyed by
+      # their inputs, so a save never replaces one.
       - name: Keep libghostty-vt and its JNI library
-        id: keep
+        id: keep-ghostty
         if: ${{ !cancelled() && steps.ghostty.outputs.cache-hit != 'true' }}
         run: |
           prog=$(nix eval --raw .#apps.x86_64-linux.gradle.program)
           [ -e "$prog" ] || exit 0
-          nix-store -qR "$prog" | { grep -E -- '-(libghostty-vt-[^/]*|pocketnix-ghostty-jni)$' || true; } > kept
-          # The daemon, as root, made the store's directories when it read it as a substituter.
-          sudo chown -R "$USER" ~/ci-store
-          [ ! -s kept ] || { xargs nix copy --to "file://$HOME/ci-store" < kept && echo kept=true >> "$GITHUB_OUTPUT"; }
-      - if: ${{ steps.keep.outputs.kept == 'true' }}
+          nix-store -qR "$prog" | grep -E -- '-(libghostty-vt-android|pocketnix-ghostty-jni)$' | xargs scripts/ci-keep.sh ~/ci-store/ghostty
+      - if: ${{ !cancelled() && steps.keep-ghostty.outputs.key }}
         uses: actions/cache/save@v4
         with:
-          path: ~/ci-store
+          path: ~/ci-store/ghostty
           key: ${{ steps.ghostty.outputs.cache-primary-key }}
+      - name: Keep the compositor's dependencies
+        id: keep-compositor
+        if: ${{ !cancelled() && steps.compositor.outputs.cache-hit != 'true' }}
+        run: scripts/ci-keep.sh ~/ci-store/compositor "$(nix eval --raw .#pocketnix-compositor.cargoArtifacts)"
+      - if: ${{ !cancelled() && steps.keep-compositor.outputs.key }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/ci-store/compositor
+          key: ${{ steps.compositor.outputs.cache-primary-key }}

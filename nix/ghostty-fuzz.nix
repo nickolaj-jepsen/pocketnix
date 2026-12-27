@@ -21,6 +21,8 @@ in
     nativeBuildInputs = [pkgs.clang pkgs.xxd];
     # The sanitizers' own instrumentation; the wrapper's fortify would fight it.
     hardeningDisable = ["all"];
+    # What takes longest to build of it: CI keeps it (.github/workflows/ci.yml).
+    passthru.library = ghostty.instrumentedLib;
   } ''
     ${build "fuzzer" "fuzz"}
     ${build "fuzzer,address" "fuzz-asan"}
