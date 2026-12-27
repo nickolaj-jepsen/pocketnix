@@ -56,6 +56,13 @@
       if pkgs.stdenv.hostPlatform.system == "x86_64-linux"
       then import crane {inherit pkgs;}
       else null;
+    # The checks that boot a guest, in the groups CI runs side by side (nix/check.nix). Every other check is "cheap".
+    guestChecks = {
+      vm-a = ["agent" "managed-boot" "recovery" "remote-hm" "sandbox"];
+      vm-b = ["gui" "remote" "task-move" "video"];
+      # Built of the guest's aarch64 closure, which x86_64 takes from the cache.
+      image = ["avf-boot" "base-boot" "qemu-engine"];
+    };
     ghosttyFor = pkgs:
       import ./nix/ghostty.nix {
         inherit pkgs nixpkgs zig-overlay;
@@ -177,7 +184,7 @@
         # --local finds this system's compositor and pocketnix-gui-bench on PATH.
         check = {
           type = "app";
-          program = nixpkgs.lib.getExe (import ./nix/check.nix {inherit pkgs;});
+          program = nixpkgs.lib.getExe (import ./nix/check.nix {inherit pkgs guestChecks;});
           meta.description = "Build this system's checks, cheap ones first, and run the app's gradle line";
         };
         bench = {
@@ -282,7 +289,7 @@
           withVideoTests = pkgs.stdenv.hostPlatform.isx86_64;
         };
         lint = import ./nix/lint.nix {inherit pkgs;};
-        # bootsAGuest: `nix run .#check` runs it with the VM tests, after the cheap checks.
+        # bootsAGuest: `nix run .#check` refuses it, as it does a NixOS test, outside `guestChecks`.
         avf-boot =
           pkgs.callPackage ./nix/avf-boot-test.nix {
             name = "avf-boot";

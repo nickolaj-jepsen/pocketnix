@@ -47,6 +47,7 @@ tabs open on Termux, which the `terminal.engine` knob also chooses.
 ```bash
 nix run .#check                       # this system's checks, cheap first, then CI's gradle line
 nix run .#check -- go gui             # just these checks
+nix run .#check -- --group cheap      # those that boot no guest: a job of CI's
 (cd go && GOOS= GOARCH= go generate ./internal/portwatch)  # once per checkout: the eBPF objects
 go -C go vet ./... && go -C go test ./...
 nix run .#gradle -- testDebugUnitTest lintDebug
@@ -70,7 +71,9 @@ opens with what it covers, and the NixOS VM tests run on x86_64 only.
 
 `nix run .#check` (`nix/check.nix`; `--help` for its options) builds what
 `nix flake check` would, but the cheap checks first, so a format or unit-test
-failure shows before the VM tests start. The checks that boot a guest and the
+failure shows before the VM tests start. CI runs its groups side by side
+(`guestChecks` in `flake.nix`; a check that boots a guest outside them is refused).
+The checks that boot a guest and the
 gradle line wait for a lock shared by every checkout on the machine: sessions
 running checks at once queue there, rather than slowing each other's
 timing-bound tests into flaking. `nix flake check` and a bare `nix build` of a
