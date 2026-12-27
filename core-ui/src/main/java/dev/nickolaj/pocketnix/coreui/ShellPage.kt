@@ -74,7 +74,7 @@ interface PageView {
     /** Opens the keyboard again on the focused page, where someone was typing before the overview. Nothing on a page whose program decides about it. */
     fun showKeyboard() {}
 
-    /** Ends a text selection; false when there was none. */
+    /** Ends a text selection; false when there was none. Also true for a Back that the page's program had already, as a mouse's button. */
     fun endSelection(): Boolean
 
     /** Lets go of what the page shows, which another page may then take. Can be called again. */

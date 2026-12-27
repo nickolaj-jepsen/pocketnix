@@ -3,8 +3,10 @@ package dev.nickolaj.pocketnix.gui
 import android.view.KeyEvent
 import android.view.MotionEvent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WindowInputTest {
@@ -18,6 +20,23 @@ class WindowInputTest {
     private val press = MotionEvent::class.java.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
 
     private fun click() = input.motion(press)
+
+    @Test
+    fun theBackAfterAMousesBackButtonIsTheButtons() {
+        var now = 0L
+        val back = MouseBack { now }
+        assertFalse(back.hadBack())
+        back.changed(MotionEvent.BUTTON_PRIMARY)
+        assertFalse("another button", back.hadBack())
+        back.changed(MotionEvent.BUTTON_BACK)
+        // However long it was held.
+        now += 5_000
+        back.changed(MotionEvent.BUTTON_BACK)
+        now += 10
+        assertTrue(back.hadBack())
+        now += 1_000
+        assertFalse("a gesture's", back.hadBack())
+    }
 
     @Test
     fun aClickFirstLetsGoOfAModifierReleasedElsewhere() {

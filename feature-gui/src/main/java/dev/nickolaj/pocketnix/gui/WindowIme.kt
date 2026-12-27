@@ -256,6 +256,8 @@ internal class WindowIme(
     fun key(e: KeyEvent): Boolean {
         if (e.deviceId != KeyCharacterMap.VIRTUAL_KEYBOARD) {
             if (e.isSystem && e.keyCode != KeyEvent.KEYCODE_MENU) return false
+            // As the one that Android makes of a mouse's Forward button.
+            if (EvdevKeys.code(e.keyCode, e.scanCode, virtual = false) == 0) return false
             if (e.action == KeyEvent.ACTION_DOWN) {
                 settle()
                 unpredicted()

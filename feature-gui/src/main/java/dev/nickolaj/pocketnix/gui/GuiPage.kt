@@ -44,7 +44,7 @@ internal class GuiPage(private val gui: GuiBackend, private val window: PageWind
     override fun keyboardDismissed() = whileOpen("the keyboard put away") { window.surface?.ime?.keyboardDismissed() }
 
     // A selection in the window is its client's.
-    override fun endSelection(): Boolean = false
+    override fun endSelection(): Boolean = window.surface?.input?.mouseBack?.hadBack() == true
 
     override fun release() = whileOpen("release") {
         released = true

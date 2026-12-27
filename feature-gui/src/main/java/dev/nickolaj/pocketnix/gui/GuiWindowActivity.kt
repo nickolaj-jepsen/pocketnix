@@ -149,7 +149,13 @@ class GuiWindowActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        onBackPressedDispatcher.addCallback(this) { if (fullscreen) fullscreen(false) else minimize() }
+        onBackPressedDispatcher.addCallback(this) {
+            when {
+                surface?.input?.mouseBack?.hadBack() == true -> {}
+                fullscreen -> fullscreen(false)
+                else -> minimize()
+            }
+        }
         // The window's view is a text editor to Android, which would otherwise show the keyboard on opening it.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         target = intent.data?.let(::parseApp)

@@ -2,11 +2,33 @@ package dev.nickolaj.pocketnix.gui
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import kotlin.math.roundToInt
+
+/**
+ * A mouse's Back button that a window's app had, for which Android sends the
+ * window a Back of its own as well, just after the button comes up.
+ */
+internal class MouseBack(private val now: () -> Long = SystemClock::uptimeMillis) {
+    private var at: Long? = null
+
+    /** MotionEvent's [buttons] went down or came up. */
+    fun changed(buttons: Int) {
+        if (buttons and MotionEvent.BUTTON_BACK != 0) at = now()
+    }
+
+    /** Whether a Back that comes now is the button's, and so for nobody else. */
+    fun hadBack(): Boolean = at?.let { now() - it <= LIMIT_MS } == true
+
+    companion object {
+        /** Longer than the key takes by way of the keyboard, and shorter than anyone takes to go back by another way. */
+        const val LIMIT_MS = 200L
+    }
+}
 
 /**
  * A window's mouse, touchpad and keyboard as GUI protocol input, in the
@@ -29,6 +51,8 @@ internal class WindowInput(
     private var swipeX = 0f
     private var swipeY = 0f
     private val keys = HardwareKeys(window, guest)
+
+    val mouseBack = MouseBack()
 
     // A mouse press starts with a hover exit; only one that nothing follows is a leave.
     private val leave = Runnable { send(Gui.pointerLeave(window)) }
@@ -90,6 +114,7 @@ internal class WindowInput(
         if (e.actionMasked != MotionEvent.ACTION_CANCEL) move(e)
         val now = if (e.actionMasked == MotionEvent.ACTION_CANCEL) 0 else e.buttonState
         val changed = now xor buttons
+        mouseBack.changed(changed)
         for ((bit, btn) in BUTTONS) {
             if (changed and bit != 0) send(Gui.pointerButton(window, x, y, btn, now and bit != 0))
         }

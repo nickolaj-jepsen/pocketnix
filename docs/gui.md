@@ -163,7 +163,8 @@ same way.
 | `pointer` | tap clicks, long press right-clicks, two-finger drag scrolls |
 | `trackpad` | a relative cursor |
 
-- Mice, touchpads and hardware keyboards go through in every mode.
+- Mice, touchpads and hardware keyboards go through in every mode. A mouse's Back button
+  over a window goes back in the app, not to the page before.
 - A hardware keyboard's keys that are pressed with Ctrl, Alt or Meta skip the phone
   keyboard, which would keep some: with Ctrl+Space it switches Android's layout. The
   others go through it, as it may compose text of them (`KeysBeforeIme`).
