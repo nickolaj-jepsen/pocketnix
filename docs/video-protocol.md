@@ -161,6 +161,10 @@ again if not. All input after an `ime` waits for that and stays in the app's ord
 `ime` that keeps being crossed is given up in the end, and what waits when the stream
 ends goes out before the release below.
 
+An `ime` doesn't wait for the input before it, as only the desktop's compositor could ask
+a client whether it has read that. So in a GTK client that is busy for a moment, a key and
+the text after it can swap.
+
 When the stream ends, the bridge releases every key, button and touch point the app
 held.
 

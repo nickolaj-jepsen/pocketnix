@@ -49,6 +49,7 @@ use smithay::wayland::selection::primary_selection::set_primary_focus;
 use smithay::wayland::selection::{ext_data_control, wlr_data_control};
 use smithay::wayland::shell::xdg::PopupSurface;
 use smithay::wayland::shell::xdg::PositionerState;
+use smithay::wayland::shell::xdg::ShellClient;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 use smithay::wayland::shell::xdg::XdgShellHandler;
 use smithay::wayland::shell::xdg::XdgShellState;
@@ -255,6 +256,14 @@ impl ShmHandler for State {
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
+    }
+
+    fn client_pong(&mut self, client: ShellClient) {
+        self.answered(&client);
+    }
+
+    fn client_destroyed(&mut self, client: ShellClient) {
+        self.answered(&client);
     }
 
     fn new_toplevel(&mut self, _surface: ToplevelSurface) {}

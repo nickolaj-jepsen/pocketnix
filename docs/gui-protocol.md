@@ -774,6 +774,11 @@ except that the preedit cursor defaults to the end of `preedit`.
   short at a character and shows its beginning. Meanwhile the app's later input
   waits, as for a long `text`, and the rest is dropped if the session ends or
   the client stops reading for a while (`STALL`).
+- GTK queues keys and clicks, but takes a `done` as it reads it: a BackSpace and
+  the text after it swap in a client that is busy for a moment. So an `ime` that
+  follows other input waits until the client has read that, which the compositor
+  asks with an `xdg_wm_base.ping`, and the app's later input waits with it. A
+  client that doesn't answer for a while (`UNANSWERED`) gets the `ime` anyway.
 - So `preedit` replaces the preedit: an `ime` that keeps one repeats it.
   Android's `setComposingText` is a `preedit`; `commitText` a `commit` with
   no `preedit`; `finishComposingText` a `commit` of the composing text.

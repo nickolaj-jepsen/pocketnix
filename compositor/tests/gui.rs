@@ -755,6 +755,8 @@ struct Wl {
     popup_done: bool,
     /// The surface the text input last entered, and its events.
     ti_entered: Option<WlSurface>,
+    /// The pings so far, when it doesn't answer them.
+    unanswered: Option<Vec<u32>>,
     ti: Vec<String>,
 }
 
@@ -2638,6 +2640,44 @@ fn a_long_ime_waits_for_a_busy_client() {
     assert!(committed(&client) < 600_000);
 }
 
+/// GTK queues a key but takes a `done` as it reads it.
+#[test]
+fn an_ime_after_a_key_waits_until_its_client_has_read_that() {
+    let (_compositor, mut app, mut client, window) = start_typing("ime-after-key");
+    let (_ti, session) = start_ime(&mut app, &mut client);
+    client.state.unanswered = Some(vec![]);
+    app.send_json(json!({"type": "ime", "session": session, "serial": 1, "commit": "one"}));
+    app.key(window, KEY_A, true);
+    app.key(window, KEY_A, false);
+    for (serial, commit) in [(2, "two"), (3, "three")] {
+        app.send_json(json!({"type": "ime", "session": session, "serial": serial, "commit": commit}));
+    }
+    app.key(window, KEY_2, true);
+    client.dispatch_until("a ping", |s| s.unanswered != Some(vec![]));
+    assert_eq!(client.state.ti, ["commit one", "done 1"], "nothing came before it");
+    assert_eq!(client.state.keys, [(KEY_A, 1), (KEY_A, 0)]);
+
+    let pings = client.state.unanswered.take().unwrap();
+    client.wm_base.pong(pings[0]);
+    client.dispatch_until("the last key", |s| s.keys.last() == Some(&(KEY_2, 1)));
+    assert_eq!(client.state.ti[2..], ["commit two", "done 1", "commit three", "done 1"]);
+}
+
+#[test]
+fn an_ime_doesnt_wait_forever_for_an_answer() {
+    let (_compositor, mut app, mut client, window) = start_typing("no-pong");
+    let (_ti, session) = start_ime(&mut app, &mut client);
+    client.state.unanswered = Some(vec![]);
+    for serial in 1..=2 {
+        app.key(window, KEY_A, true);
+        app.key(window, KEY_A, false);
+        app.send_json(json!({"type": "ime", "session": session, "serial": serial, "commit": "a"}));
+    }
+    client.dispatch_until("both edits", |s| s.ti.len() == 4);
+    assert_eq!(client.state.unanswered.as_ref().unwrap().len(), 1);
+    assert_eq!(client.state.keys.len(), 4);
+}
+
 /// More key presses than a client's socket holds, to one that isn't reading for the moment.
 #[test]
 fn a_long_text_waits_for_a_busy_client_and_keeps_its_place() {
@@ -3079,9 +3119,12 @@ wayland_client::delegate_noop!(Wl: ignore WlSurface);
 wayland_client::delegate_noop!(Wl: ignore WlRegion);
 
 impl Dispatch<XdgWmBase, ()> for Wl {
-    fn event(_: &mut Self, base: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+    fn event(state: &mut Self, base: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         if let xdg_wm_base::Event::Ping { serial } = event {
-            base.pong(serial);
+            match &mut state.unanswered {
+                Some(pings) => pings.push(serial),
+                None => base.pong(serial),
+            }
         }
     }
 }

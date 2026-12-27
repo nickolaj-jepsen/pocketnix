@@ -1,5 +1,6 @@
 //! A long text goes to its client in parts, as the client reads them (docs/gui-protocol.md, Typing
-//! text and `ime`): what a client's full socket and a few KB more don't hold disconnects it.
+//! text and `ime`): what a client's full socket and a few KB more don't hold disconnects it. And an
+//! `ime` waits until its client has read the input before it, which GTK's would overtake.
 
 use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
@@ -15,6 +16,8 @@ use smithay::reexports::calloop::generic::Generic;
 use smithay::reexports::calloop::timer::TimeoutAction;
 use smithay::reexports::calloop::timer::Timer;
 use smithay::reexports::wayland_server::Resource;
+use smithay::utils::SERIAL_COUNTER;
+use smithay::wayland::shell::xdg::ShellClient;
 use tracing::warn;
 
 use pocketnix_common::ime::Ime;
@@ -27,6 +30,8 @@ use crate::state::State;
 
 /// How long a client may leave its socket full before the rest of its text is dropped.
 const STALL: Duration = Duration::from_secs(5);
+/// How long an `ime` waits for a client that doesn't answer, and with it all input to every window.
+const UNANSWERED: Duration = Duration::from_secs(1);
 /// Steps in one turn of the event loop, which the other clients and the app wait for.
 const STEPS: usize = 8;
 
@@ -51,12 +56,17 @@ pub struct Pending {
     held: VecDeque<(u64, u8, Vec<u8>)>,
     /// Waiting for the client to read: its socket's source and the [STALL] timer.
     wait: Option<(RegistrationToken, RegistrationToken)>,
+    /// There was input that no client has been asked about since.
+    pub unread: bool,
+    /// The client an `ime` waits for, to answer a ping, and the [UNANSWERED] timer.
+    asked: Option<(ShellClient, RegistrationToken)>,
 }
 
 impl State {
     /// The `text` message: types `text` into `window` as key presses.
     pub fn type_text(&mut self, m: TextMsg) {
         if self.focus_window(m.window) {
+            self.pending.unread = true;
             self.pending.text = Some(Text::Typed(m.window, Typing::new(&m.text)));
             self.send_on(false);
         }
@@ -64,13 +74,65 @@ impl State {
 
     /// The `ime` message.
     pub fn on_ime(&mut self, m: Ime) {
-        match <[Ime; 1]>::try_from(m.pieces()) {
-            Ok([m]) => self.send_ime(m, true),
-            Err(pieces) => {
-                self.pending.text = Some(Text::Ime(pieces.into()));
-                self.send_on(false);
-            }
+        let wanted = self.ime_target(&m).is_some();
+        let pieces = m.pieces().into();
+        if wanted && self.ask() {
+            self.pending.text = Some(Text::Ime(pieces));
+        } else {
+            self.send_pieces(pieces);
         }
+    }
+
+    fn send_pieces(&mut self, mut pieces: VecDeque<Ime>) {
+        if pieces.len() == 1
+            && let Some(m) = pieces.pop_front()
+        {
+            return self.send_ime(m, true);
+        }
+        self.pending.text = Some(Text::Ime(pieces));
+        self.send_on(false);
+    }
+
+    /// Asks the keyboard's client whether it has read its input; false when there's no need or no
+    /// answer to be had. GTK queues keys and clicks but takes a `done` as it reads it. It reads no
+    /// more until its queue is empty, so what's sent after its answer comes after all of that.
+    fn ask(&mut self) -> bool {
+        if !std::mem::take(&mut self.pending.unread) {
+            return false;
+        }
+        let Some(focus) = self.seat.get_keyboard().and_then(|k| k.current_focus()) else { return false };
+        let toplevels = self.xdg_shell_state.toplevel_surfaces();
+        let Some(toplevel) = toplevels.iter().find(|t| t.wl_surface().id().same_client_as(&focus.id())) else { return false };
+        let client = toplevel.client();
+        // Fails when a client that has kept an `ime` waiting for too long still hasn't answered.
+        if client.send_ping(SERIAL_COUNTER.next_serial()).is_err() {
+            return false;
+        }
+        let timer = self.lh.insert_source(Timer::from_duration(UNANSWERED), |_, _, state| {
+            state.pending.asked = None;
+            state.send_asked();
+            TimeoutAction::Drop
+        });
+        match timer {
+            Ok(timer) => self.pending.asked = Some((client, timer)),
+            Err(e) => warn!("the ping's timer: {e}"),
+        }
+        self.pending.asked.is_some()
+    }
+
+    /// `client` answered a ping, or is gone.
+    pub fn answered(&mut self, client: &ShellClient) {
+        if let Some((_, timer)) = self.pending.asked.take_if(|(c, _)| c == client) {
+            self.lh.remove(timer);
+            self.send_asked();
+        }
+    }
+
+    fn send_asked(&mut self) {
+        if let Some(Text::Ime(pieces)) = self.pending.text.take() {
+            self.send_pieces(pieces);
+        }
+        self.take_held();
     }
 
     /// Drops what's left of an `ime`, whose session and serial are a past connection's.
@@ -79,6 +141,9 @@ impl State {
             return;
         }
         self.pending.text = None;
+        if let Some((_, timer)) = self.pending.asked.take() {
+            self.lh.remove(timer);
+        }
         if let Some((source, timer)) = self.pending.wait.take() {
             self.lh.remove(source);
             self.lh.remove(timer);
@@ -202,6 +267,10 @@ impl State {
     /// Sends on, and once it's all out takes the frames that waited for that.
     fn resume(&mut self, give_up: bool) {
         self.send_on(give_up);
+        self.take_held();
+    }
+
+    fn take_held(&mut self) {
         while self.pending.text.is_none()
             && let Some((conn, ty, payload)) = self.pending.held.pop_front()
         {

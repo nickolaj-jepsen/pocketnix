@@ -451,6 +451,7 @@ impl State {
         }
         if protocol::is_input(ty) {
             self.touched(Fields::new(payload).u32()?);
+            self.pending.unread = true;
         }
         match ty {
             protocol::JSON => self.on_json(id, msg)?,
