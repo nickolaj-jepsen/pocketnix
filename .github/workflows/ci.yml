@@ -178,6 +178,7 @@ jobs:
       NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/compositor?trusted=true file:///home/runner/ci-store/ghostty?trusted=true
     steps:
       - uses: actions/checkout@v4
+      # prerelease.yml restores this too, by the same key.
       - name: Restore libghostty-vt and its JNI library
         id: ghostty
         uses: actions/cache/restore@v4

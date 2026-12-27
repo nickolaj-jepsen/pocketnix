@@ -24,6 +24,7 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       sha: ${{ github.event.workflow_run.head_sha }}
       GH_TOKEN: ${{ github.token }}
@@ -59,13 +60,23 @@ jobs:
     concurrency:
       group: prerelease-publish
     runs-on: ubuntu-latest
+    timeout-minutes: 50
     env:
       ver: ${{ needs.version.outputs.ver }}
+      # ci.yml says why it's here and not in install-nix-action's config.
+      NIX_CONFIG: extra-substituters = file:///home/runner/ci-store/ghostty?trusted=true
       sha: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+      # ci's android job on main wrote it, for these very inputs: no other branch's run can.
+      - name: Restore libghostty-vt
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/ci-store/ghostty
+          key: ghostty-android-${{ hashFiles('flake.lock', 'nix/ghostty.nix', 'nix/android.nix', 'feature-terminal/src/main/cpp/ghostty_*') }}
+      - run: mkdir -p ~/ci-store/ghostty
       - uses: cachix/install-nix-action@v31
       # `nix develop` needs the QEMU jniLibs, and install-nix-action takes no flake's nixConfig.
       - uses: cachix/cachix-action@v16
@@ -135,6 +146,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Delete older prereleases
         env:
