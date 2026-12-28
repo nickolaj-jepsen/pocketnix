@@ -274,6 +274,25 @@ class ManagedFeatureTest {
         assertNull(feature.failures.value[Work.CHOICES])
     }
 
+    /** They wait for the user the choices make, and not for the next connect. */
+    @Test
+    fun theKeptPackagesFollowARebuildThatFirstStopped() {
+        val guest = Guest(Plan(1_000, listOf("portal-1.0"))).apply {
+            applying.countDown()
+            adding.countDown()
+        }
+        val feature = feature(Store(selections = Selections("alice", setOf("gui")), rebuildPending = true, packages = setOf("ripgrep")))
+        harness.start(agent(guest).dialer, listOf(feature))
+        harness.awaitTrue("the rebuild to stop") { feature.failures.value[Work.CHOICES] != null }
+        assertFalse(guest.requests.any { it.getString("type") == Wire.TYPE_PACKAGE_ADD })
+
+        assertNull(runBlocking { feature.update { true } })
+        assertEquals(1, guest.requests.count { it.getString("type") == Wire.TYPE_PACKAGE_ADD })
+
+        assertNull(runBlocking { feature.update { true } })
+        assertEquals("it has them", 1, guest.requests.count { it.getString("type") == Wire.TYPE_PACKAGE_ADD })
+    }
+
     @Test
     fun aRebuildBegunAsksAndGoesOnWithoutItsSheet() {
         val stored = Selections("alice", emptySet())

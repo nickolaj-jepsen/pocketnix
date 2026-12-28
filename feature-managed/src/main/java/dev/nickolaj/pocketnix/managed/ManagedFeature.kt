@@ -287,7 +287,8 @@ class ManagedFeature(
      * Brings a guest that just connected in line with [store]: a disk that
      * didn't have these selections, or whose rebuild to them didn't finish,
      * rebuilds (without building on the phone: the agent's blocked plan asks
-     * for that), then gets the packages it lacks.
+     * for that), then gets the packages it lacks, which wait for the rebuild
+     * if that stopped.
      */
     private suspend fun sync(control: ControlChannel) {
         // A checkpoint gone back to writes the store behind this feature's back.
@@ -300,11 +301,14 @@ class ManagedFeature(
             control.updates.filterNotNull().first { !it.busy }
             val err = rebuild(sel, null)
             tell(Work.CHOICES, err)
-            if (err != null) {
-                Log.w(TAG, "rebuild to the app's selections: $err")
-                return
-            }
+            if (err != null) Log.w(TAG, "rebuild to the app's selections: $err")
+        } else {
+            addKept(control)
         }
+    }
+
+    /** Adds the packages of [store] that the guest lacks, as those kept from an earlier disk. */
+    private suspend fun addKept(control: ControlChannel) {
         val have = control.updates.filterNotNull().first().packages.toSet()
         val missing = store.packages - have
         if (missing.isNotEmpty()) {
@@ -352,6 +356,7 @@ class ManagedFeature(
         if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null && written == store.selections) {
             keep { rebuildPending = false }
             tell(Work.CHOICES, null)
+            control?.let { addKept(it) }
         }
         return outcome.error
     }
