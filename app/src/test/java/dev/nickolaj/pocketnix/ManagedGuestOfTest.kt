@@ -85,11 +85,14 @@ class ManagedGuestOfTest {
     /** The search stays open under the sheet that removes one. */
     @Test
     fun aRemovedPackageIsNoLongerKept() = runBlocking {
-        store.packages = setOf("hello", "firefox")
-        feature.guestChanged(GuestRecord.Local("phone", "avf"))
+        fun keep(packages: Set<String>) {
+            store.packages = packages
+            feature.guestChanged(GuestRecord.Local("phone", "avf"))
+        }
+        keep(setOf("hello", "firefox"))
         val kept = guest.kept.stateIn(harness.scope)
         assertEquals(setOf("hello", "firefox"), kept.value)
-        feature.removePackage("hello")
+        keep(setOf("firefox"))
         harness.awaitTrue("the removal") { kept.value == setOf("firefox") }
     }
 

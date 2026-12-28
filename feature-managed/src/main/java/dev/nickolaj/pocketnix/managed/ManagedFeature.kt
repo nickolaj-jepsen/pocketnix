@@ -467,9 +467,13 @@ class ManagedFeature(
         u
     }.await()
 
+    /** Removes a package from the user's profile. It's off [ManagedStore.packages] meanwhile, or a connect would add it back, and on it again if that failed. */
     suspend fun removePackage(attr: String): Updates {
-        keep { packages = packages - attr }
-        return runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_REMOVE).put("packages", JSONArray(listOf(attr))))
+        val kept = store.packages
+        keep { packages = kept - attr }
+        val u = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_REMOVE).put("packages", JSONArray(listOf(attr))))
+        if (u.error != null && attr in kept) keep { packages = packages + attr }
+        return u
     }
 
     /** Fetches a package to run once; the answer's run says how to start it, or its blocked plan what it would build. */

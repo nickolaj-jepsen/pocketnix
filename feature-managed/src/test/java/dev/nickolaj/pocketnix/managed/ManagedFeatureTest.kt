@@ -99,6 +99,9 @@ class ManagedFeatureTest {
         /** What adding any package compiles. */
         @Volatile var compiles: List<String> = emptyList()
 
+        /** Why it removes no package, or null. */
+        @Volatile var holds: String? = null
+
         /** What its answer to selections waits for, or null. */
         @Volatile var answering: CountDownLatch? = null
 
@@ -184,6 +187,14 @@ class ManagedFeatureTest {
                             packages = packages + (0 until add.length()).map(add::getString)
                             c.send(updates("idle"))
                         }
+                    }
+
+                    Wire.TYPE_PACKAGE_REMOVE -> {
+                        op++
+                        c.send(updates("installing"))
+                        c.send(ack(req))
+                        if (holds == null) packages = packages - req.getJSONArray("packages").getString(0)
+                        c.send(updates("idle").apply { holds?.let { put("error", it) } })
                     }
                 }
             }
@@ -536,6 +547,29 @@ class ManagedFeatureTest {
         runBlocking { sheet.cancelAndJoin() }
         guest.adding.countDown()
         harness.awaitTrue("the package's end") { "ripgrep" in store.packages }
+    }
+
+    /** Its row is what there is to remove it with. */
+    @Test
+    fun aPackageThatCouldNotBeRemovedStaysOnTheList() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored).apply {
+            adding.countDown()
+            holds = "no space left on device"
+        }
+        val store = Store(selections = stored, packages = setOf("hello"))
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        harness.awaitTrue("the package") { harness.control.updates.value?.packages == listOf("hello") && feature.working.value == null }
+
+        harness.onHost { feature.startRemove("hello") }
+        harness.awaitTrue("the failure") { Work.PACKAGES in feature.failures.value }
+        assertEquals(setOf("hello"), store.packages)
+
+        guest.holds = null
+        harness.onHost { feature.startRemove("hello") }
+        harness.awaitTrue("the removal") { feature.choices.value.packages.isEmpty() }
+        assertEquals(emptySet<String>(), store.packages)
     }
 
     /** The next guest's idle ending the wait would write this guest's selections into that guest's store. */
