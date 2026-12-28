@@ -64,7 +64,7 @@ class ForwardFeature(
     /** A monotonic clock in milliseconds. */
     private val now: () -> Long = SystemClock::elapsedRealtime,
     /** Shared across simultaneously connected guests to skip taken ports and name bind conflicts. */
-    private val registry: PortRegistry? = null
+    private val registry: PortRegistry = PortRegistry()
 ) : Feature {
     override val id = Wire.FEATURE_FORWARD
 
@@ -84,8 +84,8 @@ class ForwardFeature(
     /** The guest listeners offered as forwards this boot, and the user's answers. */
     val offers: StateFlow<ForwardOffers> = _offers.asStateFlow()
 
-    // What the offer notifications show; touched only on the host's thread.
-    private var noticed = ForwardOffers()
+    // This guest's offers as last posted; touched only on the host's thread.
+    private var posted = emptyList<PortOffer>()
 
     // The last attach's host, for answers while the agent restarts.
     @Volatile private var host: FeatureHost? = null
@@ -128,17 +128,18 @@ class ForwardFeature(
             }
         }
         scope.launch {
-            _offers.collect { after ->
-                val n = after.noticesSince(noticed)
-                val guest = host.guest.value
-                guard("withdrawing port offers") { notices.cancel(guest.id, n.cancel) }
-                if (n.post.isNotEmpty()) {
-                    val taken = after.takenPhonePorts(module) + registry?.takenTcpPorts(guest.id).orEmpty()
-                    val offers = withContext(Dispatchers.IO) { n.post.map { PortOffer(guest, it.port, pickPhonePort(it.phoneFrom, it.lan, taken), it.lan, it.failure) } }
-                    guard("offering ports") { notices.post(offers) }
-                }
+            // It takes back the phone ports that the last guest's offers named.
+            closed?.join()
+            // Another guest's forward may have taken a port that an offer names.
+            combine(_offers, host.guest, registry.owners) { o, guest, _ -> o to guest }.collect { (o, guest) ->
+                val open = o.offers.values.filter { it.state == ForwardOffers.State.OFFERED }
+                guard("withdrawing port offers") { notices.cancel(guest.id, posted.map { it.port } - open.map { it.port }.toSet()) }
+                val phone = promise(guest.id, open)
+                val offers = open.map { PortOffer(guest, it.port, phone[it.port], it.lan, it.failure) }
+                val new = offers - posted.toSet()
+                if (new.isNotEmpty()) guard("offering ports") { notices.post(new) }
                 // Last: what an agent restart cuts off is still to be offered.
-                noticed = after
+                posted = offers
             }
         }
         scope.launch {
@@ -153,6 +154,12 @@ class ForwardFeature(
         }
     }
 
+    /** [PortRegistry.promise] for [guest], whose own forwards' ports none gets. */
+    private suspend fun promise(guest: String, open: Collection<ForwardOffers.Offer>): Map<Int, Int> {
+        val taken = _offers.value.takenPhonePorts(module)
+        return withContext(Dispatchers.IO) { registry.promise(guest, open, taken) }
+    }
+
     /** Applies [fw], of which [session] are allowed offers, retrying while some can't listen. */
     private suspend fun keep(fw: List<Forward>, session: List<Forward>, host: FeatureHost) {
         val dialer = host.dialer
@@ -162,7 +169,7 @@ class ForwardFeature(
         if (dialer == null) return
         // A session forward that can't listen goes back to an offer rather than into the retries.
         for (f in session.filter { forwards.failure(it) != null }) {
-            val holder = registry?.ownerOf(f.hostPort, f.udp, guest.id)
+            val holder = registry.ownerOf(f.hostPort, f.udp, guest.id)
             val reason = if (holder != null) "Phone port ${f.hostPort} is in use by ${holder.name}." else "Phone port ${f.hostPort} couldn't listen."
             _offers.update { it.bindFailed(f.guestPort, f.hostPort, reason) }
         }
@@ -178,12 +185,11 @@ class ForwardFeature(
 
     private suspend fun applyForwards(fw: List<Forward>, dialer: dev.nickolaj.pocketnix.agent.AgentDialer?, guest: GuestRecord): List<String> = withContext(Dispatchers.IO) {
         val raw = forwards.apply(fw, dialer)
-        registry?.update(guest, forwards.allListening())
-        val reg = registry ?: return@withContext raw
+        registry.update(guest, forwards.allListening())
         val failures = forwards.failures()
         if (failures.isEmpty()) return@withContext raw
         failures.map { (f, msg) ->
-            val holder = reg.ownerOf(f.hostPort, f.udp, guest.id)
+            val holder = registry.ownerOf(f.hostPort, f.udp, guest.id)
             if (holder != null) {
                 val port = if (f.udp) "udp port ${f.hostPort}" else "port ${f.hostPort}"
                 "forward ${f.name}: $port is in use by ${holder.name}"
@@ -206,13 +212,13 @@ class ForwardFeature(
             before?.join()
             guard("closing the forwards") {
                 _errors.value = forwards.apply(emptyList(), null)
-                if (guestId != null) registry?.clear(guestId)
+                if (guestId != null) registry.clear(guestId)
                 listening.value = forwards.listening()
             }
         }
         _offers.value = ForwardOffers()
-        if (guestId != null) guard("withdrawing port offers") { notices.cancel(guestId, ForwardOffers().noticesSince(noticed).cancel) }
-        noticed = ForwardOffers()
+        if (guestId != null) guard("withdrawing port offers") { notices.cancel(guestId, posted.map { it.port }) }
+        posted = emptyList()
     }
 
     override fun dump(): List<String> = listOf(
@@ -220,13 +226,14 @@ class ForwardFeature(
     ) + forwards.problems()
 
     /**
-     * Answers guest [port]'s offer: allowing picks its phone port
-     * ([pickPhonePort]) and makes it a session forward, which listens once
+     * Answers guest [port]'s offer: allowing makes it a session forward on the
+     * phone port its notice names ([PortRegistry.promise]), which listens once
      * the forwards are applied; dismissing hides it for the rest of the boot.
      * Throws when the port isn't offered, no phone port is free (which the
      * offer then says), or an Allow was for [shownLan] and the offer now says
-     * otherwise: its notification has been replaced, to be answered anew. So
-     * it does for an answer meant for [guest], when that isn't the active one.
+     * otherwise, or its phone port is another's by now: its notification has been
+     * replaced, to be answered anew. So it does for an answer meant for [guest],
+     * when that isn't the active one.
      */
     suspend fun answerOffer(port: Int, allow: Boolean, shownLan: Boolean? = null, guest: String? = null) {
         if (guest != null && guest != host?.guest?.value?.id) error("that offer of port $port was another guest's")
@@ -240,13 +247,18 @@ class ForwardFeature(
         if (shownLan != null && shownLan != offer.lan) error("guest port $port's offer changed")
         if (port !in o.listening) error("nothing listens on guest port $port")
         val module = module
+        val id = host?.guest?.value?.id ?: error("no guest offers port $port")
+        val told = shownLan?.let { posted.find { it.port == port }?.phonePort }
         // Another Allow may take the picked port while this one probes: pick again then.
         repeat(ALLOW_ATTEMPTS) {
-            val taken = _offers.value.takenPhonePorts(module) + registry?.takenTcpPorts(host?.guest?.value?.id).orEmpty()
-            val phone = withContext(Dispatchers.IO) { pickPhonePort(offer.phoneFrom, offer.lan, taken) }
+            val phone = promise(id, _offers.value.offers.values.filter { it.state == ForwardOffers.State.OFFERED || it.port == port })[port]
             if (phone == null) {
                 _offers.update { it.allowFailed(port, "No phone port from ${offer.phoneFrom} up is free.") }
                 error("no phone port from ${offer.phoneFrom} up is free")
+            }
+            if (told != null && phone != told) {
+                _offers.update { it.allowFailed(port, "Phone port $told is in use by now.") }
+                error("phone port $told is in use by now")
             }
             var allowed = false
             _offers.update { s -> s.allowUnlessTaken(port, phone, module, offer.lan)?.also { allowed = true } ?: s.also { allowed = false } }

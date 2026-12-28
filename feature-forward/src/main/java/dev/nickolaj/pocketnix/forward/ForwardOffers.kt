@@ -40,9 +40,6 @@ data class ForwardOffers(
         val phoneFrom: Int get() = wanted ?: port
     }
 
-    /** The posts and cancels that take the offer notifications from one value to the next. */
-    data class Notices(val post: List<Offer>, val cancel: List<Int>)
-
     /**
      * Takes in a snapshot of [ports]. A new port is offered; an offered one
      * that left is withdrawn; a dismissed one stays dismissed. An allowed one
@@ -133,16 +130,6 @@ data class ForwardOffers(
 
     /** The phone ports a new session forward must not pick: [module] TCP forwards' and allowed ones'. */
     fun takenPhonePorts(module: List<Forward>): Set<Int> = module.filter { !it.udp }.map { it.hostPort }.toSet() + offers.values.mapNotNull { it.phonePort }
-
-    /** The notifications to post (new offers, or ones with a new failure) and to cancel, going from [before] to this. */
-    fun noticesSince(before: ForwardOffers): Notices {
-        val post = offers.values.filter { o ->
-            val b = before.offers[o.port]
-            o.state == State.OFFERED && (b?.state != State.OFFERED || b.failure != o.failure || b.lan != o.lan || b.wanted != o.wanted)
-        }
-        val cancel = before.offers.values.filter { it.state == State.OFFERED && offers[it.port]?.state != State.OFFERED }.map { it.port }
-        return Notices(post.sortedBy { it.port }, cancel.sorted())
-    }
 
     /** One `port=<guest> state=<offered|dismissed|allowed> phone=<port|->` line per known port, ascending. */
     fun describe(): List<String> = offers.values.sortedBy { it.port }.map { "port=${it.port} state=${it.state.name.lowercase()} phone=${it.phonePort ?: "-"}" }

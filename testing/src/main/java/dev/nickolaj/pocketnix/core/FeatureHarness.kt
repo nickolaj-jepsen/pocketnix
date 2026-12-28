@@ -35,8 +35,14 @@ class FeatureHarness : Closeable {
     val running = MutableStateFlow(true)
     private val detachSeen = DetachSeen()
 
-    /** Hosts [features] on an engine with [capabilities] and connects to [dialer]'s agent; pushes no feature takes go to [unhandled]. */
-    fun start(dialer: AgentDialer, features: List<Feature>, capabilities: EngineCapabilities = EngineCapabilities.REMOTE, unhandled: (JSONObject) -> Unit = {}): Features {
+    /** Hosts [features] for [guest] on an engine with [capabilities] and connects to [dialer]'s agent; pushes no feature takes go to [unhandled]. */
+    fun start(
+        dialer: AgentDialer,
+        features: List<Feature>,
+        capabilities: EngineCapabilities = EngineCapabilities.REMOTE,
+        guest: StateFlow<GuestRecord> = MutableStateFlow(GuestRecord.Local("test", "avf")),
+        unhandled: (JSONObject) -> Unit = {}
+    ): Features {
         val host = Features(
             scope,
             listOf(detachSeen) + features,
@@ -44,7 +50,7 @@ class FeatureHarness : Closeable {
             { dialer.takeIf { running.value } },
             running,
             MutableStateFlow(capabilities),
-            MutableStateFlow(GuestRecord.Local("test", "avf")),
+            guest,
             AppInfo("0.0.0", debug = true),
             DefaultKnobs,
             MutableStateFlow(false),

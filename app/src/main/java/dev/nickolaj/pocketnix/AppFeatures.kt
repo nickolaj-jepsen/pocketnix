@@ -225,8 +225,8 @@ internal class AppFeatures(
     private val guest: () -> GuestRecord = { guests.active.value },
     /** Shared process-wide notification feature, when running multiple concurrent sessions. */
     private val sharedNotify: NotifyFeature? = null,
-    /** Shared port ledger across concurrent sessions; null for isolated tests. */
-    private val portRegistry: PortRegistry? = null,
+    /** Shared port ledger across concurrent sessions; its own if omitted. */
+    private val portRegistry: PortRegistry = PortRegistry(),
     /** Where the offers of every session show; its own if omitted. */
     offerNotices: OfferNotices? = null,
     /** Whether this session's guest is currently focused; gates clipboard sync and the recent apps on the home screen. */

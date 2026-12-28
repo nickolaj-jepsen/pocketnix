@@ -25,4 +25,12 @@ class PortRegistryTest {
         assertEquals(emptySet<Int>(), registry.takenTcpPorts(excludingGuest = desk.id))
         assertNull(registry.ownerOf(8080, udp = false, excludingGuest = desk.id))
     }
+
+    @Test
+    fun aRenamedGuestStillGivesItsPortsBack() {
+        val registry = PortRegistry()
+        registry.update(desk, listOf(Forward("web", 8080, 8080, lan = false)))
+        registry.update(desk.copy(name = "Work"), emptyList())
+        assertNull(registry.ownerOf(8080, udp = false))
+    }
 }

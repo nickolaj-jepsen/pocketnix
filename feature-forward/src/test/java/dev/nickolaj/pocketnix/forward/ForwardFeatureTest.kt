@@ -8,11 +8,13 @@ import dev.nickolaj.pocketnix.agent.PortListeners
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import java.io.DataInputStream
+import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CountDownLatch
@@ -266,6 +268,100 @@ class ForwardFeatureTest {
         assertEquals(ForwardOffers.State.OFFERED, feature.offers.value.offers[port]?.state)
         harness.onHost { feature.answerOffer(port, allow = true, guest = GuestRecord.LOCAL_ID) }
         assertEquals(ForwardOffers.State.ALLOWED, feature.offers.value.offers[port]?.state)
+    }
+
+    /** A guest of its own beside [harness]'s, whose offers are on the same [board] and forwards in the same [registry]. */
+    private inner class Beside(name: String, private val board: OfferNotices, registry: PortRegistry) : AutoCloseable {
+        val record = MutableStateFlow<GuestRecord>(GuestRecord.Remote(name.lowercase(), name, GuestRecord.Transport.SSH, "h", 22, "me", "", null))
+        val pushes = LinkedBlockingQueue<JSONObject>()
+        private val host = FeatureHarness()
+        val feature = ForwardFeature(PortForwards("test"), board, host.scope, registry = registry)
+
+        init {
+            val agent = FakeAgent { c ->
+                if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+                    c.send(JSONObject().put("type", Wire.TYPE_CONFIG))
+                    while (true) c.send(pushes.take())
+                }
+            }.also { agents += it }
+            host.start(agent.dialer, listOf(feature), guest = record)
+        }
+
+        fun offer(port: Int): PortOffer? = board.shown.value.find { it.isOf(record.value.id, port) }
+
+        /** What the notice says Allow opens for [port], once it does. */
+        fun named(port: Int): Int {
+            host.awaitTrue("the offer of $port") { offer(port) != null }
+            return offer(port)!!.phonePort!!
+        }
+
+        fun allow(port: Int) = host.onHost { feature.answerOffer(port, allow = true, shownLan = false) }
+
+        fun await(what: String, condition: () -> Boolean) = host.awaitTrue(what, condition)
+
+        override fun close() = host.close()
+    }
+
+    private fun board(): OfferNotices = OfferNotifications(FakeContext(File("unused")))
+
+    @Test
+    fun twoHostsOffersOfOnePortNameThePhonePortsTheyOpen() {
+        val port = freePort()
+        val board = board()
+        val registry = PortRegistry()
+        Beside("Laptop", board, registry).use { laptop ->
+            Beside("Desk", board, registry).use { desk ->
+                laptop.pushes.put(listeners(false, port))
+                desk.pushes.put(listeners(false, port))
+                val named = listOf(laptop.named(port), desk.named(port))
+                assertEquals("each names its own", 2, named.toSet().size)
+
+                laptop.allow(port)
+                laptop.await("the first forward") { laptop.feature.listeningForwards().isNotEmpty() }
+                assertEquals("the other offer still says", named[1], desk.named(port))
+                desk.allow(port)
+                desk.await("the second forward") { desk.feature.listeningForwards().isNotEmpty() }
+                assertEquals(named, listOf(laptop, desk).map { it.feature.listeningForwards().single().hostPort })
+            }
+        }
+    }
+
+    @Test
+    fun anOfferNamesAnotherPhonePortOnceAnotherHostListensOnIts() {
+        val port = freePort()
+        val registry = PortRegistry()
+        Beside("Desk", board(), registry).use { desk ->
+            desk.pushes.put(listeners(false, port))
+            assertEquals(port, desk.named(port))
+            registry.update(GuestRecord.Local("Pixel", "avf"), listOf(Forward("web", 80, port, lan = false)))
+            desk.await("another phone port") { desk.offer(port)?.phonePort != port }
+        }
+    }
+
+    /** Another app took it, which nothing tells the app of before the Allow. */
+    @Test
+    fun anAllowOfAPhonePortInUseByNowOpensNoOther() {
+        val port = freePort()
+        Beside("Desk", board(), PortRegistry()).use { desk ->
+            desk.pushes.put(listeners(false, port))
+            assertEquals(port, desk.named(port))
+            ServerSocket(port, 1, bindAddress(lan = false)).use {
+                assertTrue(runCatching { desk.allow(port) }.isFailure)
+                desk.await("the offer to name another") { desk.offer(port)?.let { it.failure != null && it.phonePort != port } == true }
+                assertTrue(desk.feature.listeningForwards().isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aRenamedHostsOffersHaveItsNewName() {
+        val port = freePort()
+        Beside("Desk", board(), PortRegistry()).use { desk ->
+            desk.pushes.put(listeners(false, port))
+            desk.named(port)
+            desk.record.value = (desk.record.value as GuestRecord.Remote).copy(name = "Work")
+            desk.await("the new name") { desk.offer(port)?.guest?.name == "Work" }
+        }
     }
 
     /** Records each offer's guest port, phone port and address as the notification would say them. */
