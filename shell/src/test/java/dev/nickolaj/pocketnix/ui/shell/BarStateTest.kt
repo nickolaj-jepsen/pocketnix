@@ -52,7 +52,7 @@ class BarStateTest {
         val s = strip("a", "b", focus = on(0)).copy(recent = listOf(ColumnId(0), ColumnId(1)))
         val entries = mapOf(entry("a"), entry("b"))
         assertEquals("Overview", overviewLabel(barState(s, entries, overview = false)))
-        assertEquals("Last used window", overviewLabel(barState(s, entries, overview = true)))
+        assertEquals("Last used page", overviewLabel(barState(s, entries, overview = true)))
         assertEquals("Close overview", overviewLabel(barState(s.copy(recent = listOf(ColumnId(0))), entries, overview = true)))
     }
 
@@ -62,7 +62,7 @@ class BarStateTest {
         val entries = mapOf(entry("a"), entry("b"))
         val open = barState(s, entries, overview = false, list = true)
         assertEquals("Title of b", open.swap)
-        assertEquals("Last used window", listLabel(open))
+        assertEquals("Last used page", listLabel(open))
         assertEquals("List all pages", listLabel(barState(s, entries, overview = false)))
         assertEquals("nowhere to go", null, barState(s.copy(recent = listOf(ColumnId(0))), entries, overview = false, list = true).swap)
     }

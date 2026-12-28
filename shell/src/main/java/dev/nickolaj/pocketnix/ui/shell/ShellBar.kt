@@ -369,7 +369,7 @@ internal fun overviewLabel(state: BarState): String = when {
 /** What a tap on the title does now. */
 internal fun listLabel(state: BarState): String = if (state.swap != null) LAST_USED else LIST_PAGES
 
-private const val LAST_USED = "Last used window"
+private const val LAST_USED = "Last used page"
 private const val LIST_PAGES = "List all pages"
 
 /** The bar's button over a page with the whole screen, and the menu's entry. */
@@ -391,8 +391,7 @@ private fun barAccessibility(state: BarState, actions: BarActions, list: Boolean
 @Composable
 private fun TickRow(state: BarState, modifier: Modifier = Modifier, scale: Float = 1f) {
     val colors = MaterialTheme.colorScheme
-    val what = if (state.overview || state.at == state.pages - 1) "Page" else "Column"
-    Canvas(modifier.height((TICK_DOT * scale).dp).clearAndSetSemantics { contentDescription = "$what ${state.at + 1} of ${state.pages}" }) {
+    Canvas(modifier.height((TICK_DOT * scale).dp).clearAndSetSemantics { contentDescription = "Page ${state.at + 1} of ${state.pages}" }) {
         val unit = scale.dp.toPx()
         val spots = state.spots(size.width / unit)
         for (s in spots) {
