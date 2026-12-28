@@ -274,11 +274,14 @@ internal class GuestSession(
 
     /** Asks this host's guest to reboot; its engine boots it again, into the default generation. */
     fun reboot() {
+        fun tell(why: String?) = guard("saying why there's no reboot") { Toast.makeText(app, "${record.value.name} didn't reboot: $why", Toast.LENGTH_LONG).show() }
+        // It may have gone while the question stood.
+        if (control.link.value !is ControlChannel.Link.Up) return tell("it isn't answering")
         scope.launch {
             runSuspendCatching { control.call(JSONObject().put("type", Wire.TYPE_REBOOT)) }.onFailure { e ->
                 Log.w(TAG, "reboot: ${e.message}")
                 // Any other failure is mostly the link's end, which the reboot itself brings.
-                if (e is AgentException) guard("saying why there's no reboot") { Toast.makeText(app, "${record.value.name} didn't reboot: ${e.message}", Toast.LENGTH_LONG).show() }
+                if (e is AgentException) tell(e.message)
             }
         }
     }

@@ -70,6 +70,7 @@ fun UpdatesDialog(
     onBack: (() -> Unit)? = null
 ) {
     val updates by control.updates.collectAsState()
+    val link by control.link.collectAsState()
     val scope = rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
     val host by hostState.collectAsState()
@@ -131,7 +132,7 @@ fun UpdatesDialog(
                             Divider()
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Part of the last change waits for a reboot.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                                TextButton(enabled = !u.rebootCuts, onClick = { asking = Asking(rebootQuestion(), "Reboot", destructive = true, yes = reboot) }) { Text("Reboot") }
+                                TextButton(enabled = link is ControlChannel.Link.Up && !u.rebootCuts, onClick = { asking = Asking(rebootQuestion(), "Reboot", destructive = true, yes = reboot) }) { Text("Reboot") }
                             }
                         }
                         if (u.log.isNotEmpty() && (u.busy || u.error != null)) Log(u.log)
