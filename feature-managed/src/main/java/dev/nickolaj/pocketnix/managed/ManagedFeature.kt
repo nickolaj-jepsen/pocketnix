@@ -255,25 +255,28 @@ class ManagedFeature(
      */
     suspend fun rebuild(sel: Selections, confirm: (suspend (Plan) -> Boolean)?): String? {
         store.selections = sel
-        val outcome = try {
+        return try {
             if (writeSelections(control(), sel).optBoolean("changed")) store.rebuildPending = true
-            checkAndApply(::runOp, confirm, release.pin)
+            update(confirm)
         } catch (e: IOException) {
-            UpdateOutcome.Failed(e.message ?: e.toString())
+            e.message ?: e.toString()
         }
+    }
+
+    /**
+     * Checks for and applies an update, as [rebuild] does without new
+     * selections (see [checkAndApply]). Returns why it failed, or null (also
+     * when [confirm] said no). One that's done applied [store]'s selections
+     * too: the last connect or [rebuild] wrote them into the flake it builds.
+     */
+    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? {
+        val outcome = checkAndApply(::runOp, confirm, release.pin)
         if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null) {
             store.rebuildPending = false
             _syncError.value = null
         }
         return outcome.error
     }
-
-    /**
-     * Checks for and applies an update, as [rebuild] does without new
-     * selections (see [checkAndApply]). Returns why it failed, or null (also
-     * when [confirm] said no).
-     */
-    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = checkAndApply(::runOp, confirm, release.pin).error
 
     /**
      * Sends an update request of [type] ([generation] for switch-generation,

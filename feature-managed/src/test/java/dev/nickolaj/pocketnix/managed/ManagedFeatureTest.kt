@@ -70,8 +70,9 @@ class ManagedFeatureTest {
      * A managed guest's control stream: it answers selections as changed
      * when they are, and runs each updater request as go/internal/agent's
      * Updater does, pushing its busy state and then idle. It starts with
-     * [has] written; a check finds [plan]'s update; an apply waits for
-     * [applying] before it ends; [busy] holds it busy until [becomeIdle].
+     * [has] written; a check finds [plan]'s update; an apply stops short of
+     * building what that has unless allowed to, and else waits for [applying]
+     * before it ends; [busy] holds it busy until [becomeIdle].
      */
     private class Guest(private val plan: Plan?, has: Selections? = null, private val busy: Boolean = false) {
         val requests = LinkedBlockingQueue<JSONObject>()
@@ -136,9 +137,14 @@ class ManagedFeatureTest {
                         op++
                         c.send(updates("switching", listOf("building ${plan?.builds.orEmpty().joinToString()}")))
                         c.send(ack(req))
-                        applying.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        available = null
-                        c.send(updates("idle"))
+                        val builds = JSONArray(plan?.builds.orEmpty())
+                        if (builds.length() > 0 && !req.optBoolean("allowBuilds")) {
+                            c.send(updates("idle").put("error", "would build on the phone: $builds").put("blocked", JSONObject().put("download", 0).put("builds", builds)))
+                        } else {
+                            applying.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            available = null
+                            c.send(updates("idle"))
+                        }
                     }
 
                     Wire.TYPE_PACKAGE_ADD -> {
@@ -208,6 +214,24 @@ class ManagedFeatureTest {
         assertEquals(Wire.TYPE_PACKAGE_ADD, add?.getString("type"))
         assertEquals("ripgrep", add?.getJSONArray("packages")?.getString(0))
         harness.awaitTrue("the rebuild to finish") { !store.rebuildPending }
+    }
+
+    /** The System sheet's Update, after a connect's rebuild that stopped short of compiling. */
+    @Test
+    fun anUpdateAppliesWhatAConnectsRebuildDidNot() {
+        val guest = Guest(Plan(1_000, listOf("portal-1.0"))).apply { applying.countDown() }
+        val store = Store(selections = Selections("alice", setOf("gui")), rebuildPending = true)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        harness.awaitTrue("the rebuild to stop") { feature.syncError.value != null }
+
+        assertNull(runBlocking { feature.update { false } })
+        assertNotNull("a no to compiling applies nothing", feature.syncError.value)
+        assertTrue(store.rebuildPending)
+
+        assertNull(runBlocking { feature.update { true } })
+        assertNull(feature.syncError.value)
+        assertFalse(store.rebuildPending)
     }
 
     /** The next guest's idle ending the wait would write this guest's selections into that guest's store. */
