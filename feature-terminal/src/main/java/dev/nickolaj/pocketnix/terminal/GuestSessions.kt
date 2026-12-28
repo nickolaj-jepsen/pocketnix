@@ -140,7 +140,7 @@ class GuestSessions(
         if (!firstTab() || anyRunning()) return
         val shell = Tab.Kind.Pty(defaultProfile())
         // Else each restart of the agent would leave a dead page. No full-screen program's: its text would go with its screen.
-        val left = tabs.open().filter { it.kind == shell && it.ended && it.session?.cutOff == true && !it.model.alternateScreen }.maxByOrNull { it.lastUsed }
+        val left = tabs.open().filter { it.kind == shell && it.ended && it.session?.cutOff == true && !it.model.alternateScreen && tabs.hasNewEngine(it) }.maxByOrNull { it.lastUsed }
         if (left == null) {
             open(shell, null, Origin.First)
         } else {

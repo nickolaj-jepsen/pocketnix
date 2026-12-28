@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.Origin
 import dev.nickolaj.pocketnix.engine.ConsoleLog
+import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -32,7 +33,9 @@ import org.junit.Test
 class GuestSessionsTest {
     private val harness = FeatureHarness()
     private val guests = mutableListOf<FakeGuest>()
-    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test")
+
+    @Volatile private var tabEngine: TerminalEngine = TermuxEngine
+    private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { tabEngine })
 
     @Volatile private var guestId = "A"
 
@@ -634,6 +637,18 @@ class GuestSessionsTest {
                 guest.nextPty()
                 harness.awaitTrue("the session's id") { it.agentId.isNotEmpty() }
                 lose(it)
+            }
+        }
+        assertEquals(listOf(Origin.User, Origin.First), left)
+    }
+
+    /** The model can't change its engine, and "Engine for new terminals" is what the person went for. */
+    @Test
+    fun aPageOfAnotherEngineThanNewTerminalsGetIsNotStartedAgain() {
+        val left = afterLeaving { guest ->
+            opened(guest).also {
+                lose(it)
+                tabEngine = FakeEngine("another")
             }
         }
         assertEquals(listOf(Origin.User, Origin.First), left)

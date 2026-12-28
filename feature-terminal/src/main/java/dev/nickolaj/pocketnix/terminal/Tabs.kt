@@ -84,6 +84,9 @@ class Tabs(
     /** What runs a new terminal tab; asked at each. */
     private val tabEngine: () -> TerminalEngine = { engine }
 ) {
+    /** Whether [tab] has the engine that a new one would get. */
+    fun hasNewEngine(tab: Tab): Boolean = tab.engine.id == tabEngine().id
+
     /** The views tabs show in, while a screen has any. */
     val surfaces = TerminalSurfaces()
 
