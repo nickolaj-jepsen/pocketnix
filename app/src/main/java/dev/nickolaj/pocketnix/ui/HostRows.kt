@@ -72,7 +72,9 @@ internal data class HostFacts(
     val jobs: JobRunner.Standing = JobRunner.Standing(),
     /** What the watch of a machine has to say, if anything. */
     val watch: String? = null,
-    val sharesFolders: Boolean = false
+    val sharesFolders: Boolean = false,
+    /** The record a machine that's up is connected by. */
+    val connectedBy: GuestRecord.Remote? = null
 )
 
 /** What the rows do that have no menu entry. */
@@ -116,7 +118,7 @@ private fun vmRows(f: HostFacts, does: HostActions, folders: HostRow?): List<Hos
 
 private fun machineRows(f: HostFacts, guest: GuestRecord.Remote, does: HostActions, folders: HostRow?): List<HostRow> {
     val (its, others) = f.settings.partition { it.remoteOnly }
-    return listOf(HostRow.Link("Name and address", addressOf(guest), run = does.edit)) + its.map { HostRow.Setting(it) } +
+    return listOf(HostRow.Link("Name and address", addressLine(guest, f.connectedBy), run = does.edit)) + its.map { HostRow.Setting(it) } +
         listOfNotNull(HostRow.Switch("Notifications while disconnected", f.watch, guest.watch, does.watch), folders) + others.map { HostRow.Setting(it) } +
         HostRow.Link("Remove…", opens = false, destroys = true, run = does.remove)
 }

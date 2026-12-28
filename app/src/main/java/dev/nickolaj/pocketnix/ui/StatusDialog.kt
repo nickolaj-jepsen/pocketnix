@@ -44,13 +44,15 @@ internal data class StatusFacts(
     /** What the engine launched with, null before a launch or for a remote. */
     val launched: Launched? = null,
     /** How long the agent has answered, null while it doesn't. */
-    val agentUpMs: Long? = null
+    val agentUpMs: Long? = null,
+    /** [guest] with the address it is connected at. */
+    val at: GuestRecord = guest
 )
 
 /** The sheet's rows, label to value, in order; a fact that doesn't apply has no row. */
 internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildList {
     add("Host" to f.guest.name)
-    add("Where" to where(f.guest, f.engineId))
+    add("Where" to where(f.at, f.engineId))
     add("State" to statusText(f.status, f.guest.name))
     f.status.failure?.cause?.let { add("Cause" to it) }
     add(

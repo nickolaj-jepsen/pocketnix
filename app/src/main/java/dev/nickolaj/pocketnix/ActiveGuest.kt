@@ -236,6 +236,9 @@ class ActiveGuest(
         return connectionTo(g)
     }
 
+    /** The record that machine [id] is connected by, which an edit since hasn't changed; null while it's off. */
+    fun connectedBy(id: String): GuestRecord.Remote? = remotes[id]?.takeIf { it.engine.state.value.up() }?.record as? GuestRecord.Remote
+
     /** Whether guest [id] is currently stopping. */
     fun stoppingOf(id: String): StateFlow<Boolean> = combine(stoppingIds, _stopping, guest, localStopping) { ids, activeStop, cur, locStop ->
         id in ids || (id == cur.id && activeStop) || (id == GuestRecord.LOCAL_ID && locStop)

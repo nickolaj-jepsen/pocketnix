@@ -349,7 +349,8 @@ class AppUi(
     /** What the status sheet shows of [s] now. */
     internal fun statusFacts(s: GuestSession): StatusFacts {
         val engine = s.engine.value
-        return StatusFacts(s.record.value, s.status.value, engine.id, s.control.link.value, launched = engine.launched, agentUpMs = upFor(s))
+        val record = s.record.value
+        return StatusFacts(record, s.status.value, engine.id, s.control.link.value, launched = engine.launched, agentUpMs = upFor(s), at = vm.active.connectedBy(s.id) ?: record)
     }
 
     /** How long [s]'s agent has answered, in ms; null while it doesn't. */

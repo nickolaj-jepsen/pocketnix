@@ -221,7 +221,7 @@ private fun HostCard(
                     }
                 }
                 Text(statusLine, color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(guestDetail(guest), color = colors.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(guestDetail(guest, vm.active.connectedBy(guest.id)), color = colors.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (up) {
                 IconButton(
@@ -303,13 +303,19 @@ private fun AppKey(vm: Vm) {
     }
 }
 
-private fun guestDetail(g: GuestRecord): String = when (g) {
+private fun guestDetail(g: GuestRecord, connectedBy: GuestRecord.Remote?): String = when (g) {
     is GuestRecord.Local -> "The VM on this phone"
-    is GuestRecord.Remote -> "${g.transport.name.lowercase()} ${addressOf(g)}"
+    is GuestRecord.Remote -> "${g.transport.name.lowercase()} ${addressLine(g, connectedBy)}"
 }
 
 /** Where [g] is reached, and as whom. */
 internal fun addressOf(g: GuestRecord.Remote): String = "${if (g.user.isEmpty()) "" else "${g.user}@"}${g.host}:${g.port}"
+
+/** [addressOf] [g], and from when on if the record it is [connectedBy] has another. */
+internal fun addressLine(g: GuestRecord.Remote, connectedBy: GuestRecord.Remote?): String {
+    val address = addressOf(g)
+    return if (connectedBy == null || addressOf(connectedBy) == address) address else "$address, from the next connect"
+}
 
 /** [g] with the fields' values, null while one can't be stored. */
 internal fun editedGuest(g: GuestRecord, name: String, host: String, port: String, user: String, socketPath: String): GuestRecord? {

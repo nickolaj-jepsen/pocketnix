@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.ui.KnobForm
+import dev.nickolaj.pocketnix.ui.statusDetails
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CompletableDeferred
@@ -228,6 +229,18 @@ class HostBehindTest {
         assertNull(rig.vm.active.removeFailed.value)
         assertEquals(machine, rig.vm.active.guest.value.id)
         copied.complete(Unit)
+    }
+
+    @Test
+    fun aMachineIsWhereItWasConnectedToThoughItsAddressWasEditedSince() {
+        val machine = vmBehindDesk()
+        val s = rig.vm.sessionOf(machine)!!
+        fun where() = rig.onMain { statusDetails(rig.vm.appUi.statusFacts(s)) }.toMap().getValue("Where")
+        rig.onMain { rig.vm.active.edit((s.record.value as GuestRecord.Remote).copy(host = "new.lan")) }
+        assertTrue(where(), "127.0.0.1:${desk.port}" in where())
+        rig.onMain { rig.vm.stopGuest(machine) }
+        rig.await("the disconnect") { s.state.value == VmState.Stopped }
+        assertTrue(where(), "new.lan:${desk.port}" in where())
     }
 
     // --- Where a sheet leads ---

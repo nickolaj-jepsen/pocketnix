@@ -114,7 +114,7 @@ private fun hostFacts(vm: Vm, s: GuestSession, guest: GuestRecord, up: Boolean, 
     val features = remember(s, inputs) { s.settings.lastFeatures }
     val place = SettingsPlace(capabilities.localDisk, features, runsVms = local !is Verdict.CantRunHere)
     val settings = remember(s, inputs, place) { vm.settingsRows(s).filter { it.section == SettingsSection.HOST }.shown(place, s.settings::visible) }
-    return HostFacts(guest, entries, settings, updates, checkpoint, jobs, watch, showsHostFolders(place))
+    return HostFacts(guest, entries, settings, updates, checkpoint, jobs, watch, showsHostFolders(place), vm.active.connectedBy(s.id))
 }
 
 private fun actionsOn(vm: Vm, s: GuestSession): HostActions = HostActions(

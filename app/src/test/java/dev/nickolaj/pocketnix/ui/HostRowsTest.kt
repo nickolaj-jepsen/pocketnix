@@ -122,7 +122,10 @@ class HostRowsTest {
 
     @Test
     fun aMachinesAddressStandsUnderItsRow() {
-        assertEquals("nick@10.0.0.2:22", hostSections(HostFacts(desk)).row("Name and address").detail)
+        fun under(connectedBy: GuestRecord.Remote?) = hostSections(HostFacts(desk, connectedBy = connectedBy)).row("Name and address").detail
+        assertEquals("nick@10.0.0.2:22", under(null))
+        assertEquals("another name is no other address", "nick@10.0.0.2:22", under(desk.copy(name = "desk")))
+        assertEquals("nick@10.0.0.2:22, from the next connect", under(desk.copy(host = "10.0.0.1")))
     }
 
     @Test
