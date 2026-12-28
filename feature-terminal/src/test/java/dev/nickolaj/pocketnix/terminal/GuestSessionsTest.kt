@@ -159,7 +159,7 @@ class GuestSessionsTest {
             tab.drainOutput()
             tab.model.transcript(TerminalModel.Screen.ACTIVE).lines().count { it == "out" } == 2
         }
-        assertEquals(listOf("out", "[${PtyEnd.Lost(kept = true).text(TabSession.SOME_HOST)}]", "[Connected again]", "out"), transcript(tab).lines())
+        assertEquals(listOf("out", "[Connection to the host lost", "Press Enter to try again]", "[Connected again]", "out"), transcript(tab).lines())
         val other = harness.onHost { ptyTabs().last() }
         awaitShown(other, "out")
         assertEquals("nothing was lost here", listOf("out"), transcript(other).lines())

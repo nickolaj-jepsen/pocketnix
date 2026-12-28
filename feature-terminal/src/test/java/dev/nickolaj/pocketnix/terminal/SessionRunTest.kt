@@ -300,7 +300,7 @@ class SessionRunTest {
         assertEquals("Process completed - press Enter to close", words(null, null))
         assertEquals("Process completed (code 3) - press Enter to close", words(3, null))
         assertEquals("Process completed (signal 9) - press Enter to close", words(-9, null))
-        assertEquals("the reason says itself what Enter does", "why", words(3, "why"))
+        assertEquals("the reason says itself what Enter does", "why\r\nenter", words(3, "why\nenter"))
     }
 
     @Test

@@ -552,7 +552,7 @@ class TerminalWindowsTest {
     private fun assertEnterTriesAgain(tab: Tab) = harness.onHost {
         active = null
         val text = tab.model.transcript(TerminalModel.Screen.ACTIVE)
-        assertTrue(text, text.endsWith("press Enter to try again]"))
+        assertTrue(text, text.endsWith("Press Enter to try again]"))
         val controller = TerminalController(ContextWrapper(null), tabs, settings, Modifiers(), 1f).apply {
             create()
             onReopen = ui::reopen

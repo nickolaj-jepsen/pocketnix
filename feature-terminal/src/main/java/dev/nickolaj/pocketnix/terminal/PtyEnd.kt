@@ -59,7 +59,5 @@ sealed interface PtyEnd {
     }
 }
 
-private fun PtyEnd.enter() = if (kept) " - press Enter to try again" else PRESS_ENTER_TO_CLOSE
-
-/** What Enter does in a terminal that is over ([TerminalController.enter]). */
-internal const val PRESS_ENTER_TO_CLOSE = " - press Enter to close"
+// On a line of its own: with a host's name before it, it doesn't fit beside that on a phone.
+private fun PtyEnd.enter() = if (kept) "\nPress Enter to try again" else "\nPress Enter to close"

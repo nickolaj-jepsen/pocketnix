@@ -198,7 +198,7 @@ internal class SessionRun(
             a.backend.start(size[0], size[1], size[2], size[3], a)
         } catch (e: Exception) {
             Log.e(TAG, "the backend's start failed", e)
-            a.onExit(null, "The session didn't start: ${e.message}$PRESS_ENTER_TO_CLOSE")
+            a.onExit(null, "The session didn't start: ${e.message}\nPress Enter to close")
         }
     }
 
@@ -352,7 +352,7 @@ internal class SessionRun(
         guarded("aborting a sequence") { engine.abortSequence() }
         guarded("ending a hold") { engine.endHold() }
         guarded("going below the text") { show(engine.toTextEnd()) }
-        show("\r\n[${exit.reason ?: "${describe(exit.status)}$PRESS_ENTER_TO_CLOSE"}]")
+        show("\r\n[${exit.reason?.replace("\n", "\r\n") ?: "${describe(exit.status)} - press Enter to close"}]")
         screenShown()
         tell { finished() }
     }
