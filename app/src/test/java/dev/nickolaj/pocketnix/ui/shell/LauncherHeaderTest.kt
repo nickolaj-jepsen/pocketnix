@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.BANNER_AGENT_LATE
 import dev.nickolaj.pocketnix.BANNER_FAILED
 import dev.nickolaj.pocketnix.BANNER_HOST_KEY
 import dev.nickolaj.pocketnix.BANNER_NOT_CONNECTED
+import dev.nickolaj.pocketnix.BANNER_SLOW_BOOT
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Light
@@ -186,6 +187,10 @@ class LauncherHeaderTest {
         val shown = overConsole(listOf(Banner(BANNER_FAILED, "refused"), late))
         assertEquals(listOf(BANNER_AGENT_LATE to listOf("Boot menu")), shown.map { b -> b.id to b.actions.map { it.label } })
     }
+
+    /** It takes the room of the first lines of the boot that the page is there to show. */
+    @Test
+    fun theConsolesPageHasNoNoteAboutASlowBoot() = assertEquals(emptyList<Banner>(), overConsole(listOf(Banner(BANNER_SLOW_BOOT, "slow"))))
 
     @Test
     fun noBannerOffersWhatThePageHasAButtonFor() {

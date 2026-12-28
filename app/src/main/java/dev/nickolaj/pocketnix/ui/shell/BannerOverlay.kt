@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.ACTION_CONSOLE
 import dev.nickolaj.pocketnix.BANNER_FAILED
+import dev.nickolaj.pocketnix.BANNER_SLOW_BOOT
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.WindowKind
@@ -50,5 +51,8 @@ internal fun BannerOverlay(vm: Vm, modifier: Modifier = Modifier) {
     }
 }
 
-/** What of [banners] the console's own page shows: it says itself why the VM failed, under where a banner would lie. */
-internal fun overConsole(banners: List<Banner>): List<Banner> = banners.filter { it.id != BANNER_FAILED }.map { b -> b.copy(actions = b.actions.filter { it.label != ACTION_CONSOLE }) }
+/**
+ * What of [banners] the console's own page shows: it says itself why the VM failed, under where a banner would lie, and the
+ * lines of a slow boot need the room more than the note about it, which the launcher has too.
+ */
+internal fun overConsole(banners: List<Banner>): List<Banner> = banners.filter { it.id != BANNER_FAILED && it.id != BANNER_SLOW_BOOT }.map { b -> b.copy(actions = b.actions.filter { it.label != ACTION_CONSOLE }) }
