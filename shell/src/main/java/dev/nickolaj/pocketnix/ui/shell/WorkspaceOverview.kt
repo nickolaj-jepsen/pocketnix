@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
@@ -74,6 +78,8 @@ internal fun WorkspaceOverview(
     val hasBottomPeekRoom = bottomRoomPx >= MIN_BOTTOM_PEEK_ROOM_DP * pxPerDp
     val showTopPeek = previous != null && hasTopPeekRoom
 
+    // The theme's line height is more than the rows have.
+    val text = LocalTextStyle.current.copy(lineHeight = 1.2.em)
     Box(modifier.fillMaxSize().graphicsLayer { alpha = opacity }) {
         // Peeking previous workspace at the top edge, sliding with [offsetPx].
         if (previous != null && hasTopPeekRoom) {
@@ -85,7 +91,7 @@ internal fun WorkspaceOverview(
                     .dragsHosts(onDrag, onRelease)
                     .graphicsLayer { translationY = offsetPx }
             ) {
-                PeekingWorkspaceRow(previous, onClick = { onSelect(previous.id) })
+                ProvideTextStyle(text) { PeekingWorkspaceRow(previous, onClick = { onSelect(previous.id) }) }
             }
         }
 
@@ -100,7 +106,7 @@ internal fun WorkspaceOverview(
                 .dragsHosts(onDrag, onRelease)
                 .graphicsLayer { translationY = offsetPx }
         ) {
-            ActiveWorkspaceHeader(current, onClick = onOpenHosts)
+            ProvideTextStyle(text) { ActiveWorkspaceHeader(current, onClick = onOpenHosts) }
         }
 
         // Peeking next workspace centered in the free space between the zoomed cards and [OverviewPane].
@@ -115,7 +121,7 @@ internal fun WorkspaceOverview(
                     .dragsHosts(onDrag, onRelease)
                     .graphicsLayer { translationY = offsetPx }
             ) {
-                PeekingWorkspaceRow(next, onClick = { onSelect(next.id) })
+                ProvideTextStyle(text) { PeekingWorkspaceRow(next, onClick = { onSelect(next.id) }) }
             }
         }
     }
@@ -137,6 +143,7 @@ private fun ActiveWorkspaceHeader(ws: WorkspaceSummary, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier
+            .height(ACTIVE_HEADER_DP.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClickLabel = "Manage hosts", onClick = onClick),
         shape = RoundedCornerShape(14.dp),
@@ -144,7 +151,7 @@ private fun ActiveWorkspaceHeader(ws: WorkspaceSummary, onClick: () -> Unit) {
         contentColor = colors.onSurface
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+            Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -162,6 +169,7 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
     Surface(
         Modifier
             .fillMaxWidth()
+            .height(PEEK_ROW_DP.dp)
             .alpha(PEEK_ALPHA)
             .clip(RoundedCornerShape(14.dp))
             .clickable(role = Role.Button, onClickLabel = "Switch to ${ws.name}", onClick = onClick),
@@ -170,7 +178,7 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
         contentColor = colors.onSurface
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
