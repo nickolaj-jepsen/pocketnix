@@ -1,10 +1,61 @@
 # Updates
 
 A guest you configure in your own flake never evaluates or builds Nix on the
-phone: every update arrives as a finished system path, from a build host, a
-URL your CI publishes, or both. A guest the app manages is the exception: it
-rebuilds its own flake (see [A managed guest](#a-managed-guest)). The app's
-System menu checks, updates, rolls back and lists generations.
+phone: every update arrives as a finished system path. You push it from a
+desktop with `nixos-rebuild`, as for any NixOS machine, or the guest pulls it from a
+build host, a URL your CI publishes, or both. A guest the app manages is the
+exception: it rebuilds its own flake (see [A managed guest](#a-managed-guest)).
+However a system arrived, the app's System menu shows it, rolls back and lists
+generations; checking and updating there need a source to pull from.
+
+## Pushing from a desktop
+
+```bash
+nixos-rebuild switch --flake .#phone --target-host alice@phone-usb --sudo --use-substitutes
+```
+
+The desktop evaluates and builds, and copies the result. With `--use-substitutes`
+the guest downloads what its caches have, so only the rest goes through ssh. The guest
+is any host ssh reaches: over the network, or over USB with `pocketnix ssh-proxy` as
+the ssh `ProxyCommand`:
+
+```
+Host phone-usb
+  User alice
+  HostKeyAlias phone
+  ProxyCommand pocketnix ssh-proxy
+```
+
+`pocketnix deploy` runs plain `ssh phone-usb`, so it needs that `User`; without
+one, pass `--host alice@phone-usb`. For the compositor it has to be the guest's
+session user, since deploy goes through `systemctl --user`.
+
+What you built carries no signature the guest knows, and its Nix takes such paths
+only from a trusted user. The template trusts its own:
+
+```nix
+nix.settings.trusted-users = ["alice"];
+```
+
+- That user can write anything into the store, as root can. It's no more than
+  `security.sudo.wheelNeedsPassword = false` gives them already. Where sudo asks for a
+  password, sign the paths instead (`nix store sign`) with a key in the guest's
+  `nix.settings.trusted-public-keys`, and add `--ask-sudo-password`. Install the
+  guest with the key already in its configuration: it takes no signed path before
+  it knows the key.
+- A guest installed without the setting refuses the push that brings it. Where sudo
+  asks for no password, copy that one system as root first, and `nixos-rebuild` finds
+  it there:
+
+  ```bash
+  sys=$(nix build --no-link --print-out-paths .#nixosConfigurations.phone.config.system.build.toplevel)
+  nix copy --no-check-sigs --substitute-on-destination --to 'ssh-ng://alice@phone-usb?remote-program=sudo%20-n%20/run/current-system/sw/bin/nix-daemon' "$sys"
+  ```
+
+To try a build of the agent without a new system, see [Deploying a dev build to a phone
+guest](development.md#deploying-a-dev-build-to-a-phone-guest).
+
+## Pulling from the phone
 
 ```mermaid
 flowchart TD
@@ -19,7 +70,7 @@ flowchart TD
   verify --> switch[nix-env --set + switch-to-configuration]
 ```
 
-## Sources
+### Sources
 
 ```nix
 pocketnix.guest.updates = {
@@ -45,7 +96,7 @@ programs.ssh.knownHosts.desktop.publicKey = "ssh-ed25519 ...";
 - An answer must be named `nixos-system-<host>-...`, and the fetched system's
   `etc/hostname` must match, before it becomes a generation.
 
-## The build host's side
+### The build host's side
 
 `nixosModules.buildHost` adds an untrusted user whose ssh key, per guest, can
 only build that guest's system and serve the copy. A stolen phone gets no
@@ -110,8 +161,8 @@ fetches it into a profile the next boot empties.
 
 ## Old generations
 
-After each boot, and after each switch, the agent deletes the system
-generations besides the running and the booted one that
+After each boot, and after each switch from the app, the agent deletes the system
+generations besides the running, the booted and the next to boot that
 `pocketnix.guest.updates.keepGenerations` doesn't keep (null keeps them all),
 and a managed guest's package profile generations beyond its current one and
 as many others. Then it collects the garbage and trims, which hands the space
@@ -158,37 +209,3 @@ an upgrade or anything else you may regret. There's one at a time.
   app's data. For that, see [Backup and restore](recovery.md).
 
 What it takes of the phone: [Storage](configuration.md#storage).
-
-## Pushing from a desktop
-
-`nixos-rebuild --target-host` reaches the guest over the network, or over USB
-with `pocketnix ssh-proxy` as the ssh `ProxyCommand`:
-
-```
-Host phone-usb
-  User alice
-  HostKeyAlias phone
-  ProxyCommand pocketnix ssh-proxy
-```
-
-`pocketnix deploy` runs plain `ssh phone-usb`, so it needs that `User`; without
-one, pass `--host alice@phone-usb`. For the compositor it has to be the guest's
-session user, since deploy goes through `systemctl --user`.
-
-nixos-rebuild copies the system as the ssh user, `--sudo` or not, and the
-guest's Nix trusts only root (`nix.settings.trusted-users`), so it refuses
-what you built on the desktop: those paths carry no signature it trusts.
-With passwordless sudo for that user, copy the system as root first, then
-switch; nixos-rebuild finds it already there:
-
-```bash
-sys=$(nix build --no-link --print-out-paths .#nixosConfigurations.phone.config.system.build.toplevel)
-nix copy --no-check-sigs --to 'ssh-ng://alice@phone-usb?remote-program=sudo%20-n%20/run/current-system/sw/bin/nix-daemon' "$sys"
-nixos-rebuild switch --flake .#phone --target-host alice@phone-usb --sudo
-```
-
-Otherwise sign the paths (`nix store sign`) with a key in the guest's
-`nix.settings.trusted-public-keys`, or make the user trusted, which lets it
-write anything into the store, as root can. To try a build of the agent
-without a new system, see [Deploying a dev build to a phone
-guest](development.md#deploying-a-dev-build-to-a-phone-guest).

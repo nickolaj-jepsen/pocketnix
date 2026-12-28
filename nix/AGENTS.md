@@ -38,9 +38,11 @@ that cross directories.
   Invalid argument`). `imageBuiltOn` gives x86_64 an image of its own, but
   `checks.aarch64-linux.base-boot` boots the aarch64-assembled one, so only an
   aarch64 builder (CI's aarch64 job) runs it.
-- The guest's Nix trusts only root, and even a root `nix-daemon` refuses paths
-  built on the desktop for lacking a trusted signature: copy them with
-  `nix copy --no-check-sigs` to a daemon run through sudo (`deployRemoteProgram`).
+- The guest's Nix trusts only root, unless `nix.settings.trusted-users` names the
+  user (the template's and the example's do), and even a root `nix-daemon` refuses
+  paths built on the desktop for lacking a trusted signature: copy them with
+  `nix copy --no-check-sigs` to a daemon run through sudo (`deployRemoteProgram`),
+  which works on any guest with passwordless sudo.
   In a store URL `%20` separates the remote program's words; `+` doesn't.
 - A `pocketnix deploy` drop-in copies the unit's ExecStart arguments as they
   were at deploy time: a switch that changes them (`agent.listen`, say) shows

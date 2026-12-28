@@ -135,9 +135,9 @@ in
         substituters = pkgs.lib.mkForce ["http://builder:5000"];
         trusted-public-keys = [cachePublic];
       };
-      # Two later systems for the update subtests, apart only in a marker file.
+      # Later systems for the update subtests, apart only in a marker file.
       system.build.next =
-        pkgs.lib.genAttrs ["1" "2"] (n:
+        pkgs.lib.genAttrs ["1" "2" "3"] (n:
           (extendModules {modules = [{environment.etc."pocketnix-test-generation".text = n;}];}).config.system.build.toplevel);
       networking.firewall.allowedTCPPorts = [9100];
       users.users.nixos.openssh.authorizedKeys.keys = [snakeOilPublicKey];
@@ -156,8 +156,8 @@ in
       specialisation.prune.configuration.pocketnix.guest.updates.keepGenerations = pkgs.lib.mkForce 0;
     };
 
-    # A build host (over ssh, for next.1) and a binary cache plus published
-    # path (for next.2) in one machine.
+    # A build host (over ssh, for next.1), a binary cache plus published path
+    # (for next.2) and a desktop that pushes (next.3) in one machine.
     nodes.builder = {nodes, ...}: let
       inherit (nodes.phone.system.build) next;
     in {
@@ -185,7 +185,7 @@ in
         mode = "0600";
       };
       environment.etc."pocketnix-next".source = next."1";
-      virtualisation.additionalPaths = [next."1" next."2"];
+      virtualisation.additionalPaths = [next."1" next."2" next."3"];
       services.nix-serve = {
         enable = true;
         # nix-serve (Perl) needs Nix's Perl bindings, which nixpkgs 26.11's Nix no longer has.
@@ -703,6 +703,24 @@ in
           u = json.loads(client.succeed(f"{A} switch-generation 2"))
           assert u["current"] == "${next."1"}", u
           phone.succeed("grep -qx 1 /etc/pocketnix-test-generation")
+
+      with subtest("a nixos-rebuild in the guest is what the agent then shows, with nothing stale on offer"):
+          u = json.loads(client.succeed(f"{A} update-check"))
+          assert u["available"] == "${next."2"}", u
+          phone.succeed("su - ${user} -c 'nixos-rebuild switch --sudo --store-path ${next."2"}'")
+          u = json.loads(client.succeed(f"{A} updates"))
+          assert u["current"] == "${next."2"}" and "available" not in u, u
+          assert phone.succeed("systemctl show -P MainPID pocketnix-agent") == pid
+
+      with subtest("a desktop's nixos-rebuild pushes a system that carries no signature"):
+          builder.succeed("install -m 600 ${snakeOilPrivateKey} /tmp/key")
+          builder.succeed(
+              "NIX_SSHOPTS='-i /tmp/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null' "
+              "timeout 600 nixos-rebuild switch --store-path ${next."3"} --target-host ${user}@${nodes.phone.networking.primaryIPAddress} --sudo </dev/null"
+          )
+          u = json.loads(client.succeed(f"{A} updates"))
+          assert u["current"] == "${next."3"}", u
+          phone.succeed("grep -qx 3 /etc/pocketnix-test-generation")
 
       with subtest("a switch prunes the generations besides the running and the booted one"):
           # The running system's twin with keepGenerations = 0: the agent reloads its config.

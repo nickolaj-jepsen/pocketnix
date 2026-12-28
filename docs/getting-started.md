@@ -193,6 +193,9 @@ ssh -p 2022 alice@127.0.0.1
 or use `pocketnix ssh-proxy` as an ssh `ProxyCommand` (see
 `pocketnix ssh-proxy -h`). A VPN in the guest, such as Tailscale, works too.
 
+From here on the guest updates like any NixOS machine, with
+`nixos-rebuild --target-host` ([Pushing from a desktop](updates.md#pushing-from-a-desktop)).
+
 ## A remote machine
 
 The agent and the compositor can run on another Linux machine instead of a

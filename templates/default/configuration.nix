@@ -13,6 +13,9 @@
     extraGroups = ["wheel"];
   };
   security.sudo.wheelNeedsPassword = false;
+  # For `nixos-rebuild --target-host`: Nix takes unsigned paths only from a trusted user.
+  # That is root's power, which sudo without a password already gives.
+  nix.settings.trusted-users = ["alice"];
   # Keys arrive with `pocketnix provision --inject /etc/ssh/authorized_keys.d/alice=<key.pub> --mode 0644`.
   services.openssh = {
     enable = true;
