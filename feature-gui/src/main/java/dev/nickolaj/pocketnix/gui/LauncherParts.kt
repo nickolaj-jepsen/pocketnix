@@ -169,7 +169,7 @@ internal class NixpkgsRunner(val gui: GuiSession, val guest: ManagedGuest, val o
         try {
             var u = guest.keep(pkg.attr, false)
             u.blocked?.let { plan -> if (ask.ask(plan)) u = guest.keep(pkg.attr, true) else return }
-            status = u.error ?: "${pkg.attr} is kept"
+            status = u.error ?: "${pkg.attr} is added"
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -201,10 +201,11 @@ internal fun NixpkgsResults(
     val kept = guest.kept
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("From nixpkgs", style = MaterialTheme.typography.titleSmall)
-        Text("Run fetches one for now; Keep installs it for good.", style = MaterialTheme.typography.bodySmall)
+        Text("Run fetches one for now; Add installs it for good.", style = MaterialTheme.typography.bodySmall)
         runner.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         failed?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (all == null && failed == null) Text("Loading the package list…", style = MaterialTheme.typography.bodySmall)
+        if (all != null && results.isEmpty()) Text("Nothing in nixpkgs matches.")
         for (p in results) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -212,7 +213,11 @@ internal fun NixpkgsResults(
                     if (p.description.isNotEmpty()) Text(p.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton(enabled = !runner.running, onClick = { scope.launch { runner.run(p) } }) { Text("Run") }
-                if (p.attr !in kept) TextButton(enabled = !runner.running, onClick = { scope.launch { runner.keep(p) } }) { Text("Keep") }
+                if (p.attr in kept) {
+                    Text("Added", Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                } else {
+                    TextButton(enabled = !runner.running, onClick = { scope.launch { runner.keep(p) } }) { Text("Add") }
+                }
             }
         }
     }

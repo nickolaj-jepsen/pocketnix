@@ -109,7 +109,7 @@ fun LauncherList(
             }
         }
         if (searches) {
-            LauncherSearch(query, { query = it }) {
+            LauncherSearch(query, { query = it }, placeholder = if (packages) "Search apps and packages" else SEARCH_APPS) {
                 // What nixpkgs has isn't opened this way: that would start a download.
                 gui.catalog.goTarget(query)?.let { app -> guard("launcher: open ${app.id}") { start(app, "", false) } } ?: focus.clearFocus()
             }
@@ -122,12 +122,12 @@ const val NO_MATCH = "No apps match."
 
 /** The search field for the guest's apps. With [onGo], which is unguarded, the keyboard has a Go key that calls it. */
 @Composable
-fun LauncherSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, onGo: (() -> Unit)? = null) {
+fun LauncherSearch(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, placeholder: String = SEARCH_APPS, onGo: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     TextField(
         value = query,
         onValueChange = onQuery,
-        placeholder = { Text("Search apps") },
+        placeholder = { Text(placeholder) },
         leadingIcon = { Canvas(Modifier.size(24.dp)) { searchGlyph(colors.onSurfaceVariant) } },
         trailingIcon = if (query.isEmpty()) {
             null
@@ -220,5 +220,6 @@ val TILE_ICON = 48.dp
 val TILE_SHAPE = RoundedCornerShape(16.dp)
 
 private const val MORE = "More"
+private const val SEARCH_APPS = "Search apps"
 private const val ICON_PART = 0.7f
 private const val DISABLED = 0.38f
