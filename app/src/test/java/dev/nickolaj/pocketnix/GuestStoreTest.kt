@@ -231,6 +231,13 @@ class GuestStoreTest {
     }
 
     @Test
+    fun theOldDefaultIsANameToChoose() {
+        val store = store()
+        store.edit(store.local.copy(name = "This phone"))
+        assertEquals("This phone", store().local.name)
+    }
+
+    @Test
     fun entriesItCantUseAreLeftOutAndTheRestKept() {
         store().put(desk)
         val list = JSONObject(File(files, "guests.json").readText())

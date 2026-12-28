@@ -82,12 +82,13 @@ class GuestStore(
             return null
         }
         val entries = json.optJSONArray("guests") ?: JSONArray()
+        val chosenNames = json.optInt("version") >= VERSION
         var local = defaultLocal
         val remotes = LinkedHashMap<String, GuestRecord.Remote>()
         var dropped = false
         for (i in 0 until entries.length()) {
             val o = entries.optJSONObject(i)
-            when (val r = o?.let { parse(it, defaultLocal) }) {
+            when (val r = o?.let { parse(it, defaultLocal, chosenNames) }) {
                 is GuestRecord.Local -> local = r
                 is GuestRecord.Remote -> if (remotes.putIfAbsent(r.id, r) != null) dropped = true
                 null -> dropped = true
@@ -260,7 +261,7 @@ class GuestStore(
 
     private fun save() {
         val o = JSONObject()
-            .put("version", 1)
+            .put("version", VERSION)
             .put("active", _active.value.id)
             .put("guests", JSONArray(_guests.value.map(::toJson)))
         val tmp = File(filesDir, "$FILE.tmp")
@@ -289,7 +290,10 @@ class GuestStore(
         /** The local record's name until the user changes it. */
         const val DEFAULT_LOCAL_NAME = "Phone VM"
 
-        /** What a list may hold as the default. */
+        /** The first list without [OLD_LOCAL_NAME] as the default. */
+        private const val VERSION = 2
+
+        /** What an older list may hold as the default. */
         private const val OLD_LOCAL_NAME = "This phone"
         private const val MAX_PORT = 65_535
         private val SAFE_ID = Regex("[a-z0-9][a-z0-9_-]{0,63}")
@@ -355,12 +359,15 @@ class GuestStore(
             }
         }
 
-        /** The record in [o], or null when it isn't one this app can use: a stored id goes into file names, so it's checked here. */
-        private fun parse(o: JSONObject, defaultLocal: GuestRecord.Local): GuestRecord? = when (o.optString("kind")) {
+        /**
+         * The record in [o], or null when it isn't one this app can use: a stored id goes into file names, so it's checked
+         * here. Without [chosenNames] the local one's may be [OLD_LOCAL_NAME] by default.
+         */
+        private fun parse(o: JSONObject, defaultLocal: GuestRecord.Local, chosenNames: Boolean): GuestRecord? = when (o.optString("kind")) {
             "local" -> if (o.optString("id") != GuestRecord.LOCAL_ID) {
                 null
             } else {
-                GuestRecord.Local(o.optString("name").takeIf { it.isNotEmpty() && it != OLD_LOCAL_NAME } ?: defaultLocal.name, o.optString("engine").ifEmpty { defaultLocal.engineId })
+                GuestRecord.Local(o.optString("name").takeIf { it.isNotEmpty() && (chosenNames || it != OLD_LOCAL_NAME) } ?: defaultLocal.name, o.optString("engine").ifEmpty { defaultLocal.engineId })
             }
 
             "remote" -> {
