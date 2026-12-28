@@ -29,7 +29,8 @@ own.
 - The list and icons are cached, so the launcher and home screen icons work with the
   VM off. Tapping an app boots the VM. The launcher shows how far it is; a home
   screen icon shows a splash until the window opens. An app that the launcher has on its
-  way waits while the VM is off, and opens after the next start.
+  way waits while the VM is off, and opens after the next start. A splash that fails over
+  the host rather than the app has **Open pocketnix**, which leads to the launcher.
 - While `gui.enable` is off the launcher names it. A [managed
   guest](updates.md#a-managed-guest) has a button there to its switch instead.
 

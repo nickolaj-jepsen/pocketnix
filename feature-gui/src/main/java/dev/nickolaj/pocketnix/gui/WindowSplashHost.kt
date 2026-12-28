@@ -120,7 +120,7 @@ internal class WindowSplashHost(
         val app = gui.catalog.app(target.app)
         val label = app?.label ?: target.app
         val icon = app?.let(iconBitmap)
-        val v = SplashView(activity, onCancel = ::cancelLaunch, onRetry = ::startLaunch, onClose = activity::finishAndRemoveTask)
+        val v = SplashView(activity, onCancel = ::cancelLaunch, onOpenApp = ::openPocketnix, onRetry = ::startLaunch, onClose = activity::finishAndRemoveTask)
         v.app(label, icon)
         splash = v
         activity.setContentView(v)
@@ -141,7 +141,7 @@ internal class WindowSplashHost(
             LaunchGuest.Active -> {}
 
             LaunchGuest.Gone -> {
-                splash?.show(SplashStatus("This app's machine was removed from pocketnix.", failed = true))
+                splash?.show(SplashStatus("This app's machine was removed from pocketnix.", failed = true, needsApp = true))
                 return
             }
 
@@ -160,7 +160,7 @@ internal class WindowSplashHost(
     /** Switches focus to [to] without closing other hosts' sessions, then retries the launch. */
     private fun switchAndLaunch(to: GuestRecord) {
         activity.guestLifecycle.switchBlocked()?.let { why ->
-            splash?.show(SplashStatus(why, failed = true))
+            splash?.show(SplashStatus(why, failed = true, needsApp = true))
             return
         }
         splash?.show(SplashStatus("Switching to ${to.name}…"))
@@ -168,7 +168,7 @@ internal class WindowSplashHost(
             if (activity.guestLifecycle.activateAndWait(to.id, activity.featureHost.guest)) {
                 startLaunch()
             } else {
-                splash?.show(SplashStatus(activity.guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true))
+                splash?.show(SplashStatus(activity.guestLifecycle.switchBlocked() ?: "${to.name} can't be switched to.", failed = true, canRetry = true, needsApp = true))
             }
         }
     }
@@ -220,6 +220,12 @@ internal class WindowSplashHost(
             gui.raiseLaunched(window, opened, watching = isStarted())
             activity.finishAndRemoveTask()
         }
+    }
+
+    /** Leaves the launch for pocketnix, whose launcher says what's wrong with the host and has the buttons for it. */
+    private fun openPocketnix() {
+        activity.startActivity(activity.mainActivityIntent().addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT).putExtra(EXTRA_LAUNCHER, true))
+        cancelLaunch()
     }
 
     private fun cancelLaunch() {

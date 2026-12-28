@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.gui
 
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import org.json.JSONObject
@@ -236,6 +237,14 @@ class LaunchesTest {
         assertTrue(status(vm = VmPhase.Refused("too old")).failed)
         // A failure the launch reported wins over a VM that stopped since.
         assertFalse(status(vm = VmPhase.Stopped, launch = LaunchState.Failed(LaunchState.UNKNOWN, "")).canRetry)
+    }
+
+    @Test
+    fun theSplashLeadsToPocketnixForWhatIsTheHostsToPutRight() {
+        val hosts = listOf(status(vm = VmPhase.Stopped), status(vm = VmPhase.Failed("no disk")), status(vm = VmPhase.Refused("too old")), status(gui = false), cantStart(GuestRecord.Local("Phone", "avf")))
+        assertEquals(emptyList<SplashStatus>(), hosts.filterNot { it.needsApp })
+        val launches = listOf(LaunchState.UNKNOWN, LaunchState.EXEC, LaunchState.TIMEOUT, LaunchState.CLOSED, LaunchState.SWITCHED).map { status(launch = LaunchState.Failed(it, "")) }
+        assertEquals(emptyList<SplashStatus>(), (launches + status(ready = false) + status()).filter { it.needsApp })
     }
 
     @Test

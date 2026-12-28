@@ -19,13 +19,17 @@ import dev.nickolaj.pocketnix.core.EXTRA_NOTICE
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.gui.EXTRA_LAUNCHER
 import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW
 import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW_GUEST
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.shell.AppShellHost
+import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
+import dev.nickolaj.pocketnix.ui.shell.StripEvent
+import dev.nickolaj.pocketnix.ui.shell.Target
 import dev.nickolaj.pocketnix.ui.shell.isFresh
 import dev.nickolaj.pocketnix.ui.shell.windowLink
 import kotlinx.coroutines.flow.drop
@@ -71,6 +75,7 @@ class MainActivity : ComponentActivity() {
         if (isFresh(saved != null, intent.flags)) {
             openWindow(intent)
             openVmSettings(intent)
+            openLauncher(intent)
         }
     }
 
@@ -79,6 +84,7 @@ class MainActivity : ComponentActivity() {
         openTab(intent)
         openWindow(intent)
         openVmSettings(intent)
+        openLauncher(intent)
         guestNotificationOpened(intent)
         cameForward(intent)
     }
@@ -178,6 +184,15 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_VM_SETTINGS)
         LimiterKills.dismiss(this)
         vm.appUi.showVmSettings()
+    }
+
+    /** The splash of an app that can't open sends the person to the launcher. */
+    private fun openLauncher(intent: Intent) = guard("a splash's way to the launcher") {
+        val asked = intent.getBooleanExtra(EXTRA_LAUNCHER, false)
+        intent.removeExtra(EXTRA_LAUNCHER)
+        if (!asked) return@guard
+        vm.strip.send(StripEvent.Go(Target.Launcher, By.USER))
+        shell?.closeOverview()
     }
 
     /** After the page that [intent] names has the focus. */

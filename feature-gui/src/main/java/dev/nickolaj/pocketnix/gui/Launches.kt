@@ -195,8 +195,11 @@ internal suspend fun GuestLifecycle.activateAndWait(to: String, active: StateFlo
     return true
 }
 
-/** What a launch's splash says, and whether it ended without a window. */
-data class SplashStatus(val text: String, val failed: Boolean = false, val canRetry: Boolean = false)
+/**
+ * What a launch's splash says, and whether it ended without a window. With [needsApp] what's wrong is the host's, which
+ * pocketnix shows and can put right.
+ */
+data class SplashStatus(val text: String, val failed: Boolean = false, val canRetry: Boolean = false, val needsApp: Boolean = false)
 
 /**
  * The option that turns desktop apps on, of the module that a guest this phone [boots] has, or a machine: null for a guest
@@ -215,7 +218,7 @@ fun guiOff(option: String?): String = "Desktop apps are off." + option?.let { " 
 fun appGone(name: String, host: String): String = "$name is no longer on $host."
 
 /** The splash when [host] still needs something before it can start. */
-fun cantStart(host: GuestRecord): SplashStatus = SplashStatus("${if (host is GuestRecord.Local) "The VM can't start" else "Can't connect to ${host.name}"} yet: pocketnix shows what's missing.", failed = true)
+fun cantStart(host: GuestRecord): SplashStatus = SplashStatus("${if (host is GuestRecord.Local) "The VM can't start" else "Can't connect to ${host.name}"} yet: pocketnix shows what's missing.", failed = true, needsApp = true)
 
 /** Why [name]'s launch on [host] ended without a window. */
 fun launchFailed(name: String, host: String, why: LaunchState.Failed): SplashStatus = when (why.reason) {
@@ -243,11 +246,11 @@ fun splashStatus(
 ): SplashStatus = when {
     launch is LaunchState.Failed -> launchFailed(name, host, launch)
     launch.ended -> SplashStatus("Opening $name…")
-    guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true)
-    guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true)
+    guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true, needsApp = true)
+    guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true, needsApp = true)
     guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
     guest.phase !is VmPhase.Running -> SplashStatus(guest.long)
-    guiEnabled == false -> SplashStatus(guiOff(guiOption), failed = true)
+    guiEnabled == false -> SplashStatus(guiOff(guiOption), failed = true, needsApp = true)
     !guiReady -> SplashStatus("Getting $name's screen ready…")
     else -> SplashStatus("Starting $name…")
 }

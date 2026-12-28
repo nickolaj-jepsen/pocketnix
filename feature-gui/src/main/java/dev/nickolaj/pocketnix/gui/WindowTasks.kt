@@ -22,6 +22,9 @@ const val EXTRA_WINDOW = "dev.nickolaj.pocketnix.extra.WINDOW"
 /** On the main activity's intent: the guest owning [EXTRA_WINDOW]. */
 const val EXTRA_WINDOW_GUEST = "dev.nickolaj.pocketnix.extra.WINDOW_GUEST"
 
+/** On the main activity's intent: go to the launcher, which shows what keeps the active guest from opening an app. */
+const val EXTRA_LAUNCHER = "dev.nickolaj.pocketnix.extra.LAUNCHER"
+
 /** What Android has of the guest's windows: their tasks, their notifications and the main screen. */
 internal interface WindowTasks {
     /** The user is looking at pocketnix; only then does Android let it start an activity. */

@@ -24,7 +24,7 @@ import dev.nickolaj.pocketnix.feature.gui.R
  * splash cleanly while matching the Material 3 shell.
  */
 @SuppressLint("ViewConstructor")
-internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {
+internal class SplashView(context: Context, onCancel: () -> Unit, onOpenApp: () -> Unit, onRetry: () -> Unit, onClose: () -> Unit) : LinearLayout(context) {
     private val surface = dynamicColor(system.system_surface_dark, Color.BLACK)
     private val iconTile = dynamicColor(system.system_surface_container_high_dark, Color.rgb(0x20, 0x20, 0x24))
     private val onSurface = dynamicColor(system.system_on_surface_dark, Color.WHITE)
@@ -36,6 +36,7 @@ internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () ->
     private val status = TextView(context)
     private val progress = ProgressBar(context)
     private val cancel = button(context.getString(android.R.string.cancel), onSurfaceVariant, onCancel)
+    private val openApp = button("Open pocketnix", primary, onOpenApp)
     private val retry = button("Try again", primary, onRetry)
     private val close = button("Close", onSurfaceVariant, onClose)
 
@@ -71,6 +72,8 @@ internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () ->
         progress.indeterminateTintList = ColorStateList.valueOf(primary)
         addView(progress, LayoutParams(dp(32), dp(32)).apply { topMargin = dp(24) })
 
+        // On a line of its own: a narrow screen has no room for it beside the others.
+        addView(openApp, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
         val buttons = LinearLayout(context).apply {
             gravity = Gravity.CENTER
             addView(cancel)
@@ -90,6 +93,7 @@ internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () ->
         status.text = s.text
         progress.visibility = if (s.failed) GONE else VISIBLE
         cancel.visibility = if (s.failed) GONE else VISIBLE
+        openApp.visibility = if (s.needsApp) VISIBLE else GONE
         retry.visibility = if (s.failed && s.canRetry) VISIBLE else GONE
         close.visibility = if (s.failed) VISIBLE else GONE
     }
