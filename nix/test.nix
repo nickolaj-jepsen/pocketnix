@@ -327,8 +327,9 @@ in
 
       with subtest("guest programs notify, open and copy through the app"):
           client.succeed(f"systemd-run --unit=events sh -c '{A} events > /tmp/events'")
-          # Refused until the events stream is connected.
-          phone.wait_until_succeeds("runuser -u nixos -- pocketnix-guest notify --title build 'all done'", timeout=30)
+          # The ports snapshot greets a new stream. Until then an earlier subtest's would take the notification.
+          client.wait_until_succeeds("grep -q port-listeners /tmp/events", timeout=30)
+          phone.succeed("runuser -u nixos -- pocketnix-guest notify --title build 'all done'")
           client.wait_until_succeeds("grep '\"title\":\"build\"' /tmp/events | grep '\"body\":\"all done\"' >/dev/null", timeout=30)
           phone.succeed("runuser -u nixos -- xdg-open https://nixos.org")
           client.wait_until_succeeds("grep -q '\"url\":\"https://nixos.org\"' /tmp/events", timeout=30)
