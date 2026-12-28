@@ -384,12 +384,12 @@ class ActiveGuest(
     }
 
     /**
-     * Boots or connects the active guest; a stop in progress finishes first, as does [holdDisk],
+     * Boots or connects the active guest; a stop in progress finishes first, as does [holdDisk] of the local VM,
      * and one that's up is left alone.
      */
     fun start(prepare: (VmEngine) -> Unit = {}) {
-        if (_diskHeld.value) {
-            afterHold = prepare
+        if (guest.value is GuestRecord.Local) {
+            startLocal(prepare)
             return
         }
         if (_stopping.value) {
@@ -399,15 +399,9 @@ class ActiveGuest(
             }
             return
         }
-        startNow(prepare)
-    }
-
-    private fun startNow(prepare: (VmEngine) -> Unit) {
-        val e = engine.value
-        if (e.state.value.up()) return
-        if (guest.value is GuestRecord.Local && !mayBoot()) return
-        // An edit made while it was connected, or a change to what runs the local guest.
-        if (guest.value != connection.value.record || (guest.value is GuestRecord.Local && e !== local)) reconnect()
+        if (engine.value.state.value.up()) return
+        // An edit made while it was connected.
+        if (guest.value != connection.value.record) reconnect()
         val now = engine.value
         prepare(now)
         boot(now)
@@ -418,7 +412,7 @@ class ActiveGuest(
         if (id == guest.value.id) return start(prepare)
         val g = store.find(id) ?: return
         if (g is GuestRecord.Local) {
-            startLocal()
+            startLocal(prepare)
             return
         }
         val remote = g as GuestRecord.Remote
@@ -467,38 +461,56 @@ class ActiveGuest(
     }
 
     /**
-     * Starts the local VM and nothing else, whichever guest is active; a stop of it in progress finishes first, as does [holdDisk].
+     * Starts the local VM and nothing else, whichever guest is active, [prepare] coming first; a stop of it in progress
+     * finishes before that, as does [holdDisk], whose last start with a [prepare] is the one that counts.
      *
      * @return false when it's up already, or may not boot
      */
-    fun startLocal(): Boolean {
+    fun startLocal(prepare: ((VmEngine) -> Unit)? = null): Boolean {
         if (_diskHeld.value) {
-            afterHold = afterHold ?: {}
+            afterHold = prepare ?: afterHold ?: {}
             return true
         }
         if (!local.capabilities.power) return false
         if (localGoingDown()) {
             scope.launch {
-                combine(localStopping, _stopping) { _, _ -> localGoingDown() }.first { !it }
-                startLocal()
+                localSettled()
+                startLocal(prepare)
             }
             return true
         }
+        return bootLocal(prepare ?: {})
+    }
+
+    private fun bootLocal(prepare: (VmEngine) -> Unit): Boolean {
         if (local.state.value.up() || !mayBoot()) return false
         // What runs it may be another since, and the app follows the engine it's connected to.
-        if (engine.value !== local) followLocalEngine()
+        followLocalEngine()
+        prepare(local)
         boot(local)
         return true
+    }
+
+    /** Stops the local VM at once, as its agent may be what's broken, and boots it again after [prepare], whichever guest is active. */
+    fun restartLocal(prepare: (VmEngine) -> Unit) {
+        scope.launch {
+            val e = local
+            if (e.state.value.up()) {
+                e.forceStop()
+                e.state.first { !it.up() }
+            }
+            startLocal(prepare)
+        }
     }
 
     /**
      * Stops the active guest and no other: gracefully where the app has power
      * over it, a hard stop following if it can't or doesn't in time; a remote
      * just disconnects, its machine and a local VM behind it staying up.
-     * Under [holdDisk], which stops the VM itself, it stays off after it.
+     * Under [holdDisk], which stops the VM itself, that one stays off after it.
      */
     fun stop() {
-        if (_diskHeld.value) {
+        if (_diskHeld.value && guest.value is GuestRecord.Local) {
             afterHold = null
             return
         }
@@ -509,6 +521,8 @@ class ActiveGuest(
 
     /** The local VM is being stopped, so a start of it waits. */
     fun localGoingDown() = localStopping.value || (_stopping.value && guest.value is GuestRecord.Local)
+
+    private suspend fun localSettled() = combine(localStopping, _stopping) { _, _ -> localGoingDown() }.first { !it }
 
     /**
      * Stops the local VM and nothing else, whichever guest is active: [ask] has its agent power it off, or says with false
@@ -527,7 +541,11 @@ class ActiveGuest(
         while (!ended() && othersStop()) {
             combine(e.state, localBoots, _diskHeld, _stopping, localStopping) { _, _, _, _, _ -> ended() || !othersStop() }.first { it }
         }
-        if (ended()) return
+        if (!ended()) takeLocalDown(e, ask)
+    }
+
+    /** Ends the VM on [e], the local engine, by [ask] or hard, and returns once it's down. */
+    private suspend fun takeLocalDown(e: VmEngine, ask: suspend () -> Boolean) {
         localStopping.value = true
         if (guest.value is GuestRecord.Local) _stopping.value = true
         try {
@@ -544,40 +562,38 @@ class ActiveGuest(
     private suspend fun stopActive() {
         try {
             val e = engine.value
-            powerDown(e) { askPoweroff(e) }
+            powerDown(e) { askPoweroff(e, guest.value.id) }
         } finally {
             _stopping.value = false
         }
     }
 
     /**
-     * Runs [work] on the local VM's disk with the VM down, which it is stopped for, and after that starts the VM again if it
-     * was up, also when this fails. A [start] meanwhile waits for that too, and a [stop] leaves it off. With [claim], [work]
-     * has the disk to itself ([DiskClaim]); without, a VM that was stopped hard may still be ending, and writing.
+     * Runs [work] on the local VM's disk with the VM down, whichever guest is active: it is stopped for that, and started
+     * again after it if it was up, also when this fails. A start of it meanwhile waits for that too, and a stop leaves it
+     * off. With [claim], [work] has the disk to itself ([DiskClaim]); without, a VM that was stopped hard may still be
+     * ending, and writing.
      *
      * [work]'s false is a disk that mustn't boot: nothing starts then.
      *
-     * @throws IllegalStateException when the disk is held already or the active guest is a remote
+     * @throws IllegalStateException when the disk is held already
      * @throws IOException when the disk isn't free in [diskFreeWaitMs], without [work] having run
      */
     suspend fun holdDisk(claim: Boolean, work: suspend () -> Boolean) {
         check(!_diskHeld.value) { "The VM's disk is busy. Try again when that's done." }
-        check(guest.value is GuestRecord.Local) { "Another host is in front. Go to ${store.local.name} first." }
         _diskHeld.value = true
         afterHold = null
         var bootable = true
         try {
             // A VM found in another process only since the app connected is the one to stop, or the wait for its end is for ever.
             followLocalEngine()
-            if (local.state.value.up() && !_stopping.value) afterHold = {}
+            if (local.state.value.up() && !localGoingDown()) afterHold = {}
             // Nothing else keeps the process while the VM is off.
             keepAlive()
-            if (_stopping.value) _stopping.first { !it }
-            if (local.state.value.up()) {
-                _stopping.value = true
-                stopActive()
-            }
-            local.state.first { !it.up() }
+            localSettled()
+            val e = local
+            if (e.state.value.up()) takeLocalDown(e) { askPoweroff(e, GuestRecord.LOCAL_ID) }
+            e.state.first { !it.up() }
             if (claim) claimDisk()
             bootable = work()
         } finally {
@@ -585,7 +601,7 @@ class ActiveGuest(
                 // Before the start, which would find its disk taken.
                 if (claim) withContext(NonCancellable + Dispatchers.IO) { disk.letGo() }
                 val next = afterHold
-                if (bootable && next != null) startNow(next)
+                if (bootable && next != null) bootLocal(next)
             } finally {
                 // After it, or the service would end between, and Android may refuse a new one from the background.
                 _diskHeld.value = false
@@ -622,27 +638,15 @@ class ActiveGuest(
         }
     }
 
-    /** [powerDown]'s ask of the active guest, which runs on [e]. */
-    private suspend fun askPoweroff(e: VmEngine): Boolean {
+    /** [powerDown]'s ask of guest [id], which runs on [e]. */
+    private suspend fun askPoweroff(e: VmEngine, id: String): Boolean {
         if (!e.capabilities.power) return false
-        val ch = controlOf(guest.value.id)
+        val ch = controlOf(id)
         if (e.ownProcess) {
             // Its VM may be one this process has only just found running, and its agent about to be reached.
             withTimeoutOrNull(REACH_MS) { combine(ch.link, e.state) { link, s -> link != ControlChannel.Link.Down || !s.up() }.first { it } }
         }
         return ch.link.value is ControlChannel.Link.Up && ch.request(Wire.TYPE_POWEROFF)
-    }
-
-    /** Stops the active guest at once (its agent may be what's broken), then runs [then]. */
-    fun forceStop(then: () -> Unit) {
-        scope.launch {
-            val e = engine.value
-            if (e.state.value.up()) {
-                e.forceStop()
-                e.state.first { !it.up() }
-            }
-            then()
-        }
     }
 
     /** Stores an edit of [record], whose pin stays the store's; a connected remote takes it at its next start. */

@@ -249,11 +249,17 @@ class HoldDiskTest {
         assertTrue("which leaves the first its disk", rig.active.diskHeld.value)
     }
 
+    /** [HostBehindTest] has the VM stopped and started again behind one. */
     @Test
-    fun aRemotesDiskIsntTheAppsToHold() {
+    fun aRemoteInFrontIsNoPartOfTheHold() {
         rig.store.put(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null))
-        rig.onHost { rig.active.activate("desk") }
-        assertTrue(Hold().end() is IllegalStateException)
-        assertEquals(emptyList<String>(), events)
+        rig.onHost { rig.active.activate("desk", connect = false) }
+        val hold = Hold()
+        hold.awaitWork()
+        rig.onHost { rig.active.start() }
+        rig.await("the remote's start, which waits for nothing") { rig.active.state.value == VmState.Running }
+        assertTrue(rig.active.diskHeld.value)
+        assertNull(hold.end())
+        assertEquals("the VM was off and stays so", listOf("take", "work", "let go"), events)
     }
 }

@@ -413,12 +413,14 @@ class Vm internal constructor(
     fun start(bootMenu: Boolean = false) {
         // Started for a job already, it's the user's from here on.
         if (active.guest.value is GuestRecord.Local) jobs.claim()
-        active.start { e ->
-            if (bootMenu && e.capabilities.bootMenu) {
-                localSession.parts.showConsole()
-                BootMenu(console, scope).tap()
-            }
-        }
+        active.start { e -> if (bootMenu) showBootMenu(e) }
+    }
+
+    /** Has the VM that's about to boot on [e] stop at its boot menu, and goes to the console, where that is. */
+    private fun showBootMenu(e: VmEngine) {
+        if (!e.capabilities.bootMenu) return
+        localSession.parts.showConsole()
+        BootMenu(console, scope).tap()
     }
 
     /** Boots or connects guest [id], whether focused or not. */
@@ -489,8 +491,11 @@ class Vm internal constructor(
     /** [VmService] reports that it runs in the foreground. */
     fun serviceStarted() = keeper.serviceStarted()
 
-    /** Stops the VM at once (its agent may be what's broken) and boots it into the boot menu. */
-    fun restartWithBootMenu() = active.forceStop { start(bootMenu = true) }
+    /** Stops the phone's VM at once, whichever host is in front, as its agent may be what's broken, and boots it into the boot menu. */
+    fun restartWithBootMenu() = active.restartLocal { e ->
+        jobs.claim()
+        showBootMenu(e)
+    }
 
     /** Whether the guests can start: what every way of starting one but a scripted [start] goes by. */
     val readiness = Readiness(app, active, runnable, scope, combine(localSession.parts.setup, settings.flow(KnobRegistry.forceNoAvf)) { _, _ -> })

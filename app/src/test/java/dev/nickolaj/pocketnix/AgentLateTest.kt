@@ -81,7 +81,7 @@ class AgentLateTest {
                 end.countDown()
                 rig.await("the loss") { rig.vm.status.value.phase == VmPhase.Lost }
 
-                rig.onMain { rig.vm.active.forceStop {} }
+                rig.onMain { rig.local.forceStop() }
                 rig.bootSilently()
                 rig.await("the next boot") { rig.vm.status.value.phase == VmPhase.Booting }
             }
