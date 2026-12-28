@@ -94,7 +94,7 @@ fun SetupCard(modifier: Modifier = Modifier, emulatedNote: String? = null) {
         // `provision` is adb and AVF's grants, which a phone without AVF needn't have.
         if (emulatedNote == null) {
             Text(
-                "Or bring your own NixOS flake from a computer: `pocketnix provision --image …`.",
+                "Or bring your own NixOS flake from a computer: pocketnix provision --image …",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant
             )

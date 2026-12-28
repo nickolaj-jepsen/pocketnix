@@ -22,7 +22,7 @@ object DiskImage {
     const val REQUIREMENT = "disk.image"
 
     /** An engine that boots this disk needs it to exist. */
-    fun requirement(context: Context) = Requirement(REQUIREMENT, file(context).exists(), "Set up a disk image in pocketnix, or run `pocketnix provision --image …`.", "A NixOS disk")
+    fun requirement(context: Context) = Requirement(REQUIREMENT, file(context).exists(), "Set up a disk image in pocketnix, or run on a computer: pocketnix provision --image …", "A NixOS disk")
 
     /**
      * The disk's size: all of the storage it's on, in whole MiB. The file is

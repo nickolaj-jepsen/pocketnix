@@ -548,4 +548,4 @@ class LocalVmLifecycle(
 }
 
 /** What a launch fails with when there's no disk file: both ways to get one. */
-const val NO_DISK_MESSAGE = "No disk image yet. Set one up in the app, or run `pocketnix provision`."
+const val NO_DISK_MESSAGE = "No disk image yet. Set one up in the app, or run on a computer: pocketnix provision --image …"

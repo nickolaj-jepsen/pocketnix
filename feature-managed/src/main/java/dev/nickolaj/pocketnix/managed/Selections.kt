@@ -16,7 +16,7 @@ val SERVICES = Wire.ServiceId.entries.map {
         // Port 2022 is the module's forwards.ssh hostPort for this switch.
         Wire.ServiceId.SSH -> Service(it.id, "SSH", "Log in from your computer on phone port 2022. Needs your public key in ~/.ssh/authorized_keys first.")
 
-        Wire.ServiceId.TAILSCALE -> Service(it.id, "Tailscale", "Join your tailnet: run `tailscale up` in a terminal afterwards")
+        Wire.ServiceId.TAILSCALE -> Service(it.id, "Tailscale", "Join your tailnet. Afterwards, run in a terminal: tailscale up")
 
         Wire.ServiceId.PODMAN -> Service(it.id, "Podman", "Run containers")
 
