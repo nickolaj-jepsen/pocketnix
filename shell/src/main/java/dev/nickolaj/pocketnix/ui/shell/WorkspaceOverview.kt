@@ -214,7 +214,7 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
 
 /** The one dot for a host's state, wherever its name is. */
 @Composable
-fun StatusDot(light: Light, sizeDp: Int = 7, modifier: Modifier = Modifier) {
+fun StatusDot(light: Light, modifier: Modifier = Modifier, sizeDp: Int = 7) {
     val colors = MaterialTheme.colorScheme
     val color = when (light) {
         Light.OFF -> colors.outline

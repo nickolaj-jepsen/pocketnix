@@ -187,7 +187,7 @@ private fun GuestLine(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusDot(header.light, sizeDp = 10, Modifier.alpha(dotAlpha))
+                    StatusDot(header.light, Modifier.alpha(dotAlpha), sizeDp = 10)
                     Column(Modifier.weight(1f)) {
                         Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
