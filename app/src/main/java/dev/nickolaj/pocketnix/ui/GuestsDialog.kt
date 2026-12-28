@@ -77,25 +77,22 @@ import dev.nickolaj.pocketnix.ui.shell.StatusDot
 import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
 
 private const val MAX_PORT = 65_535
+internal const val CONNECT = "Connect to a machine"
 
 // A keyboard's corrections would turn a host or user name into another one.
 private val ADDRESS_KEYBOARD = KeyboardOptions(autoCorrectEnabled = false)
 
-/** What a first screen says to reach the agent on another machine, with no VM to set up if [noLocalVm]; [onConnect] opens [AddMachineDialog]. */
+/** The first screen of a phone that can't run a VM; [onConnect] opens [AddMachineDialog]. */
 @Composable
-internal fun ConnectCard(noLocalVm: Boolean, onConnect: () -> Unit) {
+internal fun ConnectCard(onConnect: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (noLocalVm) {
-            Text("This phone can't run a VM", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "It has no Android Virtualization Framework. pocketnix can still bring you the terminals and apps of a Linux machine you can reach over ssh.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(onClick = onConnect) { Text("Connect to a machine") }
-        } else {
-            TextButton(onClick = onConnect) { Text("Or connect to a machine") }
-        }
+        Text("This phone can't run a VM", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "It has no Android Virtualization Framework. pocketnix can still bring you the terminals and apps of a Linux machine you can reach over ssh.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Button(onClick = onConnect) { Text(CONNECT) }
     }
 }
 

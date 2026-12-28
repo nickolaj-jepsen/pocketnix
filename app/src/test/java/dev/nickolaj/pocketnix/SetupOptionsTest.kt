@@ -45,14 +45,14 @@ class SetupOptionsTest {
 
     /** The screen on a phone with QEMU and no AVF, whose local record says avf as every record does: its engine's disk and nothing of AVF's. */
     @Test
-    fun aPhoneWithQemuAndNoAvfOffersTheFormAndAMachineWithNoGrant() = VmRig(files, phone.dialer, engines = setOf("qemu")).use { rig ->
+    fun aPhoneWithQemuAndNoAvfOffersTheFormWithNoGrant() = VmRig(files, phone.dialer, engines = setOf("qemu")).use { rig ->
         rig.local.unmet = listOf("avf.feature", "avf.grant.manage", DiskImage.REQUIREMENT)
         rig.other.unmet = listOf(DiskImage.REQUIREMENT)
         rig.onMain { rig.vm.readiness.check() }
         rig.await("the disk's prompt") { rig.vm.ui.requirements.value.map { it.requirement.id } == listOf(DiskImage.REQUIREMENT) }
         val prompts = rig.vm.ui.requirements.value
         assertEquals("nothing listed: no grant, no adb", emptyList<String>(), prompts.map { it.text }.filter { it.isNotEmpty() })
-        assertEquals("the setup form, which offers the machine itself", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
+        assertEquals("the setup form", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
         assertTrue(rig.vm.readiness.verdict.value is Verdict.NeedsSetup)
     }
 
@@ -60,13 +60,7 @@ class SetupOptionsTest {
     fun aPhoneWithAvfListsTheGrantsAndKeepsTheForm() = VmRig(files, phone.dialer).use { rig ->
         val prompts = rig.prompts("avf.grant.manage", DiskImage.REQUIREMENT)
         assertEquals(listOf("fix avf.grant.manage"), prompts.map { it.text }.filter { it.isNotEmpty() })
-        assertEquals("the setup form alone: it offers the machine itself", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
-    }
-
-    @Test
-    fun grantsMissingWithADiskStillOfferAMachine() = VmRig(files, phone.dialer).use { rig ->
-        val prompts = rig.prompts("avf.grant.manage")
-        assertEquals(listOf(rig.vm.appUi.orConnectCard), prompts.mapNotNull { it.content })
+        assertEquals("the setup form alone", listOf(rig.vm.setupForm), prompts.mapNotNull { it.content })
     }
 
     /**
@@ -102,7 +96,6 @@ class SetupOptionsTest {
             assertAllThere(it)
         }
         startingVm(setOf("avf"), DiskImage.REQUIREMENT).first.let { assertEquals(listOf(it.setupForm), it.contents()) }
-        startingVm(setOf("avf"), "avf.grant.manage").first.let { assertEquals(listOf(it.appUi.orConnectCard), it.contents()) }
         startingVm(setOf("avf")).first.let {
             assertEquals(emptyList<Any>(), it.contents())
             assertAllThere(it)

@@ -183,7 +183,6 @@ internal interface AppFeatureHost {
     val checkpointAllocated: Long
     val unattendedJob: Boolean
     val disk: StateFlow<List<Requirement>>
-    fun addMachine()
     fun setupNote(): String?
     fun reboot()
 }
@@ -282,7 +281,7 @@ internal class AppFeatures(
     }
 
     /** The form that makes the local guest's disk. */
-    val setupForm = ComposeContent { SetupCard(onConnect = { host.addMachine() }, emulatedNote = host.setupNote()) }
+    val setupForm = ComposeContent { SetupCard(emulatedNote = host.setupNote()) }
 
     private val folders = SharedFolders(app, guest, { guests.guests.value })
     private val hostFs = HostFsFeature(

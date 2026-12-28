@@ -121,8 +121,6 @@ internal class GuestSession(
         override val unattendedJob: Boolean get() = vmHost.unattendedJob
         override val disk: StateFlow<List<Requirement>> get() = vmHost.disk
 
-        override fun addMachine() = vmHost.addMachine()
-
         override fun setupNote(): String? = vmHost.setupNote()
 
         override fun reboot() {

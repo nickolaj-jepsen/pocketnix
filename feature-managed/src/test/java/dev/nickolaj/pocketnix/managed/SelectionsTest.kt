@@ -38,4 +38,12 @@ class SelectionsTest {
         for (said in listOf("/home/alice", "metered")) assertTrue(question, said in question)
         assertFalse("metered" in applyQuestion(saved, saved.copy(user = "bob"), metered = false).orEmpty())
     }
+
+    @Test
+    fun aSetupThatCannotBeginSaysWhatItWaitsFor() {
+        assertNull(setupWaits("alice", freeGb = 100))
+        assertTrue("user name" in setupWaits("", freeGb = 100).orEmpty())
+        assertTrue("user name" in setupWaits("1abc", freeGb = 100).orEmpty())
+        assertTrue("free space" in setupWaits("alice", freeGb = 2).orEmpty())
+    }
 }

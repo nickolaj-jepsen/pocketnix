@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The first screen on a phone with AVF (an API 36 emulator, which has the feature and no VM): the grants, the setup form, its way to a machine."""
+"""The first screen on a phone with AVF (an API 36 emulator, which has the feature and no VM): the grants, the setup form, the way to a machine."""
 import os
 import re
 import subprocess
@@ -19,7 +19,7 @@ def ok(name, c, detail=""):
 def dump():
     return subprocess.run([PN, "control", "--serial", SERIAL, "dump", "--lines", "3"], capture_output=True, text=True, timeout=60).stdout
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-wait("Set up NixOS", True); time.sleep(1); shot("avf-setup"); t = " | ".join(texts())
+wait("Set up Linux on this phone", True); time.sleep(1); shot("avf-setup"); t = " | ".join(texts())
 ok("the grants are listed with their fix", "pm grant" in t or "Grant " in t)
 ok("no can't-run card", "can't run a VM" not in t)
 ok("the setup form", "Download and set up" in t or "User name" in t)
@@ -28,11 +28,10 @@ def knob(id, value): return subprocess.run([PN, "control", "--serial", SERIAL, "
 knob("forceNoAvf", "true"); wait("can't run a VM"); time.sleep(1); shot("avf-force-no-avf"); t = " | ".join(texts())
 ok("forceNoAvf: no grant", "pm grant" not in t and "Grant " not in t)
 ok("forceNoAvf: no form", "User name" not in t)
-knob("forceNoAvf", "false"); wait("Set up NixOS", True); time.sleep(1); t = " | ".join(texts())
+knob("forceNoAvf", "false"); wait("Set up Linux on this phone", True); time.sleep(1); t = " | ".join(texts())
 ok("forceNoAvf off: the grants again", "pm grant" in t or "Grant " in t)
-# The form's own way to a machine, at its end.
-scroll_to("Or connect to a machine")
-tap("Or connect to a machine"); wait("Address", True); time.sleep(1); shot("avf-add-form")
+# The way to a machine, above the steps.
+tap("Connect to a machine"); wait("Address", True); time.sleep(1); shot("avf-add-form")
 fill("Address", "10.0.2.2"); fill("User", user); fill("Port", "2298"); hide_ime()
 line = adb("shell", "run-as", PKG, "cat", "files/ssh/id.pub").strip()
 open(f"{M}/authorized_keys", "a").write(f"restrict,port-forwarding {line}\n")

@@ -251,12 +251,14 @@ class AvfPhone(
  */
 fun avfRequirements(context: Context, hasAvf: Boolean, whyNot: String? = null): List<Requirement> {
     val pkg = context.packageName
-    fun grant(id: String, permission: String, title: String) = Requirement(id, context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED, "adb shell pm grant $pkg $permission", title, command = true)
+
+    // Of one title, so that the first screen makes them one step. -n, or adb would eat the line pasted after its own.
+    fun grant(id: String, permission: String) = Requirement(id, context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED, "adb shell -n pm grant $pkg $permission", "Permission to run VMs", command = true)
     val feature = whyNot ?: "This phone has no Android Virtualization Framework (AVF), which takes a recent Pixel or similar."
     return listOf(
         Requirement("avf.feature", hasAvf, feature, "Virtualization on this phone"),
-        grant("avf.grant.manage", "android.permission.MANAGE_VIRTUAL_MACHINE", "Permission to run VMs"),
-        grant("avf.grant.custom", "android.permission.USE_CUSTOM_VIRTUAL_MACHINE", "Permission to boot a custom VM"),
+        grant("avf.grant.manage", "android.permission.MANAGE_VIRTUAL_MACHINE"),
+        grant("avf.grant.custom", "android.permission.USE_CUSTOM_VIRTUAL_MACHINE"),
         DiskImage.requirement(context)
     )
 }

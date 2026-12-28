@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,11 +46,17 @@ import dev.nickolaj.pocketnix.coreui.closeGlyph
 /** Whether the requirements and the setup form show: while [missing] has any and the VM is off, a failed start included. */
 internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Boolean = missing.isNotEmpty() && phase.off
 
-/** What stands between the guest and a start by [verdict]: the setup's steps, or [prompts] alone. In a column, which the caller scrolls. */
+/**
+ * What stands between the guest and a start by [verdict]: the setup's steps, below the way to a machine for who needs no
+ * VM, or [prompts] alone. In a column, which the caller scrolls. [onConnect] is null while nothing can be connected.
+ */
 @Composable
-internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>) {
+internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>, onConnect: (() -> Unit)?) {
     val steps = (verdict as? Verdict.NeedsSetup)?.steps.orEmpty()
-    if (steps.isNotEmpty()) return SetupSteps(steps, prompts)
+    if (steps.isNotEmpty()) {
+        FilledTonalButton(onClick = { onConnect?.invoke() }, Modifier.fillMaxWidth().padding(bottom = 16.dp), enabled = onConnect != null) { Text(CONNECT) }
+        return SetupSteps(setupSteps(steps), prompts)
+    }
     val listed = prompts.filter { it.text.isNotEmpty() }
     if (listed.isNotEmpty()) Requirements(listed)
     for (p in prompts) p.content?.let { key(p.requirement.id) { it.Draw() } }
@@ -71,43 +78,56 @@ internal fun Requirements(prompts: List<RequirementPrompt>, modifier: Modifier =
     }
 }
 
+/** Requirements of one title, which the first screen shows as one step. */
+internal class SetupStep(val title: String, private val requirements: List<Requirement>) {
+    val unmet: List<Requirement> get() = requirements.filter { !it.satisfied }
+
+    val done: Boolean get() = unmet.isEmpty()
+
+    /** What's left to run for it on a computer, a line for each command. */
+    val commands: String get() = unmet.filter { it.command }.joinToString("\n") { it.fix }
+}
+
+internal fun setupSteps(requirements: List<Requirement>): List<SetupStep> = requirements.groupBy { it.title.ifEmpty { it.fix } }.map { (title, of) -> SetupStep(title, of) }
+
 /**
  * The first screen as numbered [steps], met ones ticked, each unmet one with
- * its prompt from [prompts]: an adb command to copy, a fix, or a feature's
+ * its prompts from [prompts]: adb commands to copy, a fix, or a feature's
  * form. A prompt for no step follows them.
  */
 @Composable
-internal fun SetupSteps(steps: List<Requirement>, prompts: List<RequirementPrompt>) {
+internal fun SetupSteps(steps: List<SetupStep>, prompts: List<RequirementPrompt>) {
     val byId = prompts.associateBy { it.requirement.id }
-    val current = steps.indexOfFirst { !it.satisfied }
-    val firstCommand = steps.indexOfFirst { !it.satisfied && it.command }
+    val current = steps.indexOfFirst { !it.done }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Set up pocketnix", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text("${steps.count { it.satisfied }} of ${steps.size} done", style = MaterialTheme.typography.bodySmall, color = dim)
+            Text("Set up Linux on this phone", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Text("${steps.count { it.done }} of ${steps.size} done", style = MaterialTheme.typography.bodySmall, color = dim)
         }
         steps.forEachIndexed { i, step ->
-            val prompt = byId[step.id]
-            Step(i + 1, step.title.ifEmpty { step.fix }, done = step.satisfied, current = i == current) {
-                if (step.satisfied) return@Step
-                if (i == firstCommand) {
+            Step(i + 1, step.title, done = step.done, current = i == current) {
+                if (step.commands.isNotEmpty()) {
                     Text(
                         "Android lets only adb grant this. Run it from a computer with the phone connected, or let pocketnix provision run it for you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = dim
                     )
+                    CommandBlock(step.commands)
                 }
-                when {
-                    step.command -> CommandBlock(step.fix)
-                    prompt != null && prompt.text.isNotEmpty() -> Text(prompt.text, style = MaterialTheme.typography.bodyMedium)
-                    prompt?.content == null -> Text(step.fix, style = MaterialTheme.typography.bodyMedium)
+                for (r in step.unmet) {
+                    val prompt = byId[r.id]
+                    when {
+                        r.command -> {}
+                        prompt != null && prompt.text.isNotEmpty() -> Text(prompt.text, style = MaterialTheme.typography.bodyMedium)
+                        prompt?.content == null -> Text(r.fix, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    prompt?.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
+                    prompt?.content?.let { key(r.id) { it.Draw() } }
                 }
-                prompt?.fix?.let { fix -> TextButton(onClick = { guard(fix.label) { fix.run() } }) { Text(fix.label) } }
-                prompt?.content?.let { key(step.id) { it.Draw() } }
             }
         }
-        for (p in prompts.filter { p -> steps.none { it.id == p.requirement.id } }) {
+        for (p in prompts.filter { p -> steps.none { s -> s.unmet.any { it.id == p.requirement.id } } }) {
             if (p.text.isNotEmpty()) Text(p.text, style = MaterialTheme.typography.bodyMedium)
             p.content?.let { key(p.requirement.id) { it.Draw() } }
         }
@@ -150,7 +170,7 @@ internal fun Step(number: Int, title: String, done: Boolean, current: Boolean, b
     }
 }
 
-/** [command] to read, select or copy, for a computer's shell. */
+/** [command], which may be several, to read, select or copy, for a computer's shell. */
 @Composable
 internal fun CommandBlock(command: String) {
     val context = LocalContext.current

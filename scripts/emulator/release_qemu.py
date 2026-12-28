@@ -18,7 +18,7 @@ def children(): return [l for l in adb("shell", "ps", "-A", "-o", "ARGS").splitl
 adb("shell", "am", "force-stop", "dev.nickolaj.pocketnix.debug")
 adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
-wait("Set up NixOS", True); t = " | ".join(texts())
+wait("Set up Linux on this phone", True); t = " | ".join(texts())
 ok("release: the form says what a boot takes, and no grants", "emulated" in t and "pm grant" not in t)
 adb("shell", "am", "force-stop", PKG)
 adb("root"); time.sleep(3); adb("wait-for-device")

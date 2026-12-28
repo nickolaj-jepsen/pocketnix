@@ -15,7 +15,6 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
-import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
@@ -85,7 +84,7 @@ internal const val ACTION_TRY_AGAIN = "Try again"
 internal const val ACTION_CONNECT = "Connect"
 
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
-internal const val EMULATED_GUEST_NOTE = "This phone runs the guest emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
+internal const val EMULATED_GUEST_NOTE = "This phone runs the VM emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
 
 /** The ⋮ entries that are the VM's own, whatever features there are. */
 fun appMenuEntries(
@@ -355,12 +354,9 @@ class AppUi(
     // Ahead of the flows that read them: on the main thread those run as they're made.
 
     /** A first screen's card on a phone that can't run the local guest. */
-    internal val noVmCard = ComposeContent { ConnectCard(noLocalVm = true, onConnect = ::addMachine) }
+    internal val noVmCard = ComposeContent { ConnectCard(onConnect = ::addMachine) }
 
-    /** The same beside what's still missing for the local guest. */
-    internal val orConnectCard = ComposeContent { ConnectCard(noLocalVm = false, onConnect = ::addMachine) }
-
-    /** The disk this phone can use, for the form that makes it; its form offers a machine itself. */
+    /** The disk this phone can use, for the form that makes it. */
     val disk: StateFlow<List<Requirement>> = verdict.map { listOfNotNull((it as? Verdict.NeedsSetup)?.disk) }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override val requirements: StateFlow<List<RequirementPrompt>> = verdict.map(::prompts).stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -372,14 +368,12 @@ class AppUi(
 
             is Verdict.Unreachable -> listed(v.unmet)
 
-            is Verdict.NeedsSetup -> listed(v.grants).let { if (v.disk == null) it.endingIn(orConnectCard) else it }
+            is Verdict.NeedsSetup -> listed(v.grants)
 
             // No text of its own: the card says it all.
-            is Verdict.CantRunHere -> v.unmet.map { RequirementPrompt(it, "", null) }.endingIn(noVmCard)
+            is Verdict.CantRunHere -> v.unmet.map { RequirementPrompt(it, "", null) }.let { it.dropLast(1) + it.last().copy(content = noVmCard) }
         }
     }
-
-    private fun List<RequirementPrompt>.endingIn(card: FeatureContent): List<RequirementPrompt> = dropLast(1) + last().copy(content = card)
 
     /** Opens the form that adds a machine and goes to it. */
     fun addMachine() = open.show(DIALOG_ADD_MACHINE) { dismiss -> ComposeContent { AddMachineDialog(vm, dismiss) } }
@@ -400,7 +394,7 @@ class AppUi(
     }
 
     /** What the setup form tells someone about to wait on this engine's first boot and rebuild, or null. */
-    fun setupNote(): String? = "$EMULATED_GUEST_NOTE The guest then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
+    fun setupNote(): String? = "$EMULATED_GUEST_NOTE The VM then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
 
     /** Opens the local guest's checkpoint, to make one or to decide on it. */
     private fun openCheckpoint() = open.show(MENU_CHECKPOINT) { dismiss ->

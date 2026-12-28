@@ -40,6 +40,11 @@ class RequirementsTest {
     }
 
     @Test
+    fun theGrantsAreOneStepOfTheFirstScreen() {
+        assertEquals(1, avfRequirements(Phone(granted = emptySet()), hasAvf = true).filter { it.command }.map { it.title }.toSet().size)
+    }
+
+    @Test
     fun grantsAFeatureAndADiskSatisfyAvf() {
         File(dir, "disk.img").writeText("")
         assertEquals(emptySet<String>(), unsatisfied(Phone(all)))

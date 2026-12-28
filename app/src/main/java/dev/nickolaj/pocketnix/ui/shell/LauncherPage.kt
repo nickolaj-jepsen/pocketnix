@@ -73,6 +73,7 @@ import dev.nickolaj.pocketnix.gui.LauncherList
 import dev.nickolaj.pocketnix.gui.guiEnabled
 import dev.nickolaj.pocketnix.gui.pinApp
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.BannerLine
 import dev.nickolaj.pocketnix.ui.GuestNeeds
@@ -97,6 +98,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val revision by session.catalog.revision.collectAsState()
     val openings by currentSession.appOpener.openings.collectAsState()
     val told by currentSession.appOpener.told.collectAsState()
+    val setup by currentSession.parts.managed.setup.collectAsState()
     val strip = currentSession.strip.strip.collectAsState()
     val inFront by remember { derivedStateOf { strip.value.focus == Focus.Launcher } }
     val entries by vm.ui.menuEntries.collectAsState()
@@ -142,7 +144,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
                 )
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
                 if (header.banners.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (b in header.banners) BannerLine(b) }
-                if (header.needs) Column { GuestNeeds(verdict, prompts) }
+                if (header.needs) Column { GuestNeeds(verdict, prompts, onConnect = { vm.appUi.addMachine() }.takeIf { setup !is ManagedFeature.Setup.Working }) }
                 if (header.terminals) {
                     NewTerminal(config?.profiles?.map { it.name }.orEmpty()) { profile -> vm.features.requireFeature<TerminalFeature>().openTabToType(profile) }
                 }

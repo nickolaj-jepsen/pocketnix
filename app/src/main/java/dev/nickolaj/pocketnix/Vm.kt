@@ -141,8 +141,6 @@ class Vm internal constructor(
         override val unattendedJob: Boolean get() = jobs.unattended
         override val disk: StateFlow<List<Requirement>> get() = appUi.disk
 
-        override fun addMachine() = appUi.addMachine()
-
         override fun setupNote(): String? = appUi.setupNote()
 
         override fun reboot() = this@Vm.reboot()
