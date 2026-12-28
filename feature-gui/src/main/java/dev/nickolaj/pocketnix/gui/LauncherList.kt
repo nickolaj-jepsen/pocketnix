@@ -63,7 +63,7 @@ import dev.nickolaj.pocketnix.feature.gui.R
  * The guest's apps one to a line, with a search field below them. [header] scrolls with the apps,
  * above them, and so does [note], which says why there are none or that they won't start, with a button for [noteAction].
  * With [packages], what nixpkgs has for the query follows them. The query goes once an app opens, or the list is no
- * longer [inFront]. [open], [pin] and [runInTab] run on the main thread, unguarded.
+ * longer [inFront]. [open], [pin] and [runInTab] are [gui]'s own, and run on the main thread, unguarded.
  */
 @Composable
 fun LauncherList(

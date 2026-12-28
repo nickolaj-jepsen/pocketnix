@@ -21,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,12 +97,14 @@ fun pinApp(context: Context, gui: GuiSession, app: AppEntry) = guard("launcher: 
     }
 }
 
-/** A runner that calls the [open] and [runInTab] of the latest composition, and the question it may ask. */
+/**
+ * [gui]'s runner, which stays while another guest is in front, with the question it may ask. It keeps the first [open] and
+ * [runInTab] it's given, which have to be [gui]'s own: a fetch can end behind another guest.
+ */
 @Composable
 internal fun rememberNixpkgsRunner(gui: GuiSession, guest: ManagedGuest, open: (AppEntry, String, Boolean) -> Unit, runInTab: (String) -> Unit): NixpkgsRunner {
-    val latestOpen by rememberUpdatedState(open)
-    val latestRunInTab by rememberUpdatedState(runInTab)
-    val runner = remember(gui, guest) { NixpkgsRunner(gui, guest, { app, action, newWindow -> latestOpen(app, action, newWindow) }, { latestRunInTab(it) }) }
+    val runners = remember { HashMap<GuiSession, NixpkgsRunner>() }
+    val runner = runners.getOrPut(gui) { NixpkgsRunner(gui, guest, open, runInTab) }
     PlanAskDialog(runner.ask)
     return runner
 }
