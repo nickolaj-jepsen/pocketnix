@@ -39,6 +39,7 @@ class TabSession internal constructor(
     private var closed = false
     private var cut = false
     private var stopped = false
+    private var end: PtyEnd? = null
 
     /** The agent's id for the session (`POCKETNIX_TAB`), "" until it answers and once it no longer has the session. */
     val agentId: String get() = synchronized(lock) { stream?.agentTab ?: lastId }
@@ -54,6 +55,9 @@ class TabSession internal constructor(
 
     /** The guest stopped and took its sessions along, as far as anyone can tell: an agent that lists this one says otherwise. */
     internal fun guestStopped() = synchronized(lock) { stopped = true }
+
+    /** What ended it, in a few words, once it's over. */
+    val endedBy: String get() = synchronized(lock) { if (stopped && held != null) "${hostName()} stopped" else end?.brief ?: PtyEnd.ENDED }
 
     /** Whether it's over though neither its program ended nor the person closed it: the agent lost it, can't keep one, or never started it. */
     val cutOff: Boolean get() = synchronized(lock) { cut }
@@ -96,6 +100,7 @@ class TabSession internal constructor(
             stream = null
             lastId = if (end == PtyEnd.Gone) "" else s.agentTab
             held = if (end.kept) Held(s.agentTab, s.received, told = true) else null
+            this.end = end
             cut = !end.kept && end !is PtyEnd.Exited && end !is PtyEnd.HungUp
             if (closed) takeHeld() else null
         }
@@ -107,6 +112,7 @@ class TabSession internal constructor(
         held = null
         lastId = ""
         cut = true
+        end = PtyEnd.Gone
         object : TerminalBackend {
             override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyEnd.Gone.text(hostName()))
             override fun write(data: ByteArray, offset: Int, count: Int) = Unit

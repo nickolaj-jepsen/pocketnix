@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -64,6 +65,12 @@ internal class TerminalPage(
     }
     private var flags = PageFlags()
     private var menu: ContextMenu? = null
+    private val footHeight = (FOOT_DP * density).toInt()
+    private var foot: Foot? = null
+    private var covered = 0
+
+    /** Whether the row that says what ended the terminal is below its text. */
+    val footShows: Boolean get() = foot?.by != null
     private var drawn = false
     private var picturing = false
     private var released = false
@@ -96,6 +103,8 @@ internal class TerminalPage(
         follow(settings.keepScreenOnFlow, "screen") { keepScreenOn() }
         // Not a tab another view took, which would then lose it to a page nobody sees.
         follow(terminal.tabs.tabs, "tab") { if (controller.model != null) showTab() }
+        follow(terminal.tabs.tabs, "end") { showEnd() }
+        follow(terminal.tabs.revision, "end") { showEnd() }
     }
 
     private fun <T> follow(flow: StateFlow<T>, what: String, action: (T) -> Unit) {
@@ -143,10 +152,35 @@ internal class TerminalPage(
     }
 
     override fun covered(px: Int) = guard("the terminal page's height") {
-        val bottom = px.coerceAtLeast(0) + gapBelow
-        if (released || place.bottomMargin == bottom) return@guard
+        covered = px.coerceAtLeast(0)
+        arrange()
+    }
+
+    // Each on its own: a view that is given its place anew asks for a layout.
+    private fun arrange() {
+        if (released) return
+        foot?.let {
+            if (it.place.bottomMargin != covered) {
+                it.place.bottomMargin = covered
+                it.view.layoutParams = it.place
+            }
+        }
+        val bottom = covered + gapBelow + if (footShows) footHeight else 0
+        if (place.bottomMargin == bottom) return
         place.bottomMargin = bottom
         controller.view?.layoutParams = place
+    }
+
+    private fun showEnd() {
+        // A full-screen program's screen has no scrollback: what it would give up for the row is lost.
+        val by = current()?.takeIf { it.over && !it.model.alternateScreen }?.let { it.session?.endedBy ?: PtyEnd.ENDED }
+        if (by == foot?.by) return
+        val f = foot ?: Foot(context).also {
+            foot = it
+            root.addView(it.view, it.place)
+        }
+        f.by = by
+        arrange()
     }
 
     override fun still(scale: Float, done: (Bitmap?) -> Unit) {
@@ -232,6 +266,26 @@ internal class TerminalPage(
         }
     }
 
+    /** The row under a terminal that is over, which gives up its room for it: no text is hidden. */
+    private inner class Foot(context: Context) {
+        val place = FrameLayout.LayoutParams(MATCH_PARENT, footHeight, Gravity.BOTTOM)
+        val view = ComposeView(context)
+
+        private var said by mutableStateOf<String?>(null)
+
+        /** [TabSession.endedBy]; null takes the row away. */
+        var by: String?
+            get() = said
+            set(value) {
+                said = value
+                view.visibility = if (value == null) View.GONE else View.VISIBLE
+            }
+
+        init {
+            view.setContent { said?.let { PocketnixTheme { screen.EndedRow(tab, it) } } }
+        }
+    }
+
     /** Drops from a point in the terminal, where its [view] is. */
     private inner class ContextMenu(context: Context) {
         private var open by mutableStateOf(false)
@@ -266,5 +320,6 @@ internal class TerminalPage(
         // Together they keep the first cell out of the corner's arc (`FrameDrawable.CORNER_DP`).
         const val GAP_X_DP = 6
         const val GAP_Y_DP = 4
+        const val FOOT_DP = 48
     }
 }

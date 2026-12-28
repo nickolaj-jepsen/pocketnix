@@ -485,6 +485,7 @@ class TerminalWindowsTest {
     fun aTerminalOfAStoppedVmHasEndedAndClosesUnasked() {
         val tab = stoppedVms()
         assertEquals("shell (ended)", await("its end") { l -> l.entries.single().title != "shell" }.entries.single().title)
+        assertEquals("the host stopped", tab.session!!.endedBy)
         close(tab)
         assertEquals(0, harness.onHost { ui.dialogs.value.size })
         assertFalse(tab in tabs.all())

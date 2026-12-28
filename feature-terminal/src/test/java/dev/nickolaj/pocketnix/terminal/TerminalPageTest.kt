@@ -311,6 +311,48 @@ class TerminalPageTest {
     }
 
     @Test
+    fun theRowThatSaysWhatEndedTheTerminalTakesFromItsHeight() {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend)
+        val page = page(tab)
+        assertFalse(page.footShows)
+        backend.sink.onExit(1, null)
+        tab.drainOutput()
+        assertTrue(page.footShows)
+        assertEquals(104, page.place.bottomMargin)
+        page.covered(300)
+        assertEquals(404, page.place.bottomMargin)
+        tabs.reopen(tab.id, QuietBackend())
+        assertFalse(page.footShows)
+        assertEquals(308, page.place.bottomMargin)
+    }
+
+    @Test
+    fun aTerminalThatOnlyLostItsLinkHasNoSuchRow() {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend, session("s1"))
+        val page = page(tab)
+        backend.sink.onExit(null, "lost")
+        tab.drainOutput()
+        assertTrue(tab.ended)
+        assertFalse(page.footShows)
+    }
+
+    /** That screen has no scrollback for what the row would push off it. */
+    @Test
+    fun aFullScreenProgramsLastScreenKeepsItsHeight() {
+        val backend = QuietBackend()
+        val tab = tabs.open(Tab.Kind.Pty("shell"), backend)
+        val page = page(tab)
+        val screen = "\u001b[?1049h".toByteArray()
+        backend.sink.onOutput(screen, 0, screen.size)
+        backend.sink.onExit(-9, null)
+        tab.drainOutput()
+        assertTrue(tab.over)
+        assertEquals(8, page.place.bottomMargin)
+    }
+
+    @Test
     fun theTerminalStandsClearOfTheFramesCorners() {
         val place = page(open()).place
         assertEquals(listOf(12, 8, 12), listOf(place.leftMargin, place.topMargin, place.rightMargin))

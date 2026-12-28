@@ -8,10 +8,19 @@ sealed interface PtyEnd {
     /** Whether the agent may still hold the session, for a later attach to continue. */
     val kept: Boolean
 
+    /** What it was, for a session that is over; the transcript has the [text]. */
+    val brief: String get() = ENDED
+
     /** The session's program ended; [status] as [TerminalBackend.Sink.onExit]'s. */
     data class Exited(val status: Int) : PtyEnd {
         override fun text(host: String) = null
         override val kept = false
+        override val brief
+            get() = when {
+                status == 0 -> "Exited"
+                status > 0 -> "Exited (code $status)"
+                else -> "Exited (signal ${-status})"
+            }
     }
 
     /** Closed from this side. [kept] when that was while a reattach dialled and the dial then failed: the agent wasn't told. */
@@ -43,6 +52,10 @@ sealed interface PtyEnd {
     /** A garbled answer, or an error in taking the output. */
     data class Failed(val message: String, override val kept: Boolean) : PtyEnd {
         override fun text(host: String) = "Session failed: $message" + enter()
+    }
+
+    companion object {
+        const val ENDED = "Ended"
     }
 }
 

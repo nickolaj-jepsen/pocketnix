@@ -145,6 +145,8 @@ same way.
   get the question. A terminal that lost its link asks as well: what runs in it may go on at
   the host, and ends with the close. One of the phone's VM doesn't once that stopped, which ended
   what ran in it.
+- A terminal whose program exited stays, and says how under its text, beside **Start again**
+  and **Close**. Enter closes it too.
 - When the page in front closes, you are back where you were too, or on its neighbour if
   that was nowhere. In the overview it's always the neighbour.
 - In the overview Back returns to the page you opened it from, wherever you have looked

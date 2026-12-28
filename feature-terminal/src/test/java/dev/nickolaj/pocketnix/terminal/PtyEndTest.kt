@@ -20,6 +20,11 @@ class PtyEndTest {
         assertTrue(PtyEnd.Gone.text("desk").endsWith("press Enter to close"))
     }
 
+    @Test
+    fun theRowUnderAnEndedTerminalSaysHowItsProgramExited() {
+        assertEquals(listOf("Exited", "Exited (code 1)", "Exited (signal 9)"), listOf(0, 1, -9).map { PtyEnd.Exited(it).brief })
+    }
+
     /** It stays in the text above the session that goes on, at each loss. */
     @Test
     fun aLostLinksLineIsShort() {
