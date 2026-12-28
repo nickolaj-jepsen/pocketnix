@@ -336,7 +336,10 @@ internal fun formLacks(g: GuestRecord, name: String, host: String, port: String,
     }
 }
 
-/** [g]'s fields, stored by the button [confirm]; [adding] a machine leaves out what only an unusual one needs set, and takes none that is there already. */
+/** [edited], if it has another address than [g], which may share its own with a machine from before. */
+internal fun newAddress(g: GuestRecord, edited: GuestRecord?): GuestRecord.Remote? = (edited as? GuestRecord.Remote)?.takeIf { g is GuestRecord.Remote && (it.host != g.host || it.port != g.port || it.user != g.user) }
+
+/** [g]'s fields, stored by the button [confirm], but for an address that another machine has; [adding] a machine leaves out what only an unusual one needs set. */
 @Composable
 private fun GuestForm(vm: Vm, title: String, g: GuestRecord, confirm: String, adding: Boolean = false, onDismiss: () -> Unit, onDone: (GuestRecord) -> Unit) {
     val remote = g as? GuestRecord.Remote
@@ -346,7 +349,7 @@ private fun GuestForm(vm: Vm, title: String, g: GuestRecord, confirm: String, ad
     var user by remember { mutableStateOf(remote?.user.orEmpty()) }
     var socket by remember { mutableStateOf(remote?.socketPath.orEmpty()) }
     val edited = editedGuest(g, name, host, port, user, socket)
-    val known = (edited as? GuestRecord.Remote)?.takeIf { adding }?.let(vm.active::knownMachine)
+    val known = newAddress(g, edited)?.let(vm.active::knownMachine)
     AlertDialog(
         onDismissRequest = onDismiss,
         // The platform would leave the buttons under the keyboard.

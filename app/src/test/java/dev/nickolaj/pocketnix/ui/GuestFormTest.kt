@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.ui
 
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,6 +53,16 @@ class GuestFormTest {
         assertTrue("a space", lacks(host = "desk lan") != null && lacks(user = "me you") != null)
         assertNull("a TCP agent has no user", formLacks(desk.copy(transport = GuestRecord.Transport.TCP), "", "desk.lan", "9100", ""))
         assertTrue("the VM's rename", "name" in formLacks(local, " ", "", "", "").orEmpty())
+    }
+
+    @Test
+    fun onlyAChangedAddressIsLookedUpAmongTheOthers() {
+        assertNull("a new name", newAddress(desk, remote(name = "Box", socket = "/s")))
+        for (moved in listOf(remote(host = "box.lan"), remote(port = "2222"), remote(user = "you"))) assertEquals(moved, newAddress(desk, moved))
+        assertNull("nothing to store", newAddress(desk, remote(host = "")))
+        assertNull(newAddress(local, local.copy(name = "Pixel")))
+        val blank = GuestStore.sshRecord("", 22, "")
+        assertEquals("a machine to add", "desk.lan", newAddress(blank, editedGuest(blank, "", "desk.lan", "22", "me", ""))?.host)
     }
 
     @Test
