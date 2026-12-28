@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.drawable.Icon
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PersistableBundle
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import dev.nickolaj.pocketnix.core.GuestLifecycle
@@ -43,7 +44,11 @@ class AppShortcuts(
 ) {
     private val handler = Handler(HandlerThread("gui-shortcuts").apply { start() }.looper)
     private val sm: ShortcutManager get() = context.getSystemService(ShortcutManager::class.java)
-    private val syncNow = Runnable { guard("shortcuts: sync") { sync(catalog.apps.associateBy { it.id }) } }
+    private val syncNow = Runnable {
+        guard("shortcuts: sync") { sync(catalog.apps.associateBy { it.id }) }
+        // A pin made here can make another host's need telling apart.
+        nameHosts(context, context.guestLifecycle.hostNames.value)
+    }
 
     /** The icon the shortcuts belong to. */
     private val main: ComponentName get() = ComponentName(context, MAIN_ACTIVITY)
@@ -66,7 +71,7 @@ class AppShortcuts(
         val sm = sm
         if (!sm.isRequestPinShortcutSupported) return@guard Pin.UNSUPPORTED
         if (ownPins(sm).any { appOf(it.id) == app.id }) return@guard Pin.ALREADY
-        sm.requestPinShortcut(info(app, shortcutId(guest().id, PIN, app.id), 0), null)
+        sm.requestPinShortcut(info(app, shortcutId(guest().id, PIN, app.id), 0, elsewhere(sm)), null)
         Pin.ASKED
     }
 
@@ -75,7 +80,7 @@ class AppShortcuts(
         handler.post {
             guard("shortcuts: disable $app") {
                 val ids = ownPins(sm).filter { it.isEnabled && appOf(it.id) == app }
-                for (s in ids) sm.disableShortcuts(listOf(s.id), appGone((s.shortLabel ?: app).toString(), guest().name))
+                for (s in ids) sm.disableShortcuts(listOf(s.id), appGone(nameOf(s), guest().name))
             }
         }
     }
@@ -98,23 +103,26 @@ class AppShortcuts(
         val gone = pinned.filter { it.isEnabled && appOf(it.id) !in apps }
         if (gone.isNotEmpty()) {
             Log.i(TAG, "disabling pins of apps the guest no longer has: ${gone.map { it.id }}")
-            for (s in gone) sm.disableShortcuts(listOf(s.id), appGone((s.shortLabel ?: appOf(s.id)).toString(), guest().name))
+            for (s in gone) sm.disableShortcuts(listOf(s.id), appGone(nameOf(s), guest().name))
         }
         val present = pinned.filter { appOf(it.id) in apps }
         val back = present.filter { !it.isEnabled }.map { it.id }
         if (back.isNotEmpty()) sm.enableShortcuts(back)
         // Names and icons change with a switch.
-        if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, 0) })
+        val elsewhere = elsewhere(sm)
+        if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, 0, elsewhere) })
 
         if (!inFront()) return
         val recent = catalog.recent.filter { !it.noDisplay }.take(RECENT_SHOWN)
         val active = guest().id
-        sm.dynamicShortcuts = recent.mapIndexed { rank, app -> info(app, shortcutId(active, RECENT, app.id), rank) }
+        sm.dynamicShortcuts = recent.mapIndexed { rank, app -> info(app, shortcutId(active, RECENT, app.id), rank, elsewhere) }
     }
 
-    private fun info(app: AppEntry, id: String, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
-        .setShortLabel(app.label)
-        .setLongLabel(longLabel(app.label, context.guestLifecycle.hostNames.value[guest().id]))
+    /** The names of the apps that other guests have pins of. */
+    private fun elsewhere(sm: ShortcutManager): Set<String> = guest().id.let { active -> sm.pinnedShortcuts.filter { it.isEnabled && guestOf(it.id) != active }.map(::nameOf).toSet() }
+
+    private fun info(app: AppEntry, id: String, rank: Int, elsewhere: Set<String>): ShortcutInfo = ShortcutInfo.Builder(context, id)
+        .named(app.label, labels(app.label, context.guestLifecycle.hostNames.value[guest().id], shared = app.label in elsewhere))
         .setIcon(icon(app))
         .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
@@ -141,6 +149,9 @@ class AppShortcuts(
         private const val PIN = "app:"
         private const val RECENT = "recent-main:"
 
+        /** The extra with the app's own name, which a label may have its host's before. */
+        private const val APP_NAME = "app"
+
         // Launchers show four on a long-press.
         private const val RECENT_SHOWN = 4
         private const val SYNC_DELAY_MS = 500L
@@ -152,22 +163,36 @@ class AppShortcuts(
         /** A shortcut's id: the local guest's are as they were before guest records, so existing pins stay these. */
         internal fun shortcutId(guest: String, kind: String, app: String): String = if (guest == GuestRecord.LOCAL_ID) kind + app else "@$guest/$kind$app"
 
-        /** The [app]'s name where there's room for its [host]'s too, which is null while it needs no telling. */
-        internal fun longLabel(app: String, host: String?): String = if (host == null) app else "$app on $host"
+        /** What a shortcut says: launchers show [long] where there's room, and else [short], cut off at its end. */
+        internal data class Labels(val short: String, val long: String)
 
-        /** What shortcuts say after a change of the [hosts]' names: by id, those whose long label in [labels], of their apps' names and that, isn't it already. */
-        internal fun renamed(labels: Map<String, Pair<String, String>>, hosts: Map<String, String>): Map<String, String> = labels
-            .mapValues { (id, label) -> longLabel(label.first, hosts[guestOf(id)]) }
-            .filter { (id, wanted) -> labels.getValue(id).second != wanted }
+        /** The labels of the [app] on [host], which is null while it needs no telling; the short one tells it where another host has a pin of that app too ([shared]). */
+        internal fun labels(app: String, host: String?, shared: Boolean): Labels = when {
+            host == null -> Labels(app, app)
+            shared -> Labels("$host: $app", "$app on $host")
+            else -> Labels(app, "$app on $host")
+        }
+
+        /** What shortcuts are to say with the [hosts]' names: by id, those that don't already, as [shown] has it beside their apps' names. [pins] are the ids of the pinned ones. */
+        internal fun renamed(shown: Map<String, Pair<String, Labels>>, pins: Set<String>, hosts: Map<String, String>): Map<String, Labels> = shown
+            .mapValues { (id, now) -> labels(now.first, hosts[guestOf(id)], shared = pins.any { guestOf(it) != guestOf(id) && shown[it]?.first == now.first }) }
+            .filter { (id, wanted) -> shown.getValue(id).second != wanted }
+
+        /** Gives a shortcut of [app] its [labels]. */
+        private fun ShortcutInfo.Builder.named(app: String, labels: Labels) = setShortLabel(labels.short).setLongLabel(labels.long).setExtras(PersistableBundle().apply { putString(APP_NAME, app) })
+
+        /** The name of the app that [s] is of; one from before the extra has it as its short label. */
+        private fun nameOf(s: ShortcutInfo): String = s.extras?.getString(APP_NAME) ?: (s.shortLabel ?: appOf(s.id)).toString()
 
         /** Brings every guest's shortcuts in line with the [hosts]' names ([GuestLifecycle.hostNames]); binder calls. */
         fun nameHosts(context: Context, hosts: Map<String, String>) = guard("shortcuts: name the hosts") {
             val sm = context.getSystemService(ShortcutManager::class.java) ?: return@guard
-            val labels = (sm.pinnedShortcuts + sm.dynamicShortcuts).filter { it.isEnabled && it.shortLabel != null }
-                .associate { it.id to (it.shortLabel.toString() to it.longLabel?.toString().orEmpty()) }
-            val changed = renamed(labels, hosts)
+            val pinned = sm.pinnedShortcuts
+            val shown = (pinned + sm.dynamicShortcuts).filter { it.isEnabled && it.shortLabel != null }
+                .associate { it.id to (nameOf(it) to Labels(it.shortLabel.toString(), it.longLabel?.toString().orEmpty())) }
+            val changed = renamed(shown, pinned.map { it.id }.toSet(), hosts)
             // Whatever isn't set stays as it is.
-            if (changed.isNotEmpty()) sm.updateShortcuts(changed.map { (id, label) -> ShortcutInfo.Builder(context, id).setLongLabel(label).build() })
+            if (changed.isNotEmpty()) sm.updateShortcuts(changed.map { (id, labels) -> ShortcutInfo.Builder(context, id).named(shown.getValue(id).first, labels).build() })
         }
 
         /** The guest a shortcut id names. */

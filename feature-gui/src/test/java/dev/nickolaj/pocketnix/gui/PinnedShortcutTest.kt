@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.gui
 
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.gui.AppShortcuts.Companion.Labels
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,19 +60,37 @@ class PinnedShortcutTest {
 
     @Test
     fun aPinSaysWhichHostItsAppIsOnWhereThatNeedsTelling() {
-        assertEquals("Calculator on Desk", AppShortcuts.longLabel("Calculator", "Desk"))
-        assertEquals("Calculator", AppShortcuts.longLabel("Calculator", null))
+        assertEquals(Labels("Calculator", "Calculator on Desk"), AppShortcuts.labels("Calculator", "Desk", shared = false))
+        assertEquals("cut off, it still tells them apart", Labels("Desk: Calculator", "Calculator on Desk"), AppShortcuts.labels("Calculator", "Desk", shared = true))
+        assertEquals(Labels("Calculator", "Calculator"), AppShortcuts.labels("Calculator", null, shared = false))
     }
+
+    private val both = mapOf(GuestRecord.LOCAL_ID to "Phone VM", "desk" to "Desk")
+
+    /** What [shown] says once [AppShortcuts.renamed] is through with it, all of them pinned. */
+    private fun named(shown: Map<String, Pair<String, Labels>>, hosts: Map<String, String>) = shown.mapValues { it.value.first to (AppShortcuts.renamed(shown, shown.keys, hosts)[it.key] ?: it.value.second) }
 
     /** Whichever host is in front: the others' apps don't change meanwhile, but their names do. */
     @Test
     fun pinsFollowAHostThatIsAddedRenamedOrRemoved() {
-        val alone = mapOf("app:foot" to ("Foot" to "Foot"))
-        assertEquals("a second host", mapOf("app:foot" to "Foot on This phone"), AppShortcuts.renamed(alone, mapOf(GuestRecord.LOCAL_ID to "This phone", "desk" to "Desk")))
+        val alone = mapOf("app:foot" to ("Foot" to Labels("Foot", "Foot")))
+        val beside = named(alone, both)
+        assertEquals("a second host", mapOf("app:foot" to ("Foot" to Labels("Foot", "Foot on Phone VM"))), beside)
+        assertEquals("nothing to change", emptyMap<String, Labels>(), AppShortcuts.renamed(beside, beside.keys, both))
+        val renamed = named(beside, both + (GuestRecord.LOCAL_ID to "Pixel"))
+        assertEquals("a rename", mapOf("app:foot" to ("Foot" to Labels("Foot", "Foot on Pixel"))), renamed)
+        assertEquals("one alone again", alone, named(renamed, emptyMap()))
+    }
 
-        val two = mapOf("app:foot" to ("Foot" to "Foot on This phone"), "@desk/app:foot" to ("Foot" to "Foot on Desk"))
-        assertEquals("a rename", mapOf("@desk/app:foot" to "Foot on Work"), AppShortcuts.renamed(two, mapOf(GuestRecord.LOCAL_ID to "This phone", "desk" to "Work")))
-        assertEquals("one alone again", mapOf("app:foot" to "Foot", "@desk/app:foot" to "Foot"), AppShortcuts.renamed(two, emptyMap()))
+    /** They have the same icon. */
+    @Test
+    fun twoHostsPinsOfOneAppStartWithTheirHosts() {
+        val two = mapOf("app:foot" to ("Foot" to Labels("Foot", "Foot on Phone VM")), "@desk/app:foot" to ("Foot" to Labels("Foot", "Foot on Desk")))
+        val told = named(two, both)
+        assertEquals(listOf("Phone VM: Foot", "Desk: Foot"), told.values.map { it.second.short })
+        assertEquals("one was unpinned", mapOf("@desk/app:foot" to Labels("Foot", "Foot on Desk")), AppShortcuts.renamed(told - "app:foot", setOf("@desk/app:foot"), both))
+        val recent = mapOf("recent-main:foot" to two.getValue("app:foot"), "@desk/app:foot" to two.getValue("@desk/app:foot"))
+        assertEquals("a recent app, beside a pin", setOf("recent-main:foot"), AppShortcuts.renamed(recent, setOf("@desk/app:foot"), both).keys)
     }
 
     @Test

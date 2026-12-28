@@ -26,7 +26,8 @@ own.
   them all.
 - A tap on an app with an open window goes to that window. A long press has **New
   window**, the app's own actions and **Add to home screen**. With several hosts, the
-  shortcut's long name has the app's.
+  shortcut's long name has the app's, and its short one too where another host's shortcut
+  is to the same app.
 - The list and icons are cached, so the launcher and home screen icons work with the
   VM off. Tapping an app boots the VM. The launcher shows how far it is; a home
   screen icon shows a splash until the window opens. An app that the launcher has on its
