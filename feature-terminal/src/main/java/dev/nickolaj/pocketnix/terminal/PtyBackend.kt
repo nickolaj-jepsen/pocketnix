@@ -62,8 +62,16 @@ class PtyBackend(
     override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
         this.sink = sink
         Thread({ run(columns, rows) }, "pty-reader").apply { isDaemon = true }.start()
-        // The Hello's size has no pixels, so this is another one, which tells a full-screen program to draw anew.
-        if (reattach != null) resize(columns, rows, cellWidthPixels, cellHeightPixels)
+        if (reattach == null) return
+        // The Hello named another size, so this one has a program draw its screen or prompt anew: most do for a size they
+        // didn't have. Not at once, as of two changes that come together it sees only the last.
+        runCatching {
+            sender.execute {
+                connected.await()
+                Thread.sleep(SIZES_APART_MS)
+            }
+        }
+        resize(columns, rows, cellWidthPixels, cellHeightPixels)
     }
 
     private fun run(columns: Int, rows: Int) {
@@ -107,7 +115,7 @@ class PtyBackend(
                 profile?.let { put("profile", it) }
                 command?.let { put("command", it) }
                 reattach?.let { put("tab", it).put("offset", offset) }
-                put("rows", rows)
+                put("rows", if (reattach == null) rows else (rows - 1).coerceAtLeast(1))
                 put("cols", columns)
             }
         )
@@ -207,6 +215,9 @@ class PtyBackend(
 
     companion object {
         internal const val TAG = "PtyBackend"
+
+        /** For how long a reattached session keeps the size its Hello named. */
+        private const val SIZES_APART_MS = 100L
 
         /** How long [closeKept] waits for the agent to end its stream. */
         const val KEPT_CLOSE_MS = 5_000L

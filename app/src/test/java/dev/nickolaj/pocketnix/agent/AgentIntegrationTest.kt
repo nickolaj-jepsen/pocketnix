@@ -435,11 +435,15 @@ class AgentIntegrationTest {
         assertTrue(sink.done.await(10, TimeUnit.SECONDS))
     }
 
-    /** The line of the lost link stands on such a program's screen, and only the program can draw over it. */
+    /**
+     * The line of the lost link stands on a full-screen program's screen and below a shell's prompt, and only they can draw
+     * again. Most do so, as this one, only for a size other than the one they had.
+     */
     @Test
-    fun aProgramIsAskedToDrawItsScreenAfterEveryReattach() {
+    fun aProgramDrawsAnewAfterEveryReattach() {
         val first = Recorder()
-        var pty = PtyBackend(dialer, "shell", "test", "trap 'echo drawn' WINCH; echo started; while :; do sleep 0.05; done")
+        val program = "old=$(stty size); trap 's=$(stty size); [ \"\$s\" = \"\$old\" ] || echo drawn \$s; old=\$s' WINCH; echo started; while :; do sleep 1 & wait $!; done"
+        var pty = PtyBackend(dialer, "shell", "test", program)
         pty.start(80, 24, 10, 20, first)
         first.awaitText("started")
         repeat(3) {
@@ -447,7 +451,7 @@ class AgentIntegrationTest {
             pty = PtyBackend(dialer, "shell", "test", reattach = pty.agentTab, offset = pty.received)
             val sink = Recorder()
             pty.start(80, 24, 10, 20, sink)
-            sink.awaitText("drawn")
+            sink.awaitText("drawn 24 80")
         }
         pty.close()
     }
