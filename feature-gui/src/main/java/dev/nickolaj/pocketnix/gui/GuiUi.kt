@@ -135,7 +135,7 @@ class GuiUi(
             title = w.title,
             origin = w.origin,
             page = pageOf(w, g),
-            menu = { stripWindowMenu(g, w.id, newWindowOf(w.app)) { close(w.id, g) }.map { it.toEntry() } },
+            menu = { windowMenu(g, w.id, newWindowOf(w.app)) { close(w.id, g) }.map { it.toEntry() } },
             close = { close(w.id, g) },
             setFullscreen = { on -> g.setFullscreen(w.id, on) },
             onMonitor = docked,

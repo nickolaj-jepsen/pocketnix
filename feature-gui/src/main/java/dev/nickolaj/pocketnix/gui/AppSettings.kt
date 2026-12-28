@@ -95,7 +95,7 @@ class AppSettings(private val store: OverrideStore) {
 
     fun setInput(app: String, input: InputMode) = change(app) { it.copy(input = input) }
 
-    /** Drops the user's changes for [app]: "Reset to config". */
+    /** Drops the user's changes for [app], which leaves the config's. */
     fun reset(app: String) = change(app) { AppOverride() }
 
     /**

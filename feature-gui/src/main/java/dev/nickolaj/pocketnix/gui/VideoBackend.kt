@@ -393,10 +393,7 @@ class VideoBackend internal constructor(
         link.send(adapted)
     }
 
-    override fun inputMode(id: Int): InputMode {
-        val m = appSettings.of(DESKTOP_APP).input
-        return if (m == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else m
-    }
+    override fun inputMode(id: Int): InputMode = inputInEffect(id)
 
     override fun presetScale(id: Int, density: Float): Float = density * appSettings.of(DESKTOP_APP).size.factor
 

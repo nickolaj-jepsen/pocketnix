@@ -45,8 +45,8 @@ flowchart LR
   are at the terminal or the app that opened it. Otherwise a dot in the bar marks its
   page.
 - With pocketnix in the background, a notification opens the window.
-- **Pop out** in a window's menu gives it an Android task of its own, and **Move to
-  shell** in that task's menu brings it back.
+- **Pop out** in a window's menu gives it an Android task of its own, and **Move back to
+  pocketnix** in that task's menu returns it.
 - Dialogs draw inside their parent's window, never as Recents cards.
 - Single-instance apps (Firefox, anything D-Bus-activated) open wherever their
   running process is.
@@ -82,8 +82,8 @@ same way.
   overview connects nothing: a machine connects once you leave the overview on it, or open
   something there.
 - The overview's button opens it too. In the overview the same button, now with two
-  arrows, goes to the window you used before the one you came from, so pressing it twice
-  goes back and forth between two windows. Looking around in the overview doesn't count
+  arrows, goes to the page you used before the one you came from, so pressing it twice
+  goes back and forth between two pages. Looking around in the overview doesn't count
   as using a page, and neither does passing one on the way to another. A keyboard that was
   up when the overview opened comes back on a terminal.
 - A tap on the bar's title lists all pages by name, in their order in the strip, with a
@@ -167,8 +167,8 @@ same way.
   (Firefox's does), so the app waits for it to settle and then holds the scale
   until the window's size or preset changes (`FitHold`).
 - Pinch zoom magnifies and pans without changing the app's layout.
-- Changes made in the window menu override the module's defaults per app,
-  with a "Reset to config".
+- Changes made in the window menu override the module's defaults per app, until
+  **Reset size and input** there.
 
 ## Input
 
@@ -177,6 +177,8 @@ same way.
 | `touch` (default) | Wayland touch. Zoom is a menu toggle. |
 | `pointer` | tap clicks, long press right-clicks, two-finger drag scrolls |
 | `trackpad` | a relative cursor |
+
+An app that takes no touch gets `pointer` in place of `touch`, and the window menu shows it so.
 
 - Mice, touchpads and hardware keyboards go through in every mode. A mouse's Back button
   over a window goes back in the app, not to the page before.
@@ -205,7 +207,7 @@ same way.
   the host in front is behind its row: **Status**, its console, updates, reboot and the
   like. In the overview and on the launcher the menu has those three alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
-  menu.
+  menu, which has the same entries as on a page.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
   has **Exit full screen**. The shell's also comes with the keyboard, and has **Hide
   keyboard** instead while you type.

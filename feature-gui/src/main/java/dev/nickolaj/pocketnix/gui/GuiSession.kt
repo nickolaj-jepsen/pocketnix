@@ -512,10 +512,7 @@ class GuiSession internal constructor(
 
     override fun typedOn(deviceId: Int) = keyboardLayouts.typedOn(deviceId)
 
-    override fun inputMode(id: Int): InputMode {
-        val m = appSettings.of(appKey(id)).input
-        return if (m == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else m
-    }
+    override fun inputMode(id: Int): InputMode = inputInEffect(id)
 
     override fun presetScale(id: Int, density: Float): Float = density * appSettings.of(appKey(id)).size.factor
 

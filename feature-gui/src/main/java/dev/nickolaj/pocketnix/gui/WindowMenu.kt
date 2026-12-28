@@ -33,73 +33,53 @@ import dev.nickolaj.pocketnix.coreui.exitFullscreenGlyph
 import dev.nickolaj.pocketnix.coreui.keyboardOutlineGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 
-const val MOVE_TO_SHELL = "Move to shell"
+const val MOVE_BACK = "Move back to pocketnix"
 const val POP_OUT = "Pop out"
 const val SHOW_ON_MONITOR = "Show on monitor"
 const val SHOW_ON_PHONE = "Show on phone"
 const val FULL_SCREEN = "Full screen"
-const val LEAVE_FULL_SCREEN = "Leave full screen"
 const val SHOW_ANDROID_BARS = "Show Android's bars"
 const val HIDE_ANDROID_BARS = "Hide Android's bars"
 
 /**
- * Window [id]'s menu (docs/gui.md, Window controls): its app's settings and
- * zoom, then [extra] and Close, which does [close]. Read when the menu opens;
- * settings apply to every open window of the app at once.
+ * Window [id]'s menu (docs/gui.md, Window controls), read when it opens: on a page of the strip, and popped out, where
+ * [moveBack] returns it. [newWindow] opens another of its app, null where there's none to start. Settings apply to every
+ * open window of the app at once. While the window is on a monitor they and the zoom, which are the phone's, aren't in it.
  */
-fun windowMenu(gui: GuiBackend, id: Int, extra: List<MenuAction>, close: () -> Unit = { gui.requestClose(id) }): List<MenuAction> = phoneSettings(gui, id) + extra + MenuAction("Close", run = close)
-
-/**
- * Window [id]'s menu on a page of the strip, whose bar has the keyboard's
- * button: [newWindow] of its app, null where there's none to
- * start, then [windowMenu] with where it shows. While it's on a monitor, that
- * alone: the settings and the zoom are the phone's.
- */
-internal fun stripWindowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?, close: () -> Unit): List<MenuAction> {
+internal fun windowMenu(gui: GuiBackend, id: Int, newWindow: (() -> Unit)?, moveBack: (() -> Unit)? = null, close: () -> Unit = { gui.requestClose(id) }): List<MenuAction> = buildList {
     val full = gui.fullscreen(id)
-    val new = listOfNotNull(newWindow?.let { MenuAction("New window", run = it) })
-    val fullscreen = MenuAction(if (full) LEAVE_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) }
-    if (gui.onMonitor(id)) return new + fullscreen + monitorBars(gui, full) + MenuAction(SHOW_ON_PHONE) { gui.showOnPhone(id) } + MenuAction("Close", run = close)
-    val where = buildList {
-        add(fullscreen)
-        if (gui.canMoveOut) add(MenuAction(POP_OUT) { gui.popOut(id) })
+    if (newWindow != null) add(MenuAction("New window", run = newWindow))
+    add(MenuAction(if (full) EXIT_FULL_SCREEN else FULL_SCREEN) { gui.setFullscreen(id, !full) })
+    if (gui.onMonitor(id)) {
+        // A full-screen window hides Android's bars anyway.
+        if (!full) add(monitorBars(gui))
+        add(MenuAction(SHOW_ON_PHONE) { gui.showOnPhone(id) })
+    } else {
+        addAll(phoneSettings(gui, id))
+        if (moveBack != null) {
+            add(MenuAction(MOVE_BACK, run = moveBack))
+        } else if (gui.canMoveOut) {
+            add(MenuAction(POP_OUT) { gui.popOut(id) })
+        }
         if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
     }
-    return new + windowMenu(gui, id, where, close)
+    add(MenuAction("Close", run = close))
 }
 
-/** The switch for Android's bars on the monitor; none for a [fullscreen] window, which hides them anyway. */
-private fun monitorBars(gui: GuiBackend, fullscreen: Boolean): List<MenuAction> {
-    if (fullscreen) return emptyList()
+/** The switch for Android's bars on the monitor. */
+private fun monitorBars(gui: GuiBackend): MenuAction {
     val shown = gui.monitorBars
-    return listOf(MenuAction(if (shown) HIDE_ANDROID_BARS else SHOW_ANDROID_BARS) { gui.monitorBars = !shown })
+    return MenuAction(if (shown) HIDE_ANDROID_BARS else SHOW_ANDROID_BARS) { gui.monitorBars = !shown }
 }
 
 private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
     val app = gui.appKey(id)
     val choice = gui.appSettings.of(app)
+    val input = gui.inputInEffect(id)
     val surface = gui.surfaceOf(id)
     return buildList {
-        add(
-            MenuAction(
-                "Size: ${choice.size.label}",
-                children = SizePreset.entries.map { p ->
-                    MenuAction(p.label, checked = p == choice.size) { gui.appSettings.setSize(app, p) }
-                }
-            )
-        )
-        add(
-            MenuAction(
-                "Input: ${choice.input.label}",
-                children = InputMode.entries.map { m ->
-                    // A client without wl_touch gets Pointer mode instead (gui-protocol.md, Touch).
-                    val label = if (m == InputMode.TOUCH && !gui.hasTouch(id)) "${m.label} (this app has no touch)" else m.label
-                    MenuAction(label, checked = m == choice.input) { gui.appSettings.setInput(app, m) }
-                }
-            )
-        )
         // Pinch and pan are pocketnix's in the other modes; in Touch mode they're the app's unless this is on.
-        if (surface != null && choice.input == InputMode.TOUCH) {
+        if (surface != null && input == InputMode.TOUCH) {
             add(MenuAction("Zoom", checked = surface.zooming) { surface.zooming = !surface.zooming })
         }
         if (surface != null && surface.zoom.zoomed) {
@@ -110,7 +90,24 @@ private fun phoneSettings(gui: GuiBackend, id: Int): List<MenuAction> {
                 }
             )
         }
-        if (choice.overridden) add(MenuAction("Reset to config") { gui.appSettings.reset(app) })
+        add(
+            MenuAction(
+                "Size: ${choice.size.label}",
+                children = SizePreset.entries.map { p ->
+                    MenuAction(p.label, checked = p == choice.size) { gui.appSettings.setSize(app, p) }
+                }
+            )
+        )
+        add(
+            MenuAction(
+                "Input: ${input.label}",
+                children = InputMode.entries.map { m ->
+                    val missing = m == InputMode.TOUCH && !gui.hasTouch(id)
+                    MenuAction(if (missing) "${m.label} (this app has no touch)" else m.label, enabled = !missing, checked = m == input) { gui.appSettings.setInput(app, m) }
+                }
+            )
+        )
+        if (choice.overridden) add(MenuAction("Reset size and input") { gui.appSettings.reset(app) })
     }
 }
 

@@ -279,12 +279,9 @@ class GuiWindowActivity :
 
     private fun menu(): List<MenuAction> {
         val id = windowId
-        val extra = buildList {
-            if (gui.canShowOnMonitor) add(MenuAction(SHOW_ON_MONITOR) { gui.showOnMonitor(id) })
-            if (fullscreen) add(MenuAction(LEAVE_FULL_SCREEN) { fullscreen(false) })
-            add(MenuAction(MOVE_TO_SHELL) { gui.popIn(id) })
-        }
-        return windowMenu(gui, id, extra)
+        // On a splash, which leads to the window: it opens in the strip, where nobody is looking.
+        val newWindow = gui.appOf(id)?.let { app -> { startActivity(appIntent(this, app.id, newWindow = true, guest = boundGuestId)) } }
+        return windowMenu(gui, id, newWindow, moveBack = { gui.popIn(id) })
     }
 
     override fun onNewIntent(intent: Intent) {

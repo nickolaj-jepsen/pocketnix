@@ -121,6 +121,12 @@ interface GuiBackend {
     fun dump(): List<String>
 }
 
+/** What a touch does in window [id]: a client without wl_touch gets Pointer mode in place of Touch (gui-protocol.md, Touch). */
+internal fun GuiBackend.inputInEffect(id: Int): InputMode {
+    val chosen = appSettings.of(appKey(id)).input
+    return if (chosen == InputMode.TOUCH && !hasTouch(id)) InputMode.POINTER else chosen
+}
+
 /** What the launcher needs of a backend that lists and starts apps. */
 interface GuiLauncher {
     /** The apps the guest offers. */
