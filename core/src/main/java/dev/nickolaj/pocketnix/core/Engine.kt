@@ -34,7 +34,9 @@ data class EngineCapabilities(
     /** A virtio-snd speaker can back the guest's sound. */
     val sound: Boolean,
     /** The guest may return memory to the phone (balloon). */
-    val reclaim: Boolean
+    val reclaim: Boolean,
+    /** The guest can have a vCPU for each of the phone's cores, rather than always one. */
+    val allCores: Boolean
 ) {
     companion object {
         /** An engine that boots nothing: a remote agent. */
@@ -46,7 +48,8 @@ data class EngineCapabilities(
             guestRam = null,
             gpu = false,
             sound = false,
-            reclaim = false
+            reclaim = false,
+            allCores = false
         )
     }
 }

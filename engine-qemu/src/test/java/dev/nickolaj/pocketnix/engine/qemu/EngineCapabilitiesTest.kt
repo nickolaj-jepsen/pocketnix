@@ -22,7 +22,7 @@ class EngineCapabilitiesTest {
     private val settings = { VmSettings(memoryMb = 512, cpus = 1, network = false) }
 
     @Test
-    fun qemuHasPowerBootMenuLocalDiskAndGuestRamAtTheVirtBoardsBaseButNoGpuOrSound() {
+    fun qemuHasPowerBootMenuLocalDiskAndGuestRamAtTheVirtBoardsBaseButNoGpuSoundOrSecondCore() {
         val c = QemuEngine(ContextWrapper(null), diskReserve = 0).capabilities
         assertTrue(c.power)
         assertTrue(c.bootMenu)
@@ -32,6 +32,7 @@ class EngineCapabilitiesTest {
         assertEquals(0x4000_0000L, c.guestRam?.base)
         assertFalse(c.gpu)
         assertFalse(c.sound)
+        assertFalse(c.allCores)
     }
 
     @Test

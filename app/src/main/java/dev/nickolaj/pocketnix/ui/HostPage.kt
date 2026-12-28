@@ -112,7 +112,7 @@ private fun hostFacts(vm: Vm, s: GuestSession, guest: GuestRecord, up: Boolean, 
     val watches by vm.watches.states.collectAsState()
     val watch = watches[s.id].let { watchDetail(it, watchedSessions(vm, s.id, it, up)) }.takeIf { !up && (guest as? GuestRecord.Remote)?.watch == true }
     val features = remember(s, inputs) { s.settings.lastFeatures }
-    val place = SettingsPlace(capabilities.localDisk, features, runsVms = local !is Verdict.CantRunHere)
+    val place = SettingsPlace(capabilities.localDisk, features, runsVms = local !is Verdict.CantRunHere, allCores = capabilities.allCores)
     val settings = remember(s, inputs, place) { vm.settingsRows(s).filter { it.section == SettingsSection.HOST }.shown(place, s.settings::visible) }
     return HostFacts(guest, entries, settings, updates, checkpoint, jobs, watch, showsHostFolders(place), vm.active.connectedBy(s.id))
 }

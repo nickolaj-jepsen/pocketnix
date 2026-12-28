@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
@@ -142,7 +143,7 @@ object KnobRegistry {
             choiceLabels = mapOf(GuiBackends.WAYLAND to "Separate pages", GuiBackends.VIDEO to "One desktop"),
             useful = { GuiBackends.offersChoice(it.features) }
         ),
-        KnobRow(cpus, ALL_CORES_SETTING, toggle = 0 to 1, localOnly = true),
+        KnobRow(cpus, ALL_CORES_SETTING, toggle = 0 to 1, localOnly = true, useful = { it.allCores }),
         KnobRow(network, "Network", localOnly = true),
         KnobRow(
             terminalEngine,
@@ -197,7 +198,9 @@ data class SettingsPlace(
     /** The phone can run a VM. */
     val runsVms: Boolean = true,
     /** Android's Back is a swipe from the sides. */
-    val backGesture: Boolean = false
+    val backGesture: Boolean = false,
+    /** As [EngineCapabilities.allCores]. */
+    val allCores: Boolean = false
 )
 
 /**

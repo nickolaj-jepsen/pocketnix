@@ -198,7 +198,8 @@ class AvfEngine internal constructor(
             guestRam = RAM,
             gpu = true,
             sound = true,
-            reclaim = true
+            reclaim = true,
+            allCores = true
         )
 
         /** One VM per app. virtmgr names its process after it; `vmProcessPrefix` in go/cmd/pocketnix/install.go relies on that. */

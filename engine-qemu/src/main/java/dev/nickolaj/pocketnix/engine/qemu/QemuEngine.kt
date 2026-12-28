@@ -110,7 +110,9 @@ class QemuEngine internal constructor(private val context: Context, private val 
             guestRam = RAM,
             gpu = false,
             sound = false,
-            reclaim = true
+            reclaim = true,
+            // More vCPUs are slower here, see engine-qemu/AGENTS.md.
+            allCores = false
         )
 
         // QMP's SHUTDOWN reasons (`-action reboot=shutdown` makes a guest's reboot an exit).

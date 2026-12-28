@@ -38,7 +38,7 @@ class HostRowsTest {
     private val bothDesktops = mapOf(Wire.FEATURE_GUI to 2, Wire.FEATURE_VIDEO to 1)
     private val clipboard = KnobRow(KnobRegistry.keepScreenOn, "Send this phone's clipboard", section = SettingsSection.HOST, remoteOnly = true)
 
-    private fun settings(local: Boolean, features: Map<String, Int>? = null) = (listOf(clipboard) + KnobRegistry.rows).filter { it.section == SettingsSection.HOST }.shown(SettingsPlace(local, features)) { true }
+    private fun settings(local: Boolean, features: Map<String, Int>? = null) = (listOf(clipboard) + KnobRegistry.rows).filter { it.section == SettingsSection.HOST }.shown(SettingsPlace(local, features, allCores = true)) { true }
 
     private fun entries(running: Boolean = true, agentUp: Boolean = true, managed: Boolean = true, desktop: Boolean = false, checkpoint: String? = "Checkpoint (14:02)") = appMenuEntries(agentUp, running, bootMenu = true, canStart = true, checkpoint = checkpoint) + terminalMenuEntries(true, agentUp) + managedMenuEntries(managed, agentUp, updateAvailable = true) + guiMenuEntries(desktop)
 
