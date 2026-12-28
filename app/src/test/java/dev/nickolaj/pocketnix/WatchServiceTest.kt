@@ -12,6 +12,10 @@ import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.vmproc.HostedVm
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,6 +97,20 @@ class WatchServiceTest {
         rig.onMain { rig.vm.active.local.forceStop() }
         rig.await("the VM's end") { !rig.vm.active.anyUp() }
         assertFalse("it's still needed", rig.vm.notice.value.off)
+    }
+
+    /** From the background Android would refuse a service that had to start again. */
+    @Test
+    fun theServiceStaysFromTheDisconnectToTheWatch() {
+        val id = watch()
+        rig.onMain { rig.vm.activate(id) }
+        rig.await("the session") { rig.vm.watches.states.value.isEmpty() && rig.vm.state.value == VmState.Running }
+        val off = CopyOnWriteArrayList<Boolean>()
+        val seen = CoroutineScope(Dispatchers.Unconfined).launch { rig.vm.notice.collect { off += it.off } }
+        rig.onMain { rig.vm.stop() }
+        rig.await("the watch") { rig.vm.watches.states.value[id] == WatchState.Up }
+        seen.cancel()
+        assertFalse("$off", true in off)
     }
 
     @Test

@@ -211,7 +211,7 @@ class GuestStore(
     }
 
     /**
-     * Whether remote [id] is watched while it isn't the active guest ([GuestRecord.Remote.watch]).
+     * Whether remote [id] is watched while it isn't connected ([GuestRecord.Remote.watch]).
      *
      * @return false for the local guest and an id it doesn't know
      */

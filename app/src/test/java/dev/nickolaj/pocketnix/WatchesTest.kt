@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.remote.SshKeys
 import dev.nickolaj.pocketnix.engine.remote.watchDialer
 import dev.nickolaj.pocketnix.notify.GuestNotices
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -148,7 +150,7 @@ class WatchesTest {
     }
 
     @Test
-    fun activatingEndsTheWatchAndLeavingStartsIt() {
+    fun aSessionTakesTheWatchsPlaceAndDisconnectingBringsItBack() {
         val (desk, laptop) = machine() to machine()
         val id = add(desk.port)
         val other = add(laptop.port)
@@ -159,15 +161,33 @@ class WatchesTest {
         rig.onMain { rig.vm.activate(id) }
         awaitNotWatched(desk, id)
         rig.await("the active link") { desk.openNow(Wire.STREAM_CONTROL) == 1 }
+        assertEquals(listOf("watch $id state=active", "watch $other state=up"), rig.onMain { watches.dump() })
         rig.onMain { rig.vm.stop() }
         rig.await("the disconnect") { desk.openNow(Wire.STREAM_CONTROL) == 0 && !rig.vm.stopping.value }
-        assertEquals("the active guest is never watched, disconnected or not", null, state(id))
-
-        rig.onMain { rig.vm.activate(other) }
-        awaitNotWatched(laptop, other)
         awaitWatched(desk, id)
+        assertEquals("still in front", id, rig.vm.active.guest.value.id)
+
+        rig.onMain { rig.vm.activate(other, connect = false) }
+        rig.await("the other in front") { rig.vm.active.guest.value.id == other }
+        awaitWatched(laptop, other)
         assertEquals("one before, one after", 2, desk.everOpened(Wire.STREAM_WATCH))
-        assertEquals("the other's went on until it was made active", 1, laptop.everOpened(Wire.STREAM_WATCH))
+        assertEquals("a look at it changes nothing", 1, laptop.everOpened(Wire.STREAM_WATCH))
+    }
+
+    @Test
+    fun aMachineJustDisconnectedIsLeftAlone() {
+        val desk = machine()
+        VmRig(Files.createTempDirectory("watch-rest").toFile(), phone.dialer, watchRestMs = 3_600_000).use { r ->
+            val id = r.onMain { r.vm.active.add(GuestStore.tcpRecord("127.0.0.1", desk.port).copy(watch = true)) }.id
+            r.onMain { r.vm.activate(id) }
+            r.awaitUp()
+            r.onMain { r.vm.stop() }
+            r.await("the disconnect") { desk.openNow(Wire.STREAM_CONTROL) == 0 && !r.vm.stopping.value }
+            r.onMain { r.vm.retryNow() }
+            assertEquals(listOf("watch $id state=waiting"), r.onMain { r.vm.watches.dump() })
+            assertEquals("no redial", 0, desk.everOpened(Wire.STREAM_WATCH))
+            assertFalse("the service stays for the watch to come", r.vm.notice.value.off)
+        }
     }
 
     @Test
@@ -280,6 +300,27 @@ class WatchesTest {
         }
     }
 
+    /** Its banner says why the connect failed, and the watch would only fail beside it. */
+    @Test
+    fun aConnectThatFailedInFrontIsntDialedOnceMore() {
+        SshFixture().use { machine ->
+            VmRig(Files.createTempDirectory("watch-failed").toFile(), phone.dialer, sshKeys = machine.keys).use { r ->
+                val id = r.onMain { r.vm.active.add(machine.record.copy(hostKey = null, watch = true)) }.id
+                r.onMain { r.vm.watches.resume() }
+                r.await("the watch's word") { r.vm.watches.states.value[id] is WatchState.Failed }
+                r.onMain { r.vm.activate(id) }
+                r.await("the refusal") { r.vm.state.value is VmState.Failed }
+                // Longer than the rest after a session.
+                Thread.sleep(300)
+                assertEquals(emptyMap<String, WatchState>(), r.vm.watches.states.value)
+                r.await("no service for it") { r.vm.notice.value.off }
+
+                r.onMain { r.vm.activate(GuestRecord.LOCAL_ID) }
+                r.await("its own word on it, once it's left") { r.vm.watches.states.value[id] is WatchState.Failed }
+            }
+        }
+    }
+
     /** What [NotifyFeature] has on the phone, as `post` and `cancel` lines. */
     private class Shade : GuestNotices {
         val log = LinkedBlockingQueue<String>()
@@ -295,7 +336,7 @@ class WatchesTest {
         override fun notice(guest: String, title: String, body: String) = Unit
     }
 
-    /** With the switch off nothing could carry the answer; a guest made active has a link of its own for it. */
+    /** With the switch off nothing could carry the answer; a connected guest has a link of its own for it. */
     @Test
     fun onlyTurningItOffOrRemovingItTakesItsQuestionsAway() {
         val shade = Shade()
@@ -306,18 +347,19 @@ class WatchesTest {
         fun <T> onMain(block: () -> T): T = runBlocking { withContext(dispatcher) { block() } }
         try {
             val desk = GuestStore.tcpRecord("127.0.0.1", machine(greet = asks(7)).port).copy(watch = true)
-            val w = onMain { Watches(store, NotifyFeature(shade), "test", scope) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) } }
+            val connected = MutableStateFlow(emptySet<String>())
+            val w = onMain { Watches(store, NotifyFeature(shade), "test", scope, connected, MutableStateFlow(false), restMs = 0) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) } }
             onMain { w.resume() }
             store.put(desk)
             assertEquals("post ${desk.id} 7", next())
 
-            store.activate(desk.id)
+            connected.value = setOf(desk.id)
             val deadline = System.currentTimeMillis() + 10_000
             while (onMain { w.states.value.isNotEmpty() }) {
-                check(System.currentTimeMillis() < deadline) { "still watched while it's active" }
+                check(System.currentTimeMillis() < deadline) { "still watched while it's connected" }
                 Thread.sleep(5)
             }
-            store.activate(GuestRecord.LOCAL_ID)
+            connected.value = emptySet()
             assertEquals("posted by the next watch, and not taken away before", "post ${desk.id} 7", next())
 
             store.setWatch(desk.id, false)

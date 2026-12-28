@@ -308,6 +308,8 @@ stateDiagram-v2
   the host key a normal connection pinned and never asks about one. The foreground
   service stays for it with every guest stopped, and a process started for a tile or
   a broadcast opens none: watches begin once the app is on screen or a guest is up.
+  A machine just disconnected rests first, so that Disconnect dials nothing, and the
+  focused one isn't watched while its connect has failed.
 - The local guest's preference files and paths have the names they had before
   there were records, and a remote's are named after its id. The local guest's
   names come from its id alone, so a list that's missing or unreadable only

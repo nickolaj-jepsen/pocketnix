@@ -218,7 +218,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  * - `--method guest-remove --arg <id>`: removes a remote and everything it keeps
  *   here, as its dialog does ([ActiveGuest.remove])
  * - `--method guest-watch --arg <id> --extra on:b:<true|false>`: whether a remote is
- *   watched while another guest is active ([ActiveGuest.setWatch]); the dump's
+ *   watched while it isn't connected ([ActiveGuest.setWatch]); the dump's
  *   `watch` lines say how each one's link is doing
  * - `--method checkpoint --arg <take|keep|discard|status>`: the local guest's
  *   checkpoint, unasked ([Checkpoints]). It answers the dump's `checkpoint` line as

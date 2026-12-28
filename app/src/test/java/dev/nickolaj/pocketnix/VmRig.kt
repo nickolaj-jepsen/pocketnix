@@ -30,6 +30,7 @@ internal class VmRig(
     diskHeldElsewhere: () -> String? = { null },
     diskFs: DiskFs = NioDiskFs(),
     val jobs: FakeJobPhone = FakeJobPhone(),
+    watchRestMs: Long = 20,
     /** Called before the app starts. */
     prepare: (FakeContext) -> Unit = {}
 ) : Closeable {
@@ -55,7 +56,7 @@ internal class VmRig(
             check(it !in refused) { "not from the background" }
             keepers += it
             if (it == VmService::class.java) thread.execute { if (serviceAnswers) made.serviceStarted() }
-        }) { jobs.world }.also { made = it }
+        }, watchRestMs) { jobs.world }.also { made = it }
     }
 
     fun <T> onMain(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }

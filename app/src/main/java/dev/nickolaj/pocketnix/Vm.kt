@@ -90,6 +90,8 @@ class Vm internal constructor(
     diskFs: DiskFs = AndroidDiskFs(app.filesDir),
     /** Starts a foreground service; throws where Android refuses it. */
     private val startKeeper: (Class<out Service>) -> Unit = { app.startForegroundService(Intent(app, it)) },
+    /** How long [Watches] leaves a machine alone after its session. */
+    watchRestMs: Long = Watches.REST_MS,
     /** The phone around the guest's jobs, given the local guest's name. */
     jobWorld: (guestName: () -> String) -> JobWorld = { name -> JobWorld(AndroidPhoneJobs(app, GuestJobService::class.java), HostMonitor(app), AndroidJobNotices(app, name)) }
 ) : GuestLifecycle,
@@ -281,8 +283,17 @@ class Vm internal constructor(
     /** What every status surface shows for the focused guest. */
     override val status: StateFlow<GuestStatus> = _currentSession.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.status.value)
 
-    /** The machines watched beside connected sessions. */
-    val watches = Watches(guestStore, sharedNotify, appInfo.helloName, scope, active.upGuests, engines::watchDialer)
+    /** The machines watched while they have no session. */
+    val watches = Watches(
+        guestStore,
+        sharedNotify,
+        appInfo.helloName,
+        scope,
+        active.upGuests,
+        active.state.map { it is VmState.Failed }.stateIn(scope, SharingStarted.Eagerly, false),
+        watchRestMs,
+        engines::watchDialer
+    )
 
     private val keeper = ServiceKeeper(scope, active, status, controlFlow, settings, checkpoints, watches, jobs, engines, startKeeper)
 

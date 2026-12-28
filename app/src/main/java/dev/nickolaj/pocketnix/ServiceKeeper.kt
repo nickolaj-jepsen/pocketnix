@@ -68,7 +68,7 @@ internal class ServiceKeeper(
     val notice: StateFlow<VmNotice> =
         combine(
             combine(active.guest, status, active.localState, active.guests, localKeepsItself) { _, _, _, _, _ -> },
-            combine(active.diskHeld, checkpoints.state, watches.running, jobs.hold, active.upGuests) { _, _, _, _, _ -> }
+            combine(active.diskHeld, checkpoints.state, combine(watches.running, watches.due, ::Pair), jobs.hold, active.upGuests) { _, _, _, _, _ -> }
         ) { _, _ -> noticeNow() }
             .stateIn(scope, SharingStarted.Eagerly, noticeNow())
 
@@ -143,7 +143,7 @@ internal class ServiceKeeper(
     private fun mainKeeps(): Boolean {
         val local = active.local
         val anyRemoteUp = (active.upGuests.value - GuestRecord.LOCAL_ID).isNotEmpty() || active.engine.value.let { it !== local && it.state.value.up() }
-        return anyRemoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || jobs.hold.value != null
+        return anyRemoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || watches.due.value || jobs.hold.value != null
     }
 
     /** [JobHost.keep]: a service that [waitMs] hears nothing of counts as refused. */
