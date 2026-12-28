@@ -4,9 +4,12 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.managed.Selections
 import dev.nickolaj.pocketnix.service.TileTap
 import dev.nickolaj.pocketnix.service.tileTap
 import dev.nickolaj.pocketnix.ui.shell.Focus
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,6 +94,17 @@ class ReadinessTest {
         rig.local.unmet = listOf("avf.grant.manage")
         rig.onMain { rig.vm.readiness.check() }
         rig.await("a grant is no disk") { word() == "Stopped" }
+    }
+
+    @Test
+    fun aVmWhoseDiskIsOnItsWaySaysSo() = ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { silent ->
+        rig.local.unmet = listOf(DiskImage.REQUIREMENT)
+        rig.onMain {
+            rig.vm.readiness.check()
+            setKnob(rig.vm.settings, rig.vm.knobs, "releaseUrl", "http://127.0.0.1:${silent.localPort}")
+            rig.vm.localSession.parts.managed.install(Selections("alice", emptySet())) {}
+        }
+        rig.await("the word") { rig.vm.status.value.short == "Setting up" }
     }
 
     // --- The call a feature starts the guest with: an app's launch, the setup form ---

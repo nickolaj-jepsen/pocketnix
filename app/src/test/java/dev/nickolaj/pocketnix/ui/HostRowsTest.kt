@@ -5,13 +5,17 @@ import dev.nickolaj.pocketnix.JobRunner
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.MENU_CHECKPOINT
+import dev.nickolaj.pocketnix.RemoteSignals
 import dev.nickolaj.pocketnix.SettingsPlace
 import dev.nickolaj.pocketnix.SettingsSection
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.appBanners
 import dev.nickolaj.pocketnix.appMenuEntries
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.disk.Checkpoint
@@ -174,6 +178,18 @@ class HostRowsTest {
         assertEquals("Connected", pageStatus(GuestStatus(VmPhase.Running("nixos"), boots = false)))
         assertFalse("no route" in pageStatus(GuestStatus(VmPhase.Failed("no route"), boots = false)))
         assertTrue("too old" in pageStatus(GuestStatus(VmPhase.Refused("too old"), boots = false)))
+    }
+
+    /** A machine's key may be right again, with nobody having looked at the banner about it. */
+    @Test
+    fun oneThatFailedCanBeConnectedInOnePlace() {
+        val failed = GuestStatus(VmPhase.Failed("why"), boots = false)
+        fun ways(link: RemoteSignals): List<String> {
+            val banners = appBanners("desk", serviceRefused = false, running = false, failed.phase, EngineCapabilities.REMOTE, link, start = {})
+            return banners.flatMap { b -> b.actions.map { it.label } } + listOfNotNull(pageStart(failed, up = false, canStart = true, banners))
+        }
+        assertEquals(listOf("Try again"), ways(RemoteSignals()))
+        assertEquals(listOf("Review", "Connect"), ways(RemoteSignals(hostKey = HostKeyRefusal("desk", "h", 22, "SHA256:a", "SHA256:b"))))
     }
 
     @Test

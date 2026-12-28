@@ -83,7 +83,7 @@ internal fun HostPage(vm: Vm, s: GuestSession, at: Knob<*>?, onClose: () -> Unit
 
     FullScreenSheet(guest.name, onClose, dismissLabel = "Close", onBack = onBack) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            HostState(vm, s, guest, status, state.up(), entries.firstOrNull { it.id == MENU_REBOOT })
+            HostState(vm, s, guest, status, state.up(), banners, entries.firstOrNull { it.id == MENU_REBOOT })
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (b in banners) BannerLine(b)
                 if (removeFailed?.id == s.id) BannerLine(Banner("app.remove-failed", "${guest.name} couldn't be removed. Try again.", tone = BannerTone.ERROR))
@@ -125,9 +125,9 @@ private fun actionsOn(vm: Vm, s: GuestSession): HostActions = HostActions(
     allowJobs = vm.appUi::askForBattery
 )
 
-/** The state of [guest] and the buttons that change it. Those of one that failed are under the reason. */
+/** The state of [guest] and the buttons that change it, but for what the [banners] under it offer. */
 @Composable
-private fun HostState(vm: Vm, s: GuestSession, guest: GuestRecord, status: GuestStatus, up: Boolean, reboot: MenuEntry?) {
+private fun HostState(vm: Vm, s: GuestSession, guest: GuestRecord, status: GuestStatus, up: Boolean, banners: List<Banner>, reboot: MenuEntry?) {
     val ui = vm.appUi
     val front by vm.active.guest.collectAsState()
     val local by vm.readiness.local.collectAsState()
@@ -159,7 +159,7 @@ private fun HostState(vm: Vm, s: GuestSession, guest: GuestRecord, status: Guest
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (front.id != s.id) Button(onClick = { guard("host: go to ${s.id}") { ui.goTo(s.id) } }) { Text("Go to ${guest.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            startLabel(guest, up, canStart = guest is GuestRecord.Remote || local !is Verdict.CantRunHere)?.takeIf { status.phase !is VmPhase.Failed }?.let {
+            pageStart(status, up, canStart = guest is GuestRecord.Remote || local !is Verdict.CantRunHere, banners)?.let {
                 OutlinedButton(onClick = { guard("host: start ${s.id}") { ui.startOrGo(s.id) } }) { Text(it) }
             }
             if (up) OutlinedButton(onClick = { guard("host: stop ${s.id}") { ui.askStop(s.id) } }, enabled = status.phase != VmPhase.Stopping) { Text(stopLabel(guest)) }

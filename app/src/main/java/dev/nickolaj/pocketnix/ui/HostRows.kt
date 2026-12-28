@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.ui
 
 import dev.nickolaj.pocketnix.ACTION_CONSOLE
+import dev.nickolaj.pocketnix.BANNER_HOST_KEY
 import dev.nickolaj.pocketnix.Checkpoints
 import dev.nickolaj.pocketnix.JobRunner
 import dev.nickolaj.pocketnix.KnobRegistry
@@ -11,6 +12,7 @@ import dev.nickolaj.pocketnix.MENU_RESTART_BOOT_MENU
 import dev.nickolaj.pocketnix.MENU_START_BOOT_MENU
 import dev.nickolaj.pocketnix.MENU_STATUS
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Light
@@ -151,6 +153,9 @@ internal fun pageStatus(status: GuestStatus): String = when {
     status.light == Light.BUSY -> "${status.short}…"
     else -> status.short
 }
+
+/** The page's button that starts or connects the host: one that failed has it in [banners] under the reason, unless they ask about its key. */
+internal fun pageStart(status: GuestStatus, up: Boolean, canStart: Boolean, banners: List<Banner>): String? = startLabel(status, up, canStart).takeIf { status.phase !is VmPhase.Failed || banners.any { it.id == BANNER_HOST_KEY } }
 
 /** For how long a machine has been connected, from the first minute on; a VM's time is among its details. */
 internal fun connectedFor(status: GuestStatus, upMs: Long?): String? {

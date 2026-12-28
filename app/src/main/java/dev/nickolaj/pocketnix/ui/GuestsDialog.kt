@@ -56,7 +56,6 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
-import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
@@ -190,6 +189,7 @@ private fun HostCard(
     onOpen: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val status = summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)
     val up = summary?.connected == true
     val statusLine = hostStatusLine(guest, summary, watchState, watchedSessions(vm, guest.id, watchState, up))
     val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
@@ -207,7 +207,7 @@ private fun HostCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatusDot(summary?.status?.light ?: Light.OFF, sizeDp = 10)
+            StatusDot(status.light, sizeDp = 10)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(guest.name, Modifier.weight(1f, fill = false), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -231,7 +231,7 @@ private fun HostCard(
                     Glyph { powerGlyph(it) }
                 }
             }
-            startLabel(guest, up, canStart)?.let { label ->
+            startLabel(status, up, canStart)?.let { label ->
                 TextButton(
                     onClick = { guard("hosts: power ${guest.id}") { onTogglePower(false) } },
                     modifier = Modifier.semantics { contentDescription = "$label ${guest.name}" }
@@ -249,11 +249,12 @@ private fun HostCard(
     }
 }
 
-/** The button of a card that's off; null while [guest] is up, or with nothing here to start it. */
-internal fun startLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): String? = when {
-    up || !canStart -> null
-    guest is GuestRecord.Local -> "Start"
-    else -> "Connect"
+/** The button of a host that's off; null while it is [up] or being set up, or with nothing here to start it. */
+internal fun startLabel(status: GuestStatus, up: Boolean, canStart: Boolean): String? = when {
+    up || !canStart || status.settingUp -> null
+    !status.boots -> "Connect"
+    status.unset -> "Set up"
+    else -> "Start"
 }
 
 /** The button that ends the VM or the connection of [guest]. */

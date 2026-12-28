@@ -2,15 +2,18 @@ package dev.nickolaj.pocketnix.core
 
 /**
  * A guest as every status surface tells it: its [phase], and whether this phone [boots] it or only connects to it, which
- * decides the words. [unset] is of the phone's own VM: it has no disk yet, or the phone can't run one. [failure] is why
- * the last dial of a machine failed, whose message a [VmPhase.Failed] has too.
+ * decides the words. [unset] is of the phone's own VM: it has no disk yet, or the phone can't run one. [settingUp] is of
+ * that too: its disk is on its way. [failure] is why the last dial of a machine failed, whose message a [VmPhase.Failed]
+ * has too.
  */
-data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolean = false, val failure: LinkFailure? = null) {
+data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolean = false, val settingUp: Boolean = false, val failure: LinkFailure? = null) {
     /** The state in a word or two, the same on every surface. */
     val short: String
         get() = when (phase) {
             VmPhase.Stopped -> if (!boots) {
                 "Disconnected"
+            } else if (settingUp) {
+                "Setting up"
             } else if (unset) {
                 "Not set up"
             } else {
@@ -61,6 +64,8 @@ data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolea
         get() = when (phase) {
             VmPhase.Stopped -> if (!boots) {
                 "Not connected to this machine."
+            } else if (settingUp) {
+                "The VM is being set up."
             } else if (unset) {
                 "The VM isn't set up."
             } else {

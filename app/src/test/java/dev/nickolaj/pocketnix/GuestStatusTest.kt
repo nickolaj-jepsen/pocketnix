@@ -84,6 +84,13 @@ class GuestStatusTest {
     }
 
     @Test
+    fun aVmWhoseDiskIsOnItsWayIsBeingSetUp() {
+        val status = GuestStatus(VmPhase.Stopped, boots = true, unset = true, settingUp = true)
+        for ((surface, text) in surfaces(status) - "splash") assertEquals(surface, "Setting up", text)
+        assertEquals("The VM is being set up.", status.long)
+    }
+
+    @Test
     fun oneWordHasOneColour() {
         val lights = table.flatMap { row -> listOf(true, false).map { GuestStatus(row.phase, it) } }.groupBy({ it.short }, { it.light })
         for ((word, colours) in lights) assertEquals(word, 1, colours.toSet().size)

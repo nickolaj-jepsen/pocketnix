@@ -32,6 +32,7 @@ import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.forward.OfferNotices
 import dev.nickolaj.pocketnix.forward.PortRegistry
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
@@ -229,7 +230,7 @@ internal class GuestSession(
 
     private val linkFailure: Flow<LinkFailure?> = engine.flatMapLatest { (it as? RemoteLinkStatus)?.dialFailure ?: flowOf(null) }
 
-    val status: StateFlow<GuestStatus> = combine(phase, unset, linkFailure) { phase, unset, failure -> GuestStatus(phase, boots = local, unset, failure) }
+    val status: StateFlow<GuestStatus> = combine(phase, unset, linkFailure, parts.setup) { phase, unset, failure, setup -> GuestStatus(phase, boots = local, unset, setup is ManagedFeature.Setup.Working, failure) }
         .stateIn(
             scope,
             SharingStarted.Eagerly,
