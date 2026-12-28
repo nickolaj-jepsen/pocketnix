@@ -528,7 +528,7 @@ class Vm internal constructor(
     private fun insteadOf(removed: String): String {
         if (readiness.local.value !is Verdict.CantRunHere) return GuestRecord.LOCAL_ID
         val machines = active.guests.value.mapNotNull { g -> g.id.takeIf { g is GuestRecord.Remote && it != removed } }
-        return machines.firstOrNull { it in active.upGuests.value } ?: machines.firstOrNull() ?: GuestRecord.LOCAL_ID
+        return machines.firstOrNull { sessionMap[it]?.control?.link?.value is ControlChannel.Link.Up } ?: machines.firstOrNull() ?: GuestRecord.LOCAL_ID
     }
 
     /** [hosts] holds nothing but a VM that this phone can't run. */
