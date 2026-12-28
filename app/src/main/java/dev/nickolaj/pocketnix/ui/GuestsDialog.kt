@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
@@ -74,7 +78,6 @@ import dev.nickolaj.pocketnix.ui.shell.StatusDot
 import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
 
 private const val MAX_PORT = 65_535
-private const val CONNECT = "Connect to a machine"
 
 // A keyboard's corrections would turn a host or user name into another one.
 private val ADDRESS_KEYBOARD = KeyboardOptions(autoCorrectEnabled = false)
@@ -90,18 +93,19 @@ internal fun ConnectCard(noLocalVm: Boolean, onConnect: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Button(onClick = onConnect) { Text(CONNECT) }
+            Button(onClick = onConnect) { Text("Connect to a machine") }
         } else {
             TextButton(onClick = onConnect) { Text("Or connect to a machine") }
         }
     }
 }
 
-/** Adds an ssh machine and goes to it: for a first screen, where no tabs can end. */
+/** Adds an ssh machine and goes to it, then [onGone]; while the app can't leave its host, it only adds it. */
 @Composable
-internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit) {
-    GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = onDismiss) { edited ->
-        vm.activate(vm.active.addMachine(asNewMachine(edited)).id)
+internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit, onGone: () -> Unit = {}) {
+    val confirm = if (vm.switchBlocked() == null) "Connect" else "Add"
+    GuestForm(vm, "Add a machine", GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), confirm, adding = true, onDismiss = onDismiss) { edited ->
+        if (vm.activate(vm.active.addMachine(asNewMachine(edited)).id)) onGone()
     }
 }
 
@@ -182,19 +186,12 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
         ) { vm.active.remove(g.id) }
     }
     editing?.let { g ->
-        GuestForm(vm, "${if (g is GuestRecord.Local) "Rename" else "Edit"} ${g.name}", g, onDismiss = { editing = null }) { vm.active.edit(it) }
+        val rename = g is GuestRecord.Local
+        GuestForm(vm, "${if (rename) "Rename" else "Edit"} ${g.name}", g, if (rename) "Rename" else "Save", onDismiss = { editing = null }) { vm.active.edit(it) }
     }
-    if (adding) {
-        GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = { adding = false }) { edited ->
-            val added = vm.active.addMachine(asNewMachine(edited))
-            if (blocked == null) {
-                vm.activate(added.id)
-                onDismiss()
-            }
-        }
-    }
+    if (adding) AddMachineDialog(vm, onDismiss = { adding = false }, onGone = onDismiss)
     if (addingTcp) {
-        GuestForm(vm, "Add TCP agent", GuestStore.tcpRecord("10.0.2.2", Wire.CONTROL_PORT.toInt()).copy(name = ""), onDismiss = { addingTcp = false }) { edited ->
+        GuestForm(vm, "Add TCP agent", GuestStore.tcpRecord("10.0.2.2", Wire.CONTROL_PORT.toInt()).copy(name = ""), "Add", onDismiss = { addingTcp = false }) { edited ->
             val r = edited as GuestRecord.Remote
             vm.active.add(r.copy(id = GuestStore.tcpRecord(r.host, r.port).id))
         }
@@ -390,9 +387,23 @@ internal fun editedGuest(g: GuestRecord, name: String, host: String, port: Strin
     }
 }
 
-/** [g]'s fields; [adding] a machine leaves out what only an unusual one needs set, and takes none that is there already. */
+/** Why [editedGuest] has nothing of these fields, in a sentence; null once they can be stored. */
+internal fun formLacks(g: GuestRecord, name: String, host: String, port: String, user: String): String? {
+    if (g !is GuestRecord.Remote) return if (name.isBlank()) "Fill in a name." else null
+    val noUser = g.transport == GuestRecord.Transport.SSH && user.isBlank()
+    return when {
+        host.isBlank() && noUser -> "Fill in the address and the user."
+        host.isBlank() -> "Fill in the address."
+        noUser -> "Fill in the user."
+        port.toIntOrNull() !in 1..MAX_PORT -> "The port is a number from 1 to $MAX_PORT."
+        editedGuest(g, name, host, port, user, "") == null -> "ssh can't use that address or user."
+        else -> null
+    }
+}
+
+/** [g]'s fields, stored by the button [confirm]; [adding] a machine leaves out what only an unusual one needs set, and takes none that is there already. */
 @Composable
-private fun GuestForm(vm: Vm, title: String, g: GuestRecord, adding: Boolean = false, onDismiss: () -> Unit, onDone: (GuestRecord) -> Unit) {
+private fun GuestForm(vm: Vm, title: String, g: GuestRecord, confirm: String, adding: Boolean = false, onDismiss: () -> Unit, onDone: (GuestRecord) -> Unit) {
     val remote = g as? GuestRecord.Remote
     var name by remember { mutableStateOf(g.name) }
     var host by remember { mutableStateOf(remote?.host.orEmpty()) }
@@ -403,43 +414,50 @@ private fun GuestForm(vm: Vm, title: String, g: GuestRecord, adding: Boolean = f
     val known = (edited as? GuestRecord.Remote)?.takeIf { adding }?.let(vm.active::knownMachine)
     AlertDialog(
         onDismissRequest = onDismiss,
+        // The platform would leave the buttons under the keyboard.
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp).wrapContentSize(),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         title = { Text(title) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (remote != null) {
-                    OutlinedTextField(host, { host = it }, label = { Text("Host") }, singleLine = true, keyboardOptions = ADDRESS_KEYBOARD, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        port,
-                        { v -> port = v.filter(Char::isDigit).take(5) },
-                        label = { Text("Port") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                if (remote?.transport == GuestRecord.Transport.SSH) {
-                    OutlinedTextField(user, { user = it }, label = { Text("User") }, singleLine = true, keyboardOptions = ADDRESS_KEYBOARD, modifier = Modifier.fillMaxWidth())
-                    if (!adding) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val ssh = remote?.transport == GuestRecord.Transport.SSH
+                    if (remote != null) {
+                        OutlinedTextField(host, { host = it }, label = { Text("Address") }, singleLine = true, keyboardOptions = ADDRESS_KEYBOARD, modifier = Modifier.fillMaxWidth())
+                        if (ssh) OutlinedTextField(user, { user = it }, label = { Text("User") }, singleLine = true, keyboardOptions = ADDRESS_KEYBOARD, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(
-                            socket,
-                            { socket = it },
-                            label = { Text("Agent socket (blank: ask the machine)") },
+                            port,
+                            { v -> port = v.filter(Char::isDigit).take(5) },
+                            label = { Text("Port") },
                             singleLine = true,
-                            keyboardOptions = ADDRESS_KEYBOARD,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    if (known != null) Text("Already in Hosts as ${known.name}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    AppKey(vm)
+                    OutlinedTextField(name, { name = it }, label = { Text(if (remote != null) "Name (optional)" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    if (ssh) {
+                        if (!adding) {
+                            OutlinedTextField(
+                                socket,
+                                { socket = it },
+                                label = { Text("Agent socket (blank: ask the machine)") },
+                                singleLine = true,
+                                keyboardOptions = ADDRESS_KEYBOARD,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        AppKey(vm)
+                    }
                 }
+                val why = known?.let { "Already in Hosts as ${it.name}." } ?: formLacks(g, name, host, port, user)
+                if (why != null) Text(why, style = MaterialTheme.typography.bodySmall, color = if (known != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(enabled = edited != null && known == null, onClick = {
                 edited?.let(onDone)
                 onDismiss()
-            }) { Text("Save") }
+            }) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

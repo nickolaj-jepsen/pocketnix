@@ -53,15 +53,15 @@ wait("Connect to a machine", True); adb("shell", "cmd", "statusbar", "collapse")
 d = dump(); ok("the tile opens the app and starts nothing", "state=Stopped" in d, d.splitlines()[0][:80])
 
 # The add form.
-tap("Connect to a machine"); wait("Host", True); time.sleep(2); shot("add-form")
+tap("Connect to a machine"); wait("Address", True); time.sleep(2); shot("add-form")
 form = " | ".join(texts()); open(f"{E}/add-form.txt", "w").write(form)
 pub = adb("shell", "run-as", PKG, "cat", "files/ssh/id.pub").strip()
 ok("the form shows the key line", "restrict,port-forwarding " + pub in form, pub[:40])
 ok("the form has no socket field", "Agent socket" not in form)
-fill("Host", "10.0.2.2"); fill("User", user); fill("Port", "2298")
+fill("Address", "10.0.2.2"); fill("User", user); fill("Port", "2298")
 time.sleep(1); shot("add-form-filled")
 tap("Copy key")
-hide_ime(); tap("Save")
+hide_ime(); tap("Connect")
 # First use.
 wait("Trust this machine?"); time.sleep(1); shot("first-use"); t = " | ".join(texts()); open(f"{E}/first-use.txt", "w").write(t)
 ok("first use shows the fingerprint", fp1 in t, fp1)

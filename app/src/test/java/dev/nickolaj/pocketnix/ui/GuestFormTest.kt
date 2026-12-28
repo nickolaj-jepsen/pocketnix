@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.ui
 import dev.nickolaj.pocketnix.core.GuestRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The edit form stores only what a record can hold. */
@@ -38,6 +39,19 @@ class GuestFormTest {
     @Test
     fun aRemoteWithoutANameIsCalledByItsAddress() {
         assertEquals("desk.lan:22", remote(name = " ")?.name)
+    }
+
+    @Test
+    fun theFormSaysWhatItLacks() {
+        fun lacks(host: String = "desk.lan", port: String = "22", user: String = "me") = formLacks(desk, "", host, port, user)
+        assertNull("the name can be left out", lacks())
+        assertEquals("Fill in the address and the user.", lacks(host = "", user = " "))
+        assertEquals("Fill in the address.", lacks(host = ""))
+        assertEquals("Fill in the user.", lacks(user = ""))
+        for (port in listOf("", "0", "65536")) assertTrue(port, "port" in lacks(port = port).orEmpty())
+        assertTrue("a space", lacks(host = "desk lan") != null && lacks(user = "me you") != null)
+        assertNull("a TCP agent has no user", formLacks(desk.copy(transport = GuestRecord.Transport.TCP), "", "desk.lan", "9100", ""))
+        assertTrue("the VM's rename", "name" in formLacks(local, " ", "", "", "").orEmpty())
     }
 
     @Test

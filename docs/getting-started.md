@@ -306,13 +306,13 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
 Add a machine from the first screen's "Connect to a machine", or later from
 ⋮ → Hosts → Add a machine.
 
-1. Fill in the host and user; the port starts at 22. The form shows the line above with
+1. Fill in the address and user; the port starts at 22. The form shows the line above with
    the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
    machine, however you reach that from your phone.
-2. Save. The first connection stops at the machine's host key, and the app shows its
+2. **Connect**. The first connection stops at the machine's host key, and the app shows its
    fingerprint. Compare it with what `ssh-keygen -lf` prints there for a file such as
    `/etc/ssh/ssh_host_ed25519_key.pub`, then trust it. It's pinned from then on.
-3. A terminal tab opens on the machine.
+3. A terminal opens on the machine.
 
 If the machine refuses the key, a banner says so and has a button to copy it again;
 **Try again** in the launcher connects once more. If the agent isn't running there, or the
@@ -321,10 +321,10 @@ keeps trying: at once when it comes back to the front or the network changes.
 
 A key that later differs from the pinned one is refused, with the old and new
 fingerprints side by side. Confirming re-pins it, and until you do nothing is
-sent past the key exchange. Editing a guest's host keeps its pin, so pointing it
+sent past the key exchange. Editing a machine's address keeps its pin, so pointing it
 at another machine asks the same question.
 
-Several guests can be up at once, the phone's VM among them. Tap one under Hosts, in ⋮,
+Several hosts can be up at once, the phone's VM among them. Tap one under Hosts, in ⋮,
 to go to it: the terminals and windows of the one you leave stay, and it stays
 connected ([The shell](gui.md#the-shell) has the quicker ways between them). On a remote,
 Disconnect only closes the app's connection: what runs in its terminals goes on, and they

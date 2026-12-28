@@ -196,13 +196,13 @@ def opened():
     return "\n".join(l for l in adb("logcat", "-d", "-b", "system", "-s", "ActivityTaskManager").splitlines() if "START u0" in l and "dat=http" in l)
 def pasted():
     """What's on the phone's clipboard, by pasting it into the add form."""
-    guests(); tap("Add a machine"); x, y = center(wait("Host", True)); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.5)
+    guests(); tap("Add a machine"); x, y = center(wait("Address", True)); adb("shell", "input", "tap", str(x), str(y)); time.sleep(0.5)
     adb("shell", "input", "keyevent", "KEYCODE_PASTE"); time.sleep(1)
     t = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
-    hide_ime(); tap("Cancel"); wait("Add a machine", True)
+    hide_ime(); tap("Cancel"); gone("Address")
     return " | ".join(x or "" for x in t)
 def copy_key():
-    guests(); tap("Add a machine"); wait("Host", True); tap("Copy key"); tap("Cancel"); wait("Add a machine", True)
+    guests(); tap("Add a machine"); wait("Address", True); tap("Copy key"); tap("Cancel"); gone("Address")
 
 def prove(m):
     def says(name, c, detail=""): return ok(f"{m.name}: {name}", c, detail)

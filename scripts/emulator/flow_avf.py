@@ -32,11 +32,11 @@ knob("forceNoAvf", "false"); wait("Set up NixOS", True); time.sleep(1); t = " | 
 ok("forceNoAvf off: the grants again", "pm grant" in t or "Grant " in t)
 # The form's own way to a machine, at its end.
 scroll_to("Or connect to a machine")
-tap("Or connect to a machine"); wait("Host", True); time.sleep(1); shot("avf-add-form")
-fill("Host", "10.0.2.2"); fill("User", user); fill("Port", "2298"); hide_ime()
+tap("Or connect to a machine"); wait("Address", True); time.sleep(1); shot("avf-add-form")
+fill("Address", "10.0.2.2"); fill("User", user); fill("Port", "2298"); hide_ime()
 line = adb("shell", "run-as", PKG, "cat", "files/ssh/id.pub").strip()
 open(f"{M}/authorized_keys", "a").write(f"restrict,port-forwarding {line}\n")
-tap("Save")
+tap("Connect")
 wait("Trust this machine?"); ok("the fingerprint", open(f"{M}/fp2298").read().strip() in " | ".join(texts()))
 tap("Trust and connect")
 end = time.time() + 60
