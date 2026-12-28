@@ -240,6 +240,11 @@ class ActiveGuestControlsTest {
     }
 
     @Test
+    fun aStopWithOnlyWindowsOpenSaysNothingOfTerminals() {
+        for (power in listOf(true, false)) assertFalse("terminals" in stopQuestion(listOf("Firefox"), terminals = false, power = power, keepsTerminals = false, name = "Phone VM")!!.text)
+    }
+
+    @Test
     fun thePhonesBootStartsOnlyTheLocalVm() {
         rig.store.put(deskRecord)
         rig.onHost { rig.active.activate(deskRecord.id) }

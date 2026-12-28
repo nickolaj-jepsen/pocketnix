@@ -64,12 +64,9 @@ data class Question(val title: String, val text: String)
  */
 fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keepsTerminals: Boolean, name: String): Question? {
     if (titles.isEmpty() && !terminals) return null
-    if (power) return Question("Stop $name?", "It shuts down. ${everythingEnds(titles)}")
-    val what = when {
-        !terminals -> "It keeps running. ${closingWindows(titles)}"
-        keepsTerminals -> "It keeps running, and so does what runs in its terminals. ${closingWindows(titles)}"
-        else -> "It keeps running. ${everythingEnds(titles)}"
-    }
+    val ends = if (terminals) everythingEnds(titles) else closingWindows(titles)
+    if (power) return Question("Stop $name?", "It shuts down. $ends")
+    val what = if (terminals && keepsTerminals) "It keeps running, and so does what runs in its terminals. ${closingWindows(titles)}" else "It keeps running. $ends"
     return Question("Disconnect from $name?", what.trim())
 }
 
