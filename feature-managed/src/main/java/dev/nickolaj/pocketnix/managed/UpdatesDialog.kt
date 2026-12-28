@@ -198,6 +198,7 @@ private fun UpdatesBody(
                             color = colors.onSurfaceVariant
                         )
                         TextButton(
+                            enabled = !u.busy,
                             onClick = { if (confirmingReboot) onReboot() else confirmingReboot = true },
                             colors = if (confirmingReboot) ButtonDefaults.textButtonColors(contentColor = colors.error) else ButtonDefaults.textButtonColors()
                         ) { Text(if (confirmingReboot) "Confirm" else "Reboot") }

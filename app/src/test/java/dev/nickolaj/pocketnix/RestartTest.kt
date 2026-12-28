@@ -1,10 +1,16 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.FakeConn
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -38,6 +44,29 @@ class RestartTest {
             rig.await("the menu's question") { rig.asked() == question }
             assertEquals(0, rig.local.forceStops)
             assertEquals(VmState.Running, rig.local.state.value)
+        }
+    }
+
+    /** It would cut off a switch, which the agent then can't finish. */
+    @Test
+    fun aRebootWaitsForAnUpdateUnderWay() {
+        val control = CompletableFuture<FakeConn>()
+        val agent = FakeAgent { c ->
+            if (c.hello.optString("stream") == Wire.STREAM_CONTROL) {
+                control.complete(c)
+                while (c.readJson() != null) Unit
+            }
+        }
+        fun updates(state: String) = control.get(10, TimeUnit.SECONDS).send(JSONObject().put("type", Wire.TYPE_UPDATES).put("state", state))
+        agent.use {
+            VmRig(files, agent.dialer).use { rig ->
+                rig.boot()
+                rig.await("the reboot of an idle guest") { rig.entry(MENU_REBOOT).enabled }
+                updates("switching")
+                rig.await("the switch") { !rig.entry(MENU_REBOOT).enabled }
+                updates("idle")
+                rig.await("its end") { rig.entry(MENU_REBOOT).enabled }
+            }
         }
     }
 }

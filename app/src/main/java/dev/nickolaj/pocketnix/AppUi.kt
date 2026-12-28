@@ -46,10 +46,12 @@ import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.Target
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -91,6 +93,8 @@ fun appMenuEntries(
     console: Boolean = true,
     /** The checkpoint entry's label ([checkpointLabel]), or null for none. */
     checkpoint: String? = null,
+    /** The agent works on an update, a switch or the store, which a reboot would cut off. */
+    updating: Boolean = false,
     status: () -> Unit = {},
     showConsole: () -> Unit = {},
     guests: () -> Unit = {},
@@ -106,7 +110,7 @@ fun appMenuEntries(
     add(MenuEntry(MENU_GUESTS, "Hosts", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", appWide = true, run = settings))
     if (running) {
-        if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp, run = reboot))
+        if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp && !updating, run = reboot))
         if (bootMenu) add(MenuEntry(MENU_RESTART_BOOT_MENU, "Restart with boot menu", run = restartBootMenu))
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
@@ -311,7 +315,10 @@ class AppUi(
         checkpointLabel(guest is GuestRecord.Local, DiskImage.file(app).exists(), taken)
     }
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(vm.link, vm.state, vm.engine, verdict, checkpointEntry) { link, state, engine, verdict, checkpoint ->
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val updating = vm.controlFlow.flatMapLatest { it.updates }.map { it?.busy == true }.distinctUntilChanged()
+
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(combine(vm.link, updating, ::Pair), vm.state, vm.engine, verdict, checkpointEntry) { (link, updating), state, engine, verdict, checkpoint ->
         appMenuEntries(
             agentUp = link is ControlChannel.Link.Up,
             running = state.up(),
@@ -320,6 +327,7 @@ class AppUi(
             power = engine.capabilities.power,
             console = engine.capabilities.console,
             checkpoint = checkpoint,
+            updating = updating,
             status = ::showStatus,
             showConsole = showConsole,
             guests = ::showGuests,
