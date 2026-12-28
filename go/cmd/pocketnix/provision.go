@@ -46,7 +46,7 @@ flags:
   --replace                   replace the phone's existing disk image, destroying the guest's disk
   --force                     provision despite a failing AVF verdict from pocketnix doctor
   --no-network                start the VM without networking
-  --memory <MiB>              the VM's memory (the app's Settings otherwise)
+  --memory <MiB>              the VM's memory (what the VM's page in the app says otherwise)
   --cpus <one|all>            one vCPU, or one per host core
   --no-start                  don't start the VM
   --serial <serial>           adb device to use (default: adb's only device)
