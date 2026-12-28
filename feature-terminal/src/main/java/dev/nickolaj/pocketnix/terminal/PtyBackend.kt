@@ -62,6 +62,8 @@ class PtyBackend(
     override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
         this.sink = sink
         Thread({ run(columns, rows) }, "pty-reader").apply { isDaemon = true }.start()
+        // The Hello's size has no pixels, so this is another one, which tells a full-screen program to draw anew.
+        if (reattach != null) resize(columns, rows, cellWidthPixels, cellHeightPixels)
     }
 
     private fun run(columns: Int, rows: Int) {

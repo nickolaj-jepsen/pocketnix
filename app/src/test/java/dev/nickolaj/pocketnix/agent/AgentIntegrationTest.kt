@@ -435,6 +435,23 @@ class AgentIntegrationTest {
         assertTrue(sink.done.await(10, TimeUnit.SECONDS))
     }
 
+    /** The line of the lost link stands on such a program's screen, and only the program can draw over it. */
+    @Test
+    fun aProgramIsAskedToDrawItsScreenAfterEveryReattach() {
+        val first = Recorder()
+        var pty = PtyBackend(dialer, "shell", "test", "trap 'echo drawn' WINCH; echo started; while :; do sleep 0.05; done")
+        pty.start(80, 24, 10, 20, first)
+        first.awaitText("started")
+        repeat(3) {
+            pty.disconnect()
+            pty = PtyBackend(dialer, "shell", "test", reattach = pty.agentTab, offset = pty.received)
+            val sink = Recorder()
+            pty.start(80, 24, 10, 20, sink)
+            sink.awaitText("drawn")
+        }
+        pty.close()
+    }
+
     @Test
     fun unknownProfileIsReported() {
         val sink = Recorder()
