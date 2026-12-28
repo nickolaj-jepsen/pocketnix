@@ -144,6 +144,16 @@ class GuestStoreTest {
     }
 
     @Test
+    fun aMachineIsKnownByUserHostAndPort() {
+        val s = store()
+        val desk = GuestStore.sshRecord("desk.lan", 22, "me")
+        assertNull(s.knownSsh(desk))
+        s.addSsh(desk.copy(name = "Desk"))
+        assertEquals("Desk", s.knownSsh(desk.copy(name = "Again"))?.name)
+        for (other in listOf(desk.copy(user = "you"), desk.copy(host = "lab.lan"), desk.copy(port = 2222))) assertNull(s.knownSsh(other))
+    }
+
+    @Test
     fun anInstallFromBeforeGuestRecordsBecomesTheLocalRecordWithNothingMoved() {
         val contents = todaysFiles()
         val context = FakeContext(files)

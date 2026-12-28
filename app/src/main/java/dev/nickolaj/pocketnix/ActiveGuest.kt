@@ -680,6 +680,9 @@ class ActiveGuest(
         return true
     }
 
+    /** The ssh guest with [record]'s address, or null: [addMachine] adds none beside it. */
+    fun knownMachine(record: GuestRecord.Remote): GuestRecord.Remote? = store.knownSsh(record)
+
     /** The ssh guest with [record]'s address, or else [record], added under an id no guest has. */
     fun addMachine(record: GuestRecord.Remote): GuestRecord.Remote = store.addSsh(record)
 

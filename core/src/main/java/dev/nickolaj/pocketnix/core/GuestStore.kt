@@ -248,12 +248,12 @@ class GuestStore(
         return addSsh(sshRecord(host, port, user))
     }
 
-    /** The guest with [record]'s ssh address if there is one, or else [record], added under an id no guest has. */
+    /** The guest with [record]'s ssh address, or null. */
+    fun knownSsh(record: GuestRecord.Remote): GuestRecord.Remote? = _guests.value.filterIsInstance<GuestRecord.Remote>().firstOrNull { it.transport == GuestRecord.Transport.SSH && it.host == record.host && it.port == record.port && it.user == record.user }
+
+    /** [knownSsh], or else [record], added under an id no guest has. */
     @Synchronized
-    fun addSsh(record: GuestRecord.Remote): GuestRecord.Remote {
-        val known = _guests.value.filterIsInstance<GuestRecord.Remote>().firstOrNull { it.transport == GuestRecord.Transport.SSH && it.host == record.host && it.port == record.port && it.user == record.user }
-        return known ?: record.copy(id = unusedId(record.id)).also(::put)
-    }
+    fun addSsh(record: GuestRecord.Remote): GuestRecord.Remote = knownSsh(record) ?: record.copy(id = unusedId(record.id)).also(::put)
 
     /** [wanted], with a number after it if a guest has it. */
     fun unusedId(wanted: String): String = generateSequence(1) { it + 1 }.map { if (it == 1) wanted else "$wanted-$it" }.first { find(it) == null }

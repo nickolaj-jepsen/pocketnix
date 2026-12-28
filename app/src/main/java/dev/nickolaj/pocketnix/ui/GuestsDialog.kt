@@ -178,7 +178,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     if (adding) {
         GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = { adding = false }) { edited ->
             val added = vm.active.addMachine(asNewMachine(edited))
-            if (blocked == null && added.id != active.id) {
+            if (blocked == null) {
                 vm.activate(added.id)
                 onDismiss()
             }
@@ -392,7 +392,7 @@ internal fun editedGuest(g: GuestRecord, name: String, host: String, port: Strin
     }
 }
 
-/** [g]'s fields; [adding] a machine leaves out what only an unusual one needs set. */
+/** [g]'s fields; [adding] a machine leaves out what only an unusual one needs set, and takes none that is there already. */
 @Composable
 private fun GuestForm(vm: Vm, title: String, g: GuestRecord, adding: Boolean = false, onDismiss: () -> Unit, onDone: (GuestRecord) -> Unit) {
     val remote = g as? GuestRecord.Remote
@@ -402,6 +402,7 @@ private fun GuestForm(vm: Vm, title: String, g: GuestRecord, adding: Boolean = f
     var user by remember { mutableStateOf(remote?.user.orEmpty()) }
     var socket by remember { mutableStateOf(remote?.socketPath.orEmpty()) }
     val edited = editedGuest(g, name, host, port, user, socket)
+    val known = (edited as? GuestRecord.Remote)?.takeIf { adding }?.let(vm.active::knownMachine)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -431,12 +432,13 @@ private fun GuestForm(vm: Vm, title: String, g: GuestRecord, adding: Boolean = f
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    if (known != null) Text("Already in Hosts as ${known.name}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     AppKey(vm)
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = edited != null, onClick = {
+            TextButton(enabled = edited != null && known == null, onClick = {
                 edited?.let(onDone)
                 onDismiss()
             }) { Text("Save") }
