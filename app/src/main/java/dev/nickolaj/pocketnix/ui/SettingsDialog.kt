@@ -101,6 +101,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val noHost by vm.noHost.collectAsState()
     val inputs by s.visibilityChanges.collectAsState()
     val verdict by vm.readiness.local.collectAsState()
+    val vmUp = vm.active.localState.collectAsState().value.up()
     val form = remember { KnobForm(s) }
     var about by remember { mutableStateOf(false) }
     var notifies by remember { mutableStateOf(notifies(context)) }
@@ -121,18 +122,18 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                     }
                 }
             }
-            rows[SettingsSection.TERMINAL]?.let { Section("Terminal") { KnobRows(vm, it, form) } }
+            rows[SettingsSection.TERMINAL]?.let { Section("Terminal") { KnobRows(vm, it, form, vmUp) } }
             Section("App") {
                 SheetLinkRow("Notifications", onClick = { context.openNotificationSettings() }, detail = "Off: questions, port offers and alerts are lost".takeIf { !notifies })
                 RowDivider()
                 rows[SettingsSection.APP]?.let {
-                    KnobRows(vm, it, form)
+                    KnobRows(vm, it, form, vmUp)
                     RowDivider()
                 }
                 SheetLinkRow("About pocketnix", onClick = { about = true })
             }
-            rows[SettingsSection.ADVANCED]?.let { Section("Advanced", folds = true) { KnobRows(vm, it, form) } }
-            rows[SettingsSection.DEVELOPER]?.let { Section("Developer", folds = true) { KnobRows(vm, it, form) } }
+            rows[SettingsSection.ADVANCED]?.let { Section("Advanced", folds = true) { KnobRows(vm, it, form, vmUp) } }
+            rows[SettingsSection.DEVELOPER]?.let { Section("Developer", folds = true) { KnobRows(vm, it, form, vmUp) } }
         }
     }
     if (about) AboutDialog(vm.features.app) { about = false }
@@ -210,14 +211,14 @@ private fun SectionHeader(title: String, foldable: Boolean, open: Boolean, onTog
 internal fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
 @Composable
-private fun KnobRows(vm: Vm, rows: List<KnobRow<*>>, form: KnobForm) = rows.forEachIndexed { i, row ->
+private fun KnobRows(vm: Vm, rows: List<KnobRow<*>>, form: KnobForm, vmUp: Boolean) = rows.forEachIndexed { i, row ->
     if (i > 0) RowDivider()
-    KnobField(vm, row, form)
+    KnobField(vm, row, form, vmUp)
 }
 
 /** [row], stored in [form]'s values as it changes; [hostUp] while the host it is about runs. */
 @Composable
-internal fun KnobField(vm: Vm, row: KnobRow<*>, form: KnobForm, hostUp: Boolean = false) {
+internal fun KnobField(vm: Vm, row: KnobRow<*>, form: KnobForm, hostUp: Boolean) {
     val detail = rowDetail(row, hostUp)
     val field = form.field(row)
     val change = { v: Any ->
