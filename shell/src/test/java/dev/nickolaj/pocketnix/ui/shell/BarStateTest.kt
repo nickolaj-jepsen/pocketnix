@@ -25,6 +25,17 @@ class BarStateTest {
     }
 
     @Test
+    fun aLongHostsNameGivesWayToThePagesOwn() {
+        assertEquals("room for both", 70, hostRoom(room = 200, host = 70, title = 130, least = 48))
+        assertEquals("what the title leaves", 140, hostRoom(room = 200, host = 210, title = 60, least = 48))
+        assertEquals("a long title leaves it its share", 80, hostRoom(room = 200, host = 210, title = 500, least = 48))
+        assertEquals("a short name stays whole", 20, hostRoom(room = 200, host = 20, title = 500, least = 48))
+    }
+
+    @Test
+    fun aHostsNameGoesWhereItWouldBeALetterOrTwo() = assertEquals(0, hostRoom(room = 40, host = 70, title = 60, least = 48))
+
+    @Test
     fun theLauncherIsTheLastPage() {
         assertEquals(BarState("Launcher", pages = 2, at = 1), barState(strip("a"), mapOf(entry("a")), overview = false))
     }

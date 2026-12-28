@@ -51,6 +51,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +68,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -315,14 +317,42 @@ private fun Title(state: BarState, act: BarActions, modifier: Modifier, cue: Cue
         val host = state.host.takeIf { cue == null && swap == null }
         Row(horizontalArrangement = Arrangement.spacedBy(if (host != null) 5.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (swap != null) Canvas(Modifier.size(18.dp)) { swapGlyph(content) }
-            if (host != null) {
-                StatusDot(state.light, sizeDp = 6)
-                Text(host, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("·", color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+            if (host != null) StatusDot(state.light, sizeDp = 6)
+            AfterHost(host) {
+                Text(cue?.label ?: swap ?: state.title, color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(cue?.label ?: swap ?: state.title, Modifier.weight(1f, fill = false), color = content, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         TickRow(state, Modifier.fillMaxWidth())
+    }
+}
+
+/** The page's [title] behind the name of its [host], if there is one and [hostRoom] leaves it any. */
+@Composable
+private fun AfterHost(host: String?, title: @Composable () -> Unit) {
+    if (host == null) return title()
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Layout({
+        Text(host, color = color, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("·", color = color, fontSize = 14.sp, lineHeight = 20.sp)
+        title()
+    }) { (name, point, page), c ->
+        val gap = 5.dp.roundToPx()
+        val between = point.measure(Constraints())
+        val room = (c.maxWidth - between.width - 2 * gap).coerceAtLeast(0)
+        val width = hostRoom(room, name.maxIntrinsicWidth(c.maxHeight), page.maxIntrinsicWidth(c.maxHeight), HOST_LEAST.roundToPx())
+        val row = if (width == 0) {
+            listOf(page.measure(Constraints(maxWidth = c.maxWidth)))
+        } else {
+            listOf(name.measure(Constraints(maxWidth = width)), between, page.measure(Constraints(maxWidth = room - width)))
+        }
+        val height = row.maxOf { it.height }
+        layout(row.sumOf { it.width } + (row.size - 1) * gap, height) {
+            var x = 0
+            for (p in row) {
+                p.place(x, (height - p.height) / 2)
+                x += p.width + gap
+            }
+        }
     }
 }
 
@@ -351,6 +381,9 @@ private val CUE_SHAPE = RoundedCornerShape(CUE_CORNER)
 
 /** How far a lit title's ground goes out to its left, where the bar has nothing. */
 private val CUE_OUT = 10.dp
+
+/** Less of a host's name than this says nothing. */
+private val HOST_LEAST = 48.dp
 
 /** How wide a digit is at most, of its size. */
 private const val DIGIT_ADVANCE = 0.6f

@@ -48,6 +48,12 @@ fun barState(
     )
 }
 
+/**
+ * What a [host]'s name gets of the [room] it shares with the page's [title], all as widths in one unit. Where both don't
+ * fit, it gives way to the title down to a share of the room, and goes where that is less than [least].
+ */
+internal fun hostRoom(room: Int, host: Int, title: Int, least: Int): Int = minOf(host, maxOf(room - title, room * 2 / 5)).takeIf { it >= minOf(host, least) } ?: 0
+
 internal fun pageTitle(entry: WindowEntry?): String = entry?.let { it.title.ifEmpty { it.app } }.orEmpty()
 
 /** The window of [column] that wants to be looked at, if any: never the one with the focus. */

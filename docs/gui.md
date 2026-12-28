@@ -211,7 +211,7 @@ An app that takes no touch gets `pointer` in place of `touch`, and the window me
 ## Window controls
 
 - The bar along the bottom has the title (prefixed with a status dot and the host's name
-  when several hosts are connected), a tick for each page of the strip, which only
+  when several hosts are connected and both fit), a tick for each page of the strip, which only
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
   While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the
