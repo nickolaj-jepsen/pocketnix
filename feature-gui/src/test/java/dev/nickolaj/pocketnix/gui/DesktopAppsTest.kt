@@ -13,8 +13,21 @@ class DesktopAppsTest {
 
     @Test
     fun theAppsSwitchIsAllThereIsBeforeAConfig() {
-        for (choice in DesktopApps.entries) assertEquals(choice, desktopApps(null, choice))
+        for (choice in listOf(DesktopApps.ON, DesktopApps.OFF)) assertEquals(choice, desktopApps(null, choice))
         assertNull(desktopApps(null, null))
+    }
+
+    /** The app keeps but one mark for whatever waits: a VM with desktop apps on may lack its new user name. */
+    @Test
+    fun aChangeThatWaitsDoesntSayThatTheyAreNotOnYet() {
+        assertNull(desktopApps(null, DesktopApps.COMING))
+        assertEquals("its last config had none", DesktopApps.COMING, desktopApps(null, DesktopApps.COMING, had = false))
+    }
+
+    @Test
+    fun aVmWithoutChoicesIsAsItsLastConfigHadIt() {
+        assertEquals(DesktopApps.OFF, desktopApps(null, null, had = false))
+        assertEquals("until it says otherwise", DesktopApps.ON, desktopApps(config(gui = true), null, had = false))
     }
 
     @Test

@@ -61,11 +61,20 @@ enum class DesktopApps {
     COMING
 }
 
-/** What is known of a host's desktop apps by its [config], or before the agent sent one by the app's own [choice] ([ManagedGuest.desktopApps]). */
-fun desktopApps(config: GuestConfig?, choice: DesktopApps?): DesktopApps? = when {
-    config == null -> choice
+/**
+ * What is known of a host's desktop apps by its [config], or before the agent sent one by the app's own [choice]
+ * ([ManagedGuest.desktopApps]) and whether its last config [had] them, true where that isn't known.
+ */
+fun desktopApps(config: GuestConfig?, choice: DesktopApps?, had: Boolean = true): DesktopApps? = when {
+    // What waits may be another change, to a VM that has them.
+    config == null && choice == DesktopApps.COMING -> choice.takeIf { !had }
+
+    config == null -> choice ?: DesktopApps.OFF.takeIf { !had }
+
     config.guiEnabled -> DesktopApps.ON
+
     config.managedFlake != null && choice == DesktopApps.COMING -> DesktopApps.COMING
+
     else -> DesktopApps.OFF
 }
 

@@ -69,7 +69,6 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
-import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.LauncherList
 import dev.nickolaj.pocketnix.gui.desktopApps
@@ -111,8 +110,8 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val choice by gui.managedGuest.desktopApps.collectAsState(null)
     // Before the agent sends a config, the app's own selections say so.
     val managed = config?.managedFlake != null || (config == null && choice != null)
-    // Else what its last config said, which is kept for the phone's VM alone.
-    val apps = desktopApps(config, choice) ?: DesktopApps.OFF.takeIf { guest is GuestRecord.Local && !vm.active.forLocal.guestGui }
+    // The last config is kept for the phone's VM alone.
+    val apps = desktopApps(config, choice, had = guest !is GuestRecord.Local || vm.active.forLocal.guestGui)
     val openSwitch = entries.firstOrNull { it.id == MENU_CONFIGURE && it.enabled }?.let { UiAction(it.label, it.run) }
     val header = launcherHeader(guest.name, status, verdict.unmet, apps, ready, managed, openSwitch, listed, desktopOnly = backend.launcher == null, banners, openings)
     val console = { vm.appUi.showConsole() }.takeIf { capabilities.console }
