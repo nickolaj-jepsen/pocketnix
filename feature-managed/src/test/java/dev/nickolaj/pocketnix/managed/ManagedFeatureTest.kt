@@ -93,6 +93,9 @@ class ManagedFeatureTest {
         /** Why it writes no selections, or null. */
         @Volatile var refuses: String? = null
 
+        /** What its answer to selections waits for, or null. */
+        @Volatile var answering: CountDownLatch? = null
+
         @Volatile private var conn: FakeConn? = null
 
         fun becomeIdle() = conn!!.send(updates("idle"))
@@ -135,6 +138,7 @@ class ManagedFeatureTest {
                         val sel = key(req.getJSONObject("selections"))
                         val changed = written != sel
                         written = sel
+                        answering?.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
                         c.send(ack(req).put("changed", changed))
                     }
 
@@ -231,6 +235,41 @@ class ManagedFeatureTest {
         assertEquals(Wire.TYPE_PACKAGE_ADD, add?.getString("type"))
         assertEquals("ripgrep", add?.getJSONArray("packages")?.getString(0))
         harness.awaitTrue("the rebuild to finish") { !store.rebuildPending }
+    }
+
+    @Test
+    fun choicesAppliedBeforeAConnectsFirstAnswerStay() {
+        val stored = Selections("alice", setOf("ssh"))
+        val answering = CountDownLatch(1)
+        val guest = Guest(Plan(1_000, emptyList()), has = stored).apply {
+            applying.countDown()
+            this.answering = answering
+        }
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("ssh", "gui"))) }
+        harness.awaitTrue("the choices") { feature.choices.value.waiting }
+        answering.countDown()
+
+        harness.awaitTrue("the rebuild's end") { !feature.choices.value.waiting }
+        assertEquals(setOf("ssh", "gui"), feature.choices.value.selections?.services)
+        assertEquals("the connect leaves it to the rebuild", 1, guest.requests.count { it.getString("type") == Wire.TYPE_UPDATE_CHECK })
+    }
+
+    @Test
+    fun choicesAppliedWhileAConnectWaitsForAnIdleAgentStay() {
+        val stored = Selections("alice", setOf("ssh"))
+        val guest = Guest(null, has = stored, busy = true)
+        val feature = feature(Store(selections = stored, rebuildPending = true))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.awaitTrue("the busy guest") { harness.control.updates.value?.busy == true }
+
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("ssh", "gui"))) }
+        harness.awaitTrue("the rebuild's end") { !feature.choices.value.waiting }
+        assertEquals(setOf("ssh", "gui"), feature.choices.value.selections?.services)
+        assertNull("the connect leaves it to the rebuild", guest.requests.filter { it.getString("type") == Wire.TYPE_UPDATE_CHECK }.drop(1).firstOrNull())
     }
 
     /** The System sheet's Update, after a connect's rebuild that stopped short of compiling. */

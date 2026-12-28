@@ -295,10 +295,13 @@ class ManagedFeature(
         _choices.value = stored()
         val sel = store.selections ?: return
         val answer = writeSelections(control, sel)
+        // Others applied meanwhile are their own rebuild's, which writes them after these.
+        if (store.selections != sel) return
         if (answer.optBoolean("changed") || store.rebuildPending) {
             keep { rebuildPending = true }
             // An agent that just booted may be pruning: wait rather than fail as busy.
             control.updates.filterNotNull().first { !it.busy }
+            if (store.selections != sel) return
             val err = rebuild(sel, null)
             tell(Work.CHOICES, err)
             if (err != null) Log.w(TAG, "rebuild to the app's selections: $err")
@@ -352,8 +355,10 @@ class ManagedFeature(
     suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = updateFor(Work.UPDATE, confirm)
 
     private suspend fun updateFor(work: Work, confirm: (suspend (Plan) -> Boolean)?): String? {
+        // Not what's written by the end, which it may not have applied.
+        val applies = written
         val outcome = checkAndApply({ runOp(work, it) }, confirm, release.pin)
-        if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null && written == store.selections) {
+        if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null && applies == store.selections) {
             keep { rebuildPending = false }
             tell(Work.CHOICES, null)
             control?.let { addKept(it) }
