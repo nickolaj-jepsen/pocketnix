@@ -60,8 +60,8 @@ ok("the form shows the key line", "restrict,port-forwarding " + pub in form, pub
 ok("the form has no socket field", "Agent socket" not in form)
 fill("Address", "10.0.2.2"); fill("User", user); fill("Port", "2298")
 time.sleep(1); shot("add-form-filled")
-tap("Copy key")
-hide_ime(); tap("Connect")
+# The keyboard leaves room for the fields and the buttons alone.
+hide_ime(); tap("Copy key"); tap("Connect")
 # First use.
 wait("Trust this machine?"); time.sleep(1); shot("first-use"); t = " | ".join(texts()); open(f"{E}/first-use.txt", "w").write(t)
 ok("first use shows the fingerprint", fp1 in t, fp1)
