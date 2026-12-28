@@ -191,8 +191,9 @@ class ProtocolTest {
 
     @Test
     fun parsesManagedGuest() {
-        val c = GuestConfig.parse("""{"type":"config","hostname":"pocketnix","forwards":[],"terminal":{},"managed":{"flake":"/etc/nixos"}}""")
+        val c = GuestConfig.parse("""{"type":"config","hostname":"pocketnix","forwards":[],"terminal":{},"managed":{"flake":"/etc/nixos","user":"alice"}}""")
         assertEquals("/etc/nixos", c.managedFlake)
+        assertEquals("alice", c.managedUser)
         assertNull(GuestConfig.parse(config).managedFlake)
         val u = Updates.parse(
             JSONObject(

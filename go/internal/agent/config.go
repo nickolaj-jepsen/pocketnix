@@ -286,7 +286,7 @@ func (f *File) normalize() error {
 		if !filepath.IsAbs(m.Flake) || m.Attr == "" || m.AdhocProfile == "" || filepath.IsAbs(m.AdhocProfile) {
 			return errors.New("managed needs an absolute flake, an attr and a relative adhocProfile")
 		}
-		f.Config.Managed = &protocol.Managed{Flake: m.Flake}
+		f.Config.Managed = &protocol.Managed{Flake: m.Flake, User: f.User}
 		f.Updates.managed = m
 	}
 	f.normalizeJobs()

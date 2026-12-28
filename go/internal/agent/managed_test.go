@@ -20,6 +20,8 @@ import (
 type managedGuest struct {
 	*fakeGuest
 	flake, home string
+	// user is the config's.
+	user string
 }
 
 const adhocProfile = ".local/state/nix/profiles/pocketnix-adhoc"
@@ -178,6 +180,7 @@ func startManagedUpdates(t *testing.T, g *managedGuest, updates map[string]any) 
 	cfg := baseConfig()
 	cfg["hostname"] = "phone"
 	cfg["updates"] = updates
+	cfg["user"] = g.user
 	cfg["managed"] = map[string]any{"flake": g.flake, "attr": "phone", "adhocProfile": adhocProfile}
 	h := start(t, cfg, unixAddr)
 	u := h.srv.Updates
@@ -211,10 +214,11 @@ func (g *managedGuest) dryRun(t *testing.T, report string) {
 
 func TestManagedConfigAnnounced(t *testing.T) {
 	g := newManagedGuest(t)
+	g.user = "nobody"
 	ctl, _ := startManaged(t, g)
 	cfg := <-ctl.Configs()
-	if cfg.Managed == nil || cfg.Managed.Flake != g.flake {
-		t.Errorf("config.managed = %+v, want the flake %s", cfg.Managed, g.flake)
+	if cfg.Managed == nil || cfg.Managed.Flake != g.flake || cfg.Managed.User != "nobody" {
+		t.Errorf("config.managed = %+v, want the flake %s of nobody's sessions", cfg.Managed, g.flake)
 	}
 	u, err := ctl.WaitUpdates(func(protocol.Updates) bool { return true })
 	if err != nil {

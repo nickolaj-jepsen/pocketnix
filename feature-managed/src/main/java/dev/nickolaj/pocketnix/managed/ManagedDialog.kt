@@ -102,7 +102,7 @@ fun ManagedDialog(managed: ManagedFeature, control: ControlChannel, hostState: S
                     Button(
                         enabled = !busy && userError == null && (wanted != saved || choices.waiting),
                         onClick = {
-                            val question = applyQuestion(saved, wanted, metered = host?.metered == true)
+                            val question = applyQuestion(control.config.value?.managedUser, saved, wanted, metered = host?.metered == true)
                             if (question == null) managed.startRebuild(wanted) else asking = Asking(question, "Apply") { managed.startRebuild(wanted) }
                         }
                     ) { Text("Apply") }

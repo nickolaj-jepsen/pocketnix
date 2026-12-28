@@ -262,6 +262,8 @@ data class GuestConfig(
     val gui: GuiConfig? = null,
     /** The flake of a guest the app manages, or null. */
     val managedFlake: String? = null,
+    /** Whom a managed guest runs sessions as; null when its agent doesn't say. */
+    val managedUser: String? = null,
     /** The module asks for the phone's GPU from the VM's next start. */
     val gpu: Boolean = false,
     /** The agent serves the `audio` stream (go/internal/protocol's Config.Audio). */
@@ -308,6 +310,7 @@ data class GuestConfig(
                 },
                 gui = o.optJSONObject("gui")?.takeIf { features.serves(Wire.FEATURE_GUI) || features.serves(Wire.FEATURE_VIDEO) }?.let(GuiConfig::parse),
                 managedFlake = o.optJSONObject("managed")?.optStringOrNull("flake"),
+                managedUser = o.optJSONObject("managed")?.optStringOrNull("user"),
                 gpu = o.optBoolean("gpu"),
                 audio = o.optBoolean("audio") && features.serves(Wire.FEATURE_AUDIO),
                 jobs = if (features.serves(Wire.FEATURE_JOBS)) GuestJob.parseAll(o.optJSONArray("jobs")) else emptyList()

@@ -35,12 +35,19 @@ internal fun SheetQuestions(feature: ManagedFeature, asking: Asking?, onDismiss:
 
 internal fun meteredQuestion(what: String) = "This network is metered. Download $what anyway?"
 
-/** What to ask before a guest that has [saved] gets [wanted], as a new user starts in an empty home and a [metered] network costs; null for nothing. */
-internal fun applyQuestion(saved: Selections, wanted: Selections, metered: Boolean): String? = listOfNotNull(
-    "Change the user name to ${wanted.user}? That's another user, with an empty home at first. What ${saved.user} has stays in /home/${saved.user}."
-        .takeIf { saved.user.isNotEmpty() && wanted.user != saved.user },
-    meteredQuestion("what the change needs").takeIf { metered }
-).joinToString("\n\n").ifEmpty { null }
+/**
+ * What to ask before a guest that [runs] sessions as a user, null for one that doesn't say, gets [wanted] in place of
+ * [saved], as another user has another home and a [metered] network costs; null for nothing.
+ */
+internal fun applyQuestion(runs: String?, saved: Selections, wanted: Selections, metered: Boolean): String? {
+    val now = runs ?: saved.user
+    // Root is a guest's before its first rebuild.
+    val moves = wanted.user != saved.user && wanted.user != now && now.isNotEmpty() && now != "root"
+    return listOfNotNull(
+        "Change the user name to ${wanted.user}? That's another user, who starts in /home/${wanted.user}, empty if it's new. What $now has stays in /home/$now.".takeIf { moves },
+        meteredQuestion("what the change needs").takeIf { metered }
+    ).joinToString("\n\n").ifEmpty { null }
+}
 
 /** Why [Selections.USER_NAME] refuses a name. */
 internal const val USER_NAME_RULE = "Lowercase letters, digits, - and _"

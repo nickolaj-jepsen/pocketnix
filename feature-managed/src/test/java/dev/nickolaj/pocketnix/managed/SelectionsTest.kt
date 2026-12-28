@@ -33,10 +33,21 @@ class SelectionsTest {
     @Test
     fun aNewUserNameAndAMeteredNetworkAreAskedAboutAtOnce() {
         val saved = Selections("alice", emptySet())
-        assertNull(applyQuestion(saved, saved.copy(services = setOf("ssh")), metered = false))
-        val question = applyQuestion(saved, saved.copy(user = "bob"), metered = true).orEmpty()
+        assertNull(applyQuestion("alice", saved, saved.copy(services = setOf("ssh")), metered = false))
+        val question = applyQuestion("alice", saved, saved.copy(user = "bob"), metered = true).orEmpty()
         for (said in listOf("/home/alice", "metered")) assertTrue(question, said in question)
-        assertFalse("metered" in applyQuestion(saved, saved.copy(user = "bob"), metered = false).orEmpty())
+        assertFalse("metered" in applyQuestion("alice", saved, saved.copy(user = "bob"), metered = false).orEmpty())
+    }
+
+    @Test
+    fun aNewUserNameIsAskedAboutByWhomTheVmRuns() {
+        val alice = Selections("alice", emptySet())
+        val bob = alice.copy(user = "bob")
+        assertNull("back from a change that wasn't applied", applyQuestion(runs = "alice", saved = bob, wanted = alice, metered = false))
+        val third = applyQuestion(runs = "alice", saved = bob, wanted = alice.copy(user = "carol"), metered = false).orEmpty()
+        assertTrue(third, "/home/alice" in third && "bob" !in third)
+        assertNull("a first rebuild that failed left nobody's home", applyQuestion(runs = "root", saved = alice, wanted = bob, metered = false))
+        assertTrue("an older agent doesn't say", "/home/alice" in applyQuestion(runs = null, saved = alice, wanted = bob, metered = false).orEmpty())
     }
 
     @Test

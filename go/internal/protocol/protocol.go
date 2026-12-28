@@ -203,9 +203,12 @@ type Config struct {
 	Jobs []Job `json:"jobs,omitempty"`
 }
 
-// Managed is a managed guest's: Flake is its own flake's directory.
+// Managed is a managed guest's: Flake is its own flake's directory, and User
+// whom it runs sessions as, which [Selections] may not name yet: root until
+// its first rebuild.
 type Managed struct {
 	Flake string `json:"flake"`
+	User  string `json:"user,omitempty"`
 }
 
 // Selections are what the app configures in a managed guest, its flake's
