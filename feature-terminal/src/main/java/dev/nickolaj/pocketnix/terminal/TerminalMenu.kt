@@ -310,8 +310,8 @@ class TerminalActions(
     // The agent's name for a guest path's document.
     private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
-    /** Says that a terminal gets its session back once the connect under way is through. */
-    fun connecting() = guard("saying that the guest is dialled") { toast("Connecting to ${hostName()}. The terminal comes back with it.") }
+    /** Says that a terminal comes back once the start or connect under way is through. */
+    fun connecting() = guard("saying that the guest is on its way") { toast("Waiting for ${hostName()}. The terminal comes back with it.") }
 
     /** Says that a terminal can't get its session back now. */
     fun unreachable() = guard("saying the guest is out of reach") { toast("${hostName()} can't be reached. The terminal comes back once it can.") }

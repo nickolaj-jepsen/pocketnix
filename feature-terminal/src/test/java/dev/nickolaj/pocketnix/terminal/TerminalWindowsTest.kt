@@ -14,6 +14,7 @@ import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
+import dev.nickolaj.pocketnix.coreui.Modifiers
 import dev.nickolaj.pocketnix.coreui.PageFlags
 import dev.nickolaj.pocketnix.coreui.PageHost
 import dev.nickolaj.pocketnix.coreui.ShellPage
@@ -547,11 +548,36 @@ class TerminalWindowsTest {
         assertFalse(tab in tabs.all())
     }
 
+    /** Presses Enter in [tab], whose last line says that this tries again, with its host off. */
+    private fun assertEnterTriesAgain(tab: Tab) = harness.onHost {
+        active = null
+        val text = tab.model.transcript(TerminalModel.Screen.ACTIVE)
+        assertTrue(text, text.endsWith("press Enter to try again]"))
+        val controller = TerminalController(ContextWrapper(null), tabs, settings, Modifiers(), 1f).apply {
+            create()
+            onReopen = ui::reopen
+        }
+        controller.show(tab)
+        assertTrue(controller.enter(repeated = false))
+        assertEquals(1, connects.get())
+        assertTrue(tab in tabs.all())
+        assertEquals(text, tab.model.transcript(TerminalModel.Screen.ACTIVE))
+    }
+
     @Test
-    fun reopeningATerminalOfAStoppedVmClosesIt() {
-        val tab = stoppedVms()
-        harness.onHost { ui.reopen(tab.id) }
-        assertFalse(tab in tabs.all())
+    fun enterInATerminalOfAStoppedVmStartsItAndKeepsTheText() = assertEnterTriesAgain(stoppedVms())
+
+    /** The usual order: the agent goes before the VM is off. */
+    @Test
+    fun enterInATerminalThatLostItsLinkBeforeTheVmStoppedDoesSoToo() {
+        capabilities.value = EngineCapabilities.REMOTE.copy(localDisk = true)
+        val tab = terminalOf(guest())
+        harness.control.stop()
+        harness.onHost { tab.model.disconnect() }
+        awaitLost(tab)
+        harness.stopGuest()
+        harness.awaitTrue("the stop") { tab.over }
+        assertEnterTriesAgain(tab)
     }
 
     @Test
