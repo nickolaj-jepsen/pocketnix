@@ -324,11 +324,23 @@ class SshEngineTest {
         // No agent on this path.
         val e = engine(fixture.record.copy(socketPath = fixture.record.socketPath + ".absent")).started()
         assertThrows(IOException::class.java) { e.dialer!!.dial() }
-        assertTrue("${e.dialFailure.value}", "agent" in e.dialFailure.value!!.message)
+        assertTrue("${e.dialFailure.value}", listOf("Desk", "agent").all { it in e.dialFailure.value!!.message })
 
         val fine = engine().started()
         fine.dialer!!.dial().close()
         assertNull(fine.dialFailure.value)
+    }
+
+    @Test
+    fun aLostConnectionIsNamedAfterItsMachine() {
+        TestSshd().use { sshd ->
+            sshd.authorize("restrict,port-forwarding ${fixture.identity.publicLine}")
+            sshd.start()
+            val e = engine(fixture.record.copy(name = "Shed", port = sshd.port, hostKey = sshd.fingerprint())).started()
+            sshd.stop()
+            assertThrows(IOException::class.java) { e.dialer!!.dial() }
+            assertEquals("Lost the connection to Shed; still trying.", e.dialFailure.value!!.message)
+        }
     }
 
     @Test

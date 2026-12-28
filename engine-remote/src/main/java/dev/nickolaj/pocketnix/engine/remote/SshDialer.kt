@@ -273,13 +273,13 @@ internal class SshDialer(
     private fun dialFailure(e: IOException): LinkFailure = when {
         // sshd sends the same reason for a socket no one serves and for forwarding it won't do.
         e is OpenFailException -> LinkFailure(
-            "The ssh server on ${record.host} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?",
+            "The ssh server on ${record.name} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?",
             "its ssh server won't connect to the agent"
         )
 
         e is NoClientKey -> LinkFailure("This phone's SSH key can't be used right now.", "this phone's SSH key can't be used")
 
-        reached -> LinkFailure("Lost the connection to ${record.host}; still trying.", "lost the connection", systemWords(e))
+        reached -> LinkFailure("Lost the connection to ${record.name}; still trying.", "lost the connection", systemWords(e))
 
         else -> connectFailure(record, e)
     }

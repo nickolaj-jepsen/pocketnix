@@ -174,8 +174,8 @@ class LauncherHeaderTest {
     /** Its fingerprint is in the question that Review opens. */
     @Test
     fun anUnconfirmedHostKeyIsToldByItsBannerAlone() {
-        val review = Banner(BANNER_HOST_KEY, "This machine's host key needs your confirmation.", listOf(UiAction("Review") {}))
-        val h = header(VmPhase.Failed("10.0.0.2's host key needs confirming: SHA256:abc"), boots = false, banners = listOf(review))
+        val review = Banner(BANNER_HOST_KEY, "Desk's host key needs your confirmation.", listOf(UiAction("Review") {}))
+        val h = header(VmPhase.Failed("Desk's host key needs confirming: SHA256:abc"), boots = false, banners = listOf(review))
         assertNull(h.failure)
         assertEquals(listOf(review), h.banners)
         assertEquals("Try again", h.start)

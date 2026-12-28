@@ -31,7 +31,7 @@ class ConnectFailureTest {
         )
         for ((e, words) in causes) {
             assertEquals(words, of(e).short)
-            assertEquals("Can't reach 10.0.2.2:2397: $words", of(e).message)
+            assertEquals("Can't reach Desk at 10.0.2.2:2397: $words", of(e).message)
             assertEquals("whole, for a report", e.message, of(e).cause)
         }
     }
@@ -39,8 +39,23 @@ class ConnectFailureTest {
     @Test
     fun anyOtherIsToldAsTheSystemPutsIt() {
         val f = of(IOException("Bad file descriptor"))
-        assertEquals("Can't reach 10.0.2.2:2397: Bad file descriptor", f.message)
+        assertEquals("Can't reach Desk at 10.0.2.2:2397: Bad file descriptor", f.message)
         assertNull("told already", f.cause)
+    }
+
+    /** What a machine is called until someone names it. */
+    @Test
+    fun anAddressForANameIsSaidOnce() {
+        val f = connectFailure(desk.copy(name = "10.0.2.2:2397"), SocketTimeoutException("timed out"))
+        assertEquals("Can't reach 10.0.2.2:2397: no answer", f.message)
+    }
+
+    /** Two machines can share an address, and even a port one after the other. */
+    @Test
+    fun everyFailureNamesTheMachine() {
+        val refusals = listOf(null, "SHA256:old").map { HostKeyRefused(HostKeyRefusal("desk", "10.0.2.2", 2397, it, "SHA256:new")) }
+        val others = listOf(KeyNotAuthorized(IOException("publickey")), NoSocketAnswer("it didn't answer in time"), IOException("reset"))
+        for (f in (refusals + others).map(::of) + refusals.map { watchRefusal(desk, it) }) assertTrue(f.message, "Desk" in f.message)
     }
 
     @Test

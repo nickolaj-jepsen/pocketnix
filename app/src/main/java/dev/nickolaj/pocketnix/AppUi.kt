@@ -215,7 +215,7 @@ internal fun appBanners(
     val hostKey = link.hostKey
     if (hostKey != null) {
         val tone = if (hostKey.pinned == null) BannerTone.ACCENT else BannerTone.ERROR
-        add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "This machine's host key needs your confirmation." else "This machine's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey)), tone = tone))
+        add(Banner(BANNER_HOST_KEY, if (hostKey.pinned == null) "$name's host key needs your confirmation." else "$name's host key changed: not connecting.", listOf(UiAction("Review", reviewHostKey)), tone = tone))
     } else if (phase is VmPhase.Failed) {
         add(Banner(BANNER_FAILED, phase.message, listOfNotNull(start?.let { UiAction(ACTION_TRY_AGAIN, it) }, console, UiAction("Copy key", copies = true, copySshKey).takeIf { link.keyRefused }), tone = BannerTone.ERROR))
     } else if (phase == VmPhase.Stopped && !capabilities.power) {

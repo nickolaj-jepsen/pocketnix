@@ -239,6 +239,8 @@ class RemoteUiTest {
         val b = banners(VmPhase.Failed("needs confirming"), remote, RemoteSignals(hostKey = refusal))
         assertEquals(listOf(BANNER_HOST_KEY), b.map { it.id })
         assertEquals(listOf("Review"), b.single().actions.map { it.label })
+        val changed = banners(VmPhase.Failed("changed"), remote, RemoteSignals(hostKey = refusal.copy(pinned = "SHA256:y")))
+        assertTrue("it lies over a terminal: ${b + changed}", (b + changed).all { "desk" in it.text })
     }
 
     @Test

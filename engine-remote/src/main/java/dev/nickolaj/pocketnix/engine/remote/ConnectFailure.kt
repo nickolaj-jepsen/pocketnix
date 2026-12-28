@@ -15,22 +15,24 @@ private const val TAG = "ConnectFailure"
 /** Why [record]'s machine couldn't be connected to; [again] says what asks it once more where its agent is. */
 internal fun connectFailure(record: GuestRecord.Remote, e: IOException, again: String = "Connect asks again."): LinkFailure = when (e) {
     is HostKeyRefused -> if (e.refusal.pinned == null) {
-        LinkFailure("${record.host}'s host key needs confirming: ${e.refusal.offered}", KEY_UNCONFIRMED)
+        LinkFailure("${record.name}'s host key needs confirming: ${e.refusal.offered}", KEY_UNCONFIRMED)
     } else {
-        LinkFailure("${record.host}'s host key changed, from ${e.refusal.pinned} to ${e.refusal.offered}: refusing to connect.", KEY_CHANGED)
+        LinkFailure("${record.name}'s host key changed, from ${e.refusal.pinned} to ${e.refusal.offered}: refusing to connect.", KEY_CHANGED)
     }
 
-    is KeyNotAuthorized -> LinkFailure("${record.user}@${record.host} refused the app's SSH key: add its public key to that user's authorized_keys.", "it refused the app's SSH key")
+    is KeyNotAuthorized -> LinkFailure("${record.name} refused the app's SSH key for user ${record.user}: add its public key to that user's authorized_keys.", "it refused the app's SSH key")
 
-    is NoSocketAnswer -> LinkFailure("${record.host} didn't say where its agent is: ${e.message}. A login shell that prints or hangs does this. $again", "it didn't say where its agent is")
+    is NoSocketAnswer -> LinkFailure("${record.name} didn't say where its agent is: ${e.message}. A login shell that prints or hangs does this. $again", "it didn't say where its agent is")
 
-    else -> reason(e).let { LinkFailure("Can't reach ${record.host}:${record.port}: $it", it, systemWords(e).takeIf { words -> words != it }) }
+    else -> reason(e).let { LinkFailure("Can't reach ${nameAndAddress(record)}: $it", it, systemWords(e).takeIf { words -> words != it }) }
 }
+
+private fun nameAndAddress(record: GuestRecord.Remote): String = "${record.host}:${record.port}".let { if (it == record.name) it else "${record.name} at $it" }
 
 /** Why a watch, which asks nobody about a host key, ends at a refusal of [record]'s. */
 internal fun watchRefusal(record: GuestRecord.Remote, e: HostKeyRefused): LinkFailure {
     val new = e.refusal.pinned == null
-    return LinkFailure("${record.host}'s host key ${if (new) "isn't confirmed yet" else "changed"}. Switch to this machine once to check it.", if (new) KEY_UNCONFIRMED else KEY_CHANGED)
+    return LinkFailure("${record.name}'s host key ${if (new) "isn't confirmed yet" else "changed"}. Switch to this machine once to check it.", if (new) KEY_UNCONFIRMED else KEY_CHANGED)
 }
 
 private const val KEY_UNCONFIRMED = "host key not confirmed"
