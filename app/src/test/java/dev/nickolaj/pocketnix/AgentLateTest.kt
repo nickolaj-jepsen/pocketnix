@@ -77,11 +77,14 @@ class AgentLateTest {
         FakeAgent { end.await() }.use { agent ->
             VmRig(File(root, "vm").apply { mkdirs() }, agent.dialer).use { rig ->
                 rig.boot()
+                // The link's word alone comes before the main thread has it.
+                rig.await("the agent to be told of") { rig.vm.status.value.phase is VmPhase.Running }
                 agent.close()
                 end.countDown()
                 rig.await("the loss") { rig.vm.status.value.phase == VmPhase.Lost }
 
                 rig.onMain { rig.local.forceStop() }
+                rig.await("the stop") { rig.vm.status.value.phase == VmPhase.Stopped }
                 rig.bootSilently()
                 rig.await("the next boot") { rig.vm.status.value.phase == VmPhase.Booting }
             }
