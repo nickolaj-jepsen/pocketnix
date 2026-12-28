@@ -1,5 +1,10 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
+
+/** The hosts the overview stacks: those that are connected and the one with the focus. One that's only configured changes nothing. */
+internal fun List<WorkspaceSummary>.stacked(): List<WorkspaceSummary> = filter { it.connected || it.focused }
+
 /**
  * Pure gesture math for Niri-style vertical workspace switching in the overview.
  *

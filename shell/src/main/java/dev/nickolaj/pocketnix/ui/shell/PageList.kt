@@ -182,7 +182,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
             shadowElevation = 6.dp
         ) {
             Column(Modifier.padding(8.dp)) {
-                if (workspaces.size > 1) {
+                if (workspaces.stacked().size > 1) {
                     HostSwitcherRow(workspaces, onPick = { act.switchWorkspace(it) }, onManage = { act.openHosts() })
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 }

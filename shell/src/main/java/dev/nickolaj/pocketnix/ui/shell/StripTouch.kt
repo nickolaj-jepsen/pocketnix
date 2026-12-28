@@ -48,7 +48,7 @@ class StripTouch(private val density: Float) {
     private val edge = EdgeGesture(density)
     private val drag = StripDrag(density)
 
-    // The drag began in the overview, where going down closes it (when not using vertical workspaces).
+    // The drag began on a page of the overview, where going down closes it.
     private var closes = false
     private var verticalWorkspaces = false
     private var state = State.SPENT
@@ -73,7 +73,7 @@ class StripTouch(private val density: Float) {
     /** A page has the touch, but the strip may yet take it. */
     val waiting: Boolean get() = state == State.PAGE && edge.waiting
 
-    /** A touch began on a strip [width] wide. [moving] is a strip that flies, which the finger catches. For [finger] and [edges] see [EdgeGesture.down]. */
+    /** A touch began on a strip [width] wide. [moving] is a strip that flies, which the finger catches. For [finger] and [edges] see [EdgeGesture.down]. With [verticalWorkspaces], going up or down in the overview is for the hosts and not for a page. */
     fun down(x: Float, y: Float, width: Float, finger: Boolean, edges: Boolean, moving: Boolean, overview: Boolean, verticalWorkspaces: Boolean = false): StripAction {
         downX = x
         downY = y

@@ -63,6 +63,16 @@ class StripGeometryTest {
     }
 
     @Test
+    fun theRoomAroundTheCardsIsNoCard() {
+        fun onCard(x: Float, y: Float, position: Float = 1f) = g.onCard(x, y, position, 0.6f, caption = 34f)
+        assertTrue(onCard(500f, 700f))
+        assertTrue("the caption", onCard(500f, 70f))
+        assertFalse("over the captions", onCard(500f, 60f))
+        assertFalse("under the pages", onCard(500f, 1301f))
+        assertFalse("past the last page", onCard(900f, 700f, position = 3f))
+    }
+
+    @Test
     fun aPageThatSlidesIsHitWhereItIsDrawn() {
         // Page 1 comes from the left into the room of one that went.
         val shift = { page: Int -> if (page <= 1) -1f else 0f }

@@ -122,7 +122,7 @@ class StripView(
         swipes = { swipes },
         moving = { motion.moving },
         overview = { overview },
-        verticalWorkspaces = { verticalWorkspaces },
+        verticalWorkspaces = { x, y -> verticalWorkspaces && !onCard(x, y) },
         arrive = ::arrive,
         onAction = ::act
     )
@@ -174,7 +174,7 @@ class StripView(
     /** A swipe from the left or right edge moves the strip, but for a page with the whole screen or one that keeps its edges ([PageView.edgeSwipes]). */
     var edges = true
 
-    /** True when more than one host workspace exists: vertical drags in the overview switch workspaces instead of lifting/closing cards. */
+    /** There are hosts to go between: a vertical drag that begins beside the overview's cards does that. */
     var verticalWorkspaces = false
 
     /** Notified on every change to [workspaceOffsetPx] so overview chrome glides in sync with the cards. */
@@ -719,6 +719,8 @@ class StripView(
     }
 
     private fun pageAt(x: Float, y: Float) = geometry.pageAt(x, y - laid.page.top - if (motion.zoom < 1f) workspaceOffsetPx else 0f, motion.position, motion.zoom, motion::shift)
+
+    private fun onCard(x: Float, y: Float) = geometry.onCard(x, y - laid.page.top - workspaceOffsetPx, motion.position, motion.zoom, StripCaptions.ROOM_DP * density, motion::shift)
 
     private fun lift(l: StripAction.Lift) {
         if (!overview) return

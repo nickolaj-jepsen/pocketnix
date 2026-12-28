@@ -57,6 +57,9 @@ data class StripGeometry(
         return (0 until count).firstOrNull { (position - shift(it) + (x - width / 2) / step).roundToInt() == it }
     }
 
+    /** Whether a page or its caption, [caption] pixels high, is at a point, and not the room around them. For [shift] see [StripMotion.shift]. */
+    fun onCard(x: Float, y: Float, position: Float, zoom: Float, caption: Float, shift: (Int) -> Float = { 0f }): Boolean = y >= top(zoom) - caption && pageAt(x, y, position, zoom, shift) != null
+
     companion object {
         const val OVERVIEW_ZOOM = 0.6f
         const val GAP_DP = 4

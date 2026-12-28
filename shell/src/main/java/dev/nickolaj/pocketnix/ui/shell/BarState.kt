@@ -16,7 +16,7 @@ data class BarState(
     val lastUsed: Boolean = false,
     /** That window's title while the list of the pages is open, as a tap on the title goes there then. */
     val swap: String? = null,
-    /** Non-null when more than one host is configured, naming the focused host beside the title. */
+    /** The focused host's name, to stand beside the title; null unless it's one of several that are [stacked]. */
     val host: String? = null,
     /** Whether [host] is currently connected/running. */
     val hostConnected: Boolean = false

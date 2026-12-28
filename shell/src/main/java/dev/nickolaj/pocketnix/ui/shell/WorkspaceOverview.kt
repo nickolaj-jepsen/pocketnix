@@ -2,12 +2,15 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -24,21 +28,22 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
+import kotlin.math.roundToInt
 
 /**
  * Niri-style vertical workspace chrome in the overview when more than one host exists:
  * - Peeking previous host workspace strip above the active strip (tap to switch)
  * - Active host pill right over the active strip
  * - Peeking next host workspace strip below the active strip, above [OverviewPane] (tap to switch)
- * - Minimal vertical workspace indicator rail on the right edge
+ *
+ * Each covers some of the room beside the cards, so a vertical drag on it is [onDrag]'s and [onRelease]'s as one there is.
  */
 @Composable
 internal fun WorkspaceOverview(
@@ -50,6 +55,8 @@ internal fun WorkspaceOverview(
     opacity: Float,
     onSelect: (String) -> Unit,
     onOpenHosts: () -> Unit,
+    onDrag: (dy: Float) -> Unit,
+    onRelease: (dy: Float, vy: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (workspaces.size <= 1 || opacity <= 0.01f) return
@@ -75,6 +82,7 @@ internal fun WorkspaceOverview(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp, vertical = 2.dp)
+                    .dragsHosts(onDrag, onRelease)
                     .graphicsLayer { translationY = offsetPx }
             ) {
                 PeekingWorkspaceRow(previous, onClick = { onSelect(previous.id) })
@@ -88,7 +96,9 @@ internal fun WorkspaceOverview(
         Box(
             Modifier
                 .align(Alignment.TopCenter)
-                .graphicsLayer { translationY = headerY + offsetPx }
+                .offset { IntOffset(0, headerY.roundToInt()) }
+                .dragsHosts(onDrag, onRelease)
+                .graphicsLayer { translationY = offsetPx }
         ) {
             ActiveWorkspaceHeader(current, onClick = onOpenHosts)
         }
@@ -100,22 +110,26 @@ internal fun WorkspaceOverview(
                 Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
+                    .offset { IntOffset(0, nextY.roundToInt()) }
                     .padding(horizontal = 24.dp)
-                    .graphicsLayer { translationY = nextY + offsetPx }
+                    .dragsHosts(onDrag, onRelease)
+                    .graphicsLayer { translationY = offsetPx }
             ) {
                 PeekingWorkspaceRow(next, onClick = { onSelect(next.id) })
             }
         }
-
-        // Right-edge Niri vertical workspace indicator rail.
-        WorkspaceRail(
-            workspaces = workspaces,
-            onSelect = onSelect,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 6.dp)
-        )
     }
+}
+
+/** Has to come before what moves with the drag, or the finger's way would be measured from there. */
+@Composable
+private fun Modifier.dragsHosts(onDrag: (dy: Float) -> Unit, onRelease: (dy: Float, vy: Float) -> Unit): Modifier {
+    val way = remember { floatArrayOf(0f) }
+    val state = rememberDraggableState {
+        way[0] += it
+        onDrag(way[0])
+    }
+    return draggable(state, Orientation.Vertical, onDragStarted = { way[0] = 0f }, onDragStopped = { vy -> onRelease(way[0], vy) })
 }
 
 @Composable
@@ -186,41 +200,6 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
             if (ws.attention > 0) {
                 Box(Modifier.size(7.dp).background(colors.primary, CircleShape))
             }
-        }
-    }
-}
-
-@Composable
-private fun WorkspaceRail(workspaces: List<WorkspaceSummary>, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.surfaceContainerHigh.copy(alpha = 0.7f))
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        for (ws in workspaces) {
-            val h = when {
-                ws.focused -> 22.dp
-                ws.connected -> 11.dp
-                else -> 6.dp
-            }
-            val color = when {
-                ws.focused -> colors.primary
-                ws.attention > 0 -> colors.tertiary
-                ws.connected -> colors.onSurfaceVariant
-                else -> colors.outline
-            }
-            Box(
-                Modifier
-                    .size(width = 5.dp, height = h)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(color)
-                    .clickable(role = Role.Button) { onSelect(ws.id) }
-                    .semantics { contentDescription = "Workspace ${ws.name}" }
-            )
         }
     }
 }

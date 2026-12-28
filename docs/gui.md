@@ -71,14 +71,14 @@ same way.
   which one. Until then nothing has happened, and going back takes it back. The
   overview's button lights up once letting go would open it; while you type, the bar's
   title says so instead.
-- In the overview, a tap on a closable page's corner × closes it. With one host, a
-  swipe or flick up on a page also closes it (a × on the page says when it has gone far
-  enough), and a drag down on the pages or on the bar brings the page in the middle back
-  to full size. With several hosts, each host's strip is a vertical workspace: swipe up
-  or down to move between hosts, tap a peeking neighbour row above or below the strip to
-  jump to it, and use the right-edge indicator rail to see which workspace is active;
-  tap a card, drag down on the bar, or press Back to leave the overview. The pages beside
+- In the overview, a swipe or a flick up on a page closes it: a × on the page says when
+  it has gone far enough. A tap on the × beside its name does too. A drag down, on the
+  pages or on the bar, brings the page in the middle back to full size. The pages beside
   one that closed slide together.
+- With several hosts connected, the overview stacks them: the one before and the one after
+  show over and under the pages. A tap on one goes there, and so does a swipe up or down
+  that begins beside the pages, on those rows or the room around them. A host that isn't
+  connected isn't in the stack, unless it's the one you're on.
 - The overview's button opens it too. In the overview the same button, now with two
   arrows, goes to the window you used before the one you came from, so pressing it twice
   goes back and forth between two windows. Looking around in the overview doesn't count
@@ -87,8 +87,8 @@ same way.
 - A tap on the bar's title lists all pages by name, in their order in the strip, with a
   dot at those that want attention and two arrows at the one you used before. The title has
   that one's name then: a second tap goes to it, so two taps go back and forth between two
-  pages, while you type too. With several hosts, a row of host chips at the top switches
-  hosts in one tap beside a button for the **Hosts** sheet. A tap in the list goes to a
+  pages, while you type too. With several hosts connected, a row of host chips at the top
+  switches hosts in one tap beside a button for the **Hosts** sheet. A tap in the list goes to a
   page, and its × closes the window as its menu does. **New terminal** and **Launcher**
   are at the bottom. The keyboard stays as it is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard

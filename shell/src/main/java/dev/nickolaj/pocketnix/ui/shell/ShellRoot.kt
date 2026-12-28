@@ -130,7 +130,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
     private var paneMade by mutableStateOf(false)
     private var zoom = StripZoom()
-    private var workspaces by mutableStateOf(host.workspaces.value)
+    private var workspaces by mutableStateOf(host.workspaces.value.stacked())
     private var workspaceOffsetPx by mutableFloatStateOf(0f)
     private var overviewCardsTop by mutableIntStateOf(0)
     private var overviewCardsBottom by mutableIntStateOf(0)
@@ -323,6 +323,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
                     if (target >= 0 && target != cur) switchWorkspaceAnimated(id, forward = target > cur)
                 },
                 onOpenHosts = { host.openHosts() },
+                onDrag = { dy -> guard("shell: dragging the hosts") { callbacks.workspaceDrag(dy) } },
+                onRelease = { dy, vy -> guard("shell: letting go of the hosts") { callbacks.workspaceRelease(dy, vy) } },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -358,7 +360,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     init {
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(pane, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        // Over pane so peeking workspace pills and the right-edge rail take taps; empty area falls through.
+        // Over the pane, so that the other hosts take touches; the empty room falls through.
         addView(workspacesView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         workspacesView.visibility = GONE
         addView(barView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
@@ -448,8 +450,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         follow(host.activeStrip.flatMapLatest { it.entries }) { show() }
         follow(host.workspaces) { list ->
             val hadMulti = workspaces.size > 1
-            workspaces = list
-            val multi = list.size > 1
+            workspaces = list.stacked()
+            val multi = workspaces.size > 1
             strip.verticalWorkspaces = multi
             if (hadMulti != multi) update() else updateWorkspacesOverlay()
             updateBar()

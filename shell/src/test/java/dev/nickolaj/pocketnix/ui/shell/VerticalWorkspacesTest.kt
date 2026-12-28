@@ -1,6 +1,9 @@
 package dev.nickolaj.pocketnix.ui.shell
 
 import android.view.KeyEvent
+import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.ui.shell.Modifier.ALT
 import dev.nickolaj.pocketnix.ui.shell.Modifier.CTRL
 import org.junit.Assert.assertEquals
@@ -9,6 +12,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VerticalWorkspacesTest {
+    private fun host(id: String, connected: Boolean = false, focused: Boolean = false) = WorkspaceSummary(id, id, local = id == "phone", GuestStatus(VmPhase.Stopped, boots = id == "phone"), connected, focused = focused)
+
+    @Test
+    fun onlyConnectedHostsAndTheFocusedOneAreStacked() {
+        val phone = host("phone")
+        val desk = host("desk", connected = true, focused = true)
+        assertEquals("an unused VM is no second host", listOf(desk), listOf(phone, desk).stacked())
+        val lab = host("lab", connected = true)
+        assertEquals(listOf(desk, lab), listOf(phone, desk, lab).stacked())
+        val off = host("phone", focused = true)
+        assertEquals("the one in front stays, whatever its state", listOf(off, lab), listOf(off, lab).stacked())
+    }
+
     @Test
     fun workspaceMotionAppliesEdgeResistanceAtEnds() {
         assertEquals(20f, WorkspaceMotion.offset(80f, index = 0, count = 3), 0.01f)
