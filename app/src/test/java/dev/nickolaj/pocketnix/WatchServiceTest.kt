@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.service.HostStop
 import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.VmHostService
+import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.vmproc.HostedVm
@@ -97,12 +98,13 @@ class WatchServiceTest {
         val id = watch()
         rig.onMain { rig.vm.activate(id) }
         rig.await("the session") { rig.vm.watches.states.value.isEmpty() && rig.vm.state.value == VmState.Running }
-        val off = CopyOnWriteArrayList<Boolean>()
-        val seen = CoroutineScope(Dispatchers.Unconfined).launch { rig.vm.notice.collect { off += it.off } }
+        val notices = CopyOnWriteArrayList<VmNotice>()
+        val seen = CoroutineScope(Dispatchers.Unconfined).launch { rig.vm.notice.collect { notices += it } }
         rig.onMain { rig.vm.stop() }
         rig.await("the watch") { rig.vm.watches.states.value[id] == WatchState.Up }
         seen.cancel()
-        assertFalse("$off", true in off)
+        assertFalse("$notices", notices.any { it.off })
+        assertTrue("it's about the machine all along: $notices", notices.all { "Desk" in it.title })
     }
 
     @Test

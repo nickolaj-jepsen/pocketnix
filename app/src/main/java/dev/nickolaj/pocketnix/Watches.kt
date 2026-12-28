@@ -90,10 +90,10 @@ class Watches(
     /** The remotes whose watch is up or still trying, which needs the app's process. */
     val running: StateFlow<List<GuestRecord.Remote>> = _running.asStateFlow()
 
-    private val _due = MutableStateFlow(false)
+    private val _due = MutableStateFlow<List<GuestRecord.Remote>>(emptyList())
 
-    /** A watch follows on a session that is live or has just ended, so the process is to outlast that. */
-    val due: StateFlow<Boolean> = _due.asStateFlow()
+    /** Those whose watch follows on a session that is live or has just ended, so the process is to outlast that. */
+    val due: StateFlow<List<GuestRecord.Remote>> = _due.asStateFlow()
 
     init {
         main.launch { merge(store.guests, connected).collect { follow() } }
@@ -127,7 +127,7 @@ class Watches(
         for (id in opted - on.keys) notify.unwatch(id, withdraw = true)
         opted = on.keys
         for ((id, record) in wanted) if (id !in watches && id !in resting) Watch(record).also { watches[id] = it }.start()
-        _due.value = resumed && on.keys.any { it in live || it in resting }
+        _due.value = if (resumed) on.values.filter { it.id in live || it.id in resting } else emptyList()
         publish()
     }
 

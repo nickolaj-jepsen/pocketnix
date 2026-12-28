@@ -32,8 +32,7 @@ class VmService : ForegroundKeeper() {
 
     override fun notification(): Notification {
         val notice = vm.notice.value
-        val text = holders?.let { "${notice.text}\n${wakeText(it)}" } ?: notice.text
-        return keeperNotification(notice.title, text, notice.stops)
+        return keeperNotification(notice.title, keeperText(notice.text, holders?.let(::wakeText)), notice.stops)
     }
 
     override fun observe() {

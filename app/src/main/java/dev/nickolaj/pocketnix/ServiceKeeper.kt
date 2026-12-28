@@ -119,11 +119,13 @@ internal class ServiceKeeper(
         val up = active.upGuests.value
         val here = active.guests.value.filter { if (it is GuestRecord.Local) active.localState.value.up() && !localKeepsItself.value else it.id in up || (it.id == front && active.state.value.up()) }
         fun status(g: GuestRecord) = statuses.value[g.id] ?: GuestStatus(VmPhase.Stopped, boots = g is GuestRecord.Local)
+        // One that only rests until its watch is no less watched.
+        val watched = watches.running.value + watches.due.value.filter { w -> here.none { it.id == w.id } }
         val notice = vmNotice(
             here.map { NoticeHost(it.id, it.name, status(it)) },
             front,
             vmName = active.guests.value.first().name,
-            watched = watches.running.value.map { NoticeHost(it.id, it.name, status(it), watchedLine(status(it), watches.states.value[it.id], sessions = null)) },
+            watched = watched.map { NoticeHost(it.id, it.name, status(it), watchedLine(status(it), watches.states.value[it.id], sessions = null)) },
             work = diskWork(),
             job = jobs.hold.value
         )
@@ -141,7 +143,7 @@ internal class ServiceKeeper(
     private fun mainKeeps(): Boolean {
         val local = active.local
         val anyRemoteUp = (active.upGuests.value - GuestRecord.LOCAL_ID).isNotEmpty() || active.engine.value.let { it !== local && it.state.value.up() }
-        return anyRemoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || watches.due.value || jobs.hold.value != null
+        return anyRemoteUp || (local.state.value.up() && (!local.ownProcess || hostRefused.value)) || active.diskHeld.value || watches.running.value.isNotEmpty() || watches.due.value.isNotEmpty() || jobs.hold.value != null
     }
 
     /** [JobHost.keep]: a service that [waitMs] hears nothing of counts as refused. */

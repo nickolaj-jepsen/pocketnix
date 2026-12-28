@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.service.HostStop
 import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.hostNotice
 import dev.nickolaj.pocketnix.service.hostText
+import dev.nickolaj.pocketnix.service.keeperText
 import dev.nickolaj.pocketnix.service.tileGuest
 import dev.nickolaj.pocketnix.service.vmNotice
 import java.io.IOException
@@ -123,6 +124,16 @@ class ActiveGuestControlsTest {
     }
 
     @Test
+    fun aLineThatOnlyRepeatsTheTitleIsLeftOut() {
+        assertEquals("", notice(deskUp).text)
+        assertEquals("", notice(pixel).text)
+        val watched = deskUp.copy(status = remote(VmPhase.Stopped), watched = "Disconnected · notifications on")
+        assertEquals("beside another it stays", listOf("Pixel · Running", "Desk · Disconnected · notifications on"), notice(pixel, watched = listOf(watched)).text.lines())
+        assertEquals("awake for a build", keeperText("", "awake for a build"))
+        assertEquals("Pixel · Running\nawake for a build", keeperText("Pixel · Running", "awake for a build"))
+    }
+
+    @Test
     fun theNotificationsButtonsNameWhatTheyStop() {
         fun stops(vararg up: NoticeHost, front: String) = notice(*up, front = front).stops.map { it.id to it.label }
         val (vm, desk) = (GuestRecord.LOCAL_ID to "Stop VM") to ("desk" to "Disconnect Desk")
@@ -144,7 +155,6 @@ class ActiveGuestControlsTest {
         val pixel = GuestRecord.Local("Pixel", "avf")
         val running = hostNotice(pixel, local(VmPhase.Running("box")), wake = "awake for a build")
         assertEquals("VM running", running.title)
-        assertEquals("Pixel · Running", running.text)
         assertEquals("Stop VM", running.stop)
         assertEquals("awake for a build", running.wake)
         assertNull(hostNotice(pixel, local(VmPhase.Stopped)).stop)

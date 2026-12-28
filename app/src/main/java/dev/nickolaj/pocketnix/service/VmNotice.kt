@@ -8,7 +8,7 @@ import dev.nickolaj.pocketnix.vmproc.HostNoticeParcel
 /** What the foreground notification says of the hosts, and whether the service stays for them. */
 data class VmNotice(
     val title: String,
-    /** A line for each host, and for what the app does by itself. */
+    /** A line for each host, and for what the app does by itself; empty where [title] has it all. */
     val text: String,
     val stops: List<HostStop>,
     /** Nothing is left to keep the process for, so the service ends. */
@@ -32,9 +32,11 @@ data class NoticeHost(val id: String, val name: String, val status: GuestStatus,
 fun vmNotice(up: List<NoticeHost>, front: String, vmName: String, watched: List<NoticeHost> = emptyList(), work: String? = null, job: String? = null): VmNotice {
     val (vms, machines) = up.partition { it.status.boots }
     val running = job?.let { "Running the $it" }
+    val lines = (up + watched).map { it.line } + listOfNotNull(work?.let { "$vmName · $it" }, running?.let { "$it on $vmName" })
+    val told = lines.size == 1 && up.any { it.status.line == it.status.short }
     return VmNotice(
         title = stateOf(vms, machines) ?: work ?: running ?: if (watched.isEmpty()) vmName else "Notifications from ${watched.joinToString { it.name }}",
-        text = ((up + watched).map { it.line } + listOfNotNull(work?.let { "$vmName · $it" }, running?.let { "$it on $vmName" })).joinToString("\n"),
+        text = if (told) "" else lines.joinToString("\n"),
         stops = vms.map { HostStop(it.id, STOP_VM) } + listOfNotNull(machines.firstOrNull { it.id == front } ?: machines.singleOrNull()).map { HostStop(it.id, "Disconnect ${it.name}") },
         off = up.isEmpty() && watched.isEmpty() && work == null && job == null
     )
@@ -67,5 +69,8 @@ internal fun hostNotice(local: GuestRecord, status: GuestStatus, wake: String? =
 /** What the VM's own process shows: the app's [notice] or, without the app to give one, what's still true of the guest [name]. */
 internal fun hostText(notice: HostNoticeParcel?, name: String?, wake: String?): String {
     val text = notice?.text ?: name?.let { "$it: running. Open pocketnix to reconnect" } ?: "The VM is starting"
-    return if (wake == null) text else "$text\n$wake"
+    return keeperText(text, wake)
 }
+
+/** The [notice]'s text, over the line on what keeps the phone awake ([wake]). */
+internal fun keeperText(notice: String, wake: String?): String = listOfNotNull(notice.ifEmpty { null }, wake).joinToString("\n")
