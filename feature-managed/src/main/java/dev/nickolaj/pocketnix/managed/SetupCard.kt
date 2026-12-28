@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.megabytes
@@ -30,7 +32,8 @@ private const val FIRST_USER = "nixos"
 
 /** What the setup waits for before it can begin, or null. */
 internal fun setupWaits(user: String, freeGb: Int): String? = when {
-    !Selections.USER_NAME.matches(user) -> "Waits for a user name."
+    user.isEmpty() -> "Waits for a user name."
+    !Selections.USER_NAME.matches(user) -> "Waits for a valid user name."
     freeGb < SETUP_ROOM_GB -> "Waits for more free space: needs $SETUP_ROOM_GB GB, the phone has $freeGb GB."
     else -> null
 }
@@ -49,7 +52,12 @@ fun SetupCard(modifier: Modifier = Modifier, emulatedNote: String? = null) {
     val setup by managed.setup.collectAsState()
     var user by rememberSaveable { mutableStateOf(FIRST_USER) }
     var services by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val freeGb = remember { managed.phone.freeGb() }
+    var freeGb by remember { mutableIntStateOf(managed.phone.freeGb()) }
+    // Someone may have been away to make room.
+    LifecycleResumeEffect(managed) {
+        freeGb = managed.phone.freeGb()
+        onPauseOrDispose {}
+    }
     val userError = if (user.isEmpty() || Selections.USER_NAME.matches(user)) null else USER_NAME_RULE
     val waits = setupWaits(user, freeGb)
     val working = setup is ManagedFeature.Setup.Working

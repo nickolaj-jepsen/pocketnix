@@ -50,7 +50,7 @@ internal fun applyQuestion(runs: String?, saved: Selections, wanted: Selections,
 }
 
 /** Why [Selections.USER_NAME] refuses a name. */
-internal const val USER_NAME_RULE = "Lowercase letters, digits, - and _"
+internal const val USER_NAME_RULE = "Lowercase letters, digits, - and _, starting with a letter or _"
 
 /** A card under its [title], with a [note] on what it holds. */
 @Composable

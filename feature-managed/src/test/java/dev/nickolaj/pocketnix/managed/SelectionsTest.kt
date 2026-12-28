@@ -54,7 +54,7 @@ class SelectionsTest {
     fun aSetupThatCannotBeginSaysWhatItWaitsFor() {
         assertNull(setupWaits("alice", freeGb = 100))
         assertTrue("user name" in setupWaits("", freeGb = 100).orEmpty())
-        assertTrue("user name" in setupWaits("1abc", freeGb = 100).orEmpty())
+        assertTrue("not that there is none", "valid user name" in setupWaits("1abc", freeGb = 100).orEmpty())
         assertTrue("free space" in setupWaits("alice", freeGb = 2).orEmpty())
     }
 }
