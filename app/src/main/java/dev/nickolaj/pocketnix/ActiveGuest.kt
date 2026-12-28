@@ -9,7 +9,6 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
-import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -156,16 +155,6 @@ class ActiveGuest(
     val refusedHostKey: StateFlow<HostKeyRefusal?> = engine
         .flatMapLatest { (it as? HostKeyChecking)?.refusedHostKey ?: flowOf(null) }
         .stateIn(scope, SharingStarted.Eagerly, null)
-
-    /** Why the active guest's last dial failed, where its engine can say. */
-    val dialFailure: StateFlow<String?> = engine
-        .flatMapLatest { (it as? RemoteLinkStatus)?.dialFailure ?: flowOf(null) }
-        .stateIn(scope, SharingStarted.Eagerly, null)
-
-    /** The active guest's machine refused the app's own key. */
-    val keyRefused: StateFlow<Boolean> = engine
-        .flatMapLatest { (it as? RemoteLinkStatus)?.keyRefused ?: flowOf(false) }
-        .stateIn(scope, SharingStarted.Eagerly, false)
 
     private val _stopping = MutableStateFlow(false)
     val stopping: StateFlow<Boolean> = _stopping.asStateFlow()

@@ -58,7 +58,6 @@ class HostKeyPromptTest {
         refused.value = changed
         prompt.decline(changed)
         assertNull("no question", prompt.asking.value)
-        assertEquals("still said to be waiting", changed, prompt.pending.value)
         assertEquals(emptyList<HostKeyRefusal>(), pinned)
         prompt.review()
         assertEquals(changed, prompt.asking.value)

@@ -31,21 +31,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.SectionCard
 
 /**
- * The Android folders mounted on [host], the active guest by its name. Changes reach a running guest at once. Where they are is the
- * default of `pocketnix.guest.hostFolders.mountPoint`: the agent doesn't tell of another.
+ * The Android folders mounted on [host], the guest of [feature] by its name. Changes reach a running guest at once. Where they
+ * are is the default of `pocketnix.guest.hostFolders.mountPoint`: the agent doesn't tell of another. [onBack] is as
+ * [FullScreenSheet] has it.
  */
 @Composable
-fun SharedFoldersDialog(host: String, onDismiss: () -> Unit) {
-    val feature = LocalContext.current.requireFeature<HostFsFeature>()
+fun SharedFoldersDialog(feature: HostFsFeature, host: String, onDismiss: () -> Unit, onBack: (() -> Unit)? = null) {
     val store = feature.store
     val folders by store.folders.collectAsState()
     val readOnly = remember(folders) { folders.filter(store::readOnly) }
@@ -56,7 +54,7 @@ fun SharedFoldersDialog(host: String, onDismiss: () -> Unit) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> picked = uri }
     val colors = MaterialTheme.colorScheme
 
-    FullScreenSheet("Shared folders", onDismiss) {
+    FullScreenSheet("Shared folders", onDismiss, dismissLabel = "Close", onBack = onBack) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

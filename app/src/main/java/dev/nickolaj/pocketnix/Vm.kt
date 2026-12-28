@@ -143,7 +143,7 @@ class Vm internal constructor(
 
         override fun setupNote(): String? = appUi.setupNote()
 
-        override fun reboot() = this@Vm.reboot()
+        override fun reboot() = reboot(active.guest.value.id)
     }
 
     /** The active guest, what runs it, and starting, stopping, switching and removing guests. */
@@ -545,9 +545,9 @@ class Vm internal constructor(
     /** The line that lets this app log in to a machine ([dev.nickolaj.pocketnix.engine.remote.SshIdentity.authorizedLine]); null when no key can be made. */
     suspend fun sshAuthorizedLine(): String? = withContext(Dispatchers.IO) { runCatching { sshKeys.identity().authorizedLine }.getOrNull() }
 
-    /** Asks the guest to reboot; the engine boots it again (into the default generation). */
-    fun reboot() {
-        scope.launch { control.request(Wire.TYPE_REBOOT) }
+    /** See [GuestSession.reboot], of guest [id], whether focused or not. */
+    fun reboot(id: String) {
+        sessionMap[id]?.reboot()
     }
 
     /** Stops the active guest: see [ActiveGuest.stop]. */
@@ -570,7 +570,7 @@ class Vm internal constructor(
     }
 
     /** The VM's own part of the main screen. */
-    val appUi = AppUi(this, app, scope, { _currentSession.value.parts.windowTitles() }, ::checkpointBlocked, { _currentSession.value.parts.showConsole() })
+    val appUi = AppUi(this, app, scope, ::checkpointBlocked)
 
     /** The main screen's state: the VM's and the focused session's feature contributions. */
     val ui = MainUi.dynamic(

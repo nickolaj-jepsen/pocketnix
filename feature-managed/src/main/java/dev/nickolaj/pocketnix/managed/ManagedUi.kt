@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureDialog
+import dev.nickolaj.pocketnix.core.FeatureSheet
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
@@ -39,9 +40,9 @@ private const val BANNER_LINES = 2
 /** What the managed feature's UI draws with, which the app assembles: they need a neighbouring feature and the VM. */
 class ManagedScreens(
     /** The [SYSTEM] sheet. */
-    val updates: (dismiss: () -> Unit) -> FeatureContent,
+    val updates: FeatureSheet,
     /** The [CONFIGURE] sheet. */
-    val configure: (dismiss: () -> Unit) -> FeatureContent,
+    val configure: FeatureSheet,
     /** The form that sets up the disk. */
     val setup: FeatureContent
 )
@@ -130,24 +131,27 @@ class ManagedUi(
     diskRequirement: String,
     /** The active engine's. */
     capabilities: StateFlow<EngineCapabilities>,
-    private val screens: ManagedScreens
+    screens: ManagedScreens
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
 
-    // Each tells of its own failures, which are read when it closes.
-    private fun openUpdates() = open.show("managed.updates") { dismiss ->
-        screens.updates {
-            feature.read(Work.UPDATE, Work.SWITCH)
-            dismiss()
+    /** This guest's [SYSTEM] sheet. It tells of its own failures, which are read when it goes. */
+    val updates: FeatureSheet = readsOnLeaving(screens.updates, Work.UPDATE, Work.SWITCH)
+
+    /** This guest's [CONFIGURE] sheet; see [updates]. */
+    val configure: FeatureSheet = readsOnLeaving(screens.configure, Work.PACKAGES)
+
+    private fun readsOnLeaving(sheet: FeatureSheet, vararg works: Work): FeatureSheet = { back, dismiss ->
+        fun reading(leave: () -> Unit) = {
+            feature.read(*works)
+            leave()
         }
+        sheet(back?.let(::reading), reading(dismiss))
     }
 
-    private fun openConfigure() = open.show("managed.configure") { dismiss ->
-        screens.configure {
-            feature.read(Work.PACKAGES)
-            dismiss()
-        }
-    }
+    private fun openUpdates() = open.show("managed.updates") { updates(null, it) }
+
+    private fun openConfigure() = open.show("managed.configure") { configure(null, it) }
 
     private val managed = combine(control.config, capabilities) { cfg, engine -> engine.localDisk && cfg?.managedFlake != null }
 

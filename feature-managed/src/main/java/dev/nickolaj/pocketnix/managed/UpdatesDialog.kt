@@ -31,20 +31,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.HostState
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
-import dev.nickolaj.pocketnix.core.featureHost
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.SectionCard
 import dev.nickolaj.pocketnix.coreui.megabytes
@@ -56,14 +54,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The guest's updates and generations (docs/updates.md). [hostState] tells a
- * metered network, [rebootQuestion] what a reboot ends, and [reboot] has the
- * guest reboot.
+ * The updates and generations (docs/updates.md) of the guest that [feature] and
+ * [control] are of. [hostState] tells a metered network, [rebootQuestion] what
+ * a reboot ends, and [reboot] has the guest reboot. [onBack] is as [FullScreenSheet] has it.
  */
 @Composable
-fun UpdatesDialog(hostState: StateFlow<HostState?>, rebootQuestion: () -> String, reboot: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val control = context.featureHost.control
+fun UpdatesDialog(
+    feature: ManagedFeature,
+    control: ControlChannel,
+    hostState: StateFlow<HostState?>,
+    rebootQuestion: () -> String,
+    reboot: () -> Unit,
+    onDismiss: () -> Unit,
+    onBack: (() -> Unit)? = null
+) {
     val updates by control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
@@ -71,7 +75,6 @@ fun UpdatesDialog(hostState: StateFlow<HostState?>, rebootQuestion: () -> String
     var asking by remember { mutableStateOf<Asking?>(null) }
     val config by control.config.collectAsState()
     val managed = config?.managedFlake != null
-    val feature = context.requireFeature<ManagedFeature>()
     val working by feature.working.collectAsState()
     val failures by feature.failures.collectAsState()
     val choices by feature.choices.collectAsState()
@@ -97,7 +100,7 @@ fun UpdatesDialog(hostState: StateFlow<HostState?>, rebootQuestion: () -> String
         if (host?.metered == true) asking = Asking(meteredQuestion(what), yesLabel, yes = work) else work()
     }
 
-    FullScreenSheet(SYSTEM, onDismiss, dismissLabel = "Close") {
+    FullScreenSheet(SYSTEM, onDismiss, dismissLabel = "Close", onBack = onBack) {
         val u = updates
         if (u == null) {
             Column(Modifier.weight(1f).padding(16.dp)) {

@@ -131,7 +131,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
             rows[SettingsSection.DEVELOPER]?.let { Section("Developer", folds = true) { KnobRows(vm, it, form) } }
         }
     }
-    if (sharedFolders) SharedFoldersDialog(guest.name) { sharedFolders = false }
+    if (sharedFolders) SharedFoldersDialog(vm.currentSession.value.parts.hostFs, guest.name, { sharedFolders = false })
     if (about) AboutDialog(vm.features.app) { about = false }
 }
 

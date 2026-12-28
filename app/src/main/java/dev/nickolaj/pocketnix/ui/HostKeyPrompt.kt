@@ -45,10 +45,7 @@ class HostKeyPrompt(
 ) {
     private val declined = MutableStateFlow<HostKeyRefusal?>(null)
 
-    /** The refusal waiting for the user's word, asked about or not. */
-    val pending: StateFlow<HostKeyRefusal?> get() = refused
-
-    /** The refusal to ask about now: [pending], less one the user [decline]d. */
+    /** The refusal to ask about now: the one there is, less one the user [decline]d. */
     val asking: StateFlow<HostKeyRefusal?> = combine(refused, declined) { r, d -> r.takeIf { it != d } }
         .stateIn(scope, SharingStarted.Eagerly, refused.value)
 
@@ -67,12 +64,12 @@ class HostKeyPrompt(
         if (!pin(shown)) declined.value = shown
     }
 
-    /** Not now, of [shown]: the key stays refused, and [pending] keeps saying so. */
+    /** Not now, of [shown]: the key stays refused. */
     fun decline(shown: HostKeyRefusal) {
         declined.value = shown
     }
 
-    /** Asks about [pending] again. */
+    /** Asks about a [decline]d one again. */
     fun review() {
         declined.value = null
     }

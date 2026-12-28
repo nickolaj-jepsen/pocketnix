@@ -147,7 +147,7 @@ class ReadinessTest {
         rig.local.unmet = listOf(DiskImage.REQUIREMENT)
         rig.onMain { rig.vm.appUi.showConsole() }
         rig.await("the console's page") { rig.vm.strip.strip.value.focus is Focus.On }
-        assertTrue(rig.onMain { rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID) })
+        rig.onMain { rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID) }
         assertEquals(VmState.Stopped, rig.local.state.value)
         assertEquals(Focus.Launcher, rig.onMain { rig.vm.strip.strip.value.focus })
     }
@@ -158,7 +158,7 @@ class ReadinessTest {
         rig.onMain {
             rig.vm.active.add(deskRecord)
             rig.vm.activate(deskRecord.id)
-            assertTrue(rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID))
+            rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID)
         }
         assertEquals(VmState.Stopped, rig.local.state.value)
         assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
@@ -170,10 +170,12 @@ class ReadinessTest {
         rig.onMain {
             rig.vm.active.add(deskRecord)
             rig.vm.activate(deskRecord.id)
-            assertFalse(rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID))
+            rig.vm.appUi.showGuests()
+            rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID)
         }
         assertEquals(VmState.Running, rig.local.state.value)
         assertEquals(deskRecord.id, rig.vm.active.guest.value.id)
+        rig.await("the sheet still there") { rig.vm.ui.dialogs.value.map { it.id } == listOf(MENU_GUESTS) }
     }
 
     // --- The others ---

@@ -107,7 +107,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val managed = config?.managedFlake != null || (config == null && gui.managedGuest.hasSelections)
     val openSwitch = entries.firstOrNull { it.id == MENU_CONFIGURE }?.let { UiAction(it.label, it.run) }
     val header = launcherHeader(guest.name, status, verdict.unmet, config?.guiEnabled, ready, managed, openSwitch, listed, desktopOnly = backend.launcher == null, banners, openings)
-    val console = vm.appUi.showConsole.takeIf { capabilities.console }
+    val console = { vm.appUi.showConsole() }.takeIf { capabilities.console }
     val list = rememberLazyListState()
 
     // A grant or a pushed disk tells nobody.

@@ -154,13 +154,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                         vm.activate(g.id)
                         onDismiss()
                     },
-                    onTogglePower = { up ->
-                        if (up) {
-                            vm.appUi.askStop(g.id)
-                        } else if (vm.appUi.startOrGo(g.id)) {
-                            onDismiss()
-                        }
-                    },
+                    onTogglePower = { up -> if (up) vm.appUi.askStop(g.id) else vm.appUi.startOrGo(g.id) },
                     onEdit = { editing = g },
                     onRemove = { if (g is GuestRecord.Remote) removing = g }
                 )

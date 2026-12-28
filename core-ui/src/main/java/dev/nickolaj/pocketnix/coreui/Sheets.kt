@@ -64,7 +64,7 @@ fun FullScreenWindow() {
 
 /**
  * A full-screen modal sheet with a title bar, safe-drawing padding and a max-width content column.
- * [onBack] adds a leading back chevron (for drill-down screens); [actions] sit before [dismissLabel].
+ * [onBack] adds a leading back chevron (for drill-down screens), and is what Android's Back then does; [actions] sit before [dismissLabel].
  */
 @Composable
 fun FullScreenSheet(
@@ -76,7 +76,7 @@ fun FullScreenSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onBack ?: onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         FullScreenWindow()
         Surface(Modifier.fillMaxSize(), color = colors.surface) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth().widthIn(max = 600.dp).fillMaxWidth()) {

@@ -9,7 +9,6 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
-import dev.nickolaj.pocketnix.core.FeatureUi
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
@@ -93,7 +92,7 @@ class ManagedFeature(
     /** Outlives the attaches and the sheets: setups run here, and what a sheet starts. */
     private val scope: CoroutineScope,
     /** Builds its part of the main screen; null for none. */
-    uiOf: ((ManagedFeature) -> FeatureUi)? = null
+    uiOf: ((ManagedFeature) -> ManagedUi)? = null
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_MANAGED
@@ -167,7 +166,7 @@ class ManagedFeature(
     // The attach's scope: what's for this guest only ends with it.
     @Volatile private var attachScope: CoroutineScope? = null
 
-    override val ui: FeatureUi? by lazy { uiOf?.invoke(this) }
+    override val ui: ManagedUi? by lazy { uiOf?.invoke(this) }
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
         val control = host.control

@@ -37,4 +37,9 @@ class OpenDialogs {
         val dialog = FeatureDialog(id, content(dismiss), dismiss)
         _list.update { open -> open.filter { it.id != id } + dialog }
     }
+
+    /** Closes them all. */
+    fun close() {
+        _list.value = emptyList()
+    }
 }

@@ -10,7 +10,7 @@ import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.guard
 
 /** [FeatureContent] drawn by a composable. */
-class ComposeContent(val draw: @Composable () -> Unit) : FeatureContent
+open class ComposeContent(val draw: @Composable () -> Unit) : FeatureContent
 
 /** Draws this; nothing for content that isn't drawn by itself, as a [ShellPage] isn't. */
 @Composable

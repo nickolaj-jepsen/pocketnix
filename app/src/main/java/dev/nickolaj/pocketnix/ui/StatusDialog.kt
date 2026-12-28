@@ -4,13 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.nickolaj.pocketnix.ACTION_CONSOLE
 import dev.nickolaj.pocketnix.ENGINE_LABELS
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
@@ -30,10 +31,11 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.CopyButton
+import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.engine.Launched
 import kotlinx.coroutines.delay
 
-/** What the status sheet says of the active guest, gathered so [statusDetails] needs no Android. */
+/** What the details of a host are made of, gathered so [statusDetails] needs no Android. */
 internal data class StatusFacts(
     val guest: GuestRecord,
     val status: GuestStatus,
@@ -70,8 +72,8 @@ private fun where(guest: GuestRecord, engineId: String): String = when (guest) {
     is GuestRecord.Local -> "this phone, under ${ENGINE_LABELS[engineId] ?: engineId}"
 
     is GuestRecord.Remote -> {
-        val user = guest.user.takeIf { it.isNotEmpty() }?.let { "$it@" }.orEmpty()
         val via = if (guest.transport == GuestRecord.Transport.SSH) "ssh" else "tcp"
+        val user = guest.user.takeIf { it.isNotEmpty() }?.let { "$it@" }.orEmpty()
         "$user${guest.host}:${guest.port} over $via"
     }
 }
@@ -88,11 +90,11 @@ internal fun duration(ms: Long): String {
 internal fun statusReport(rows: List<Pair<String, String>>): String = rows.joinToString("\n") { (k, v) -> "$k: $v" }
 
 /**
- * The active guest's state in full: [facts] is read every second while it shows. What Copy copies has the [versions]
- * too. [showConsole] is null for an engine without a console.
+ * A host's state in full: [facts] is read every second while it shows. What Copy copies has the [versions] too.
+ * [showConsole] is null for an engine without a console. [onBack] is as [FullScreenSheet] has it.
  */
 @Composable
-internal fun StatusDialog(facts: () -> StatusFacts, versions: List<Pair<String, String>>, showConsole: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun StatusDialog(facts: () -> StatusFacts, versions: List<Pair<String, String>>, showConsole: (() -> Unit)?, onDismiss: () -> Unit, onBack: (() -> Unit)?) {
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -104,34 +106,24 @@ internal fun StatusDialog(facts: () -> StatusFacts, versions: List<Pair<String, 
     val rows = remember(tick) { guard("reading the status", emptyList()) { statusDetails(facts()) } }
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Status") },
-        text = {
+    FullScreenSheet("Details", onDismiss, dismissLabel = "Close", onBack = onBack) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for ((label, value) in rows) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(label, Modifier.width(96.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-                            Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                            Text(value, Modifier.weight(2f), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = {
-            Row {
-                showConsole?.let { show ->
-                    TextButton(onClick = {
-                        onDismiss()
-                        show()
-                    }) { Text("Console") }
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CopyButton("Copy") {
                     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix status", statusReport(rows + versions)))
                 }
+                showConsole?.let { TextButton(onClick = it) { Text(ACTION_CONSOLE) } }
             }
         }
-    )
+    }
 }

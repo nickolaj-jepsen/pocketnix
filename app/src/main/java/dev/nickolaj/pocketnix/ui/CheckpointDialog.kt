@@ -2,13 +2,15 @@ package dev.nickolaj.pocketnix.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -17,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.Checkpoints
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.megabytes
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.workText
@@ -76,7 +79,7 @@ internal fun checkpointTime(at: Long, now: Long, zone: ZoneId, locale: Locale): 
     return DateTimeFormatter.ofPattern(if (then.toLocalDate() == today) "HH:mm" else "d MMM HH:mm", locale).format(then)
 }
 
-/** Makes the checkpoint, or ends it: [onRestore] and [onDelete] ask before they do. */
+/** Makes the checkpoint, or ends it: [onRestore] and [onDelete] ask before they do. [onBack] is as [FullScreenSheet] has it. */
 @Composable
 internal fun CheckpointDialog(
     checkpoints: Checkpoints,
@@ -84,7 +87,8 @@ internal fun CheckpointDialog(
     blocked: () -> String?,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onBack: (() -> Unit)?
 ) {
     val state by checkpoints.state.collectAsState()
     val vm by vmState.collectAsState()
@@ -97,36 +101,22 @@ internal fun CheckpointDialog(
         }
     }
     val text = checkpointText(state, room, vm.up(), blocked())
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Checkpoint") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (p in text.paragraphs) Text(p)
-            }
-        },
-        // No row around them: the dialog wraps the buttons it's given one by one.
-        confirmButton = {
-            if (text.make) {
-                TextButton(enabled = text.canMake, onClick = {
-                    onDismiss()
-                    checkpoints.take()
-                }) { Text("Make checkpoint") }
-            }
-            if (text.decide) {
-                TextButton(onClick = {
-                    onDismiss()
-                    onDelete()
-                }) { Text("Delete…") }
-                TextButton(
-                    onClick = {
+    FullScreenSheet("Checkpoint", onDismiss, dismissLabel = "Close", onBack = onBack) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (p in text.paragraphs) Text(p, style = MaterialTheme.typography.bodyLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (text.make) {
+                    Button(enabled = text.canMake, onClick = {
+                        // How far it is, and the way to end it, stand over the shell.
                         onDismiss()
-                        onRestore()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Restore…") }
+                        checkpoints.take()
+                    }) { Text("Make checkpoint") }
+                }
+                if (text.decide) {
+                    OutlinedButton(onClick = onDelete) { Text("Delete…") }
+                    OutlinedButton(onClick = onRestore, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Restore…") }
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
-    )
+        }
+    }
 }

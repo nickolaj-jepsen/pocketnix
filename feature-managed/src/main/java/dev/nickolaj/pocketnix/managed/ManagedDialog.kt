@@ -23,21 +23,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.HostState
-import dev.nickolaj.pocketnix.core.featureHost
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import kotlinx.coroutines.flow.StateFlow
 
-/** A managed guest's packages, service switches and user. [hostState] tells a metered network. */
+/**
+ * The packages, service switches and user of the guest that [managed] and [control] are of. [hostState] tells a metered
+ * network. [onBack] is as [FullScreenSheet] has it.
+ */
 @Composable
-fun ManagedDialog(hostState: StateFlow<HostState?>, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val managed = context.requireFeature<ManagedFeature>()
-    val updates by context.featureHost.control.updates.collectAsState()
+fun ManagedDialog(managed: ManagedFeature, control: ControlChannel, hostState: StateFlow<HostState?>, onDismiss: () -> Unit, onBack: (() -> Unit)? = null) {
+    val updates by control.updates.collectAsState()
     val working by managed.working.collectAsState()
     val failures by managed.failures.collectAsState()
     val choices by managed.choices.collectAsState()
@@ -54,7 +53,7 @@ fun ManagedDialog(hostState: StateFlow<HostState?>, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
 
     SheetQuestions(managed, asking) { asking = null }
-    FullScreenSheet(CONFIGURE, onDismiss, dismissLabel = "Close") {
+    FullScreenSheet(CONFIGURE, onDismiss, dismissLabel = "Close", onBack = onBack) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)

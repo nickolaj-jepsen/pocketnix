@@ -286,7 +286,7 @@ class ManagedFeatureTest {
     fun aManagedGuestThatIsOffKeepsItsEntriesGreyed() {
         val content = object : FeatureContent {}
         val local = MutableStateFlow(EngineCapabilities.REMOTE.copy(localDisk = true))
-        fun entries(stored: Selections?) = ManagedUi(feature(Store(selections = stored)), harness.control, harness.scope, MutableStateFlow(emptyList()), "disk", local, ManagedScreens({ content }, { content }, content))
+        fun entries(stored: Selections?) = ManagedUi(feature(Store(selections = stored)), harness.control, harness.scope, MutableStateFlow(emptyList()), "disk", local, ManagedScreens({ _, _ -> content }, { _, _ -> content }, content))
             .let { ui -> harness.onHost { ui.menuEntries.first { it.isNotEmpty() } } }
             .associate { it.id to it.enabled }
         assertEquals(mapOf(MENU_CONFIGURE to false, MENU_UPDATES to false), entries(Selections("alice", emptySet())))

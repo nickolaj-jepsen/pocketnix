@@ -123,9 +123,7 @@ internal class GuestSession(
 
         override fun setupNote(): String? = vmHost.setupNote()
 
-        override fun reboot() {
-            scope.launch { control.request(Wire.TYPE_REBOOT) }
-        }
+        override fun reboot() = this@GuestSession.reboot()
     }
 
     val parts: AppFeatures = AppFeatures(
@@ -253,6 +251,11 @@ internal class GuestSession(
                 control.config.collect { cfg -> if (cfg != null) onLocalConfig(cfg) }
             }
         }
+    }
+
+    /** Asks this host's guest to reboot; its engine boots it again, into the default generation. */
+    fun reboot() {
+        scope.launch { control.request(Wire.TYPE_REBOOT) }
     }
 
     /** Current workspace summary of this host for the shell's overview and host switcher. */

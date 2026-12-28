@@ -273,8 +273,8 @@ internal class AppFeatures(
             DiskImage.REQUIREMENT,
             host.capabilities,
             ManagedScreens(
-                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { rebootQuestion(guest().name, windowTitles()).run { "$title $text" } }, { host.reboot() }, dismiss) } },
-                configure = { dismiss -> ComposeContent { ManagedDialog(hostFeature.source.state, dismiss) } },
+                updates = { back, dismiss -> ComposeContent { UpdatesDialog(f, control, hostFeature.source.state, { rebootQuestion(guest().name, windowTitles()).run { "$title $text" } }, { host.reboot() }, dismiss, back) } },
+                configure = { back, dismiss -> ComposeContent { ManagedDialog(f, control, hostFeature.source.state, dismiss, back) } },
                 setup = setupForm
             )
         )
@@ -284,7 +284,7 @@ internal class AppFeatures(
     val setupForm = ComposeContent { SetupCard(emulatedNote = host.setupNote()) }
 
     private val folders = SharedFolders(app, guest, { guests.guests.value })
-    private val hostFs = HostFsFeature(
+    internal val hostFs = HostFsFeature(
         folders,
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )

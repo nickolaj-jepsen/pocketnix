@@ -10,17 +10,21 @@ import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.runtime.Composable
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.FeatureDialog
+import dev.nickolaj.pocketnix.core.FeatureSheet
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
+import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
@@ -50,11 +54,13 @@ import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.Target
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -67,6 +73,7 @@ const val MENU_GUESTS = "app.guests"
 const val MENU_STATUS = "app.status"
 const val MENU_CONSOLE = "app.console"
 const val MENU_CHECKPOINT = "app.checkpoint"
+
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
@@ -213,20 +220,26 @@ internal data class RemoteSignals(
     val dialFailure: String? = null
 )
 
+/** What [engine] says of its link; nothing for one without a link of its own. */
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun remoteSignals(engine: StateFlow<VmEngine>): Flow<RemoteSignals> = engine.flatMapLatest { e ->
+    val link = e as? RemoteLinkStatus
+    combine((e as? HostKeyChecking)?.refusedHostKey ?: flowOf(null), link?.keyRefused ?: flowOf(false), link?.dialFailure ?: flowOf(null), ::RemoteSignals)
+}
+
 /**
  * The main screen's part that's the VM's and no feature's: its entries and
  * banners, its questions, and the [Readiness.verdict] as cards, the disk's
- * apart ([disk]): the managed setup makes it.
+ * apart ([disk]): the managed setup makes it. What is about one host takes that
+ * host, by its id or session, whichever is in front.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppUi(
     private val vm: Vm,
     private val app: Context,
     private val scope: CoroutineScope,
-    private val windowTitles: () -> List<String>,
     /** Why no checkpoint can be made or gone back to now, or null. */
     private val checkpointBlocker: () -> String? = { null },
-    /** Opens the console and goes to it, whether or not the VM runs. */
-    val showConsole: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
@@ -234,9 +247,11 @@ class AppUi(
 
     private val versions = listOf("pocketnix" to BuildConfig.VERSION_NAME, "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
 
-    /** Opens the active guest's state in full. */
-    fun showStatus() = open.show(MENU_STATUS) { dismiss ->
-        ComposeContent { StatusDialog(::statusFacts, versions, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
+    private val front: String get() = vm.active.guest.value.id
+
+    /** Opens [sheet] as [id]. Over another it has a way back to that one, and closing it ends them all. */
+    private fun show(id: String, sheet: FeatureSheet) = open.show(id) { dismiss ->
+        sheet(dismiss.takeIf { open.list.value.any { it.id != id } }, open::close)
     }
 
     /** [Vm.activate], which tells the person why it can't be now. */
@@ -246,57 +261,67 @@ class AppUi(
         return false
     }
 
-    /** Starts or connects guest [id], or goes to its launcher, which shows what it lacks. Whether it went there. */
-    fun startOrGo(id: String): Boolean {
-        if (vm.startIfReady(id).isEmpty()) return false
-        if (id != vm.active.guest.value.id && !switchTo(id, connect = false)) return false
-        vm.sessionOf(id)?.strip?.send(StripEvent.Go(Target.Launcher, By.USER))
+    /** Leaves the sheets for host [id], as [switchTo] does. */
+    fun goTo(id: String, connect: Boolean = true): Boolean {
+        if (id != front && !switchTo(id, connect)) return false
+        open.close()
         return true
     }
 
-    /** Opens the hosts sheet to switch, connect, disconnect, edit or add machines. */
-    fun showGuests() = open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, dismiss) } }
+    /** Starts or connects guest [id], or goes to its launcher, which shows what it lacks. */
+    fun startOrGo(id: String) {
+        if (vm.startIfReady(id).isEmpty() || !goTo(id, connect = false)) return
+        vm.sessionOf(id)?.strip?.send(StripEvent.Go(Target.Launcher, By.USER))
+    }
 
-    fun showSettings() = open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } }
+    /** Opens the console of host [id] and goes to it, whether or not its VM runs. */
+    fun showConsole(id: String = front) {
+        if (goTo(id, connect = false)) vm.sessionOf(id)?.parts?.showConsole()
+    }
+
+    /** Opens the hosts sheet to switch, connect, disconnect or add machines. */
+    fun showGuests() = show(MENU_GUESTS) { _, close -> ComposeContent { GuestsDialog(vm, close) } }
+
+    fun showSettings() = show(MENU_SETTINGS) { _, close -> ComposeContent { SettingsDialog(vm, close) } }
 
     /** Opens the settings with the phone's VM in front, whose section they then have. */
     fun showVmSettings() {
         if (vm.active.guest.value is GuestRecord.Local || switchTo(GuestRecord.LOCAL_ID, connect = false)) showSettings()
     }
 
-    /** What the status sheet shows of the active guest now. */
-    internal fun statusFacts(): StatusFacts {
-        val guest = vm.active.guest.value
-        val engine = vm.engine.value
-        val upSince = vm.currentSession.value.agentUpSince
-        return StatusFacts(
-            guest,
-            vm.status.value,
-            engine.id,
-            vm.link.value,
-            launched = engine.launched,
-            agentUpMs = upSince?.let { clock() - it }
-        )
+    /** Opens the state of the host in front in full. */
+    fun showStatus() = showDetails(vm.currentSession.value)
+
+    /** Opens [s]'s state in full. */
+    private fun showDetails(s: GuestSession) = show(MENU_STATUS) { back, close ->
+        ComposeContent { StatusDialog({ statusFacts(s) }, versions, { showConsole(s.id) }.takeIf { s.capabilities.value.console }, close, back) }
     }
+
+    /** What the status sheet shows of [s] now. */
+    internal fun statusFacts(s: GuestSession): StatusFacts {
+        val engine = s.engine.value
+        return StatusFacts(s.record.value, s.status.value, engine.id, s.control.link.value, launched = engine.launched, agentUpMs = upFor(s))
+    }
+
+    /** How long [s]'s agent has answered, in ms; null while it doesn't. */
+    internal fun upFor(s: GuestSession): Long? = s.agentUpSince?.let { clock() - it }
 
     /** The active guest's refused host key, and the question about it. */
     val hostKey = HostKeyPrompt(scope, vm.active.refusedHostKey, vm.active::pinHostKey)
 
     override val dialogs: StateFlow<List<FeatureDialog>> = combine(open.list, hostKey.asking) { list, refusal ->
-        list + listOfNotNull(refusal?.let(::hostKeyDialog))
+        list + listOfNotNull(refusal?.let { FeatureDialog(DIALOG_HOST_KEY, hostKeyQuestion(it, { hostKey.confirm(it) }, { hostKey.decline(it) }), { hostKey.decline(it) }) })
     }.stateIn(scope, SharingStarted.Eagerly, open.list.value)
 
-    private fun hostKeyDialog(refusal: HostKeyRefusal) = FeatureDialog(
-        DIALOG_HOST_KEY,
-        ComposeContent { HostKeyDialog(refusal, hostKeyAddress(vm.guests.value.firstOrNull { it.id == refusal.guest }, refusal), { hostKey.confirm(refusal) }, { hostKey.decline(refusal) }) },
-        { hostKey.decline(refusal) }
-    )
+    private fun hostKeyQuestion(refusal: HostKeyRefusal, yes: () -> Unit, no: () -> Unit): Asked {
+        val address = hostKeyAddress(vm.guests.value.firstOrNull { it.id == refusal.guest }, refusal)
+        return Asked(address, yes) { HostKeyDialog(refusal, address, yes, no) }
+    }
 
-    private val hasCheckpoint = combine(vm.checkpoints.state, vm.active.guest) { s, guest -> s.taken != null && guest is GuestRecord.Local }.distinctUntilChanged()
+    private val hasCheckpoint = vm.checkpoints.state.map { it.taken != null }.distinctUntilChanged()
 
-    private val remoteSignals = combine(hostKey.pending, vm.active.keyRefused, vm.active.dialFailure, ::RemoteSignals)
-
-    private val ownBanners = combine(vm.serviceRefused, vm.state, vm.status, vm.engine, combine(remoteSignals, hasCheckpoint, verdict, ::Triple)) { refused, state, status, engine, (signals, checkpoint, verdict) ->
+    /** What the app says of [s], whose guest a tap starts with what [start] has; null while it lacks something it needs. */
+    private fun bannersOf(s: GuestSession, start: Flow<(() -> Unit)?>): Flow<List<Banner>> = combine(vm.serviceRefused, s.state, s.status, s.engine, combine(remoteSignals(s.engine), hasCheckpoint, start, ::Triple)) { refused, state, status, engine, (signals, checkpoint, start) ->
         appBanners(
             refused,
             state.up(),
@@ -305,14 +330,16 @@ class AppUi(
             signals,
             slowBoot = slowToBoot(engine),
             checkpoint = if (checkpoint) ::openCheckpoint else null,
-            showConsole = showConsole,
+            showConsole = { showConsole(s.id) },
             bootMenu = ::askBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey,
-            start = { vm.start() }.takeIf { verdict.unmet.isEmpty() },
+            start = start,
             retry = vm::retryNow
         )
     }
+
+    private val ownBanners = vm.currentSession.flatMapLatest { s -> bannersOf(s, verdict.map { v -> { vm.startGuest(s.id) }.takeIf { v.unmet.isEmpty() } }) }
 
     private val jobsBanner = combine(vm.jobs.asking, vm.active.guest) { jobs, guest ->
         jobsBanner(guest.name, jobs.takeIf { guest is GuestRecord.Local }.orEmpty(), ::askForBattery, vm.jobs::decline)
@@ -323,33 +350,37 @@ class AppUi(
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // A disk comes with a new verdict, and a time read yesterday has no date: coming to the front reads it again.
-    private val checkpointEntry = combine(vm.checkpoints.state.map { it.taken?.at }.distinctUntilChanged(), vm.active.guest, verdict, vm.features.appForeground) { taken, guest, _, _ ->
-        checkpointLabel(guest is GuestRecord.Local, DiskImage.file(app).exists(), taken)
+    private val checkpointEntry = combine(vm.checkpoints.state.map { it.taken?.at }.distinctUntilChanged(), vm.readiness.local, vm.features.appForeground) { taken, _, _ ->
+        checkpointLabel(true, DiskImage.file(app).exists(), taken)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val updating = vm.controlFlow.flatMapLatest { it.updates }.map { it?.busy == true }.distinctUntilChanged()
+    /** The entries for [s] that are no feature's, and the app's own. */
+    private fun appEntriesOf(s: GuestSession): Flow<List<MenuEntry>> {
+        val updating = s.control.updates.map { it?.busy == true }.distinctUntilChanged()
+        val checkpoint = if (s.id == GuestRecord.LOCAL_ID) checkpointEntry else flowOf(null)
+        return combine(combine(s.control.link, updating, ::Pair), s.state, s.engine, vm.readiness.local, checkpoint) { (link, updating), state, engine, local, checkpoint ->
+            appMenuEntries(
+                agentUp = link is ControlChannel.Link.Up,
+                running = state.up(),
+                bootMenu = engine.capabilities.bootMenu,
+                canStart = local.unmet.isEmpty(),
+                power = engine.capabilities.power,
+                console = engine.capabilities.console,
+                checkpoint = checkpoint,
+                updating = updating,
+                status = { showDetails(s) },
+                showConsole = { showConsole(s.id) },
+                guests = ::showGuests,
+                settings = ::showSettings,
+                reboot = { askReboot(s) },
+                restartBootMenu = ::askBootMenu,
+                startBootMenu = { if (goTo(GuestRecord.LOCAL_ID)) vm.start(bootMenu = true) },
+                openCheckpoint = ::openCheckpoint
+            )
+        }
+    }
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(combine(vm.link, updating, ::Pair), vm.state, vm.engine, verdict, checkpointEntry) { (link, updating), state, engine, verdict, checkpoint ->
-        appMenuEntries(
-            agentUp = link is ControlChannel.Link.Up,
-            running = state.up(),
-            bootMenu = engine.capabilities.bootMenu,
-            canStart = verdict.unmet.isEmpty(),
-            power = engine.capabilities.power,
-            console = engine.capabilities.console,
-            checkpoint = checkpoint,
-            updating = updating,
-            status = ::showStatus,
-            showConsole = showConsole,
-            guests = ::showGuests,
-            settings = ::showSettings,
-            reboot = { confirm(rebootQuestion(vm.active.guest.value.name, windowTitles()), "Reboot", vm::reboot) },
-            restartBootMenu = ::askBootMenu,
-            startBootMenu = { vm.start(bootMenu = true) },
-            openCheckpoint = ::openCheckpoint
-        )
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    override val menuEntries: StateFlow<List<MenuEntry>> = vm.currentSession.flatMapLatest(::appEntriesOf).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // Ahead of the flows that read them: on the main thread those run as they're made.
 
@@ -397,51 +428,54 @@ class AppUi(
     fun setupNote(): String? = "$EMULATED_GUEST_NOTE The VM then takes a quarter of an hour or more to configure itself.".takeIf { slowToBoot(vm.engine.value) }
 
     /** Opens the local guest's checkpoint, to make one or to decide on it. */
-    private fun openCheckpoint() = open.show(MENU_CHECKPOINT) { dismiss ->
-        ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askRestore, ::askDelete, dismiss) }
+    private fun openCheckpoint() = show(MENU_CHECKPOINT) { back, close ->
+        ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askRestore, ::askDelete, close, back) }
     }
 
     private fun askDelete() = askOfCheckpoint("Delete checkpoint", vm.checkpoints::keep) { at ->
         "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this."
     }
 
-    // The VM's own windows: another host may be in front.
     private fun askRestore() = askOfCheckpoint("Restore checkpoint", vm.checkpoints::discard) { at ->
         restoreQuestion(at, vm.checkpoints.hasChoices(), vm.active.localState.value.up(), vm.sessionOf(GuestRecord.LOCAL_ID)?.parts?.windowTitles().orEmpty())
     }
 
     private fun askOfCheckpoint(confirmLabel: String, yes: () -> Unit, question: (at: String) -> String) {
         val taken = vm.checkpoints.state.value.taken ?: return
-        confirm(question(checkpointTime(taken.at)), confirmLabel, destructive = true, yes)
+        confirm(question(checkpointTime(taken.at)), confirmLabel, yes = leaving(yes))
     }
 
-    /** Restarts the VM into its boot menu once the person has said yes: it isn't shut down for that. */
-    private fun askBootMenu() = confirm(
-        Question("Restart ${vm.active.guest.value.name} with the boot menu?", "This stops it at once, without shutting it down. ${everythingEnds(windowTitles())}"),
-        "Restart",
-        vm::restartWithBootMenu
-    )
+    private fun askReboot(s: GuestSession) = confirm(rebootQuestion(s.record.value.name, s.parts.windowTitles()), "Reboot", leaving { vm.reboot(s.id) })
 
-    /** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
-    fun askStop() {
-        val question = vm.stopQuestion() ?: return vm.stop()
-        val label = if (vm.status.value.boots) "Stop" else "Disconnect"
-        confirm(question, label, vm::stop)
+    /** Restarts the phone's VM into its boot menu, which its console shows, once the person has said yes: it isn't shut down for that. */
+    private fun askBootMenu() {
+        val s = vm.localSession
+        val question = Question("Restart ${s.record.value.name} with the boot menu?", "This stops it at once, without shutting it down. ${everythingEnds(s.parts.windowTitles())}")
+        confirm(question, "Restart") { if (goTo(s.id)) vm.restartWithBootMenu() }
     }
 
     /** Stops guest [id], asking [Vm.stopQuestion] first, if there is one. */
-    fun askStop(id: String) {
+    fun askStop(id: String = front) {
         val question = vm.stopQuestion(id) ?: return vm.stopGuest(id)
         val label = if (id == GuestRecord.LOCAL_ID) "Stop" else "Disconnect"
         confirm(question, label) { vm.stopGuest(id) }
     }
 
-    /** Asks before what ends something. */
-    private fun confirm(question: Question, confirmLabel: String, yes: () -> Unit) = confirm(question.text, confirmLabel, destructive = true, title = question.title, yes = yes)
-
-    private fun confirm(question: String, confirmLabel: String, destructive: Boolean, yes: () -> Unit, title: String? = null) = open.show("app.confirm") { dismiss ->
-        ComposeContent { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = destructive, title = title, onYes = yes) }
+    /** [then], with the sheets gone: what it does shows behind them. */
+    private fun leaving(then: () -> Unit) = {
+        open.close()
+        then()
     }
+
+    /** Asks before what ends something. */
+    private fun confirm(question: Question, confirmLabel: String, yes: () -> Unit) = confirm(question.text, confirmLabel, question.title, yes)
+
+    private fun confirm(question: String, confirmLabel: String, title: String? = null, yes: () -> Unit) = open.show("app.confirm") { dismiss ->
+        Asked(title ?: question, yes) { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = true, title = title, onYes = yes) }
+    }
+
+    /** Asks [about] something before it does [yes]. */
+    internal class Asked(val about: String, val yes: () -> Unit, draw: @Composable () -> Unit) : ComposeContent(draw)
 
     private companion object {
         const val TAG = "AppUi"

@@ -82,3 +82,6 @@ data class RequirementPrompt(
  * composable implementation and draws it.
  */
 interface FeatureContent
+
+/** A full-screen sheet that ends with `dismiss`; opened from another, it has a way `back` to that. */
+typealias FeatureSheet = (back: (() -> Unit)?, dismiss: () -> Unit) -> FeatureContent
