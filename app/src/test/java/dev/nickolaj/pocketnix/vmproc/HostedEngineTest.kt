@@ -84,6 +84,17 @@ class HostedEngineTest {
     }
 
     @Test
+    fun aStartThatNeverGetsToTheHostHasNothingOfTheBootBefore() {
+        engine.launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false, memoryMb = 1024, cpus = 1)
+        running()
+        hosted.forceStop()
+        awaitState(VmState.Stopped)
+        port.connects = false
+        start()
+        assertNull(hosted.launched)
+    }
+
+    @Test
     fun aRebootReadsTheSettingsAfresh() {
         running()
         settings = settings.copy(memoryMb = 2048)

@@ -131,7 +131,7 @@ class LocalVmLifecycle(
     @Volatile var dialer: AgentDialer? = null
         private set
 
-    /** The last launch's. */
+    /** The last start's, once that has launched. */
     val launched: Launched? get() = lastBoot?.launched
 
     @Volatile private var lastBoot: LocalBoot? = null
@@ -185,6 +185,7 @@ class LocalVmLifecycle(
     private fun launch(attempt: Attempt): VmState.Failed? {
         current = attempt
         dialer = null
+        lastBoot = null
         _state.value = VmState.Starting
         return try {
             val thread = worker("launch") {

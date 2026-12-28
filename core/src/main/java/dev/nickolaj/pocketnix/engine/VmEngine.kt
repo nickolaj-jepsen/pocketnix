@@ -63,7 +63,7 @@ interface VmEngine : EngineInfo {
      */
     fun start(settings: () -> VmSettings, console: ConsoleLog)
 
-    /** The last launch's, null before one. */
+    /** The last start's, null until that has launched. */
     val launched: Launched? get() = null
 
     /** The VM runs in a process of its own, which keeps itself alive and outlives this one. */

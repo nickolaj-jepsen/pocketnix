@@ -116,6 +116,7 @@ internal class HostedEngine(
             s.mayBeUp = s.mayBeUp || lostTouch
             lostTouch = false
             dialer = null
+            launched = null
             _state.value = VmState.Starting
         }
         try {

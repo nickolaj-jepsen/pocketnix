@@ -167,6 +167,19 @@ class AvfLifecycleTest {
         assertTrue(awaitFailed().message.contains("protected"))
     }
 
+    /** What's copied after a failed start is for a bug report. */
+    @Test
+    fun aLaunchThatFailsHasNothingOfTheBootBefore() {
+        running()
+        engine.forceStop()
+        awaitState { it == VmState.Stopped }
+        assertNotNull(engine.launched)
+        platform.onRun = { _, _ -> throw IOException("crosvm said no") }
+        start()
+        awaitFailed()
+        assertNull(engine.launched)
+    }
+
     @Test
     fun capabilitiesOfZeroMeanUnknownSoItTries() {
         platform.capabilities = 0
