@@ -102,6 +102,9 @@ class Tabs(
     /** Called at each [select], with its [types][select]. */
     @Volatile var onSelectTab: ((Tab, types: Boolean) -> Unit)? = null
 
+    /** Called as a terminal tab's session ends, before anything else hears of it: the tab may continue at once. */
+    @Volatile var onEnded: ((Tab) -> Unit)? = null
+
     /** Called for an ended tab that started again by itself, as the terminal a guest gets once it's up. */
     @Volatile var onStartedAgain: ((Tab) -> Unit)? = null
 
@@ -358,6 +361,7 @@ class Tabs(
         }
 
         override fun finished() {
+            _tabs.value.firstOrNull { it.model === model && it.kind != Tab.Kind.Console }?.let { onEnded?.invoke(it) }
             _revision.update { it + 1 }
         }
 

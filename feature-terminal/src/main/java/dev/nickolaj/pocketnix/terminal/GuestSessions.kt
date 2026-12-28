@@ -42,6 +42,14 @@ class GuestSessions(
     // The restore under way.
     private var restoring: Job? = null
 
+    // The tabs that ran as the link came up: their streams are older, and may end as lost only now, with no next link to
+    // continue them.
+    private val older = HashSet<Int>()
+
+    init {
+        tabs.onEnded = { tab -> if (older.remove(tab.id)) keepOn(tab) }
+    }
+
     private val _restored = MutableStateFlow(false)
 
     /**
@@ -100,6 +108,8 @@ class GuestSessions(
         val previous = restoring
         previous?.cancel()
         _restored.value = false
+        older.clear()
+        tabs.all().filter { it.kind is Tab.Kind.Pty && it.model.running }.mapTo(older) { it.id }
         val up = link
         if (up?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
             // It keeps no sessions, so those of dropped tabs are gone.
@@ -119,7 +129,11 @@ class GuestSessions(
     fun guestChanged() {
         restoring?.cancel()
         _restored.value = false
+        older.clear()
     }
+
+    /** The app itself ends the tabs' streams next: none is to go on by itself. */
+    fun streamsEnd() = older.clear()
 
     /**
      * The first tab that [firstTab] held back, now that it says yes: opened unless one runs. While the link is down or
@@ -171,6 +185,10 @@ class GuestSessions(
         if (!hadRunning && continued + opened == 0) openFirst()
         // An agent lost meanwhile left listed sessions without a tab.
         _restored.value = reachable() != null
+    }
+
+    private fun keepOn(tab: Tab) {
+        if (kept) tab.session?.takeIf { it.canContinue }?.attach()?.let { tabs.resume(tab.id, it) }
     }
 
     /** Continues each dropped tab on its session, or ends it as gone when [live] lacks that; how many continue. */

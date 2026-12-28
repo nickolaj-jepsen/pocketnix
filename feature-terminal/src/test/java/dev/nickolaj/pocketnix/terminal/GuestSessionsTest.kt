@@ -145,6 +145,28 @@ class GuestSessionsTest {
         assertTrue(tab.model.running)
     }
 
+    /** As when the phone changes networks: the old stream can take long to find out. */
+    @Test
+    fun aStreamThatEndsOnlyOnceTheNextLinkIsUpIsContinuedThenButNotAgainAndAgain() {
+        val guest = guest()
+        connect(guest)
+        val tab = opened(guest)
+        guest.live = listOf("s-1")
+        linkUp()
+        harness.awaitTrue("the restore") { sessions.restored.value }
+        assertTrue(tab.model.running)
+
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the next stream") {
+            tab.drainOutput()
+            guest.ptys.isNotEmpty()
+        }
+        assertEquals("s-1", guest.nextPty().getString("tab"))
+        assertTrue(tab.model.running)
+        lose(tab)
+        assertNull("this one was the new link's own", guest.ptys.poll())
+    }
+
     @Test
     fun aCancelledRestoreKeepsTheOwedCloseAndOpensNoTab() {
         val held = CountDownLatch(1)

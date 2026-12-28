@@ -189,7 +189,8 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
   doesn't freeze terminals.
 - A tab's session outlives its lost pty stream: the agent keeps it running
   and keeps its latest output. When the control link returns, each dropped tab
-  reattaches by itself and continues its terminal from the bytes it has read,
+  reattaches by itself, also one whose old stream ends only after that, and
+  continues its terminal from the bytes it has read,
   and a live session no tab shows (after an app restart) gets a tab that starts
   from a reset and replays the output the agent kept; the agent's `sessions`
   request lists them. A tab whose session the agent lost ends; if none runs then, the shell used

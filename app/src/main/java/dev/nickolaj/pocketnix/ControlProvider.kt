@@ -193,7 +193,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  * - `--method reopen --arg <tab id>`: starts an ended terminal tab again, and the strip goes to it
  * - `--method close --arg <tab id>`: closes a terminal tab, which ends what runs in it
  * - `--method drop`: ends every terminal tab's stream as a lost link
- *   (`Tabs.disconnectAll`), the app and the guest running on
+ *   (`TerminalFeature.debugDrop`), the app and the guest running on
  * - `--method select --arg <tab id> --extra r0:i:<row> --extra c0:i:<column>
  *   --extra r1:i:<row> --extra c1:i:<column>`: shows the tab and selects those
  *   cells in its surface (`TerminalSurface.select`), which copies them to the
@@ -301,7 +301,7 @@ class ControlProvider : ContentProvider() {
                     onMain { terminal.tabs.close(t.id) }
                 }
 
-                "drop" -> onMain { terminal.tabs.disconnectAll() }
+                "drop" -> onMain { terminal.debugDrop() }
 
                 "links" -> {
                     val id = tabId(arg ?: error("links needs a tab id"))

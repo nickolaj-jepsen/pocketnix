@@ -135,6 +135,7 @@ class TerminalFeature(
     override fun detach(closeWindows: Boolean) {
         if (!closeWindows) return
         applied = null
+        sessions.streamsEnd()
         if (stopEnds) tabs.guestStopped() else tabs.disconnectAll()
     }
 
@@ -221,6 +222,12 @@ class TerminalFeature(
     suspend fun debugPaste(id: Int) {
         val model = shownSurface(id).model ?: error("no tab $id")
         if (!tabs.pasteClipboard(model)) error("the clipboard can't be read, or tab $id has ended")
+    }
+
+    /** Debug builds, over adb, on the main thread: ends every tab's stream as a lost link does. */
+    fun debugDrop() {
+        sessions.streamsEnd()
+        tabs.disconnectAll()
     }
 
     // A locked phone never gets here: nothing lays a view out.
