@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,6 +145,12 @@ func must(t *testing.T, err error) {
 // guest named "phone"; tls, when set, is the published path's server.
 func startUpdates(t *testing.T, g *fakeGuest, updates map[string]any, tls ...*httptest.Server) *client.Control {
 	t.Helper()
+	ctl, _ := startUpdatesServer(t, g, updates, tls...)
+	return ctl
+}
+
+func startUpdatesServer(t *testing.T, g *fakeGuest, updates map[string]any, tls ...*httptest.Server) (*client.Control, *agent.Server) {
+	t.Helper()
 	cfg := baseConfig()
 	cfg["hostname"] = "phone"
 	cfg["updates"] = updates
@@ -160,7 +167,7 @@ func startUpdates(t *testing.T, g *fakeGuest, updates map[string]any, tls ...*ht
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ctl.Close() })
-	return ctl
+	return ctl, h.srv
 }
 
 var buildHost = map[string]any{"buildHost": map[string]any{"host": "nix@builder", "installable": "github:alice/nixos#nixosConfigurations.phone.config.system.build.toplevel", "sshKey": "/etc/ssh/ssh_host_ed25519_key"}}
@@ -389,6 +396,43 @@ func TestSwitchGenerationRollsBack(t *testing.T) {
 	}
 	if err := ctl.SwitchGeneration(7); err == nil {
 		t.Error("switched to a generation that doesn't exist")
+	}
+}
+
+// fakePower counts what it was asked for.
+type fakePower struct{ poweroffs, reboots atomic.Int32 }
+
+func (p *fakePower) Poweroff() error { p.poweroffs.Add(1); return nil }
+func (p *fakePower) Reboot() error   { p.reboots.Add(1); return nil }
+
+// A reboot would leave a switch half done, whatever the app shows of it; a stop
+// is the person's to insist on.
+func TestRebootWaitsForASwitch(t *testing.T) {
+	g := newFakeGuest(t)
+	ctl, srv := startUpdatesServer(t, g, buildHost)
+	power := &fakePower{}
+	srv.Power = power
+	release := filepath.Join(g.dir, "release")
+	g.script(t, filepath.Join(g.systems[1], "bin", "switch-to-configuration"), fmt.Sprintf("while [ ! -e %s ]; do sleep 0.01; done\nln -sfn %s %s\n", release, g.systems[1], g.current))
+	g.answer(t, g.systems[1])
+	must(t, ctl.UpdateApply())
+	if _, err := ctl.WaitUpdates(func(u protocol.Updates) bool { return u.State == protocol.UpdateSwitching }); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctl.Reboot(); !protocol.HasCode(err, protocol.CodeBusy) {
+		t.Errorf("a reboot during a switch: %v", err)
+	}
+	if n := power.reboots.Load(); n != 0 {
+		t.Errorf("rebooted %d times during a switch", n)
+	}
+	must(t, ctl.Poweroff())
+	must(t, os.WriteFile(release, nil, 0o644))
+	if u, err := ctl.WaitUpdates(func(u protocol.Updates) bool { return u.State == protocol.UpdateIdle }); err != nil || u.Error != "" {
+		t.Fatalf("the switch: %v, state error %q", err, u.Error)
+	}
+	must(t, ctl.Reboot())
+	if r, p := power.reboots.Load(), power.poweroffs.Load(); r != 1 || p != 1 {
+		t.Errorf("%d reboots and %d poweroffs", r, p)
 	}
 }
 

@@ -2,6 +2,9 @@ package dev.nickolaj.pocketnix
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
+import android.widget.Toast
+import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.Wire
@@ -19,7 +22,9 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.dirIn
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.peerText
+import dev.nickolaj.pocketnix.core.runSuspendCatching
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -52,6 +57,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * One host's live workspace and runtime: its own [ControlChannel], [AppFeatures], [Features],
@@ -163,7 +169,7 @@ internal class GuestSession(
         settings,
         AppForeground.process.visible
     ) { ev ->
-        if (ev.optString("type") != Wire.TYPE_JOB_STATE) android.util.Log.i(TAG, "ignoring agent push ${peerText(ev.optString("type"))}")
+        if (ev.optString("type") != Wire.TYPE_JOB_STATE) Log.i(TAG, "ignoring agent push ${peerText(ev.optString("type"))}")
     }
 
     val featureUis: List<FeatureUi> by lazy { parts.list.mapNotNull { it.ui } }
@@ -262,7 +268,13 @@ internal class GuestSession(
 
     /** Asks this host's guest to reboot; its engine boots it again, into the default generation. */
     fun reboot() {
-        scope.launch { control.request(Wire.TYPE_REBOOT) }
+        scope.launch {
+            runSuspendCatching { control.call(JSONObject().put("type", Wire.TYPE_REBOOT)) }.onFailure { e ->
+                Log.w(TAG, "reboot: ${e.message}")
+                // Any other failure is mostly the link's end, which the reboot itself brings.
+                if (e is AgentException) guard("saying why there's no reboot") { Toast.makeText(app, "${record.value.name} didn't reboot: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 
     /** Current workspace summary of this host for the shell's overview and host switcher. */

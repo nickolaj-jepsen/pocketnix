@@ -430,6 +430,11 @@ func (s *Server) power(action string) error {
 	if s.Power == nil {
 		return protocol.Errorf(protocol.CodeDisabled, "%s is disabled on this agent", action)
 	}
+	// Halfway, it would leave the system partly activated. A poweroff isn't
+	// refused: the app stops a VM that won't by force.
+	if action == protocol.TypeReboot && s.Updates.State().State == protocol.UpdateSwitching {
+		return protocol.Errorf(protocol.CodeBusy, "it is switching to another system, which a reboot would cut off")
+	}
 	log.Printf("%s requested by the app", action)
 	if action == protocol.TypeReboot {
 		return s.Power.Reboot()

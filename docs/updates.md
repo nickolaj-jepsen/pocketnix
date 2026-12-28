@@ -130,7 +130,8 @@ advance (see [Configuration](configuration.md#secrets)).
   too old to take the handover leaves the GUI not running until a reboot or
   `systemctl --user restart pocketnix-compositor`.
 - A new agent binary takes over at the next boot. The app offers a reboot
-  when the running system isn't the booted one.
+  when the running system isn't the booted one. The agent refuses a reboot while it
+  switches.
 
 ## A managed guest
 
