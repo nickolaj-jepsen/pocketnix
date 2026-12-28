@@ -98,7 +98,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val told by currentSession.appOpener.told.collectAsState()
     val strip = currentSession.strip.strip.collectAsState()
     val inFront by remember { derivedStateOf { strip.value.focus == Focus.Launcher } }
-    val listed = remember(revision) { session.catalog.apps.isNotEmpty() }
+    val listed = remember(session, revision) { session.catalog.apps.isNotEmpty() }
     // Before the agent sends a config, the app's own selections say so.
     val managed = config?.managedFlake != null || (config == null && gui.managedGuest.hasSelections)
     val header = launcherHeader(status, verdict.unmet, config?.gui?.enable, ready, gui.managedGuest.switchFor(managed), listed, desktopOnly = backend.launcher == null, banners, openings)

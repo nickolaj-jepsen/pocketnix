@@ -56,7 +56,7 @@ fun AppCatalog.picture(key: String, size: Int): Bitmap? = icon(key, size)?.let {
 /** [app]'s icon at [size] pixels; null until it's read, or while there's none. [revision] is the catalog's. */
 @Composable
 internal fun rememberAppIcon(gui: GuiSession, app: AppEntry, size: Int, revision: Int): ImageBitmap? {
-    val icon by produceState<ImageBitmap?>(null, app.icon, revision) {
+    val icon by produceState<ImageBitmap?>(null, gui, app.icon, revision) {
         value = withContext(Dispatchers.IO) { gui.catalog.picture(app.icon, size)?.asImageBitmap() }
     }
     return icon
@@ -186,9 +186,9 @@ internal fun NixpkgsResults(
     /** Where [runner] works: what it does ends with this. */
     scope: CoroutineScope
 ) {
-    var all by remember { mutableStateOf<PackageSearch?>(null) }
-    var failed by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    var all by remember(guest) { mutableStateOf<PackageSearch?>(null) }
+    var failed by remember(guest) { mutableStateOf<String?>(null) }
+    LaunchedEffect(guest) {
         runCatching { guest.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
     }
     val results = remember(all, query) { all?.search(query, limit = 20).orEmpty() }

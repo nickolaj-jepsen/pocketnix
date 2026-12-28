@@ -45,7 +45,8 @@ internal class StripCaptions(private val context: Context, private val density: 
     /** An app's icon as last read, and the catalog's revision it was read at. Null for one that has none, or until the first read. */
     private class Icon(var revision: Int? = null, var bitmap: Bitmap? = null)
 
-    private val icons = HashMap<String, Icon>()
+    /** By host and app: two hosts' catalogs can be at the same revision. */
+    private val icons = HashMap<Pair<String, String>, Icon>()
 
     /** Names [page], whose top edge is at [top], in at most [width]. */
     fun draw(canvas: Canvas, page: PageHolder, left: Float, top: Float, width: Float, color: Int, opacity: Float) {
@@ -53,10 +54,11 @@ internal class StripCaptions(private val context: Context, private val density: 
         val icon = ICON_DP * density
         val middle = top - (GAP_DP + HEIGHT_DP / 2f) * density
         square.set(left, middle - icon / 2, left + icon, middle + icon / 2)
-        when (page.key?.kind) {
+        val key = page.key
+        when (key?.kind) {
             null -> glyph(canvas, color, opacity) { gridGlyph(it) }
             WindowKind.TERMINAL, WindowKind.CONSOLE -> glyph(canvas, color, opacity) { terminalGlyph(it) }
-            WindowKind.WINDOW, WindowKind.DESKTOP -> app(canvas, page.entry?.app.orEmpty(), alpha)
+            WindowKind.WINDOW, WindowKind.DESKTOP -> app(canvas, key.host, page.entry?.app.orEmpty(), alpha)
         }
         text.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TEXT_SP, context.resources.displayMetrics)
         text.typeface = MEDIUM
@@ -87,8 +89,8 @@ internal class StripCaptions(private val context: Context, private val density: 
         }
     }
 
-    private fun app(canvas: Canvas, app: String, alpha: Int) {
-        val icon = icon(app)
+    private fun app(canvas: Canvas, host: String, app: String, alpha: Int) {
+        val icon = icon(host, app)
         if (icon != null) {
             image.alpha = alpha
             canvas.drawBitmap(icon, null, square, image)
@@ -101,8 +103,8 @@ internal class StripCaptions(private val context: Context, private val density: 
         }
     }
 
-    private fun icon(app: String): Bitmap? {
-        val icon = icons.getOrPut(app, ::Icon)
+    private fun icon(host: String, app: String): Bitmap? {
+        val icon = icons.getOrPut(host to app, ::Icon)
         val now = iconsSource.revision.value
         if (icon.revision == now) return icon.bitmap
         icon.revision = now

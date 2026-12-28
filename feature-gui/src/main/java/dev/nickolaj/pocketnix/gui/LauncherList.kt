@@ -78,8 +78,8 @@ fun LauncherList(
     val revision by gui.catalog.revision.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     // A query is never left without the field to clear it in.
-    val searches = packages || query.isNotEmpty() || remember(revision) { gui.catalog.apps.any { !it.noDisplay } }
-    val apps = remember(revision, query) { gui.catalog.matching(query) }
+    val searches = packages || query.isNotEmpty() || remember(gui, revision) { gui.catalog.apps.any { !it.noDisplay } }
+    val apps = remember(gui, revision, query) { gui.catalog.matching(query) }
     val runner = rememberNixpkgsRunner(gui, guest, open, runInTab)
     // Not the results' own: opening an app scrolls those away, which would end a fetch.
     val fetching = rememberCoroutineScope()
