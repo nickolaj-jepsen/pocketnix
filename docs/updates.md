@@ -196,6 +196,12 @@ one (`nix-env --switch-generation`, then `switch`). With `keepGenerations`
 at 0, the only older one is the booted system, and once a boot of the new one
 prunes, there is none.
 
+A guest set up in the app starts out keeping the generation before, so an update
+can also be undone after the reboot. What that one doesn't share with the newer
+system stays on the phone, the packages added in the app at their older versions
+included: little after a change in Configure, and almost a second system after
+an update that brings a new nixpkgs. Configure can set it back to none.
+
 ## A generation that won't boot
 
 - systemd-boot doesn't wait (the module's `boot.loader.timeout`).

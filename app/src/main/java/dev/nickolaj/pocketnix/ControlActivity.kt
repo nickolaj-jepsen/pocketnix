@@ -47,7 +47,7 @@ class ControlActivity : Activity() {
                 // A setup is the local guest's: its disk, and its selections.
                 vm.activate(GuestRecord.LOCAL_ID)
                 knobs(intent, ACTION_SETUP)
-                requireFeature<ManagedFeature>().install(Selections(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
+                requireFeature<ManagedFeature>().install(Selections.forNewGuest(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
             }
 
             // Debug builds: what Configure and the launcher do; results show in `pocketnix control dump`.

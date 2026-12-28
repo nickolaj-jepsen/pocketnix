@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix.managed
 
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +18,14 @@ class SelectionsTest {
     fun otherUserNamesFail() {
         for (name in listOf("", "a".repeat(33), "Alice", "1abc", "-x", "a b", "al.ice", "alice\n")) {
             assertFalse(name, Selections.USER_NAME.matches(name))
+        }
+    }
+
+    @Test
+    fun onlyANewGuestKeepsAnOlderGenerationUnasked() {
+        assertEquals(1, Selections.forNewGuest("alice", setOf("ssh")).keepGenerations)
+        for (stored in listOf("""{"user": "alice", "services": {}}""", """{"user": "alice", "services": {}, "keepGenerations": 0}""")) {
+            assertEquals(stored, 0, Selections.of(JSONObject(stored)).keepGenerations)
         }
     }
 }

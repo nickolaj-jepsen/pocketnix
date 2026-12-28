@@ -35,6 +35,9 @@ data class Selections(val user: String, val services: Set<String>, val keepGener
         /** A Linux user name. */
         val USER_NAME = Regex(Wire.USER_NAME_PATTERN)
 
+        /** A new guest's, which keeps a generation to go back to. An existing guest's stay as stored, as a change rebuilds it at its next connect. */
+        fun forNewGuest(user: String, services: Set<String>) = Selections(user, services, keepGenerations = 1)
+
         /** [toJson]'s reverse; throws for an object without a user. */
         fun of(o: JSONObject): Selections {
             val services = o.optJSONObject("services") ?: JSONObject()
