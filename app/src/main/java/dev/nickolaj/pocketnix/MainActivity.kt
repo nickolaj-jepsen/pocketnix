@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
         if (id < 0) return
         val guest = intent.getStringExtra(TabAlerts.EXTRA_TAB_GUEST)
         if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id) {
-            if (!guard("tab notification: switch guest", false) { vm.activate(guest) }) return
+            if (!guard("tab notification: switch guest", false) { vm.appUi.switchTo(guest) }) return
         }
         terminal.tabs.select(id)
         shell?.closeOverview()
@@ -173,7 +173,7 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(EXTRA_WINDOW)
         intent.removeExtra(EXTRA_WINDOW_GUEST)
         if (extra == null) return@guard
-        if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id && !vm.activate(guest)) return@guard
+        if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id && !vm.appUi.switchTo(guest)) return@guard
         val key = windowLink(extra, vm.active.guest.value.id)
         key?.let(s::goTo)
     }
@@ -206,6 +206,6 @@ class MainActivity : ComponentActivity() {
         val guest = intent.getStringExtra(GuestNotificationReceiver.EXTRA_GUEST) ?: return
         val id = intent.getLongExtra(GuestNotificationReceiver.EXTRA_ID, 0L)
         if (id != 0L) requireFeature<NotifyFeature>().answer(guest, id, null)
-        if (guest != vm.active.guest.value.id) guard("notification: switch guest") { vm.activate(guest) }
+        if (guest != vm.active.guest.value.id) guard("notification: switch guest") { vm.appUi.switchTo(guest) }
     }
 }
