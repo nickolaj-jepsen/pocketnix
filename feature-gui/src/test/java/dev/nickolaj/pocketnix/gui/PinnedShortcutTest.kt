@@ -59,9 +59,19 @@ class PinnedShortcutTest {
 
     @Test
     fun aPinSaysWhichHostItsAppIsOnWhereThatNeedsTelling() {
-        val calculator = AppEntry("org.gnome.Calculator", "Calculator")
-        assertEquals("Calculator on Desk", AppShortcuts.longLabel(calculator, "Desk"))
-        assertEquals("Calculator", AppShortcuts.longLabel(calculator, null))
+        assertEquals("Calculator on Desk", AppShortcuts.longLabel("Calculator", "Desk"))
+        assertEquals("Calculator", AppShortcuts.longLabel("Calculator", null))
+    }
+
+    /** Whichever host is in front: the others' apps don't change meanwhile, but their names do. */
+    @Test
+    fun pinsFollowAHostThatIsAddedRenamedOrRemoved() {
+        val alone = mapOf("app:foot" to ("Foot" to "Foot"))
+        assertEquals("a second host", mapOf("app:foot" to "Foot on This phone"), AppShortcuts.renamed(alone, mapOf(GuestRecord.LOCAL_ID to "This phone", "desk" to "Desk")))
+
+        val two = mapOf("app:foot" to ("Foot" to "Foot on This phone"), "@desk/app:foot" to ("Foot" to "Foot on Desk"))
+        assertEquals("a rename", mapOf("@desk/app:foot" to "Foot on Work"), AppShortcuts.renamed(two, mapOf(GuestRecord.LOCAL_ID to "This phone", "desk" to "Work")))
+        assertEquals("one alone again", mapOf("app:foot" to "Foot", "@desk/app:foot" to "Foot"), AppShortcuts.renamed(two, emptyMap()))
     }
 
     @Test

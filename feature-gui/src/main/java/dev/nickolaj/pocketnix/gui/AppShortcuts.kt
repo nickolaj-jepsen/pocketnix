@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
 import androidx.core.graphics.createBitmap
+import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
@@ -29,8 +30,8 @@ import kotlin.math.roundToInt
  * app in the background.
  *
  * The recent apps are the active guest's. A pin is its guest's for good: its id
- * and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]), and it
- * changes only while that guest is active.
+ * and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]), and its app
+ * changes only while that guest is active; [nameHosts] keeps up its host's name.
  */
 class AppShortcuts(private val context: Context, private val catalog: AppCatalog, private val guest: () -> GuestRecord, private val iconSize: () -> Int) {
     private val handler = Handler(HandlerThread("gui-shortcuts").apply { start() }.looper)
@@ -105,7 +106,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     private fun info(app: AppEntry, id: String, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
         .setShortLabel(app.label)
-        .setLongLabel(longLabel(app, context.guestLifecycle.hostNames.value[guest().id]))
+        .setLongLabel(longLabel(app.label, context.guestLifecycle.hostNames.value[guest().id]))
         .setIcon(icon(app))
         .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
@@ -143,8 +144,23 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         /** A shortcut's id: the local guest's are as they were before guest records, so existing pins stay these. */
         internal fun shortcutId(guest: String, kind: String, app: String): String = if (guest == GuestRecord.LOCAL_ID) kind + app else "@$guest/$kind$app"
 
-        /** [app]'s name where there's room for its [host]'s too, which is null while it needs no telling. */
-        internal fun longLabel(app: AppEntry, host: String?): String = if (host == null) app.label else "${app.label} on $host"
+        /** The [app]'s name where there's room for its [host]'s too, which is null while it needs no telling. */
+        internal fun longLabel(app: String, host: String?): String = if (host == null) app else "$app on $host"
+
+        /** What shortcuts say after a change of the [hosts]' names: by id, those whose long label in [labels], of their apps' names and that, isn't it already. */
+        internal fun renamed(labels: Map<String, Pair<String, String>>, hosts: Map<String, String>): Map<String, String> = labels
+            .mapValues { (id, label) -> longLabel(label.first, hosts[guestOf(id)]) }
+            .filter { (id, wanted) -> labels.getValue(id).second != wanted }
+
+        /** Brings every guest's shortcuts in line with the [hosts]' names ([GuestLifecycle.hostNames]); binder calls. */
+        fun nameHosts(context: Context, hosts: Map<String, String>) = guard("shortcuts: name the hosts") {
+            val sm = context.getSystemService(ShortcutManager::class.java) ?: return@guard
+            val labels = (sm.pinnedShortcuts + sm.dynamicShortcuts).filter { it.isEnabled && it.shortLabel != null }
+                .associate { it.id to (it.shortLabel.toString() to it.longLabel?.toString().orEmpty()) }
+            val changed = renamed(labels, hosts)
+            // Whatever isn't set stays as it is.
+            if (changed.isNotEmpty()) sm.updateShortcuts(changed.map { (id, label) -> ShortcutInfo.Builder(context, id).setLongLabel(label).build() })
+        }
 
         /** The guest a shortcut id names. */
         internal fun guestOf(shortcutId: String): String = if (shortcutId.startsWith("@")) shortcutId.substring(1).substringBefore('/') else GuestRecord.LOCAL_ID

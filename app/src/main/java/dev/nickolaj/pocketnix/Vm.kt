@@ -39,6 +39,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortRegistry
+import dev.nickolaj.pocketnix.gui.AppShortcuts
 import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
@@ -643,6 +644,7 @@ class Vm internal constructor(
     }
 
     init {
+        scope.launch(Dispatchers.IO) { hostNames.collect { AppShortcuts.nameHosts(app, it) } }
         scope.launch { readiness.local.collect { v -> localUnset.value = v.unset } }
         // Told only on the local guest, to whom it happened: it waits for a process that starts there.
         if (active.guest.value is GuestRecord.Local) diagnostics.tellLimiterKill(scope)
