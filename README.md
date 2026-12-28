@@ -41,7 +41,7 @@ under QEMU. You can also use the app to connect to another Linux machine.
 - [Updates](docs/updates.md): build host, published path, rollback, boot recovery
 - [Backup and restore](docs/recovery.md): move your guest files to a fresh guest
 - [Move a task](docs/task-move.md) (experimental): a worktree and its Claude Code conversation, to another machine and back
-- [GUI apps](docs/gui.md): the main screen, and Wayland apps beside the terminals
+- [Desktop apps](docs/gui.md): the main screen, and Wayland apps beside the terminals
 - [Architecture](docs/architecture.md): how the pieces fit, and why
 - [Development](docs/development.md): building, testing, releasing
 - [GUI protocol](docs/gui-protocol.md): the compositor-to-app wire format

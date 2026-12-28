@@ -1,4 +1,4 @@
-# GUI apps
+# Desktop apps
 
 Wayland apps in the guest show beside the terminals. The app's main screen, the
 [shell](#the-shell), is one strip of pages: every terminal and guest window, with

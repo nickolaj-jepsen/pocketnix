@@ -2,7 +2,7 @@ package protocol
 
 import "slices"
 
-// GUI apps (docs/gui.md). The GUI protocol itself is the compositor's
+// Desktop apps (docs/gui.md). The GUI protocol itself is the compositor's
 // and the app's (docs/gui-protocol.md); the agent only carries it.
 
 // GUI is the module's GUI configuration, in [Config].

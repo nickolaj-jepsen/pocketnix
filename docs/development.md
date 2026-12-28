@@ -224,7 +224,7 @@ which the adb shell has). Send scripted actions there, never to
 `MainActivity` (see `AGENTS.md`).
 
 The actions are `dev.nickolaj.pocketnix.action.START` and `STOP`, and in debug
-builds `DEBUG_LAUNCH` (launch a GUI app), `DEBUG_SETUP` (the setup form's
+builds `DEBUG_LAUNCH` (launch a desktop app), `DEBUG_SETUP` (the setup form's
 button) and `DEBUG_MANAGED` (Configure's and the launcher's operations on a
 managed guest; `pocketnix control dump` shows their outcome), `DEBUG_ADD_REMOTE`
 (adds an ssh machine and goes to it; `trust` answers a first use's fingerprint

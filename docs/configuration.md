@@ -205,7 +205,7 @@ pocketnix.guest.gui = {
 
 `gui.backends` names the GUI backends the guest installs, and the agent
 advertises them. Which one the app uses on a guest that offers both is the
-app's `gui.backend` knob ([GUI apps](gui.md#full-desktops); the knobs are
+app's `gui.backend` knob ([Desktop apps](gui.md#full-desktops); the knobs are
 `KnobRegistry`'s). Their descriptions in [Options](options.md) are the
 source for what each does.
 
@@ -303,7 +303,7 @@ The app tells the guest about the phone:
 - `pocketnix-guest host` and `/run/pocketnix/host.json` show the same state.
 - The timezone follows the phone's while `time.timeZone` is null
   (`host.timeZone`).
-- GUI apps go light or dark with the phone's theme (`host.colorScheme`, whose
+- Desktop apps go light or dark with the phone's theme (`host.colorScheme`, whose
   description says which do).
 - Without the app connected, the guest counts as offline and on battery.
 

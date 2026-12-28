@@ -1,7 +1,7 @@
 # GUI protocol
 
 The wire between the guest compositor (`pocketnix-compositor`) and the app
-(see [GUI apps](gui.md) for the user-facing side). The agent only carries it.
+(see [Desktop apps](gui.md) for the user-facing side). The agent only carries it.
 Features not built yet have reserved names (see Reserved), so adding them
 only adds things. Contract is the agreement between the compositor, the
 agent, the NixOS module and the app.
@@ -141,7 +141,7 @@ other than frame callbacks pausing while no app is connected.
 
 - A window's `scale` (from `window`) is the display's density times the
   app's size factor for it, which the app lowers when the window's minimum
-  size doesn't fit ([GUI apps](gui.md#size)); on a monitor it's
+  size doesn't fit ([Desktop apps](gui.md#size)); on a monitor it's
   `output.scale` alone. Every surface drawn in the window
   renders at it, whichever toplevel or client it belongs to: the compositor
   gives each the window's preferred fractional scale and `ceil` of it as
@@ -589,7 +589,7 @@ its zoom transform before sending it.
 
 ### Touch
 
-The app sends TOUCH_* in Touch mode ([GUI apps](gui.md#input)), for a window
+The app sends TOUCH_* in Touch mode ([Desktop apps](gui.md#input)), for a window
 whose `toplevel` has `touch: true`. A window whose client has no `wl_touch`
 gets Pointer mode instead.
 
@@ -1086,7 +1086,7 @@ earlier launch, so they start afresh.
 ### `tab`
 
 A window's `tab` is the id of the terminal tab it belongs to, or `""` for none.
-The app decides where it shows ([GUI apps](gui.md#where-windows-go)), and may have
+The app decides where it shows ([Desktop apps](gui.md#where-windows-go)), and may have
 no such tab (it closed, or the id is from before an agent restart). The compositor
 decides it when the window first maps:
 

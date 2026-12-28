@@ -141,7 +141,7 @@ image. Its system is the flake in `/etc/nixos`, seeded on first boot:
   the service switches). The app owns it and keeps a copy, and a disk that
   lacks it is rebuilt from that copy when it connects. Desktop apps is
   `pocketnix.guest.gui.enable`, so with it the guest's windows also bring
-  their sound and share the clipboard ([GUI apps](gui.md)).
+  their sound and share the clipboard ([Desktop apps](gui.md)).
 - `configuration.nix` is yours, for anything the switches don't cover. The
   app doesn't keep a copy, so a fresh disk starts from the seed's. See
   [Backup and restore](recovery.md) to take it and your home with you.

@@ -497,7 +497,7 @@ in {
       default = config.xdg.portal.enable;
       defaultText = lib.literalExpression "config.xdg.portal.enable";
       description = ''
-        Tell GUI apps to go light or dark with the phone, through
+        Tell desktop apps to go light or dark with the phone, through
         xdg-desktop-portal's Settings, which GTK 4, libadwaita, Firefox and
         Chromium follow while they run. GTK 3 and Qt apps keep their own
         theme; KDE's follow with `QT_QPA_PLATFORMTHEME=gnome` in their
