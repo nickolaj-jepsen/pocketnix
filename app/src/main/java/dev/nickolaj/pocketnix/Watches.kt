@@ -47,9 +47,9 @@ sealed interface WatchState {
  * carries nothing else, whatever the machine sends. None is dialed before
  * [resume].
  *
- * A machine whose session just ended is left alone for [restMs], as the person
- * who pressed Disconnect may connect again, and one in front whose connect
- * failed isn't dialed beside that until it's left.
+ * A machine whose session just ended, or whose connect failed, is left alone for
+ * [restMs], as the person who pressed Disconnect or saw it fail may connect
+ * again: it is never dialed for both at once.
  *
  * A link that drops is made again for as long as it's wanted. One that ended
  * for good keeps its [WatchState], and is tried again once its record changed,
@@ -65,8 +65,6 @@ class Watches(
     private val main: CoroutineScope,
     /** Guest ids that already have a live full session and therefore don't need a redundant watch stream. */
     private val connected: StateFlow<Set<String>>,
-    /** The active guest's last start or connect failed. */
-    private val activeFailed: StateFlow<Boolean>,
     private val restMs: Long = REST_MS,
     /** What reaches a remote, or null where this build can't; its callbacks are `watchDialer`'s, and may come on any thread. */
     private val dialerTo: (GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit) -> RemoteDialer?
@@ -74,7 +72,7 @@ class Watches(
     private val watches = LinkedHashMap<String, Watch>()
     private var resumed = false
 
-    // The machines whose session ended a moment ago, and what ends their rest.
+    // The machines to leave alone for a moment, and what ends their rest.
     private val resting = HashMap<String, Job>()
     private var live = emptySet<String>()
 
@@ -97,7 +95,7 @@ class Watches(
     val due: StateFlow<Boolean> = _due.asStateFlow()
 
     init {
-        main.launch { merge(store.guests, store.active, connected, activeFailed).collect { follow() } }
+        main.launch { merge(store.guests, connected).collect { follow() } }
     }
 
     /** From now on what's wanted is watched; until then a process started for something else opens no connection. */
@@ -112,34 +110,38 @@ class Watches(
     }
 
     private fun follow() {
-        rest(connected.value)
-        val failed = store.active.value.id.takeIf { activeFailed.value }
+        followSessions(connected.value)
         val on = store.guests.value.filterIsInstance<GuestRecord.Remote>().filter { it.watch }.associateBy { it.id }
         val without = on - live
         val wanted = if (resumed) without else emptyMap()
         for ((id, w) in watches.toMap()) {
-            if (wanted[id] == w.record) continue
+            val record = wanted[id]
+            if (record == w.record) continue
             watches -= id
             w.close()
+            // A host key confirmed after it ended this one comes with a connect.
+            if (record != null && w.ended) rest(id)
         }
         // Turned off or removed: nothing is left to answer their questions.
         for (id in opted - on.keys) notify.unwatch(id, withdraw = true)
         opted = without.keys
-        for ((id, record) in wanted) if (id !in watches && id !in resting && id != failed) Watch(record).also { watches[id] = it }.start()
-        _due.value = resumed && on.keys.any { it in live || (it in resting && it != failed) }
+        for ((id, record) in wanted) if (id !in watches && id !in resting) Watch(record).also { watches[id] = it }.start()
+        _due.value = resumed && on.keys.any { it in live || it in resting }
         publish()
     }
 
-    private fun rest(now: Set<String>) {
+    private fun followSessions(now: Set<String>) {
         for (id in now) resting.remove(id)?.cancel()
-        for (id in live - now) {
-            resting[id] = main.launch {
-                delay(restMs)
-                resting -= id
-                follow()
-            }
-        }
+        for (id in live - now) rest(id)
         live = now
+    }
+
+    private fun rest(id: String) {
+        resting[id] = main.launch {
+            delay(restMs)
+            resting -= id
+            follow()
+        }
     }
 
     private fun publish() {
@@ -236,7 +238,7 @@ class Watches(
         /** A machine asleep for hours is asked after this rarely; the app coming back or a new network asks at once. */
         private const val MAX_BACKOFF_MS = 300_000L
 
-        /** Longer than someone takes who disconnects to connect again. */
+        /** Longer than someone takes to connect again who disconnected, or whose connect failed. */
         const val REST_MS = 10_000L
 
         /** Of a line that lists several. */

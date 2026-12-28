@@ -302,7 +302,6 @@ class Vm internal constructor(
         appInfo.helloName,
         scope,
         active.upGuests,
-        active.state.map { it is VmState.Failed }.stateIn(scope, SharingStarted.Eagerly, false),
         watchRestMs,
         engines::watchDialer
     )

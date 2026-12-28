@@ -349,9 +349,8 @@ the machine once, or turn them off and on.
 
 They keep an ssh connection open, and pocketnix's own notification with it, until
 you turn them off. After Android ends the app, they start again when you open the app or
-start a host. After **Disconnect** the app waits a moment before it asks the machine for
-notifications again, and a machine you're on that you couldn't connect to is left alone
-until you go to another host.
+start a host. After **Disconnect**, or a connect that failed, the app waits a moment before
+it asks the machine for notifications again.
 
 ### What crosses to the machine
 

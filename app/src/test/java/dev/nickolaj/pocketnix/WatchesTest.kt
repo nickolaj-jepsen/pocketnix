@@ -22,10 +22,12 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -320,23 +322,51 @@ class WatchesTest {
         }
     }
 
-    /** Its banner says why the connect failed, and the watch would only fail beside it. */
+    /** The machine slept, say: nobody presses Connect on a phone in a pocket. */
     @Test
-    fun aConnectThatFailedInFrontIsntDialedOnceMore() {
+    fun aConnectThatFailedInFrontLeavesTheMachineWatched() {
         SshFixture().use { machine ->
-            VmRig(Files.createTempDirectory("watch-failed").toFile(), phone.dialer, sshKeys = machine.keys).use { r ->
-                val id = r.onMain { r.vm.active.add(machine.record.copy(hostKey = null, watch = true)) }.id
+            VmRig(Files.createTempDirectory("watch-asleep").toFile(), phone.dialer, sshKeys = machine.keys).use { r ->
+                val id = r.onMain { r.vm.active.add(machine.record.copy(watch = true)) }.id
                 r.onMain { r.vm.watches.resume() }
-                r.await("the watch's word") { r.vm.watches.states.value[id] is WatchState.Failed }
+                r.await("the watch") { r.vm.watches.states.value[id] == WatchState.Up }
+                val off = CopyOnWriteArrayList<Boolean>()
+                val seen = CoroutineScope(Dispatchers.Unconfined).launch { r.vm.notice.collect { off += it.off } }
+
+                machine.sshd.stop()
+                r.onMain { r.vm.activate(id) }
+                r.await("the failure") { r.vm.state.value is VmState.Failed }
+                r.await("the watch's own try") { r.vm.watches.states.value[id] is WatchState.Unreachable }
+                machine.sshd.start()
+                r.onMain { r.vm.retryNow() }
+                r.await("the watch, once the machine is back") { r.vm.watches.states.value[id] == WatchState.Up }
+                assertTrue("only the watch asked again", r.vm.state.value is VmState.Failed)
+                seen.cancel()
+                assertFalse("the service stays for it: $off", true in off)
+            }
+        }
+    }
+
+    /** What the machine or this app refused stays refused, so the watch asks once and no more. */
+    @Test
+    fun aRefusedConnectIsntDialedOverAndOver() {
+        SshFixture().use { machine ->
+            VmRig(Files.createTempDirectory("watch-refused").toFile(), phone.dialer, immediate = true, sshKeys = machine.keys).use { r ->
+                fun dials() = Regex("Connection from ").findAll(machine.sshd.log.readText()).count()
+                val id = r.onMain { r.vm.active.add(machine.record.copy(hostKey = null, watch = true)) }.id
+                val before = dials()
                 r.onMain { r.vm.activate(id) }
                 r.await("the refusal") { r.vm.state.value is VmState.Failed }
-                // Longer than the rest after a session.
-                Thread.sleep(300)
-                assertEquals(emptyMap<String, WatchState>(), r.vm.watches.states.value)
+                r.await("the watch's word") { r.vm.watches.states.value[id] is WatchState.Failed }
                 r.await("no service for it") { r.vm.notice.value.off }
+                r.onMain { r.vm.retryNow() }
+                // Past the first waits between dials, were there any.
+                Thread.sleep(600)
+                assertEquals("one for the connect, one for the watch", 2, dials() - before)
 
-                r.onMain { r.vm.activate(GuestRecord.LOCAL_ID) }
-                r.await("its own word on it, once it's left") { r.vm.watches.states.value[id] is WatchState.Failed }
+                r.onMain { r.vm.active.pinHostKey(HostKeyRefusal(id, machine.record.host, machine.record.port, null, machine.sshd.fingerprint())) }
+                r.awaitUp()
+                assertEquals("the confirmed key's connect, with no watch beside it", 3, dials() - before)
             }
         }
     }
@@ -370,7 +400,7 @@ class WatchesTest {
         try {
             val desk = GuestStore.tcpRecord("127.0.0.1", machine(greet = asks(7)).port).copy(watch = true)
             val connected = MutableStateFlow(emptySet<String>())
-            val w = onMain { Watches(store, NotifyFeature(shade), "test", scope, connected, MutableStateFlow(false), restMs = 0) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) } }
+            val w = onMain { Watches(store, NotifyFeature(shade), "test", scope, connected, restMs = 0) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) } }
             onMain { w.resume() }
             store.put(desk)
             assertEquals("post ${desk.id} 7", next())
