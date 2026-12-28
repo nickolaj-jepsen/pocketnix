@@ -536,8 +536,10 @@ class JobRunner(
                 // It rebooted with nobody looking.
                 if (engine.guestReboots != run.reboots) return JobEnd.CutOff
             } else {
-                val declared = channel.config.filterNotNull().first().jobs
-                run.job = declared.firstOrNull { it.name == run.job.name } ?: return JobEnd.Gone
+                val jobs = channel.config.filterNotNull().first().jobs
+                // [open]'s collector may get its turn only after the next run is chosen, which goes by these.
+                declared(jobs)
+                run.job = jobs.firstOrNull { it.name == run.job.name } ?: return JobEnd.Gone
                 world.host.state.first { fits(run.job) }
                 run.reboots = engine.guestReboots
                 changeRun { if (it.ref == run.ref) it.copy(reboots = run.reboots) else it }

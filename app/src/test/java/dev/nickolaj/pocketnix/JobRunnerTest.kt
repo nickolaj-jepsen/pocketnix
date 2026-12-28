@@ -24,6 +24,8 @@ import java.io.Closeable
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -68,7 +70,13 @@ private class JobAgent(vararg declared: GuestJob) : Closeable {
     /** The state of updates it sends as a stream connects. */
     @Volatile var updates: String? = null
 
-    private val agent = FakeAgent { c ->
+    /** Before a control stream's Hello is answered, with whether it's the runner's. */
+    @Volatile var onHello: (runners: Boolean) -> Unit = {}
+
+    private val agent = FakeAgent(answer = { hello ->
+        if (hello.optString("stream") == Wire.STREAM_CONTROL) onHello(hello.runners())
+        emptyMap()
+    }) { c ->
         when (c.hello.optString("stream")) {
             Wire.STREAM_CONTROL -> control(c)
 
@@ -87,7 +95,7 @@ private class JobAgent(vararg declared: GuestJob) : Closeable {
         while (true) {
             val req = c.readJson() ?: break
             val type = req.optString("type")
-            if (c.runners()) asked += Asked(c, req)
+            if (c.hello.runners()) asked += Asked(c, req)
             val error = refusal
             if (type == Wire.TYPE_JOB_RUN && mute) continue
             if (type == Wire.TYPE_JOB_RUN && error != null) {
@@ -100,7 +108,7 @@ private class JobAgent(vararg declared: GuestJob) : Closeable {
         streams -= c
     }
 
-    private fun FakeConn.runners() = !hello.getJSONObject("features").has(Wire.FEATURE_NOTIFY)
+    private fun JSONObject.runners() = !getJSONObject("features").has(Wire.FEATURE_NOTIFY)
 
     fun of(type: String) = asked.filter { it.type == type }
 
@@ -131,8 +139,9 @@ class JobRunnerTest {
         avf: HostedVm? = null,
         heldBy: () -> String? = { null },
         phone: FakeJobPhone = this.phone,
+        immediate: Boolean = false,
         prepare: (FakeContext) -> Unit = {}
-    ) = VmRig(files, agent.dialer, localLateMs = lateMs, hosted = listOfNotNull(avf?.hosted), diskHeldElsewhere = heldBy, jobs = phone, prepare = prepare).also { rig ->
+    ) = VmRig(files, agent.dialer, localLateMs = lateMs, immediate = immediate, hosted = listOfNotNull(avf?.hosted), diskHeldElsewhere = heldBy, jobs = phone, prepare = prepare).also { rig ->
         rigs += rig
         val onStart = rig.local.onStart
         rig.local.onStart = {
@@ -422,6 +431,39 @@ class JobRunnerTest {
         assertEquals(listOf("sync" to JobEnd.Done), ends())
         assertEquals(listOf(sync), rig.vm.active.forLocal.guestJobs)
         assertFalse(rig.up())
+    }
+
+    /** The link and the config can reach a busy main thread together. */
+    @Test
+    fun aJobTheGuestDeclaresSinceIsRunInTheBootThatToldOfIt() {
+        val rig = rig(immediate = true)
+        agent.jobs = listOf(sync)
+        val told = CountDownLatch(1)
+        agent.onHello = { runners ->
+            if (runners) {
+                val held = CountDownLatch(1)
+                thread(isDaemon = true) {
+                    rig.onMain {
+                        held.countDown()
+                        // For the config to have come too. Were it shorter, this would only see less.
+                        Thread.sleep(200)
+                    }
+                }
+                held.await()
+            } else {
+                // The app's own stream says the same.
+                told.await()
+            }
+        }
+        rig.fire()
+        try {
+            agent.state(rig.awaitRun().ref, Wire.JOB_DONE, job = "sync")
+            rig.awaitIdle()
+        } finally {
+            told.countDown()
+        }
+        assertEquals(listOf("sync" to JobEnd.Done), ends())
+        assertEquals(1, boots)
     }
 
     @Test
