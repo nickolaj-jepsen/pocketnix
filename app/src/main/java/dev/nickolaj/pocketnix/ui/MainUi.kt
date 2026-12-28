@@ -37,7 +37,7 @@ fun <T> ranked(list: List<T>, order: List<String>, key: (T) -> String): List<T> 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainUi private constructor(
     val banners: StateFlow<List<Banner>>,
-    /** The ⋮ menu's entries, but for those of the window in front: the shell puts the guest's behind a row of their own. */
+    /** What there is to do with the guest in front, which its page draws, and the app-wide entries of the ⋮ menu. */
     val menuEntries: StateFlow<List<MenuEntry>>,
     val dialogs: StateFlow<List<FeatureDialog>>,
     val requirements: StateFlow<List<RequirementPrompt>>,

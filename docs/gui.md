@@ -109,8 +109,8 @@ same way.
   feedback turns it off.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
-  With one host, a tap opens its **Status** (from where the console opens too); with several
-  hosts, a tap opens a host switcher menu, with **Status** and **Hosts** at its end.
+  With one host, a tap opens [its page](#a-hosts-page); with several hosts, a tap opens a host
+  switcher menu, with **Status**, which opens that page, and **Hosts** at its end.
   On other pages the menu has the state. A VM that ran and whose agent is out of reach is
   **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
 - Banners, such as one about a VM that isn't answering, lie over the top of the page in
@@ -210,10 +210,9 @@ An app that takes no touch gets `pointer` in place of `touch`, and the window me
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
   While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the
-  host's name and state, **Hosts** (live status for every host, one-tap switching, and
-  buttons to start, stop, connect and disconnect them) and **Settings**. Everything about
-  the host in front is behind its row: **Status**, its console, updates, reboot and the
-  like. In the overview and on the launcher the menu has those three alone.
+  host's name and state, which opens [its page](#a-hosts-page), **Hosts** (live status for
+  every host, one-tap switching, and buttons to start, stop, connect and disconnect them) and
+  **Settings**. In the overview and on the launcher the menu has those three alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu, which has the same entries as on a page.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
@@ -223,6 +222,18 @@ An app that takes no touch gets `pointer` in place of `touch`, and the window me
   Apps that accept server-side decorations get none drawn.
 - The menu of a window [on a monitor](#on-a-monitor) leaves out the size, input and zoom, which are
   the phone's.
+
+## A host's page
+
+Everything about one host is on its page: its state, the buttons that start, stop, connect
+or reboot it, why it failed, its console, **Details**, and its settings. The phone's VM also
+has its [updates](updates.md), packages and checkpoint there. The page opens from the host's
+row in ⋮, from the launcher's first line and from **Settings**, which itself has what is about
+the app.
+
+It works for a host behind another too, and acts on that one alone. **Go to** brings it to the
+front; its console and its whole desktop do the same. What opens from the page has an arrow
+back to it, and **Close** leaves for the page of the strip you were at.
 
 ## On a monitor
 
@@ -283,10 +294,10 @@ sway, labwc or Plasma can run nested as an ordinary client, in one window.
 
 A guest whose `pocketnix.guest.gui.backends` has `video` can also show a whole
 desktop as video in a page of the strip ([the video protocol](video-protocol.md)).
-**Show desktop apps as** in Settings picks it on a guest that offers both, once it has
-connected, and a guest with `video` alone uses it without asking.
+**Show desktop apps as** on [the host's page](#a-hosts-page) picks it on a guest that offers
+both, once it has connected, and a guest with `video` alone uses it without asking.
 
-**Desktop**, behind the guest's row in ⋮, opens it, and that's when it starts, not
+**Whole desktop**, on that page, opens it, and that's when it starts, not
 with the guest. Its apps start from its own bar, and a pinned app of such a guest opens the desktop.
 Going to another page or losing the link leaves it running, costing no encoding
 while it's out of view, and the app comes back to it. Closing it asks, then ends the

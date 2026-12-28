@@ -5,10 +5,13 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKind
+import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.ui.KnobForm
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,7 +73,34 @@ class HostBehindTest {
         assertEquals("the machine's link is the one it had", dials, desk.controlOpened.get())
     }
 
+    /** Its key is asked about over its page: unasked, that is only of the one in front. */
+    @Test
+    fun aMachineBehindIsTrustedAndConnectedFromItsPage() = SshFixture().use { machine ->
+        VmRig(Files.createTempDirectory("host-behind-key").toFile(), phone.dialer, sshKeys = machine.keys).use { r ->
+            r.boot()
+            val id = r.onMain { r.vm.active.add(machine.record.copy(hostKey = null)) }.id
+            r.onMain {
+                r.vm.appUi.showHost(id)
+                r.vm.appUi.startOrGo(id)
+            }
+            val s = r.vm.sessionOf(id)!!
+            fun review() = runBlocking { r.vm.appUi.pageBannersOf(s).first() }.firstOrNull { it.id == BANNER_HOST_KEY }?.actions?.single()
+            r.await("the refusal") { review() != null }
+            r.onMain { review()!!.run() }
+            r.await("the question") { r.vm.ui.dialogs.value.size == 2 }
+            r.onMain { (r.vm.ui.dialogs.value.last().content as AppUi.Asked).yes() }
+            r.await("the link") { s.control.link.value is ControlChannel.Link.Up }
+            assertEquals(GuestRecord.LOCAL_ID, r.vm.active.guest.value.id)
+        }
+    }
+
     private fun sheets() = rig.vm.ui.dialogs.value.map { it.id }
+
+    /** Taps the row or button [entry] of the page of host [id]. */
+    private fun tap(id: String, entry: String) = rig.onMain {
+        rig.vm.appUi.showHost(id)
+        rig.vm.appUi.entriesOf(rig.vm.sessionOf(id)!!).first().single { it.id == entry }.run()
+    }
 
     /** Answers the question on the screen, which names [host]. */
     private fun sayYes(host: String) {
@@ -84,11 +114,13 @@ class HostBehindTest {
     }
 
     @Test
-    fun aRebootOfTheVmReachesTheVmsAgent() {
+    fun aRebootFromThePageOfTheVmReachesTheVmsAgent() {
         val machine = vmBehindDesk()
-        rig.onMain { rig.vm.reboot(GuestRecord.LOCAL_ID) }
+        tap(GuestRecord.LOCAL_ID, MENU_REBOOT)
+        sayYes(rig.vm.guests.value.single { it.id == GuestRecord.LOCAL_ID }.name)
         rig.await("the reboot") { Wire.TYPE_REBOOT in phone.asked }
         assertFalse(Wire.TYPE_REBOOT in desk.asked)
+        rig.await("the sheets gone") { sheets().isEmpty() }
         assertEquals("nobody asked to go there", machine, rig.vm.active.guest.value.id)
     }
 
@@ -97,6 +129,8 @@ class HostBehindTest {
     fun theSheetsOfTheVmAskTheVmsAgent() {
         vmBehindDesk()
         val s = rig.vm.sessionOf(GuestRecord.LOCAL_ID)!!
+        tap(GuestRecord.LOCAL_ID, MENU_UPDATES)
+        rig.await("the sheet over the page") { sheets() == listOf(DIALOG_HOST, MENU_UPDATES) }
         rig.await("the VM's agent asked") {
             // Unheard until the feature is attached.
             s.scope.launch { s.parts.managed.storage() }
@@ -111,7 +145,7 @@ class HostBehindTest {
         val its = rig.vm.sessionOf(machine)!!
         val before = its.settings.wakeLocks
         val s = rig.vm.sessionOf(GuestRecord.LOCAL_ID)!!
-        val rows = KnobRegistry.rows
+        val rows = rig.vm.settingsRows(s)
         KnobForm(s.settings).run {
             edit(rows.single { it.knob === KnobRegistry.memoryMb }, "3072")
             edit(rows.single { it.knob === KnobRegistry.wakeLocks }, !before)
@@ -123,15 +157,12 @@ class HostBehindTest {
     }
 
     @Test
-    fun theConsoleOfTheVmGoesToTheVm() {
+    fun theConsoleFromThePageGoesToTheVm() {
         vmBehindDesk()
         val s = rig.vm.sessionOf(GuestRecord.LOCAL_ID)!!
         // They need a notification manager, which the JVM has none of.
         s.parts.tabs.alerts = null
-        rig.onMain {
-            rig.vm.appUi.showGuests()
-            rig.vm.appUi.showConsole(GuestRecord.LOCAL_ID)
-        }
+        tap(GuestRecord.LOCAL_ID, MENU_CONSOLE)
         rig.await("the VM's console") { rig.vm.strip.strip.value.focusedKey?.kind == WindowKind.CONSOLE }
         assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
         rig.await("the sheets gone") { sheets().isEmpty() }
@@ -153,13 +184,68 @@ class HostBehindTest {
     }
 
     @Test
-    fun aDisconnectOfTheMachineLeavesTheVmInFrontUp() {
-        val machine = machineBehindVm()
-        rig.onMain { rig.vm.appUi.askStop(machine) }
+    fun aDisconnectFromThePageOfTheMachineLeavesTheVmInFrontUp() {
+        val machine = vmBehindDesk()
+        // The first one opens with the connection, and is what there is to ask about.
+        rig.await("a terminal there") { rig.vm.stopQuestion(machine) != null }
+        rig.onMain {
+            rig.vm.activate(GuestRecord.LOCAL_ID)
+            rig.vm.appUi.showHost(machine)
+            rig.vm.appUi.askStop(machine)
+        }
         sayYes(rig.vm.guests.value.single { it.id == machine }.name)
         rig.await("the machine off") { rig.vm.sessionOf(machine)!!.state.value == VmState.Stopped }
         assertTrue(rig.onMain { up(GuestRecord.LOCAL_ID) })
         assertFalse(Wire.TYPE_POWEROFF in phone.asked)
         assertFalse("a disconnect ends nothing there", Wire.TYPE_POWEROFF in desk.asked)
+    }
+
+    @Test
+    fun aRemovalFromThePageOfTheMachineTakesThatOne() {
+        val machine = machineBehindVm()
+        val name = rig.vm.guests.value.single { it.id == machine }.name
+        rig.onMain {
+            rig.vm.appUi.showHost(machine)
+            rig.vm.appUi.askRemove(rig.vm.sessionOf(machine)!!)
+        }
+        sayYes(name)
+        rig.await("it gone") { rig.vm.guests.value.map { it.id } == listOf(GuestRecord.LOCAL_ID) }
+        assertTrue(rig.onMain { up(GuestRecord.LOCAL_ID) })
+    }
+
+    // --- Where a sheet leads ---
+
+    @Test
+    fun aPageOpenedFromASheetGoesBackToThat() {
+        rig.onMain {
+            rig.vm.appUi.showSettings()
+            rig.vm.appUi.showHost()
+        }
+        rig.await("the page") { sheets() == listOf(MENU_SETTINGS, DIALOG_HOST) }
+        rig.onMain { rig.vm.ui.dialogs.value.last().dismiss() }
+        rig.await("the settings again") { sheets() == listOf(MENU_SETTINGS) }
+    }
+
+    @Test
+    fun goingToAHostLeavesTheSheets() {
+        val machine = vmBehindDesk()
+        rig.onMain {
+            rig.vm.appUi.showGuests()
+            rig.vm.appUi.showHost(GuestRecord.LOCAL_ID)
+            assertTrue(rig.vm.appUi.goTo(GuestRecord.LOCAL_ID))
+        }
+        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
+        rig.await("the sheets gone") { sheets().isEmpty() }
+        assertTrue(rig.onMain { up(machine) })
+    }
+
+    /** A machine that was never in front since the app started has no session yet. */
+    @Test
+    fun thePageOfAMachineConnectsNothing() {
+        val machine = rig.onMain { rig.vm.active.add(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "127.0.0.1", desk.port, "", "", null)) }
+        rig.onMain { rig.vm.appUi.showHost(machine.id) }
+        rig.await("the page") { sheets() == listOf(DIALOG_HOST) }
+        assertEquals(VmState.Stopped, rig.vm.sessionOf(machine.id)!!.state.value)
+        assertEquals(0, desk.controlOpened.get())
     }
 }

@@ -451,8 +451,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         val window = store.strip.value.inFront(ui.overview)?.let { store.entries.value[it] }
         val own = window?.let { w -> guard("building the menu of ${w.title}", emptyList()) { w.menu() } }
         val swipes = listOf(MenuEntry("shell.keyboard", HIDE_KEYBOARD) { hideKeyboard() }, MenuEntry("shell.overview", "Overview") { showOverview(true) })
-        val guest = guestRow(host.guestName.value, host.guestStatus.value).takeIf { !host.noHost }
-        return shellMenu(own.orEmpty(), host.menuEntries.value, guest, swipes.takeIf { chrome.keys }.orEmpty())
+        val its = hostEntry(host.guestName.value, host.guestStatus.value, host::openHost).takeIf { !host.noHost }
+        return shellMenu(own.orEmpty(), host.menuEntries.value, its, swipes.takeIf { chrome.keys }.orEmpty())
     }
 
     // --- The strip ---

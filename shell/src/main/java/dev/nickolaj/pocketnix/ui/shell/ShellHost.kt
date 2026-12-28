@@ -59,6 +59,9 @@ interface ShellHost {
     /** Opens the full hosts management sheet. */
     fun openHosts() {}
 
+    /** Opens the page of the host in front. */
+    fun openHost() {}
+
     /** Called just before the bar's menu opens. */
     fun menuOpens()
 

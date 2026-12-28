@@ -281,7 +281,7 @@ func (o *provisionOpts) run() error {
 	}
 	// An app that predates checkpoints says nothing of one.
 	if o.replace && st["checkpoint"] == "true" {
-		o.logf("the phone keeps its checkpoint of the old disk, which goes on taking space; Restore under Checkpoint, behind the VM's row in ⋮, goes back to it, and Delete deletes it")
+		o.logf("the phone keeps its checkpoint of the old disk, which goes on taking space; Restore under Checkpoint, on the VM's page in the app, goes back to it, and Delete deletes it")
 	}
 	if err := o.upload(dev, prov, img); err != nil {
 		return err

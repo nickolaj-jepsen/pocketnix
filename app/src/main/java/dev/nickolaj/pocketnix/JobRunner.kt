@@ -129,6 +129,16 @@ class JobRunner(
     /** The jobs that only wait for the user to allow the app its battery use, if they haven't said no to them. */
     val asking: StateFlow<List<String>> = _asking.asStateFlow()
 
+    /** The jobs the guest declares, by name, and what keeps the phone from starting the VM for them; null for nothing. */
+    data class Standing(val jobs: List<String> = emptyList(), val lacks: Lack? = null)
+
+    enum class Lack { UNRESTRICTED_BATTERY, WAKE_LOCKS }
+
+    private val _standing = MutableStateFlow(Standing())
+
+    /** What the VM's page says of the jobs, also of those the user said no to. */
+    val standing: StateFlow<Standing> = _standing.asStateFlow()
+
     /** Something is under way, from [fire] or [resume] until nothing is left of it. */
     private var busy = false
 
@@ -176,7 +186,15 @@ class JobRunner(
 
     private fun look() {
         val jobs = settings.guestJobs.map { it.name }
-        _asking.value = jobs.takeIf { mayStayAwake() && !allowed() && !settings.jobsDeclined.containsAll(it) }.orEmpty()
+        val lacks = if (!mayStayAwake()) {
+            Lack.WAKE_LOCKS
+        } else if (!allowed()) {
+            Lack.UNRESTRICTED_BATTERY
+        } else {
+            null
+        }
+        _standing.value = Standing(jobs, lacks)
+        _asking.value = jobs.takeIf { lacks == Lack.UNRESTRICTED_BATTERY && !settings.jobsDeclined.containsAll(it) }.orEmpty()
     }
 
     private fun allowed() = guard("the battery exemption", false) { world.phone.allowed }

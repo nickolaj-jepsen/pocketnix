@@ -52,7 +52,7 @@ data class MenuEntry(
     val label: String,
     val enabled: Boolean = true,
     val children: List<MenuEntry> = emptyList(),
-    /** Shown at the top level of the shell menu rather than under the guest row. */
+    /** Shown in the shell's menu; one that isn't is about the host, and on the host's page. */
     val appWide: Boolean = false,
     val checked: Boolean = false,
     /** In place of [children], for those that take work to list: built each time the page opens, on the main thread. */

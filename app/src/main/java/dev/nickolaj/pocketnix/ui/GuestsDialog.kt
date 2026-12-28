@@ -108,6 +108,13 @@ internal fun AddMachineDialog(vm: Vm, onDismiss: () -> Unit, onGone: () -> Unit 
 /** [edited], a filled-in add form, under the id its address gives it. */
 private fun asNewMachine(edited: GuestRecord): GuestRecord.Remote = (edited as GuestRecord.Remote).let { it.copy(id = GuestStore.idFrom(it.host)) }
 
+/** The form with the name of [guest], and with the address of a machine; what it says is stored at once. */
+@Composable
+internal fun EditHostDialog(vm: Vm, guest: GuestRecord, onDismiss: () -> Unit) {
+    val rename = guest is GuestRecord.Local
+    GuestForm(vm, "${if (rename) "Rename" else "Edit"} ${guest.name}", guest, if (rename) "Rename" else "Save", onDismiss = onDismiss) { vm.active.edit(it) }
+}
+
 /** Hosts sheet: tap a host to switch immediately, see live status across all hosts, connect/disconnect, edit, watch, or remove. */
 @Composable
 fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
@@ -175,10 +182,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
             title = "Remove ${g.name}?"
         ) { vm.active.remove(g.id) }
     }
-    editing?.let { g ->
-        val rename = g is GuestRecord.Local
-        GuestForm(vm, "${if (rename) "Rename" else "Edit"} ${g.name}", g, if (rename) "Rename" else "Save", onDismiss = { editing = null }) { vm.active.edit(it) }
-    }
+    editing?.let { g -> EditHostDialog(vm, g) { editing = null } }
     if (adding) AddMachineDialog(vm, onDismiss = { adding = false }, onGone = onDismiss)
     if (addingTcp) {
         GuestForm(vm, "Add TCP agent", GuestStore.tcpRecord("10.0.2.2", Wire.CONTROL_PORT.toInt()).copy(name = ""), "Add", onDismiss = { addingTcp = false }) { edited ->
@@ -204,13 +208,8 @@ private fun HostCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val up = summary?.connected == true
-    var sessions by remember(guest.id) { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(guest.id, watchState == WatchState.Up) {
-        sessions = if (!up && watchState == WatchState.Up) vm.watches.sessions(guest.id) else null
-    }
     var menuOpen by remember { mutableStateOf(false) }
-
-    val statusLine = hostStatusLine(guest, summary, watchState, sessions)
+    val statusLine = hostStatusLine(guest, summary, watchState, watchedSessions(vm, guest.id, watchState, up))
     val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
 
     Surface(
@@ -243,10 +242,9 @@ private fun HostCard(
                 Text(guestDetail(guest), color = colors.onSurfaceVariant.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (up) {
-                val stopLabel = if (guest is GuestRecord.Local) "Stop ${guest.name}" else "Disconnect ${guest.name}"
                 IconButton(
                     onClick = { guard("hosts: power ${guest.id}") { onTogglePower(true) } },
-                    modifier = Modifier.semantics { contentDescription = stopLabel }
+                    modifier = Modifier.semantics { contentDescription = "${stopLabel(guest)} ${guest.name}" }
                 ) {
                     Glyph { powerGlyph(it) }
                 }
@@ -312,6 +310,9 @@ internal fun startLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): Str
     else -> "Connect"
 }
 
+/** The button that ends the VM or the connection of [guest]. */
+internal fun stopLabel(guest: GuestRecord): String = if (guest is GuestRecord.Local) "Stop" else "Disconnect"
+
 /** What a card says of [guest]: its state, and the reason or what its watch brings where there is one. */
 internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watchState: WatchState?, sessions: List<String>?): String {
     val status = summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)
@@ -358,8 +359,11 @@ private fun AppKey(vm: Vm) {
 
 private fun guestDetail(g: GuestRecord): String = when (g) {
     is GuestRecord.Local -> "The VM on this phone"
-    is GuestRecord.Remote -> "${g.transport.name.lowercase()} ${if (g.user.isEmpty()) "" else "${g.user}@"}${g.host}:${g.port}"
+    is GuestRecord.Remote -> "${g.transport.name.lowercase()} ${addressOf(g)}"
 }
+
+/** Where [g] is reached, and as whom. */
+internal fun addressOf(g: GuestRecord.Remote): String = "${if (g.user.isEmpty()) "" else "${g.user}@"}${g.host}:${g.port}"
 
 /** [g] with the fields' values, null while one can't be stored. */
 internal fun editedGuest(g: GuestRecord, name: String, host: String, port: String, user: String, socketPath: String): GuestRecord? {

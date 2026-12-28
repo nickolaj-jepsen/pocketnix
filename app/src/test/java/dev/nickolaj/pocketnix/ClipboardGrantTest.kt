@@ -51,7 +51,7 @@ class ClipboardGrantTest {
         }
         val own = rig.vm.features.feature(ClipboardFeature::class)!!.optIn
         assertEquals("`pocketnix control knob`", own, optIn)
-        assertEquals("the row", own, rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }.knob)
+        assertEquals("the row", own, rig.vm.settingsRows().single { it.knob.id == "clipboard.sync" }.knob)
     }
 
     @Test

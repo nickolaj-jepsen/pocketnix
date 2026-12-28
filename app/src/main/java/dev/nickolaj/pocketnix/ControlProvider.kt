@@ -184,8 +184,8 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  *   same for the tab's own entries in its window menu (`tabEntries`), without the
  *   Commands, Compose and Close beside them; Rename… asks on the screen, so it answers
  *   an error here
- * - `--method main-menu [--extra label0:s:<label> …]`: the same for the ⋮
- *   menu's guest row and Settings (`MainUi.menuEntries`), without the row in the path; entries that open a dialog or ask first answer an error
+ * - `--method main-menu [--extra label0:s:<label> …]`: the same for the entries of the host in front, which its page draws, Hosts
+ *   and Settings (`MainUi.menuEntries`); entries that open a dialog or ask first answer an error
  * - `--method links --arg <tab id>`: the tab's Open link… list as `links`,
  *   one URL per line, newest first
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal

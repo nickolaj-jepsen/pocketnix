@@ -11,6 +11,7 @@ import android.provider.Settings as AndroidSettings
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
@@ -21,6 +22,7 @@ import dev.nickolaj.pocketnix.core.FeatureSheet
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
@@ -34,15 +36,21 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
 import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.gui.everythingEnds
+import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
+import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
+import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.CheckpointDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
+import dev.nickolaj.pocketnix.ui.EditHostDialog
 import dev.nickolaj.pocketnix.ui.GuestsDialog
 import dev.nickolaj.pocketnix.ui.HostKeyDialog
 import dev.nickolaj.pocketnix.ui.HostKeyPrompt
+import dev.nickolaj.pocketnix.ui.HostPage
 import dev.nickolaj.pocketnix.ui.SettingsDialog
 import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
@@ -74,6 +82,9 @@ const val MENU_STATUS = "app.status"
 const val MENU_CONSOLE = "app.console"
 const val MENU_CHECKPOINT = "app.checkpoint"
 
+/** The dialog that is a host's page. */
+internal const val DIALOG_HOST = "app.host"
+
 const val BANNER_SERVICE_REFUSED = "app.service-refused"
 const val BANNER_AGENT_LATE = "app.agent-late"
 const val BANNER_HOST_KEY = "app.host-key"
@@ -93,7 +104,7 @@ internal const val ACTION_CONNECT = "Connect"
 /** What the first boot of an emulated guest takes, for whoever is about to wait on one: measured with a fast phone's QEMU. */
 internal const val EMULATED_GUEST_NOTE = "This phone runs the VM emulated, without hardware virtualisation, and everything in it is far slower. A boot takes about 2 minutes with the app in front and 5 behind it, a first one longer; logins open a few minutes after that."
 
-/** The ⋮ entries that are the VM's own, whatever features there are. */
+/** The entries for a host that are no feature's, and the app's own. */
 fun appMenuEntries(
     agentUp: Boolean,
     running: Boolean,
@@ -284,13 +295,23 @@ class AppUi(
 
     fun showSettings() = show(MENU_SETTINGS) { _, close -> ComposeContent { SettingsDialog(vm, close) } }
 
-    /** Opens the settings with the phone's VM in front, whose section they then have. */
-    fun showVmSettings() {
-        if (vm.active.guest.value is GuestRecord.Local || switchTo(GuestRecord.LOCAL_ID, connect = false)) showSettings()
+    /** Opens the page of host [id], which starts nothing, at the row of [at] if that's given. */
+    fun showHost(id: String = front, at: Knob<*>? = null) {
+        val s = vm.openSession(id) ?: return
+        show(DIALOG_HOST) { back, close -> ComposeContent { key(id) { HostPage(vm, s, at, close, back) } } }
     }
 
-    /** Opens the state of the host in front in full. */
-    fun showStatus() = showDetails(vm.currentSession.value)
+    /** Opens the page of the phone's VM at its memory, which its notice of being killed for that leads to. */
+    fun showVmSettings() {
+        // It comes from outside the app, whatever shows there: over a sheet it would be under it.
+        open.close()
+        showHost(GuestRecord.LOCAL_ID, at = KnobRegistry.memoryMb)
+    }
+
+    internal fun showFolders(s: GuestSession) = show(DIALOG_FOLDERS) { back, close -> ComposeContent { SharedFoldersDialog(s.parts.hostFs, s.record.value.name, close, back) } }
+
+    /** Opens the form with [s]'s name, and a machine's address. */
+    internal fun showEdit(s: GuestSession) = open.show(DIALOG_EDIT) { dismiss -> ComposeContent { EditHostDialog(vm, s.record.value, dismiss) } }
 
     /** Opens [s]'s state in full. */
     private fun showDetails(s: GuestSession) = show(MENU_STATUS) { back, close ->
@@ -318,6 +339,18 @@ class AppUi(
         return Asked(address, yes) { HostKeyDialog(refusal, address, yes, no) }
     }
 
+    /** Asks about [refusal], the key of a machine that may be behind another, where [hostKey] asks nothing. */
+    private fun reviewHostKey(refusal: HostKeyRefusal) {
+        if (refusal.guest == front) return hostKey.review()
+        open.show(DIALOG_HOST_KEY_BEHIND) { dismiss ->
+            val yes = {
+                dismiss()
+                if (vm.active.pinHostKey(refusal)) vm.startGuest(refusal.guest)
+            }
+            hostKeyQuestion(refusal, yes, dismiss)
+        }
+    }
+
     private val hasCheckpoint = vm.checkpoints.state.map { it.taken != null }.distinctUntilChanged()
 
     /** What the app says of [s], whose guest a tap starts with what [start] has; null while it lacks something it needs. */
@@ -332,12 +365,15 @@ class AppUi(
             checkpoint = if (checkpoint) ::openCheckpoint else null,
             showConsole = { showConsole(s.id) },
             bootMenu = ::askBootMenu,
-            reviewHostKey = hostKey::review,
+            reviewHostKey = { signals.hostKey?.let(::reviewHostKey) },
             copySshKey = ::copySshKey,
             start = start,
             retry = vm::retryNow
         )
     }
+
+    /** What the page of [s] says over its rows: [bannersOf], but for what its own buttons do. */
+    internal fun pageBannersOf(s: GuestSession): Flow<List<Banner>> = bannersOf(s, flowOf { startOrGo(s.id) }).map { list -> list.filter { it.id != BANNER_NOT_CONNECTED } }
 
     private val ownBanners = vm.currentSession.flatMapLatest { s -> bannersOf(s, verdict.map { v -> { vm.startGuest(s.id) }.takeIf { v.unmet.isEmpty() } }) }
 
@@ -380,6 +416,23 @@ class AppUi(
         }
     }
 
+    /** Every entry there is for [s], its features' too: what its page is drawn from, on which they act on [s] behind another host as well. */
+    internal fun entriesOf(s: GuestSession): Flow<List<MenuEntry>> = combine(listOf(appEntriesOf(s)) + s.featureUis.map { it.menuEntries }) { lists -> lists.flatMap { it }.map { onPage(s, it) } }
+
+    private fun onPage(s: GuestSession, e: MenuEntry): MenuEntry {
+        val managed = s.parts.managed.ui
+        return when (e.id) {
+            // What a feature opens itself shows on the main screen, for the host in front alone.
+            MENU_UPDATES -> e.copy(run = { managed?.let { show(e.id, it.updates) } })
+
+            MENU_CONFIGURE -> e.copy(run = { managed?.let { show(e.id, it.configure) } })
+
+            MENU_DESKTOP -> e.copy(run = { if (goTo(s.id, connect = false)) e.run() })
+
+            else -> e
+        }
+    }
+
     override val menuEntries: StateFlow<List<MenuEntry>> = vm.currentSession.flatMapLatest(::appEntriesOf).stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // Ahead of the flows that read them: on the main thread those run as they're made.
@@ -419,7 +472,7 @@ class AppUi(
 
     /** Has Android ask the user for the exemption; what they say is seen as the screen resumes ([JobRunner.repair]). */
     @SuppressLint("BatteryLife")
-    private fun askForBattery() {
+    internal fun askForBattery() {
         val ask = Intent(AndroidSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${app.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { app.startActivity(ask) }.onFailure { Log.w(TAG, "can't ask for unrestricted battery use: ${it.message}") }
     }
@@ -461,6 +514,11 @@ class AppUi(
         confirm(question, label) { vm.stopGuest(id) }
     }
 
+    internal fun askRemove(s: GuestSession) = confirm(
+        Question("Remove ${s.record.value.name}?", "Its settings and files on this phone go. ${vm.stopQuestion(s.id)?.text ?: "The machine isn't touched."}"),
+        "Remove"
+    ) { vm.active.remove(s.id) }
+
     /** [then], with the sheets gone: what it does shows behind them. */
     private fun leaving(then: () -> Unit) = {
         open.close()
@@ -481,5 +539,8 @@ class AppUi(
         const val TAG = "AppUi"
         const val DIALOG_ADD_MACHINE = "app.add-machine"
         const val DIALOG_HOST_KEY = "app.host-key"
+        const val DIALOG_HOST_KEY_BEHIND = "app.host-key-behind"
+        const val DIALOG_FOLDERS = "app.folders"
+        const val DIALOG_EDIT = "app.edit-host"
     }
 }

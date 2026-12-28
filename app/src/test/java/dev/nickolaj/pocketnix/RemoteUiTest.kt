@@ -77,13 +77,17 @@ class RemoteUiTest {
         rig.await("it gone on the remote") { MENU_UPDATES !in menuIds() }
     }
 
-    /** The notice about the VM's memory comes whichever machine is in front, whose settings have none to change. */
+    /** The notice about the VM's memory comes whichever machine is in front, whose page has none to change. */
     @Test
-    fun theVmsSettingsOpenOnTheVm() {
+    fun theVmsSettingsOpenOverTheMachineInFront() {
         toDesk()
-        rig.onMain { rig.vm.appUi.showVmSettings() }
-        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
-        rig.await("the sheet") { rig.vm.ui.dialogs.value.any { it.id == MENU_SETTINGS } }
+        val machine = rig.vm.active.guest.value.id
+        rig.onMain {
+            rig.vm.appUi.showGuests()
+            rig.vm.appUi.showVmSettings()
+        }
+        rig.await("the VM's page, over nothing else") { rig.vm.ui.dialogs.value.map { it.id } == listOf(DIALOG_HOST) }
+        assertEquals(machine, rig.vm.active.guest.value.id)
         assertEquals("nothing starts it", VmState.Stopped, rig.local.state.value)
     }
 
@@ -115,6 +119,7 @@ class RemoteUiTest {
         rig.await("the answer taken") { asksForJobs() == null }
         rig.onMain { rig.vm.jobs.repair() }
         assertEquals(null, rig.onMain { asksForJobs() })
+        assertEquals("the VM's page still says it", JobRunner.Standing(listOf("backup"), JobRunner.Lack.UNRESTRICTED_BATTERY), rig.vm.jobs.standing.value)
         declare("backup", "sync")
         rig.await("the question for another") { "sync" in asksForJobs()?.text.orEmpty() }
     }
@@ -134,6 +139,7 @@ class RemoteUiTest {
         rig.await("the question") { asksForJobs() != null }
         rig.onMain { rig.vm.settings[KnobRegistry.wakeLocks] = false }
         rig.await("it gone") { asksForJobs() == null }
+        assertEquals("not for Android to allow", JobRunner.Lack.WAKE_LOCKS, rig.vm.jobs.standing.value.lacks)
     }
 
     @Test

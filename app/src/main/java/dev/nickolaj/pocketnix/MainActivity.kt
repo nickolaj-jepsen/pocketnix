@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
         key?.let(s::goTo)
     }
 
-    /** The notice about the VM's memory goes to its settings. Any app can send this too, so it does no more than that. */
+    /** The notice about the VM's memory goes to that setting. Any app can send this too, so it does no more than that. */
     private fun openVmSettings(intent: Intent) = guard("the VM's settings") {
         if (!intent.getBooleanExtra(EXTRA_VM_SETTINGS, false)) return@guard
         intent.removeExtra(EXTRA_VM_SETTINGS)

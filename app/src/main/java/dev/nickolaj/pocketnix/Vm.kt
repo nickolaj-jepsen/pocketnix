@@ -223,8 +223,8 @@ class Vm internal constructor(
     /** Every knob this build has, for [settings]: [KnobRegistry.all] over the focused guest's features, whose knobs may be its session's own. */
     val knobs: List<Knob<*>> get() = KnobRegistry.all(_currentSession.value.parts.list, listOf(engineKnob))
 
-    /** The settings dialog's rows, in order; their knobs are as [knobs]. */
-    val settingsRows: List<KnobRow<*>> get() = listOf(KnobRow(_currentSession.value.parts.clipboardOptIn, "Send this phone's clipboard", toggle = true to false, remoteOnly = true)) +
+    /** The rows of the settings and of the page of [s], in order; their knobs are as [knobs]. */
+    internal fun settingsRows(s: GuestSession = _currentSession.value): List<KnobRow<*>> = listOf(KnobRow(s.parts.clipboardOptIn, "Send this phone's clipboard", toggle = true to false, remoteOnly = true)) +
         KnobRegistry.rows +
         KnobRow(engineKnob, "Engine of the VM", localOnly = true, section = SettingsSection.DEVELOPER, choiceLabels = ENGINE_LABELS)
 
@@ -403,6 +403,9 @@ class Vm internal constructor(
 
     /** The session for guest [id], or null if it hasn't been opened yet. */
     internal fun sessionOf(id: String): GuestSession? = sessionMap[id]
+
+    /** The session for guest [id], opened if need be, which starts nothing; null for no guest. */
+    internal fun openSession(id: String): GuestSession? = guestStore.find(id)?.let(::ensureSession)
 
     /**
      * Boots the active guest without asking what's missing: an engine that can't

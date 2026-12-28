@@ -65,12 +65,12 @@ class KnobTableTest {
     /** The clipboard's switch is a machine's own: offered as a switch for a guest off the phone, and no other. */
     @Test
     fun theClipboardOptInIsASwitchForAMachineOffThePhone() {
-        val row = rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }
+        val row = rig.vm.settingsRows().single { it.knob.id == "clipboard.sync" }
         assertTrue(row.remoteOnly)
         assertFalse(row.localOnly)
         assertEquals(true to false, row.toggle)
         val id = "clipboard.sync"
-        assertTrue(id in rig.vm.settingsRows.shown(SettingsPlace(local = false)) { true }.map { it.knob.id })
-        assertFalse(id in rig.vm.settingsRows.shown(SettingsPlace(local = true)) { true }.map { it.knob.id })
+        assertTrue(id in rig.vm.settingsRows().shown(SettingsPlace(local = false)) { true }.map { it.knob.id })
+        assertFalse(id in rig.vm.settingsRows().shown(SettingsPlace(local = true)) { true }.map { it.knob.id })
     }
 }

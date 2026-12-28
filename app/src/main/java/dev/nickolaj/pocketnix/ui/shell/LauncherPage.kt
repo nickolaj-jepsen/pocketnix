@@ -139,7 +139,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
                     workspaces = workspaces,
                     onSwitch = { id -> vm.appUi.switchTo(id) },
                     onHosts = { vm.appUi.showGuests() },
-                    onStatus = { vm.appUi.showStatus() },
+                    onOpen = { vm.appUi.showHost() },
                     onStop = { vm.appUi.askStop() }
                 )
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
@@ -154,7 +154,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     }
 }
 
-/** The guest's [name] and state: opens a 1-tap host switcher when multiple hosts exist, or its status directly for a single host. */
+/** The guest's [name] and state: opens a 1-tap host switcher when multiple hosts exist, or its page directly for a single host. */
 @Composable
 private fun GuestLine(
     name: String,
@@ -163,7 +163,7 @@ private fun GuestLine(
     workspaces: List<WorkspaceSummary>,
     onSwitch: (String) -> Unit,
     onHosts: () -> Unit,
-    onStatus: () -> Unit,
+    onOpen: () -> Unit,
     onStop: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -186,8 +186,8 @@ private fun GuestLine(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(onClickLabel = if (multi) "Switch host" else "Show status") {
-                            if (multi) switcherOpen = true else guard("opening the status", onStatus)
+                        .clickable(onClickLabel = if (multi) "Switch host" else "Open its page") {
+                            if (multi) switcherOpen = true else guard("opening the host's page", onOpen)
                         }
                         .heightIn(min = 56.dp)
                         .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
@@ -230,7 +230,7 @@ private fun GuestLine(
                             text = { Text("Status") },
                             onClick = {
                                 switcherOpen = false
-                                guard("opening the status", onStatus)
+                                guard("opening the host's page", onOpen)
                             }
                         )
                         DropdownMenuItem(

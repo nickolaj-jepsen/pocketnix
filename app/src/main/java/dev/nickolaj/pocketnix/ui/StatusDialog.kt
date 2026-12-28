@@ -73,8 +73,7 @@ private fun where(guest: GuestRecord, engineId: String): String = when (guest) {
 
     is GuestRecord.Remote -> {
         val via = if (guest.transport == GuestRecord.Transport.SSH) "ssh" else "tcp"
-        val user = guest.user.takeIf { it.isNotEmpty() }?.let { "$it@" }.orEmpty()
-        "$user${guest.host}:${guest.port} over $via"
+        "${addressOf(guest)} over $via"
     }
 }
 

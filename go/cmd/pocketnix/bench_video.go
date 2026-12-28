@@ -14,7 +14,7 @@ const (
 	backendVideo = "video"
 )
 
-// openDesktop opens the video backend's desktop from the app's ⋮ menu, which
+// openDesktop opens the video backend's desktop by its entry in the main menu, which
 // lists it once the guest's GUI has connected, and waits for the GUI to be up:
 // a video guest is ready only with a view on screen.
 func (c control) openDesktop(ctx context.Context, timeout time.Duration) error {

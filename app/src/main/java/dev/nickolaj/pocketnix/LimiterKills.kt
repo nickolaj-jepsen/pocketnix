@@ -12,7 +12,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 
-/** On the main activity's intent: opens the settings of the phone's VM. */
+/** On the main activity's intent: opens the page of the phone's VM at its memory. */
 const val EXTRA_VM_SETTINGS = "dev.nickolaj.pocketnix.extra.VM_SETTINGS"
 
 /**

@@ -208,20 +208,19 @@ none.
 ## A generation that won't boot
 
 - systemd-boot doesn't wait (the module's `boot.loader.timeout`).
-- "Start with boot menu", behind the guest's row in ⋮, taps a key on the console during
-  boot, so
-  systemd-boot shows its menu in the console, which the app opens. Pick an
-  older generation there: the menu lists only those pruning kept (see Old
-  generations).
+- **Start with boot menu**, on [the VM's page](gui.md#a-hosts-page), taps a key on the
+  console during boot, so systemd-boot shows its menu in the console, which the
+  app opens. Pick an older generation there: the menu lists only those pruning
+  kept (see Old generations).
 - The app offers this when the agent is late to connect.
 - A checkpoint from before the change goes back further, files included: see
   the next section.
 
 ## Try something, then keep or discard it
 
-**Checkpoint**, behind the guest's row in ⋮, makes a copy of the phone's own guest's
-disk beside it, before
-an upgrade or anything else you may regret. There's one at a time.
+**Checkpoint**, on [the VM's page](gui.md#a-hosts-page), makes a copy of the VM's
+disk beside it, before an upgrade or anything else you may regret. There's one at
+a time.
 
 - Making one shuts the VM down, copies what the disk holds, and starts the VM
   again if it was up. The copy can be cancelled, and a failed one leaves the

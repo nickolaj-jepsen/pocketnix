@@ -117,27 +117,39 @@ fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.
     )
 }
 
-/** A full-width clickable navigation row with a trailing chevron. */
+/** A full-width clickable row, with a trailing chevron if it [opens] a screen of its own; one that [destroys] something looks it. */
 @Composable
-fun SheetLinkRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, detail: String? = null) {
+fun SheetLinkRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    enabled: Boolean = true,
+    opens: Boolean = true,
+    destroys: Boolean = false
+) {
     val colors = MaterialTheme.colorScheme
+    val faded = if (enabled) 1f else DISABLED_ALPHA
     Row(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = 52.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = (if (destroys) colors.error else colors.onSurface).copy(alpha = faded))
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant.copy(alpha = faded))
         }
-        Canvas(Modifier.size(20.dp)) { chevronGlyph(colors.onSurfaceVariant, 90f) }
+        if (opens) Canvas(Modifier.size(20.dp)) { chevronGlyph(colors.onSurfaceVariant.copy(alpha = faded), 90f) }
     }
 }
+
+/** Material's own for what is disabled. */
+private const val DISABLED_ALPHA = 0.38f
 
 private const val COPIED_FEEDBACK_MS = 1500L
 

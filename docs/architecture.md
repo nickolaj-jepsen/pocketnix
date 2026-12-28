@@ -124,7 +124,7 @@ agent and the app each list theirs.
   attached.
 - Knobs: a knob on `Feature.knobs` joins the app's own in `KnobRegistry.all`,
   which `ControlActivity`'s extras and `pocketnix control knob` go by, so
-  declaring it gives it both, unless it declares no extra. The settings dialog works differently:
+  declaring it gives it both, unless it declares no extra. The settings and a host's page work differently:
   `Vm.settingsRows` combines `KnobRegistry.rows` with rows whose knobs are made
   at run time. A knob shows there only with a row, in its `SettingsSection`, and where the
   row is of use at that `SettingsPlace`. A `Visibility.When` decides on a `VisibilityContext`. Its features map

@@ -65,6 +65,8 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
 
     override fun openHosts() = vm.appUi.showGuests()
 
+    override fun openHost() = vm.appUi.showHost()
+
     override fun menuOpens() {
         guard("shell: readiness") { vm.readiness.check() }
     }

@@ -88,7 +88,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 
-/** The order on screen across contributors, which no contributor can state: the ⋮ menu's and the banners'. */
+/** The order on screen across contributors, which no contributor can state: the entries' and the banners'. */
 internal val mainUiOrder = MainUiOrder(
     // A forward's errors have an id each, unnamed here: they come first.
     banners = { list -> list.sortedBy { BANNER_ORDER.indexOf(it.id) } },

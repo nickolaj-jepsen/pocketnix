@@ -38,7 +38,7 @@ private const val DIALOG_CLOSE_DESKTOP = "gui.close-desktop"
 /** The most of a window's title in a banner, in characters. */
 private const val TITLE_MAX = 40
 
-/** The GUI's ⋮ entries. */
+/** The GUI's entries for the host's page. */
 fun guiMenuEntries(desktop: Boolean, openDesktop: () -> Unit = {}): List<MenuEntry> = buildList {
     if (desktop) add(MenuEntry(MENU_DESKTOP, "Desktop", run = openDesktop))
 }

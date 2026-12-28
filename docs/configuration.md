@@ -4,7 +4,7 @@ Two places hold configuration:
 
 - The NixOS module (`pocketnix.guest.*`) owns what changes with the system.
   The agent sends it to the app on connect, and a `switch` applies it live.
-- The app's Settings own what must be known before boot (the VM's hardware
+- The app's settings own what must be known before boot (the VM's hardware
   and network) and what only the phone can name (which Android folders to
   share). The exceptions are `pocketnix.guest.gpu.enable`, which asks for the
   GPU, and `pocketnix.guest.gui.enable`, which decides the kind of RAM ([Power](#power)):
@@ -279,7 +279,7 @@ notification can cut off part of the command. **Not now** leaves the question op
 
 ## Shared Android folders
 
-Pick folders under **Shared folders** in Settings. They mount in the guest under
+Pick folders under **Shared folders** on [the host's page](gui.md#a-hosts-page). They mount in the guest under
 `hostFolders.mountPoint`.
 
 - The guest can write to a folder unless its switch is off, or Android gave the app read
@@ -335,9 +335,10 @@ A job the phone boots the guest for may start before the network is up, hence
 - The app learns of jobs when it connects, so start the guest once after adding one.
 - Android lets the app start the VM from the background only with unrestricted battery
   use. The app asks for it in a banner once a guest has jobs; after **Don't run them** it
-  asks again only when the guest has another one. It starts none without it, nor with
-  **Let the VM keep the phone awake** off in Settings, as the phone could then fall asleep
-  in the middle and leave the VM on.
+  asks again only when the guest has another one. **Scheduled jobs** on
+  [the VM's page](gui.md#a-hosts-page) says what they lack, and a tap there asks as well. The
+  app starts none without it, nor with **Let the VM keep the phone awake** off on that page, as
+  the phone could then fall asleep in the middle and leave the VM on.
 - After the phone restarts, nothing runs before its first unlock. A force-stop of the
   app ends its schedule until you open it again.
 - Android picks the moment: a job starts some time after it's due and its conditions
@@ -391,7 +392,7 @@ A job the phone boots the guest for may start before the network is up, hence
 - A logind sleep or idle inhibitor in the guest (`systemd-inhibit
   --what=sleep ...`) makes the app hold a wake lock, named in its notification. So does a [job](#jobs).
   `power.wakeLocks.ignore` lists daemons to disregard; turning off **Let the VM
-  keep the phone awake** in Settings refuses wake locks altogether.
+  keep the phone awake** on [its page](gui.md#a-hosts-page) refuses wake locks altogether.
 - Memory a guest with a GUI touches stays the app's until the VM stops: it
   runs on RAM the app maps ([Guest RAM](gui-protocol.md#guest-ram)), which
   AVF's memory balloon can't hand back to Android. Size the VM's memory for the

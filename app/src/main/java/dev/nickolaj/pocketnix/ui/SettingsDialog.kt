@@ -69,6 +69,7 @@ import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.agent.serves
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
@@ -80,7 +81,6 @@ import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.coreui.minusGlyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.engine.MemoryLimit
-import dev.nickolaj.pocketnix.hostfs.SharedFoldersDialog
 import dev.nickolaj.pocketnix.inBounds
 import dev.nickolaj.pocketnix.ofType
 import dev.nickolaj.pocketnix.shown
@@ -89,21 +89,18 @@ import dev.nickolaj.pocketnix.ui.shell.Sides
 import dev.nickolaj.pocketnix.ui.shell.SystemInsets
 
 /**
- * The app's settings and those of the host in front, full screen: the visible [Vm.settingsRows] by their [SettingsSection], and
- * what has no knob. A valid change is stored as it's made; before-boot ones apply at the next start.
+ * The way to each host's page, then the app's own settings: the visible [Vm.settingsRows] by their [SettingsSection], but for a
+ * host's, and what has no knob. A valid change is stored as it's made.
  */
 @Composable
 fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
-    val s = vm.settings
+    // The phone's: what is stored for one host is that VM's.
+    val s = vm.active.forLocal
     val context = LocalContext.current
-    val capabilities by vm.active.capabilities.collectAsState()
-    val guest by vm.active.guest.collectAsState()
+    val hosts by vm.hosts.collectAsState()
     val inputs by s.visibilityChanges.collectAsState()
-    val verdict by vm.readiness.verdict.collectAsState()
-    // The guest this opened for, by its record: a switch or an edit under it takes the rows and the edits with it, so nothing typed
-    // lands on another guest, and a save still reaches [s], whose flows the rest of the app follows.
-    val form = remember(guest) { KnobForm(s) }
-    var sharedFolders by remember { mutableStateOf(false) }
+    val verdict by vm.readiness.local.collectAsState()
+    val form = remember { KnobForm(s) }
     var about by remember { mutableStateOf(false) }
     var notifies by remember { mutableStateOf(notifies(context)) }
     LifecycleResumeEffect(context) {
@@ -112,10 +109,17 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     }
 
     FullScreenSheet("Settings", onDismiss) {
-        val features = remember(guest, inputs) { s.lastFeatures }
-        val place = SettingsPlace(capabilities.localDisk, features, runsVms = verdict !is Verdict.CantRunHere, backGesture = backGesture())
-        val rows = remember(guest, inputs, place) { vm.settingsRows.shown(place, s::visible).groupBy { it.section } }
+        val place = SettingsPlace(local = true, runsVms = verdict !is Verdict.CantRunHere, backGesture = backGesture())
+        val rows = remember(inputs, place) { vm.settingsRows(vm.localSession).shown(place, s::visible).groupBy { it.section } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            if (!vm.noHost) {
+                Section("Hosts") {
+                    hosts.forEachIndexed { i, g ->
+                        if (i > 0) RowDivider()
+                        SheetLinkRow(g.name, onClick = { vm.appUi.showHost(g.id) }, detail = if (g is GuestRecord.Local) "Memory, start at boot, shared folders" else "Address, clipboard, notifications")
+                    }
+                }
+            }
             rows[SettingsSection.TERMINAL]?.let { Section("Terminal") { KnobRows(vm, it, form) } }
             Section("App") {
                 SheetLinkRow("Notifications", onClick = { openNotificationSettings(context) }, detail = "Off: questions, port offers and alerts are lost".takeIf { !notifies })
@@ -126,25 +130,11 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
                 }
                 SheetLinkRow("About pocketnix", onClick = { about = true })
             }
-            HostSettings(vm, guest.name, rows[SettingsSection.HOST].orEmpty(), form, onFolders = { sharedFolders = true }.takeIf { showsHostFolders(place.local, features) })
             rows[SettingsSection.ADVANCED]?.let { Section("Advanced", folds = true) { KnobRows(vm, it, form) } }
             rows[SettingsSection.DEVELOPER]?.let { Section("Developer", folds = true) { KnobRows(vm, it, form) } }
         }
     }
-    if (sharedFolders) SharedFoldersDialog(vm.currentSession.value.parts.hostFs, guest.name, { sharedFolders = false })
     if (about) AboutDialog(vm.features.app) { about = false }
-}
-
-/** The section of host [name], the one in front: its [rows], and its shared folders where [onFolders] opens them. */
-@Composable
-private fun HostSettings(vm: Vm, name: String, rows: List<KnobRow<*>>, form: KnobForm, onFolders: (() -> Unit)?) {
-    if (rows.isEmpty() && onFolders == null) return
-    val state by vm.state.collectAsState()
-    Section(name) {
-        KnobRows(vm, rows, form, hostUp = state.up())
-        if (rows.isNotEmpty() && onFolders != null) RowDivider()
-        if (onFolders != null) SheetLinkRow("Shared folders", onClick = onFolders)
-    }
 }
 
 /** Whether Android shows the app's notifications. */
@@ -187,7 +177,7 @@ private fun phoneRamMib(context: Context): Long? = runCatching {
 }.getOrNull()
 
 @Composable
-private fun Section(title: String, folds: Boolean = false, rows: @Composable ColumnScope.() -> Unit) {
+internal fun Section(title: String, folds: Boolean = false, rows: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable { mutableStateOf(!folds) }
     SectionHeader(title, foldable = folds, open = open) { open = !open }
     if (open) SectionCard(content = rows)
@@ -215,30 +205,33 @@ private fun SectionHeader(title: String, foldable: Boolean, open: Boolean, onTog
 }
 
 @Composable
-private fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+internal fun RowDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
-/** [rows], each stored in [form]'s values as it changes; [hostUp] while what they are about runs. */
 @Composable
-private fun KnobRows(vm: Vm, rows: List<KnobRow<*>>, form: KnobForm, hostUp: Boolean = false) {
-    rows.forEachIndexed { idx, row ->
-        if (idx > 0) RowDivider()
-        val detail = rowDetail(row, hostUp)
-        val field = form.field(row)
-        val change = { v: Any ->
-            form.edit(row, v)
-            form.save(listOf(row))
-        }
-        when {
-            row.knob === KnobRegistry.textSize -> TextSizeRow(row.label, vm.settings)
-            row.knob === KnobRegistry.memoryMb -> MemorySlider(row, detail, field as String, { vm.active.local.memoryBesideRamMib }, change)
-            else -> Field(row, detail, field, change)
-        }
+private fun KnobRows(vm: Vm, rows: List<KnobRow<*>>, form: KnobForm) = rows.forEachIndexed { i, row ->
+    if (i > 0) RowDivider()
+    KnobField(vm, row, form)
+}
+
+/** [row], stored in [form]'s values as it changes; [hostUp] while the host it is about runs. */
+@Composable
+internal fun KnobField(vm: Vm, row: KnobRow<*>, form: KnobForm, hostUp: Boolean = false) {
+    val detail = rowDetail(row, hostUp)
+    val field = form.field(row)
+    val change = { v: Any ->
+        form.edit(row, v)
+        form.save(listOf(row))
+    }
+    when {
+        row.knob === KnobRegistry.textSize -> TextSizeRow(row.label, vm.settings)
+        row.knob === KnobRegistry.memoryMb -> MemorySlider(row, detail, field as String, { vm.active.local.memoryBesideRamMib }, change)
+        else -> Field(row, detail, field, change)
     }
 }
 
 /** A row's words: [detail] is the smaller line under [label]. */
 @Composable
-private fun RowLabel(label: String, detail: String?, modifier: Modifier = Modifier) {
+internal fun RowLabel(label: String, detail: String?, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodyLarge)
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -310,7 +303,7 @@ private fun MemorySlider(row: KnobRow<*>, detail: String?, field: String, beside
 internal fun showsHostFolders(local: Boolean, features: Map<String, Int>?): Boolean = local || features?.serves(Wire.FEATURE_HOST_FS) == true
 
 /**
- * The dialog's fields: each row's as edited, else as stored, so the rows may
+ * A sheet's fields: each row's as edited, else as stored, so the rows may
  * change under it (the capabilities or the agent's features did) without
  * losing what was typed.
  */
@@ -411,7 +404,7 @@ private fun NumberField(label: String, detail: String?, value: String, invalid: 
 }
 
 @Composable
-private fun Toggle(label: String, detail: String?, value: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, detail: String?, value: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

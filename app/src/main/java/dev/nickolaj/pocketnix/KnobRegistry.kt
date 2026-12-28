@@ -16,7 +16,7 @@ import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 
 /**
  * The app's knobs, each declared once: [Settings] stores them under their ids,
- * [rows] are the settings dialog's, and `ControlActivity` reads their extras
+ * [rows] are those of the settings and of a host's page, and `ControlActivity` reads their extras
  * through [applyExtras]. Ids and extra names are wire names (the CLI's
  * `provision` sends some), so neither changes. A knob a feature uses is on its
  * [Feature.knobs], which is how it gets into [all].
@@ -128,7 +128,7 @@ object KnobRegistry {
         return all
     }
 
-    /** The settings dialog's rows, in their [SettingsSection]'s order. */
+    /** The rows of the settings and of a host's page, in their [SettingsSection]'s order. */
     val rows: List<KnobRow<*>> = listOf(
         KnobRow(textSize, "Text size", section = SettingsSection.TERMINAL),
         KnobRow(keepScreenOn, "Keep the screen on in terminals", section = SettingsSection.TERMINAL),
@@ -178,7 +178,7 @@ enum class SettingsSection {
     TERMINAL,
     APP,
 
-    /** What is about one host, under its name. */
+    /** What is about one host, on its page. */
     HOST,
 
     /** What nobody has to decide on. */
@@ -222,7 +222,7 @@ data class KnobRow<T : Any>(
     val useful: (SettingsPlace) -> Boolean = { true }
 )
 
-/** [rows] as the settings dialog shows them at [place], for a host whose knobs are [visible]. */
+/** Those of these rows that show at [place], for a host whose knobs are [visible]. */
 fun List<KnobRow<*>>.shown(place: SettingsPlace, visible: (Knob<*>) -> Boolean): List<KnobRow<*>> = filter {
     visible(it.knob) && (if (place.local) !it.remoteOnly else !it.localOnly) && it.useful(place)
 }

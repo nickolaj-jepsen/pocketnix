@@ -13,8 +13,8 @@ To reach a machine you already have instead of running a VM on the phone, see
    If it offers emulation instead, there's nothing to grant: the same guest runs
    under QEMU without a computer. Expect a boot to take minutes.
 3. Fill in the setup form. The app downloads and configures NixOS, then opens a
-   [terminal](#4-first-boot). **Packages and services**, behind the VM's row in ⋮,
-   changes your choices later.
+   [terminal](#4-first-boot). **Packages and services**, on
+   [the VM's page](gui.md#a-hosts-page), changes your choices later.
 
 You don't need a Nix installation for this route. If you already have the CLI,
 `pocketnix provision` without `--image` starts this setup over adb instead.
@@ -165,7 +165,7 @@ sequenceDiagram
   authorized keys) into the image without them entering the Nix store.
   Repeatable; `--mode` applies to the one before it.
 - `--memory` and `--cpus one|all` set the VM's hardware, which the
-  app's Settings can change later. A VM that resets while booting on
+  [VM's page](gui.md#a-hosts-page) in the app can change later. A VM that resets while booting on
   several cores can be started with `--cpus one`.
 - An existing disk is never replaced without `--replace`, which destroys it.
   A [checkpoint](updates.md#try-something-then-keep-or-discard-it) of it stays:
@@ -332,16 +332,17 @@ to go to it: the terminals and windows of the one you leave stay, and it stays
 connected ([The shell](gui.md#the-shell) has the quicker ways between them). On a remote,
 Disconnect only closes the app's connection: what runs in its terminals goes on, and they
 come back when you connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
-The phone's Reboot, boot menu, console and System and updates aren't offered, since
-they'd be about the phone's VM. On a phone that can't run a VM, Hosts has your machines alone
+Its [page](gui.md#a-hosts-page) has no Reboot, boot menu, console or System and updates, which
+are the phone's VM's. On a phone that can't run a VM, Hosts has your machines alone
 once you're on one.
 
 ### Notifications while disconnected
 
 A connected machine's notifications reach you whichever host you're on. To get them while
-it's disconnected too, turn on **Notifications while disconnected** in its ⋮ menu under Hosts.
-The buttons of a notification answer the machine that sent it, and none of them switches
-hosts. The machine's line there says which terminals run on it, or why no notifications come.
+it's disconnected too, turn on **Notifications while disconnected** on
+[its page](gui.md#a-hosts-page). The buttons of a notification answer the machine that sent
+it, and none of them switches hosts. The line under the switch, like the machine's in Hosts,
+says which terminals run on it, or why no notifications come.
 If you removed the app's key or the host key changed, they stop and the line says so: go to
 the machine once, or turn them off and on.
 
@@ -359,7 +360,7 @@ The phone's data goes to the guests that are connected, so with a machine among 
   toast names it. With several connected it asks which. Other apps can use the share sheet too.
 - Your phone's clipboard isn't shared automatically with a remote machine by default.
   You can still paste into a terminal yourself. For automatic sharing on focus,
-  open Settings with that machine in front and turn on **Send this phone's clipboard**.
+  turn on **Send this phone's clipboard** on that machine's page.
   This applies only to that connection, not your local VM or another
   remote; changing the endpoint or pinned host key needs fresh consent. Even with sharing on, clips
   marked sensitive stay on the phone; a secret that its copying app didn't mark
