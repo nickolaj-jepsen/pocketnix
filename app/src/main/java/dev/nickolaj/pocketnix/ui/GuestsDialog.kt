@@ -73,7 +73,6 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.checkGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
-import dev.nickolaj.pocketnix.gui.switchEnds
 import dev.nickolaj.pocketnix.ui.shell.StatusDot
 import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
 
@@ -177,12 +176,12 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     }
 
     removing?.let { g ->
-        val ends = if (summaryById[g.id]?.connected == true || g.id == active.id) " ${switchEnds(g)}" else ""
         ConfirmDialog(
-            "Remove ${g.name}? Its settings and files on this phone go; the machine isn't touched.$ends",
+            "Its settings and files on this phone go. ${vm.stopQuestion(g.id)?.text ?: "The machine isn't touched."}",
             onDismiss = { removing = null },
             confirmLabel = "Remove",
-            destructive = true
+            destructive = true,
+            title = "Remove ${g.name}?"
         ) { vm.active.remove(g.id) }
     }
     editing?.let { g ->

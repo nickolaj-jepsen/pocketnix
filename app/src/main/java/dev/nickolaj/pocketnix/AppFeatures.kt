@@ -44,6 +44,7 @@ import dev.nickolaj.pocketnix.gui.MENU_DESKTOP
 import dev.nickolaj.pocketnix.gui.ManagedGuest
 import dev.nickolaj.pocketnix.gui.PackageSearch
 import dev.nickolaj.pocketnix.gui.PrefsOverrideStore
+import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.gui.VideoBackend
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.host.HostFeature
@@ -355,7 +356,7 @@ internal class AppFeatures(
      * [Vm.stopQuestion] for the active guest, [name], which the app has [power] over or not: only with it does a stop end
      * what runs in a terminal whose stream was lost.
      */
-    fun stopQuestion(power: Boolean, name: String): String? = stopQuestion(windowTitles(), terminalRuns() || (power && terminal.runsDetached), power, terminal.keepsSessions, name)
+    fun stopQuestion(power: Boolean, name: String): Question? = stopQuestion(windowTitles(), terminalRuns() || (power && terminal.runsDetached), power, terminal.keepsSessions, name)
 
     /** [TerminalFeature.ensureTab]. */
     fun ensureTab() = terminal.ensureTab()

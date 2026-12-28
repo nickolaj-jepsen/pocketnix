@@ -19,14 +19,15 @@ class StopActivity :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val question = vm.stopQuestion()
-        val step = stopStep(question, recreated = savedInstanceState != null)
+        val step = stopStep(question != null, recreated = savedInstanceState != null)
         if (step != StopStep.ASK) {
             if (step == StopStep.STOP) vm.stop()
             finish()
             return
         }
         AlertDialog.Builder(this)
-            .setMessage(question)
+            .setTitle(question?.title)
+            .setMessage(question?.text)
             .setPositiveButton(if (vm.active.capabilities.value.power) "Stop" else "Disconnect") { _, _ -> guard("stop") { vm.stop() } }
             .setNegativeButton(android.R.string.cancel, null)
             .setOnDismissListener { finish() }
@@ -41,30 +42,36 @@ class StopActivity :
 internal enum class StopStep { ASK, STOP, LEAVE }
 
 /**
- * What a [StopActivity] does about its [question], null for none. One that Android [recreated], as for a rotation, had
+ * What a [StopActivity] does, which [asks] or has nothing to ask. One that Android [recreated], as for a rotation, had
  * asked and got no answer: with nothing left to lose it still doesn't stop unasked.
  */
-internal fun stopStep(question: String?, recreated: Boolean): StopStep = when {
-    question != null -> StopStep.ASK
+internal fun stopStep(asks: Boolean, recreated: Boolean): StopStep = when {
+    asks -> StopStep.ASK
     recreated -> StopStep.LEAVE
     else -> StopStep.STOP
 }
+
+/** What a person is asked before something ends: the act, and what it takes along. */
+data class Question(val title: String, val text: String)
 
 /**
  * What to ask before stopping guest [name], or null to stop it at once, with none of its windows open ([titles]) and no
  * terminal running ([terminals]). Without [power] over it a stop only disconnects, and it stays up; what runs in its
  * terminals goes on too where its agent is known to keep them ([keepsTerminals]).
  */
-fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keepsTerminals: Boolean, name: String): String? {
+fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keepsTerminals: Boolean, name: String): Question? {
     if (titles.isEmpty() && !terminals) return null
+    if (power) return Question("Stop $name?", "It shuts down. ${everythingEnds(titles)}")
     val what = when {
-        power -> "Stop the VM? The guest shuts down and every tab ends."
-        !terminals -> "Disconnect from $name? It keeps running."
-        keepsTerminals -> "Disconnect from $name? It keeps running, and so does what runs in its terminals."
-        else -> "Disconnect from $name? It keeps running, but its tabs end, and what runs in them may too."
+        !terminals -> "It keeps running. ${closingWindows(titles)}"
+        keepsTerminals -> "It keeps running, and so does what runs in its terminals. ${closingWindows(titles)}"
+        else -> "It keeps running. ${everythingEnds(titles)}"
     }
-    return "$what ${closingWindows(titles)}".trim()
+    return Question("Disconnect from $name?", what.trim())
 }
 
-/** "Its windows close too: A, B." for [titles], or "" with none. */
-fun closingWindows(titles: List<String>): String = if (titles.isEmpty()) "" else "Its windows close too: ${titles.joinToString(", ")}."
+/** What ends with a guest that has windows [titles]. */
+fun everythingEnds(titles: List<String>): String = "Every terminal ends. ${closingWindows(titles)}".trim()
+
+/** "Its windows close: A, B." for [titles], or "" with none. */
+fun closingWindows(titles: List<String>): String = if (titles.isEmpty()) "" else "Its windows close: ${titles.joinToString(", ")}."

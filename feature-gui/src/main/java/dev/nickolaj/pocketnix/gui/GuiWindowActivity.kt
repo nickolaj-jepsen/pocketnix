@@ -84,9 +84,6 @@ internal sealed interface LaunchGuest {
     data object Gone : LaunchGuest
 }
 
-/** What a switch away from [active] ends, for a question that asks first. */
-fun switchEnds(active: GuestRecord): String = "${active.name}'s tabs and windows end."
-
 /**
  * A guest window popped out of the strip: its own document task, so it has
  * its own Recents card and, in Android's desktop mode, its own freeform

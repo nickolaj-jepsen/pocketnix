@@ -210,22 +210,29 @@ class ActiveGuestControlsTest {
     fun aStopWithATerminalRunningOrAWindowOpenIsAskedAbout() {
         for (power in listOf(true, false)) {
             assertNotNull(stopQuestion(emptyList(), terminals = true, power = power, keepsTerminals = true, name = "Desk"))
-            assertTrue("Firefox" in stopQuestion(listOf("Firefox"), terminals = false, power = power, keepsTerminals = true, name = "Desk")!!)
+            assertTrue("Firefox" in stopQuestion(listOf("Firefox"), terminals = false, power = power, keepsTerminals = true, name = "Desk")!!.text)
         }
     }
 
     @Test
     fun aQuestionLeftUnansweredStopsNothing() {
-        assertEquals(StopStep.STOP, stopStep(question = null, recreated = false))
-        assertEquals(StopStep.LEAVE, stopStep(question = null, recreated = true))
-        for (recreated in listOf(true, false)) assertEquals(StopStep.ASK, stopStep("Stop?", recreated))
+        assertEquals(StopStep.STOP, stopStep(asks = false, recreated = false))
+        assertEquals(StopStep.LEAVE, stopStep(asks = false, recreated = true))
+        for (recreated in listOf(true, false)) assertEquals(StopStep.ASK, stopStep(asks = true, recreated))
     }
 
     @Test
     fun aStopWithoutPowerAsksAboutDisconnecting() {
         val questions = listOf(true, false).map { stopQuestion(emptyList(), terminals = true, power = false, keepsTerminals = it, name = "Desk")!! }
-        for (question in questions) assertTrue(question, "Disconnect from Desk" in question)
-        assertEquals("one for each fate of its terminals", 2, questions.toSet().size)
+        assertEquals(listOf("Disconnect from Desk?"), questions.map { it.title }.distinct())
+        assertEquals("one for each fate of its terminals", listOf(false, true), questions.map { "Every terminal ends." in it.text })
+    }
+
+    @Test
+    fun aStopNamesTheHostAndWhatEnds() {
+        val question = stopQuestion(listOf("Firefox", "Inkscape"), terminals = true, power = true, keepsTerminals = true, name = "Phone VM")!!
+        assertEquals("Stop Phone VM?", question.title)
+        assertEquals("It shuts down. Every terminal ends. Its windows close: Firefox, Inkscape.", question.text)
     }
 
     @Test

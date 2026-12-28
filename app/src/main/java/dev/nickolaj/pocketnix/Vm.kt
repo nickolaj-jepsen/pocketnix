@@ -38,6 +38,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
 import dev.nickolaj.pocketnix.forward.PortRegistry
+import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.host.HostMonitor
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.ManagedFeature
@@ -557,10 +558,10 @@ class Vm internal constructor(
     }
 
     /** What to ask before a [stop] that a person pressed; null to stop at once, with no window open and no terminal running. */
-    fun stopQuestion(): String? = stopQuestion(active.guest.value.id)
+    fun stopQuestion(): Question? = stopQuestion(active.guest.value.id)
 
     /** What to ask before stopping guest [id]; null to stop at once. */
-    fun stopQuestion(id: String): String? {
+    fun stopQuestion(id: String): Question? {
         val s = sessionMap[id] ?: return null
         return s.parts.stopQuestion(s.capabilities.value.power, s.record.value.name)
     }

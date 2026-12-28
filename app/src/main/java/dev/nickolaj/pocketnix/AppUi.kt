@@ -31,7 +31,9 @@ import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
+import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.gui.closingWindows
+import dev.nickolaj.pocketnix.gui.everythingEnds
 import dev.nickolaj.pocketnix.ui.AddMachineDialog
 import dev.nickolaj.pocketnix.ui.CheckpointDialog
 import dev.nickolaj.pocketnix.ui.ConnectCard
@@ -332,7 +334,7 @@ class AppUi(
             showConsole = showConsole,
             guests = ::showGuests,
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
-            reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), "Reboot", destructive = true, yes = vm::reboot) },
+            reboot = { confirm(Question("Reboot ${vm.active.guest.value.name}?", everythingEnds(windowTitles())), "Reboot", vm::reboot) },
             restartBootMenu = ::askBootMenu,
             startBootMenu = { vm.start(bootMenu = true) },
             openCheckpoint = ::openCheckpoint
@@ -413,28 +415,30 @@ class AppUi(
 
     /** Restarts the VM into its boot menu once the person has said yes: it isn't shut down for that. */
     private fun askBootMenu() = confirm(
-        "Restart into the boot menu? This stops the VM at once, without shutting it down. Every terminal ends. ${closingWindows(windowTitles())}".trim(),
+        Question("Restart ${vm.active.guest.value.name} with the boot menu?", "This stops it at once, without shutting it down. ${everythingEnds(windowTitles())}"),
         "Restart",
-        destructive = true,
-        yes = vm::restartWithBootMenu
+        vm::restartWithBootMenu
     )
 
     /** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
     fun askStop() {
         val question = vm.stopQuestion() ?: return vm.stop()
         val label = if (vm.status.value.boots) "Stop" else "Disconnect"
-        confirm(question, label, destructive = true, yes = vm::stop)
+        confirm(question, label, vm::stop)
     }
 
     /** Stops guest [id], asking [Vm.stopQuestion] first, if there is one. */
     fun askStop(id: String) {
         val question = vm.stopQuestion(id) ?: return vm.stopGuest(id)
         val label = if (id == GuestRecord.LOCAL_ID) "Stop" else "Disconnect"
-        confirm(question, label, destructive = true) { vm.stopGuest(id) }
+        confirm(question, label) { vm.stopGuest(id) }
     }
 
-    private fun confirm(question: String, confirmLabel: String = "Yes", destructive: Boolean = false, yes: () -> Unit) = open.show("app.confirm") { dismiss ->
-        ComposeContent { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = destructive, onYes = yes) }
+    /** Asks before what ends something. */
+    private fun confirm(question: Question, confirmLabel: String, yes: () -> Unit) = confirm(question.text, confirmLabel, destructive = true, title = question.title, yes = yes)
+
+    private fun confirm(question: String, confirmLabel: String, destructive: Boolean, yes: () -> Unit, title: String? = null) = open.show("app.confirm") { dismiss ->
+        ComposeContent { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = destructive, title = title, onYes = yes) }
     }
 
     private companion object {
