@@ -1,9 +1,8 @@
 package dev.nickolaj.pocketnix.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,13 +12,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.Banner
@@ -59,17 +60,42 @@ internal fun BannerLine(b: Banner, elevation: Dp = 0.dp) {
             Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = announced.padding(horizontal = 14.dp, vertical = 10.dp))
             return@Surface
         }
-        val buttons: @Composable () -> Unit = { for (a in b.actions) ActionButton(a, actionColor) }
-        if (b.actions.size > BUTTONS_BESIDE) {
-            Column(announced.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.padding(end = 6.dp))
-                FlowRow(Modifier.align(Alignment.End)) { buttons() }
+        TextAndButtons(
+            { Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow) },
+            { for (a in b.actions) ActionButton(a, actionColor) },
+            most = with(LocalDensity.current) { textStyle.lineHeight.roundToPx() } * LINES_BESIDE,
+            announced.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+        )
+    }
+}
+
+/** The [buttons] beside the [text] where that makes it no higher than [most], in px, else under it. */
+@Composable
+private fun TextAndButtons(text: @Composable () -> Unit, buttons: @Composable () -> Unit, most: Int, modifier: Modifier) {
+    Layout(
+        {
+            Box { text() }
+            FlowRow(horizontalArrangement = Arrangement.End) { buttons() }
+        },
+        modifier
+    ) { (words, flow), constraints ->
+        val width = constraints.maxWidth
+        val pad = 6.dp.roundToPx()
+        val actions = flow.measure(Constraints(maxWidth = width))
+        val left = width - actions.width
+        val beside = left > 0 && words.minIntrinsicHeight(left) <= most
+        val said = words.measure(Constraints(maxWidth = if (beside) left else width - pad))
+        if (beside) {
+            val height = maxOf(said.height + 2 * pad, actions.height)
+            layout(width, height) {
+                said.placeRelative(0, (height - said.height) / 2)
+                actions.placeRelative(width - actions.width, (height - actions.height) / 2)
             }
-            return@Surface
-        }
-        Row(announced.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-            buttons()
+        } else {
+            layout(width, pad + said.height + actions.height) {
+                said.placeRelative(0, pad)
+                actions.placeRelative(width - actions.width, pad + said.height)
+            }
         }
     }
 }
@@ -85,5 +111,5 @@ internal fun ActionButton(action: UiAction, color: Color, modifier: Modifier = M
     }
 }
 
-/** With more buttons beside it, a phone leaves the text no room. */
-private const val BUTTONS_BESIDE = 2
+/** The most lines of a banner's text that its buttons stand beside: more is a narrow column. */
+private const val LINES_BESIDE = 3
