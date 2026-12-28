@@ -2,9 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- The share sheet → the guest's share directory. -->
+        <!-- The share sheet → the guest's share directory. Not recreated when the phone is turned: the right to read what's shared ends with it. -->
         <activity
             android:name="dev.nickolaj.pocketnix.files.ShareActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="@string/share_label"
