@@ -243,6 +243,9 @@ class LaunchesTest {
     fun theSplashLeadsToPocketnixForWhatIsTheHostsToPutRight() {
         val hosts = listOf(status(vm = VmPhase.Stopped), status(vm = VmPhase.Failed("no disk")), status(vm = VmPhase.Refused("too old")), status(gui = false), cantStart(GuestRecord.Local("Phone", "avf")))
         assertEquals(emptyList<SplashStatus>(), hosts.filterNot { it.needsApp })
+        // The console is there, which the text sends one to; the wait goes on.
+        val silent = listOf(status(vm = VmPhase.AgentLate), status(vm = VmPhase.Lost))
+        assertTrue("$silent", silent.all { it.needsApp && !it.failed })
         val launches = listOf(LaunchState.UNKNOWN, LaunchState.EXEC, LaunchState.TIMEOUT, LaunchState.CLOSED, LaunchState.SWITCHED).map { status(launch = LaunchState.Failed(it, "")) }
         assertEquals(emptyList<SplashStatus>(), (launches + status(ready = false) + status()).filter { it.needsApp })
     }

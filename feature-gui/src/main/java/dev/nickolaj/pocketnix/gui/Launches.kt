@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.gui
 import dev.nickolaj.pocketnix.core.GuestLifecycle
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.peerText
@@ -249,7 +250,7 @@ fun splashStatus(
     guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true, needsApp = true)
     guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true, needsApp = true)
     guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
-    guest.phase !is VmPhase.Running -> SplashStatus(guest.long)
+    guest.phase !is VmPhase.Running -> SplashStatus(guest.long, needsApp = guest.light == Light.FAILED)
     guiEnabled == false -> SplashStatus(guiOff(guiOption), failed = true, needsApp = true)
     !guiReady -> SplashStatus("Getting $name's screen ready…")
     else -> SplashStatus("Starting $name…")
