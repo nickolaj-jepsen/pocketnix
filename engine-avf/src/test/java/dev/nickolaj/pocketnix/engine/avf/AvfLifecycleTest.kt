@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.engine.avf
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ALL_CORES_SETTING
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
 import dev.nickolaj.pocketnix.engine.disk.DiskBusy
@@ -508,6 +509,16 @@ class AvfLifecycleTest {
         val failed = awaitFailed()
         assertTrue(failed.message, "rebooting" in failed.message)
         assertEquals(timings.maxSilentReboots + 1, platform.vms.size)
+    }
+
+    @Test
+    fun onlyAVmOnAllCoresIsToldToRunOnFewer() {
+        platform.onRun = { vm, _ -> vm.callbacks.onStopped(StopReasons.REBOOT) }
+        for ((cpus, told) in listOf(0 to true, 1 to false)) {
+            settings = settings.copy(cpus = cpus)
+            start()
+            assertEquals("cpus=$cpus", told, ALL_CORES_SETTING in awaitFailed().message)
+        }
     }
 
     // forceStop.

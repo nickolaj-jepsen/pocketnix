@@ -430,10 +430,7 @@ class LocalVmLifecycle(
             if (current !== attempt) return
             when {
                 attempt.stopRequested -> VmState.Stopped
-
-                // One per host core can do this on some phones: a guest dying in early boot looks like a reboot.
-                outcome.guestReboot && countsAsALoop(attempt) -> VmState.Failed("The guest keeps rebooting before its agent answers (${timings.maxSilentReboots} times in a row). Turn off \"$ALL_CORES_SETTING\" on the VM's page, or pick an older generation in the boot menu.")
-
+                outcome.guestReboot && countsAsALoop(attempt) -> VmState.Failed("The VM keeps rebooting before its agent answers (${timings.maxSilentReboots} times in a row). ${loopAdvice(attempt)}")
                 else -> null
             }
         }
@@ -453,6 +450,13 @@ class LocalVmLifecycle(
             }
         }
         publishEnd(ended, state)
+    }
+
+    // One vCPU per host core can do this on some phones: a guest dying in early boot looks like a reboot.
+    private fun loopAdvice(attempt: Attempt) = if (attempt.boot?.launched?.cpus == 1) {
+        "Pick an older generation in the boot menu."
+    } else {
+        "Turn off \"$ALL_CORES_SETTING\" in Settings, or pick an older generation in the boot menu."
     }
 
     // Under the lock.
