@@ -383,29 +383,41 @@ class VideoBackendTest {
 
     /** Closing asks only then, as nothing else ends with the page. */
     @Test
-    fun closingEndsADesktopFromItsDialUntilARefusal() {
-        val a = agent()
-        backend.start(a.dialer, false)
+    fun closingEndsADesktopFromItsDialOn() {
+        backend.start(agent().dialer, false)
         backend.open()
         assertFalse("no view yet", backend.closeEndsDesktop)
         viewIs(1000, 2000)
-        val s = stream()
+        stream()
         assertTrue(backend.closeEndsDesktop)
-        refusals.add(Refusal("no sway", Wire.CODE_UNAVAILABLE))
-        s.conn.output.close()
-        waitFor("the refusal") { backend.dump().any { "no sway" in it } }
+    }
+
+    /** What refuses a redial leaves the desktop that ran as it was. */
+    @Test
+    fun aDesktopThatWasReachedRunsOnAfterARefusedRedial() {
+        val (a, first) = up()
+        refusals.add(Refusal("busy", Wire.CODE_UNAVAILABLE))
+        first.conn.output.close()
+        waitFor("the refusal") { backend.dump().any { "busy" in it } }
+        assertNoStream(a, 2)
+        assertTrue(backend.closeEndsDesktop)
+        assertEquals("a stop ends it too", 1, backend.windowTitles().size)
+        backend.requestClose(Video.WINDOW)
+        assertNotNull(stream().nextJson("close"))
         assertFalse(backend.closeEndsDesktop)
-        assertTrue("nor does a stop end one", backend.windowTitles().isEmpty())
+        assertTrue(backend.windowTitles().isEmpty())
     }
 
     @Test
-    fun closingAfterARefusalNeedsNoStream() {
+    fun closingADesktopRefusedFromTheStartNeedsNoStream() {
         val a = agent()
         refusals.add(Refusal("no shared codec", Wire.CODE_INVALID))
         backend.start(a.dialer, false)
         backend.open()
         viewIs(1000, 2000)
         waitFor("the refusal") { backend.dump().any { "no shared codec" in it } }
+        assertFalse(backend.closeEndsDesktop)
+        assertTrue("nor does a stop end one", backend.windowTitles().isEmpty())
         backend.requestClose(Video.WINDOW)
         assertTrue(backend.stripWindows.value.isEmpty())
         assertNoStream(a, 1)

@@ -108,8 +108,11 @@ class VideoBackend internal constructor(
     /** The user opened the desktop, and since then neither they nor the guest ended it, nor was it refused. */
     @Volatile private var opened = false
 
-    /** A stream was dialed for this desktop and not refused, so it may be running in the guest. */
+    /** A stream was dialed for this desktop, and not refused before one [reached] it: it may be running in the guest. */
     @Volatile private var dialed = false
+
+    /** A stream of this desktop was answered, so it ran: no later refusal says that it ended. */
+    @Volatile private var reached = false
 
     /** The last answer's or `output`'s size and scale in force. */
     @Volatile private var stream: VideoMessage.Output? = null
@@ -226,6 +229,7 @@ class VideoBackend internal constructor(
     private fun forgetDesktop() {
         opened = false
         dialed = false
+        reached = false
         message = null
         fullscreen = false
         _stripWindows.value = emptyList()
@@ -241,6 +245,7 @@ class VideoBackend internal constructor(
 
     private fun connected(answer: VideoAnswer) {
         this.answer = answer
+        reached = opened
         stream = VideoMessage.Output(answer.width, answer.height, answer.scale)
         settling.set(0)
         // After `stream`, without which [send] drops them.
@@ -286,7 +291,7 @@ class VideoBackend internal constructor(
 
     private fun refused(reason: AgentException) {
         opened = false
-        dialed = false
+        dialed = reached
         status(reason.message ?: "The desktop refused to start.")
     }
 
@@ -371,7 +376,7 @@ class VideoBackend internal constructor(
         main.postDelayed(closeTimeout, CLOSE_TIMEOUT_MS)
     }
 
-    override fun windowTitles(): List<String> = if (opened) listOf(TITLE) else emptyList()
+    override fun windowTitles(): List<String> = if (opened || dialed) listOf(TITLE) else emptyList()
 
     override fun appKey(id: Int): String = DESKTOP_APP
 
