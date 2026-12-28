@@ -188,8 +188,9 @@ internal fun bannersElsewhere(guest: String, banners: List<Banner>, show: () -> 
     .filter { it.tone != BannerTone.NEUTRAL }
     .map { it.copy(text = "$guest: ${it.text}", actions = listOf(UiAction("Show", show))) }
 
-/** What the app says of the active guest, beside a feature's. */
+/** What the app says of the active guest, [name], beside a feature's. */
 internal fun appBanners(
+    name: String,
     serviceRefused: Boolean,
     running: Boolean,
     phase: VmPhase,
@@ -217,7 +218,7 @@ internal fun appBanners(
     } else if (phase is VmPhase.Failed) {
         add(Banner(BANNER_FAILED, phase.message, listOfNotNull(start?.let { UiAction(ACTION_TRY_AGAIN, it) }, console, UiAction("Copy key", copies = true, copySshKey).takeIf { link.keyRefused }), tone = BannerTone.ERROR))
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
-        add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals.", listOfNotNull(start?.let { UiAction(ACTION_CONNECT, it) })))
+        add(Banner(BANNER_NOT_CONNECTED, "Not connected to $name. Connect opens its terminals.", listOfNotNull(start?.let { UiAction(ACTION_CONNECT, it) })))
     }
     if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android may end ${if (capabilities.power) "the VM" else "this connection"} when you leave the app.", tone = BannerTone.ERROR))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
@@ -226,7 +227,7 @@ internal fun appBanners(
             add(Banner(BANNER_AGENT_LATE, "The VM started but isn't answering. The console shows what it's doing. If a change broke it, the boot menu starts an older generation.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
-            add(Banner(BANNER_AGENT_LATE, link.dialFailure?.message ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction(ACTION_TRY_AGAIN, retry)), tone = BannerTone.ERROR))
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure?.message ?: "Can't reach the agent on $name. Is it running there, and the network up?", listOf(UiAction(ACTION_TRY_AGAIN, retry)), tone = BannerTone.ERROR))
         }
     }
 }
@@ -373,8 +374,9 @@ class AppUi(
     private val hasCheckpoint = vm.checkpoints.state.map { it.taken != null }.distinctUntilChanged()
 
     /** What the app says of [s], whose guest a tap starts with what [start] has; null while it lacks something it needs. */
-    private fun bannersOf(s: GuestSession, start: Flow<(() -> Unit)?>): Flow<List<Banner>> = combine(vm.serviceRefused, s.state, s.status, s.engine, combine(remoteSignals(s.engine), hasCheckpoint, start, ::Triple)) { refused, state, status, engine, (signals, checkpoint, start) ->
+    private fun bannersOf(s: GuestSession, start: Flow<(() -> Unit)?>): Flow<List<Banner>> = combine(vm.serviceRefused, s.state, combine(s.status, s.record, ::Pair), s.engine, combine(remoteSignals(s.engine), hasCheckpoint, start, ::Triple)) { refused, state, (status, record), engine, (signals, checkpoint, start) ->
         appBanners(
+            record.name,
             refused,
             state.up(),
             status.phase,

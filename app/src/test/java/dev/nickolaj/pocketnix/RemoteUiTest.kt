@@ -150,7 +150,7 @@ class RemoteUiTest {
     private val remote = EngineCapabilities.REMOTE
     private val local = AvfEngine.CAPABILITIES
 
-    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, link: RemoteSignals = RemoteSignals(), start: (() -> Unit)? = null, retry: () -> Unit = {}) = appBanners(false, true, phase, capabilities, link, start = start, retry = retry)
+    private fun banners(phase: VmPhase, capabilities: EngineCapabilities, link: RemoteSignals = RemoteSignals(), start: (() -> Unit)? = null, retry: () -> Unit = {}) = appBanners("desk", false, true, phase, capabilities, link, start = start, retry = retry)
 
     private fun Banner.labels() = actions.map { it.label }
 
@@ -172,7 +172,7 @@ class RemoteUiTest {
 
     @Test
     fun aRefusedServiceNamesWhatMayEnd() {
-        fun refused(capabilities: EngineCapabilities) = appBanners(true, true, VmPhase.Running("box"), capabilities).single { it.id == BANNER_SERVICE_REFUSED }.text
+        fun refused(capabilities: EngineCapabilities) = appBanners("desk", true, true, VmPhase.Running("box"), capabilities).single { it.id == BANNER_SERVICE_REFUSED }.text
         assertTrue(refused(local), "the VM" in refused(local))
         assertTrue(refused(remote), "connection" in refused(remote) && "VM" !in refused(remote))
     }
@@ -189,6 +189,12 @@ class RemoteUiTest {
     fun aRemoteNotConnectedSaysSoOverItsEmptyScreen() {
         assertEquals(listOf(BANNER_NOT_CONNECTED), banners(VmPhase.Stopped, remote).map { it.id })
         assertTrue("the phone's VM has its Start", banners(VmPhase.Stopped, local).isEmpty())
+    }
+
+    /** They lie over a terminal, where nothing else says whose it is. */
+    @Test
+    fun aMachineThatIsNotThereIsNamed() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.AgentLate)) assertTrue("$phase", "desk" in banners(phase, remote).single().text)
     }
 
     @Test
@@ -238,7 +244,7 @@ class RemoteUiTest {
     @Test
     fun aFailureGetsABannerThatOffersTheConsoleOnThePhone() {
         var shown = 0
-        val b = appBanners(false, false, VmPhase.Failed("x"), local, showConsole = { shown++ }).single()
+        val b = appBanners("phone", false, false, VmPhase.Failed("x"), local, showConsole = { shown++ }).single()
         assertEquals("x", b.text)
         b.actions.single { it.label == "Console" }.run()
         assertEquals(1, shown)
