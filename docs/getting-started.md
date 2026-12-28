@@ -181,7 +181,8 @@ sequenceDiagram
   tile. Stop shuts the guest down cleanly. It asks first while a terminal runs
   or a window is open.
 - Allow the app's notifications. The guest's questions, port offers and alerts are lost
-  without them; **Notifications** in Settings says when they are off and opens Android's page.
+  without them; **Notifications** in Settings says when they are off and opens Android's page,
+  and a banner says so once a question was lost.
 
 ## 5. Reach it from your desktop
 

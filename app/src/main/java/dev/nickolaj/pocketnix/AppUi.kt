@@ -56,6 +56,7 @@ import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
 import dev.nickolaj.pocketnix.ui.checkpointTime
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
+import dev.nickolaj.pocketnix.ui.openNotificationSettings
 import dev.nickolaj.pocketnix.ui.restoreQuestion
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
@@ -93,6 +94,7 @@ const val BANNER_NOT_CONNECTED = "app.not-connected"
 const val BANNER_SLOW_BOOT = "app.slow-boot"
 const val BANNER_CHECKPOINT = "app.checkpoint"
 const val BANNER_JOBS = "app.jobs"
+const val BANNER_NOTIFICATIONS_OFF = "app.notifications-off"
 
 /** The label of what opens the console, in the menu and on a banner. */
 internal const val ACTION_CONSOLE = "Console"
@@ -174,6 +176,11 @@ internal fun jobsBanner(guest: String, jobs: List<String>, allow: () -> Unit = {
         )
     )
 }
+
+/** Says that [guest] asked something Android wouldn't show; none without a guest. */
+internal fun unseenBanner(guest: String?, turnOn: () -> Unit = {}, notNow: () -> Unit = {}): List<Banner> = listOfNotNull(
+    guest?.let { Banner(BANNER_NOTIFICATIONS_OFF, "Notifications are off: $it asked something you couldn't see.", listOf(UiAction("Turn on", turnOn), UiAction("Not now", notNow)), tone = BannerTone.ACCENT) }
+)
 
 /** What the app says of the active guest, beside a feature's. */
 internal fun appBanners(
@@ -381,8 +388,19 @@ class AppUi(
         jobsBanner(guest.name, jobs.takeIf { guest is GuestRecord.Local }.orEmpty(), ::askForBattery, vm.jobs::decline)
     }
 
-    override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state, jobsBanner) { own, checkpoint, jobs ->
-        own + checkpointBanners(checkpoint, vm.checkpoints::cancel, vm.checkpoints::dismissFailure) + jobs
+    private val unseenBanner = combine(vm.guestNotifications.unseen, vm.guests) { unseen, guests ->
+        unseenBanner(
+            guests.firstOrNull { it.id == unseen }?.name,
+            turnOn = {
+                app.openNotificationSettings()
+                vm.guestNotifications.toldUnseen()
+            },
+            notNow = vm.guestNotifications::toldUnseen
+        )
+    }
+
+    override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state, unseenBanner, jobsBanner) { own, checkpoint, unseen, jobs ->
+        own + checkpointBanners(checkpoint, vm.checkpoints::cancel, vm.checkpoints::dismissFailure) + unseen + jobs
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     // A disk comes with a new verdict, and a time read yesterday has no date: coming to the front reads it again.

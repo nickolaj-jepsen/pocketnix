@@ -373,12 +373,12 @@ internal fun Context.copyToClipboard(text: String) {
     cm.setPrimaryClip(ClipData.newPlainText("terminal", text))
 }
 
-/** The app's tabs, starting with [console]'s; their alerts name [hostname] and tag [guestId] ([TabAlerts]). */
+/** The app's tabs, starting with [console]'s; their alerts name [hostName] and tag [guestId] ([TabAlerts]). */
 fun appTabs(
     context: Context,
     console: ConsoleLog,
     appVersion: String,
-    hostname: () -> String?,
+    hostName: () -> String,
     guestId: () -> String = { GuestRecord.LOCAL_ID },
     tabEngine: () -> TerminalEngine
-): Tabs = Tabs(context, console.backend(), appVersion, tabEngine = tabEngine).apply { alerts = TabAlerts(context, hostname, guestId) }
+): Tabs = Tabs(context, console.backend(), appVersion, tabEngine = tabEngine).apply { alerts = TabAlerts(context, hostName, guestId) }

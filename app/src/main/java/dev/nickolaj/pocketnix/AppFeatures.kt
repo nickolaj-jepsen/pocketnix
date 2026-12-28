@@ -110,7 +110,7 @@ private val MENU_ORDER = listOf(
     MENU_SETTINGS
 )
 
-private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_JOBS, BANNER_SLOW_BOOT)
+private val BANNER_ORDER = listOf(BANNER_HOST_KEY, BANNER_FAILED, BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_NOTIFICATIONS_OFF, BANNER_JOBS, BANNER_SLOW_BOOT)
 
 /** The base names of a guest's preference files; a remote's are named by [GuestRecord.prefsName]. */
 internal val PER_GUEST_PREFS = listOf(Settings.PREFS, ManagedPrefs.PREFS, PrefsOverrideStore.PREFS, SharedFolders.PREFS)
@@ -217,7 +217,6 @@ internal class AppFeatures(
 ) {
 
     private val appVersion = appInfo.helloName
-    private val hostname = { control.config.value?.hostname }
 
     // Reaches the features built below only when a link is opened.
     private val terminalActions = TerminalActions(
@@ -241,7 +240,7 @@ internal class AppFeatures(
     )
 
     internal val terminal = TerminalFeature(
-        appTabs(app, console, appVersion, hostname, guestId = { guest().id }) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
+        appTabs(app, console, appVersion, hostName = { guest().name }, guestId = { guest().id }) { terminalEngine(settings[KnobRegistry.terminalEngine]) },
         FontCache(File(app.cacheDir, "fonts"), appVersion),
         control,
         dialer,
@@ -257,7 +256,7 @@ internal class AppFeatures(
     )
     internal val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope, registry = portRegistry)
-    private val notifications = guestNotifications ?: GuestNotifications(app, hostname, guests)
+    private val notifications = guestNotifications ?: GuestNotifications(app, guests)
     internal val notify = sharedNotify ?: NotifyFeature(notifications)
     private val notifyEntry: Feature = sharedNotify?.sessionAdapter(guest().id) ?: notify
     private val opens = Opens(AppForeground.process.visible, AndroidStarter(app) { title, body, start -> notifications.notice(guest().id, title, body, start) }, { guest().id }, { guest().name })

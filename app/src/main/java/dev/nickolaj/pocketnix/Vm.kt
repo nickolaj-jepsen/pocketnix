@@ -114,10 +114,8 @@ class Vm internal constructor(
     val settings = Settings(prefs, { guestStore.active.value }, KnobInputs(appInfo, runnable))
     val console = ConsoleLog()
 
-    private val sharedNotifications = GuestNotifications(app, { control.config.value?.hostname }, guestStore) { id ->
-        sessionMap[id]?.control?.config?.value?.hostname
-    }
-    private val sharedNotify = NotifyFeature(sharedNotifications)
+    internal val guestNotifications = GuestNotifications(app, guestStore)
+    private val sharedNotify = NotifyFeature(guestNotifications)
     private val portRegistry = PortRegistry()
     private val sharedFolders = SharedFolders(app, { guestStore.active.value }, { guestStore.guests.value })
 
@@ -187,7 +185,7 @@ class Vm internal constructor(
             console = sessionConsole,
             active = active,
             sharedNotify = sharedNotify,
-            guestNotifications = sharedNotifications,
+            guestNotifications = guestNotifications,
             portRegistry = portRegistry,
             vmHost = featureHost,
             appVisible = { AppForeground.process.visible.value },

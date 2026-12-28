@@ -33,6 +33,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -261,6 +262,25 @@ class WatchesTest {
         rig.onMain { watches.resume() }
         // This phone shows no notifications, which the machine is told of each question.
         rig.await("the question's answer") { Wire.TYPE_NOTIFY_CLOSED in desk.asked }
+    }
+
+    /** This phone shows no notifications, as after a no to Android's question. */
+    @Test
+    fun aQuestionNobodyCouldSeeIsSaidOnceInTheApp() {
+        val desk = machine(greet = asks(7))
+        add(desk.port)
+        fun banner() = rig.vm.ui.banners.value.singleOrNull { it.id == BANNER_NOTIFICATIONS_OFF }
+        assertNull(rig.onMain { banner() })
+        rig.onMain { watches.resume() }
+        rig.await("the banner") { banner()?.text?.contains("127.0.0.1:${desk.port}") == true }
+
+        rig.onMain { banner()!!.actions.single { it.label == "Not now" }.run() }
+        rig.await("it goes") { banner() == null }
+        fun closed() = desk.asked.count { it == Wire.TYPE_NOTIFY_CLOSED }
+        rig.await("the first one's answer") { closed() == 1 }
+        desk.open.single { it.hello.optString("stream") == Wire.STREAM_WATCH }.send(asks(8))
+        rig.await("the second one's answer") { closed() == 2 }
+        assertNull("one banner, not one for each question", rig.onMain { banner() })
     }
 
     @Test

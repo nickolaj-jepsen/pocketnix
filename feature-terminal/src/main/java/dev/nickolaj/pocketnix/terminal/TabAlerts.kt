@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.feature.terminal.R
 
@@ -21,7 +22,8 @@ import dev.nickolaj.pocketnix.feature.terminal.R
  */
 class TabAlerts(
     private val context: Context,
-    private val hostname: () -> String?,
+    /** What Hosts calls the guest the tabs are of. */
+    private val hostName: () -> String,
     private val guestId: () -> String = { GuestRecord.LOCAL_ID }
 ) : Tabs.Alerts {
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -52,9 +54,9 @@ class TabAlerts(
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val where = listOfNotNull(hostname()?.takeIf { it.isNotEmpty() }, tab.title).joinToString(" · ")
+        val where = "${hostName()} · ${tab.title}"
         val n = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(title?.takeIf { it.isNotEmpty() } ?: where)
             .setContentText(if (bell) "Bell" else body)
             .setSubText(if (title.isNullOrEmpty()) null else where)

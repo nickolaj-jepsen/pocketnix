@@ -122,7 +122,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
             }
             rows[SettingsSection.TERMINAL]?.let { Section("Terminal") { KnobRows(vm, it, form) } }
             Section("App") {
-                SheetLinkRow("Notifications", onClick = { openNotificationSettings(context) }, detail = "Off: questions, port offers and alerts are lost".takeIf { !notifies })
+                SheetLinkRow("Notifications", onClick = { context.openNotificationSettings() }, detail = "Off: questions, port offers and alerts are lost".takeIf { !notifies })
                 RowDivider()
                 rows[SettingsSection.APP]?.let {
                     KnobRows(vm, it, form)
@@ -140,9 +140,10 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
 /** Whether Android shows the app's notifications. */
 private fun notifies(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-private fun openNotificationSettings(context: Context) {
-    val page = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
-    runCatching { context.startActivity(page) }.onFailure { Log.w("Settings", "no notification settings: ${it.message}") }
+/** Opens Android's page of the app's notifications. */
+internal fun Context.openNotificationSettings() {
+    val page = Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { startActivity(page) }.onFailure { Log.w("Settings", "no notification settings: ${it.message}") }
 }
 
 /** Whether Android's Back is a swipe from the sides, as the shell tells it. */

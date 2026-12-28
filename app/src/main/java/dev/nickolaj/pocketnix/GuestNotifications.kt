@@ -23,6 +23,9 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotices
 import dev.nickolaj.pocketnix.notify.GuestNotification
 import dev.nickolaj.pocketnix.notify.NotifyFeature
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Posts and withdraws [GuestNotification]s. Its actions and a dismissal go
@@ -30,14 +33,17 @@ import dev.nickolaj.pocketnix.notify.NotifyFeature
  */
 class GuestNotifications(
     private val context: Context,
-    /** The active guest's, null until its config came. */
-    private val hostname: () -> String?,
-    private val guests: GuestStore,
-    /** Hostname of any connected guest by id, or null if unknown. */
-    private val hostnameOf: (String) -> String? = { null }
+    /** Names each notification's host as Hosts does: a machine calls itself what it likes. */
+    private val guests: GuestStore
 ) : GuestNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private var nextNotice = NOTICE_BASE
+
+    private val _unseen = MutableStateFlow<String?>(null)
+    private var unseenTold = false
+
+    /** The guest whose question Android wouldn't show, until [toldUnseen]. Another such question then sets it again only once one showed. */
+    val unseen: StateFlow<String?> = _unseen.asStateFlow()
 
     init {
         // Null only in JVM tests, which build the real features.
@@ -54,9 +60,10 @@ class GuestNotifications(
     }
 
     override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val channel = channel(n)
-        if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val shows = shows(channel)
+        if (ask) sawQuestion(guest, shows)
+        if (!shows) return false
         val content = when {
             ask -> review(guest, n)
 
@@ -78,7 +85,7 @@ class GuestNotifications(
             .setData(uri(guest, n.id, null))
             .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
             .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
-        val machine = hostnameOf(guest) ?: machine(guest, guests.active.value, hostname(), guests.guests.value)
+        val machine = guests.find(guest)?.name
         val b = Notification.Builder(context, channel)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(n.title.ifEmpty { n.appName.ifEmpty { machine ?: "pocketnix" } })
@@ -91,14 +98,45 @@ class GuestNotifications(
             .setAutoCancel(!ask)
             // A replacement (a progress update) doesn't ring again.
             .setOnlyAlertOnce(true)
-        if (ask) b.addExtras(Bundle().apply { putBoolean(EXTRA_ASK, true) })
+        // Android puts what is in no group, or in one without a summary, in one of its own, whose tap opens the app instead.
+        val group = "${groupTag(guest)}:${n.id}"
+        if (ask) b.addExtras(Bundle().apply { putBoolean(EXTRA_ASK, true) }).setGroup(group)
         for ((key, choice) in choices(n)) {
             val auth = key in n.auth
             val action = if (auth) review(guest, n) else answer(guest, n.id, key)
             b.addAction(Notification.Action.Builder(null, if (auth) "$choice…" else choice, action).setAuthenticationRequired(auth).build())
         }
         manager.notify(tag(guest), n.androidId, b.build())
+        if (ask) {
+            val summary = Notification.Builder(context, channel)
+                .setSmallIcon(CoreR.drawable.ic_pocketnix)
+                .setContentIntent(content)
+                .setGroup(group)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+                .build()
+            manager.notify(groupTag(guest), n.androidId, summary)
+        }
         return true
+    }
+
+    private fun shows(channel: String): Boolean = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+        manager.areNotificationsEnabled() &&
+        manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    private fun sawQuestion(guest: String, shows: Boolean) {
+        if (shows) {
+            unseenTold = false
+            _unseen.value = null
+        } else if (!unseenTold) {
+            _unseen.value = guest
+        }
+    }
+
+    /** The user has read of [unseen]. Main thread, as [post] is. */
+    fun toldUnseen() {
+        unseenTold = true
+        _unseen.value = null
     }
 
     override fun asks(guest: String): Set<Long> = manager?.activeNotifications.orEmpty()
@@ -106,7 +144,9 @@ class GuestNotifications(
         .map { it.id.toUInt().toLong() }
         .toSet()
 
-    override fun cancel(guest: String, id: Long) = manager.cancel(tag(guest), id.toInt())
+    override fun cancel(guest: String, id: Long) {
+        manager?.let { cancel(it, guest, id) }
+    }
 
     override fun notice(guest: String, title: String, body: String) = notice(guest, title, body, null)
 
@@ -116,7 +156,6 @@ class GuestNotifications(
      */
     fun notice(guest: String, title: String, body: String, start: Intent?) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        // The record's name: a machine calls itself what it likes.
         val name = guests.find(guest)?.name
         synchronized(this) {
             val id = nextNotice++
@@ -162,11 +201,16 @@ class GuestNotifications(
         // The activity-alias of MainActivity in the manifest, which no other app can start.
         const val TAP_ALIAS = "dev.nickolaj.pocketnix.GuestNotificationTap"
 
-        /** What a notification of [guest] calls its machine: the [active] guest's [hostname], any other's name in [guests]. */
-        fun machine(guest: String, active: GuestRecord, hostname: String?, guests: List<GuestRecord>): String? = if (guest == active.id) hostname else guests.firstOrNull { it.id == guest }?.name
-
         /** The Android tag of [guest]'s notifications, so another guest's same id neither replaces nor withdraws them. */
         fun tag(guest: String): String = if (guest == GuestRecord.LOCAL_ID) TAG else "$TAG:$guest"
+
+        /** The Android tag of the summaries of [guest]'s questions, each in a group of its own. */
+        private fun groupTag(guest: String): String = "question-group:$guest"
+
+        /** Takes [guest]'s notification [id] down, with its group if it is a question. */
+        fun cancel(manager: NotificationManager, guest: String, id: Long) {
+            for (tag in listOf(tag(guest), groupTag(guest))) manager.cancel(tag, id.toInt())
+        }
 
         /**
          * Whether a start of MainActivity is a tap on a notification without a
@@ -218,7 +262,11 @@ class GuestNotificationReceiver : BroadcastReceiver() {
             if (id == 0L || guest == null) return
             when (intent.action) {
                 ACTION_CHOSEN -> choose(context, guest, id, intent.getStringExtra(EXTRA_KEY) ?: return)
-                ACTION_DISMISSED -> context.requireFeature<NotifyFeature>().answer(guest, id, null)
+
+                ACTION_DISMISSED -> {
+                    GuestNotifications.cancel(context.getSystemService(NotificationManager::class.java), guest, id)
+                    context.requireFeature<NotifyFeature>().answer(guest, id, null)
+                }
             }
         }.onFailure { Log.e(TAG, "guest notification answer", it) }
     }
@@ -234,7 +282,7 @@ class GuestNotificationReceiver : BroadcastReceiver() {
         /** Answers [guest]'s notification [id] with [key], and takes it down. */
         fun choose(context: Context, guest: String, id: Long, key: String) {
             // Android removes a notification on its own tap (auto-cancel), not on a button.
-            context.getSystemService(NotificationManager::class.java).cancel(GuestNotifications.tag(guest), id.toInt())
+            GuestNotifications.cancel(context.getSystemService(NotificationManager::class.java), guest, id)
             context.requireFeature<NotifyFeature>().answer(guest, id, key)
         }
     }
