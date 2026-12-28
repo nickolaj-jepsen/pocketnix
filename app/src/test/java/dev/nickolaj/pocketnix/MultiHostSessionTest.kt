@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -87,6 +88,22 @@ class MultiHostSessionTest {
         assertEquals(listOf(labId), rig.onMain { rig.vm.connectedGuests().map { it.id } })
         assertEquals("lab stayed connected", 0, lab.tabsEnded.get())
         assertEquals(labId, rig.onMain { rig.vm.active.guest.value.id })
+    }
+
+    /** As after Android ended the app's process: the first connection is made while the app starts. */
+    @Test
+    fun theMachineInFrontAsTheAppStartsIsAmongTheConnected() {
+        val again = Files.createTempDirectory("machine-in-front").toFile()
+        val deskId = GuestStore(again, "avf").run { tcp("127.0.0.1:${desk.port}")!!.id.also(::activate) }
+        VmRig(again, phone.dialer, immediate = true).use { started ->
+            started.onMain { started.vm.start() }
+            started.awaitUp()
+            assertEquals(listOf(deskId), started.onMain { started.vm.connectedGuests().map { it.id } })
+
+            started.onMain { started.vm.stop() }
+            started.await("its end is seen too") { started.vm.connectedGuests().isEmpty() }
+        }
+        again.deleteRecursively()
     }
 
     @Test

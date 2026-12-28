@@ -13,6 +13,8 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -24,6 +26,8 @@ internal class VmRig(
     engines: Set<String> = setOf("avf"),
     localLateMs: Long = VmEngine.AGENT_LATE_MS,
     otherLateMs: Long = VmEngine.AGENT_LATE_MS,
+    /** The app's coroutines start at once, as on Main.immediate, also while its parts are made; else each waits its turn. */
+    immediate: Boolean = false,
     sshKeys: SshKeys = SshKeys { error("this rig has no SSH key") },
     /** The local engines with a process of their own, which the app's own knob chooses. */
     hosted: List<HostedEngine> = emptyList(),
@@ -38,7 +42,8 @@ internal class VmRig(
     val other = FakeLocalEngine(localDialer, "qemu", otherLateMs)
 
     private val thread = Executors.newSingleThreadExecutor()
-    private val main = thread.asCoroutineDispatcher()
+    private val posted = thread.asCoroutineDispatcher()
+    private val main = if (immediate) Immediate(posted, thread.submit<Thread> { Thread.currentThread() }.get()) else posted
     val local = FakeLocalEngine(localDialer, agentLateMs = localLateMs)
     val context = FakeContext(files).also(prepare)
 
@@ -52,7 +57,7 @@ internal class VmRig(
     @Volatile var serviceAnswers = true
     private lateinit var made: Vm
     val vm = runBlocking(main) {
-        Vm(context, main, main, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs, {
+        Vm(context, main, posted, AppEngines(listOf(local, other), engines, debug = true, hosted, vmProcessKnob(context, debug = true), diskHeldElsewhere, sshKeys), diskFs, {
             check(it !in refused) { "not from the background" }
             keepers += it
             if (it == VmService::class.java) thread.execute { if (serviceAnswers) made.serviceStarted() }
@@ -89,4 +94,11 @@ internal class VmRig(
         const val TIMEOUT_MS = 10_000L
         const val POLL_MS = 10L
     }
+}
+
+/** To [posted], whose thread is [own], what Main.immediate is to Main. */
+private class Immediate(private val posted: CoroutineDispatcher, private val own: Thread) : CoroutineDispatcher() {
+    override fun isDispatchNeeded(context: CoroutineContext): Boolean = Thread.currentThread() !== own
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) = posted.dispatch(context, block)
 }

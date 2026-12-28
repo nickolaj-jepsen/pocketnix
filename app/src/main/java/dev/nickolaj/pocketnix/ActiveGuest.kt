@@ -200,14 +200,12 @@ class ActiveGuest(
         }
     }
 
+    // Not through [_connection]: making the first one gets here, where a coroutine starts at once. [remotes] has it.
     private fun refreshUpGuests() {
-        val up = buildSet {
+        _upGuests.value = buildSet {
             if (_local.value.state.value.up()) add(GuestRecord.LOCAL_ID)
             for ((id, conn) in remotes) if (conn.engine.state.value.up()) add(id)
-            val activeConn = _connection.value
-            if (activeConn.engine.state.value.up()) add(activeConn.record.id)
         }
-        _upGuests.value = up
     }
 
     private fun watchRemote(id: String, engine: VmEngine) {
