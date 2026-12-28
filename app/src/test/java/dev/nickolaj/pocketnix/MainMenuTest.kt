@@ -61,9 +61,14 @@ class MainMenuTest {
     @Test
     fun theMenuKeepsItsOrderOnScreen() {
         assertEquals(
-            listOf("Update", "Status", "Console", "System and updates", "Configure", "Checkpoint", "Hosts", "Desktop", "Reopen ended tabs", "Reboot", "Restart with boot menu", "Settings"),
+            listOf("Update", "Status", "Console", "System and updates", "Configure", "Checkpoint", "Desktop", "Reopen ended tabs", "Reboot", "Restart with boot menu", "Hosts", "Settings"),
             menu(desktop = true, managed = true, updateAvailable = true, checkpoint = "Checkpoint").labels()
         )
+    }
+
+    @Test
+    fun onlyHostsAndSettingsAreTheAppsOwn() {
+        assertEquals(listOf("Hosts", "Settings"), menu(desktop = true, managed = true, checkpoint = "Checkpoint").menuEntries.value.filter { it.appWide }.map { it.label })
     }
 
     /** Only the phone's own guest has a disk here, and one that's gone can still be gone back to. */

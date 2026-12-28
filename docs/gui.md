@@ -200,10 +200,10 @@ same way.
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
   While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the
-  guest's name and state, and **Settings**. Everything about the guest is behind that row:
-  its details, its console, updates, the **Hosts** sheet (live status for every host,
-  one-tap switching, inline stop/disconnect, and per-host actions), reboot and the like.
-  In the overview and on the launcher the menu has those two alone.
+  host's name and state, **Hosts** (live status for every host, one-tap switching, and
+  buttons to start, stop, connect and disconnect them) and **Settings**. Everything about
+  the host in front is behind its row: its details, its console, updates, reboot and the
+  like. In the overview and on the launcher the menu has those three alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then

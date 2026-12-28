@@ -304,7 +304,7 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
 ### Adding it in the app
 
 Add a machine from the first screen's "Connect to a machine", or later from
-⋮ → the guest's row → Hosts → Add a machine.
+⋮ → Hosts → Add a machine.
 
 1. Fill in the host and user; the port starts at 22. The form shows the line above with
    the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
@@ -324,8 +324,8 @@ fingerprints side by side. Confirming re-pins it, and until you do nothing is
 sent past the key exchange. Editing a guest's host keeps its pin, so pointing it
 at another machine asks the same question.
 
-Several guests can be up at once, the phone's VM among them. Tap one under Hosts, behind the
-guest's row in ⋮, to go to it: the tabs and windows of the one you leave stay, and it stays
+Several guests can be up at once, the phone's VM among them. Tap one under Hosts, in ⋮,
+to go to it: the terminals and windows of the one you leave stay, and it stays
 connected ([The shell](gui.md#the-shell) has the quicker ways between them). On a remote,
 Disconnect only closes the app's connection: what runs in its terminals goes on, and they
 come back when you connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.

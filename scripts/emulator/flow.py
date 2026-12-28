@@ -148,7 +148,7 @@ adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActiv
 # Through the hosts sheet itself: a tap switches, both stay connected, and Back returns.
 def hosts_open():
     if find("Add a machine", True) is None:
-        tap("Menu"); tap(" · ", False); tap("Hosts"); wait("Add a machine", True); time.sleep(1)
+        tap("Menu"); tap("Hosts"); wait("Add a machine", True); time.sleep(1)
 def active(): return re.search(r"guests active=(\S+) all=(\S+)", dump()).groups()
 def remove(name):
     hosts_open(); tap(f"Options for {name}"); tap("Remove"); wait(f"Remove {name}?"); shot("remove-question"); tap("Remove")
