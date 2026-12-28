@@ -46,7 +46,7 @@ internal fun offerNotice(offers: List<PortOffer>): OfferNotice {
     val hosts = offers.groupBy { it.guest.id }.values.map { of -> of.first().guest.name to of.map { it.port }.sorted().joinToString(", ") }
     val names = hosts.joinToString(", ") { it.first }
     return OfferNotice(
-        if (offers.any { it.asked }) "$names ${if (hosts.size == 1) "asks" else "ask"} for ${offers.size} ports" else "${offers.size} ports are open on $names",
+        if (offers.any { it.asked }) "Allow ${offers.size} ports on $names?" else "${offers.size} ports are open on $names",
         if (hosts.size == 1) hosts.single().second else hosts.joinToString("\n") { "${it.first}: ${it.second}" },
         allow = null
     )

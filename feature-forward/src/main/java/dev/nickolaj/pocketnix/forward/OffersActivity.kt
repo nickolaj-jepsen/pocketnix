@@ -43,27 +43,26 @@ class OffersActivity :
             .create()
         dialog.show()
         val list = dialog.findViewById<LinearLayout>(R.id.offers)
-        val rows = offers.map { o -> o to layoutInflater.cloneInContext(dialog.context).inflate(R.layout.offer, list, false).also(list::addView) }
+        val rows = offers.map { o -> layoutInflater.cloneInContext(dialog.context).inflate(R.layout.offer, list, false).also(list::addView).also { bind(it, o) } }
         scope.launch {
             shown.collect { now ->
-                val open = rows.map { (o, row) -> bind(row, o, now.find { it.isOf(o.guest.id, o.port) }) }
-                if (open.none { it }) dialog.dismiss()
+                val left = offers.map { o -> now.find { it.isOf(o.guest.id, o.port) } }
+                rows.zip(left).forEach { (row, o) -> if (o != null) bind(row, o) else row.findViewById<Button>(R.id.offer_allow).isEnabled = false }
+                if (left.all { it == null }) dialog.dismiss()
             }
         }
     }
 
-    /** Shows [now], what became of [offer], in [row]; whether it's still offered. */
-    private fun bind(row: View, offer: PortOffer, now: PortOffer?): Boolean {
-        val o = now ?: offer
-        row.findViewById<TextView>(R.id.offer_title).text = o.title
-        row.findViewById<TextView>(R.id.offer_text).text = o.text
+    /** Shows [offer] in [row], which keeps the last one there: that names the phone port an Allow opened. */
+    private fun bind(row: View, offer: PortOffer) {
+        row.findViewById<TextView>(R.id.offer_title).text = offer.title
+        row.findViewById<TextView>(R.id.offer_text).text = offer.text
         row.findViewById<Button>(R.id.offer_allow).apply {
-            text = o.allow
-            visibility = if (o.allow == null) View.GONE else View.VISIBLE
-            isEnabled = now != null
-            setOnClickListener { allowOffer(o.guest.id, o.port, o.lan) }
+            text = offer.allow
+            visibility = if (offer.allow == null) View.GONE else View.VISIBLE
+            isEnabled = true
+            setOnClickListener { allowOffer(offer.guest.id, offer.port, offer.lan) }
         }
-        return now != null
     }
 
     override fun onDestroy() {
