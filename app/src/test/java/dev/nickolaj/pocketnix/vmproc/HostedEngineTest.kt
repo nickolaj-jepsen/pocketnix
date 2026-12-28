@@ -339,6 +339,7 @@ class HostedEngineTest {
     @Test
     fun theNoticeReachesEachProcess() {
         val notice = HostNoticeParcel().also {
+            it.title = "VM booting"
             it.text = "Phone: booting"
             it.name = "Phone"
         }

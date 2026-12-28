@@ -296,9 +296,11 @@ stateDiagram-v2
 - The app keeps a list of guests: the local VM and any number of remotes
   (`core.GuestRecord`, stored by `core.GuestStore` in `filesDir/guests.json`).
   One guest is focused at a time (what the shell shows, and what the clipboard
-  and the tile act on), while each guest the user switched to or started keeps
+  acts on), while each guest the user switched to or started keeps
   its own live `GuestSession` (`ControlChannel`, tabs, windows, port forwards,
   shared folders, and notifications) until explicitly disconnected or stopped.
+  The Quick Settings tile stands for the local VM once that is set up, else for the
+  focused guest; it and the service's notification stop a guest by its id.
 - Watched guests: a remote the user opted in (`GuestRecord.Remote.watch`) keeps a
   `watch` stream whenever it doesn't have a live session (`Watches`). It carries the
   machine's notifications and questions, their answers, and the names of its

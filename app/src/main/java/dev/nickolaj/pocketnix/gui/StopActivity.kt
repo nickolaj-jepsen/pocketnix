@@ -7,10 +7,12 @@ import android.content.Intent
 import android.os.Bundle
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestUri
 
-/** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
+/** Stops the guest its [intent] names, asking [Vm.stopQuestion] first, if there is one. */
 class StopActivity :
     Activity(),
     Helper {
@@ -18,24 +20,25 @@ class StopActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val question = vm.stopQuestion()
+        val guest = intent.data?.schemeSpecificPart ?: return finish()
+        val question = vm.stopQuestion(guest)
         val step = stopStep(question != null, recreated = savedInstanceState != null)
         if (step != StopStep.ASK) {
-            if (step == StopStep.STOP) vm.stop()
+            if (step == StopStep.STOP) vm.stopGuest(guest)
             finish()
             return
         }
         AlertDialog.Builder(this)
             .setTitle(question?.title)
             .setMessage(question?.text)
-            .setPositiveButton(if (vm.active.capabilities.value.power) "Stop" else "Disconnect") { _, _ -> guard("stop") { vm.stop() } }
+            .setPositiveButton(if (guest == GuestRecord.LOCAL_ID) "Stop" else "Disconnect") { _, _ -> guard("stop") { vm.stopGuest(guest) } }
             .setNegativeButton(android.R.string.cancel, null)
             .setOnDismissListener { finish() }
             .show()
     }
 
     companion object {
-        fun intent(context: Context): Intent = Intent(context, StopActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        fun intent(context: Context, guest: String): Intent = Intent(context, StopActivity::class.java).setData(guestUri(guest)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
 

@@ -33,6 +33,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A long press on the tile. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <!-- A tap on a guest notification without a default action: not exported, so no other app can tell a guest it was dismissed. -->
@@ -49,7 +54,7 @@
             android:taskAffinity=""
             android:theme="@style/Translucent" />
 
-        <!-- Asks before the tile or the notification stops the VM under open GUI windows. -->
+        <!-- Asks before the tile or the notification stops a host under open windows and running terminals. -->
         <activity
             android:name=".gui.StopActivity"
             android:exported="false"

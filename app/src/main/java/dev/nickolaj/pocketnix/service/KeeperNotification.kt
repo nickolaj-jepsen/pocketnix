@@ -8,19 +8,19 @@ import dev.nickolaj.pocketnix.core.VM_CHANNEL
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.gui.StopActivity
 
-/** The notification of a service that keeps a guest: [text], and a button [stopLabel] that stops the active one, if any. */
-internal fun Context.keeperNotification(text: String, stopLabel: String?): Notification {
+/** The notification of a service that keeps guests, with a button for each of [stops]. */
+internal fun Context.keeperNotification(title: String, text: String, stops: List<HostStop>): Notification {
     val builder = Notification.Builder(this, VM_CHANNEL)
         .setSmallIcon(R.drawable.ic_pocketnix)
-        .setContentTitle(getString(R.string.app_name))
+        .setContentTitle(title)
         .setContentText(text)
         .setStyle(Notification.BigTextStyle().bigText(text))
         .setOngoing(true)
         .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE))
-    if (stopLabel != null) {
+    for (stop in stops) {
         // A stop may need confirming, which only an activity can.
-        val stop = PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE)
-        builder.addAction(Notification.Action.Builder(null, stopLabel, stop).build())
+        val ask = PendingIntent.getActivity(this, 1, StopActivity.intent(this, stop.id), PendingIntent.FLAG_IMMUTABLE)
+        builder.addAction(Notification.Action.Builder(null, stop.label, ask).build())
     }
     return builder.build()
 }

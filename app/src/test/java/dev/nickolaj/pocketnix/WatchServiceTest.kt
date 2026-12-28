@@ -6,6 +6,8 @@ import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.service.HostStop
+import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.service.vmNotice
@@ -28,9 +30,6 @@ class WatchServiceTest {
     private val machine = MachineAgent()
     private val avf = HostedVm("avf")
     private val rig = VmRig(files, AgentDialer { throw IOException("no agent") }, hosted = listOf(avf.hosted))
-    private val pixel = GuestRecord.Local("Pixel", "avf")
-    private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "", null)
-    private val stopped = GuestStatus(VmPhase.Stopped, boots = true)
 
     @After
     fun tearDown() {
@@ -47,30 +46,23 @@ class WatchServiceTest {
 
     private fun awaitOff(off: Boolean) = rig.await("a notice that's off: $off") { rig.vm.notice.value.off == off }
 
+    private val watched = NoticeHost("desk", "Desk", GuestStatus(VmPhase.Stopped, boots = false), watch = "notifications on")
+
     @Test
     fun aWatchKeepsTheServiceWithEverythingStopped() {
-        val alone = vmNotice(pixel, stopped, VmState.Stopped, "Pixel", watching = listOf("Desk"))
+        val alone = vmNotice(emptyList(), GuestRecord.LOCAL_ID, "Pixel", watched = listOf(watched))
         assertFalse(alone.off)
-        assertFalse("nothing of the active guest to stop", alone.stoppable)
-        assertFalse(vmNotice(desk, GuestStatus(VmPhase.Stopped, boots = false), VmState.Stopped, "Pixel", watching = listOf("Laptop")).off)
-        assertTrue("and only for a watch", vmNotice(pixel, stopped, VmState.Stopped, "Pixel", watching = emptyList()).off)
+        assertEquals("nothing to stop", emptyList<HostStop>(), alone.stops)
+        assertEquals("Desk · Disconnected · notifications on", alone.text)
+        assertTrue(alone.title, "Desk" in alone.title)
     }
 
     @Test
-    fun theNoticeNamesWatchedMachines() {
-        val up = vmNotice(pixel, GuestStatus(VmPhase.Running("box"), boots = true), VmState.Running, "Pixel", watching = listOf("Desk", "Server"))
-        assertTrue(up.text, up.text.startsWith("Pixel: ") && up.text.endsWith(". Watching Desk, Server"))
-        assertTrue("Stop is the VM's", up.stoppable)
-    }
-
-    /** The VM's own process has the notification about it, with its button. */
-    @Test
-    fun besideAVmThatKeepsItselfItSaysOnlyWhatItKeeps() {
-        val running = GuestStatus(VmPhase.Running("box"), boots = true)
-        val beside = vmNotice(pixel, running, VmState.Running, "Pixel", localKeepsItself = true, watching = listOf("Desk"))
-        assertEquals("Watching Desk", beside.text)
-        assertFalse(beside.off)
-        assertFalse(beside.stoppable)
+    fun aWatchedMachineHasALineBesideTheVm() {
+        val pixel = NoticeHost(GuestRecord.LOCAL_ID, "Pixel", GuestStatus(VmPhase.Running("box"), boots = true))
+        val up = vmNotice(listOf(pixel), GuestRecord.LOCAL_ID, "Pixel", watched = listOf(watched, watched.copy(id = "server", name = "Server")))
+        assertEquals("VM running", up.title)
+        assertEquals(listOf("Pixel · Running", "Desk · Disconnected · notifications on", "Server · Disconnected · notifications on"), up.text.lines())
     }
 
     @Test
@@ -78,7 +70,7 @@ class WatchServiceTest {
         val id = watch()
         rig.await("the service") { rig.keepers.toList() == listOf(VmService::class.java) }
         assertFalse("not before its notice says so", rig.vm.notice.value.off)
-        assertTrue(rig.vm.notice.value.text, rig.vm.notice.value.text.endsWith("Watching Desk"))
+        assertTrue(rig.vm.notice.value.text, "Desk · Disconnected" in rig.vm.notice.value.text)
         rig.onMain { rig.vm.active.setWatch(id, false) }
         awaitOff(true)
     }

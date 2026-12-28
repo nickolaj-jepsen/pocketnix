@@ -104,7 +104,7 @@ class CheckpointsTest {
             val watch = rig.vm.debugScope.launch(Dispatchers.Unconfined) { rig.vm.notice.collect { notices += it.off } }
             rig.onMain { operation() }
             awaitIdle()
-            rig.await("the VM again") { running() && !rig.vm.notice.value.off && rig.vm.notice.value.stoppable }
+            rig.await("the VM again") { running() && !rig.vm.notice.value.off && rig.vm.notice.value.stops.isNotEmpty() }
             watch.cancel()
             assertNull(state.failure)
             assertEquals("the VM was down for it", stops + 1, rig.local.forceStops)

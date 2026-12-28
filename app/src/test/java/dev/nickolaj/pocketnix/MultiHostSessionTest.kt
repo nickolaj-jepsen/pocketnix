@@ -7,7 +7,6 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
-import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import java.nio.file.Files
@@ -164,16 +163,19 @@ class MultiHostSessionTest {
     }
 
     @Test
-    fun vmNoticeStaysOnWhenAnotherRemoteIsConnected() {
-        val local = GuestRecord.Local("Phone", "avf")
-        val notice = vmNotice(
-            guest = local,
-            status = GuestStatus(VmPhase.Stopped, boots = true),
-            local = VmState.Stopped,
-            localName = "Phone",
-            othersConnected = listOf("Desk")
-        )
-        assertFalse(notice.off)
-        assertTrue(notice.text, "Desk" in notice.text)
+    fun theServicesNoticeHasEveryHostThatIsUp() {
+        rig.boot()
+        val (deskId, labId) = listOf(desk, lab).map { m -> rig.onMain { rig.vm.active.add(GuestStore.tcpRecord("127.0.0.1", m.port)).id.also(rig.vm::startGuest) } }
+        fun hosts() = rig.vm.notice.value.text.lines().map { it.substringBefore(" · ") }
+        fun stops() = rig.vm.notice.value.stops.map { it.id }
+        rig.await("a line for each") { hosts() == listOf("Phone VM", "127.0.0.1:${desk.port}", "127.0.0.1:${lab.port}") }
+        assertEquals("of two machines behind neither", listOf(GuestRecord.LOCAL_ID), rig.onMain { stops() })
+
+        rig.onMain { rig.vm.activate(labId) }
+        rig.await("a button for the one in front too") { stops() == listOf(GuestRecord.LOCAL_ID, labId) }
+
+        rig.onMain { rig.vm.stopGuest(labId) }
+        rig.await("its line goes, and the button is the other's") { hosts().size == 2 && stops() == listOf(GuestRecord.LOCAL_ID, deskId) }
+        assertFalse(rig.onMain { rig.vm.notice.value.off })
     }
 }

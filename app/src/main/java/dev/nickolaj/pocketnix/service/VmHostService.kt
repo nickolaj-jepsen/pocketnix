@@ -11,6 +11,8 @@ import android.os.SystemClock
 import android.util.Log
 import dev.nickolaj.pocketnix.PocketnixApp
 import dev.nickolaj.pocketnix.core.ForegroundKeeper
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.R
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.vmproc.HostLife
@@ -79,7 +81,8 @@ class VmHostService : ForegroundKeeper() {
 
     override fun notification(): Notification {
         val notice = host.notice.value
-        return keeperNotification(hostText(notice, guestName, host.wake.value), STOP.takeIf { notice?.stoppable == true })
+        val stop = notice?.stop?.let { HostStop(GuestRecord.LOCAL_ID, it) }
+        return keeperNotification(notice?.title ?: getString(R.string.app_name), hostText(notice, guestName, host.wake.value), listOfNotNull(stop))
     }
 
     private fun show() {
@@ -130,7 +133,6 @@ class VmHostService : ForegroundKeeper() {
     private companion object {
         const val TAG = "VmHostService"
         const val NOTIFICATION_ID = 3
-        const val STOP = "Stop"
 
         /** How often a process whose service is gone looks whether its disk is free. */
         const val CHECK_MS = 250L

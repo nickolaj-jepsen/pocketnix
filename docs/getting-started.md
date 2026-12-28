@@ -178,8 +178,8 @@ sequenceDiagram
   guest's console. The first boot grows the root filesystem to fill the disk.
 - Once the agent connects, a terminal opens as `pocketnix.guest.user`.
 - Start and stop the VM from the app, its notification, or the Quick Settings
-  tile. Stop shuts the guest down cleanly. It asks first while a terminal runs
-  or a window is open.
+  tile, whichever host you're on. Stop shuts the guest down cleanly. It asks first
+  while a terminal runs or a window is open.
 - Allow the app's notifications. The guest's questions, port offers and alerts are lost
   without them; **Notifications** in Settings says when they are off and opens Android's page,
   and a banner says so once a question was lost.

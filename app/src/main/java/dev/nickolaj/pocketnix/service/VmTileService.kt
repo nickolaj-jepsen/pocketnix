@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.gui.StopActivity
+import dev.nickolaj.pocketnix.unset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,22 +21,29 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/** A Quick Settings tile that starts and stops the active guest, naming it and showing its state. */
+/** A Quick Settings tile that starts and stops [tileGuest], naming it and showing its state. */
 class VmTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watch: Job? = null
     private val vm: Vm get() = (applicationContext as PocketnixApp).vm
 
     override fun onStartListening() {
+        // A disk that came another way than through the app changes whose tile this is.
+        vm.readiness.checkLocal()
         watch = scope.launch {
-            combine(vm.active.guest, vm.status) { guest, status -> guest to status }.collect { (guest, status) ->
-                val tile = qsTile ?: return@collect
-                tile.state = if (status.phase.off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-                tile.subtitle = tileLine(guest, status)
-                tile.updateTile()
-            }
+            combine(vm.active.guest, vm.guests, vm.readiness.local, vm.statuses) { _, _, _, statuses -> guest().let { it.name to statuses[it.id] } }
+                .collect { (name, status) ->
+                    val tile = qsTile ?: return@collect
+                    if (status == null) return@collect
+                    tile.state = if (status.phase.off) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+                    tile.label = name
+                    tile.subtitle = tileSubtitle(status)
+                    tile.updateTile()
+                }
         }
     }
+
+    private fun guest(): GuestRecord = tileGuest(vm.guests.value, vm.active.guest.value, vm.readiness.local.value)
 
     override fun onStopListening() {
         watch?.cancel()
@@ -48,27 +56,26 @@ class VmTileService : TileService() {
     }
 
     private fun toggle() {
-        when (tileTap(vm.readiness.check(), vm.state.value.up())) {
+        val verdict = vm.readiness.check()
+        val guest = guest()
+        val local = guest is GuestRecord.Local
+        when (tileTap(if (local) vm.readiness.local.value else verdict, (if (local) vm.active.localState else vm.state).value.up())) {
             TileTap.OPEN_APP -> {
+                // Its first screen says what it lacks.
+                vm.activate(guest.id, connect = false)
                 val open = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivityAndCollapse(PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE))
             }
 
             // Only an activity can ask.
-            TileTap.STOP -> if (vm.stopQuestion() == null) {
-                vm.stop()
+            TileTap.STOP -> if (vm.stopQuestion(guest.id) == null) {
+                vm.stopGuest(guest.id)
             } else {
-                startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this), PendingIntent.FLAG_IMMUTABLE))
+                startActivityAndCollapse(PendingIntent.getActivity(this, 1, StopActivity.intent(this, guest.id), PendingIntent.FLAG_IMMUTABLE))
             }
 
             // Through an activity: a foreground service may only start from the foreground.
-            TileTap.START -> {
-                val start = Intent(this, ControlActivity::class.java)
-                    .setAction(ControlActivity.ACTION_START)
-                    .putExtra(ControlActivity.EXTRA_OPEN, false)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivityAndCollapse(PendingIntent.getActivity(this, 0, start, PendingIntent.FLAG_IMMUTABLE))
-            }
+            TileTap.START -> startActivityAndCollapse(PendingIntent.getActivity(this, 0, ControlActivity.startIntent(this, guest.id), PendingIntent.FLAG_IMMUTABLE))
         }
     }
 
@@ -78,11 +85,14 @@ class VmTileService : TileService() {
     }
 }
 
+/** Whose the tile is among [guests]: the phone's VM's where one is set up, as [local] says, else that of the one in [front]. */
+internal fun tileGuest(guests: List<GuestRecord>, front: GuestRecord, local: Verdict): GuestRecord = if (local.unset) front else guests.first { it is GuestRecord.Local }
+
 /** What a tap on the tile does. */
 internal enum class TileTap { OPEN_APP, STOP, START }
 
 /**
- * The tap's meaning for an active guest with [verdict] that's [up] or not. The app's first screen says what to do about a
+ * The tap's meaning for a guest with [verdict] that's [up] or not. The app's first screen says what to do about a
  * local guest that can't start; a remote out of reach has nothing to set up, so its start says why it fails.
  */
 internal fun tileTap(verdict: Verdict, up: Boolean): TileTap = when (verdict) {
@@ -90,8 +100,5 @@ internal fun tileTap(verdict: Verdict, up: Boolean): TileTap = when (verdict) {
     Verdict.Ready, is Verdict.Unreachable -> if (up) TileTap.STOP else TileTap.START
 }
 
-/** The tile's subtitle: one short line under the label, for active [guest] in [status]. */
-internal fun tileLine(guest: GuestRecord, status: GuestStatus): String = "${guest.name} · ${tileSubtitle(status)}"
-
-/** [tileLine]'s part for [status]. */
+/** The tile's line under its guest's name. */
 internal fun tileSubtitle(status: GuestStatus): String = status.short

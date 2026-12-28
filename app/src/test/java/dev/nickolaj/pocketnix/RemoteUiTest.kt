@@ -18,7 +18,6 @@ import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
-import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.terminal.terminalMenuEntries
 import dev.nickolaj.pocketnix.ui.showsHostFolders
@@ -204,13 +203,6 @@ class RemoteUiTest {
     @Test
     fun aGuestThatLacksSomethingIsNotStartedFromABanner() {
         for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("x"))) assertEquals("$phase", emptyList<String>(), banners(phase, remote, start = null).single().labels())
-    }
-
-    @Test
-    fun theNotificationsActionSaysDisconnectOnARemote() {
-        val desk = GuestRecord.Remote("d", "Desk", GuestRecord.Transport.SSH, "h", 22, "u", "", null)
-        assertEquals("Disconnect", vmNotice(desk, GuestStatus(VmPhase.Running("box"), boots = false), VmState.Stopped, "Phone").stopLabel)
-        assertEquals("Stop", vmNotice(GuestRecord.Local("Phone", "avf"), GuestStatus(VmPhase.Running("box"), boots = true), VmState.Running, "Phone").stopLabel)
     }
 
     @Test

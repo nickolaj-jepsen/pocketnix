@@ -3,15 +3,19 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.gui.StopStep
 import dev.nickolaj.pocketnix.gui.stopQuestion
 import dev.nickolaj.pocketnix.gui.stopStep
 import dev.nickolaj.pocketnix.provision.diskInUse
+import dev.nickolaj.pocketnix.service.HostStop
+import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.hostNotice
 import dev.nickolaj.pocketnix.service.hostText
-import dev.nickolaj.pocketnix.service.tileLine
+import dev.nickolaj.pocketnix.service.tileGuest
 import dev.nickolaj.pocketnix.service.vmNotice
 import java.io.IOException
 import java.nio.file.Files
@@ -101,60 +105,54 @@ class ActiveGuestControlsTest {
         assertEquals("no hard stop", 0, rig.local.forceStops)
     }
 
+    private val pixel = NoticeHost(GuestRecord.LOCAL_ID, "Pixel", local(VmPhase.Running("box")))
+    private val deskUp = NoticeHost("desk", "Desk", remote(VmPhase.Running("box")))
+    private val srv = NoticeHost("srv", "Srv", remote(VmPhase.Booting))
+
+    private fun notice(vararg up: NoticeHost, front: String = GuestRecord.LOCAL_ID, watched: List<NoticeHost> = emptyList(), work: String? = null) = vmNotice(up.toList(), front, "Pixel", watched, work)
+
     @Test
-    fun theNotificationNamesTheActiveGuest() {
-        val up = VmPhase.Running("box")
-        val onRemote = vmNotice(deskRecord, remote(up), VmState.Stopped, "Phone VM")
-        assertTrue(onRemote.text, onRemote.text.contains("Desk"))
-        assertTrue(onRemote.stoppable)
-        val local = GuestRecord.Local("Pixel", "avf")
-        assertTrue(vmNotice(local, local(up), VmState.Running, "Pixel").text.contains("Pixel"))
+    fun theNotificationHasALineWithItsStateForEachHost() {
+        val several = notice(pixel, deskUp, srv)
+        assertEquals(listOf("Pixel · Running", "Desk · Connected", "Srv · Connecting"), several.text.lines())
+        assertEquals("VM running, connected to Desk, Srv connecting", several.title)
+        assertEquals("Connected to Desk", notice(deskUp).title)
+        assertEquals("a name keeps its spelling", "srv connecting", notice(srv.copy(name = "srv")).title)
+        val refused = notice(deskUp.copy(status = remote(VmPhase.Refused("too old"))))
+        assertTrue(refused.text, refused.text.startsWith("Desk · Refused") && "too old" in refused.text)
     }
 
-    /** The VM dies with the process: the service stays for it after the active guest's stop, and Stop doesn't reach it. */
     @Test
-    fun theNotificationStaysForTheLocalVmBehindAStoppedRemote() {
-        val stopped = vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Running, "Pixel")
-        assertFalse("the service keeps the process", stopped.off)
-        assertFalse("nothing of the active guest to stop", stopped.stoppable)
-        assertTrue(stopped.text, stopped.text.contains("Desk") && stopped.text.contains("Pixel"))
-        assertFalse(vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Starting, "Pixel").off)
-        assertTrue("nothing left to keep alive", vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
-        assertTrue(vmNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped), VmState.Stopped, "Pixel").off)
+    fun theNotificationsButtonsNameWhatTheyStop() {
+        fun stops(vararg up: NoticeHost, front: String) = notice(*up, front = front).stops.map { it.id to it.label }
+        val (vm, desk) = (GuestRecord.LOCAL_ID to "Stop VM") to ("desk" to "Disconnect Desk")
+        assertEquals("the VM's whatever is in front", listOf(vm, desk), stops(pixel, deskUp, srv, front = "desk"))
+        assertEquals("the only machine's", listOf(vm, desk), stops(pixel, deskUp, front = GuestRecord.LOCAL_ID))
+        assertEquals("of several behind, none", listOf(vm), stops(pixel, deskUp, srv, front = GuestRecord.LOCAL_ID))
+        assertEquals(listOf(desk), stops(deskUp, front = "other"))
     }
 
-    /** It has its own service, so the one here neither stays for it nor speaks of it. */
     @Test
-    fun aVmInItsOwnProcessNeedsNoServiceHere() {
+    fun theServiceEndsWithTheLastHost() {
+        assertTrue(notice().off)
+        assertFalse(notice(pixel).off)
+        assertFalse(notice(deskUp).off)
+    }
+
+    @Test
+    fun theHostsNoticeIsOfTheVmWhateverIsInFront() {
         val pixel = GuestRecord.Local("Pixel", "avf")
-        val alone = vmNotice(pixel, local(VmPhase.Running("box")), VmState.Running, "Pixel", localKeepsItself = true)
-        assertTrue(alone.off)
-        assertFalse("its own notification has the button", alone.stoppable)
-
-        val behind = vmNotice(deskRecord, remote(VmPhase.Running("box")), VmState.Running, "Pixel", localKeepsItself = true)
-        assertFalse("for the remote", behind.off)
-        assertTrue(behind.stoppable)
-        assertFalse(behind.text, "Pixel" in behind.text)
-        assertTrue(vmNotice(deskRecord, remote(VmPhase.Stopped), VmState.Running, "Pixel", localKeepsItself = true).off)
-    }
-
-    @Test
-    fun theHostsNoticeOffersStopOnlyForTheActiveGuest() {
-        val pixel = GuestRecord.Local("Pixel", "avf")
-        val active = hostNotice(pixel, local(VmPhase.Running("box")), active = true, wake = "awake for a build")
-        assertTrue(active.stoppable)
-        assertEquals("Pixel: Running", active.text)
-        assertEquals("awake for a build", active.wake)
-        assertFalse(hostNotice(pixel, local(VmPhase.Stopped), active = true).stoppable)
-
-        val behind = hostNotice(pixel, remote(VmPhase.Running("desk")), active = false)
-        assertFalse("Stop is the remote's", behind.stoppable)
-        assertTrue(behind.text, "Pixel" in behind.text && "still running" in behind.text && "desk" !in behind.text)
+        val running = hostNotice(pixel, local(VmPhase.Running("box")), wake = "awake for a build")
+        assertEquals("VM running", running.title)
+        assertEquals("Pixel · Running", running.text)
+        assertEquals("Stop VM", running.stop)
+        assertEquals("awake for a build", running.wake)
+        assertNull(hostNotice(pixel, local(VmPhase.Stopped)).stop)
     }
 
     @Test
     fun theHostNamesItsGuestWithoutTheApp() {
-        val notice = hostNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Running("box")), active = true)
+        val notice = hostNotice(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Running("box")))
         assertEquals(notice.text, hostText(notice, "Pixel", null))
         assertEquals("Pixel: running. Open pocketnix to reconnect\nawake", hostText(null, "Pixel", "awake"))
         assertFalse("before the app has said anything", "reconnect" in hostText(null, null, null))
@@ -180,25 +178,31 @@ class ActiveGuestControlsTest {
         }
     }
 
-    /** What work on the disk says of the service: it stays, whatever the guest's state, and there's nothing to stop. */
+    /** The VM is off for it, and there's nothing of it to stop. */
     @Test
     fun workOnTheDiskKeepsTheService() {
-        val pixel = GuestRecord.Local("Pixel", "avf")
-        for (phase in listOf(VmPhase.Stopped, VmPhase.Running("box"))) {
-            for (itself in listOf(false, true)) {
-                val notice = vmNotice(pixel, local(phase), VmState.Stopped, "Pixel", itself, work = "Making a checkpoint")
-                assertFalse("$phase $itself", notice.off)
-                assertFalse("$phase $itself", notice.stoppable)
-                assertTrue(notice.text, "Pixel" in notice.text && "Making a checkpoint" in notice.text)
-            }
-        }
+        val working = notice(work = "Making a checkpoint")
+        assertFalse(working.off)
+        assertEquals(emptyList<HostStop>(), working.stops)
+        assertEquals("Making a checkpoint", working.title)
+        assertTrue(working.text, "Pixel" in working.text && "Making a checkpoint" in working.text)
+        val beside = notice(deskUp, work = "Making a checkpoint")
+        assertEquals("a machine's line and button stay", listOf("Desk · Connected", "Pixel · Making a checkpoint"), beside.text.lines())
+        assertEquals(listOf("desk"), beside.stops.map { it.id })
     }
 
     @Test
-    fun theTileNamesTheActiveGuest() {
-        assertEquals("Desk · Disconnected", tileLine(deskRecord, remote(VmPhase.Stopped)))
-        assertEquals("Desk · Connected", tileLine(deskRecord, remote(VmPhase.Running("box"))))
-        assertEquals("Pixel · Stopped", tileLine(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped)))
+    fun theTileStandsForThePhonesVmWhereOneIsSetUp() {
+        val pixel = GuestRecord.Local("Pixel", "avf")
+        val guests = listOf(pixel, deskRecord)
+        val disk = Requirement(DiskImage.REQUIREMENT, false, "no disk")
+        val grant = Requirement("vm-permission", false, "grant it")
+        fun tileOf(verdict: Verdict, front: GuestRecord = deskRecord) = tileGuest(guests, front, verdict)
+        assertEquals("behind a machine", pixel, tileOf(Verdict.Ready))
+        assertEquals("one that lacks a grant is set up", pixel, tileOf(Verdict.NeedsSetup(listOf(grant, disk.copy(satisfied = true)))))
+        assertEquals(deskRecord, tileOf(Verdict.NeedsSetup(listOf(grant, disk))))
+        assertEquals(deskRecord, tileOf(Verdict.CantRunHere(listOf(grant))))
+        assertEquals("with nothing else to stand for", pixel, tileOf(Verdict.NeedsSetup(listOf(disk)), front = pixel))
     }
 
     @Test

@@ -40,6 +40,9 @@ sealed interface Verdict {
     data class Unreachable(override val unmet: List<Requirement>) : Verdict
 }
 
+/** [dev.nickolaj.pocketnix.core.GuestStatus.unset], by the verdict on the phone's own guest. */
+internal val Verdict.unset: Boolean get() = this is Verdict.CantRunHere || unmet.any { it.id == DiskImage.REQUIREMENT }
+
 /**
  * The verdict on the phone's own guest ([local]) or a remote, whose engine is [up] and [runnable] on this phone.
  * [requirements], which can be slow to read, isn't asked of a guest that's up: that one is left alone whatever it says.

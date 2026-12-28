@@ -280,6 +280,11 @@ class Vm internal constructor(
     /** What every status surface shows for the focused guest. */
     override val status: StateFlow<GuestStatus> = _currentSession.flatMapLatest { it.status }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.status.value)
 
+    /** [status] of every guest that has a session, by id. */
+    internal val statuses: StateFlow<Map<String, GuestStatus>> = _sessions
+        .flatMapLatest { all -> combine(all.map { (id, s) -> s.status.map { id to it } }) { it.toMap() } }
+        .stateIn(scope, SharingStarted.Eagerly, sessionMap.mapValues { (_, s) -> s.status.value })
+
     /** The machines watched while they have no session. */
     val watches = Watches(
         guestStore,
@@ -292,7 +297,7 @@ class Vm internal constructor(
         engines::watchDialer
     )
 
-    private val keeper = ServiceKeeper(scope, active, status, controlFlow, settings, checkpoints, watches, jobs, engines, startKeeper)
+    private val keeper = ServiceKeeper(scope, active, statuses, controlFlow, settings, checkpoints, watches, jobs, engines, startKeeper)
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while a keeper is needed. */
     val notice: StateFlow<VmNotice> get() = keeper.notice
@@ -628,7 +633,7 @@ class Vm internal constructor(
     }
 
     init {
-        scope.launch { readiness.local.collect { v -> localUnset.value = v is Verdict.CantRunHere || v.unmet.any { it.id == DiskImage.REQUIREMENT } } }
+        scope.launch { readiness.local.collect { v -> localUnset.value = v.unset } }
         // Told only on the local guest, to whom it happened: it waits for a process that starts there.
         if (active.guest.value is GuestRecord.Local) diagnostics.tellLimiterKill(scope)
         scope.launch { engines.deaths.filter { it > 0 }.collect { diagnostics.tellLimiterKill(scope, justNow = true) } }

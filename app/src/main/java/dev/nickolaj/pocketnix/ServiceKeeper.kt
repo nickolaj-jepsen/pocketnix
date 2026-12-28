@@ -6,7 +6,9 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmNotice
 import dev.nickolaj.pocketnix.service.VmService
@@ -15,6 +17,7 @@ import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
+import dev.nickolaj.pocketnix.ui.watchLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class ServiceKeeper(
     scope: CoroutineScope,
     private val active: ActiveGuest,
-    private val status: StateFlow<GuestStatus>,
+    /** Every guest's that has a session, by id. */
+    private val statuses: StateFlow<Map<String, GuestStatus>>,
     control: StateFlow<ControlChannel>,
     settings: Settings,
     private val checkpoints: Checkpoints,
@@ -67,8 +71,8 @@ internal class ServiceKeeper(
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
         combine(
-            combine(active.guest, status, active.localState, active.guests, localKeepsItself) { _, _, _, _, _ -> },
-            combine(active.diskHeld, checkpoints.state, combine(watches.running, watches.due, ::Pair), jobs.hold, active.upGuests) { _, _, _, _, _ -> }
+            combine(active.guest, statuses, active.localState, active.guests, localKeepsItself) { _, _, _, _, _ -> },
+            combine(active.diskHeld, checkpoints.state, combine(watches.running, watches.states, watches.due, ::Triple), jobs.hold, active.upGuests) { _, _, _, _, _ -> }
         ) { _, _ -> noticeNow() }
             .stateIn(scope, SharingStarted.Eagerly, noticeNow())
 
@@ -96,9 +100,8 @@ internal class ServiceKeeper(
 
     init {
         scope.launch {
-            combine(active.localOwnProcess, active.guests, active.guest, status, wakeHolders) { own, guests, guest, st, holders ->
-                val local = guest is GuestRecord.Local
-                if (own) hostNotice(guests.first(), st, local, holders?.takeIf { local }?.let(::wakeText)) else null
+            combine(active.localOwnProcess, active.guests, active.guest, statuses, wakeHolders) { own, guests, guest, statuses, holders ->
+                if (own) hostNotice(guests.first(), statuses.getValue(GuestRecord.LOCAL_ID), holders?.takeIf { guest is GuestRecord.Local }?.let(::wakeText)) else null
             }.filterNotNull().distinctUntilChanged().collect(engines::tellHosts)
         }
         scope.launch {
@@ -112,24 +115,19 @@ internal class ServiceKeeper(
     }
 
     private fun noticeNow(): VmNotice {
-        val current = active.guest.value
+        val front = active.guest.value.id
         val up = active.upGuests.value
-        val othersConnected = active.guests.value
-            .filterIsInstance<GuestRecord.Remote>()
-            .filter { it.id != current.id && it.id in up }
-            .map { it.name }
+        val here = active.guests.value.filter { if (it is GuestRecord.Local) active.localState.value.up() && !localKeepsItself.value else it.id in up || (it.id == front && active.state.value.up()) }
+        fun host(g: GuestRecord, watch: String? = null) = NoticeHost(g.id, g.name, statuses.value[g.id] ?: GuestStatus(VmPhase.Stopped, boots = g is GuestRecord.Local), watch)
         val notice = vmNotice(
-            current,
-            status.value,
-            active.localState.value,
-            active.guests.value.first().name,
-            localKeepsItself.value,
+            here.map(::host),
+            front,
+            vmName = active.guests.value.first().name,
+            watched = watches.running.value.map { host(it, watchLine(watches.states.value[it.id], sessions = null)) },
             work = diskWork(),
-            watching = watches.running.value.map { it.name },
-            job = jobs.hold.value,
-            othersConnected = othersConnected
+            job = jobs.hold.value
         )
-        // [status] follows the engine a moment late: a VM just started again must keep the service that kept its disk's work.
+        // What's up is told a moment late: a VM just started again must keep the service that kept its disk's work.
         return if (notice.off && mainKeeps()) notice.copy(off = false) else notice
     }
 

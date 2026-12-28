@@ -31,10 +31,10 @@ class SetupService : ForegroundKeeper() {
         val now = setup.value as? ManagedFeature.Setup.Working
         val builder = Notification.Builder(this, VM_CHANNEL)
             .setSmallIcon(R.drawable.ic_pocketnix)
-            .setContentTitle(getString(R.string.app_name))
+            .setContentTitle("Setting up the VM")
             .setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE))
-        if (now == null) return builder.setContentText("Setting up…").setProgress(0, 0, true).build()
+        if (now == null) return builder.setProgress(0, 0, true).build()
         // Notification progress takes an int, and these are many GiB of bytes.
         val total = (now.total shr MIB_SHIFT).toInt()
         val done = (now.done shr MIB_SHIFT).toInt()

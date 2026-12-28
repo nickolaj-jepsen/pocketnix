@@ -1,12 +1,14 @@
 package dev.nickolaj.pocketnix
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.guestUri
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.gui.GuiWindowActivity
 import dev.nickolaj.pocketnix.gui.validAppId
@@ -26,13 +28,17 @@ class ControlActivity : Activity() {
         super.onCreate(savedInstanceState)
         when (intent?.action) {
             ACTION_START -> {
-                start(intent)
+                val guest = intent.getStringExtra(EXTRA_GUEST)
+                if (guest == null) start(intent) else named(guest, vm::startGuest)
                 if (intent.getBooleanExtra(EXTRA_OPEN, true)) {
                     startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             }
 
-            ACTION_STOP -> vm.stop()
+            ACTION_STOP -> {
+                val guest = intent.getStringExtra(EXTRA_GUEST)
+                if (guest == null) vm.stop() else named(guest, vm::stopGuest)
+            }
 
             // Debug builds: what a pin does, for an app-list entry id.
             ACTION_LAUNCH -> if (BuildConfig.DEBUG) {
@@ -65,6 +71,10 @@ class ControlActivity : Activity() {
             else -> Log.w(TAG, "unknown action ${intent?.action}")
         }
         finish()
+    }
+
+    private fun named(guest: String, act: (String) -> Unit) {
+        if (vm.guests.value.any { it.id == guest }) act(guest) else Log.w(TAG, "no guest '$guest'")
     }
 
     private fun addRemote(intent: Intent) {
@@ -147,7 +157,7 @@ class ControlActivity : Activity() {
         /** ADD_REMOTE: pin the host key a first connection shows, unasked. */
         const val EXTRA_TRUST = "trust"
 
-        /** GUEST: the id of the guest to switch to. */
+        /** GUEST: the id of the guest to switch to. START, whose knobs are then left out, and STOP: the one to act on in place of the one in front. */
         const val EXTRA_GUEST = "guest"
 
         /** [raw], the port extra as sent, or the default without one; a port that's no number stays invalid. */
@@ -173,5 +183,13 @@ class ControlActivity : Activity() {
 
         /** START opens the app afterwards unless false (the Quick Settings tile). */
         const val EXTRA_OPEN = "open"
+
+        /** Starts [guest] and leaves the app where it is. */
+        fun startIntent(context: Context, guest: String): Intent = Intent(context, ControlActivity::class.java)
+            .setAction(ACTION_START)
+            .setData(guestUri(guest))
+            .putExtra(EXTRA_GUEST, guest)
+            .putExtra(EXTRA_OPEN, false)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

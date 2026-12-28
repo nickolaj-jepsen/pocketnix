@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.service.NoticeHost
 import dev.nickolaj.pocketnix.service.vmNotice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,18 +57,13 @@ class JobNoticesTest {
         assertEquals("It runs again when the phone is charging.", jobNotice("backup", JobEnd.Interrupted(backup.copy(unmetered = false)))!!.text)
     }
 
-    private val local = GuestRecord.Local("phone", "avf")
-    private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "desk.lan", 9100, "", "", null)
-
     @Test
     fun theServicesNoticeNamesTheJobAndStays() {
-        val off = vmNotice(local, GuestStatus(VmPhase.Stopped, boots = true), VmState.Stopped, "phone", job = "job backup")
+        val off = vmNotice(emptyList(), GuestRecord.LOCAL_ID, "phone", job = "job backup")
         assertFalse("before the boot and after the stop", off.off)
-        assertTrue(off.text, "job backup" in off.text)
-        val behind = vmNotice(desk, GuestStatus(VmPhase.Stopped, boots = false), VmState.Running, "phone", localKeepsItself = true, job = "job backup")
-        assertFalse(behind.off)
+        assertTrue(off.title, "job backup" in off.title)
+        val desk = NoticeHost("desk", "Desk", GuestStatus(VmPhase.Running(null), boots = false))
+        val behind = vmNotice(listOf(desk), "desk", "phone", job = "job backup")
         assertTrue(behind.text, "job backup on phone" in behind.text)
-        val itself = vmNotice(local, GuestStatus(VmPhase.Booting, boots = true), VmState.Running, "phone", localKeepsItself = true, job = "job backup")
-        assertEquals("Running the job backup", itself.text)
     }
 }

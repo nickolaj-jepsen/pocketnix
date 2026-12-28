@@ -26,9 +26,10 @@ class VmHostTest {
     private fun start() = host.start(engine.id, settings.parcel())
 
     private fun notice(wake: String?) = HostNoticeParcel().also {
+        it.title = "VM running"
         it.text = "Phone: running"
         it.name = "Phone"
-        it.stoppable = true
+        it.stop = "Stop"
         it.wake = wake
     }
 

@@ -4,7 +4,9 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.GuestJob
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.service.HostStop
 import dev.nickolaj.pocketnix.service.VmHostService
 import dev.nickolaj.pocketnix.service.VmService
 import dev.nickolaj.pocketnix.vmproc.HostedVm
@@ -95,7 +97,8 @@ class KeepersTest {
         connect()
         assertEquals(setOf(VmHostService::class.java, VmService::class.java), rig.keepers.toSet())
         awaitOff(false)
-        rig.await("the VM's own word of it") { avf.host.notice.value?.run { !stoppable && "still running" in text } == true }
+        rig.await("the VM's own word of it") { avf.host.notice.value?.run { stop != null && title.startsWith("VM ") } == true }
+        assertTrue("which this one leaves to it", rig.vm.notice.value.run { stops.none { it.id == GuestRecord.LOCAL_ID } && "VM" !in title })
         rig.onMain { rig.vm.stop() }
         awaitOff(true)
         assertEquals("the VM runs on", VmState.Running, avf.engine.state.value)
@@ -115,7 +118,7 @@ class KeepersTest {
         }
         awaitOff(false)
         assertEquals(listOf(VmService::class.java), rig.keepers.toList())
-        assertFalse(rig.vm.notice.value.stoppable)
+        assertEquals(emptyList<HostStop>(), rig.vm.notice.value.stops)
         free.complete(Unit)
         awaitOff(true)
         assertFalse(rig.vm.active.diskHeld.value)
