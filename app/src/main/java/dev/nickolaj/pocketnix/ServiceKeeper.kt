@@ -68,8 +68,8 @@ internal class ServiceKeeper(
     /** [VmService] has said that it runs since the last [startService]. */
     private val serviceRuns = MutableStateFlow(false)
 
-    /** Android showed the app's notifications as it was last in front. */
-    private var notified = true
+    /** Android showed the app's notifications as it was last in front; false until then, as a service may have started with them off. */
+    private var notified = false
 
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =

@@ -130,4 +130,13 @@ class WatchServiceTest {
         rig.onMain { rig.vm.retryService(notifies = true) }
         assertEquals("a notification swiped away stays away", 2, rig.keepers.size)
     }
+
+    /** The app started behind the screen, as at boot, so nothing here saw the notifications off. */
+    @Test
+    fun theServiceStartsAgainAsTheAppFirstComesToTheFront() {
+        watch()
+        rig.await("the service") { rig.keepers.size == 1 }
+        rig.onMain { rig.vm.retryService(notifies = true) }
+        assertEquals(2, rig.keepers.size)
+    }
 }
