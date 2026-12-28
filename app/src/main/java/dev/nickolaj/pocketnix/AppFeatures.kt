@@ -338,7 +338,7 @@ internal class AppFeatures(
     fun guestData(): GuestData = AndroidGuestData(app, folders)
 
     /** Why a switch must wait now: a setup makes the local guest's disk and then starts it. */
-    fun switchBlocker(): String? = "A setup is under way; switch guests when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
+    fun switchBlocker(): String? = "A setup is under way; switch hosts when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
 
     /** Why the disk mustn't be copied or replaced by a checkpoint now: a setup makes one of its own. */
     fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }

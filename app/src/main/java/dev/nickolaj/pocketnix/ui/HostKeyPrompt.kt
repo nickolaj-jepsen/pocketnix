@@ -101,7 +101,7 @@ internal fun HostKeyDialog(refusal: HostKeyRefusal, address: String, onConfirm: 
                 } else {
                     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = colors.errorContainer) {
                         Text(
-                            "$address shows another host key than the one you confirmed. A reinstalled machine, or a guest edited to point at another machine, does that. So does someone intercepting the connection.",
+                            "$address shows another host key than the one you confirmed. A reinstalled machine, or an address changed to another machine's, does that. So does someone intercepting the connection.",
                             Modifier.padding(12.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onErrorContainer

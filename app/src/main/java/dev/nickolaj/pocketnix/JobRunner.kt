@@ -469,7 +469,7 @@ class JobRunner(
                 launch {
                     if (withTimeoutOrNull(REACH_LATES * engine.agentLateMs) { accepted.await() } == null) {
                         silent = true
-                        end.complete(if (run.asked) JobEnd.CutOff else JobEnd.NotStarted("The guest's agent didn't answer."))
+                        end.complete(if (run.asked) JobEnd.CutOff else JobEnd.NotStarted("The VM didn't answer."))
                     } else {
                         delay(run.job.limitMs + waits.overrunMs)
                         silent = true
@@ -512,7 +512,7 @@ class JobRunner(
         private suspend fun ask(run: Run, link: ControlChannel.Link, accepted: CompletableDeferred<Unit>): JobEnd? {
             // Then the unit may have run, whatever the agent of now knows of it.
             val before = run.asked
-            if (link is ControlChannel.Link.Refused) return if (before) JobEnd.CutOff else JobEnd.NotStarted("The guest's agent refused: ${link.reason}")
+            if (link is ControlChannel.Link.Refused) return if (before) JobEnd.CutOff else JobEnd.NotStarted("The VM refused pocketnix: ${link.reason}")
             if (link !is ControlChannel.Link.Up) return null
             if (before) {
                 // It rebooted with nobody looking.
@@ -529,7 +529,7 @@ class JobRunner(
                 accepted.complete(Unit)
                 null
             } catch (e: AgentException) {
-                if (before || accepted.isCompleted) JobEnd.CutOff else JobEnd.NotStarted(e.message ?: "The guest's agent refused.")
+                if (before || accepted.isCompleted) JobEnd.CutOff else JobEnd.NotStarted(e.message ?: "The VM refused it.")
             }
         }
 

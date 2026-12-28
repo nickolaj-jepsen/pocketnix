@@ -144,7 +144,15 @@ class LauncherHeaderTest {
         assertEquals(listOf("Boot menu"), h.banners.single().actions.map { it.label })
         val off = header(VmPhase.Stopped, boots = false, banners = listOf(Banner(BANNER_NOT_CONNECTED, "off", listOf(UiAction("Connect") {}))))
         assertEquals("Connect", off.start)
-        assertEquals(emptyList<UiAction>(), off.banners.single().actions)
+        assertEquals("the page says it all", emptyList<Banner>(), off.banners)
+    }
+
+    /** The page has no button of its own then. */
+    @Test
+    fun aMachineThatDoesntAnswerKeepsItsTryAgain() {
+        val h = header(VmPhase.AgentLate, boots = false, banners = listOf(Banner(BANNER_AGENT_LATE, "late", listOf(UiAction("Try again") {}))))
+        assertNull(h.start)
+        assertEquals(listOf("Try again"), h.banners.single().actions.map { it.label })
     }
 
     @Test

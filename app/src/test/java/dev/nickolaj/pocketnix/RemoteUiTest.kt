@@ -101,7 +101,7 @@ class RemoteUiTest {
         rig.jobs.allowed = false
         declare("backup")
         rig.await("the question") { asksForJobs() != null }
-        rig.onMain { asksForJobs()!!.actions.first { it.label == "Not now" }.run() }
+        rig.onMain { asksForJobs()!!.actions.first { it.label == "Don't run them" }.run() }
         rig.await("the answer taken") { asksForJobs() == null }
         rig.onMain { rig.vm.jobs.repair() }
         assertEquals(null, rig.onMain { asksForJobs() })
@@ -112,9 +112,9 @@ class RemoteUiTest {
     /** The guest names them, and the banner covers the page. */
     @Test
     fun aGuestWithManyJobsLeavesRoomForTheRest() {
-        val text = jobsBanner(List(5_000) { "job-$it" }).single().text
+        val text = jobsBanner("Pixel", List(5_000) { "job-$it" }).single().text
         assertTrue("${text.length}", text.length < 400)
-        assertTrue(text, text.endsWith("unrestricted battery use."))
+        assertTrue(text, text.startsWith("Pixel ") && text.endsWith("unrestricted battery use."))
     }
 
     @Test
@@ -141,9 +141,24 @@ class RemoteUiTest {
     @Test
     fun aLateAgentOnARemoteGetsNoBootAdvice() {
         val b = banners(VmPhase.AgentLate, remote).single { it.id == BANNER_AGENT_LATE }
-        assertEquals(listOf("Retry"), b.labels())
+        assertEquals(listOf("Try again"), b.labels())
         assertFalse(b.text, b.text.contains("console"))
         assertEquals(listOf("Console", "Boot menu"), banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }.actions.map { it.label })
+    }
+
+    /** Its owner put an agent on a machine, and none in the VM. */
+    @Test
+    fun aVmThatDoesntAnswerIsntToldOfAsAnAgent() {
+        val b = banners(VmPhase.AgentLate, local).single { it.id == BANNER_AGENT_LATE }
+        assertFalse(b.text, "agent" in b.text)
+        assertTrue(b.text, "console" in b.text && "boot menu" in b.text)
+    }
+
+    @Test
+    fun aRefusedServiceNamesWhatMayEnd() {
+        fun refused(capabilities: EngineCapabilities) = appBanners(true, true, VmPhase.Running("box"), capabilities).single { it.id == BANNER_SERVICE_REFUSED }.text
+        assertTrue(refused(local), "the VM" in refused(local))
+        assertTrue(refused(remote), "connection" in refused(remote) && "VM" !in refused(remote))
     }
 
     /** A drop looks the same as an agent that never ran, and neither is "connected". */
@@ -166,7 +181,7 @@ class RemoteUiTest {
         fun press(phase: VmPhase, label: String) = banners(phase, remote, start = { pressed += "start" }, retry = { pressed += "retry" }).single().actions.single { it.label == label }.run()
         press(VmPhase.Stopped, "Connect")
         press(VmPhase.Failed("x"), "Try again")
-        press(VmPhase.AgentLate, "Retry")
+        press(VmPhase.AgentLate, "Try again")
         assertEquals(listOf("start", "start", "retry"), pressed)
     }
 

@@ -105,7 +105,7 @@ same way.
   hosts, a tap opens a host switcher menu, with **Status** and **Hosts** at its end.
   On other pages the menu has the state. A VM that ran and whose agent is out of reach is
   **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
-- Banners, such as one about an agent that is late, lie over the top of the page in
+- Banners, such as one about a VM that isn't answering, lie over the top of the page in
   front. The launcher has them among its own content.
 - The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are
   at its top, for what a swipe down and one up on the bar do.

@@ -302,7 +302,7 @@ class ActiveGuest(
     fun anyUp(): Boolean = local.state.value.up() || engine.value.state.value.up() || remotes.values.any { it.engine.state.value.up() }
 
     /** Why a switch can't happen now, or null. */
-    fun switchBlocked(): String? = if (_diskHeld.value) "The VM's disk is busy; switch guests when it's done." else blocker()
+    fun switchBlocked(): String? = if (_diskHeld.value) "The VM's disk is busy; switch hosts when it's done." else blocker()
 
     /**
      * Makes guest [id] active. The old guest's tabs and windows end; a local VM
@@ -562,7 +562,7 @@ class ActiveGuest(
      */
     suspend fun holdDisk(claim: Boolean, work: suspend () -> Boolean) {
         check(!_diskHeld.value) { "The VM's disk is busy. Try again when that's done." }
-        check(guest.value is GuestRecord.Local) { "Another machine is the active guest. Switch to this phone's first." }
+        check(guest.value is GuestRecord.Local) { "Another host is in front. Go to ${store.local.name} first." }
         _diskHeld.value = true
         afterHold = null
         var bootable = true

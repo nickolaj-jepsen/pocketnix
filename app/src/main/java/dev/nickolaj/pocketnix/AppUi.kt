@@ -76,7 +76,7 @@ const val BANNER_JOBS = "app.jobs"
 /** The label of what opens the console, in the menu and on a banner. */
 internal const val ACTION_CONSOLE = "Console"
 
-/** What starts a guest whose last start failed, and what connects a machine. */
+/** What starts a guest whose last start failed or dials a machine again, and what connects one. */
 internal const val ACTION_TRY_AGAIN = "Try again"
 internal const val ACTION_CONNECT = "Connect"
 
@@ -137,15 +137,15 @@ internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}
     }
 }
 
-/** Asks for what [jobs], the local guest's, can't be started without; none without any. */
-internal fun jobsBanner(jobs: List<String>, allow: () -> Unit = {}, decline: () -> Unit = {}): List<Banner> = if (jobs.isEmpty()) {
+/** Asks for what [jobs], those of the local [guest], can't be started without; none without any. */
+internal fun jobsBanner(guest: String, jobs: List<String>, allow: () -> Unit = {}, decline: () -> Unit = {}): List<Banner> = if (jobs.isEmpty()) {
     emptyList()
 } else {
     listOf(
         Banner(
             BANNER_JOBS,
-            "This guest has jobs to start it for: ${peerText(jobs.joinToString())}. Android allows that only with unrestricted battery use.",
-            listOf(UiAction("Allow", allow), UiAction("Not now", decline)),
+            "$guest has jobs to start it for: ${peerText(jobs.joinToString())}. Android allows that only with unrestricted battery use.",
+            listOf(UiAction("Allow", allow), UiAction("Don't run them", decline)),
             tone = BannerTone.ACCENT
         )
     )
@@ -182,14 +182,14 @@ internal fun appBanners(
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
         add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals.", listOfNotNull(start?.let { UiAction(ACTION_CONNECT, it) })))
     }
-    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android may end the VM when you leave the app.", tone = BannerTone.ERROR))
+    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android may end ${if (capabilities.power) "the VM" else "this connection"} when you leave the app.", tone = BannerTone.ERROR))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {
-            add(Banner(BANNER_AGENT_LATE, "The agent hasn't answered. A generation that won't boot? The console shows the boot.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
+            add(Banner(BANNER_AGENT_LATE, "The VM started but isn't answering. The console shows what it's doing. If a change broke it, the boot menu starts an older generation.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
-            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction("Retry", retry)), tone = BannerTone.ERROR))
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction(ACTION_TRY_AGAIN, retry)), tone = BannerTone.ERROR))
         }
     }
 }
@@ -303,7 +303,7 @@ class AppUi(
     }
 
     private val jobsBanner = combine(vm.jobs.asking, vm.active.guest) { jobs, guest ->
-        jobsBanner(jobs.takeIf { guest is GuestRecord.Local }.orEmpty(), ::askForBattery, vm.jobs::decline)
+        jobsBanner(guest.name, jobs.takeIf { guest is GuestRecord.Local }.orEmpty(), ::askForBattery, vm.jobs::decline)
     }
 
     override val banners: StateFlow<List<Banner>> = combine(ownBanners, vm.checkpoints.state, jobsBanner) { own, checkpoint, jobs ->
