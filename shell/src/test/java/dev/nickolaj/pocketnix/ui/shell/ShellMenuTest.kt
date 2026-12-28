@@ -48,7 +48,7 @@ class ShellMenuTest {
     @Test
     fun whatIsForScriptsAloneIsNotDrawn() {
         val all = app + entry("reopen").copy(scripted = true)
-        assertEquals(listOf("console", "guests"), shellMenu(emptyList(), all, "phone").first().children.map { it.label })
+        assertEquals(listOf("console", "reboot"), shellMenu(emptyList(), all, "phone").first().children.map { it.label })
     }
 
     @Test
