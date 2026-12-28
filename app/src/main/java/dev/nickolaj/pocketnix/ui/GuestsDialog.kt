@@ -210,10 +210,10 @@ private fun HostCard(
             StatusDot(summary?.status?.light ?: Light.OFF, sizeDp = 10)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(guest.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(guest.name, Modifier.weight(1f, fill = false), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (focused) {
                         Surface(shape = RoundedCornerShape(8.dp), color = colors.primary) {
-                            Text("Current", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = colors.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text("Current", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = colors.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
                     }
                     if ((summary?.attention ?: 0) > 0 && !focused) {
