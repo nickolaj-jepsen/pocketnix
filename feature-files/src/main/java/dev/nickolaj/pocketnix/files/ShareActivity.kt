@@ -27,7 +27,7 @@ class ShareActivity :
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // A rotation recreates the activity: the share already ran.
+        // By a change the manifest leaves to Android; the share may have gone out already.
         if (savedInstanceState != null) {
             finish()
             return
@@ -40,7 +40,7 @@ class ShareActivity :
         }
         val targets = shareTargets()
         if (targets.isEmpty()) {
-            Toast.makeText(this, "Start the VM in pocketnix first", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Nothing is running or connected. Open pocketnix, then share again.", Toast.LENGTH_LONG).show()
             finish()
             return
         }
@@ -49,11 +49,9 @@ class ShareActivity :
             sendTo(guest, feature, uris, text)
             return
         }
-        val focusedId = featureHost.guest.value.id
-        val labels = targets.map { (g, _) -> if (g.id == focusedId) "${g.name} (active)" else g.name }.toTypedArray()
         dialog = AlertDialog.Builder(this)
-            .setTitle("Share to")
-            .setItems(labels) { _, which ->
+            .setTitle("Send to")
+            .setItems(targets.map { (g, _) -> g.name }.toTypedArray()) { _, which ->
                 val (guest, feature) = targets[which]
                 sendTo(guest, feature, uris, text)
             }
@@ -95,8 +93,8 @@ class ShareActivity :
             }
             runOnUiThread {
                 val msg = result.fold(
-                    { reply -> peerText(reply).let { p -> if (uris.size > 1) "Shared ${uris.size} files to $to: ${File(p).parent}" else "Shared to $to: $p" } },
-                    { e -> "Share failed: ${peerText(e.message.orEmpty())}" }
+                    { reply -> peerText(reply).let { p -> if (uris.size > 1) "Sent ${uris.size} files to $to: ${File(p).parent}" else "Sent to $to: $p" } },
+                    { e -> "Couldn't send to $to: ${peerText(e.message.orEmpty())}" }
                 )
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 finish()

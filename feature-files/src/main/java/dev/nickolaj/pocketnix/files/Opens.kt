@@ -89,7 +89,7 @@ class Opens(
         if (chosen) {
             starter.startChosen({ c -> intent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }, what)
         } else {
-            startOrNotify("Open from ${host()}", what) { c -> chooser(intent(c)) }
+            startOrNotify("Open from ${host()}", what) { c -> chooser(intent(c), "Open from ${host()}") }
         }
     }
 
@@ -137,7 +137,8 @@ class Opens(
         const val SHARE_KEEP_MS = 24 * 60 * 60 * 1000L
         const val SHARE_KEEP_FILES = 10
 
-        fun chooser(intent: Intent): Intent = Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        /** Android ignores the [title] of a share. */
+        fun chooser(intent: Intent, title: String? = null): Intent = Intent.createChooser(intent, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         fun documentUri(c: Context, path: String, guest: String? = null): Uri = DocumentsContract.buildDocumentUri(GuestDocumentsProvider.authority(c), GuestDocumentsProvider.docId(guest ?: c.featureHost.guest.value.id, path))
 

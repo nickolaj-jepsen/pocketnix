@@ -7,43 +7,25 @@ import android.provider.OpenableColumns
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.featureOf
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 
-internal const val ANOTHER_GUEST = "This request is another guest's; switch to it in pocketnix"
-
 /**
  * The phone's half of a guest's pick or save (go/internal/protocol/transfers.go),
- * once the user has answered Android's document picker ([PickerActivity]).
- *
- * A ref means something only to the guest that asked: while another is
- * active, every operation throws [IOException] and nothing reaches a guest.
+ * once the user has answered Android's document picker ([PickerActivity]):
+ * over the [control] and [files] of the guest that asked, as a ref means
+ * something only to that one ([transfersOf]).
  */
-class Transfers(
-    private val context: Context,
-    private val control: ControlChannel,
-    private val files: () -> GuestFiles?,
-    /** The guest that asked. */
-    private val guest: String?,
-    private val activeGuest: () -> String
-) {
-    val forActiveGuest: Boolean get() = guest == activeGuest()
-
-    private fun requireActiveGuest() {
-        if (!forActiveGuest) throw IOException(ANOTHER_GUEST)
-    }
-
-    private fun agentFiles() = files() ?: throw IOException("the VM isn't running")
-
+class Transfers(private val context: Context, private val control: ControlChannel, private val files: GuestFiles) {
     /** Sends the picked [uris] for the pick [ref], then ends it. Blocks. */
     fun picked(ref: String, uris: List<Uri>) {
-        requireActiveGuest()
-        val f = agentFiles()
         try {
-            for (uri in uris) withSize(context, uri) { name, size, input -> f.share(name, size, input, ref) }
+            for (uri in uris) withSize(context, uri) { name, size, input -> files.share(name, size, input, ref) }
         } catch (e: Exception) {
             done(ref, error = e.message ?: e.toString())
             throw e
@@ -54,21 +36,18 @@ class Transfers(
     /** Writes the save [ref] to [uri], a document just created for it. Blocks. */
     fun saveTo(ref: String, uri: Uri) {
         try {
-            requireActiveGuest()
-            agentFiles().fetch(ref) { _, _, input ->
+            files.fetch(ref) { _, _, input ->
                 val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("can't write $uri")
                 out.use { input.copyTo(it, GuestFiles.COPY_BUFFER) }
             }
         } catch (e: Exception) {
-            // The picker made the document: don't leave it empty.
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            discard(context, uri)
             throw e
         }
     }
 
     /** Ends the pick or save [ref] without files: the user backed out. Blocks. */
     fun cancel(ref: String) {
-        requireActiveGuest()
         done(ref, cancelled = true)
     }
 
@@ -80,6 +59,11 @@ class Transfers(
     }
 
     companion object {
+        /** Deletes [uri], which the picker made for a save that didn't come: it would stay, empty. Blocks. */
+        internal fun discard(context: Context, uri: Uri) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+        }
+
         /** The clip provider's authority: guest copies and long shared texts, from the cache. */
         fun clipAuthority(context: Context) = "${context.packageName}.clipboard"
 
@@ -90,6 +74,12 @@ class Transfers(
             return w == t || w == "*/*" || (w.endsWith("/*") && t.startsWith(w.dropLast(1)))
         }
     }
+}
+
+/** The [Transfers] of [guest], or null while it's away: nobody else gets its answer. */
+internal fun FeatureHost.transfersOf(guest: String, context: Context): Transfers? {
+    val feature = featureOf<FilesFeature>(guest) ?: return null
+    return Transfers(context, feature.control() ?: return null, feature.files() ?: return null)
 }
 
 /**

@@ -7,10 +7,11 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.featureHost
-import dev.nickolaj.pocketnix.core.featureOf
-import dev.nickolaj.pocketnix.core.requireFeature
+import dev.nickolaj.pocketnix.core.guestLifecycle
+import dev.nickolaj.pocketnix.core.peerText
 import org.json.JSONObject
 
 /**
@@ -21,6 +22,7 @@ import org.json.JSONObject
 class PickerActivity :
     Activity(),
     Helper {
+    private val guest get() = intent.getStringExtra(EXTRA_GUEST).orEmpty()
     private val ref get() = intent.getStringExtra(EXTRA_REF).orEmpty()
     private val pick get() = intent.getStringExtra(EXTRA_KIND) == "pick"
     private var answered = false
@@ -30,12 +32,7 @@ class PickerActivity :
         answered = savedInstanceState?.getBoolean(STATE_ANSWERED) ?: false
         // Recreated (a rotation): the picker is up already, and its result comes here.
         if (savedInstanceState != null) return
-        if (!transfers().forActiveGuest) {
-            answered = true
-            Toast.makeText(this, ANOTHER_GUEST, Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
+        if (transfers() == null) return away()
         val doc = if (pick) {
             val types = intent.getStringArrayExtra(EXTRA_TYPES).orEmpty()
             Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -72,13 +69,23 @@ class PickerActivity :
         val transfers = transfers()
         val ref = ref
         val pick = pick
+        if (transfers == null) {
+            if (pick) return away()
+            // Before the end of this activity, and of its right to that document.
+            Thread({
+                Transfers.discard(applicationContext, uris.first())
+                runOnUiThread(::away)
+            }, "transfer").start()
+            return
+        }
+        val name = record()?.name.orEmpty()
         Thread({
             val result = runCatching { if (pick) transfers.picked(ref, uris) else transfers.saveTo(ref, uris.first()) }
             result.exceptionOrNull()?.let { Log.w(TAG, "transfer $ref: ${it.message}") }
             runOnUiThread {
                 val msg = result.fold(
-                    { if (pick) "Sent ${uris.size} file${if (uris.size == 1) "" else "s"} to the guest" else "Saved" },
-                    { e -> "${if (pick) "Pick" else "Save"} failed: ${e.message}" }
+                    { if (pick) "Sent ${uris.size} file${if (uris.size == 1) "" else "s"} to $name" else "Saved from $name" },
+                    { e -> "Couldn't ${if (pick) "send to" else "save from"} $name: ${peerText(e.message.orEmpty())}" }
                 )
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 finish()
@@ -94,18 +101,20 @@ class PickerActivity :
 
     private fun cancel() {
         answered = true
-        val transfers = transfers()
+        val transfers = transfers() ?: return
         val ref = ref
         Thread({ runCatching { transfers.cancel(ref) }.onFailure { Log.w(TAG, "cancel $ref: ${it.message}") } }, "transfer").start()
     }
 
-    private fun transfers(): Transfers {
-        val target = intent.getStringExtra(EXTRA_GUEST)
-        val feature = target?.let { featureHost.featureOf<FilesFeature>(it) } ?: requireFeature<FilesFeature>()
-        val control = feature.control() ?: featureHost.control
-        // A connected target guest can still receive its pick/save even when another workspace is focused.
-        val resolvedGuest = { if (target != null && featureHost.featureOf<FilesFeature>(target)?.files() != null) target else featureHost.guest.value.id }
-        return Transfers(applicationContext, control, feature::files, target, resolvedGuest)
+    private fun transfers(): Transfers? = featureHost.transfersOf(guest, applicationContext)
+
+    private fun record(): GuestRecord? = guestLifecycle.guests.value.find { it.id == guest }
+
+    /** Ends it without an answer: the guest that asked can't be told. */
+    private fun away() {
+        answered = true
+        Toast.makeText(this, awayText(record(), then = " and ask again"), Toast.LENGTH_LONG).show()
+        finish()
     }
 
     companion object {

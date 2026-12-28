@@ -5,18 +5,18 @@ import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.FeatureHarness
-import java.io.IOException
+import dev.nickolaj.pocketnix.core.GuestRecord
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** A pick or save of one guest, answered with another guest active, reaches neither. */
+/** A pick or save is answered to the guest that asked, and to no other. */
 class TransfersTest {
     private val harness = FeatureHarness()
     private val requests = LinkedBlockingQueue<JSONObject>()
@@ -37,34 +37,37 @@ class TransfersTest {
         agent.close()
     }
 
-    private val up by lazy {
-        harness.control.start(agent.dialer)
-        harness.awaitUp()
+    private val host by lazy {
+        val opens = Opens(MutableStateFlow(true), NoStarter, { null }) { "" }
+        val phone = object : FilesPhone {
+            override fun rootsChanged() {}
+            override fun retryUploads(guest: GuestRecord, files: GuestFiles) {}
+        }
+        val feature = FilesFeature(opens, "test", phone)
+        harness.start(agent.dialer, listOf(feature)).also { harness.awaitTrue("the feature to attach") { feature.files() != null } }
     }
 
-    private fun transfers(guest: String?, active: String = "desk"): Transfers {
-        up
-        return Transfers(ContextWrapper(null), harness.control, { GuestFiles(agent.dialer, "test") }, guest) { active }
+    private object NoStarter : Starter {
+        override fun start(intent: IntentOf): Boolean = false
+        override fun notice(title: String, body: String, intent: IntentOf) {}
+        override fun startChosen(intent: IntentOf, what: String) {}
     }
+
+    private fun transfersOf(guest: String): Transfers? = host.transfersOf(guest, ContextWrapper(null))
 
     @Test
-    fun anAnswerForTheActiveGuestReachesIt() {
-        val t = transfers("desk")
-        assertTrue(t.forActiveGuest)
-        t.cancel("r1")
+    fun anAnswerReachesTheGuestThatAsked() {
+        transfersOf(GuestRecord.LOCAL_ID)!!.cancel("r1")
         val done = requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!
         assertEquals(Wire.TYPE_GUEST_DONE, done.getString("type"))
         assertEquals("r1", done.getString("ref"))
     }
 
     @Test
-    fun anAnswerForAnotherGuestReachesNobody() {
-        val t = transfers("local")
-        assertFalse(t.forActiveGuest)
-        assertThrows(IOException::class.java) { t.cancel("r1") }
-        assertThrows(IOException::class.java) { t.picked("r1", emptyList()) }
-        // Requests keep their order on the stream, so this arriving first means nothing went before it.
-        transfers("desk").cancel("sentinel")
-        assertEquals("sentinel", requests.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)!!.getString("ref"))
+    fun anAnswerForAGuestThatsAwayReachesNobody() {
+        assertNotNull(transfersOf(GuestRecord.LOCAL_ID))
+        assertNull("the one in front isn't who asked", transfersOf("desk"))
+        harness.stopGuest()
+        assertNull(transfersOf(GuestRecord.LOCAL_ID))
     }
 }
