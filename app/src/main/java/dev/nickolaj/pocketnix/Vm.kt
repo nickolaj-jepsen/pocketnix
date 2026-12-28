@@ -13,6 +13,7 @@ import dev.nickolaj.pocketnix.agent.WakeHolder
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppForeground
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.Features
@@ -21,6 +22,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.Shell
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -589,11 +591,20 @@ class Vm internal constructor(
     /** The VM's own part of the main screen. */
     val appUi = AppUi(this, app, scope, ::checkpointBlocked)
 
+    /** What the VM's [ManagedFeature] asks or failed at, for a main screen with another host in front. */
+    private val fromTheVm = object : NoFeatureUi() {
+        override val banners: StateFlow<List<Banner>> = combine(localSession.parts.managed.ui!!.banners, localSession.record) { banners, local ->
+            bannersElsewhere(local.name, banners) { appUi.switchTo(local.id, connect = false) }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }
+
+    private fun uisWith(front: GuestSession) = if (front === localSession) front.featureUis else front.featureUis + fromTheVm
+
     /** The main screen's state: the VM's and the focused session's feature contributions. */
     val ui = MainUi.dynamic(
         scope,
         appUi,
-        _currentSession.map { it.featureUis }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.featureUis),
+        _currentSession.map(::uisWith).stateIn(scope, SharingStarted.Eagerly, uisWith(_currentSession.value)),
         mainUiOrder
     )
 

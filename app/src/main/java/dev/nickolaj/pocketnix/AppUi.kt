@@ -182,6 +182,11 @@ internal fun unseenBanner(guest: String?, turnOn: () -> Unit = {}, notNow: () ->
     guest?.let { Banner(BANNER_NOTIFICATIONS_OFF, "Notifications are off: $it asked something you couldn't see.", listOf(UiAction("Turn on", turnOn), UiAction("Not now", notNow)), tone = BannerTone.ACCENT) }
 )
 
+/** Those of [guest]'s [banners] that wait for someone, for another host's screen: they name it, and [show] goes to it. */
+internal fun bannersElsewhere(guest: String, banners: List<Banner>, show: () -> Unit): List<Banner> = banners
+    .filter { it.tone != BannerTone.NEUTRAL }
+    .map { it.copy(text = "$guest: ${it.text}", actions = listOf(UiAction("Show", show))) }
+
 /** What the app says of the active guest, beside a feature's. */
 internal fun appBanners(
     serviceRefused: Boolean,

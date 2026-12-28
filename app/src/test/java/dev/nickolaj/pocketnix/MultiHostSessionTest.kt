@@ -1,5 +1,7 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.agent.FakeAgent
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
@@ -7,6 +9,8 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import java.nio.file.Files
@@ -15,6 +19,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -162,6 +167,37 @@ class MultiHostSessionTest {
             }
         }
         assertFalse(readLocalWhileBackground)
+    }
+
+    @Test
+    fun whatTheVmFailedAtShowsWithAMachineInFront() {
+        FakeAgent { c ->
+            if (c.hello.optString("stream") != Wire.STREAM_CONTROL) return@FakeAgent
+            c.send(JSONObject().put("type", Wire.TYPE_CONFIG).put("managed", JSONObject().put("flake", "/etc/nixos")))
+            c.send(JSONObject().put("type", Wire.TYPE_UPDATES).put("state", "idle"))
+            while (true) {
+                val req = c.readJson() ?: break
+                c.send(JSONObject().put("type", Wire.TYPE_ERROR).put("id", req.optInt("id")).put("message", "no room left"))
+            }
+        }.use { agent ->
+            VmRig(files, agent.dialer).use { rig ->
+                rig.boot()
+                fun shown() = rig.vm.ui.banners.value.singleOrNull { it.id == BANNER_UPDATES }
+                rig.await("the VM's config") { rig.vm.control.config.value?.managedFlake != null && rig.vm.control.updates.value != null }
+                rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+                rig.awaitUp()
+                assertNull(rig.onMain { shown() })
+
+                rig.onMain { rig.vm.featureOf(GuestRecord.LOCAL_ID, ManagedFeature::class)!!.startUpdate() }
+                rig.await("the VM's failure") { shown() != null }
+                val banner = rig.onMain { shown()!! }
+                assertTrue(banner.text, banner.text.startsWith("Phone VM: ") && "no room left" in banner.text)
+
+                rig.onMain { banner.actions.single().run() }
+                rig.await("the VM") { rig.vm.active.guest.value.id == GuestRecord.LOCAL_ID }
+                rig.await("its own banner") { shown()?.text?.startsWith("Phone VM") == false }
+            }
+        }
     }
 
     @Test
