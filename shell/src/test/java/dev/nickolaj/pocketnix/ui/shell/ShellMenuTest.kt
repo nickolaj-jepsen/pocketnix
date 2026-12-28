@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.coreui.MenuAction
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -11,7 +12,7 @@ class ShellMenuTest {
 
     private val app = listOf(entry("console"), entry("reboot"), entry("hosts", appWide = true), entry("settings", appWide = true))
 
-    private val phone = entry("phone")
+    private val phone = MenuAction("phone", leaves = true)
 
     private fun menu(vararg page: String) = shellMenu(page.map(::entry), app, phone)
 
@@ -21,6 +22,7 @@ class ShellMenuTest {
         val menu = menu("Size", "Close")
         assertEquals(listOf("Size", "Close", "phone", "hosts", "settings"), menu.map { it.label })
         assertEquals(listOf("phone"), menu.filter { it.divided }.map { it.label })
+        assertEquals("the one with an arrow", listOf("phone"), menu.filter { it.leaves }.map { it.label })
     }
 
     @Test
@@ -56,10 +58,10 @@ class ShellMenuTest {
     @Test
     fun theHostsRowHasItsStateInAWordOrTwo() {
         fun row(phase: VmPhase) = hostEntry("Phone VM", GuestStatus(phase, boots = true)) {}.label
-        assertEquals("Phone VM · Stopped", row(VmPhase.Stopped))
-        assertEquals("Phone VM · Booting", row(VmPhase.Booting))
-        assertEquals("Phone VM · Running", row(VmPhase.Running("nixos")))
-        assertEquals("Phone VM · Refused", row(VmPhase.Refused("a reason of any length")))
-        assertEquals("desk · Connected", hostEntry("desk", GuestStatus(VmPhase.Running("nixos"), boots = false)) {}.label)
+        assertEquals("Phone VM ·\u00A0Stopped", row(VmPhase.Stopped))
+        assertEquals("Phone VM ·\u00A0Booting", row(VmPhase.Booting))
+        assertEquals("Phone VM ·\u00A0Running", row(VmPhase.Running("nixos")))
+        assertEquals("Phone VM ·\u00A0Refused", row(VmPhase.Refused("a reason of any length")))
+        assertEquals("desk ·\u00A0Connected", hostEntry("desk", GuestStatus(VmPhase.Running("nixos"), boots = false)) {}.label)
     }
 }

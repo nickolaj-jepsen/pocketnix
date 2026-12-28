@@ -70,7 +70,7 @@ fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAc
                 } else {
                     null
                 },
-                trailingIcon = if (a.opens) {
+                trailingIcon = if (a.opens || a.leaves) {
                     { Canvas(Modifier.size(20.dp)) { chevronGlyph(colors.onSurfaceVariant, 90f) } }
                 } else {
                     null
