@@ -267,7 +267,7 @@ internal class AppFeatures(
     private val notifications = guestNotifications ?: GuestNotifications(app, hostname, guests)
     internal val notify = sharedNotify ?: NotifyFeature(notifications)
     private val notifyEntry: Feature = sharedNotify?.sessionAdapter(guest().id) ?: notify
-    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app, notifications::notice), { guest().id }, hostname)
+    private val opens = Opens(AppForeground.process.visible, AndroidStarter(app) { title, body, start -> notifications.notice(guest().id, title, body, start) }, { guest().id }, { guest().name })
     private val files = FilesFeature(opens, appVersion, AndroidFiles(app))
     internal val clipboard = ClipboardFeature(AndroidClipboard(app), appVersion, AppClipboardGuests(prefs, guest, host::connectionOf), isFocused)
     private val hostFeature = HostFeature(HostMonitor(app))

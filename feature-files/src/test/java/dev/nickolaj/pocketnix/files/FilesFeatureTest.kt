@@ -43,7 +43,7 @@ class FilesFeatureTest {
     private class Starts : Starter {
         val log = LinkedBlockingQueue<String>()
         override fun start(intent: IntentOf): Boolean = log.add("start")
-        override fun notice(title: String, body: String, intent: IntentOf) = log.put("notice")
+        override fun notice(title: String, body: String, intent: IntentOf) = log.put("notice $title")
         override fun startChosen(intent: IntentOf, what: String) = log.put("chosen")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
@@ -57,7 +57,7 @@ class FilesFeatureTest {
         override fun retryUploads(guest: GuestRecord, files: GuestFiles) {}
     }
 
-    private fun feature(foreground: StateFlow<Boolean> = MutableStateFlow(true), starts: Starter = Starts(), roots: FilesPhone = Roots()) = FilesFeature(Opens(foreground, starts) { null }, "test", roots)
+    private fun feature(foreground: StateFlow<Boolean> = MutableStateFlow(true), starts: Starter = Starts(), roots: FilesPhone = Roots()) = FilesFeature(Opens(foreground, starts, { "desk" }) { "Desk" }, "test", roots)
 
     /** An agent whose control stream sends [pushes] and whose file streams go to [file]. */
     private fun agent(features: Map<String, Int> = Protocol.FEATURES, size: Int = 0, pushes: List<JSONObject> = emptyList(), file: (FakeConn) -> Unit = {}) = FakeAgent(
@@ -161,6 +161,6 @@ class FilesFeatureTest {
         val starts = Starts()
         val agent = agent(pushes = listOf(JSONObject().put("type", Wire.TYPE_PICK).put("ref", "r1")))
         harness.start(agent.dialer, listOf(feature(AppForeground().visible, starts)))
-        assertEquals("notice", starts.next())
+        assertEquals("notice Pick files for Desk", starts.next())
     }
 }

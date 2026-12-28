@@ -43,11 +43,9 @@ class Opens(
     private val foreground: StateFlow<Boolean>,
     private val starter: Starter,
     private val guestId: () -> String?,
-    private val hostname: () -> String?
+    /** The guest's name in Hosts: a machine calls itself what it likes. */
+    private val host: () -> String
 ) {
-    constructor(foreground: StateFlow<Boolean>, starter: Starter, hostname: () -> String?) : this(foreground, starter, { null }, hostname)
-    private val host get() = hostname() ?: "the guest"
-
     /** Acts on an open push: a URL, or a path under the files root. */
     fun open(msg: JSONObject) {
         val url = msg.optString("url")
@@ -66,7 +64,7 @@ class Opens(
 
     /** Acts on a pick or save push: Android's document picker, through [PickerActivity]. */
     fun pickOrSave(msg: JSONObject) {
-        val (title, body) = if (msg.optString("type") == Wire.TYPE_PICK) "Pick files for $host" to "Tap to choose" else "Save ${peerText(msg.optString("name"))} from $host" to "Tap to choose where"
+        val (title, body) = if (msg.optString("type") == Wire.TYPE_PICK) "Pick files for ${host()}" to "Tap to choose" else "Save ${peerText(msg.optString("name"))} from ${host()}" to "Tap to choose where"
         startOrNotify(title, body) { PickerActivity.intent(it, msg, guestId()) }
     }
 
@@ -91,7 +89,7 @@ class Opens(
         if (chosen) {
             starter.startChosen({ c -> intent(c).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }, what)
         } else {
-            startOrNotify("Open from $host", what) { c -> chooser(intent(c)) }
+            startOrNotify("Open from ${host()}", what) { c -> chooser(intent(c)) }
         }
     }
 
@@ -101,7 +99,7 @@ class Opens(
      */
     fun shareText(text: String, name: String = "text") {
         if (text.length <= MAX_INTENT_CHARS) {
-            startOrNotify("Share from $host", peerText(text)) { chooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)) }
+            startOrNotify("Share from ${host()}", peerText(text)) { chooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)) }
             return
         }
         val file = "$name-${System.currentTimeMillis()}.txt"
@@ -112,7 +110,7 @@ class Opens(
     private fun shareFiles(uris: (Context) -> List<Uri>, types: List<String>, what: String) {
         val distinct = types.distinct()
         val type = distinct.singleOrNull() ?: distinct.map { it.substringBefore('/') }.distinct().singleOrNull()?.let { "$it/*" } ?: "*/*"
-        startOrNotify("Share from $host", what) { c ->
+        startOrNotify("Share from ${host()}", what) { c ->
             val u = uris(c)
             val intent = if (u.size == 1) {
                 Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, u[0])

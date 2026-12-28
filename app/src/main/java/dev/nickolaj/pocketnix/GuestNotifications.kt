@@ -111,14 +111,16 @@ class GuestNotifications(
 
     override fun cancel(guest: String, id: Long) = manager.cancel(tag(guest), id.toInt())
 
-    override fun notice(title: String, body: String) = notice(title, body, null)
+    override fun notice(guest: String, title: String, body: String) = notice(guest, title, body, null)
 
     /**
-     * Shows a notice for the active guest, titled [title] (the hostname when empty),
+     * Shows a notice for [guest], titled [title] (the guest's name when empty),
      * that starts [start] when tapped, or opens the app.
      */
-    fun notice(title: String, body: String, start: Intent?) {
+    fun notice(guest: String, title: String, body: String, start: Intent?) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        // The record's name: a machine calls itself what it likes.
+        val name = guests.find(guest)?.name
         synchronized(this) {
             val id = nextNotice++
             if (nextNotice >= NOTICE_BASE + MAX_NOTICES) nextNotice = NOTICE_BASE
@@ -129,10 +131,10 @@ class GuestNotifications(
             }
             val n = Notification.Builder(context, CHANNEL)
                 .setSmallIcon(CoreR.drawable.ic_pocketnix)
-                .setContentTitle(title.ifEmpty { hostname() ?: "pocketnix" })
+                .setContentTitle(title.ifEmpty { name ?: "pocketnix" })
                 .setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body))
-                .setSubText(hostname())
+                .setSubText(name)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

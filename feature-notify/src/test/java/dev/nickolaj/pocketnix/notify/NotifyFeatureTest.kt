@@ -64,7 +64,7 @@ class NotifyFeatureTest {
         }
         override fun cancel(guest: String, id: Long) = log.put("cancel $guest $id")
         override fun asks(guest: String): Set<Long> = shade[guest].orEmpty()
-        override fun notice(title: String, body: String) = log.put("notice $title $body")
+        override fun notice(guest: String, title: String, body: String) = log.put("notice $guest $title $body")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
@@ -76,7 +76,7 @@ class NotifyFeatureTest {
         val feature = NotifyFeature(notices)
         harness.start(agent.dialer, listOf(feature))
         assertEquals("post local 7 Build [(ok, OK)]", notices.next())
-        assertEquals("notice Old agent", notices.next())
+        assertEquals("notice local Old agent", notices.next())
         assertEquals("cancel local 7", notices.next())
 
         feature.answer("local", 7, "ok")
@@ -102,10 +102,10 @@ class NotifyFeatureTest {
         harness.start(agent.dialer, listOf(feature))
         assertEquals("post local 7 Build [(ok, OK)]", notices.next())
 
-        assertEquals("notice Old agent", notices.next())
+        assertEquals("notice local Old agent", notices.next())
         assertEquals("cancel local 7", notices.next())
         feature.answer("desk", 7, "ok")
-        assertEquals("a chosen action says it reached nobody", true, notices.next()?.startsWith("notice "))
+        assertEquals("a chosen action says it reached nobody", true, notices.next()?.startsWith("notice desk "))
         feature.answer("desk", 7, null)
         assertEquals("a dismissal has nothing to say", null, notices.log.poll())
         // The next request the agent sees is this one.

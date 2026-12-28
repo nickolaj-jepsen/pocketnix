@@ -72,8 +72,8 @@ interface GuestNotices {
     /** The ids of [guest]'s questions Android now shows, an earlier process's included. */
     fun asks(guest: String): Set<Long>
 
-    /** Shows a line that can't be answered: an older agent's notification, which has no id, or the app's own. */
-    fun notice(title: String, body: String)
+    /** Shows a line about [guest] that can't be answered: an older agent's notification, which has no id, or the app's own. */
+    fun notice(guest: String, title: String, body: String)
 }
 
 /**
@@ -218,7 +218,7 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
             notices.post(guest, n)
         } else if (connected.containsKey(guest)) {
             // An agent that can be watched sends an id.
-            notices.notice(ev.optString("title"), ev.optString("body"))
+            notices.notice(guest, ev.optString("title"), ev.optString("body"))
         }
     }
 
@@ -270,7 +270,7 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
     /** Lets a question come back, and tells the user of a chosen action. */
     private fun unanswered(guest: String, id: Long, key: String?) {
         shown[guest]?.remove(id)
-        if (key != null) notices.notice(APP_NAME, UNANSWERED)
+        if (key != null) notices.notice(guest, APP_NAME, UNANSWERED)
     }
 
     private companion object {
