@@ -27,6 +27,12 @@ class ShellMenuTest {
     }
 
     @Test
+    fun withoutAHostItHasNoRowForOne() {
+        val menu = shellMenu(listOf(entry("Close")), app, guest = null)
+        assertEquals(listOf("Close" to false, "settings" to true), menu.map { it.label to it.divided })
+    }
+
+    @Test
     fun whatTheBarsSwipesDoComesOverThePagesOwn() {
         val menu = shellMenu(listOf(entry("Size"), entry("Close")), app, "phone", bar = listOf(entry("Overview")))
         assertEquals(listOf("Overview", "Size", "Close", "phone", "settings"), menu.map { it.label })

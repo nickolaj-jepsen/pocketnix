@@ -107,7 +107,7 @@ private fun asNewMachine(edited: GuestRecord): GuestRecord.Remote = (edited as G
 /** Hosts sheet: tap a host to switch immediately, see live status across all hosts, connect/disconnect, edit, watch, or remove. */
 @Composable
 fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
-    val guests by vm.guests.collectAsState()
+    val guests by vm.hosts.collectAsState()
     val active by vm.active.guest.collectAsState()
     val workspaces by vm.workspaces.collectAsState()
     val watchStates by vm.watches.states.collectAsState()
@@ -118,7 +118,8 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     val blocked = vm.switchBlocked()
     val removeFailed by vm.active.removeFailed.collectAsState()
     val colors = MaterialTheme.colorScheme
-    val canRunVm = remember { vm.readiness.checkLocal() !is Verdict.CantRunHere }
+    val vmVerdict by vm.readiness.local.collectAsState()
+    LaunchedEffect(vm) { vm.readiness.checkLocal() }
     val summaryById = remember(workspaces) { workspaces.associateBy { it.id } }
 
     FullScreenSheet("Hosts", onDismiss) {
@@ -144,7 +145,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                     watchState = watchStates[g.id],
                     focused = g.id == active.id,
                     switchEnabled = blocked == null,
-                    canStart = g is GuestRecord.Remote || canRunVm,
+                    canStart = g is GuestRecord.Remote || vmVerdict !is Verdict.CantRunHere,
                     onSelect = {
                         if (g.id != active.id) vm.activate(g.id)
                         onDismiss()

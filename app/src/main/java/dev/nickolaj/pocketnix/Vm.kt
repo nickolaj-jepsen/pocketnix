@@ -485,6 +485,13 @@ class Vm internal constructor(
     /** Whether the guests can start: what every way of starting one but a scripted [start] goes by. */
     val readiness = Readiness(app, active, runnable, scope, combine(localSession.parts.setup, settings.flow(KnobRegistry.forceNoAvf)) { _, _ -> })
 
+    /** The guests to choose from: a VM this phone can't run is only one of them while it's in front. */
+    val hosts: StateFlow<List<GuestRecord>> = combine(active.guests, active.guest, readiness.local, ::choices)
+        .stateIn(scope, SharingStarted.Eagerly, choices(active.guests.value, active.guest.value, readiness.local.value))
+
+    /** [hosts] holds nothing but a VM that this phone can't run. */
+    val noHost: Boolean get() = readiness.local.value is Verdict.CantRunHere && hosts.value.none { it is GuestRecord.Remote }
+
     override fun startIfReady(): List<Requirement> = readiness.check().unmet.also { if (it.isEmpty()) start() }
 
     /** [startIfReady] for guest [id], whether focused or not. */
@@ -564,8 +571,8 @@ class Vm internal constructor(
     /** Reactive flow of the focused guest's [StripStore], for [dev.nickolaj.pocketnix.ui.shell.ShellRoot]. */
     val activeStrip: StateFlow<StripStore> = _currentSession.map { it.strip }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.strip)
 
-    /** Live workspace summaries for every known guest, in store order, for the shell's vertical overview & host switcher. */
-    val workspaces: StateFlow<List<WorkspaceSummary>> = combine(active.guests, active.guest, _sessions, ::Triple).flatMapLatest { (all, focused, map) ->
+    /** Live workspace summaries for each of [hosts], in store order, for the shell's vertical overview & host switcher. */
+    val workspaces: StateFlow<List<WorkspaceSummary>> = combine(hosts, active.guest, _sessions, ::Triple).flatMapLatest { (all, focused, map) ->
         val perGuest = all.map { rec ->
             val s = map[rec.id]
             if (s != null) {
@@ -577,7 +584,7 @@ class Vm internal constructor(
             }
         }
         if (perGuest.isEmpty()) flowOf(emptyList()) else combine(perGuest) { it.toList() }
-    }.stateIn(scope, SharingStarted.Eagerly, guestStore.guests.value.map { disconnectedSummary(it, guestStore.active.value.id) })
+    }.stateIn(scope, SharingStarted.Eagerly, hosts.value.map { disconnectedSummary(it, guestStore.active.value.id) })
 
     private val diagnostics = DebugDiagnostics(app, settings, console, { control }, { _currentSession.value.parts }, watches) { strip }
 
@@ -618,6 +625,8 @@ class Vm internal constructor(
 
         /** [DiskLock]'s holder for a copy of the disk, beside the engines' ids. */
         const val CHECKPOINT_HOLDER = "checkpoint"
+
+        fun choices(all: List<GuestRecord>, focused: GuestRecord, local: Verdict): List<GuestRecord> = if (local is Verdict.CantRunHere && focused !is GuestRecord.Local) all.filter { it !is GuestRecord.Local } else all
 
         fun disconnectedSummary(rec: GuestRecord, focusedId: String): WorkspaceSummary {
             val local = rec is GuestRecord.Local

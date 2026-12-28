@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FakeContext
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -64,6 +65,36 @@ class LocalEngineChoiceTest {
         assertEquals("avf", rig.vm.engine.value.id)
         rig.local.unmet = listOf("avf.feature")
         assertEquals(listOf("avf.feature"), (rig.onMain { rig.vm.readiness.check() } as Verdict.CantRunHere).unmet.map { it.id })
+    }
+
+    @Test
+    fun aVmThePhoneCantRunIsAHostOnlyWhileItsInFront() = rig().use { rig ->
+        rig.local.unmet = listOf("avf.feature")
+        rig.onMain { rig.vm.readiness.check() }
+        fun hosts() = rig.vm.workspaces.value.map { it.id }
+        rig.await("the verdict") { rig.vm.noHost }
+        assertEquals("in front", listOf(GuestRecord.LOCAL_ID), hosts())
+
+        val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null)
+        rig.onMain { rig.vm.active.add(desk) }
+        rig.await("a machine beside it") { hosts() == listOf(GuestRecord.LOCAL_ID, "desk") && !rig.vm.noHost }
+        rig.onMain { rig.vm.activate("desk", connect = false) }
+        rig.await("the machine alone") { hosts() == listOf("desk") && rig.vm.hosts.value.map { it.id } == listOf("desk") }
+
+        rig.onMain { rig.vm.active.remove("desk") }
+        rig.await("back on the VM") { hosts() == listOf(GuestRecord.LOCAL_ID) && rig.vm.noHost }
+    }
+
+    @Test
+    fun aVmThePhoneCanRunStaysAHostWhileItsNotSetUp() = rig("avf").use { rig ->
+        rig.local.unmet = listOf("avf.grant.manage", DiskImage.REQUIREMENT)
+        rig.onMain {
+            rig.vm.active.add(GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null))
+            rig.vm.activate("desk", connect = false)
+            rig.vm.readiness.check()
+        }
+        rig.await("both") { rig.vm.workspaces.value.map { it.id to it.status.short } == listOf(GuestRecord.LOCAL_ID to "Not set up", "desk" to "Disconnected") }
+        assertFalse(rig.vm.noHost)
     }
 
     @Test

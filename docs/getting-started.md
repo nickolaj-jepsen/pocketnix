@@ -330,7 +330,8 @@ connected ([The shell](gui.md#the-shell) has the quicker ways between them). On 
 Disconnect only closes the app's connection: what runs in its terminals goes on, and they
 come back when you connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
 The phone's Reboot, boot menu, console and System and updates aren't offered, since
-they'd be about the phone's VM.
+they'd be about the phone's VM. On a phone that can't run a VM, Hosts has your machines alone
+once you're on one.
 
 ### Watching a machine
 

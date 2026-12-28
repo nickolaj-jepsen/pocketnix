@@ -30,6 +30,9 @@ interface ShellHost {
     val undo: StateFlow<UndoOffer?>
     val guestName: StateFlow<String>
     val guestStatus: StateFlow<GuestStatus>
+
+    /** There's nothing to say of the guest in front: it's a VM this phone can't run, and no machine was added yet. */
+    val noHost: Boolean get() = false
     val canNewTerminal: StateFlow<Boolean>
 
     /** Opens a new terminal; returns true if one opened. */
