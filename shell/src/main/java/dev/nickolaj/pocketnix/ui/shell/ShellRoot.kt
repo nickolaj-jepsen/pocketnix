@@ -126,6 +126,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     /** What the list leaves free over the bar for [undo]. */
     private var listClears = 0
+    private val bannerRoom = BannerRoom(::postDelayed, ::removeCallbacks) { strip.above = it }
     private val leftTyping = LeftTyping<Spot>()
     private val hosts = HostTrail()
 
@@ -396,6 +397,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             // Not now: it lays the page in front out again, and this is a layout.
             if (bottom - top != oldBottom - oldTop) post { guard("shell: the footer's height") { update() } }
         }
+        banners.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) post { guard("shell: the banners' height") { clearBanners() } }
+        }
         undo.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (ui.list && bottom - top != oldBottom - oldTop) post { guard("shell: the undo's height") { lift() } }
         }
@@ -490,8 +494,17 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun show() {
         hostChanged()
         strip.show(store.strip.value, store.entries.value)
+        // After: the pages of the host before keep the room they had.
+        clearBanners()
         // Showing it can have changed it.
         updateBar()
+    }
+
+    private fun clearBanners() {
+        if (disposed) return
+        bannerRoom.host = store.host
+        // Over the launcher there are none, whatever stands over the other pages: it has them among its own content.
+        if (store.strip.value.focus != Focus.Launcher) bannerRoom.stand(banners.height)
     }
 
     /** Notes when the strip is another host's than before, whoever switched. */
@@ -1020,6 +1033,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         strip = newStrip()
         strip.overview = ui.overview
         strip.verticalWorkspaces = workspaces.size > 1
+        strip.above = bannerRoom.room
         strip.started = started
         addView(strip, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         update()

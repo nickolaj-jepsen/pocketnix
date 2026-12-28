@@ -114,7 +114,8 @@ same way.
   On other pages the menu has the state. A VM that ran and whose agent is out of reach is
   **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
 - Banners, such as one about a VM that isn't answering, lie over the top of the page in
-  front. The launcher has them among its own content.
+  front. A terminal makes room for one that stays more than a moment, so that it hides no
+  text. The launcher has them among its own content.
 - The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are
   at its top, for what a swipe down and one up on the bar do.
 - While you type in a terminal or an app's window, the bar has keys in its buttons'

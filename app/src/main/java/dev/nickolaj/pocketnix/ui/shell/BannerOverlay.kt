@@ -25,8 +25,8 @@ import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.ui.BannerLine
 
 /**
- * The features' banners, over the top of the page in front without resizing it. Not over the launcher: they would cover
- * the guest's state, so [LauncherPage] has them among its own.
+ * The features' banners, over the top of the page in front, which makes room for those that stay ([BannerRoom]). Not over
+ * the launcher: they would cover the guest's state, so [LauncherPage] has them among its own.
  */
 @Composable
 internal fun BannerOverlay(vm: Vm, modifier: Modifier = Modifier) {

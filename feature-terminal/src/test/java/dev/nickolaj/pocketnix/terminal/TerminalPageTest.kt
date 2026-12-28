@@ -311,6 +311,23 @@ class TerminalPageTest {
     }
 
     @Test
+    fun aBannerThatStaysTakesFromTheTerminalsTop() {
+        val page = page(open())
+        page.coveredAbove(120)
+        assertEquals(128, page.place.topMargin)
+        page.covered(300)
+        assertEquals(128 to 308, page.place.topMargin to page.place.bottomMargin)
+        page.coveredAbove(0)
+        assertEquals(8, page.place.topMargin)
+    }
+
+    @Test
+    fun aLowTerminalStaysUnderTheBanner() {
+        assertEquals(120, roomAbove(above = 120, height = 360, least = 240))
+        assertEquals(0, roomAbove(above = 120, height = 359, least = 240))
+    }
+
+    @Test
     fun theRowThatSaysWhatEndedTheTerminalTakesFromItsHeight() {
         val backend = QuietBackend()
         val tab = tabs.open(Tab.Kind.Pty("shell"), backend)

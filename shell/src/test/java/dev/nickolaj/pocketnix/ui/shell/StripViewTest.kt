@@ -39,6 +39,7 @@ class StripViewTest {
         override val edgeSwipes = id !in pads
         var flags = PageFlags()
         var covered = 0
+        var above = 0
         var released = 0
         private var still: ((Bitmap?) -> Unit)? = null
 
@@ -49,6 +50,10 @@ class StripViewTest {
 
         override fun covered(px: Int) {
             covered = px
+        }
+
+        override fun coveredAbove(px: Int) {
+            above = px
         }
 
         override fun still(scale: Float, done: (Bitmap?) -> Unit) {
@@ -326,6 +331,22 @@ class StripViewTest {
         view.release(0f)
         assertEquals(0, page("b").covered)
         assertEquals(400, page("a").covered)
+    }
+
+    /** Else a terminal would get another size each time it comes in front. */
+    @Test
+    fun everyPageMakesRoomForTheBannersButOneWithTheWholeScreen() {
+        start("abc", at = "b")
+        view.above = 60
+        assertEquals("but for the frame's margin", listOf(56, 56), listOf(page("a").above, page("b").above))
+        windows("abcd")
+        go("c")
+        page("a").handOverStill()
+        assertEquals("one that opens later", 56, page("d").above)
+        page("c").askFullscreen(true)
+        assertEquals(0, page("c").above)
+        page("c").askFullscreen(false)
+        assertEquals(56, page("c").above)
     }
 
     @Test

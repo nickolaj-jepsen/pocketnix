@@ -146,6 +146,16 @@ internal class PageHolder(
             page?.let { p -> guard("strip: covered") { p.covered(v) } }
         }
 
+    /** The highest pixels that the banners cover. */
+    var above = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            page?.let { p -> guard("strip: covered above") { p.coveredAbove(pageAbove) } }
+        }
+
+    private val pageAbove: Int get() = (above - margin).coerceAtLeast(0)
+
     var reach: Reach? = null
         set(v) {
             if (field == v) return
@@ -173,10 +183,9 @@ internal class PageHolder(
 
     private fun fill() = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
 
-    private fun pad() {
-        val m = if (full) 0 else (FrameDrawable.MARGIN_DP * density).toInt()
-        setPadding(m, m, m, m)
-    }
+    private val margin: Int get() = if (full) 0 else (FrameDrawable.MARGIN_DP * density).toInt()
+
+    private fun pad() = margin.let { setPadding(it, it, it, it) }
 
     fun paint(c: ShellColors) {
         colors = c
@@ -283,6 +292,7 @@ internal class PageHolder(
             (p.view.parent as? ViewGroup)?.removeView(p.view)
             addView(p.view, 0, fill())
             p.covered(covered)
+            p.coveredAbove(pageAbove)
             true
         }
         page = made

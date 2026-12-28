@@ -250,6 +250,18 @@ class StripView(
             if (!motion.moving) land()
         }
 
+    /** What the banners that stay cover of the pages, but for one with the whole screen. Of every page, so that a terminal has its size before it comes in front. */
+    var above = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            if (!motion.moving) land()
+        }
+
+    private fun clearBanners() {
+        for (p in pages) p.above = if (p.full) 0 else above
+    }
+
     /** Whether a finger or a flight moves it. */
     val moving: Boolean get() = motion.moving
 
@@ -322,6 +334,7 @@ class StripView(
         strip = next
         stops = next.stops
         pool.sync(next, entries)
+        clearBanners()
         if (before != stops) {
             if (!fresh) rested += reanchor(rested.toFloat(), before, stops)
             motion.pagesChanged(if (fresh) emptyList() else before, stops, System.nanoTime().takeIf { motion.zoom < 1f && animates })
@@ -562,6 +575,7 @@ class StripView(
             p.full = p === front && p.key != null && p.key in strip?.fullscreen.orEmpty()
             p.covered = if (p === front) covered else 0
         }
+        clearBanners()
         invalidate()
         pool.plan()
     }

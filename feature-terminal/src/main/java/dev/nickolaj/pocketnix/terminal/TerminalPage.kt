@@ -66,8 +66,10 @@ internal class TerminalPage(
     private var flags = PageFlags()
     private var menu: ContextMenu? = null
     private val footHeight = (FOOT_DP * density).toInt()
+    private val leastHeight = (LEAST_HEIGHT_DP * density).toInt()
     private var foot: Foot? = null
     private var covered = 0
+    private var above = 0
 
     /** Whether the row that says what ended the terminal is below its text. */
     val footShows: Boolean get() = foot?.by != null
@@ -156,6 +158,14 @@ internal class TerminalPage(
         arrange()
     }
 
+    override fun coveredAbove(px: Int) = guard("the terminal page's top") {
+        above = px.coerceAtLeast(0)
+        arrange()
+    }
+
+    /** The [place]'s top margin in a page [height] pixels high, 0 for one not laid out yet. */
+    private fun top(height: Int) = gapBelow + if (height == 0) above else roomAbove(above, height - gapBelow - place.bottomMargin, leastHeight)
+
     // Each on its own: a view that is given its place anew asks for a layout.
     private fun arrange() {
         if (released) return
@@ -166,9 +176,11 @@ internal class TerminalPage(
             }
         }
         val bottom = covered + gapBelow + if (footShows) footHeight else 0
-        if (place.bottomMargin == bottom) return
+        val top = place.topMargin
+        val moved = place.bottomMargin != bottom
         place.bottomMargin = bottom
-        controller.view?.layoutParams = place
+        place.topMargin = top(root.height)
+        if (moved || place.topMargin != top) controller.view?.layoutParams = place
     }
 
     private fun showEnd() {
@@ -230,6 +242,11 @@ internal class TerminalPage(
 
     /** Hands the terminal what begins beside it, in the gap. */
     private inner class Root(context: Context) : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            place.topMargin = top(MeasureSpec.getSize(heightMeasureSpec))
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
         // From here into the terminal, for the whole of a touch.
         private var dx = 0f
         private var dy = 0f
@@ -321,5 +338,14 @@ internal class TerminalPage(
         const val GAP_X_DP = 6
         const val GAP_Y_DP = 4
         const val FOOT_DP = 48
+
+        /** A few lines, as over a keyboard on a phone held sideways. */
+        const val LEAST_HEIGHT_DP = 120
     }
 }
+
+/**
+ * What a terminal [height] pixels high gives up for the banners that cover [above] of it: nothing where fewer than [least]
+ * would remain, as a line under a banner is better than none.
+ */
+internal fun roomAbove(above: Int, height: Int, least: Int): Int = if (height - above < least) 0 else above

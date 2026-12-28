@@ -60,6 +60,9 @@ interface PageView {
     /** The lowest [px] of [view] are covered by the keyboard and what stands on it. */
     fun covered(px: Int)
 
+    /** Banners lie over the highest [px] of [view], and stay there. Nothing on a page that they may cover. */
+    fun coveredAbove(px: Int) {}
+
     /** Hands over a picture of the page at [scale], on the main thread; null when there's none to take. */
     fun still(scale: Float, done: (Bitmap?) -> Unit)
 
