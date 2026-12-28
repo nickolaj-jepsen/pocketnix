@@ -502,8 +502,8 @@ class Vm internal constructor(
     /** (Re)starts the foreground services that keep what needs them, if anything does; Android refuses them from the background. */
     fun startService() = keeper.startService()
 
-    /** The app is in front, where Android refuses no service: one it refused starts now. */
-    fun retryService() = keeper.retryService()
+    /** See [ServiceKeeper.retryService]. */
+    fun retryService(notifies: Boolean) = keeper.retryService(notifies)
 
     /** [VmService] reports that it runs in the foreground. */
     fun serviceStarted() = keeper.serviceStarted()

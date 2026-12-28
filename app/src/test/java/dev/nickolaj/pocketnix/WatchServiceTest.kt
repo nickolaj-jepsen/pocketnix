@@ -113,8 +113,21 @@ class WatchServiceTest {
         watch()
         rig.await("the refusal") { rig.vm.serviceRefused.value }
         rig.refused.clear()
-        rig.onMain { rig.vm.retryService() }
+        rig.onMain { rig.vm.retryService(notifies = true) }
         assertEquals(listOf(VmService::class.java), rig.keepers.toList())
         assertFalse(rig.vm.serviceRefused.value)
+    }
+
+    /** Android dropped its notification, and shows none until the service posts it anew. */
+    @Test
+    fun theServiceStartsAgainOnceNotificationsAreAllowed() {
+        watch()
+        rig.await("the service") { rig.keepers.size == 1 }
+        rig.onMain { rig.vm.retryService(notifies = false) }
+        assertEquals("while they're off", 1, rig.keepers.size)
+        rig.onMain { rig.vm.retryService(notifies = true) }
+        assertEquals("allowed since", 2, rig.keepers.size)
+        rig.onMain { rig.vm.retryService(notifies = true) }
+        assertEquals("a notification swiped away stays away", 2, rig.keepers.size)
     }
 }

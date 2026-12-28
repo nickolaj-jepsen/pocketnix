@@ -140,7 +140,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
 }
 
 /** Whether Android shows the app's notifications. */
-private fun notifies(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+internal fun notifies(context: Context): Boolean = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
 /** Opens Android's page of the app's notifications. */
 internal fun Context.openNotificationSettings() {

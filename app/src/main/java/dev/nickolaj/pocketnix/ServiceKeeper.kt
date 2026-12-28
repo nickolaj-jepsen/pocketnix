@@ -68,6 +68,9 @@ internal class ServiceKeeper(
     /** [VmService] has said that it runs since the last [startService]. */
     private val serviceRuns = MutableStateFlow(false)
 
+    /** Android showed the app's notifications as it was last in front. */
+    private var notified = true
+
     /** What the foreground notification says, which [VmService] follows. Off is never true while [mainKeeps] is. */
     val notice: StateFlow<VmNotice> =
         combine(
@@ -173,10 +176,14 @@ internal class ServiceKeeper(
         .onFailure { Log.w(TAG, "${service.simpleName} refused: ${it.message}") }
         .isSuccess
 
-    /** The app is in front, where Android refuses no service: one it refused starts now. */
-    fun retryService() {
+    /**
+     * The app is in front, where Android refuses no service: one it refused starts now. So does one whose notification
+     * Android dropped, as it shows the app's again now that it [notifies].
+     */
+    fun retryService(notifies: Boolean) {
         // Whether a VM found running has its service, nothing here can tell; to start it again changes nothing.
-        if (serviceRefused.value || active.localOwnProcess.value) startService()
+        if (serviceRefused.value || active.localOwnProcess.value || (notifies && !notified)) startService()
+        notified = notifies
     }
 
     /** [VmService] reports that it runs in the foreground. */

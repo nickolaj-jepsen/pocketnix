@@ -1,9 +1,12 @@
 package dev.nickolaj.pocketnix
 
 import android.content.Intent
+import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.notify.GuestNotification
 import java.io.File
+import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +32,26 @@ class GuestNotificationTest {
         assertEquals(listOf("ok" to "OK"), n.buttons)
         assertTrue(n.hasDefault)
         assertEquals(GuestNotifications.CHANNEL_CRITICAL, GuestNotifications.channel(n))
+    }
+
+    /** Blocked for one channel or for the whole app, all it takes is that Android shows them again. */
+    @Test
+    fun anUnseenQuestionIsForgottenOnceItsNotificationsAreOn() {
+        val blocked = mutableSetOf(GuestNotifications.CHANNEL)
+        val files = Files.createTempDirectory("unseen").toFile()
+        val notifications = GuestNotifications(FakeContext(files), GuestStore(files, "avf")) { it !in blocked }
+        val question = GuestNotification.parse(JSONObject("""{"type":"notify","body":"b","notification":7,"actions":[{"key":"yes","label":"Yes"}]}"""))!!
+        assertFalse(notifications.post("desk", question, ask = true))
+        notifications.lookAgain()
+        assertEquals("still off", "desk", notifications.unseen.value)
+        blocked.clear()
+        notifications.lookAgain()
+        assertNull(notifications.unseen.value)
+
+        blocked += GuestNotifications.CHANNEL
+        notifications.post("desk", question, ask = true)
+        assertEquals("off once more", "desk", notifications.unseen.value)
+        files.deleteRecursively()
     }
 
     @Test

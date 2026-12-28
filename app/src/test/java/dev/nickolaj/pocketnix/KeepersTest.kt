@@ -206,7 +206,7 @@ class KeepersTest {
         assertTrue("the other one's word changes nothing", rig.vm.serviceRefused.value)
 
         rig.refused.clear()
-        rig.onMain { rig.vm.retryService() }
+        rig.onMain { rig.vm.retryService(notifies = true) }
         assertTrue(VmHostService::class.java in rig.keepers)
         assertFalse(rig.vm.serviceRefused.value)
         awaitOff(true)

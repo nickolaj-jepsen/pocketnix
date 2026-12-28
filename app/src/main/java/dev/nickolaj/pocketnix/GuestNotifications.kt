@@ -35,7 +35,9 @@ import kotlinx.coroutines.flow.asStateFlow
 class GuestNotifications(
     private val context: Context,
     /** Names each notification's host as Hosts does: a machine calls itself what it likes. */
-    private val guests: GuestStore
+    private val guests: GuestStore,
+    /** Whether Android shows what goes to a channel. */
+    private val shows: (channel: String) -> Boolean = { showsOn(context, it) }
 ) : GuestNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private var nextNotice = NOTICE_BASE
@@ -43,7 +45,10 @@ class GuestNotifications(
     private val _unseen = MutableStateFlow<String?>(null)
     private var unseenTold = false
 
-    /** The guest whose question Android wouldn't show, until [toldUnseen]. Another such question then sets it again only once one showed. */
+    // The channel of the last question Android wouldn't show, until it shows one.
+    private var hides: String? = null
+
+    /** The guest whose question Android wouldn't show, until [toldUnseen]. Another such question then sets it again only once one could show. */
     val unseen: StateFlow<String?> = _unseen.asStateFlow()
 
     init {
@@ -64,7 +69,7 @@ class GuestNotifications(
     override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean {
         val channel = channel(n)
         val shows = shows(channel)
-        if (ask) sawQuestion(guest, shows)
+        if (ask) sawQuestion(guest, channel, shows)
         if (!shows) return false
         val content = when {
             ask -> review(guest, n)
@@ -122,17 +127,21 @@ class GuestNotifications(
         return true
     }
 
-    private fun shows(channel: String): Boolean = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
-        manager.areNotificationsEnabled() &&
-        manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+    private fun sawQuestion(guest: String, channel: String, shows: Boolean) {
+        if (shows) return questionsShow()
+        hides = channel
+        if (!unseenTold) _unseen.value = guest
+    }
 
-    private fun sawQuestion(guest: String, shows: Boolean) {
-        if (shows) {
-            unseenTold = false
-            _unseen.value = null
-        } else if (!unseenTold) {
-            _unseen.value = guest
-        }
+    private fun questionsShow() {
+        hides = null
+        unseenTold = false
+        _unseen.value = null
+    }
+
+    /** The app is in front again: with the questions allowed meanwhile, [unseen] has nothing left to ask for. Main thread, as [post] is. */
+    fun lookAgain() {
+        if (hides?.let(shows) == true) questionsShow()
     }
 
     /** The user has read of [unseen]. Main thread, as [post] is. */
@@ -204,6 +213,12 @@ class GuestNotifications(
 
         // The activity-alias of MainActivity in the manifest, which no other app can start.
         const val TAP_ALIAS = "dev.nickolaj.pocketnix.GuestNotificationTap"
+
+        private fun showsOn(context: Context, channel: String): Boolean {
+            if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return manager.areNotificationsEnabled() && manager.getNotificationChannel(channel)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
 
         /** The Android tag of [guest]'s notifications, so another guest's same id neither replaces nor withdraws them. */
         fun tag(guest: String): String = if (guest == GuestRecord.LOCAL_ID) TAG else "$TAG:$guest"

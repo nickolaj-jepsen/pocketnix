@@ -25,6 +25,7 @@ import dev.nickolaj.pocketnix.gui.EXTRA_WINDOW_GUEST
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.ui.notifies
 import dev.nickolaj.pocketnix.ui.shell.AppShellHost
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
@@ -93,8 +94,6 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         vm.screenStarted()
         guard("shell: start") { shell?.start() }
-        // A VM started from the background (adb, a locked phone) may run without its service.
-        vm.retryService()
         // Back to a remote that dropped: no reason to wait out the backoff.
         vm.retryNow()
     }
@@ -102,6 +101,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         away = false
+        // A VM started from the background (adb, a locked phone) may run without its service.
+        vm.retryService(notifies(this))
+        vm.guestNotifications.lookAgain()
         // Android's question about the battery only pauses this, and its settings may have been the way back here.
         vm.jobs.repair()
         guard("shell: readiness") { vm.readiness.check() }
