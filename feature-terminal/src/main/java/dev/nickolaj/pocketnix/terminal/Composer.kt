@@ -2,7 +2,10 @@ package dev.nickolaj.pocketnix.terminal
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,33 +65,12 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
     fun send(submit: Boolean) {
         if (controller.paste(text, submit)) text = ""
     }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Away from Send, which is for the thumb.
+    val closeButton = @Composable {
         IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = CLOSE_COMPOSER }) {
             CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { closeGlyph(it) } }
         }
-        TextField(
-            value = field,
-            onValueChange = {
-                field = it
-                text = it.text
-            },
-            modifier = Modifier.weight(1f).keptFocus(controller, place),
-            maxLines = 4,
-            placeholder = { Text("Compose", color = colors.onSurfaceVariant) },
-            shape = RoundedCornerShape(22.dp),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = colors.surfaceContainerHigh,
-                unfocusedContainerColor = colors.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent
-            ),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)
-        )
+    }
+    val sendButtons = @Composable {
         TextButton(enabled = hasText, onClick = { send(submit = false) }) { Text("Insert") }
         FilledIconButton(
             enabled = hasText,
@@ -98,7 +81,45 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
             Canvas(Modifier.size(20.dp)) { enterGlyph(ink) }
         }
     }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val beside = maxWidth >= BUTTONS_BESIDE.dp * LocalDensity.current.fontScale
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Away from Send, which is for the thumb.
+                if (beside) closeButton()
+                TextField(
+                    value = field,
+                    onValueChange = {
+                        field = it
+                        text = it.text
+                    },
+                    modifier = Modifier.weight(1f).keptFocus(controller, place),
+                    maxLines = 4,
+                    placeholder = { Text("Compose", color = colors.onSurfaceVariant) },
+                    shape = RoundedCornerShape(22.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = colors.surfaceContainerHigh,
+                        unfocusedContainerColor = colors.surfaceContainerHigh,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)
+                )
+                if (beside) sendButtons()
+            }
+            if (!beside) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    closeButton()
+                    Spacer(Modifier.weight(1f))
+                    sendButtons()
+                }
+            }
+        }
+    }
 }
+
+/** The composer's width, in dp at the default font size, from which its buttons leave the field room for a line of text. */
+private const val BUTTONS_BESIDE = 400
 
 /** Whether the person types in a terminal's composer, also while it's out of sight, as it is without the keyboard. */
 internal class ComposerPlace {
