@@ -181,7 +181,7 @@ internal fun jobsBanner(guest: String, jobs: List<String>, allow: () -> Unit = {
 
 /** Says that [guest] asked something Android wouldn't show; none without a guest. */
 internal fun unseenBanner(guest: String?, turnOn: () -> Unit = {}, notNow: () -> Unit = {}): List<Banner> = listOfNotNull(
-    guest?.let { Banner(BANNER_NOTIFICATIONS_OFF, "Android hid a question from $it. Notifications for it are off.", listOf(UiAction("Turn on", turnOn), UiAction("Not now", notNow)), tone = BannerTone.ACCENT) }
+    guest?.let { Banner(BANNER_NOTIFICATIONS_OFF, "$it asked something you couldn't see. Notifications for that are off.", listOf(UiAction("Turn on", turnOn), UiAction("Not now", notNow)), tone = BannerTone.ACCENT) }
 )
 
 /** Those of [guest]'s [banners] that wait for someone, for another host's screen: they name it, and [show] goes to it. */
