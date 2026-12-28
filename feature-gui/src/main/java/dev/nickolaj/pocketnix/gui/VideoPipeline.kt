@@ -25,7 +25,7 @@ import java.util.concurrent.Executors
  * Everything but [attach]'s layer runs on one thread: callers post, codec and
  * reader call back there.
  */
-internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val failed: (String) -> Unit) : VideoOutput {
+internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val failed: (String?) -> Unit) : VideoOutput {
     private val handler = Handler(HandlerThread("video-decode").apply { start() }.looper)
     private val onThread = Executor { r -> handler.post { guard("video: callback") { r.run() } } }
 
@@ -254,6 +254,7 @@ internal class VideoPipeline(private val send: (ByteArray) -> Unit, private val 
         val queued = decoder?.queuedAt(seq) ?: 0L
         t.addTransactionCommittedListener(onThread) {
             if (e == epoch) {
+                if (failures > MAX_FAILURES) failed(null)
                 failures = 0
                 flow.shown(seq)
             }

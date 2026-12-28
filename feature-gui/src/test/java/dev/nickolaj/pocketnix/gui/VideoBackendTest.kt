@@ -117,7 +117,7 @@ class VideoBackendTest {
     }
 
     private var guest: GuestRecord = GuestRecord.Local("test", "avf")
-    private lateinit var cantDecode: (String) -> Unit
+    private lateinit var cantDecode: (String?) -> Unit
     private val backend = VideoBackend(PhoneContext(), "test", { guest }, NoOverrides) { _, failed ->
         cantDecode = failed
         output
@@ -379,6 +379,23 @@ class VideoBackendTest {
         backend.tryAgain()
         assertFalse(stream() === first)
         waitFor("the picture") { backend.dump().any { "message=null" in it } }
+    }
+
+    /** As when the page is left and shown again, which starts another decoder. */
+    @Test
+    fun aPictureAfterAllTakesTheMessageAway() {
+        val (_, stream) = up()
+        cantDecode("no codec")
+        assertTrue(backend.dump().toString(), backend.dump().any { "no codec" in it })
+        cantDecode(null)
+        assertTrue(backend.dump().toString(), backend.dump().any { "message=null" in it })
+
+        cantDecode("no codec")
+        refusals.add(Refusal("busy", Wire.CODE_UNAVAILABLE))
+        stream.conn.output.close()
+        waitFor("the refusal") { backend.dump().any { "busy" in it } }
+        cantDecode(null)
+        assertTrue("the last picture says nothing about the stream", backend.dump().any { "busy" in it })
     }
 
     /** Closing asks only then, as nothing else ends with the page. */

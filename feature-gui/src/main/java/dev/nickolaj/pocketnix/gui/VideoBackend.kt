@@ -66,7 +66,8 @@ class VideoBackend internal constructor(
     /** The active guest, whose desktop this is. */
     private val guest: () -> GuestRecord,
     overrides: OverrideStore,
-    makeOutput: (send: (ByteArray) -> Unit, failed: (String) -> Unit) -> VideoOutput
+    /** `failed` hears why no picture can be decoded, and null once one was after all. */
+    makeOutput: (send: (ByteArray) -> Unit, failed: (String?) -> Unit) -> VideoOutput
 ) : GuiBackend,
     WindowSession {
     constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest)) :
@@ -96,7 +97,7 @@ class VideoBackend internal constructor(
             override fun closed() = this@VideoBackend.closed()
         }
     )
-    private val output = makeOutput(link::send) { why -> status("The picture can't be decoded: $why") }
+    private val output = makeOutput(link::send, ::undecoded)
     private val keyboardLayouts = KeyboardLayouts(app) { l -> link.send(Gui.keyboardLayout(l.layout, l.variant)) }
     private val imeSerial = AtomicInteger()
 
@@ -308,6 +309,14 @@ class VideoBackend internal constructor(
         onMain("desktop: text input") { host?.surface?.textInput(s) }
     }
 
+    private fun undecoded(why: String?) {
+        if (why != null) {
+            status("$UNDECODED$why")
+        } else if (message?.startsWith(UNDECODED) == true) {
+            status(null)
+        }
+    }
+
     private fun status(text: String?) {
         message = text
         onMain("desktop: status") { (host as? VideoPageView)?.let(::tell) }
@@ -463,6 +472,7 @@ class VideoBackend internal constructor(
 
         /** The settings' key for the one window. */
         const val DESKTOP_APP = "desktop"
+        const val UNDECODED = "The picture can't be decoded: "
         const val CONNECTING = "Connecting to the desktop…"
         const val CLOSE_TIMEOUT_MS = 5_000L
         const val MIN_LOGICAL_SIDE = 100
