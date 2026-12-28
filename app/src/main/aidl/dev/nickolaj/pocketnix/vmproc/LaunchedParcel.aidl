@@ -8,4 +8,6 @@ parcelable LaunchedParcel {
     boolean gpuRefused;
     boolean guestRam;
     boolean virtioSnd;
+    int memoryMb;
+    int cpus;
 }

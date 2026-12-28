@@ -33,6 +33,7 @@ class QemuEngineTest {
     private inner class FakeBoot(val settings: VmSettings, val onExit: (QemuExit) -> Unit) : QemuBoot {
         override val dialer = AgentDialer { throw IOException("no agent") }
         override val guestRam = settings.guestRam
+        override val cpus = 3
         var quits = 0
         var kills = 0
         var released = false
@@ -100,6 +101,8 @@ class QemuEngineTest {
         assertEquals("none", engine.launched?.gpu)
         assertEquals(boot.guestRam, engine.launched?.guestRam)
         assertEquals(false, engine.launched?.virtioSnd)
+        assertEquals(boot.settings.memoryMb, engine.launched?.memoryMb)
+        assertEquals("what it runs on, not what was asked for", 3, engine.launched?.cpus)
     }
 
     @Test

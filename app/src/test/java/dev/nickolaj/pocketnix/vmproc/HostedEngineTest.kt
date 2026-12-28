@@ -76,7 +76,7 @@ class HostedEngineTest {
 
     @Test
     fun whatALaunchGotIsTold() {
-        engine.launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false)
+        engine.launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false, memoryMb = 1024, cpus = 1)
         running()
         assertEquals(engine.launched, hosted.launched)
         engine.reboot()

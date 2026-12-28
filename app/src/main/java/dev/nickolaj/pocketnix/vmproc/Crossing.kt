@@ -104,6 +104,8 @@ internal fun Launched.parcel() = LaunchedParcel().also {
     it.gpuRefused = gpuRefused
     it.guestRam = guestRam
     it.virtioSnd = virtioSnd
+    it.memoryMb = memoryMb
+    it.cpus = cpus
 }
 
-internal fun LaunchedParcel.launched() = Launched(gpu = gpu, gpuAsked = gpuAsked, gpuRefused = gpuRefused, guestRam = guestRam, virtioSnd = virtioSnd)
+internal fun LaunchedParcel.launched() = Launched(gpu = gpu, gpuAsked = gpuAsked, gpuRefused = gpuRefused, guestRam = guestRam, virtioSnd = virtioSnd, memoryMb = memoryMb, cpus = cpus)

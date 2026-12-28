@@ -17,7 +17,7 @@ class CapsTest {
         gpuFlagTypes = List(5) { boxed },
         rawConfigBinder = true,
         autoMemoryBalloon = true,
-        launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false),
+        launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false, memoryMb = 1024, cpus = 1),
         appVersion = "0.4.0-debug",
         memoryMb = 4096
     )

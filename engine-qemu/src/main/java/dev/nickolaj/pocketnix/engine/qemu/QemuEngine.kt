@@ -74,7 +74,7 @@ class QemuEngine internal constructor(private val context: Context, private val 
         override val dialer: AgentDialer get() = running.dialer
 
         override val launched: Launched
-            get() = Launched(gpu = "none", gpuAsked = settings.gpu, gpuRefused = false, guestRam = running.guestRam, virtioSnd = false)
+            get() = Launched(gpu = "none", gpuAsked = settings.gpu, gpuRefused = false, guestRam = running.guestRam, virtioSnd = false, memoryMb = settings.memoryMb, cpus = running.cpus)
 
         override fun stop() = running.quit()
 

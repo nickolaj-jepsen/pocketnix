@@ -93,8 +93,9 @@ class AvfLifecycleTest {
 
     @Test
     fun aReaderWhoSeesRunningSeesTheDialerAndThisLaunchesConfig() {
-        settings = settings.copy(gpu = true, network = true, audio = true)
+        settings = settings.copy(memoryMb = 2048, cpus = 0, gpu = true, network = true, audio = true)
         running()
+        settings = settings.copy(memoryMb = 4096, cpus = 1)
         assertNotNull(engine.dialer)
         val l = engine.launched!!
         assertEquals("gfxstream", l.gpu)
@@ -102,6 +103,7 @@ class AvfLifecycleTest {
         assertFalse(l.gpuRefused)
         assertFalse(l.guestRam)
         assertTrue(l.virtioSnd)
+        assertEquals("not what the next launch gets", 2048 to 0, l.memoryMb to l.cpus)
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import android.util.Log
@@ -226,9 +227,11 @@ class AppUi(
     private val open = OpenDialogs()
     private val verdict = vm.readiness.verdict
 
+    private val versions = listOf("pocketnix" to BuildConfig.VERSION_NAME, "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+
     /** Opens the active guest's state in full. */
     fun showStatus() = open.show(MENU_STATUS) { dismiss ->
-        ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
+        ComposeContent { StatusDialog(::statusFacts, versions, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
     }
 
     /** [Vm.activate], which tells the person why it can't be now. */
@@ -253,15 +256,12 @@ class AppUi(
     internal fun statusFacts(): StatusFacts {
         val guest = vm.active.guest.value
         val engine = vm.engine.value
-        val local = guest is GuestRecord.Local
         val upSince = vm.currentSession.value.agentUpSince
         return StatusFacts(
             guest,
             vm.status.value,
             engine.id,
             vm.link.value,
-            memoryMb = if (local) vm.settings[KnobRegistry.memoryMb] else null,
-            cpus = if (local) vm.settings[KnobRegistry.cpus] else null,
             launched = engine.launched,
             agentUpMs = upSince?.let { clock() - it }
         )

@@ -27,6 +27,7 @@ import dev.nickolaj.pocketnix.ENGINE_LABELS
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.engine.Launched
@@ -38,9 +39,6 @@ internal data class StatusFacts(
     val status: GuestStatus,
     val engineId: String,
     val link: ControlChannel.Link,
-    /** A local guest's memory and vCPU knobs; null for a remote. */
-    val memoryMb: Int? = null,
-    val cpus: Int? = null,
     /** What the engine launched with, null before a launch or for a remote. */
     val launched: Launched? = null,
     /** How long the agent has answered, null while it doesn't. */
@@ -49,8 +47,7 @@ internal data class StatusFacts(
 
 /** The sheet's rows, label to value, in order; a fact that doesn't apply has no row. */
 internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildList {
-    val local = f.guest is GuestRecord.Local
-    add("Guest" to f.guest.name)
+    add("Host" to f.guest.name)
     add("Where" to where(f.guest, f.engineId))
     add("State" to statusText(f.status))
     add(
@@ -60,11 +57,12 @@ internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildLi
             ControlChannel.Link.Down -> "not connected"
         }
     )
-    f.agentUpMs?.let { add("Up for" to duration(it)) }
-    if (local) {
-        f.memoryMb?.let { mb -> add("Memory" to "$mb MB") }
-        f.cpus?.let { add("vCPUs" to if (it == 1) "1" else "one per phone core") }
-        f.launched?.let { add("GPU" to it.gpu) }
+    f.agentUpMs?.let { add((if (f.status.boots) "Up for" else "Connected for") to duration(it)) }
+    // A stopped VM runs with nothing, and its next start may get something else.
+    f.launched?.takeUnless { f.status.phase == VmPhase.Stopped }?.let {
+        add("Memory" to "${it.memoryMb} MB")
+        add("Cores" to if (it.cpus == 0) "all of the phone's" else "${it.cpus}")
+        add("GPU" to it.gpu)
     }
 }
 
@@ -86,15 +84,15 @@ internal fun duration(ms: Long): String {
     return if (h > 0) "${h}h ${m}m" else "${m}m ${s % 60}s"
 }
 
-/** [statusDetails] as plain lines, for a bug report. */
+/** Rows as plain lines, for a bug report. */
 internal fun statusReport(rows: List<Pair<String, String>>): String = rows.joinToString("\n") { (k, v) -> "$k: $v" }
 
 /**
- * The active guest's state in full: [facts] is read every second while it shows. [showConsole] is null for an
- * engine without a console.
+ * The active guest's state in full: [facts] is read every second while it shows. What Copy copies has the [versions]
+ * too. [showConsole] is null for an engine without a console.
  */
 @Composable
-internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, onDismiss: () -> Unit) {
+internal fun StatusDialog(facts: () -> StatusFacts, versions: List<Pair<String, String>>, showConsole: (() -> Unit)?, onDismiss: () -> Unit) {
     var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -114,7 +112,7 @@ internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, 
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for ((label, value) in rows) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(label, Modifier.width(72.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                            Text(label, Modifier.width(96.dp), style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
                             Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -131,7 +129,7 @@ internal fun StatusDialog(facts: () -> StatusFacts, showConsole: (() -> Unit)?, 
                     }) { Text("Console") }
                 }
                 CopyButton("Copy") {
-                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix status", statusReport(rows)))
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("pocketnix status", statusReport(rows + versions)))
                 }
             }
         }

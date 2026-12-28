@@ -269,7 +269,7 @@ class RemoteUiTest {
         val none = statsJson(JSONObject(), null)
         assertEquals(false, none.getBoolean("guestRam"))
         assertFalse(none.has("gpu"))
-        val launched = statsJson(JSONObject(), Launched("gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false))
+        val launched = statsJson(JSONObject(), Launched("gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false, memoryMb = 1024, cpus = 1))
         assertEquals(true, launched.getBoolean("guestRam"))
         assertEquals("gfxstream", launched.getString("gpu"))
     }

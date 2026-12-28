@@ -35,6 +35,9 @@ internal interface QemuBoot {
     /** The guest runs on RAM the app maps ([GuestRam.mapped]). */
     val guestRam: Boolean
 
+    /** How many vCPUs it runs on, whatever [VmSettings.cpus] asked for. */
+    val cpus: Int
+
     /** Asks QEMU to exit. */
     fun quit()
 
@@ -93,6 +96,9 @@ private class PhoneBoot(
     override var guestRam = false
         private set
 
+    override var cpus = 1
+        private set
+
     fun start() {
         try {
             launch()
@@ -115,6 +121,7 @@ private class PhoneBoot(
         val ram = GuestRam.create(QemuEngine.RAM, settings.memoryMb.toLong() shl 20, memfd = true)
         if (settings.guestRam) GuestRam.backsVm()
         guestRam = GuestRam.mapped
+        cpus = if (settings.cpus == 1) 1 else args.smp
         resolv?.start()
         val lib = context.applicationInfo.nativeLibraryDir
         val env = System.getenv().map { (k, v) -> "$k=$v" } + "$SLIRP_RESOLV_CONF=${File(dir, RESOLV_CONF).path}"
@@ -135,6 +142,7 @@ private class PhoneBoot(
         val values = mapOf(
             "dir" to dir.path,
             "ramMib" to settings.memoryMb.toString(),
+            "smp" to cpus.toString(),
             "ramFd" to ram.fd.toString(),
             "firmware" to "$lib/$QEMU_FIRMWARE",
             "disk" to DiskImage.file(context).path,
@@ -143,7 +151,7 @@ private class PhoneBoot(
             "nic" to if (settings.network) "user,model=virtio-net-pci" else "none",
             "clockUsec" to TimeUnit.MILLISECONDS.toMicros(System.currentTimeMillis()).toString()
         )
-        val q = Child("QEMU", "$lib/$QEMU_EXECUTABLE", args.qemu(values + smp(args)), env, intArrayOf(ram.fd, conChild.fd, monChild.fd), File(dir, "qemu.log"), ::childGone)
+        val q = Child("QEMU", "$lib/$QEMU_EXECUTABLE", args.qemu(values), env, intArrayOf(ram.fd, conChild.fd, monChild.fd), File(dir, "qemu.log"), ::childGone)
         qemu = q
         q.awaitStart()
         // Theirs now: QEMU's exit has to close these sockets for the readers to see it.
@@ -178,8 +186,6 @@ private class PhoneBoot(
             start()
         }
     }
-
-    private fun smp(args: QemuArgs) = "smp" to (if (settings.cpus == 1) 1 else args.smp).toString()
 
     private fun pump(from: FileInputStream) {
         val buf = ByteArray(CONSOLE_BUFFER)

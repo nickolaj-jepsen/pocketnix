@@ -35,7 +35,10 @@ data class Launched(
     /** The VM runs on guest RAM the app maps ([VmSettings.guestRam]). */
     val guestRam: Boolean,
     /** [VmSettings.audio]'s virtio-snd. */
-    val virtioSnd: Boolean
+    val virtioSnd: Boolean,
+    val memoryMb: Int,
+    /** How many vCPUs, or 0 for one per host core. */
+    val cpus: Int
 )
 
 /** The debug dump's line for [launched], null before a launch or for an engine that boots nothing. */

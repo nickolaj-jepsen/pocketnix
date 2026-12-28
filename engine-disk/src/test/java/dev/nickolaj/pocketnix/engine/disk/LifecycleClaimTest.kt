@@ -24,7 +24,7 @@ import org.junit.Test
 class LifecycleClaimTest {
     private class Boot(private val context: LaunchContext) : LocalBoot {
         override val dialer = AgentDialer { throw IOException("no agent") }
-        override val launched = Launched(gpu = "none", gpuAsked = false, gpuRefused = false, guestRam = false, virtioSnd = false)
+        override val launched = Launched(gpu = "none", gpuAsked = false, gpuRefused = false, guestRam = false, virtioSnd = false, memoryMb = 1024, cpus = 1)
         var quits = true
         var dies = true
         val stopped = CountDownLatch(1)

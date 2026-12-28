@@ -223,7 +223,7 @@ class VmHostTest {
     @Test
     fun everythingLaunchedCrosses() {
         for (mark in 0 until 4) {
-            val launched = Launched(gpu = "gpu$mark", gpuAsked = mark == 0, gpuRefused = mark == 1, guestRam = mark == 2, virtioSnd = mark == 3)
+            val launched = Launched(gpu = "gpu$mark", gpuAsked = mark == 0, gpuRefused = mark == 1, guestRam = mark == 2, virtioSnd = mark == 3, memoryMb = 1024 + mark, cpus = 4 + mark)
             assertEquals(launched, launched.parcel().launched())
         }
         assertEquals(fields(Launched::class.java), fields(LaunchedParcel::class.java))

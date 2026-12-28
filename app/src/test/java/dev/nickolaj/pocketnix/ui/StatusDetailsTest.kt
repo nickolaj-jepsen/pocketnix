@@ -11,6 +11,7 @@ import org.junit.Test
 
 class StatusDetailsTest {
     private val phone = GuestRecord.Local("phone", "avf")
+    private val launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false, memoryMb = 4096, cpus = 0)
     private val desktop = GuestRecord.Remote("d1", "desktop", GuestRecord.Transport.SSH, "10.0.0.2", 22, "alice", "", null)
 
     @Test
@@ -29,9 +30,7 @@ class StatusDetailsTest {
                 GuestStatus(VmPhase.Running("phone"), boots = true),
                 "avf",
                 ControlChannel.Link.Up("0.9.0"),
-                memoryMb = 4096,
-                cpus = 0,
-                launched = Launched(gpu = "gfxstream", gpuAsked = true, gpuRefused = false, guestRam = true, virtioSnd = false),
+                launched = launched,
                 agentUpMs = 3_723_000
             )
         ).toMap()
@@ -39,16 +38,24 @@ class StatusDetailsTest {
         assertEquals("connected, version 0.9.0", rows["Agent"])
         assertEquals("1h 2m", rows["Up for"])
         assertEquals("4096 MB", rows["Memory"])
-        assertEquals("one per phone core", rows["vCPUs"])
+        assertEquals("all of the phone's", rows["Cores"])
         assertEquals("gfxstream", rows["GPU"])
     }
 
     @Test
-    fun aRemoteSaysWhereAndNotThePhonesKnobs() {
-        val rows = statusDetails(StatusFacts(desktop, GuestStatus(VmPhase.Stopped, boots = false), "remote", ControlChannel.Link.Down, memoryMb = 4096)).toMap()
+    fun aStoppedVmRunsOnNothing() {
+        fun rows(phase: VmPhase) = statusDetails(StatusFacts(phone, GuestStatus(phase, boots = true), "avf", ControlChannel.Link.Down, launched = launched)).toMap()
+        assertFalse(rows(VmPhase.Stopped).toString(), "Memory" in rows(VmPhase.Stopped))
+        assertEquals("what it failed with stays", "4096 MB", rows(VmPhase.Failed("crash"))["Memory"])
+    }
+
+    @Test
+    fun aRemoteSaysWhereAndHowLongItsConnected() {
+        val rows = statusDetails(StatusFacts(desktop, GuestStatus(VmPhase.Running("desktop"), boots = false), "remote", ControlChannel.Link.Up("0.9.0"), agentUpMs = 60_000)).toMap()
+        assertEquals("desktop", rows["Host"])
         assertEquals("alice@10.0.0.2:22 over ssh", rows["Where"])
+        assertEquals("1m 0s", rows["Connected for"])
         assertFalse(rows.toString(), "Memory" in rows)
-        assertFalse(rows.toString(), "Up for" in rows)
     }
 
     @Test
@@ -59,6 +66,6 @@ class StatusDetailsTest {
 
     @Test
     fun theReportIsALinePerRow() {
-        assertEquals("Guest: phone\nState: Stopped", statusReport(listOf("Guest" to "phone", "State" to "Stopped")))
+        assertEquals("Host: phone\nState: Stopped", statusReport(listOf("Host" to "phone", "State" to "Stopped")))
     }
 }

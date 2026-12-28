@@ -303,7 +303,9 @@ private class AvfBoot(
             gpuAsked = asked.gpu,
             gpuRefused = refusals.gpuRefused,
             guestRam = guestRam,
-            virtioSnd = asked.audio && vm.got.audio
+            virtioSnd = asked.audio && vm.got.audio,
+            memoryMb = spec.memoryMb,
+            cpus = if (spec.matchHostCpus) 0 else 1
         )
 
     private fun connect(): AgentStream = vm.connect(Protocol.PORT)
