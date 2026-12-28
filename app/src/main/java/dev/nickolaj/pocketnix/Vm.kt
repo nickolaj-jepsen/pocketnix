@@ -175,7 +175,8 @@ class Vm internal constructor(
         keepSessions = true,
         onGuestRemoved = ::onGuestRemoved,
         controlOf = { id -> sessionMap[id]?.control ?: localSession.control },
-        onActiveChanged = ::syncCurrentSession
+        onActiveChanged = ::syncCurrentSession,
+        insteadOf = ::insteadOf
     )
 
     private fun ensureSession(record: GuestRecord): GuestSession {
@@ -521,6 +522,12 @@ class Vm internal constructor(
 
     override val hostNames: StateFlow<Map<String, String>> = combine(active.guests, readiness.local, ::names)
         .stateIn(scope, SharingStarted.Eagerly, names(active.guests.value, readiness.local.value))
+
+    /** The VM, or where this phone can't run one another machine, as long as there is one. */
+    private fun insteadOf(removed: String): String {
+        val machine = active.guests.value.firstOrNull { it is GuestRecord.Remote && it.id != removed }
+        return machine?.id?.takeIf { readiness.local.value is Verdict.CantRunHere } ?: GuestRecord.LOCAL_ID
+    }
 
     /** [hosts] holds nothing but a VM that this phone can't run. */
     val noHost: Boolean get() = readiness.local.value is Verdict.CantRunHere && hosts.value.none { it is GuestRecord.Remote }

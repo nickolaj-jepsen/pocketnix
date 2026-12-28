@@ -86,6 +86,24 @@ class LocalEngineChoiceTest {
         rig.await("back on the VM") { hosts() == listOf(GuestRecord.LOCAL_ID) && rig.vm.noHost }
     }
 
+    /** The VM's page would only say that this phone can't run one. */
+    @Test
+    fun removingTheMachineInFrontLeadsToAnotherOneWhereNoVmCanRun() = rig().use { rig ->
+        rig.local.unmet = listOf("avf.feature")
+        fun remove(id: String) = rig.onMain { rig.vm.active.remove(id) }
+        fun front() = rig.vm.active.guest.value.id
+        rig.onMain {
+            rig.vm.readiness.check()
+            for (id in listOf("desk", "lab")) rig.vm.active.add(GuestRecord.Remote(id, id, GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null))
+            rig.vm.activate("desk", connect = false)
+        }
+        assertTrue(remove("desk"))
+        assertEquals("lab", front())
+        assertEquals("which isn't connected to for it", VmState.Stopped, rig.vm.state.value)
+        assertTrue(remove("lab"))
+        assertEquals("with no other left", GuestRecord.LOCAL_ID, front())
+    }
+
     @Test
     fun aVmThePhoneCanRunStaysAHostWhileItsNotSetUp() = rig("avf").use { rig ->
         rig.local.unmet = listOf("avf.grant.manage", DiskImage.REQUIREMENT)

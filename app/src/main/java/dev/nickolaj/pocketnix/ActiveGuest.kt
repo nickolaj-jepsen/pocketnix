@@ -96,7 +96,9 @@ class ActiveGuest(
     /** Control channel of guest [id], for graceful poweroff when [keepSessions] is true. */
     private val controlOf: (String) -> ControlChannel = { control },
     /** Called synchronously right after [store.activate] switches focus when [keepSessions] is true. */
-    private val onActiveChanged: (GuestRecord) -> Unit = {}
+    private val onActiveChanged: (GuestRecord) -> Unit = {},
+    /** Which guest is active once the active remote of that id is removed. */
+    private val insteadOf: (id: String) -> String = { GuestRecord.LOCAL_ID }
 ) {
     private val localSettings = settings.of(store.local)
     private val _local = MutableStateFlow(localEngine(store.local.engineId))
@@ -682,7 +684,7 @@ class ActiveGuest(
 
     /**
      * Removes remote [id] with its preferences and files; the active one goes
-     * after a switch to the local guest, which isn't booted for it. An
+     * after a switch to another guest, which isn't started for it. An
      * interrupted remove leaves the record, to run again. One that fails says so
      * in [removeFailed].
      *
@@ -697,7 +699,7 @@ class ActiveGuest(
 
     private fun removeRemote(g: GuestRecord.Remote): Boolean {
         val id = g.id
-        if (guest.value.id == id && !activate(GuestRecord.LOCAL_ID)) return false
+        if (guest.value.id == id && !activate(insteadOf(id), connect = false)) return false
         if (guest.value.id == id) {
             // A stop in progress finishes first.
             scope.launch {
