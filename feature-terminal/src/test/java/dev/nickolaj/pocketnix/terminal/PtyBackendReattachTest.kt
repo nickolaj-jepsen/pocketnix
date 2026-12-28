@@ -205,6 +205,27 @@ class PtyBackendReattachTest {
         assertEquals("lllllllllll", exit.kinds())
     }
 
+    /** The agent sets the Hello's size and takes frames only behind its replay: sent sooner, this one would come at once after that. */
+    @Test
+    fun aReattachNamesTheTerminalsOwnSizeOnceItHasTheReplay() {
+        var early = -1
+        var next: Int? = null
+        val agent = FakeAgent(answer = { mapOf("tab" to "kept", "offset" to 40L, "end" to 47L) }) { c ->
+            Frames.write(c.output, Frames.DATA, "rep".toByteArray())
+            Thread.sleep(300)
+            early = c.input.available()
+            Frames.write(c.output, Frames.DATA, "lay+".toByteArray())
+            next = Frames.read(c.input)?.type
+            streamEnded.countDown()
+        }.also { agents += it }
+        val backend = pty(agent.dialer, reattach = "kept", offset = 40)
+        backend.start(80, 24, 1, 1, Exit())
+        assertTrue(streamEnded.await(5, TimeUnit.SECONDS))
+        assertEquals("sent before the replay's end", 0, early)
+        assertEquals(Frames.RESIZE, next)
+        backend.close()
+    }
+
     @Test
     fun aReattachWhoseDialFailsKeepsItsOffsetForTheNext() {
         val backend = pty(AgentDialer { throw IOException("unreachable") }, reattach = "kept", offset = 40)

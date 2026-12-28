@@ -37,6 +37,9 @@ class PtyBackend(
 ) : TerminalBackend {
     @Volatile private var stream: AgentStream? = null
     private val connected = CountDownLatch(1)
+
+    // The agent has a reattach's size set, and takes frames, once its replay is out.
+    private val replayed = CountDownLatch(1)
     private val closed = AtomicBoolean(false)
     private val exited = AtomicBoolean(false)
     private val dropped = AtomicBoolean(false)
@@ -67,7 +70,7 @@ class PtyBackend(
         // didn't have. Not at once, as of two changes that come together it sees only the last.
         runCatching {
             sender.execute {
-                connected.await()
+                replayed.await()
                 Thread.sleep(SIZES_APART_MS)
             }
         }
@@ -92,6 +95,7 @@ class PtyBackend(
             end = PtyEnd.Failed(e.message ?: e.javaClass.simpleName, kept = undialed())
         } finally {
             connected.countDown()
+            replayed.countDown()
             if (closed.compareAndSet(false, true)) {
                 sender.shutdown()
                 stream?.let { runCatching { it.close() } }
@@ -144,6 +148,7 @@ class PtyBackend(
             return lost()
         }
         while (true) {
+            if (replay == 0L) replayed.countDown()
             val f = Frames.read(s.input) ?: break
             when (f.type) {
                 Frames.DATA -> {
@@ -197,6 +202,7 @@ class PtyBackend(
     /** Hangs the session up: an agent that keeps sessions through a lost link is told so before the stream ends. */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        replayed.countDown()
         sender.execute {
             connected.await()
             val s = stream ?: return@execute
