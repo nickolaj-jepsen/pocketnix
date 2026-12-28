@@ -198,8 +198,12 @@ class Tabs(
         return tab
     }
 
-    /** Gives terminal tab [id] the user title [title]; blank clears it, so the shell's title shows again. */
-    fun rename(id: Int, title: String) {
+    /**
+     * Gives terminal tab [id] the user title [title]; blank clears it, so the shell's title shows again. Left as [shown],
+     * what the person was given to change, it changes nothing: that may be the shell's title, which is to stay live.
+     */
+    fun rename(id: Int, title: String, shown: String? = null) {
+        if (title.trim() == shown?.trim()) return
         val tab = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.kind != Tab.Kind.Console } ?: return
         tab.userTitle = title.trim()
         _revision.update { it + 1 }

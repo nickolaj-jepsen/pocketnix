@@ -32,6 +32,34 @@ class TabsPickTest {
         assertEquals(listOf(tab.id, tab.id), selected)
     }
 
+    private fun titled(backend: QuietBackend, tab: Tab, title: String) {
+        val osc = "\u001b]2;$title\u0007".toByteArray()
+        backend.sink.onOutput(osc, 0, osc.size)
+        tab.drainOutput()
+    }
+
+    @Test
+    fun aRenameWithoutAChangeLeavesTheShellsTitleLive() {
+        val backend = QuietBackend()
+        val tab = open(backend = backend)
+        titled(backend, tab, "~/src")
+        tabs.rename(tab.id, "~/src ", shown = "~/src")
+        titled(backend, tab, "~/dev")
+        assertEquals("~/dev", tab.title)
+    }
+
+    @Test
+    fun aNameStaysUntilItIsEmptied() {
+        val backend = QuietBackend()
+        val tab = open(backend = backend)
+        tabs.rename(tab.id, "work", shown = "shell")
+        titled(backend, tab, "~/dev")
+        tabs.rename(tab.id, "work", shown = "work")
+        assertEquals("work", tab.title)
+        tabs.rename(tab.id, "", shown = "work")
+        assertEquals("~/dev", tab.title)
+    }
+
     @Test
     fun aTabThatIsNotThereInvokesNothing() {
         var called = false

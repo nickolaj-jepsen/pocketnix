@@ -70,8 +70,9 @@ internal class TerminalPages(
     }
 
     /** Asks for [tab]'s new title. */
-    fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent = ComposeContent {
-        RenameDialog(tab.title, onDismiss = dismiss) { terminal.tabs.rename(tab.id, it) }
+    fun rename(tab: Tab, dismiss: () -> Unit): FeatureContent {
+        val shown = tab.title
+        return ComposeContent { RenameDialog(shown, onDismiss = dismiss) { terminal.tabs.rename(tab.id, it, shown) } }
     }
 
     /** Tab [tab]'s page in the shell's strip. The pages of one activity have to be opened with the same context. */
