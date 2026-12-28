@@ -330,7 +330,7 @@ A job the phone boots the guest for may start before the network is up, hence
 - The app learns of jobs when it connects, so start the guest once after adding one.
 - Android lets the app start the VM from the background only with unrestricted battery
   use. The app asks for it in a banner once a guest has jobs. It starts none without it,
-  nor with "Stay awake while the guest inhibits sleep" off, as the phone could then
+  nor with **Let the VM keep the phone awake** off in Settings, as the phone could then
   fall asleep in the middle and leave the VM on.
 - After the phone restarts, nothing runs before its first unlock. A force-stop of the
   app ends its schedule until you open it again.
@@ -384,8 +384,8 @@ A job the phone boots the guest for may start before the network is up, hence
 - The VM runs until stopped. Android may deep-sleep the phone meanwhile.
 - A logind sleep or idle inhibitor in the guest (`systemd-inhibit
   --what=sleep ...`) makes the app hold a wake lock, named in its notification. So does a [job](#jobs).
-  `power.wakeLocks.ignore` lists daemons to disregard; the app has a setting
-  to refuse wake locks altogether.
+  `power.wakeLocks.ignore` lists daemons to disregard; turning off **Let the VM
+  keep the phone awake** in Settings refuses wake locks altogether.
 - Memory a guest with a GUI touches stays the app's until the VM stops: it
   runs on RAM the app maps ([Guest RAM](gui-protocol.md#guest-ram)), which
   AVF's memory balloon can't hand back to Android. Size the VM's memory for the

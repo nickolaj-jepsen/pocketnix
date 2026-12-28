@@ -5,6 +5,9 @@ import dev.nickolaj.pocketnix.core.EngineInfo
 import dev.nickolaj.pocketnix.core.VmState
 import kotlinx.coroutines.flow.StateFlow
 
+/** The settings' name for [VmSettings.cpus], for an engine that sends someone there. */
+const val ALL_CORES_SETTING = "Use all of the phone's cores"
+
 /** The set-once hardware the app UI owns (docs/configuration.md), but for [gpu] and [gui], the guest's last config's. */
 data class VmSettings(
     val memoryMb: Int,

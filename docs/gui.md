@@ -60,9 +60,9 @@ same way.
   screen's left or right edge does too. The app hears nothing of such a swipe: a touch that
   begins at the edge reaches it a moment later, once it's clear that it isn't one. A slow
   swipe can still take the strip, and the app is then told that its touch was cancelled.
-  The `shell.edges` knob, **Swipe from the sides** in the settings, leaves the edges to the
-  app.
-- With gesture navigation the edges are Android's Back, whatever that knob says, and
+  **Swipe from the sides to change page** in Settings (the `shell.edges` knob), when off,
+  leaves the edges to the app.
+- With gesture navigation the edges are Android's Back, so Settings has no such row, and
   Android's own bar shows on every page without the full screen: it has no Back gesture
   while the bar is hidden.
 - A drag up on the bar shrinks the page under the finger, into the overview, which has
@@ -272,9 +272,9 @@ frame rate cap for windows nobody touches (`--animation-rate` in the
 sway, labwc or Plasma can run nested as an ordinary client, in one window.
 
 A guest whose `pocketnix.guest.gui.backends` has `video` can also show a whole
-desktop as video in a page of the strip ([the video protocol](video-protocol.md)). The
-`gui.backend` setting picks it on a guest that offers both, and a guest with
-`video` alone uses it without asking.
+desktop as video in a page of the strip ([the video protocol](video-protocol.md)).
+**Show desktop apps as** in Settings picks it on a guest that offers both, once it has
+connected, and a guest with `video` alone uses it without asking.
 
 **Desktop**, behind the guest's row in ⋮, opens it, and that's when it starts, not
 with the guest. Its apps start from its own bar, and a pinned app of such a guest opens the desktop.

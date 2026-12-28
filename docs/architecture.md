@@ -126,7 +126,8 @@ agent and the app each list theirs.
   which `ControlActivity`'s extras and `pocketnix control knob` go by, so
   declaring it gives it both, unless it declares no extra. The settings dialog works differently:
   `Vm.settingsRows` combines `KnobRegistry.rows` with rows whose knobs are made
-  at run time. A knob shows there only with a row. A `Visibility.When` decides on a `VisibilityContext`. Its features map
+  at run time. A knob shows there only with a row, in its `SettingsSection`, and where the
+  row is of use at that `SettingsPlace`. A `Visibility.When` decides on a `VisibilityContext`. Its features map
   is the last one seen from that guest, which lets a stopped guest's knobs be
   set, and is null when there is none to go by; what null means is the
   predicate's to decide.

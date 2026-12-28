@@ -38,9 +38,9 @@ class GuiBackendSelectionTest {
     }
 
     @Test
-    fun theKnobShowsWithAChoiceOrNoFeaturesSeen() {
+    fun onlyAGuestKnownToHaveBothOffersAChoice() {
         assertTrue(GuiBackends.offersChoice(both))
-        assertTrue(GuiBackends.offersChoice(null))
+        assertFalse(GuiBackends.offersChoice(null))
         assertFalse(GuiBackends.offersChoice(waylandOnly))
         assertFalse(GuiBackends.offersChoice(videoOnly))
     }

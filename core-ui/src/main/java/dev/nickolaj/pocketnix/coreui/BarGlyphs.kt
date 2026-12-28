@@ -213,7 +213,7 @@ fun DrawScope.terminalGlyph(color: Color) {
     drawLine(color, Offset(w / 2, w * 2 / 3), Offset(w * 3 / 4, w * 2 / 3), style.width, StrokeCap.Round)
 }
 
-/** +: something new. */
+/** +: something new, or one more. */
 fun DrawScope.plusGlyph(color: Color) {
     val w = size.width
     drawLine(color, Offset(w / 2, w * 5 / 24), Offset(w / 2, w * 19 / 24), w * 0.075f, StrokeCap.Round)
@@ -227,6 +227,12 @@ fun DrawScope.listGlyph(color: Color) {
         drawCircle(color, w * 0.055f, Offset(w * 0.2f, w * y))
         drawLine(color, Offset(w * 0.36f, w * y), Offset(w * 0.82f, w * y), w * 0.075f, StrokeCap.Round)
     }
+}
+
+/** −: one less. */
+fun DrawScope.minusGlyph(color: Color) {
+    val w = size.width
+    drawLine(color, Offset(w * 5 / 24, w / 2), Offset(w * 19 / 24, w / 2), w * 0.075f, StrokeCap.Round)
 }
 
 /** A magnifying glass. */

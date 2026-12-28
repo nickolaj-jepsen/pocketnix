@@ -179,6 +179,8 @@ sequenceDiagram
 - Start and stop the VM from the app, its notification, or the Quick Settings
   tile. Stop shuts the guest down cleanly. It asks first while a terminal runs
   or a window is open.
+- Allow the app's notifications. The guest's questions, port offers and alerts are lost
+  without them; **Notifications** in Settings says when they are off and opens Android's page.
 
 ## 5. Reach it from your desktop
 
@@ -356,8 +358,8 @@ The phone's data goes to the guests that are connected, so with a machine among 
   toast names it. With several connected it asks which. Other apps can use the share sheet too.
 - Your phone's clipboard isn't shared automatically with a remote machine by default.
   You can still paste into a terminal tab yourself. For automatic sharing on focus,
-  open that machine's Settings, turn on **Send this phone's clipboard to the machine**
-  and save. This applies only to that connection, not your local VM or another
+  open Settings with that machine in front and turn on **Send this phone's clipboard**.
+  This applies only to that connection, not your local VM or another
   remote; changing the endpoint or pinned host key needs fresh consent. Even with sharing on, clips
   marked sensitive stay on the phone; a secret that its copying app didn't mark
   sensitive is shared like any other clip. Copying *from* the machine can still set

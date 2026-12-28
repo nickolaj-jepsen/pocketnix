@@ -226,9 +226,9 @@ class Vm internal constructor(
     val knobs: List<Knob<*>> get() = KnobRegistry.all(_currentSession.value.parts.list, listOf(engineKnob))
 
     /** The settings dialog's rows, in order; their knobs are as [knobs]. */
-    val settingsRows: List<KnobRow<*>> get() = KnobRegistry.rows +
-        KnobRow(_currentSession.value.parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
-        KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
+    val settingsRows: List<KnobRow<*>> get() = listOf(KnobRow(_currentSession.value.parts.clipboardOptIn, "Send this phone's clipboard", toggle = true to false, remoteOnly = true)) +
+        KnobRegistry.rows +
+        KnobRow(engineKnob, "Engine of the VM", localOnly = true, section = SettingsSection.DEVELOPER, choiceLabels = ENGINE_LABELS)
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
     val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), localSession.parts.localManaged, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }

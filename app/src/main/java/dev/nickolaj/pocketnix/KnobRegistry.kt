@@ -7,8 +7,10 @@ import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.core.VisibilityContext
+import dev.nickolaj.pocketnix.engine.ALL_CORES_SETTING
 import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.terminal.TERMINAL_ENGINES
+import dev.nickolaj.pocketnix.terminal.TextSize
 import dev.nickolaj.pocketnix.terminal.ghostty.GhosttyEngine
 import dev.nickolaj.pocketnix.terminal.termux.TermuxEngine
 
@@ -57,12 +59,15 @@ object KnobRegistry {
     /** The compositor sends content hashes, and the app checks every commit against them; read at each GUI start. */
     val guiHashes = Knob("guiHashes", KnobType.BOOL, false, Visibility.DebugOnly, KnobScope.LIVE, perGuest = false)
 
-    /** Which GUI backend shows a guest that advertises both; [GuiBackends.choose] goes by it. Shown with no features seen, so it can be set on a stopped VM. */
+    /**
+     * Which GUI backend shows a guest that advertises both; [GuiBackends.choose] goes by it. With no features seen it takes a value
+     * and reads as stored, for a stopped VM and for the backend's start, which can come before the features are noted; its row waits for them.
+     */
     val guiBackend = Knob(
         "gui.backend",
         KnobType.ENUM,
         GuiBackends.WAYLAND,
-        Visibility.When { GuiBackends.offersChoice(it.features) },
+        Visibility.When { it.features == null || GuiBackends.offersChoice(it.features) },
         KnobScope.LIVE,
         perGuest = true,
         values = GuiBackends.IDS
@@ -79,7 +84,7 @@ object KnobRegistry {
     /** Off by default: the screen is the phone's biggest battery draw. */
     val keepScreenOn = Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
-    /** The terminal's text size, set by pinching; 0 before the first pinch. */
+    /** The terminals' text size, as [TextSize] has it. */
     val textSize = Knob("textSize", KnobType.INT, 0, Visibility.Always, KnobScope.LIVE, perGuest = false, extra = null)
 
     /** The guest's sleep inhibitors may hold a wake lock; off overrides the module. */
@@ -123,24 +128,31 @@ object KnobRegistry {
         return all
     }
 
-    /** The settings dialog's rows, in order. */
+    /** The settings dialog's rows, in their [SettingsSection]'s order. */
     val rows: List<KnobRow<*>> = listOf(
-        KnobRow(memoryMb, "Memory (MB)", localOnly = true),
-        KnobRow(cpus, "One vCPU per host core", toggle = 0 to 1, localOnly = true),
+        KnobRow(textSize, "Text size", section = SettingsSection.TERMINAL),
+        KnobRow(keepScreenOn, "Keep the screen on in terminals", section = SettingsSection.TERMINAL),
+        KnobRow(shellEdges, "Swipe from the sides to change page", useful = { !it.backGesture }),
+        KnobRow(memoryMb, "Memory", localOnly = true),
+        KnobRow(startOnBoot, "Start the VM when the phone boots", localOnly = true, section = SettingsSection.HOST, useful = { it.runsVms }),
+        KnobRow(wakeLocks, "Let the VM keep the phone awake", localOnly = true, detail = "Its scheduled jobs need this too"),
+        KnobRow(
+            guiBackend,
+            "Show desktop apps as",
+            choiceLabels = mapOf(GuiBackends.WAYLAND to "Separate pages", GuiBackends.VIDEO to "One desktop"),
+            useful = { GuiBackends.offersChoice(it.features) }
+        ),
+        KnobRow(cpus, ALL_CORES_SETTING, toggle = 0 to 1, localOnly = true),
         KnobRow(network, "Network", localOnly = true),
-        KnobRow(startOnBoot, "Start when the phone boots"),
-        KnobRow(keepScreenOn, "Keep the screen on in terminals"),
-        KnobRow(wakeLocks, "Stay awake while the guest inhibits sleep", localOnly = true),
-        KnobRow(guiBackend, "GUI backend"),
         KnobRow(
             terminalEngine,
-            "Terminal for new tabs",
+            "Engine for new terminals",
+            section = SettingsSection.ADVANCED,
             choiceLabels = mapOf(GhosttyEngine.id to "Ghostty", TermuxEngine.id to "Termux")
         ),
-        KnobRow(shellEdges, "Swipe from the sides to change page (not with gesture navigation)"),
-        KnobRow(releaseUrl, "Release files URL", developer = true),
-        KnobRow(forceNoAvf, "Act as a phone without AVF", developer = true),
-        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, developer = true)
+        KnobRow(releaseUrl, "Release files URL", section = SettingsSection.DEVELOPER),
+        KnobRow(forceNoAvf, "Act as a phone without AVF", section = SettingsSection.DEVELOPER),
+        KnobRow(vmProcess, "Run the VM in its own process", localOnly = true, section = SettingsSection.DEVELOPER)
     )
 
     /**
@@ -161,6 +173,33 @@ object KnobRegistry {
     }
 }
 
+/** Where the settings show a row, in this order. */
+enum class SettingsSection {
+    TERMINAL,
+    APP,
+
+    /** What is about one host, under its name. */
+    HOST,
+
+    /** What nobody has to decide on. */
+    ADVANCED,
+
+    /** For testing the app rather than using it. */
+    DEVELOPER
+}
+
+/** The host whose settings show, and the phone they're on: what a [KnobRow.useful] goes by. */
+data class SettingsPlace(
+    /** The host is the phone's own VM. */
+    val local: Boolean,
+    /** As [VisibilityContext.features]. */
+    val features: Map<String, Int>? = null,
+    /** The phone can run a VM. */
+    val runsVms: Boolean = true,
+    /** Android's Back is a swipe from the sides. */
+    val backGesture: Boolean = false
+)
+
 /**
  * [knob]'s settings-dialog row. A [toggle] shows the knob as a switch, its
  * values (on, off); [localOnly] shows the row only for a guest on the phone,
@@ -173,15 +212,19 @@ data class KnobRow<T : Any>(
     val toggle: Pair<T, T>? = null,
     val localOnly: Boolean = false,
     val remoteOnly: Boolean = false,
-    /** For testing the app rather than using it: the settings put it in a section of its own, folded. */
-    val developer: Boolean = false,
+    /** By where the knob's value is stored, which isn't always what it is about. */
+    val section: SettingsSection = if (knob.perGuest) SettingsSection.HOST else SettingsSection.APP,
+    /** What else to know before changing it, on a line of its own. */
+    val detail: String? = null,
     /** What an [KnobType.ENUM]'s choices say, by value, where the value capitalised won't do. */
-    val choiceLabels: Map<String, String> = emptyMap()
+    val choiceLabels: Map<String, String> = emptyMap(),
+    /** Whether changing it would do anything there, for a row that isn't always of use. */
+    val useful: (SettingsPlace) -> Boolean = { true }
 )
 
-/** [rows] as the settings dialog shows them for a guest [local] to the phone, whose knobs are [visible]. */
-fun List<KnobRow<*>>.shown(local: Boolean, visible: (Knob<*>) -> Boolean): List<KnobRow<*>> = filter {
-    visible(it.knob) && (local || !it.localOnly) && (!local || !it.remoteOnly)
+/** [rows] as the settings dialog shows them at [place], for a host whose knobs are [visible]. */
+fun List<KnobRow<*>>.shown(place: SettingsPlace, visible: (Knob<*>) -> Boolean): List<KnobRow<*>> = filter {
+    visible(it.knob) && (if (place.local) !it.remoteOnly else !it.localOnly) && it.useful(place)
 }
 
 fun Visibility.allows(ctx: VisibilityContext): Boolean = when (this) {

@@ -66,7 +66,7 @@ class GuiBackends(val wayland: GuiSession, val video: GuiBackend, scope: Corouti
             return if (video && (wanted == VIDEO || !wayland)) VIDEO else WAYLAND
         }
 
-        /** Whether a guest with [features] gives the knob a choice; with none seen yet, it may. */
-        fun offersChoice(features: Map<String, Int>?): Boolean = features == null || (features.serves(Wire.FEATURE_VIDEO) && features.serves(Wire.FEATURE_GUI))
+        /** Whether a guest with [features] gives the knob a choice, as far as is known: false with none seen. */
+        fun offersChoice(features: Map<String, Int>?): Boolean = features.serves(Wire.FEATURE_VIDEO) && features.serves(Wire.FEATURE_GUI)
     }
 }

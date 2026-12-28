@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -71,6 +72,12 @@ class KnobRegistryTest {
     private fun Settings.start(vararg extras: Pair<String, Any>) = KnobRegistry.applyExtras(knobs, this, ::visible, null, mapOf(*extras)::get)
 
     private fun setKnob(s: Settings, id: String, text: String) = setKnob(s, knobs, id, text)
+
+    /** A release's rows at [place], by their knobs' ids. */
+    private fun shown(place: SettingsPlace): Map<String, KnobRow<*>> {
+        val release = settings(debug = false).apply { agentSeen(place.features) }
+        return KnobRegistry.rows.shown(place, release::visible).associateBy { it.knob.id }
+    }
 
     @Test
     fun aKnobAFeatureDeclaresIsInTheListAndWorksAsAnyOther() {
@@ -170,12 +177,8 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun aReleaseShowsTheTerminalEngineOutsideTheDeveloperSection() {
-        val release = settings(debug = false)
-        for (local in listOf(true, false)) {
-            val row = KnobRegistry.rows.shown(local, release::visible).single { it.knob == KnobRegistry.terminalEngine }
-            assertFalse(row.developer)
-        }
+    fun aReleaseShowsTheTerminalEngineUnderAdvanced() {
+        for (local in listOf(true, false)) assertEquals(SettingsSection.ADVANCED, shown(SettingsPlace(local)).getValue("terminal.engine").section)
     }
 
     @Test
@@ -197,12 +200,28 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun aReleaseShowsTheShellsRowOutsideTheDeveloperSection() {
-        val release = settings(debug = false)
+    fun theSwipeFromTheSidesIsOfferedWhereBackIsAButton() {
+        assertEquals(SettingsSection.APP, shown(SettingsPlace(local = true)).getValue("shell.edges").section)
+        assertFalse("shell.edges" in shown(SettingsPlace(local = true, backGesture = true)))
+    }
+
+    @Test
+    fun startAtBootIsTheVmsWhereThePhoneCanRunOne() {
+        assertEquals(SettingsSection.HOST, shown(SettingsPlace(local = true)).getValue("startOnBoot").section)
+        assertFalse("a machine's", "startOnBoot" in shown(SettingsPlace(local = false)))
+        assertFalse("no VM here", "startOnBoot" in shown(SettingsPlace(local = true, runsVms = false)))
+    }
+
+    /** The knob itself takes a value before the features are known: see [KnobRegistry.guiBackend]. */
+    @Test
+    fun howDesktopAppsShowIsAskedOnlyOfAHostKnownToOfferBoth() {
+        val both = mapOf(Wire.FEATURE_GUI to 2, Wire.FEATURE_VIDEO to 1)
         for (local in listOf(true, false)) {
-            val rows = KnobRegistry.rows.shown(local, release::visible).associateBy { it.knob.id }
-            assertFalse(rows.getValue("shell.edges").developer)
+            assertTrue("gui.backend" in shown(SettingsPlace(local, both)))
+            assertFalse("gui.backend" in shown(SettingsPlace(local, mapOf(Wire.FEATURE_GUI to 2))))
+            assertFalse("gui.backend" in shown(SettingsPlace(local, features = null)))
         }
+        assertEquals("video", setKnob(settings(), listOf(KnobRegistry.guiBackend), "gui.backend", "video"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.engine.disk
 import android.util.Log
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.core.VmState
+import dev.nickolaj.pocketnix.engine.ALL_CORES_SETTING
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.Launched
 import dev.nickolaj.pocketnix.engine.VmEngine
@@ -431,7 +432,7 @@ class LocalVmLifecycle(
                 attempt.stopRequested -> VmState.Stopped
 
                 // One per host core can do this on some phones: a guest dying in early boot looks like a reboot.
-                outcome.guestReboot && countsAsALoop(attempt) -> VmState.Failed("The guest keeps rebooting before its agent answers (${timings.maxSilentReboots} times in a row). Try one CPU in Settings, or the boot menu for an older generation.")
+                outcome.guestReboot && countsAsALoop(attempt) -> VmState.Failed("The guest keeps rebooting before its agent answers (${timings.maxSilentReboots} times in a row). Turn off \"$ALL_CORES_SETTING\" in Settings, or pick an older generation in the boot menu.")
 
                 else -> null
             }

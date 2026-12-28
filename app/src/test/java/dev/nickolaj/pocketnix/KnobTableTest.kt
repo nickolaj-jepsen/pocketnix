@@ -70,7 +70,7 @@ class KnobTableTest {
         assertFalse(row.localOnly)
         assertEquals(true to false, row.toggle)
         val id = "clipboard.sync"
-        assertTrue(id in rig.vm.settingsRows.shown(local = false) { true }.map { it.knob.id })
-        assertFalse(id in rig.vm.settingsRows.shown(local = true) { true }.map { it.knob.id })
+        assertTrue(id in rig.vm.settingsRows.shown(SettingsPlace(local = false)) { true }.map { it.knob.id })
+        assertFalse(id in rig.vm.settingsRows.shown(SettingsPlace(local = true)) { true }.map { it.knob.id })
     }
 }

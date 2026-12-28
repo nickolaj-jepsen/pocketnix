@@ -2,16 +2,29 @@ package dev.nickolaj.pocketnix.ui
 
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.KnobRow
+import dev.nickolaj.pocketnix.SettingsSection
 import dev.nickolaj.pocketnix.core.AppInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SettingsLayoutTest {
     @Test
-    fun aRowGoesToItsSection() {
-        assertEquals(SettingsSection.GUEST, settingsSection(KnobRow(KnobRegistry.memoryMb, "Memory")))
-        assertEquals(SettingsSection.APP, settingsSection(KnobRow(KnobRegistry.startOnBoot, "Start")))
-        assertEquals(SettingsSection.DEVELOPER, settingsSection(KnobRow(KnobRegistry.forceNoAvf, "No AVF", developer = true)))
+    fun aRowGoesByWhereItsKnobIsStoredUnlessItSaysOtherwise() {
+        assertEquals(SettingsSection.HOST, KnobRow(KnobRegistry.memoryMb, "Memory").section)
+        assertEquals(SettingsSection.APP, KnobRow(KnobRegistry.startOnBoot, "Start").section)
+        assertEquals(SettingsSection.HOST, KnobRow(KnobRegistry.startOnBoot, "Start", section = SettingsSection.HOST).section)
+    }
+
+    /** Only while a VM runs is there something the change waits for, and a live knob never waits. */
+    @Test
+    fun aRowThatWaitsForABootSaysSoWhileTheVmIsUp() {
+        val memory = KnobRow(KnobRegistry.memoryMb, "Memory")
+        assertNotNull(rowDetail(memory, up = true))
+        assertNull(rowDetail(memory, up = false))
+        assertNull(rowDetail(KnobRow(KnobRegistry.startOnBoot, "Start"), up = true))
+        assertEquals("why", rowDetail(KnobRow(KnobRegistry.wakeLocks, "Wake", detail = "why"), up = true))
     }
 
     @Test
