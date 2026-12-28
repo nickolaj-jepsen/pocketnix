@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.peerText
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Saves through the file provider's copy fallback (agents without ranged
@@ -32,6 +33,8 @@ object PendingUploads {
     // Beside each copy, a file that says where it goes.
     private const val PATH = ".path"
 
+    private val locks = ConcurrentHashMap<String, Any>()
+
     private fun dir(context: Context, guest: GuestRecord) = File(guest.dirIn(context.filesDir), "pending-uploads")
 
     /** What's kept for [guest], by the file with its path, the oldest first. One from before they had numbers goes by its date. */
@@ -41,9 +44,15 @@ object PendingUploads {
 
     private fun copyOf(kept: File) = File(kept.path.removeSuffix(PATH))
 
+    private fun pathOf(kept: File): String? = runCatching { kept.readText() }.getOrNull()
+
+    private fun kept(context: Context, guest: GuestRecord, path: String): List<File> = kept(context, guest).filter { pathOf(it) == path }
+
+    /** Uploads to [path] in [guest] go one at a time: an older save that landed after a newer one would replace it. */
+    private fun <T> alone(guest: GuestRecord, path: String, block: () -> T): T = synchronized(locks.computeIfAbsent(GuestDocumentsProvider.docId(guest.id, path)) { Any() }, block)
+
     /** Keeps [copy] (moved, not copied) for a later upload to [path] in [guest]. */
-    @Synchronized
-    fun keep(context: Context, guest: GuestRecord, path: String, copy: File) {
+    fun keep(context: Context, guest: GuestRecord, path: String, copy: File) = alone(guest, path) {
         val dir = dir(context, guest).apply { mkdirs() }
         val id = "${(kept(context, guest).lastOrNull()?.let(::number) ?: 0) + 1}_${UUID.randomUUID()}"
         val kept = File(dir, id)
@@ -52,37 +61,41 @@ object PendingUploads {
         notify(context, guest, path, "${nameOf(path)} isn't saved on ${guest.name} yet", "pocketnix keeps your copy and saves it when ${guest.name} is back.")
     }
 
-    /** Uploads what's pending for [guest], through its [files]; returns the files that have nothing left to save. Blocks. */
+    /**
+     * Uploads what's pending for [guest], through its [files]; returns the files it saved. Each copy is a whole file,
+     * so only the newest goes up, and the older ones go once the machine has it. Blocks.
+     */
     fun retry(context: Context, guest: GuestRecord, files: GuestFiles): Set<String> {
-        val saved = mutableSetOf<String>()
-        val left = mutableSetOf<String>()
-        for (target in kept(context, guest)) {
-            val data = copyOf(target)
-            val path = target.readText()
-            // A newer copy must not go before an older one, which would then replace it.
-            if (path in left) continue
-            try {
-                data.inputStream().use { input -> files.write(path, data.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
-                data.delete()
-                target.delete()
-                saved += path
-            } catch (e: Exception) {
-                Log.w(TAG, "upload $path: ${e.message}")
-                left += path
+        val saved = kept(context, guest).mapNotNull(::pathOf).toSet().filterTo(mutableSetOf()) { path ->
+            alone(guest, path) {
+                val copies = kept(context, guest, path)
+                // An entry without its copy is one that was saved as the app died.
+                val newest = copies.map(::copyOf).lastOrNull(File::exists)
+                try {
+                    newest?.inputStream()?.use { input -> files.write(path, newest.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
+                    forget(context, guest, path, copies)
+                    newest != null
+                } catch (e: Exception) {
+                    Log.w(TAG, "upload $path: ${e.message}")
+                    false
+                }
             }
         }
-        val done = saved - left
-        for (path in done) withdraw(context, guest, path)
-        if (done.isNotEmpty()) notify(context, guest, "", "Saved ${done.size} file${if (done.size > 1) "s" else ""} on ${guest.name}", "The copies pocketnix kept are in place.")
-        return done
+        if (saved.isNotEmpty()) notify(context, guest, "", "Saved ${saved.size} file${if (saved.size > 1) "s" else ""} on ${guest.name}", "The copies pocketnix kept are in place.")
+        return saved
     }
 
-    /** [path] was saved in [guest]: copies kept from before would undo that, and a notice of a failed save is no longer true. */
-    fun saved(context: Context, guest: GuestRecord, path: String) = guard("dropping what was kept of a saved file") {
-        for (target in kept(context, guest)) {
-            if (target.readText() != path) continue
-            copyOf(target).delete()
-            target.delete()
+    /** Has [upload] save [path] in [guest], or throw: copies kept from before would undo that, and a notice of a failed save is no longer true. */
+    fun save(context: Context, guest: GuestRecord, path: String, upload: () -> Unit) = alone(guest, path) {
+        upload()
+        guard("dropping what was kept of a saved file") { forget(context, guest, path, kept(context, guest, path)) }
+    }
+
+    /** The oldest of [copies] first: if the app dies in between, what's left is the newest. */
+    private fun forget(context: Context, guest: GuestRecord, path: String, copies: List<File>) {
+        for (kept in copies) {
+            copyOf(kept).delete()
+            kept.delete()
         }
         withdraw(context, guest, path)
     }

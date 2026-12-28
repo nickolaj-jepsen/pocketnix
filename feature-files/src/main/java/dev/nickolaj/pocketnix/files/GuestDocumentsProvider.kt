@@ -170,8 +170,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         override fun onRelease() {
             try {
                 if (file.changed && !failed) {
-                    file.commit()
-                    PendingUploads.saved(ctx, guest, path)
+                    PendingUploads.save(ctx, guest, path) { file.commit() }
                     notifyChanged(parentOf(documentId))
                 } else {
                     file.close()
@@ -226,9 +225,8 @@ class GuestDocumentsProvider : DocumentsProvider() {
                 return@open
             }
             try {
-                tmp.inputStream().use { input -> f.write(p, tmp.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
+                PendingUploads.save(ctx, guest, p) { tmp.inputStream().use { input -> f.write(p, tmp.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } } }
                 tmp.delete()
-                PendingUploads.saved(ctx, guest, p)
                 notifyChanged(parentOf(documentId))
             } catch (t: Exception) {
                 Log.e(TAG, "upload $documentId", t)
