@@ -268,11 +268,11 @@ class TerminalUi(
 
     private fun windowMenu(tab: Tab): List<MenuEntry> {
         val link = control.link.value
-        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, ::openPalette, composerEntry()) else emptyList()
+        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, ::openPalette, composerEntry(tab)) else emptyList()
         return tabEntries(tab, tools) + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
     }
 
-    private fun composerEntry() = if (screen.composerShows) MenuEntry(MENU_COMPOSER, CLOSE_COMPOSER, run = ::closeComposer) else MenuEntry(MENU_COMPOSER, "Compose", run = ::compose)
+    private fun composerEntry(tab: Tab) = if (screen.composerShows) MenuEntry(MENU_COMPOSER, CLOSE_COMPOSER, run = ::closeComposer) else MenuEntry(MENU_COMPOSER, "Compose", enabled = tab.model.running, run = ::compose)
 
     private fun closeWindow(tab: Tab) = guard("closing the terminal") {
         if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)

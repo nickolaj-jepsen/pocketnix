@@ -281,6 +281,24 @@ class TerminalWindowsTest {
     }
 
     @Test
+    fun aTerminalThatTakesNoTextHasNothingToComposeFor() {
+        val backend = QuietBackend()
+        val tab = harness.onHost { tabs.open(Tab.Kind.Pty("shell"), backend) }
+        val w = await("the tab") { it.entries.isNotEmpty() }.entries.single()
+        fun composer() = w.menu().single { it.id == MENU_COMPOSER }
+        harness.onHost {
+            val page = (w.page as ShellPage).open(ContextWrapper(null), NoHost) as TerminalPage
+            page.flags(PageFlags(focused = true, visible = true))
+            assertTrue(composer().enabled)
+            backend.sink.onExit(null, "lost")
+            tab.drainOutput()
+            assertFalse(composer().enabled)
+            page.draft.place.show = {}
+            assertTrue("one that is open can be closed", composer().enabled)
+        }
+    }
+
+    @Test
     fun theAppsMenuHasNeitherThePaletteNorTheComposer() {
         harness.awaitTrue("the app's menu") { ui.menuEntries.value.isNotEmpty() }
         assertEquals(setOf(MENU_REOPEN_ENDED), harness.onHost { ui.menuEntries.value.map { it.id }.toSet() })
