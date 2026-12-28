@@ -159,6 +159,26 @@ new nixpkgs too; one that would compile on the phone stays where it is, and
 the update log says so. Running one from the launcher
 fetches it into a profile the next boot empties.
 
+### From a terminal
+
+`nixos-rebuild` applies your changes to `configuration.nix` too, once the app has
+rebuilt the guest for the first time (that writes `flake.lock`):
+
+```bash
+nixos-rebuild dry-build       # what it would download and build
+nixos-rebuild switch --sudo
+```
+
+- Run it as your user, not under `sudo`: its builds then go through the Nix daemon,
+  which keeps to the CPU quota. Evaluation doesn't, so the phone may lag for a while.
+- It compiles what no cache has without asking, so look at the dry run first.
+- It builds the release `flake.nix` names. Update moves that, and a check moves one
+  left behind the running system.
+- The app writes its own copy of `pocketnix.json` back when it connects: change the
+  user and the services in Configure.
+- With `/etc/nixos` in git, `git add` new files, `pocketnix.json` and `flake.lock` included:
+  `nixos-rebuild` leaves out what git doesn't track. Update doesn't look at git.
+
 ## Old generations
 
 After each boot, and after each switch from the app, the agent deletes the system
