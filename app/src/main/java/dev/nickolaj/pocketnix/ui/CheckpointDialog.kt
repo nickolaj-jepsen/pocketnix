@@ -55,7 +55,7 @@ internal fun checkpointText(state: Checkpoints.State, room: Checkpoints.Room?, u
         else -> CheckpointText(
             listOfNotNull(
                 "A copy of the VM's disk, to go back to if what you try next goes wrong. It's on this phone and goes with the app's data, so it's no backup.",
-                "The VM shuts down first and starts again after the copy, which can take minutes. Every terminal ends.".takeIf { up },
+                "The VM shuts down first and starts again after the copy, which can take minutes. Its terminals end.".takeIf { up },
                 room?.let { "Needs ${megabytes(it.needed)}, the phone has ${megabytes(it.free)} free." },
                 "There isn't enough free space.".takeIf { room?.enough == false },
                 blocked
@@ -72,7 +72,7 @@ internal fun restoreQuestion(at: String, choices: Boolean, up: Boolean, windows:
     listOfNotNull(
         "The disk goes back to how it was then. Everything done in the VM since is lost, its files included.",
         "The services and packages you chose in the app go back too.".takeIf { choices },
-        "The VM shuts down for it and starts again. Every terminal ends. ${closingWindows(windows)}".trim().takeIf { up }
+        "The VM shuts down for it and starts again. Its terminals end. ${closingWindows(windows)}".trim().takeIf { up }
     ).joinToString(" ")
 )
 

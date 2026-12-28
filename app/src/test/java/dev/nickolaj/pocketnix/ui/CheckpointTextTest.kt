@@ -42,10 +42,10 @@ class CheckpointTextTest {
 
     @Test
     fun aVmThatsUpShutsDownFirstAndEndsItsTerminals() {
-        assertTrue("Every terminal ends." in text(State(), up = true).all)
-        assertFalse("Every terminal ends." in text(State(), up = false).all)
-        assertTrue("Every terminal ends." in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()).text)
-        assertFalse("Every terminal ends." in restoreQuestion("14:02", choices = false, up = false, windows = emptyList()).text)
+        assertTrue("Its terminals end." in text(State(), up = true).all)
+        assertFalse("Its terminals end." in text(State(), up = false).all)
+        assertTrue("Its terminals end." in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()).text)
+        assertFalse("Its terminals end." in restoreQuestion("14:02", choices = false, up = false, windows = emptyList()).text)
     }
 
     @Test

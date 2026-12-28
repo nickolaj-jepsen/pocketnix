@@ -229,14 +229,14 @@ class ActiveGuestControlsTest {
     fun aStopWithoutPowerAsksAboutDisconnecting() {
         val questions = listOf(true, false).map { stopQuestion(emptyList(), terminals = true, power = false, keepsTerminals = it, name = "Desk")!! }
         assertEquals(listOf("Disconnect from Desk?"), questions.map { it.title }.distinct())
-        assertEquals("one for each fate of its terminals", listOf(false, true), questions.map { "Every terminal ends." in it.text })
+        assertEquals("one for each fate of its terminals", listOf(false, true), questions.map { "Its terminals end." in it.text })
     }
 
     @Test
     fun aStopNamesTheHostAndWhatEnds() {
         val question = stopQuestion(listOf("Firefox", "Inkscape"), terminals = true, power = true, keepsTerminals = true, name = "Phone VM")!!
         assertEquals("Stop Phone VM?", question.title)
-        assertEquals("It shuts down. Every terminal ends. Its windows close: Firefox, Inkscape.", question.text)
+        assertEquals("It shuts down. Its terminals end. Its windows close: Firefox, Inkscape.", question.text)
     }
 
     @Test

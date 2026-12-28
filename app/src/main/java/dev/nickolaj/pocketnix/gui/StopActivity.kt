@@ -74,7 +74,7 @@ fun stopQuestion(titles: List<String>, terminals: Boolean, power: Boolean, keeps
 }
 
 /** What ends with a guest that has windows [titles]. */
-fun everythingEnds(titles: List<String>): String = "Every terminal ends. ${closingWindows(titles)}".trim()
+fun everythingEnds(titles: List<String>): String = "Its terminals end. ${closingWindows(titles)}".trim()
 
 /** "Its windows close: A, B." for [titles], or "" with none. */
 fun closingWindows(titles: List<String>): String = if (titles.isEmpty()) "" else "Its windows close: ${titles.joinToString(", ")}."
