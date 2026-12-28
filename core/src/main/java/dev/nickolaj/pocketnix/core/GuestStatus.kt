@@ -41,7 +41,8 @@ data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolea
             val why = when (phase) {
                 is VmPhase.Failed -> failure?.short ?: phase.message
                 is VmPhase.Refused -> phase.reason
-                VmPhase.AgentLate -> if (boots) "see the console" else failure?.short
+                VmPhase.Lost -> if (boots) SEE_CONSOLE else null
+                VmPhase.AgentLate -> if (boots) SEE_CONSOLE else failure?.short
                 else -> null
             }
             return if (why == null) short else "$short: $why"
@@ -92,6 +93,7 @@ data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolea
         }
 
     private companion object {
+        const val SEE_CONSOLE = "see the console"
         const val VM_SILENT = "The VM isn't answering. The console shows what it's doing."
     }
 }

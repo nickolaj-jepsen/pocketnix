@@ -59,6 +59,7 @@ class WatchLineTest {
         assertEquals("Connected · 3 pages", connected(VmPhase.Running("desk")))
         assertEquals("Refused: too old", connected(VmPhase.Refused("too old")))
         assertEquals("Not answering: host unreachable", connected(VmPhase.AgentLate, failure = asleep))
-        assertEquals("Not answering: see the console", connected(VmPhase.AgentLate, GuestRecord.Local("Phone VM", "avf")))
+        for (silent in listOf(VmPhase.Lost, VmPhase.AgentLate)) assertEquals("Not answering: see the console", connected(silent, GuestRecord.Local("Phone VM", "avf")))
+        assertEquals("one that's dialed again", "Connecting · 3 pages", connected(VmPhase.Lost, failure = asleep))
     }
 }
