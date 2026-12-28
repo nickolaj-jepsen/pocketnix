@@ -16,7 +16,7 @@ from ui import *
 PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 CONTROL = f"content://{PKG}.control"
-LOCAL = "This phone"
+LOCAL = "Phone VM"
 fails = 0
 def ok(name, c, detail=""):
     global fails

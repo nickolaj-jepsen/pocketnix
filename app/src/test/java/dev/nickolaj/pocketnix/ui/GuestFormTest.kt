@@ -7,7 +7,7 @@ import org.junit.Test
 
 /** The edit form stores only what a record can hold. */
 class GuestFormTest {
-    private val local = GuestRecord.Local("This phone", "avf")
+    private val local = GuestRecord.Local("Phone VM", "avf")
     private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "/run/agent.sock", "SHA256:abc")
 
     private fun remote(name: String = "Desk", host: String = "desk.lan", port: String = "22", user: String = "me", socket: String = "/run/agent.sock") = editedGuest(desk, name, host, port, user, socket)

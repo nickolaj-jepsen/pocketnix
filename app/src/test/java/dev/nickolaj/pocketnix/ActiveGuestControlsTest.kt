@@ -104,7 +104,7 @@ class ActiveGuestControlsTest {
     @Test
     fun theNotificationNamesTheActiveGuest() {
         val up = VmPhase.Running("box")
-        val onRemote = vmNotice(deskRecord, remote(up), VmState.Stopped, "This phone")
+        val onRemote = vmNotice(deskRecord, remote(up), VmState.Stopped, "Phone VM")
         assertTrue(onRemote.text, onRemote.text.contains("Desk"))
         assertTrue(onRemote.stoppable)
         val local = GuestRecord.Local("Pixel", "avf")

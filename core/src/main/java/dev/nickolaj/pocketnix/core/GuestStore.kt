@@ -287,7 +287,10 @@ class GuestStore(
         private const val GUESTS_DIR = "guests"
 
         /** The local record's name until the user changes it. */
-        const val DEFAULT_LOCAL_NAME = "This phone"
+        const val DEFAULT_LOCAL_NAME = "Phone VM"
+
+        /** What a list may hold as the default. */
+        private const val OLD_LOCAL_NAME = "This phone"
         private const val MAX_PORT = 65_535
         private val SAFE_ID = Regex("[a-z0-9][a-z0-9_-]{0,63}")
 
@@ -357,7 +360,7 @@ class GuestStore(
             "local" -> if (o.optString("id") != GuestRecord.LOCAL_ID) {
                 null
             } else {
-                GuestRecord.Local(o.optString("name").ifEmpty { defaultLocal.name }, o.optString("engine").ifEmpty { defaultLocal.engineId })
+                GuestRecord.Local(o.optString("name").takeIf { it.isNotEmpty() && it != OLD_LOCAL_NAME } ?: defaultLocal.name, o.optString("engine").ifEmpty { defaultLocal.engineId })
             }
 
             "remote" -> {

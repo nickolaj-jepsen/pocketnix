@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HostCardTest {
-    private val local = GuestRecord.Local("This phone", "avf")
+    private val local = GuestRecord.Local("Phone VM", "avf")
     private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "", null)
 
     @Test

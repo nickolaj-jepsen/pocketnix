@@ -41,11 +41,11 @@ class ShellMenuTest {
 
     @Test
     fun theRowHasTheStateInAWordOrTwo() {
-        fun row(phase: VmPhase) = guestRow("This phone", GuestStatus(phase, boots = true))
-        assertEquals("This phone · Stopped", row(VmPhase.Stopped))
-        assertEquals("This phone · Booting", row(VmPhase.Booting))
-        assertEquals("This phone · Running", row(VmPhase.Running("nixos")))
-        assertEquals("This phone · Refused", row(VmPhase.Refused("a reason of any length")))
+        fun row(phase: VmPhase) = guestRow("Phone VM", GuestStatus(phase, boots = true))
+        assertEquals("Phone VM · Stopped", row(VmPhase.Stopped))
+        assertEquals("Phone VM · Booting", row(VmPhase.Booting))
+        assertEquals("Phone VM · Running", row(VmPhase.Running("nixos")))
+        assertEquals("Phone VM · Refused", row(VmPhase.Refused("a reason of any length")))
         assertEquals("desk · Connected", guestRow("desk", GuestStatus(VmPhase.Running("nixos"), boots = false)))
     }
 }

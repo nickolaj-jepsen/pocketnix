@@ -216,7 +216,18 @@ class GuestStoreTest {
         File(files, "guests.json").writeText(JSONObject().put("active", "gone").put("guests", org.json.JSONArray()).toString())
         val store = store()
         assertEquals(GuestRecord.LOCAL_ID, store.active.value.id)
-        assertEquals(GuestStore.DEFAULT_LOCAL_NAME, store.local.name)
+        assertEquals("Phone VM", store.local.name)
+    }
+
+    @Test
+    fun theLocalGuestsOldDefaultNameIsTheNewOne() {
+        fun named(name: String): String {
+            File(files, "guests.json").writeText("""{"version":1,"active":"local","guests":[{"id":"local","name":"$name","kind":"local","engine":"avf"}]}""")
+            return store().local.name
+        }
+        assertEquals("Phone VM", named("This phone"))
+        assertEquals("Pixel", named("Pixel"))
+        assertEquals("Phone VM", named(""))
     }
 
     @Test
