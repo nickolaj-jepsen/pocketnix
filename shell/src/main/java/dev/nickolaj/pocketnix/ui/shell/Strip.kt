@@ -88,8 +88,10 @@ data class Strip(
     val focusedPlace: Place? get() = (focus as? Focus.On)?.let { f -> columns.firstOrNull { it.id == f.column }?.current }
 
     /** The column that was used before the one with the focus, or before the one the overview was opened from. Null when none is left. */
-    val lastUsed: Focus?
-        get() = recent.map { Focus.On(it) }.firstOrNull { it != (from ?: focus) && it in stops }
+    val lastUsed: Focus? get() = lastUsed(from ?: focus)
+
+    /** The column that was used before [here]. */
+    fun lastUsed(here: Focus): Focus? = recent.map { Focus.On(it) }.firstOrNull { it != here && it in stops }
 
     /** Where Back goes; null when there's no page to go back to. */
     val before: Focus?

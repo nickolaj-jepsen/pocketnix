@@ -39,6 +39,9 @@ class StripStore(
     private val onFocused: (WindowKey?) -> Unit = {},
     private val saveDelayMs: Long = SAVE_DELAY_MS
 ) {
+    /** The guest's id, which [strip] has only once it's loaded. */
+    val host: String get() = guest.value.id
+
     private val _strip = MutableStateFlow(Strip(""))
     val strip: StateFlow<Strip> = _strip.asStateFlow()
 

@@ -308,11 +308,11 @@ class ActiveGuest(
     /**
      * Makes guest [id] active. The old guest's tabs and windows end; a local VM
      * keeps running, and is reconnected to at once if it's the one this goes to;
-     * a remote connects. A stop in progress finishes first.
+     * a remote connects, unless [connect] is false: that only looks at it. A stop in progress finishes first.
      *
      * @return false when there is no such guest, or [switchBlocked] says so
      */
-    fun activate(id: String): Boolean {
+    fun activate(id: String, connect: Boolean = true): Boolean {
         val to = store.find(id) ?: return false
         switchBlocked()?.let {
             Log.w(TAG, "not switching to $id: $it")
@@ -321,12 +321,12 @@ class ActiveGuest(
         if (_stopping.value) {
             scope.launch {
                 _stopping.first { !it }
-                activate(id)
+                activate(id, connect)
             }
             return true
         }
         if (to.id != guest.value.id) switchTo(to)
-        if (to is GuestRecord.Remote) start()
+        if (connect && to is GuestRecord.Remote) start()
         return true
     }
 

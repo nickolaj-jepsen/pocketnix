@@ -35,8 +35,14 @@ interface ShellHost {
     /** Opens a new terminal; returns true if one opened. */
     fun newTerminal(): Boolean
 
-    /** Switches focus to workspace [id], connecting a remote if needed. Returns true when switched. */
-    fun switchWorkspace(id: String): Boolean = false
+    /** The strip of host [id], which lives on while another host is in front; null for a host that never was. */
+    fun stripOf(id: String): StripStore? = strip.takeIf { it.host == id }
+
+    /** Brings host [id] to the front, and with [connect] connects a machine that isn't. False when that can't be now, which the person is told. */
+    fun switchWorkspace(id: String, connect: Boolean = true): Boolean = false
+
+    /** Connects host [id] if it's a machine that isn't. Starts no VM on this phone. */
+    fun connect(id: String) {}
 
     /** Opens the full hosts management sheet. */
     fun openHosts() {}

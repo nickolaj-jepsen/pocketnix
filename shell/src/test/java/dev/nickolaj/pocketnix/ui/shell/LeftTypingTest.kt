@@ -7,9 +7,9 @@ import org.junit.Test
 class LeftTypingTest {
     private val a = Focus.On(ColumnId(1))
     private val b = Focus.On(ColumnId(2))
-    private val left = LeftTyping().apply { land(a) }
+    private val left = LeftTyping<Focus>().apply { land(a) }
 
-    private fun LeftTyping.land(at: Focus, terminal: Boolean = false) = landed(at, terminal)
+    private fun LeftTyping<Focus>.land(at: Focus, terminal: Boolean = false) = landed(at, terminal)
 
     /** Leaves the page in front for [to], with the keyboard [up] until then. */
     private fun go(to: Focus, up: Boolean, terminal: Boolean = false): Boolean {

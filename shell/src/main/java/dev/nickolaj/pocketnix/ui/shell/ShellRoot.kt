@@ -125,7 +125,15 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     /** What the list leaves free over the bar for [undo]. */
     private var listClears = 0
-    private val leftTyping = LeftTyping()
+    private val leftTyping = LeftTyping<Spot>()
+    private val hosts = HostTrail()
+
+    /** The host whose strip was shown last, and the one [front] is on. */
+    private var shown: StripStore? = null
+    private var frontOn: StripStore? = null
+
+    /** The page that was used before the one in front. */
+    private var lastUsed by mutableStateOf<Spot?>(null)
 
     /** The pane is made before it's first wanted, or a swipe up would drop frames over it. */
     private var paneMade by mutableStateOf(false)
@@ -148,7 +156,8 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         override fun settled(at: Focus) = store.send(StripEvent.Settled(at))
 
         override fun landed(at: Focus) {
-            val again = leftTyping.landed(at, terminal = store.strip.value.keyAt(at)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE })
+            hosts.landed(at)
+            val again = leftTyping.landed(Spot(store.host, at), terminal = store.strip.value.keyAt(at)?.kind.let { it == WindowKind.TERMINAL || it == WindowKind.CONSOLE })
             // Before the page is asked for it: a landing can come ahead of what the store has yet to take.
             val opened = store.landed(at)
             // One that comes to the front because another closed in the list brings none: it would move the rows under the finger.
@@ -259,13 +268,14 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         override fun step(by: Int) = goTo(Target.Step(by))
 
         override fun lastUsed() {
-            goTo(Target.LastUsed)
+            val to = pageUsedBefore()
+            if (to == null || to == ownLastUsed()) goTo(Target.LastUsed) else goTo(to)
             showOverview(false)
         }
 
-        override fun overview() = if (ui.overview && store.strip.value.lastUsed != null) lastUsed() else showOverview(!ui.overview)
+        override fun overview() = if (ui.overview && pageUsedBefore() != null) lastUsed() else showOverview(!ui.overview)
 
-        override fun list() = if (ui.list && store.strip.value.lastUsed != null) lastUsed() else showList(!ui.list)
+        override fun list() = if (ui.list && pageUsedBefore() != null) lastUsed() else showList(!ui.list)
 
         override fun keyboard() {
             showList(false)
@@ -295,7 +305,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         override fun newTerminal() = move(ShellMove.NewTerminal)
 
         override fun switchWorkspace(id: String) {
-            host.switchWorkspace(id)
+            host.switchWorkspace(id, connect = !ui.overview)
         }
 
         override fun openHosts() {
@@ -350,7 +360,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
     // Separate ComposeViews: listView hides pane/footer/banners from TalkBack, and barView/footer translate independently with the IME.
     private val banners = composed(R.id.shell_banners) { host.BannerOverlayContent(Modifier.fillMaxWidth()) }
-    private val listView = composed(R.id.shell_list) { if (ui.list) PageList(host, listPlace, listActions) }
+    private val listView = composed(R.id.shell_list) { if (ui.list) PageList(host, listPlace, lastUsed, listActions) }
     private val undo = composed(R.id.shell_undo) {
         val offer by host.undo.collectAsState()
         UndoBar(offer)
@@ -472,12 +482,46 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     }
 
     private fun show() {
+        hostChanged()
         strip.show(store.strip.value, store.entries.value)
         // Showing it can have changed it.
         updateBar()
     }
 
+    /** Notes when the strip is another host's than before, whoever switched. */
+    private fun hostChanged() {
+        val now = store
+        val before = shown
+        if (now === before) return
+        shown = now
+        if (before == null) return
+        if (ui.overview) {
+            before.send(StripEvent.Browse(false))
+            now.send(StripEvent.Browse(true))
+        } else {
+            hosts.left(Spot(before.host, before.strip.value.focus))
+        }
+    }
+
+    private fun stripOf(id: String): StripStore? = store.takeIf { it.host == id } ?: host.stripOf(id)
+
+    private fun ownLastUsed(): Spot? = store.strip.value.lastUsed?.let { Spot(store.host, it) }
+
+    /** The page that was used before the one in front, or the one the overview was opened on, on any host that is connected. */
+    private fun pageUsedBefore(): Spot? {
+        hosts.lastUsed()?.takeIf { used -> workspaces.any { it.id == used.host && it.connected } }?.let { return it }
+        val from = hosts.origin ?: return ownLastUsed()
+        return stripOf(from.host)?.strip?.value?.lastUsed(from.at)?.let { Spot(from.host, it) }
+    }
+
+    /** The name of [page], after its host's where that isn't the one in front. */
+    private fun titleOf(page: Spot): String {
+        val title = if (page.at == Focus.Launcher) PageHolder.LAUNCHER_TITLE else stripOf(page.host)?.let { pageTitle(it.entries.value[it.strip.value.keyAt(page.at)]) }.orEmpty()
+        return workspaces.firstOrNull { it.id == page.host && !it.focused }?.let { "${it.name}: $title" } ?: title
+    }
+
     private fun updateBar() {
+        lastUsed = pageUsedBefore()
         val multi = workspaces.size > 1
         val current = workspaces.firstOrNull { it.focused }
         bar = barState(
@@ -485,13 +529,14 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             store.entries.value,
             ui.overview,
             ui.list,
+            lastUsed = lastUsed?.let(::titleOf),
             host = if (multi) current?.name ?: host.guestName.value else null,
             hostConnected = current?.connected == true
         )
     }
 
     private fun switchWorkspaceAnimated(id: String, forward: Boolean) {
-        if (!host.switchWorkspace(id)) {
+        if (!host.switchWorkspace(id, connect = !ui.overview)) {
             workspaceOffsetPx = 0f
             strip.animateWorkspaceOffset(0f)
             return
@@ -508,6 +553,14 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun goTo(to: Target) {
         showList(false)
         store.send(StripEvent.Go(to, By.USER))
+    }
+
+    /** Goes to [to], whose strip is sent there first: it comes in on that page. Connects nothing. False when the host can't be switched now. */
+    private fun goTo(to: Spot): Boolean {
+        showList(false)
+        val there = stripOf(to.host) ?: return false
+        there.strip.value.target(to.at)?.let { there.send(StripEvent.Go(it, By.USER)) }
+        return there === store || host.switchWorkspace(to.host, connect = false)
     }
 
     /** Goes to page [to], out of the overview too. */
@@ -534,8 +587,9 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     private fun closeWindow(key: WindowKey) = guard("shell: closing a window") { store.entries.value[key]?.close?.invoke() }
 
     private fun frontIs(f: Front) {
-        ui = ui.frontChanged(f.at == front?.at, f.fullscreen)
+        ui = ui.frontChanged(f.at == front?.at && frontOn === store, f.fullscreen)
         front = f
+        frontOn = store
         page = f.page
         update()
     }
@@ -550,6 +604,12 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         showList(false)
         if (ui.overview == open) return
         ui = ui.setOverview(open, to, front?.at, front?.fullscreen == true, keyboard.stays)
+        // Before the strip lands. Whoever closes it on another host stays there.
+        if (open) {
+            hosts.opened(Spot(store.host, store.strip.value.focus))
+        } else if (hosts.closed(store.host)) {
+            host.connect(store.host)
+        }
         store.send(StripEvent.Browse(open))
         // Before the strip flies back: with animations off that lands at once, and may bring the keyboard in again.
         if (!open) hideKeyboard()
@@ -608,6 +668,12 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // First, or the page before that would have the focus back for a moment.
         store.catchUp()
         showOverview(false)
+    }
+
+    /** A notification brought the app forward, once the page it names has the focus: Back is to leave the app again. */
+    fun cameForward() {
+        store.send(StripEvent.Anew)
+        hosts.anew()
     }
 
     // --- Insets and the keyboard ---
@@ -791,6 +857,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     }
 
     private fun touchBegan(e: MotionEvent) {
+        hosts.acted()
         reveal.stop()
         // The touch is the list's, or the bar's.
         if (ui.list) return
@@ -824,11 +891,14 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
     /** A key of the shell's own Android window, before any view gets it; whether it's the shell's. */
     fun key(e: KeyEvent): Boolean = key(e, null, ::dispatchKeyEvent)
 
-    override fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean = shortcuts.key(e.action, e.keyCode, e.scanCode, e.repeatCount > 0, e.metaState, window) { release(it.of(e)) }
+    override fun key(e: KeyEvent, window: WindowKey?, release: (KeyEvent) -> Unit): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN) hosts.acted()
+        return shortcuts.key(e.action, e.keyCode, e.scanCode, e.repeatCount > 0, e.metaState, window) { release(it.of(e)) }
+    }
 
     private fun move(m: ShellMove) {
         when (m) {
-            is ShellMove.Go -> goTo(m.to)
+            is ShellMove.Go -> if (m.to == Target.LastUsed) barActions.lastUsed() else goTo(m.to)
 
             is ShellMove.Overview -> showOverview(m.open)
 
@@ -861,7 +931,22 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
         // On the way to another page, the one with the whole screen is behind the person.
         val fullscreen = front?.let { it.fullscreen && it.at == strip.heading } == true
         val closes = keyboard.target > 0 && !system.backGesture
-        take(BackOrder.step(s.before != null, ui.list, ui.overview, fullscreen, closes) { page?.endSelection() == true })
+        take(BackOrder.step(s.before != null || backToHost() != null, ui.list, ui.overview, fullscreen, closes) { page?.endSelection() == true })
+    }
+
+    /** The page on another host that Back returns to; null when it's this strip's to say. */
+    private fun backToHost(): Spot? = store.strip.value.let { hosts.back(it.focus, it.before) }?.takeIf { to -> host.workspaces.value.any { it.id == to.host } }
+
+    /** Out of the overview to the page it was opened on, wherever the person has looked since. */
+    private fun leaveOverview() {
+        val from = hosts.origin
+        val s = store.strip.value
+        if (from != null && from.host != store.host) {
+            goTo(from)
+            showOverview(false)
+        } else {
+            (from?.at ?: s.from)?.takeIf { it != s.focus && it in s.stops }?.let(::pick) ?: showOverview(false)
+        }
     }
 
     private fun take(step: BackOrder.Step) {
@@ -872,8 +957,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
             BackOrder.Step.HIDE_KEYBOARD -> hideKeyboard()
 
-            // Wherever the person has looked since.
-            BackOrder.Step.CLOSE_OVERVIEW -> store.strip.value.let { s -> s.from?.takeIf { it != s.focus && it in s.stops }?.let(::pick) ?: showOverview(false) }
+            BackOrder.Step.CLOSE_OVERVIEW -> leaveOverview()
 
             BackOrder.Step.HIDE_BAR -> {
                 ui = ui.setRevealed(false)
@@ -886,7 +970,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
                 store.send(StripEvent.Fullscreen(it, false))
             }
 
-            BackOrder.Step.PREVIOUS -> goTo(Target.Back)
+            BackOrder.Step.PREVIOUS -> backToHost()?.let { to -> hosts.returns { goTo(to) } } ?: goTo(Target.Back)
 
             BackOrder.Step.LEAVE -> activity.moveTaskToBack(true)
         }

@@ -78,7 +78,9 @@ same way.
 - With several hosts connected, the overview stacks them: the one before and the one after
   show over and under the pages. A tap on one goes there, and so does a swipe up or down
   that begins beside the pages, on those rows or the room around them. A host that isn't
-  connected isn't in the stack, unless it's the one you're on.
+  connected isn't in the stack, unless it's the one you're on. Looking at a host in the
+  overview connects nothing: a machine connects once you leave the overview on it, or open
+  something there.
 - The overview's button opens it too. In the overview the same button, now with two
   arrows, goes to the window you used before the one you came from, so pressing it twice
   goes back and forth between two windows. Looking around in the overview doesn't count
@@ -121,6 +123,10 @@ same way.
   the one before that. Each page counts once, so in the end Back leaves the app. The
   launcher doesn't count, nor does a page that you only passed or saw in the overview.
   Back never closes a window or reaches the app in it.
+- After a switch to another host, by a notification too, Back from the page it brought you to
+  returns to the host and the page you came from, once. Two presses on the overview's button,
+  or two taps on the title, go back and forth between hosts in the same way while both are
+  connected. A switch that can't be now says why.
 - A notification that brings pocketnix to the front starts afresh: Back from what it
   opened leaves again. So does a restart of the app.
 - Closing a terminal asks first while something runs in it. A shell that waits at its prompt
@@ -131,7 +137,7 @@ same way.
 - When the page in front closes, you are back where you were too, or on its neighbour if
   that was nowhere. In the overview it's always the neighbour.
 - In the overview Back returns to the page you opened it from, wherever you have looked
-  since. A swipe down goes to the page in the middle.
+  since, on another host too. A swipe down goes to the page in the middle.
 - Android's Back button closes the keyboard first; its Back gesture leaves the keyboard
   as it is, but before Android 16 it closes the keyboard first too.
 - A terminal that you left with the keyboard open for an app's window or the launcher has it
@@ -188,7 +194,7 @@ same way.
 ## Window controls
 
 - The bar along the bottom has the title (prefixed with a status dot and the host's name
-  when several hosts are configured), a tick for each page of the strip, which only
+  when several hosts are connected), a tick for each page of the strip, which only
   shows where you are, and buttons for the keyboard, the overview and the menu (⋮).
   While you type, keys stand in the first two's place ([The shell](#the-shell)).
 - The menu has the entries of the page in front. Under a line follow a row with the

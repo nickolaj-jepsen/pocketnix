@@ -452,10 +452,13 @@ class Vm internal constructor(
         watches.retryNow()
     }
 
-    override fun activate(id: String): Boolean {
+    override fun activate(id: String): Boolean = activate(id, connect = true)
+
+    /** See [ActiveGuest.activate]. */
+    fun activate(id: String, connect: Boolean): Boolean {
         val rec = guestStore.find(id) ?: return false
         ensureSession(rec)
-        return active.activate(id)
+        return active.activate(id, connect)
     }
 
     override fun switchBlocked(): String? = active.switchBlocked()

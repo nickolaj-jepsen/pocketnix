@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import dev.nickolaj.pocketnix.KnobRegistry
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.FeatureDialog
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.UndoOffer
@@ -44,7 +45,13 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
 
     override fun newTerminal(): Boolean = vm.currentSession.value.parts.terminal.openTabToType() != null
 
-    override fun switchWorkspace(id: String): Boolean = vm.activate(id)
+    override fun stripOf(id: String): StripStore? = vm.sessionOf(id)?.strip
+
+    override fun switchWorkspace(id: String, connect: Boolean): Boolean = vm.appUi.switchTo(id, connect)
+
+    override fun connect(id: String) {
+        if (id != GuestRecord.LOCAL_ID) vm.startGuest(id)
+    }
 
     override fun openHosts() = vm.appUi.showGuests()
 

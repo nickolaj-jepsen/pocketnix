@@ -26,7 +26,6 @@ import dev.nickolaj.pocketnix.terminal.TabAlerts
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.shell.AppShellHost
 import dev.nickolaj.pocketnix.ui.shell.ShellRoot
-import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.isFresh
 import dev.nickolaj.pocketnix.ui.shell.windowLink
 import kotlinx.coroutines.flow.drop
@@ -76,8 +75,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         openTab(intent)
         openWindow(intent)
-        cameForward(intent)
         guestNotificationOpened(intent)
+        cameForward(intent)
     }
 
     override fun onStart() {
@@ -171,7 +170,7 @@ class MainActivity : ComponentActivity() {
 
     /** After the page that [intent] names has the focus. */
     private fun cameForward(intent: Intent) = guard("a notification brings the app forward") {
-        if (away && intent.getBooleanExtra(EXTRA_NOTICE, false)) vm.strip.send(StripEvent.Anew)
+        if (away && intent.getBooleanExtra(EXTRA_NOTICE, false)) shell?.cameForward()
     }
 
     /** A tapped guest notification without a default action is gone, and switches to that host if it isn't focused. */

@@ -106,7 +106,7 @@ interface BarActions {
     /** Goes [by] pages to the right, or left when negative. */
     fun step(by: Int)
 
-    /** Goes to [Strip.lastUsed], out of the overview too. */
+    /** Goes to the page that was used before, out of the overview too. */
     fun lastUsed()
 
     /** Opens the overview. In it, does what [lastUsed] does, or without such a window closes it. */

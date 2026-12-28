@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.SystemClock
 import android.provider.Settings as AndroidSettings
 import android.util.Log
+import android.widget.Toast
 import androidx.core.net.toUri
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.Banner
@@ -221,6 +222,13 @@ class AppUi(
     /** Opens the active guest's state in full. */
     fun showStatus() = open.show(MENU_STATUS) { dismiss ->
         ComposeContent { StatusDialog(::statusFacts, showConsole.takeIf { vm.engine.value.capabilities.console }, dismiss) }
+    }
+
+    /** [Vm.activate], which tells the person why it can't be now. */
+    fun switchTo(id: String, connect: Boolean = true): Boolean {
+        if (vm.activate(id, connect)) return true
+        vm.switchBlocked()?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+        return false
     }
 
     /** Opens the hosts sheet to switch, connect, disconnect, edit or add machines. */

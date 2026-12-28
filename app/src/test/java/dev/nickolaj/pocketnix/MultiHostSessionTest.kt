@@ -90,6 +90,25 @@ class MultiHostSessionTest {
     }
 
     @Test
+    fun lookingAtAMachineDoesNotConnectIt() {
+        rig.boot()
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        val deskId = rig.onMain { rig.vm.active.guest.value.id }
+        rig.awaitUp()
+        rig.onMain { rig.vm.activate(GuestRecord.LOCAL_ID) }
+        rig.onMain { rig.vm.stopGuest(deskId) }
+        rig.await("desk disconnected") { deskId !in rig.vm.active.upGuests.value }
+
+        assertTrue(rig.onMain { rig.vm.activate(deskId, connect = false) })
+        assertEquals(deskId, rig.onMain { rig.vm.currentSession.value.id })
+        assertFalse(rig.onMain { rig.vm.engine.value.state.value.up() })
+
+        rig.onMain { rig.vm.startGuest(deskId) }
+        rig.awaitUp()
+        assertTrue(rig.onMain { deskId in rig.vm.connectedGuests().map { it.id } })
+    }
+
+    @Test
     fun workspacesReflectLiveConnectionStateAndFocus() {
         rig.boot()
         rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }

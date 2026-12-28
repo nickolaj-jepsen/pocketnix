@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.ui.shell
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,19 +95,19 @@ data class PageRow(
     val closes: Boolean,
     /** [WindowEntry.onMonitor]. */
     val onMonitor: Boolean = false,
-    /** It's [Strip.lastUsed]. */
+    /** It was used before the one in front. */
     val lastUsed: Boolean = false
 ) {
     /** What its marks tell the eye, for a screen reader; empty for none. */
     val state: String get() = listOfNotNull("Last used".takeIf { lastUsed }, "On the monitor".takeIf { onMonitor }, "Wants attention".takeIf { wants }).joinToString()
 }
 
-/** The pages of [strip] from left to right, but for the launcher. [entries] are its live windows'. */
-fun pageRows(strip: Strip, entries: Map<WindowKey, WindowEntry>): List<PageRow> = strip.shown.mapNotNull { column ->
+/** The pages of [strip] from left to right, but for the launcher. [entries] are its live windows', and [lastUsed] is the page that was used before. */
+fun pageRows(strip: Strip, entries: Map<WindowKey, WindowEntry>, lastUsed: Focus? = strip.lastUsed): List<PageRow> = strip.shown.mapNotNull { column ->
     val key = column.current?.key ?: return@mapNotNull null
     val entry = entries[key]
     val at = Focus.On(column.id)
-    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null, entry?.onMonitor == true, at == strip.lastUsed)
+    PageRow(at, key, pageTitle(entry), entry?.app.orEmpty(), wanted(strip, entries, column) != null, at == strip.focus, entry?.close != null, entry?.onMonitor == true, at == lastUsed)
 }
 
 /** What the list of pages asks for. */
@@ -128,15 +129,17 @@ internal interface PageListActions {
 /**
  * All pages by name, over the rest of the shell down to where [place] has its lower edge: a tap beside them ends it. Drawn in
  * the shell, as a popup would close the keyboard and drop the bar from under it. What's under it says is nearest the thumb.
+ * [lastUsed] is the page that was used before, on whichever host.
  */
 @Composable
-internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListActions) {
+internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, actions: PageListActions) {
     val activeStrip by host.activeStrip.collectAsState()
     val strip by activeStrip.strip.collectAsState()
     val entries by activeStrip.entries.collectAsState()
     val workspaces by host.workspaces.collectAsState()
     val canNewTerminal by host.canNewTerminal.collectAsState()
-    val rows = remember(strip, entries) { pageRows(strip, entries) }
+    val usedHere = lastUsed?.takeIf { it.host == activeStrip.host }?.at
+    val rows = remember(strip, entries, usedHere) { pageRows(strip, entries, usedHere) }
     val act by rememberUpdatedState(actions)
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -183,7 +186,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, actions: PageListAction
         ) {
             Column(Modifier.padding(8.dp)) {
                 if (workspaces.stacked().size > 1) {
-                    HostSwitcherRow(workspaces, onPick = { act.switchWorkspace(it) }, onManage = { act.openHosts() })
+                    HostSwitcherRow(workspaces, lastUsed?.host, onPick = { act.switchWorkspace(it) }, onManage = { act.openHosts() })
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 }
                 LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, host.icons, act) } }
@@ -213,7 +216,7 @@ private suspend fun PointerInputScope.deafUntil(time: Long) = awaitEachGesture {
 }
 
 @Composable
-private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, onPick: (String) -> Unit, onManage: () -> Unit) {
+private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, lastUsed: String?, onPick: (String) -> Unit, onManage: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -224,12 +227,16 @@ private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, onPick: (String)
             items(workspaces, key = { it.id }) { ws ->
                 val bg = if (ws.focused) colors.primaryContainer else colors.surfaceContainerHighest
                 val fg = if (ws.focused) colors.onPrimaryContainer else colors.onSurface
+                val used = ws.id == lastUsed && !ws.focused
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .background(bg)
                         .clickable(role = Role.Button) { guard("pages: host ${ws.id}") { onPick(ws.id) } }
-                        .semantics { selected = ws.focused }
+                        .semantics {
+                            selected = ws.focused
+                            if (used) stateDescription = "Last used"
+                        }
                         .heightIn(min = 36.dp)
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -237,6 +244,7 @@ private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, onPick: (String)
                 ) {
                     StatusDot(ws, sizeDp = 6)
                     Text(ws.name, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold.takeIf { ws.focused }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (used) Canvas(Modifier.size(14.dp)) { swapGlyph(fg) }
                     if (ws.pages > 0) {
                         Text("${ws.pages}", color = fg.copy(alpha = 0.7f), fontSize = 11.sp)
                     }
