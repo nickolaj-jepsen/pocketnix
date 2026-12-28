@@ -355,6 +355,9 @@ data class Updates(
 ) {
     val busy: Boolean get() = state != "idle"
 
+    /** It changes the system or the store, which a reboot would cut off; a check or a download only starts over. */
+    val rebootCuts: Boolean get() = busy && state != "checking" && state != "fetching"
+
     /** The running system isn't the booted one: a reboot boots what a switch only activated. */
     val rebootPending: Boolean get() = booted.isNotEmpty() && current.isNotEmpty() && booted != current
 

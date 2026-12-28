@@ -66,6 +66,13 @@ class RestartTest {
                 rig.await("the reboot of an idle guest") { rig.entry(MENU_REBOOT)?.enabled == true }
                 updates("switching")
                 rig.await("the switch") { rig.entry(MENU_REBOOT)?.enabled == false }
+                // Lost with the reboot, and nothing with it: a check can hang for hours on a build host that went away.
+                for (harmless in listOf("checking", "fetching")) {
+                    updates(harmless)
+                    rig.await("the state $harmless") { rig.vm.control.updates.value?.state == harmless && rig.entry(MENU_REBOOT)?.enabled == true }
+                    updates("installing")
+                    rig.await("the packages") { rig.entry(MENU_REBOOT)?.enabled == false }
+                }
                 updates("idle")
                 rig.await("its end") { rig.entry(MENU_REBOOT)?.enabled == true }
             }

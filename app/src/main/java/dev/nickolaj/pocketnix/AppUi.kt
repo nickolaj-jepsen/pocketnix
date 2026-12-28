@@ -116,8 +116,8 @@ fun appMenuEntries(
     console: Boolean = true,
     /** The checkpoint entry's label ([checkpointLabel]), or null for none. */
     checkpoint: String? = null,
-    /** The agent works on an update, a switch or the store, which a reboot would cut off. */
-    updating: Boolean = false,
+    /** [dev.nickolaj.pocketnix.agent.Updates.rebootCuts]. */
+    rebootCuts: Boolean = false,
     status: () -> Unit = {},
     showConsole: () -> Unit = {},
     guests: () -> Unit = {},
@@ -133,7 +133,7 @@ fun appMenuEntries(
     add(MenuEntry(MENU_GUESTS, "Hosts", appWide = true, run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", appWide = true, run = settings))
     if (running) {
-        if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp && !updating, run = reboot))
+        if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp && !rebootCuts, run = reboot))
         if (bootMenu) add(MenuEntry(MENU_RESTART_BOOT_MENU, "Restart with boot menu", run = restartBootMenu))
     } else if (bootMenu) {
         add(MenuEntry(MENU_START_BOOT_MENU, "Start with boot menu", enabled = canStart, run = startBootMenu))
@@ -410,9 +410,9 @@ class AppUi(
 
     /** The entries for [s] that are no feature's, and the app's own. */
     private fun appEntriesOf(s: GuestSession): Flow<List<MenuEntry>> {
-        val updating = s.control.updates.map { it?.busy == true }.distinctUntilChanged()
+        val rebootCuts = s.control.updates.map { it?.rebootCuts == true }.distinctUntilChanged()
         val checkpoint = if (s.id == GuestRecord.LOCAL_ID) checkpointEntry else flowOf(null)
-        return combine(combine(s.control.link, updating, ::Pair), s.state, s.engine, vm.readiness.local, checkpoint) { (link, updating), state, engine, local, checkpoint ->
+        return combine(combine(s.control.link, rebootCuts, ::Pair), s.state, s.engine, vm.readiness.local, checkpoint) { (link, rebootCuts), state, engine, local, checkpoint ->
             appMenuEntries(
                 agentUp = link is ControlChannel.Link.Up,
                 running = state.up(),
@@ -421,7 +421,7 @@ class AppUi(
                 power = engine.capabilities.power,
                 console = engine.capabilities.console,
                 checkpoint = checkpoint,
-                updating = updating,
+                rebootCuts = rebootCuts,
                 status = { showDetails(s) },
                 showConsole = { showConsole(s.id) },
                 guests = ::showGuests,
