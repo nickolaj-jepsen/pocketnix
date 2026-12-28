@@ -58,7 +58,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -219,12 +218,7 @@ internal class GuestSession(
     private val _agentLate = MutableStateFlow(false)
     val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
 
-    /** The agent answered since the guest last started. */
-    private val answered: StateFlow<Boolean> = combine(state, control.link, ::Pair)
-        .scan(false) { before, (s, link) -> s == VmState.Running && (before || link is ControlChannel.Link.Up) }
-        .stateIn(scope, SharingStarted.Eagerly, false)
-
-    private val phase: Flow<VmPhase> = combine(state, control.link, stopping, combine(agentLate, answered, ::Pair), control.config) { s, link, stop, (late, answered), cfg ->
+    private val phase: Flow<VmPhase> = combine(state, control.link, stopping, combine(agentLate, control.answered, ::Pair), control.config) { s, link, stop, (late, answered), cfg ->
         vmPhase(s, link, stop, late, answered, cfg?.hostname)
     }
 
@@ -234,7 +228,7 @@ internal class GuestSession(
         .stateIn(
             scope,
             SharingStarted.Eagerly,
-            GuestStatus(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, answered.value, control.config.value?.hostname), boots = local, unset.value)
+            GuestStatus(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.answered.value, control.config.value?.hostname), boots = local, unset.value)
         )
 
     init {

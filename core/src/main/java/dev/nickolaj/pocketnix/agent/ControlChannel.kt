@@ -69,6 +69,11 @@ class ControlChannel(
     private val _link = MutableStateFlow<Link>(Link.Down)
     val link: StateFlow<Link> = _link.asStateFlow()
 
+    private val _answered = MutableStateFlow(false)
+
+    /** An agent was there since the last [clear], also one that a collector of [link] missed. */
+    val answered: StateFlow<Boolean> = _answered.asStateFlow()
+
     private val _config = MutableStateFlow<GuestConfig?>(null)
     val config: StateFlow<GuestConfig?> = _config.asStateFlow()
 
@@ -157,6 +162,7 @@ class ControlChannel(
                                 stream = s
                                 unsupported.clear()
                                 _link.value = up
+                                _answered.value = true
                             }
                         }
                     }
@@ -340,8 +346,9 @@ class ControlChannel(
         }
     }
 
-    /** Forgets the last config, for a VM that stopped. */
+    /** Forgets what the last agent said, for a VM that stopped. */
     fun clear() {
+        _answered.value = false
         _config.value = null
         _updates.value = null
         _wake.value = null

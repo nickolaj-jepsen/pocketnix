@@ -8,6 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,8 +79,6 @@ class AgentLateTest {
         FakeAgent { end.await() }.use { agent ->
             VmRig(File(root, "vm").apply { mkdirs() }, agent.dialer).use { rig ->
                 rig.boot()
-                // The link's word alone comes before the main thread has it.
-                rig.await("the agent to be told of") { rig.vm.status.value.phase is VmPhase.Running }
                 agent.close()
                 end.countDown()
                 rig.await("the loss") { rig.vm.status.value.phase == VmPhase.Lost }
@@ -87,6 +87,35 @@ class AgentLateTest {
                 rig.await("the stop") { rig.vm.status.value.phase == VmPhase.Stopped }
                 rig.bootSilently()
                 rig.await("the next boot") { rig.vm.status.value.phase == VmPhase.Booting }
+            }
+        }
+    }
+
+    /** All a busy main thread sees of it is a link that is down. */
+    @Test
+    fun anAgentThatCameAndWentUnseenIsLostToo() {
+        val (held, gone) = CountDownLatch(1) to CountDownLatch(1)
+        val dials = AtomicInteger()
+        lateinit var rig: VmRig
+        FakeAgent {}.use { agent ->
+            val once = AgentDialer {
+                if (dials.getAndIncrement() > 0) {
+                    gone.countDown()
+                    throw IOException("gone")
+                }
+                thread(isDaemon = true) {
+                    rig.onMain {
+                        held.countDown()
+                        gone.await()
+                    }
+                }
+                held.await()
+                agent.dialer.dial()
+            }
+            rig = VmRig(File(root, "vm").apply { mkdirs() }, once)
+            rig.use {
+                rig.bootSilently()
+                rig.await("the loss") { rig.vm.status.value.phase == VmPhase.Lost }
             }
         }
     }
