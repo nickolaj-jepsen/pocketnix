@@ -44,7 +44,7 @@ tap("Stop"); shot("release-qemu-stop")
 end = time.time() + 60
 while time.time() < end and children(): time.sleep(2)
 ok("release: Stop ends both, without a guest to ask", not children())
-wait("Start", True, 60); ok("release: back to Start", "The VM failed" not in texts(), str(texts())[:120])
+wait("Start", True, 60); ok("release: back to Start", "Failed" not in texts(), str(texts())[:120])
 ok("release: no crash", PKG not in adb("logcat", "-d", "-b", "crash"))
 print("EXIT", 1 if fails else 0)
 sys.exit(1 if fails else 0)

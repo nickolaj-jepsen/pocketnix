@@ -114,10 +114,11 @@ class LauncherHeaderTest {
     @Test
     fun aFailedStartSaysWhyAndCanBeTriedAgain() {
         val h = header(VmPhase.Failed("out of memory"))
-        assertEquals("The VM failed", h.status)
+        assertEquals("the word of every surface", "Failed", h.status)
         assertEquals("out of memory", h.failure)
         assertEquals("Try again", h.start)
         assertEquals(Light.FAILED, h.light)
+        assertEquals("Failed", header(VmPhase.Failed("no route"), boots = false).status)
     }
 
     @Test

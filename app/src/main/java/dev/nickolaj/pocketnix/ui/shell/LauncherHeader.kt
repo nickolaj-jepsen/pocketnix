@@ -92,7 +92,7 @@ internal fun launcherHeader(
         .partition { it.id == BANNER_FAILED }
     return LauncherHeader(
         status = when {
-            phase is VmPhase.Failed -> if (status.boots) "The VM failed" else "Connecting failed"
+            phase is VmPhase.Failed -> status.short
             phase == VmPhase.Stopped && listed && !needs -> launcherOff(status)
             else -> statusText(status, name)
         },
