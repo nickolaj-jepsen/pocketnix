@@ -250,7 +250,7 @@ class Vm internal constructor(
 
     /** Why the disk mustn't be copied or replaced now, or null. */
     private fun checkpointBlocked(): String? = localSession.parts.checkpointBlocker()
-        ?: jobs.hold.value?.let { "The guest is running the $it; try again when that's done." }
+        ?: jobs.hold.value?.let { "The VM is running the $it; try again when that's done." }
         ?: outOfReach()
 
     private val world = jobWorld { guestStore.local.name }

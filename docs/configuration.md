@@ -375,7 +375,7 @@ A job the phone boots the guest for may start before the network is up, hence
   ([Try something](updates.md#try-something-then-keep-or-discard-it)) takes as
   much of the phone as the disk did when it was made. It's refused unless the
   phone then still has the reserve free and some room for the guest
-  (`Checkpoint.GUEST_ROOM`). Until it's kept or discarded, the guest has that
+  (`Checkpoint.GUEST_ROOM`). Until it's restored or deleted, the guest has that
   much less to fill, and what it overwrites takes space of its own.
 - **System and updates** shows what the disk, with a checkpoint of it, takes of
   the phone, and what the guest uses.

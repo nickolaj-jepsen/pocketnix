@@ -55,7 +55,7 @@ class Checkpoint(
      * bytes read, at most `total`, after each [BUFFER].
      */
     fun take(managed: JSONObject?, reserve: Long, stop: () -> Boolean, progress: (done: Long, total: Long) -> Unit): Boolean {
-        if (fs.inode(copy) != null) throw IOException("There is a checkpoint already. Keep or discard it first.")
+        if (fs.inode(copy) != null) throw IOException("There is a checkpoint already. Restore or delete it first.")
         if (fs.inode(disk) == null) throw IOException("There is no disk to copy.")
         // Its note goes in clear(), and with it the only copy of what is still to be restored.
         if (unfinished() != null) throw IOException("Going back to the last checkpoint isn't finished. Restart the app first.")

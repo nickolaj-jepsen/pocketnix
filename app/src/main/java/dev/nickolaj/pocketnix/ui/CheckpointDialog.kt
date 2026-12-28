@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -19,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.Checkpoints
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.megabytes
+import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.workText
 import java.io.IOException
 import java.time.Instant
@@ -33,7 +33,7 @@ internal data class CheckpointText(
     /** Make checkpoint is there, and can be tapped with [canMake]. */
     val make: Boolean = false,
     val canMake: Boolean = false,
-    /** Keep changes and Discard changes are there. */
+    /** Restore… and Delete… are there. */
     val decide: Boolean = false
 )
 
@@ -44,19 +44,12 @@ internal fun checkpointText(state: Checkpoints.State, room: Checkpoints.Room?, u
     return when {
         work != null -> CheckpointText(listOf(workText(work)))
 
-        taken != null -> CheckpointText(
-            listOfNotNull(
-                "Checkpoint from ${time(taken.at)}, takes ${megabytes(taken.allocated)}.",
-                "Keep changes deletes it. Discard changes goes back to it.",
-                "The VM shuts down to go back and starts again after it.".takeIf { up }
-            ),
-            decide = true
-        )
+        taken != null -> CheckpointText(listOf("Checkpoint from ${time(taken.at)}, takes ${megabytes(taken.allocated)}."), decide = true)
 
         else -> CheckpointText(
             listOfNotNull(
-                "A copy of the guest's disk, to go back to if what you try next goes wrong. It's on this phone and goes with the app's data, so it's no backup.",
-                "The VM shuts down first and starts again after the copy, which can take minutes.".takeIf { up },
+                "A copy of the VM's disk, to go back to if what you try next goes wrong. It's on this phone and goes with the app's data, so it's no backup.",
+                "The VM shuts down first and starts again after the copy, which can take minutes. Every terminal ends.".takeIf { up },
                 room?.let { "Needs ${megabytes(it.needed)}, the phone has ${megabytes(it.free)} free." },
                 "There isn't enough free space.".takeIf { room?.enough == false },
                 blocked
@@ -67,6 +60,13 @@ internal fun checkpointText(state: Checkpoints.State, room: Checkpoints.Room?, u
     }
 }
 
+/** Asks to go back to the checkpoint made [at], with what goes with it: the app's [choices], and what the VM has open if it's [up]. */
+internal fun restoreQuestion(at: String, choices: Boolean, up: Boolean, windows: List<String>): String = listOfNotNull(
+    "Go back to the disk as it was at $at? Everything done in the VM since is lost, its files included.",
+    "The services and packages you chose in the app go back too.".takeIf { choices },
+    "The VM shuts down for it and starts again. Every terminal ends. ${closingWindows(windows)}".trim().takeIf { up }
+).joinToString(" ")
+
 /** When a checkpoint was made, [at] ms since the epoch: the time, with the day unless that's today's. */
 internal fun checkpointTime(at: Long): String = checkpointTime(at, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault())
 
@@ -76,14 +76,14 @@ internal fun checkpointTime(at: Long, now: Long, zone: ZoneId, locale: Locale): 
     return DateTimeFormatter.ofPattern(if (then.toLocalDate() == today) "HH:mm" else "d MMM HH:mm", locale).format(then)
 }
 
-/** Makes the checkpoint, or ends it: [onKeep] and [onDiscard] ask before they do. */
+/** Makes the checkpoint, or ends it: [onRestore] and [onDelete] ask before they do. */
 @Composable
 internal fun CheckpointDialog(
     checkpoints: Checkpoints,
     vmState: StateFlow<VmState>,
     blocked: () -> String?,
-    onKeep: () -> Unit,
-    onDiscard: () -> Unit,
+    onRestore: () -> Unit,
+    onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val state by checkpoints.state.collectAsState()
@@ -105,27 +105,26 @@ internal fun CheckpointDialog(
                 for (p in text.paragraphs) Text(p)
             }
         },
+        // No row around them: the dialog wraps the buttons it's given one by one.
         confirmButton = {
-            Row {
-                if (text.make) {
-                    TextButton(enabled = text.canMake, onClick = {
+            if (text.make) {
+                TextButton(enabled = text.canMake, onClick = {
+                    onDismiss()
+                    checkpoints.take()
+                }) { Text("Make checkpoint") }
+            }
+            if (text.decide) {
+                TextButton(onClick = {
+                    onDismiss()
+                    onDelete()
+                }) { Text("Delete…") }
+                TextButton(
+                    onClick = {
                         onDismiss()
-                        checkpoints.take()
-                    }) { Text("Make checkpoint") }
-                }
-                if (text.decide) {
-                    TextButton(
-                        onClick = {
-                            onDismiss()
-                            onDiscard()
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) { Text("Discard changes") }
-                    TextButton(onClick = {
-                        onDismiss()
-                        onKeep()
-                    }) { Text("Keep changes") }
-                }
+                        onRestore()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) { Text("Restore…") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }

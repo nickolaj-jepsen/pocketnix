@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import android.util.Log
 import dev.nickolaj.pocketnix.engine.disk.Checkpoint
 import dev.nickolaj.pocketnix.host.StorageBalloon
+import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.ManagedStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -121,7 +122,7 @@ class Checkpoints(
         } catch (e: Exception) {
             Log.w(TAG, "unreadable choices in the checkpoint", e)
             managed.restore(NO_CHOICES)
-            fail("The disk is back as it was at the checkpoint, but the app couldn't read the services and packages it kept with it. The guest runs as it did then. When you next change one under Configure, choose them all again.")
+            fail("The disk is back as it was at the checkpoint, but the app couldn't read the services and packages it kept with it. The VM runs as it did then. When you next change one under $CONFIGURE, choose them all again.")
         }
     }
 

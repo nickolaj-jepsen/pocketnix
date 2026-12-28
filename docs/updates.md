@@ -226,8 +226,8 @@ an upgrade or anything else you may regret. There's one at a time.
 - Making one shuts the VM down, copies what the disk holds, and starts the VM
   again if it was up. The copy can be cancelled, and a failed one leaves the
   disk as it was.
-- Keep changes deletes the copy, with the VM running on.
-- Discard changes makes the copy the disk again. Everything done in the guest
+- **Delete** deletes the copy, with the VM running on.
+- **Restore** makes the copy the disk again. Everything done in the guest
   since is lost, its files included, and a managed guest's services and
   packages go back with it. The VM shuts down for that too. It works when the
   guest no longer answers: the app then offers Checkpoint beside the boot menu.

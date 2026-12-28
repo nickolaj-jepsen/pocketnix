@@ -45,6 +45,7 @@ import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
 import dev.nickolaj.pocketnix.ui.checkpointTime
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
+import dev.nickolaj.pocketnix.ui.restoreQuestion
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.Target
@@ -403,24 +404,21 @@ class AppUi(
 
     /** Opens the local guest's checkpoint, to make one or to decide on it. */
     private fun openCheckpoint() = open.show(MENU_CHECKPOINT) { dismiss ->
-        ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askKeep, ::askDiscard, dismiss) }
+        ComposeContent { CheckpointDialog(vm.checkpoints, vm.active.localState, checkpointBlocker, ::askRestore, ::askDelete, dismiss) }
     }
 
-    private fun askKeep() = askOfCheckpoint("Delete checkpoint", destructive = true, yes = vm.checkpoints::keep) { at ->
+    private fun askDelete() = askOfCheckpoint("Delete checkpoint", vm.checkpoints::keep) { at ->
         "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this."
     }
 
-    private fun askDiscard() = askOfCheckpoint("Discard changes", destructive = true, yes = vm.checkpoints::discard) { at ->
-        listOfNotNull(
-            "Go back to the disk as it was at $at? Everything done in the guest since is lost, its files included.",
-            "The services and packages you chose in the app go back too.".takeIf { vm.checkpoints.hasChoices() },
-            closingWindows(windowTitles()).takeIf { it.isNotEmpty() }
-        ).joinToString(" ")
+    // The VM's own windows: another host may be in front.
+    private fun askRestore() = askOfCheckpoint("Restore checkpoint", vm.checkpoints::discard) { at ->
+        restoreQuestion(at, vm.checkpoints.hasChoices(), vm.active.localState.value.up(), vm.sessionOf(GuestRecord.LOCAL_ID)?.parts?.windowTitles().orEmpty())
     }
 
-    private fun askOfCheckpoint(confirmLabel: String, destructive: Boolean, yes: () -> Unit, question: (at: String) -> String) {
+    private fun askOfCheckpoint(confirmLabel: String, yes: () -> Unit, question: (at: String) -> String) {
         val taken = vm.checkpoints.state.value.taken ?: return
-        confirm(question(checkpointTime(taken.at)), confirmLabel, destructive, yes)
+        confirm(question(checkpointTime(taken.at)), confirmLabel, destructive = true, yes)
     }
 
     /** Restarts the VM into its boot menu once the person has said yes: it isn't shut down for that. */
