@@ -104,6 +104,21 @@ class LocalEngineChoiceTest {
         assertEquals("with no other left", GuestRecord.LOCAL_ID, front())
     }
 
+    @Test
+    fun removingTheMachineInFrontLeadsToOneThatIsConnected() = RigAgent().use { agent ->
+        rig().use { rig ->
+            rig.local.unmet = listOf("avf.feature")
+            rig.onMain {
+                rig.vm.readiness.check()
+                for ((id, port) in listOf("desk" to 1, "off" to 1, "lab" to agent.port)) rig.vm.active.add(GuestRecord.Remote(id, id, GuestRecord.Transport.TCP, "127.0.0.1", port, "", "", null))
+                rig.vm.activate("lab")
+                rig.vm.activate("desk", connect = false)
+                rig.vm.active.remove("desk")
+            }
+            assertEquals("lab", rig.vm.active.guest.value.id)
+        }
+    }
+
     /** Any app can ask for its page. */
     @Test
     fun aVmThePhoneCantRunHasNoSettingsToOpen() = rig().use { rig ->

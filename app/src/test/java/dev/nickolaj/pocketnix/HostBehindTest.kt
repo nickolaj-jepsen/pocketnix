@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.ui.KnobForm
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -211,6 +212,22 @@ class HostBehindTest {
         sayYes(name)
         rig.await("it gone") { rig.vm.guests.value.map { it.id } == listOf(GuestRecord.LOCAL_ID) }
         assertTrue(rig.onMain { up(GuestRecord.LOCAL_ID) })
+    }
+
+    /** The one in front goes after a switch, which must wait: the machine isn't what stands in the way. */
+    @Test
+    fun aRemovalThatHasToWaitIsntOneThatFailed() {
+        val machine = vmBehindDesk()
+        val copied = CompletableDeferred<Unit>()
+        rig.onMain {
+            rig.vm.localSession.scope.launch { rig.vm.active.holdDisk(claim = false) { copied.await().let { true } } }
+            rig.vm.appUi.askRemove(rig.vm.sessionOf(machine)!!)
+        }
+        rig.await("the disk's work") { rig.vm.switchBlocked() != null }
+        sayYes(rig.vm.guests.value.single { it.id == machine }.name)
+        assertNull(rig.vm.active.removeFailed.value)
+        assertEquals(machine, rig.vm.active.guest.value.id)
+        copied.complete(Unit)
     }
 
     // --- Where a sheet leads ---

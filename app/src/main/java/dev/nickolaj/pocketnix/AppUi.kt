@@ -32,6 +32,7 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.RequirementPrompt
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
@@ -282,8 +283,15 @@ class AppUi(
     /** [Vm.activate], which tells the person why it can't be now. */
     fun switchTo(id: String, connect: Boolean = true): Boolean {
         if (vm.activate(id, connect)) return true
-        vm.switchBlocked()?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+        tellIfBlocked()
         return false
+    }
+
+    /** Tells the person why the app can't leave the host in front now, if it can't. */
+    private fun tellIfBlocked(): Boolean {
+        val why = vm.switchBlocked() ?: return false
+        guard("saying why there's no switch") { Toast.makeText(app, why, Toast.LENGTH_LONG).show() }
+        return true
     }
 
     /** Leaves the sheets for host [id], as [switchTo] does. */
@@ -549,7 +557,10 @@ class AppUi(
     internal fun askRemove(s: GuestSession) = confirm(
         Question("Remove ${s.record.value.name}?", "Its settings and files on this phone go. ${vm.stopQuestion(s.id)?.text ?: "The machine isn't touched."}"),
         "Remove"
-    ) { vm.active.remove(s.id) }
+    ) {
+        // The one in front goes after a switch to another.
+        if (s.id != front || !tellIfBlocked()) vm.active.remove(s.id)
+    }
 
     /** [then], with the sheets gone: what it does shows behind them. */
     private fun leaving(then: () -> Unit) = {
