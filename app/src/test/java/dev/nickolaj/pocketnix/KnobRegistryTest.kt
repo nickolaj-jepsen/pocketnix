@@ -6,9 +6,13 @@ import dev.nickolaj.pocketnix.core.FeatureHost
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
+import dev.nickolaj.pocketnix.core.KnobStorage
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -223,6 +227,76 @@ class KnobRegistryTest {
         assertTrue(wake.value)
         s.wakeLocks = false
         assertFalse(wake.value)
+    }
+
+    private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "", null)
+    private val lab = desk.copy(id = "lab", name = "Lab")
+
+    /** What a follower of [knob]'s flow is given: its value, then each one while [change] runs. */
+    private fun <T : Any> Settings.followed(knob: Knob<T>, change: () -> Unit): List<T> {
+        val given = ArrayList<T>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        scope.launch { flow(knob).collect { given += it } }
+        change()
+        scope.cancel()
+        return given
+    }
+
+    @Test
+    fun aHostsKnobReachesWhatFollowsItThroughAnotherInstance() {
+        val app = settings()
+        assertEquals(listOf(true, false), app.of(desk).followed(KnobRegistry.wakeLocks) { app.of(desk).wakeLocks = false })
+    }
+
+    @Test
+    fun aHostsKnobIsNewsToNoOtherHost() {
+        val app = settings()
+        val onLab = app.of(lab).followed(KnobRegistry.wakeLocks) {
+            assertEquals(listOf(true), app.followed(KnobRegistry.wakeLocks) { app.of(desk).wakeLocks = false })
+        }
+        assertEquals(listOf(true), onLab)
+    }
+
+    @Test
+    fun anAppWideKnobReachesEveryHostWhicheverInstanceWroteIt() {
+        val app = settings()
+        assertEquals(listOf(false, true), app.of(desk).followed(KnobRegistry.keepScreenOn) { app.keepScreenOn = true })
+        assertEquals(listOf(true, false), app.followed(KnobRegistry.keepScreenOn) { app.of(desk).keepScreenOn = false })
+    }
+
+    /** As the clipboard's consent: each host's session makes a knob of its own over the same store. */
+    @Test
+    fun aKnobWithItsOwnStorageReachesTheHostItWasWrittenFor() {
+        val granted = HashSet<String>()
+
+        fun consent() = Knob(
+            "consent",
+            KnobType.BOOL,
+            false,
+            Visibility.Always,
+            KnobScope.LIVE,
+            perGuest = true,
+            storage = object : KnobStorage<Boolean> {
+                override fun read(guest: GuestRecord) = guest.id in granted
+
+                override fun write(guest: GuestRecord, value: Boolean) {
+                    if (value) granted += guest.id else granted -= guest.id
+                }
+            }
+        )
+        val app = settings()
+        val onLab = app.of(lab).followed(consent()) {
+            assertEquals(listOf(false, true), app.of(desk).followed(consent()) { app.of(desk)[consent()] = true })
+        }
+        assertEquals(listOf(false), onLab)
+    }
+
+    @Test
+    fun anAgentsFeaturesReachWhatFollowsItsHostThroughAnotherInstance() {
+        val needsGui = Knob("needsGui", KnobType.STRING, "default", Visibility.When { it.features?.containsKey("gui") == true }, KnobScope.LIVE, perGuest = true)
+        val app = settings()
+        app.of(desk)[needsGui] = "stored"
+        assertEquals(listOf("default", "stored"), app.of(desk).followed(needsGui) { app.of(desk).agentSeen(mapOf("gui" to 1)) })
     }
 
     @Test

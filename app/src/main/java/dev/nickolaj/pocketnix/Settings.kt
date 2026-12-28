@@ -12,11 +12,9 @@ import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.KnobValues
 import dev.nickolaj.pocketnix.core.VisibilityContext
 import dev.nickolaj.pocketnix.engine.VmSettings
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KProperty
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,24 +40,32 @@ interface KnobPrefs {
 internal fun KnobPrefs.debugSwitch(knob: Knob<Boolean>, debug: Boolean): Boolean = debug && read(knob.id, KnobType.BOOL) == true
 
 /**
- * What [Visibility.When] predicates decide on, for every guest; the contract
- * is [VisibilityContext]'s. Safe from any thread.
+ * What every guest's [Settings] share: what [Visibility.When] predicates decide on, whose contract
+ * is [VisibilityContext]'s, and word of each change. Safe from any thread.
  */
 class KnobInputs(private val app: AppInfo, private val engines: () -> Set<String>) {
     constructor(app: AppInfo, engines: Set<String>) : this(app, { engines })
 
     private val seen = MutableStateFlow<Map<String, Map<String, Int>>>(emptyMap())
 
-    /** Changes with what [context] returns. */
-    val changes: StateFlow<Any> get() = seen
+    private val count = MutableStateFlow(0)
+
+    /** Another value at each [changed]. */
+    val changes: StateFlow<Any> get() = count
+
+    /** Some guest's values may read otherwise. Called after what changed them, as a follower reads at once. */
+    fun changed() = count.update { it + 1 }
 
     fun context(guest: GuestRecord) = VisibilityContext(app, engines(), seen.value[guest.id])
 
     /** [guest]'s agent came up with [features], null from a legacy agent. */
-    fun agentSeen(guest: GuestRecord, features: Map<String, Int>?) = seen.update { if (features == null) it - guest.id else it + (guest.id to features) }
+    fun agentSeen(guest: GuestRecord, features: Map<String, Int>?) {
+        seen.update { if (features == null) it - guest.id else it + (guest.id to features) }
+        changed()
+    }
 
     /** [guest] is gone: another record may come to have its id. */
-    fun forget(guest: GuestRecord) = seen.update { it - guest.id }
+    fun forget(guest: GuestRecord) = agentSeen(guest, null)
 }
 
 /**
@@ -67,6 +73,8 @@ class KnobInputs(private val app: AppInfo, private val engines: () -> Set<String
  * beside them. A stored value reads back as stored, unparsed; a knob that
  * isn't visible in [inputs] reads its default, whatever is stored. Per-guest knobs live in the guest's file of [PREFS], the
  * rest in [PREFS] itself; for the local guest the two are one file.
+ *
+ * A guest may have any number of these, made for as little as one read. Those that share [inputs] share their changes.
  */
 class Settings(
     private val prefs: (String) -> KnobPrefs,
@@ -83,20 +91,14 @@ class Settings(
 
     private val shared = prefs(PREFS)
     private val own get() = ownOf(guest())
-    private val flows = ConcurrentHashMap<Knob<*>, MutableStateFlow<Any>>()
 
     private fun ownOf(g: GuestRecord) = prefs(g.prefsName(PREFS))
 
-    /** Each [flow] takes its value again: whose it is, or what [visible] decides on, may have changed. */
-    fun reread() {
-        for ((knob, flow) in flows) flow.value = get(knob)
-    }
+    /** Each [flow] takes its value again: whose it is may have changed. */
+    fun reread() = inputs.changed()
 
-    /** This guest's agent came up with [features] (see [KnobInputs.agentSeen]); [reread]s. */
-    fun agentSeen(features: Map<String, Int>?) {
-        inputs.agentSeen(guest(), features)
-        reread()
-    }
+    /** This guest's agent came up with [features] (see [KnobInputs.agentSeen]). */
+    fun agentSeen(features: Map<String, Int>?) = inputs.agentSeen(guest(), features)
 
     /** Remote [gone] was removed; its id starts over in [inputs]. */
     fun forget(gone: GuestRecord) = inputs.forget(gone)
@@ -131,12 +133,11 @@ class Settings(
         val g = guest()
         val s = knob.storage
         if (s != null) s.write(g, value) else storeOf(knob, g).write(knob.id, value)
-        flows[knob]?.value = get(knob)
+        inputs.changed()
     }
 
-    // A knob's flow only ever holds what get returns for it.
-    @Suppress("UNCHECKED_CAST")
-    override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = flows.computeIfAbsent(knob) { MutableStateFlow(get(knob)) }.asStateFlow() as StateFlow<T>
+    // It reads through get, so there is no copy to go stale and none to keep for an instance that goes.
+    override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = inputs.changes.view { get(knob) }
 
     var memoryMb by KnobRegistry.memoryMb
     var cpus by KnobRegistry.cpus

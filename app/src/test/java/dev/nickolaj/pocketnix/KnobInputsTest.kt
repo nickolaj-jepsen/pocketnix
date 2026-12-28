@@ -103,6 +103,27 @@ class KnobInputsTest {
         assertTrue("the local guest keeps what it had", rig.vm.active.forLocal.visible(needsGui))
     }
 
+    /** What the settings and `pocketnix control knob` write goes through the app's own [Settings], and a session follows another. */
+    @Test
+    fun aKnobSetInTheAppReachesTheSessionOfItsHost() {
+        val desk = RigAgent().also { closing += it }
+        val rig = rig()
+        rig.onMain { rig.vm.tcpExtra("127.0.0.1:${desk.port}") }
+        val sessions = rig.vm.sessions.value
+        val onPhone = sessions.getValue(GuestRecord.LOCAL_ID).settings
+        val onDesk = sessions.getValue(rig.vm.active.guest.value.id).settings
+        val backends = listOf(onPhone, onDesk).map { it.flow(KnobRegistry.guiBackend) }
+        val screens = listOf(onPhone, onDesk).map { it.flow(KnobRegistry.keepScreenOn) }
+        assertEquals(listOf("wayland", "wayland"), backends.map { it.value })
+        assertEquals(listOf(false, false), screens.map { it.value })
+
+        setKnob(rig.vm.settings, rig.vm.knobs, "gui.backend", "video")
+        setKnob(rig.vm.settings, rig.vm.knobs, "keepScreenOn", "true")
+
+        assertEquals("the machine's own", listOf("wayland", "video"), backends.map { it.value })
+        assertEquals("every host's", listOf(true, true), screens.map { it.value })
+    }
+
     @Test
     fun aRemovedGuestsFeaturesGoWithIt() {
         val desk = RigAgent(mapOf("gui" to 1)).also { closing += it }

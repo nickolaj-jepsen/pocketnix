@@ -291,13 +291,9 @@ class Vm internal constructor(
     val wakeHoldersHere: StateFlow<List<WakeHolder>?> get() = keeper.wakeHoldersHere
 
     private fun onSessionAgentUp(guest: GuestRecord, up: ControlChannel.Link.Up) {
-        if (guest.id == active.guest.value.id) settings.reread()
-        if (guest is GuestRecord.Local) {
-            active.forLocal.reread()
-            if (localSession.capabilities.value.localDisk) {
-                scope.launch(Dispatchers.IO) {
-                    runCatching { DiskImage.setBalloon(app, up.storageBalloon) }.onFailure { Log.w(TAG, "disk balloon mark: ${it.message}") }
-                }
+        if (guest is GuestRecord.Local && localSession.capabilities.value.localDisk) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { DiskImage.setBalloon(app, up.storageBalloon) }.onFailure { Log.w(TAG, "disk balloon mark: ${it.message}") }
             }
         }
     }

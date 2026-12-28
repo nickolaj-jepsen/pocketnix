@@ -206,7 +206,6 @@ class ActiveGuest(
                 // On the thread that switches guests, which drops the link first: an Up seen here is the active guest's.
                 control.link.filterIsInstance<ControlChannel.Link.Up>().collect { up ->
                     settings.agentSeen(up.features)
-                    localSettings.reread()
                 }
             }
         }
@@ -742,7 +741,7 @@ class ActiveGuest(
 
 /** [get] of this state, read through it: a change is there at once, where a collector's copy would come a moment late. */
 @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-private fun <T, R> StateFlow<T>.view(get: (T) -> R): StateFlow<R> {
+internal fun <T, R> StateFlow<T>.view(get: (T) -> R): StateFlow<R> {
     val of = this
     return object : StateFlow<R> {
         override val value: R get() = get(of.value)

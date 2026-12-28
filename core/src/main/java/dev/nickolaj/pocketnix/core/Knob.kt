@@ -90,6 +90,6 @@ interface KnobValues {
 
     operator fun <T : Any> set(knob: Knob<T>, value: T)
 
-    /** [knob]'s value as it changes, including through a switch of the active guest. */
+    /** [knob]'s value as it changes, by whichever of the guest's [KnobValues], and through a switch of the active guest. */
     fun <T : Any> flow(knob: Knob<T>): StateFlow<T>
 }
