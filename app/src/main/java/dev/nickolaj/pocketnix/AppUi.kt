@@ -182,7 +182,7 @@ internal fun appBanners(
     } else if (phase == VmPhase.Stopped && !capabilities.power) {
         add(Banner(BANNER_NOT_CONNECTED, "Not connected to this machine. Connect opens its terminals.", listOfNotNull(start?.let { UiAction(ACTION_CONNECT, it) })))
     }
-    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android refused the foreground service, so it may kill the VM with the app. Reopening the app retries.", tone = BannerTone.ERROR))
+    if (serviceRefused && running) add(Banner(BANNER_SERVICE_REFUSED, "Android may end the VM when you leave the app.", tone = BannerTone.ERROR))
     if (slowBoot && (phase == VmPhase.Starting || phase == VmPhase.Booting)) add(Banner(BANNER_SLOW_BOOT, EMULATED_GUEST_NOTE))
     if (phase == VmPhase.AgentLate) {
         if (capabilities.console && capabilities.bootMenu) {

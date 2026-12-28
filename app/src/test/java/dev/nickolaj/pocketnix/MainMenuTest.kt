@@ -123,13 +123,13 @@ class MainMenuTest {
     fun theBannersKeepTheirOrderOnScreen() {
         val ui = MainUi(
             scope,
-            listOf(BANNER_JOBS, BANNER_UPDATES, BANNER_MONITOR, BANNER_CHECKPOINT, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
+            listOf(BANNER_SLOW_BOOT, BANNER_JOBS, BANNER_UPDATES, BANNER_MONITOR, BANNER_CHECKPOINT, BANNER_AGENT_LATE, BANNER_SERVICE_REFUSED, "forward error b", "forward error a").map { id ->
                 object : NoFeatureUi() {
                     override val banners: StateFlow<List<Banner>> = MutableStateFlow(listOf(Banner(id, id)))
                 }
             },
             mainUiOrder
         )
-        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_JOBS), ui.banners.value.map { it.id })
+        assertEquals(listOf("forward error b", "forward error a", BANNER_SERVICE_REFUSED, BANNER_AGENT_LATE, BANNER_CHECKPOINT, BANNER_MONITOR, BANNER_UPDATES, BANNER_JOBS, BANNER_SLOW_BOOT), ui.banners.value.map { it.id })
     }
 }
