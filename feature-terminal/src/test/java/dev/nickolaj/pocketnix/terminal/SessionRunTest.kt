@@ -35,6 +35,8 @@ class SessionRunTest {
         override fun abortSequence() {
             log += "abort"
         }
+
+        override fun toTextEnd() = "<below>"
     }
 
     /** The main thread's queue, run by hand. */
@@ -279,7 +281,7 @@ class SessionRunTest {
         turns.runAll()
         assertFalse(run.running)
         assertEquals(
-            listOf("take:abcd", "screen", "take:efgh", "screen", "abort", "endHold", "take:\r\n[Process completed (code 3) - press Enter]", "screen", "finished"),
+            listOf("take:abcd", "screen", "take:efgh", "screen", "abort", "endHold", "take:<below>", "take:\r\n[Process completed (code 3) - press Enter]", "screen", "finished"),
             log
         )
     }
@@ -292,7 +294,7 @@ class SessionRunTest {
             run(Engine(), backend)
             backend.sink.onExit(status, reason)
             turns.runAll()
-            return log.single { it.startsWith("take:") }.substringAfter('[').substringBefore(']')
+            return log.single { it.startsWith("take:\r\n") }.substringAfter('[').substringBefore(']')
         }
         assertEquals("Process completed - press Enter", words(0, null))
         assertEquals("Process completed - press Enter", words(null, null))

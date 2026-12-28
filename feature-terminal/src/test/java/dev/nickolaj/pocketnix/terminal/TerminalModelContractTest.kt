@@ -747,6 +747,26 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         assertTrue(transcript, "the reason given" in transcript)
     }
 
+    /** What shows of [output] on a screen of six rows once the session ended. */
+    private fun shownAfterTheEnd(output: String): List<String> {
+        val r = rig(columns = 20, rows = 6)
+        r.output(output)
+        r.exit(null, "bye")
+        return r.model.transcript(Screen.ACTIVE).lines().filter { it.isNotBlank() }
+    }
+
+    @Test
+    fun theEndGoesBelowTheTextWhereverTheProgramLeftTheCursor() {
+        val six = (1..6).map { "row-$it" }
+        val full = six.joinToString("\r\n")
+        assertEquals("below a menu's cursor", listOf("row-1", "row-2", "row-3", "[bye]"), shownAfterTheEnd("row-1\r\nrow-2\r\nrow-3$ESC[1;3H"))
+        assertEquals("on a full screen", six + "[bye]", shownAfterTheEnd("$full$ESC[2;1H"))
+        assertEquals("under a region that scrolls alone", six + "[bye]", shownAfterTheEnd("$full$ESC[1;5r$ESC[5;1H"))
+        assertEquals("in a region the cursor counts from", six + "[bye]", shownAfterTheEnd("$full$ESC[2;5r$ESC[?6h$ESC[1;1H"))
+        assertEquals("on a full-screen program's screen, which has no scrollback", six.drop(1) + "[bye]", shownAfterTheEnd("$ESC[?1049h$ESC[H$full$ESC[3;1H"))
+        assertEquals("on one with room", listOf("row-1", "[bye]"), shownAfterTheEnd("$ESC[?1049h$ESC[Hrow-1$ESC[1;1H"))
+    }
+
     // Far over any queue, from another thread as a backend's, and then its end: none of it lost or after the end.
     @Test
     fun allOutputPrecedesTheEndAcrossThreads() {
@@ -849,7 +869,7 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         val bytes = "$ESC[Jnew-text".toByteArray()
         next.sink.onOutput(bytes, 0, bytes.size)
         fixture.pump(r.model)
-        assertEquals(listOf("old-text", "[gone]", "under-the-cursor", "[New session]", "new-text"), r.model.transcript(Screen.ACTIVE).lines().filter { it.isNotBlank() })
+        assertEquals(listOf("old-text", "under-the-cursor", "[gone]", "[New session]", "new-text"), r.model.transcript(Screen.ACTIVE).lines().filter { it.isNotBlank() })
         assertFalse(r.model.mouseTracking)
         assertTrue("${r.model.title}", r.model.title.isNullOrBlank())
         r.model.key(KeyEvent.KEYCODE_DPAD_UP)

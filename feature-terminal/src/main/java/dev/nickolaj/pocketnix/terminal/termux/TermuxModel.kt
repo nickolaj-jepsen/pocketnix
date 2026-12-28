@@ -135,6 +135,8 @@ class TermuxModel internal constructor(backend: TerminalBackend, scrollbackRows:
         }
 
         override fun abortSequence() = session.emulator.abortSequence()
+
+        override fun toTextEnd() = TerminalBackend.toTextEnd(this@TermuxModel)
     }
 
     private inner class Host : TerminalSession.Host {

@@ -30,6 +30,9 @@ internal interface RunEngine {
     /** Leaves a sequence the output stopped inside, which would swallow what follows. */
     fun abortSequence()
 
+    /** [TerminalBackend.toTextEnd] of the engine's terminal. */
+    fun toTextEnd(): String
+
     enum class Frame {
         SHOWN,
 
@@ -348,11 +351,13 @@ internal class SessionRun(
         guarded("the backend's close") { attach.backend.close() }
         guarded("aborting a sequence") { engine.abortSequence() }
         guarded("ending a hold") { engine.endHold() }
-        val banner = "\r\n[${exit.reason ?: "${describe(exit.status)} - press Enter"}]".toByteArray()
-        take(banner, banner.size)
+        guarded("going below the text") { show(engine.toTextEnd()) }
+        show("\r\n[${exit.reason ?: "${describe(exit.status)} - press Enter"}]")
         screenShown()
         tell { finished() }
     }
+
+    private fun show(text: String) = text.toByteArray().let { take(it, it.size) }
 
     private fun describe(status: Int?): String = when {
         status == null || status == 0 -> "Process completed"

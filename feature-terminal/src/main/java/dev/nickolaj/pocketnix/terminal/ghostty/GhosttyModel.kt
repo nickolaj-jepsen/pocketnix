@@ -113,6 +113,8 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
         override fun endHold() = native(Unit, GhosttyNative::endHold)
 
         override fun abortSequence() = take(CAN, CAN.size)
+
+        override fun toTextEnd() = TerminalBackend.toTextEnd(this@GhosttyModel)
     }
 
     /** [SessionRun.drainOutput]. */
