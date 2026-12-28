@@ -93,7 +93,7 @@ internal fun AppMenu(app: AppEntry, expanded: Boolean, dismiss: () -> Unit, open
 fun pinApp(context: Context, gui: GuiSession, app: AppEntry) = guard("launcher: pin ${app.id}") {
     when (gui.shortcuts.pin(app)) {
         AppShortcuts.Pin.ALREADY -> Toast.makeText(context, "${app.label} is already on the home screen", Toast.LENGTH_SHORT).show()
-        AppShortcuts.Pin.UNSUPPORTED -> Toast.makeText(context, "This launcher can't add shortcuts", Toast.LENGTH_SHORT).show()
+        AppShortcuts.Pin.UNSUPPORTED -> Toast.makeText(context, "Your home screen can't add shortcuts", Toast.LENGTH_SHORT).show()
         AppShortcuts.Pin.ASKED -> {}
     }
 }

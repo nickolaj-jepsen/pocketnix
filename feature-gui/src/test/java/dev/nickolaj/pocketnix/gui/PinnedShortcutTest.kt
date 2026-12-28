@@ -58,6 +58,14 @@ class PinnedShortcutTest {
     }
 
     @Test
+    fun aPinSaysWhichHostItsAppIsOnOnceThereAreSeveral() {
+        val calculator = AppEntry("org.gnome.Calculator", "Calculator")
+        assertEquals("Calculator on Desk", AppShortcuts.longLabel(calculator, guests.nameIfSeveral("desk")))
+        assertEquals("Calculator on This phone", AppShortcuts.longLabel(calculator, guests.nameIfSeveral(GuestRecord.LOCAL_ID)))
+        assertEquals("Calculator", AppShortcuts.longLabel(calculator, listOf(local).nameIfSeveral(GuestRecord.LOCAL_ID)))
+    }
+
+    @Test
     fun guestRamIsOfferedOnlyToAGuestWhoseEngineHasIt() {
         val avf = dev.nickolaj.pocketnix.core.EngineCapabilities.REMOTE.copy(guestRam = dev.nickolaj.pocketnix.core.GuestRamSpec(0x8000_0000))
         assertEquals(true, guestRamOffered(avf, mapped = true))

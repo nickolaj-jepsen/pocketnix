@@ -18,6 +18,7 @@ import androidx.core.graphics.createBitmap
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.MAIN_ACTIVITY
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.feature.gui.R
 import kotlin.math.roundToInt
 
@@ -104,7 +105,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     private fun info(app: AppEntry, id: String, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
         .setShortLabel(app.label)
-        .setLongLabel(app.label)
+        .setLongLabel(longLabel(app, context.guestLifecycle.guests.value.nameIfSeveral(guest().id)))
         .setIcon(icon(app))
         .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
@@ -141,6 +142,9 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
         /** A shortcut's id: the local guest's are as they were before guest records, so existing pins stay these. */
         internal fun shortcutId(guest: String, kind: String, app: String): String = if (guest == GuestRecord.LOCAL_ID) kind + app else "@$guest/$kind$app"
+
+        /** [app]'s name where there's room for its [host]'s too, which is null while it needs no telling. */
+        internal fun longLabel(app: AppEntry, host: String?): String = if (host == null) app.label else "${app.label} on $host"
 
         /** The guest a shortcut id names. */
         internal fun guestOf(shortcutId: String): String = if (shortcutId.startsWith("@")) shortcutId.substring(1).substringBefore('/') else GuestRecord.LOCAL_ID

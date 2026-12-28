@@ -25,7 +25,8 @@ own.
   user profiles already have. The overview has the last ones you opened, and searches
   them all.
 - A tap on an app with an open window goes to that window. A long press has **New
-  window**, the app's own actions and **Add to home screen**.
+  window**, the app's own actions and **Add to home screen**. With several hosts, the
+  shortcut's long name has the app's.
 - The list and icons are cached, so the launcher and home screen icons work with the
   VM off. Tapping an app boots the VM. The launcher shows how far it is; a home
   screen icon shows a splash until the window opens. An app that the launcher has on its
@@ -48,7 +49,8 @@ flowchart LR
 - A new window comes to the front if you're still waiting for it in the launcher, or
   are at the terminal or the app that opened it. Otherwise a dot in the bar marks its
   page.
-- With pocketnix in the background, a notification opens the window.
+- With pocketnix in the background, a notification opens the window. With several hosts it
+  names the window's.
 - **Pop out** in a window's menu gives it an Android task of its own, and **Move back to
   pocketnix** in that task's menu returns it.
 - Dialogs draw inside their parent's window, never as Recents cards.
