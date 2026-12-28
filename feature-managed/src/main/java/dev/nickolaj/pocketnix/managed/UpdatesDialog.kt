@@ -171,11 +171,12 @@ fun UpdatesDialog(
     }
 }
 
-/** What went wrong last, once: the agent's own error is also what the work begun here failed with. */
-internal fun systemFailure(refused: String?, failures: Map<Work, Failure>, u: Updates): String? = if (u.busy) {
-    null
-} else {
-    refused ?: failures[Work.SWITCH]?.why ?: failures[Work.UPDATE]?.why ?: u.error.takeIf { u.blocked == null } ?: failures[Work.CHOICES]?.takeIf { it.blocked == null }?.why
+/** What went wrong last, once: [u]'s own error counts where no work begun here failed with it. */
+internal fun systemFailure(refused: String?, failures: Map<Work, Failure>, u: Updates): String? {
+    if (u.busy) return null
+    fun told(work: Work) = failures[work]?.takeIf { it.blocked == null }?.let { notDone(work, it.why) }
+    val agents = u.error?.takeIf { e -> u.blocked == null && failures.values.none { it.why == e } }
+    return refused?.let { "Failed: $it" } ?: told(Work.SWITCH) ?: told(Work.UPDATE) ?: agents?.let { "Failed: $it" } ?: told(Work.CHOICES)
 }
 
 /** What the system is at, with why the last work on it failed, and what an update would do. [choicesCompile] is what the last change stopped short of. */
@@ -191,7 +192,7 @@ private fun SystemState(u: Updates, working: Work?, failure: String?, choicesCom
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    failure?.let { ErrorBox("Failed: $it") }
+    failure?.let { ErrorBox(it) }
     choicesCompile?.let { Small(wouldCompile("Your last change", it, "Update")) }
     updateName(u)?.let { Small(it) }
     u.plan?.takeIf { u.available != null }?.let { p ->

@@ -214,6 +214,9 @@ class ManagedFeature(
     /** Someone has seen why [works] failed. */
     fun read(vararg works: Work) = _failures.update { it - works.toSet() }
 
+    /** Whoever begins something has read what came of the last. The choices still wait, unless it's [work] on them. */
+    private fun begun(work: Work? = null) = _failures.update { it.filterKeys { k -> k == Work.CHOICES && k != work } }
+
     override fun dump(): List<String> {
         val control = control
         return buildList {
@@ -396,8 +399,7 @@ class ManagedFeature(
 
     private fun start(work: Work, job: suspend () -> Failure?) {
         scope.launch {
-            // Whoever begins something has read what came of the last.
-            _failures.update { it.filterKeys { k -> k == Work.CHOICES } - work }
+            begun(work)
             tell(work, job())
         }
     }
@@ -433,6 +435,7 @@ class ManagedFeature(
      * null.
      */
     suspend fun updateRequest(type: String, pin: String? = null): String? {
+        begun()
         val req = JSONObject().put("type", type)
         if (pin != null) req.put("pin", pin)
         return runSuspendCatching { control().call(req) }.exceptionOrNull()?.message

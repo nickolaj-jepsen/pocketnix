@@ -465,6 +465,21 @@ class ManagedFeatureTest {
     }
 
     @Test
+    fun aCheckThatWorkedEndsTheFailureOfTheUpdateBeforeIt() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored).apply { offline = "no network" }
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.onHost { feature.startUpdate() }
+        harness.awaitTrue("the failure") { Work.UPDATE in feature.failures.value }
+
+        guest.offline = null
+        assertNull(harness.onHost { feature.updateRequest(Wire.TYPE_UPDATE_CHECK) })
+        assertEquals(emptySet<Work>(), feature.failures.value.keys)
+    }
+
+    @Test
     fun aManagedGuestThatIsOffKeepsItsEntriesGreyed() {
         val content = object : FeatureContent {}
         val local = MutableStateFlow(EngineCapabilities.REMOTE.copy(localDisk = true))

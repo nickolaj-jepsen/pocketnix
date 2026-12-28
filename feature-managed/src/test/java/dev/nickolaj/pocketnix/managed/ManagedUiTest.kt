@@ -110,8 +110,10 @@ class ManagedUiTest {
     @Test
     fun theSheetShowsAnErrorOnceAndNoneOfAChangeThatWaitsForAYes() {
         val failed = updates().copy(error = "no network")
-        assertEquals("no network", systemFailure(null, mapOf(Work.UPDATE to Failure("no network")), failed))
-        assertEquals("an error no one here asked for", "no network", systemFailure(null, emptyMap(), failed))
+        assertEquals("The update failed: no network", systemFailure(null, mapOf(Work.UPDATE to Failure("no network")), failed))
+        assertEquals("an error no one here asked for", "Failed: no network", systemFailure(null, emptyMap(), failed))
+        assertEquals("a check that failed after them", "Failed: no such flake", systemFailure(null, mapOf(Work.CHOICES to Failure("no network")), updates().copy(error = "no such flake")))
+        assertNull("the other sheet's", systemFailure(null, mapOf(Work.PACKAGES to Failure("no network")), failed))
         val plan = Plan(0, listOf("portal-1.0"))
         assertNull(systemFailure(null, mapOf(Work.CHOICES to Failure("would build on the phone", plan)), updates().copy(error = "would build on the phone", blocked = plan)))
     }
