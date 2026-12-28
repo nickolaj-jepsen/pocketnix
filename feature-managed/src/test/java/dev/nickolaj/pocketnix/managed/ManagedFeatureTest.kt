@@ -366,7 +366,7 @@ class ManagedFeatureTest {
     }
 
     @Test
-    fun aQuestionNobodyCanActOnAnyMoreIsANo() {
+    fun choicesWhoseQuestionTheVmTookAwayWaitForTheNextConnect() {
         val stored = Selections("alice", emptySet())
         val guest = Guest(Plan(1_000, listOf("portal-1.0")), has = stored)
         val feature = feature(Store(selections = stored))
@@ -477,6 +477,23 @@ class ManagedFeatureTest {
         guest.offline = null
         assertNull(harness.onHost { feature.updateRequest(Wire.TYPE_UPDATE_CHECK) })
         assertEquals(emptySet<Work>(), feature.failures.value.keys)
+    }
+
+    /** An update or a package would be lost without a word: no later connect tries it again. */
+    @Test
+    fun aQuestionTheVmTookAwayIsAFailure() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(Plan(1_000, listOf("portal-1.0")), has = stored).apply { compiles = listOf("hello-2.12") }
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        for (work in listOf(Work.UPDATE, Work.PACKAGES)) {
+            harness.running.value = true
+            assertNotNull("the connect", generateSequence(guest::next).firstOrNull { it.getString("type") == Wire.TYPE_SELECTIONS })
+            harness.onHost { if (work == Work.UPDATE) feature.startUpdate() else feature.startAdd("hello") }
+            harness.awaitTrue("the question about $work") { feature.question.value?.work == work }
+            harness.stopGuest()
+            harness.awaitTrue("the failure of $work") { work in feature.failures.value }
+        }
     }
 
     @Test

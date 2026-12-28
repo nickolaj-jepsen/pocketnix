@@ -78,6 +78,12 @@ data class Failure(val why: String, val blocked: Plan? = null)
 
 private fun Updates.failure(): Failure? = error?.let { Failure(it, blocked) }
 
+private inline fun orFailure(work: () -> Failure?): Failure? = try {
+    work()
+} catch (e: IOException) {
+    Failure(e.message ?: e.toString())
+}
+
 /**
  * A guest the app manages (pocketnix.guest.managed): set up from the
  * release's base image, brought in line with [store] each time it connects,
@@ -149,6 +155,11 @@ class ManagedFeature(
         fun answer(yes: Boolean) {
             said.complete(yes)
         }
+
+        /** Nobody can answer any more, so the work fails: a no is only someone's own. */
+        internal fun drop() {
+            said.completeExceptionally(IOException("the VM went away before you answered"))
+        }
     }
 
     private val _question = MutableStateFlow<Question?>(null)
@@ -194,7 +205,7 @@ class ManagedFeature(
     // The attach's scope ends its sync; an operation under way ends with the link.
     override fun detach(closeWindows: Boolean) {
         attached = false
-        _question.value?.answer(false)
+        _question.value?.drop()
     }
 
     override fun guestChanged(guest: GuestRecord) {
@@ -356,11 +367,9 @@ class ManagedFeature(
             if (sel != selections) rebuildPending = true
             selections = sel
         }
-        return try {
+        return orFailure {
             if (writeSelections(control(), sel).optBoolean("changed")) keep { rebuildPending = true }
             updateFor(Work.CHOICES, confirm)
-        } catch (e: IOException) {
-            Failure(e.message ?: e.toString())
         }
     }
 
@@ -384,7 +393,7 @@ class ManagedFeature(
         return outcome.failure
     }
 
-    /** Has [work]'s compiling wait for an answer to [question]. An older question still open gets a no. */
+    /** Has [work]'s compiling wait for an answer to [question]; throws once the guest is gone. An older question still open gets a no. */
     private suspend fun ask(work: Work, plan: Plan): Boolean {
         val asked = Question(work, plan)
         _question.getAndUpdate { asked }?.answer(false)
@@ -400,7 +409,7 @@ class ManagedFeature(
     private fun start(work: Work, job: suspend () -> Failure?) {
         scope.launch {
             begun(work)
-            tell(work, job())
+            tell(work, orFailure { job() })
         }
     }
 
