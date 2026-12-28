@@ -147,7 +147,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     }
 }
 
-/** The guest's [name] and state: opens a 1-tap host switcher when multiple hosts exist, or details directly for a single host. */
+/** The guest's [name] and state: opens a 1-tap host switcher when multiple hosts exist, or its status directly for a single host. */
 @Composable
 private fun GuestLine(
     name: String,
@@ -179,7 +179,7 @@ private fun GuestLine(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable(onClickLabel = if (multi) "Switch host" else "Show details") {
+                        .clickable(onClickLabel = if (multi) "Switch host" else "Show status") {
                             if (multi) switcherOpen = true else guard("opening the status", onStatus)
                         }
                         .heightIn(min = 56.dp)
@@ -220,14 +220,14 @@ private fun GuestLine(
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Host details") },
+                            text = { Text("Status") },
                             onClick = {
                                 switcherOpen = false
                                 guard("opening the status", onStatus)
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Manage hosts…") },
+                            text = { Text("Hosts") },
                             onClick = {
                                 switcherOpen = false
                                 guard("opening hosts", onHosts)

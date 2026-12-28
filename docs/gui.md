@@ -101,8 +101,8 @@ same way.
   feedback turns it off.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
-  With one host, a tap opens its details (from where the console opens too); with several
-  hosts, a tap opens a host switcher menu with **Host details** and **Manage hosts…**.
+  With one host, a tap opens its **Status** (from where the console opens too); with several
+  hosts, a tap opens a host switcher menu, with **Status** and **Hosts** at its end.
   On other pages the menu has the state. A VM that ran and whose agent is out of reach is
   **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
 - Banners, such as one about an agent that is late, lie over the top of the page in
@@ -202,7 +202,7 @@ same way.
 - The menu has the entries of the page in front. Under a line follow a row with the
   host's name and state, **Hosts** (live status for every host, one-tap switching, and
   buttons to start, stop, connect and disconnect them) and **Settings**. Everything about
-  the host in front is behind its row: its details, its console, updates, reboot and the
+  the host in front is behind its row: **Status**, its console, updates, reboot and the
   like. In the overview and on the launcher the menu has those three alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
   menu.

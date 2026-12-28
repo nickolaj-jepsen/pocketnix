@@ -75,6 +75,7 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.WindowIcons
 import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.gridGlyph
+import dev.nickolaj.pocketnix.coreui.listGlyph
 import dev.nickolaj.pocketnix.coreui.monitorGlyph
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.coreui.swapGlyph
@@ -186,7 +187,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, action
         ) {
             Column(Modifier.padding(8.dp)) {
                 if (workspaces.stacked().size > 1) {
-                    HostSwitcherRow(workspaces, lastUsed?.host, onPick = { act.switchWorkspace(it) }, onManage = { act.openHosts() })
+                    HostSwitcherRow(workspaces, lastUsed?.host, onPick = { act.switchWorkspace(it) }, onHosts = { act.openHosts() })
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 }
                 LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, host.icons, act) } }
@@ -216,7 +217,7 @@ private suspend fun PointerInputScope.deafUntil(time: Long) = awaitEachGesture {
 }
 
 @Composable
-private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, lastUsed: String?, onPick: (String) -> Unit, onManage: () -> Unit) {
+private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, lastUsed: String?, onPick: (String) -> Unit, onHosts: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -255,10 +256,10 @@ private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, lastUsed: String
             }
         }
         IconButton(
-            onClick = { guard("pages: manage hosts", onManage) },
-            modifier = Modifier.size(36.dp).semantics { contentDescription = "Manage hosts" }
+            onClick = { guard("pages: hosts", onHosts) },
+            modifier = Modifier.size(36.dp).semantics { contentDescription = "Hosts" }
         ) {
-            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { plusGlyph(it) } }
+            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { listGlyph(it) } }
         }
     }
 }

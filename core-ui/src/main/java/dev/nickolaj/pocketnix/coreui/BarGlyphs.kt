@@ -220,6 +220,15 @@ fun DrawScope.plusGlyph(color: Color) {
     drawLine(color, Offset(w * 5 / 24, w / 2), Offset(w * 19 / 24, w / 2), w * 0.075f, StrokeCap.Round)
 }
 
+/** Three lines, each after a dot: a list. */
+fun DrawScope.listGlyph(color: Color) {
+    val w = size.width
+    for (y in listOf(0.27f, 0.5f, 0.73f)) {
+        drawCircle(color, w * 0.055f, Offset(w * 0.2f, w * y))
+        drawLine(color, Offset(w * 0.36f, w * y), Offset(w * 0.82f, w * y), w * 0.075f, StrokeCap.Round)
+    }
+}
+
 /** A magnifying glass. */
 fun DrawScope.searchGlyph(color: Color) {
     val w = size.width

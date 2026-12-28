@@ -95,7 +95,7 @@ internal fun WorkspaceOverview(
             }
         }
 
-        // Active host pill right above the zoomed cards' captions; tap to manage hosts.
+        // Active host pill right above the zoomed cards' captions; tap for the hosts sheet.
         val headerHeightPx = ACTIVE_HEADER_DP * pxPerDp
         val headerY = (topRoomPx - headerHeightPx - 2f * pxPerDp)
             .coerceAtLeast(if (showTopPeek) (PEEK_ROW_DP + 4f) * pxPerDp else 2f * pxPerDp)
@@ -145,7 +145,7 @@ private fun ActiveWorkspaceHeader(ws: WorkspaceSummary, onClick: () -> Unit) {
         Modifier
             .height(ACTIVE_HEADER_DP.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(role = Role.Button, onClickLabel = "Manage hosts", onClick = onClick),
+            .clickable(role = Role.Button, onClickLabel = "Open Hosts", onClick = onClick),
         shape = RoundedCornerShape(14.dp),
         color = colors.surfaceContainerHigh.copy(alpha = 0.92f),
         contentColor = colors.onSurface
