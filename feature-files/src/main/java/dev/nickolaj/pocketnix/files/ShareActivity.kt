@@ -51,12 +51,13 @@ class ShareActivity :
         }
         val focusedId = featureHost.guest.value.id
         val labels = targets.map { (g, _) -> if (g.id == focusedId) "${g.name} (active)" else g.name }.toTypedArray()
-        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog = AlertDialog.Builder(this)
             .setTitle("Share to")
             .setItems(labels) { _, which ->
                 val (guest, feature) = targets[which]
                 sendTo(guest, feature, uris, text)
             }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
             .setOnCancelListener { finish() }
             .show()
     }
