@@ -10,14 +10,17 @@ class HostCardTest {
     private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "", null)
 
     @Test
-    fun aVmThisPhoneCantRunHasNoStart() {
-        assertNull(powerLabel(local, up = false, canStart = false))
-        assertEquals("Start VM", powerLabel(local, up = false, canStart = true))
+    fun aCardThatIsOffSaysWhatStartsIt() {
+        assertEquals("Start", startLabel(local, up = false, canStart = true))
+        assertEquals("Connect", startLabel(desk, up = false, canStart = true))
     }
 
     @Test
-    fun whatIsUpCanAlwaysBeStopped() {
-        assertEquals("Stop VM", powerLabel(local, up = true, canStart = false))
-        assertEquals("Disconnect", powerLabel(desk, up = true, canStart = true))
+    fun aVmThisPhoneCantRunHasNoStart() = assertNull(startLabel(local, up = false, canStart = false))
+
+    @Test
+    fun oneThatIsUpHasNone() {
+        assertNull(startLabel(local, up = true, canStart = true))
+        assertNull(startLabel(desk, up = true, canStart = true))
     }
 }

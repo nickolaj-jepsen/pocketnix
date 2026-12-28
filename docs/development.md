@@ -200,7 +200,7 @@ of the guest's, from a dead process, with and without the battery exemption. No 
 there, so it shows the boot, the giving up and the power-off, and no job run. `--jobs-own-process`
 does the same with the VM in a process of its own, and kills the app's under a job.
 
-`--watch`, alone and on `--api 34`, [watches](getting-started.md#watching-a-machine) two machines beside a
+`--watch`, alone and on `--api 34`, [watches](getting-started.md#notifications-while-disconnected) two machines beside a
 local guest: one over ssh and one over TCP, each with an agent the flow starts, kills and starts
 again, in a home and a runtime directory of its own. It reads what Android does with their
 notifications and questions, and answers them from the shade.

@@ -183,7 +183,7 @@ def status(m):
     end = int(re.findall(r"\d+", name.get("bounds"))[3])
     # A pixel or two for the rounding of the rows' edges.
     return min((top(n), n.get("text")) for n in ns if n.get("text") and top(n) >= end - 2)[1]
-def flip(m, on): tap(f"Options for {m.name}"); tap("Watch when disconnected" if on else "Stop watching when disconnected")
+def flip(m): tap(f"Options for {m.name}"); tap("Notifications while disconnected")
 def switch_to(name): guests(); tap(name); gone("Add a machine")
 def unlocking(m, what): return m.waiting("claude-hook", inp=json.dumps({"hook_event_name": "PermissionRequest", "session_id": what, "cwd": "/src/pocketnix", "tool_name": "Bash", "tool_input": {"command": what}}))
 def answer(p, timeout=20):
@@ -209,17 +209,18 @@ def prove(m):
     def soon(name, get, timeout=60): return until(f"{m.name}: {name}", get, timeout)
     tag = f"guest:{m.id}"
 
-    # The switch. Its listener held still, a dial gets no answer, so Connecting… lasts long enough to be seen.
+    # The switch. Its listener held still, a dial gets no answer, so connecting lasts long enough to be seen.
     guests()
     says("without a watch it's disconnected", (line := status(m)) == "Disconnected", line)
     os.kill(m.listener(), signal.SIGSTOP)
     try:
-        flip(m, True)
-        soon("switched on, the line says it connects", lambda: status(m) == "Connecting…", 10)
+        flip(m)
+        soon("switched on, it connects", lambda: m.state() == "connecting", 10)
+        line = status(m); says("and the line says that it's on", line == "Disconnected · notifications on", line)
         shot(f"watch-connecting-{m.id}")
     finally: os.kill(m.listener(), signal.SIGCONT)
-    line = soon("then that it watches, with the open terminals", lambda: (l := status(m)).startswith("Watching.") and l, 40) or status(m)
-    says("the terminals are the machine's own", re.fullmatch(r"Watching\. 2 terminals: (shell, tail -f /dev/null|tail -f /dev/null, shell)", line), line)
+    line = soon("then the line has the open terminals", lambda: "terminal" in (l := status(m)) and l, 40) or status(m)
+    says("the terminals are the machine's own", re.fullmatch(r"Disconnected · 2 terminals: (shell, tail -f /dev/null|tail -f /dev/null, shell)", line), line)
     shot(f"watch-dialog-{m.id}"); done()
     says("over one connection", m.connections() == 1, str(m.sockets()))
     says("every guest is off", said(r"^state=Stopped .*")() and said(r"local=Stopped")())
@@ -313,13 +314,14 @@ def prove(m):
     code, out = m.guest("open", f"https://{m.id}.example.net/")
     soon("and so does an open", lambda: code == 0 and f"{m.id}.example.net" in opened(), 20)
     action("STOP")
-    soon("disconnected, it's left alone", lambda: said(r"^state=Stopped")() and not m.connections(), 30)
-    guests(); line = status(m); says("the line says when it's watched", line == "Watched while another guest is active.", line); done()
-    untouched(f"{m.name}: the active machine isn't watched", m, seconds=10)
-    soon("and no service is left", lambda: not foreground(), 20)
-    switch_to(LOCAL)
-    soon("back on the phone's guest, it's watched again", lambda: m.state() == "up", 60)
+    soon("disconnected, it isn't dialed again at once", lambda: said(r"^state=Stopped(.|\n)*^watch \S+ state=waiting")() and not m.connections(), 8)
+    says("the service stays for the watch", foreground() == ["VmService"], str(foreground()))
+    soon("still in front, it's watched again", lambda: m.state() == "up", 60)
     soon("over one connection again", lambda: m.connections() == 1, 20)
+    guests(); line = status(m); says("the line says both", line.startswith("Disconnected · "), line); done()
+    up = lambda: {at for at, is_up in m.sockets() if is_up}
+    was = up(); switch_to(LOCAL); time.sleep(3)
+    says("back on the phone's VM, it's the same watch", m.state() == "up" and up() == was, f"{up()} after {was}")
     soon("the question outlived both switches", lambda: note(tag=tag, title="Across?", sub=m.name), 15)
     home(); press("Across?", "Right")
     says("and is answered over the watch", (a := answer(p)) == (0, "right"), str(a))
@@ -327,7 +329,7 @@ def prove(m):
     # Off.
     p = m.waiting("ask", "--title", "Anyone?", "--choice", "yes=Yes", "Asked before the switch goes off")
     soon("a question before the switch goes off shows", lambda: note(tag=tag, title="Anyone?"), 15)
-    guests(); flip(m, False)
+    guests(); flip(m)
     soon("switched off, the line says it's disconnected", lambda: status(m) == "Disconnected", 15); shot(f"watch-off-{m.id}"); done()
     soon("the connection goes", lambda: m.connections() == 0, 20)
     soon("its question leaves the shade", lambda: not note(tag=tag, title="Anyone?"), 15)

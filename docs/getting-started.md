@@ -333,18 +333,20 @@ The phone's Reboot, boot menu, console and System and updates aren't offered, si
 they'd be about the phone's VM. On a phone that can't run a VM, Hosts has your machines alone
 once you're on one.
 
-### Watching a machine
+### Notifications while disconnected
 
-A connected machine's notifications reach you whichever guest you're on. To get them while
-it's disconnected too, choose **Watch when disconnected** in its ⋮ menu under Hosts. The buttons
-of a notification answer the machine that sent it, and none of them switches guests. The
-machine's line there says whether the app reaches it and which terminals run on it. If you
-removed the app's key or the host key changed, the watch stops and the line says so: switch to
-the machine once, or stop watching it and start again.
+A connected machine's notifications reach you whichever host you're on. To get them while
+it's disconnected too, turn on **Notifications while disconnected** in its ⋮ menu under Hosts.
+The buttons of a notification answer the machine that sent it, and none of them switches
+hosts. The machine's line there says which terminals run on it, or why no notifications come.
+If you removed the app's key or the host key changed, they stop and the line says so: go to
+the machine once, or turn them off and on.
 
-Watching keeps an ssh connection open, and pocketnix's own notification with it, until
-you turn it off. After Android ends the app, it starts again when you open the app or
-start a guest. Disconnect on the machine you're on doesn't start a watch of it.
+They keep an ssh connection open, and pocketnix's own notification with it, until
+you turn them off. After Android ends the app, they start again when you open the app or
+start a host. After **Disconnect** the app waits a moment before it asks the machine for
+notifications again, and a machine you're on that you couldn't connect to is left alone
+until you go to another host.
 
 ### What crosses to the machine
 
@@ -363,7 +365,7 @@ The phone's data goes to the guests that are connected, so with a machine among 
 - The phone's network, battery and power-saving state and its theme go to every connected
   machine as to a VM.
 
-A machine you only watch gets none of this: the answers to its notifications, the app's
+A disconnected machine with notifications on gets none of this: the answers to its notifications, the app's
 version and what it asks to list the terminals are all that's sent.
 
 What the machine can do to the phone is less: its config can't open a phone port. Its

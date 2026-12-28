@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,6 +66,7 @@ import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.Glyph
+import dev.nickolaj.pocketnix.coreui.checkGlyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.gui.switchEnds
@@ -147,7 +151,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                     switchEnabled = blocked == null,
                     canStart = g is GuestRecord.Remote || vmVerdict !is Verdict.CantRunHere,
                     onSelect = {
-                        if (g.id != active.id) vm.activate(g.id)
+                        vm.activate(g.id)
                         onDismiss()
                     },
                     onTogglePower = { up ->
@@ -178,7 +182,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
         ) { vm.active.remove(g.id) }
     }
     editing?.let { g ->
-        GuestForm(vm, "Edit ${g.name}", g, onDismiss = { editing = null }) { vm.active.edit(it) }
+        GuestForm(vm, "${if (g is GuestRecord.Local) "Rename" else "Edit"} ${g.name}", g, onDismiss = { editing = null }) { vm.active.edit(it) }
     }
     if (adding) {
         GuestForm(vm, CONNECT, GuestStore.sshRecord("", GuestStore.SSH_PORT, "").copy(name = ""), adding = true, onDismiss = { adding = false }) { edited ->
@@ -219,7 +223,7 @@ private fun HostCard(
     }
     var menuOpen by remember { mutableStateOf(false) }
 
-    val statusLine = hostStatusLine(guest, summary, focused, watchState, sessions)
+    val statusLine = hostStatusLine(guest, summary, watchState, sessions)
     val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
 
     Surface(
@@ -241,7 +245,7 @@ private fun HostCard(
                     Text(guest.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (focused) {
                         Surface(shape = RoundedCornerShape(8.dp), color = colors.primary) {
-                            Text("Active", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = colors.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text("Current", Modifier.padding(horizontal = 6.dp, vertical = 1.dp), color = colors.onPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                     if ((summary?.attention ?: 0) > 0 && !focused) {
@@ -260,6 +264,14 @@ private fun HostCard(
                     Glyph { powerGlyph(it) }
                 }
             }
+            startLabel(guest, up, canStart)?.let { label ->
+                TextButton(
+                    onClick = { guard("hosts: power ${guest.id}") { onTogglePower(false) } },
+                    modifier = Modifier.semantics { contentDescription = "$label ${guest.name}" }
+                ) {
+                    Text(label)
+                }
+            }
             Box {
                 IconButton(
                     onClick = { menuOpen = true },
@@ -268,18 +280,15 @@ private fun HostCard(
                     Glyph { menuGlyph(it) }
                 }
                 DropdownMenu(menuOpen, { menuOpen = false }) {
-                    powerLabel(guest, up, canStart)?.let { label ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                menuOpen = false
-                                guard("hosts: toggle ${guest.id}") { onTogglePower(up) }
-                            }
-                        )
-                    }
                     if (guest is GuestRecord.Remote) {
                         DropdownMenuItem(
-                            text = { Text(if (guest.watch) "Stop watching when disconnected" else "Watch when disconnected") },
+                            text = { Text("Notifications while disconnected") },
+                            modifier = Modifier.semantics { toggleableState = ToggleableState(guest.watch) },
+                            trailingIcon = if (guest.watch) {
+                                { Canvas(Modifier.size(20.dp)) { checkGlyph(colors.primary) } }
+                            } else {
+                                null
+                            },
                             onClick = {
                                 menuOpen = false
                                 guard("hosts: watch ${guest.id}") { vm.active.setWatch(guest.id, !guest.watch) }
@@ -287,7 +296,7 @@ private fun HostCard(
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Edit") },
+                        text = { Text(if (guest is GuestRecord.Local) "Rename" else "Edit") },
                         onClick = {
                             menuOpen = false
                             onEdit()
@@ -309,21 +318,22 @@ private fun HostCard(
     }
 }
 
-/** The menu's way to start or stop [guest]; null for one that is off with nothing here to start it. */
-internal fun powerLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): String? = when {
-    up -> if (guest is GuestRecord.Local) "Stop VM" else "Disconnect"
-    !canStart -> null
-    else -> if (guest is GuestRecord.Local) "Start VM" else "Connect"
+/** The button of a card that's off; null while [guest] is up, or with nothing here to start it. */
+internal fun startLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): String? = when {
+    up || !canStart -> null
+    guest is GuestRecord.Local -> "Start"
+    else -> "Connect"
 }
 
-internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, focused: Boolean, watchState: WatchState?, sessions: List<String>?): String {
-    if (summary != null && summary.connected) {
-        return workspaceSubtitle(summary)
+/** What a card says of [guest]: its state, and the reason or what its watch brings where there is one. */
+internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watchState: WatchState?, sessions: List<String>?): String {
+    val status = summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)
+    return when {
+        status.withReason != status.short -> status.withReason
+        summary?.connected == true -> workspaceSubtitle(summary)
+        guest is GuestRecord.Remote && guest.watch -> "${status.short} · ${watchLine(watchState, sessions)}"
+        else -> status.short
     }
-    if (guest is GuestRecord.Remote && guest.watch) {
-        watchLine(guest, active = focused, watchState, sessions)?.let { return it }
-    }
-    return (summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)).short
 }
 
 /** The app's SSH key, for the machine's owner to authorize. */
