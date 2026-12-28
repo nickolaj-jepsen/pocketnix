@@ -156,8 +156,9 @@ Read the outcome from `dump`: its first line, then `guests active=…`. On a rem
 console isn't on screen, though `dump` still lists tab 0.
 
 `guest-watch` turns the watch of a remote on or off, as its menu under Hosts, in ⋮,
-does; the dump's `watch <id>` line then says how it's doing (`waiting` until the app
-has been on screen or a guest was up):
+does; the dump's `watch <id>` line then says how it's doing (`active` while the machine is
+connected, `waiting` until the app has been on screen or a guest was up, for a moment after a
+disconnect, and in front after a failed connect):
 
 ```bash
 adb shell "content call --uri content://dev.nickolaj.pocketnix.debug.control --method guest-watch --arg <id> --extra on:b:true"

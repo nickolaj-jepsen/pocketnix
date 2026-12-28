@@ -365,8 +365,8 @@ The phone's data goes to the guests that are connected, so with a machine among 
 - The phone's network, battery and power-saving state and its theme go to every connected
   machine as to a VM.
 
-A disconnected machine with notifications on gets none of this: the answers to its notifications, the app's
-version and what it asks to list the terminals are all that's sent.
+A disconnected machine with notifications on gets none of this: the answers to its
+notifications, the app's version and what it asks to list the terminals are all that's sent.
 
 What the machine can do to the phone is less: its config can't open a phone port. Its
 `forwards` arrive as offers, like its listeners, and any it gets stay on the phone's
