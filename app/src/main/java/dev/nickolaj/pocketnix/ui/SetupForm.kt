@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,13 +49,16 @@ internal fun showsRequirements(phase: VmPhase, missing: List<Requirement>): Bool
 
 /**
  * What stands between the guest and a start by [verdict]: the setup's steps, below the way to a machine for who needs no
- * VM, or [prompts] alone. In a column, which the caller scrolls. [onConnect] is null while nothing can be connected.
+ * VM, or [prompts] alone. In a column, which the caller scrolls. [connectBlocked] says why nothing can be connected, or
+ * null.
  */
 @Composable
-internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>, onConnect: (() -> Unit)?) {
+internal fun GuestNeeds(verdict: Verdict, prompts: List<RequirementPrompt>, connectBlocked: String?, onConnect: () -> Unit) {
     val steps = (verdict as? Verdict.NeedsSetup)?.steps.orEmpty()
     if (steps.isNotEmpty()) {
-        FilledTonalButton(onClick = { onConnect?.invoke() }, Modifier.fillMaxWidth().padding(bottom = 16.dp), enabled = onConnect != null) { Text(CONNECT) }
+        FilledTonalButton(onClick = onConnect, Modifier.fillMaxWidth(), enabled = connectBlocked == null) { Text(CONNECT) }
+        connectBlocked?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.height(16.dp))
         return SetupSteps(setupSteps(steps), prompts)
     }
     val listed = prompts.filter { it.text.isNotEmpty() }

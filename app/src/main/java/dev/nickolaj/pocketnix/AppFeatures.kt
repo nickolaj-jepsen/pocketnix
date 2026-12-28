@@ -176,6 +176,9 @@ internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGues
     override suspend fun keep(attr: String, allowBuilds: Boolean) = managed.addPackage(attr, allowBuilds)
 }
 
+/** Why a switch to another host must wait during [setup], which makes the local guest's disk and then starts it. */
+internal fun switchBlocker(setup: ManagedFeature.Setup): String? = "A setup is under way; switch hosts when it's done.".takeIf { setup is ManagedFeature.Setup.Working }
+
 /** Narrow late-bound dependencies [AppFeatures] needs from [Vm] after construction. */
 internal interface AppFeatureHost {
     val capabilities: StateFlow<EngineCapabilities>
@@ -335,8 +338,8 @@ internal class AppFeatures(
     /** What a guest keeps outside its files. */
     fun guestData(): GuestData = AndroidGuestData(app, folders)
 
-    /** Why a switch must wait now: a setup makes the local guest's disk and then starts it. */
-    fun switchBlocker(): String? = "A setup is under way; switch hosts when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
+    /** Why a switch must wait now. */
+    fun switchBlocker(): String? = switchBlocker(managed.setup.value)
 
     /** Why the disk mustn't be copied or replaced by a checkpoint now: a setup makes one of its own. */
     fun checkpointBlocker(): String? = "A setup is under way; try again when it's done.".takeIf { managed.setup.value is ManagedFeature.Setup.Working }
