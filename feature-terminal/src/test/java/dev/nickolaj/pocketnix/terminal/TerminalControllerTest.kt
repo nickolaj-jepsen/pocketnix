@@ -28,7 +28,7 @@ class TerminalControllerTest {
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
 
-    private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers).also { it.create() }
+    private fun controller() = TerminalController(ContextWrapper(null), tabs, settings, modifiers, 2f).also { it.create() }
 
     private fun open(): Tab = tabs.open(Tab.Kind.Pty("shell"), QuietBackend())
 
@@ -90,13 +90,11 @@ class TerminalControllerTest {
     }
 
     @Test
-    fun aTextSizeFromAnotherViewReachesTheSurfaceAndIsNotTold() {
-        val told = mutableListOf<Int>()
-        val c = controller().apply { onTextSize = { told += it } }
+    fun aTextSizeFromElsewhereReachesTheSurface() {
+        val c = controller()
         c.show(open())
         c.setTextSize(31)
         assertEquals(31, plain.made.single().textPx)
-        assertEquals(emptyList<Int>(), told)
     }
 
     @Test

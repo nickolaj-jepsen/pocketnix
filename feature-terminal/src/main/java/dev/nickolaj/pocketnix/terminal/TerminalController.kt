@@ -27,7 +27,9 @@ internal class TerminalController(
     private val context: Context,
     private val tabs: Tabs,
     private val settings: TerminalSettings,
-    val modifiers: Modifiers
+    val modifiers: Modifiers,
+    /** The screen's. */
+    private val density: Float
 ) {
     private var container: FrameLayout? = null
     private var typeface: Typeface? = null
@@ -74,17 +76,13 @@ internal class TerminalController(
     /** The model the view has; null before the first [show], and once another view took it. */
     val model: TerminalModel? get() = surface?.model
 
-    private var textSize = settings.textSize.takeIf { it > 0 }
-        ?: (DEFAULT_TEXT_DP * context.resources.displayMetrics.density).toInt()
+    private var textSize = TextSize.px(settings.textSize, density)
 
     /** Opens a link the user tapped. */
     var onOpenLink: (String) -> Unit = {}
 
     /** The terminal's context menu is wanted at view-relative pixels: More… on a selection, or a right-click. */
     var onContextMenu: (x: Float, y: Float) -> Unit = { _, _ -> }
-
-    /** The user changed the text size, to these pixels. */
-    var onTextSize: (px: Int) -> Unit = {}
 
     /** Enter in ended tab [id][Tab.id], whose session the agent may still hold: the person wants it back. */
     var onReopen: (id: Int) -> Unit = {}
@@ -185,14 +183,12 @@ internal class TerminalController(
     private fun saveTextSize() {
         textSizePending = false
         settings.textSize = textSize
-        onTextSize(textSize)
     }
 
-    /** Takes over the text size set in another view. */
-    fun setTextSize(px: Int) {
-        if (px == textSize && !textSizePending) return
-        view?.removeCallbacks(applyTextSize)
-        textSizePending = false
+    /** Takes over the text size [stored], by this view or elsewhere. A pinch under way here is newer than any. */
+    fun setTextSize(stored: Int) {
+        val px = TextSize.px(stored, density)
+        if (px == textSize || textSizePending) return
         textSize = px
         surface?.setTextSize(px)
     }
@@ -287,7 +283,7 @@ internal class TerminalController(
 
         override fun onScale(scale: Float): Float {
             if (scale < 0.9f || scale > 1.1f) {
-                val px = (textSize * scale).toInt().coerceIn(MIN_TEXT_PX, MAX_TEXT_PX)
+                val px = (textSize * scale).toInt().coerceIn(TextSize.MIN_PX, TextSize.MAX_PX)
                 if (px != textSize) {
                     textSize = px
                     val v = view
@@ -365,9 +361,6 @@ internal class TerminalController(
     }
 
     private companion object {
-        const val DEFAULT_TEXT_DP = 12
-        const val MIN_TEXT_PX = 12
-        const val MAX_TEXT_PX = 96
         const val TEXT_SIZE_DELAY_MS = 150L
         const val WINDOW_MS = 500L
         const val WINDOW_POLL_MS = 16L

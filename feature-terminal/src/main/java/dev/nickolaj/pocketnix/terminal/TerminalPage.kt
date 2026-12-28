@@ -46,7 +46,7 @@ internal class TerminalPage(
     private val post: (View, () -> Unit) -> Unit
 ) : PageView {
     private val jobs = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers)
+    val controller = TerminalController(context, terminal.tabs, settings, screen.modifiers, density)
     private val root = Root(context)
 
     /** See [TerminalPages.draft]. */
@@ -76,7 +76,6 @@ internal class TerminalPage(
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
         controller.onReopen = { id -> guard("reopening the terminal") { screen.reopen(id) } }
-        controller.onTextSize = { px -> screen.textSizeChanged(this, px) }
         controller.onDrawn = ::onDrawn
         controller.takesKeyboard = draft.place::takesKeyboard
         // So that the terminal's colour fills the gap around it too: see [TerminalController.create].
@@ -91,6 +90,7 @@ internal class TerminalPage(
             root.setBackgroundColor(terminal.background)
             controller.redraw()
         }
+        follow(settings.textSizeFlow, "text size") { controller.setTextSize(it) }
         follow(settings.keepScreenOnFlow, "screen") { keepScreenOn() }
         // Not a tab another view took, which would then lose it to a page nobody sees.
         follow(terminal.tabs.tabs, "tab") { if (controller.model != null) showTab() }

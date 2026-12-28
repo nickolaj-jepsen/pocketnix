@@ -136,11 +136,6 @@ internal class TerminalPages(
         if (pages.isEmpty()) ui.closeComposer()
     }
 
-    /** The text size was changed in [from], which the other live pages follow. */
-    fun textSizeChanged(from: TerminalPage, px: Int) {
-        for (p in pages) if (p !== from) guard("the text size") { p.controller.setTextSize(px) }
-    }
-
     /** [TerminalUi.reopen]. */
     fun reopen(tab: Int) = ui.reopen(tab)
 

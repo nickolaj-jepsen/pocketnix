@@ -20,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -43,16 +42,20 @@ class TerminalPageTest {
     private val tabs = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { engine })
     private val feature = TerminalFeature(tabs, FontCache(cache, "test"), harness.control, { null }, "test", { null }, {})
     private val keepScreenOn = MutableStateFlow(false)
-    private val knobs = object : KnobValues by FeatureHarness.DefaultKnobs {
+    private val textSize = MutableStateFlow(20)
+    private val knobs = object : KnobValues {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : Any> get(knob: Knob<T>): T = if (knob.id == "keepScreenOn") keepScreenOn.value as T else knob.default
+        override fun <T : Any> flow(knob: Knob<T>): MutableStateFlow<T> = (if (knob.id == "keepScreenOn") keepScreenOn else textSize) as MutableStateFlow<T>
 
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : Any> flow(knob: Knob<T>): StateFlow<T> = keepScreenOn as StateFlow<T>
+        override fun <T : Any> get(knob: Knob<T>): T = flow(knob).value
+
+        override fun <T : Any> set(knob: Knob<T>, value: T) {
+            flow(knob).value = value
+        }
     }
     private val settings = TerminalSettings(
         knobs,
-        Knob("textSize", KnobType.INT, 20, Visibility.Always, KnobScope.LIVE, perGuest = false),
+        Knob("textSize", KnobType.INT, 0, Visibility.Always, KnobScope.LIVE, perGuest = false),
         Knob("keepScreenOn", KnobType.BOOL, false, Visibility.Always, KnobScope.LIVE, perGuest = false)
     )
     private val actions = TerminalActions(ContextWrapper(null), scope, harness.control, NoLinks)
@@ -234,6 +237,29 @@ class TerminalPageTest {
         // The view is gone before the pinch's delay is over.
         left.release()
         assertEquals(40, other.textPx)
+        assertEquals(40, textSize.value)
+    }
+
+    @Test
+    fun aSizeSetInTheSettingsReachesTheOpenPagesOfEveryHost() {
+        page(open())
+        val desk = Tabs(ContextWrapper(null), ConsoleLog().backend(), "test", tabEngine = { engine })
+        val deskFeature = TerminalFeature(desk, FontCache(cache, "test"), harness.control, { null }, "test", { null }, {})
+        val onDesk = desk.open(Tab.Kind.Pty("shell"), QuietBackend())
+        TerminalPages(deskFeature, ui, harness.control, settings, actions, scope, { 2f }) { _, run -> posted += run }.page(onDesk.id).open(activity, host)
+        textSize.value = 31
+        assertEquals(listOf(31, 31), engine.made.map { it.textPx })
+    }
+
+    @Test
+    fun aPinchUnderWayOutlastsASizeFromElsewhere() {
+        val page = page(open())
+        val surface = engine.made.single()
+        surface.client!!.onScale(2f)
+        textSize.value = 31
+        assertEquals(20, surface.textPx)
+        page.release()
+        assertEquals(40, textSize.value)
     }
 
     @Test
