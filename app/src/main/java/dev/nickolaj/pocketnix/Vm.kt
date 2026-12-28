@@ -482,7 +482,8 @@ class Vm internal constructor(
 
     override fun startIfReady(): List<Requirement> = readiness.check().unmet.also { if (it.isEmpty()) start() }
 
-    private fun startIfReady(id: String): List<Requirement> = if (id == active.guest.value.id) {
+    /** [startIfReady] for guest [id], whether focused or not. */
+    fun startIfReady(id: String): List<Requirement> = if (id == active.guest.value.id) {
         startIfReady()
     } else if (id == GuestRecord.LOCAL_ID) {
         readiness.local().unmet.also { if (it.isEmpty()) startGuest(id) }

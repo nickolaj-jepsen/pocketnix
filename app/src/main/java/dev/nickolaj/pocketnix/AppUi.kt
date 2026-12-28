@@ -42,6 +42,9 @@ import dev.nickolaj.pocketnix.ui.StatusDialog
 import dev.nickolaj.pocketnix.ui.StatusFacts
 import dev.nickolaj.pocketnix.ui.checkpointTime
 import dev.nickolaj.pocketnix.ui.hostKeyAddress
+import dev.nickolaj.pocketnix.ui.shell.By
+import dev.nickolaj.pocketnix.ui.shell.StripEvent
+import dev.nickolaj.pocketnix.ui.shell.Target
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -229,6 +232,14 @@ class AppUi(
         if (vm.activate(id, connect)) return true
         vm.switchBlocked()?.let { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
         return false
+    }
+
+    /** Starts or connects guest [id], or goes to its launcher, which shows what it lacks. Whether it went there. */
+    fun startOrGo(id: String): Boolean {
+        if (vm.startIfReady(id).isEmpty()) return false
+        if (id != vm.active.guest.value.id && !switchTo(id, connect = false)) return false
+        vm.sessionOf(id)?.strip?.send(StripEvent.Go(Target.Launcher, By.USER))
+        return true
     }
 
     /** Opens the hosts sheet to switch, connect, disconnect, edit or add machines. */

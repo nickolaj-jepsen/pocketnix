@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nickolaj.pocketnix.BuildConfig
+import dev.nickolaj.pocketnix.Verdict
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.WatchState
 import dev.nickolaj.pocketnix.agent.Wire
@@ -113,6 +114,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     val blocked = vm.switchBlocked()
     val removeFailed by vm.active.removeFailed.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val canRunVm = remember { vm.readiness.local() !is Verdict.CantRunHere }
     val summaryById = remember(workspaces) { workspaces.associateBy { it.id } }
 
     FullScreenSheet("Hosts", onDismiss) {
@@ -138,12 +140,17 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                     watchState = watchStates[g.id],
                     focused = g.id == active.id,
                     switchEnabled = blocked == null,
+                    canStart = g is GuestRecord.Remote || canRunVm,
                     onSelect = {
                         if (g.id != active.id) vm.activate(g.id)
                         onDismiss()
                     },
                     onTogglePower = { up ->
-                        if (up) vm.appUi.askStop(g.id) else vm.startGuest(g.id)
+                        if (up) {
+                            vm.appUi.askStop(g.id)
+                        } else if (vm.appUi.startOrGo(g.id)) {
+                            onDismiss()
+                        }
                     },
                     onEdit = { editing = g },
                     onRemove = { if (g is GuestRecord.Remote) removing = g }
@@ -193,6 +200,7 @@ private fun HostCard(
     watchState: WatchState?,
     focused: Boolean,
     switchEnabled: Boolean,
+    canStart: Boolean,
     onSelect: () -> Unit,
     onTogglePower: (currentlyUp: Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -262,19 +270,15 @@ private fun HostCard(
                     Glyph { menuGlyph(it) }
                 }
                 DropdownMenu(menuOpen, { menuOpen = false }) {
-                    val actionLabel = when {
-                        up && guest is GuestRecord.Local -> "Stop VM"
-                        up -> "Disconnect"
-                        guest is GuestRecord.Local -> "Start VM"
-                        else -> "Connect"
+                    powerLabel(guest, up, canStart)?.let { label ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                menuOpen = false
+                                guard("hosts: toggle ${guest.id}") { onTogglePower(up) }
+                            }
+                        )
                     }
-                    DropdownMenuItem(
-                        text = { Text(actionLabel) },
-                        onClick = {
-                            menuOpen = false
-                            guard("hosts: toggle ${guest.id}") { onTogglePower(up) }
-                        }
-                    )
                     if (guest is GuestRecord.Remote) {
                         DropdownMenuItem(
                             text = { Text(if (guest.watch) "Stop watching when disconnected" else "Watch when disconnected") },
@@ -305,6 +309,13 @@ private fun HostCard(
             }
         }
     }
+}
+
+/** The menu's way to start or stop [guest]; null for one that is off with nothing here to start it. */
+internal fun powerLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): String? = when {
+    up -> if (guest is GuestRecord.Local) "Stop VM" else "Disconnect"
+    !canStart -> null
+    else -> if (guest is GuestRecord.Local) "Start VM" else "Connect"
 }
 
 internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, focused: Boolean, watchState: WatchState?, sessions: List<String>?): String {

@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.service.TileTap
 import dev.nickolaj.pocketnix.service.tileTap
+import dev.nickolaj.pocketnix.ui.shell.Focus
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -120,6 +121,42 @@ class ReadinessTest {
             rig.vm.startIfReady()
         }
         assertEquals(VmState.Running, rig.local.state.value)
+    }
+
+    // --- A start from Hosts, whichever guest is in front ---
+
+    @Test
+    fun aStartFromHostsGoesToTheLauncherForWhatsMissing() {
+        rig.local.unmet = listOf(DiskImage.REQUIREMENT)
+        rig.onMain { rig.vm.appUi.showConsole() }
+        rig.await("the console's page") { rig.vm.strip.strip.value.focus is Focus.On }
+        assertTrue(rig.onMain { rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID) })
+        assertEquals(VmState.Stopped, rig.local.state.value)
+        assertEquals(Focus.Launcher, rig.onMain { rig.vm.strip.strip.value.focus })
+    }
+
+    @Test
+    fun aStartFromHostsGoesToTheGuestThatLacksSomething() {
+        rig.local.unmet = listOf(DiskImage.REQUIREMENT)
+        rig.onMain {
+            rig.vm.active.add(deskRecord)
+            rig.vm.activate(deskRecord.id)
+            assertTrue(rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID))
+        }
+        assertEquals(VmState.Stopped, rig.local.state.value)
+        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
+        rig.await("its launcher's reason") { rig.vm.ui.requirements.value.map { it.requirement.id } == listOf(DiskImage.REQUIREMENT) }
+    }
+
+    @Test
+    fun aStartFromHostsStartsAReadyGuestAndStays() {
+        rig.onMain {
+            rig.vm.active.add(deskRecord)
+            rig.vm.activate(deskRecord.id)
+            assertFalse(rig.vm.appUi.startOrGo(GuestRecord.LOCAL_ID))
+        }
+        assertEquals(VmState.Running, rig.local.state.value)
+        assertEquals(deskRecord.id, rig.vm.active.guest.value.id)
     }
 
     // --- The others ---
