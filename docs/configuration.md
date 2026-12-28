@@ -334,9 +334,10 @@ A job the phone boots the guest for may start before the network is up, hence
 
 - The app learns of jobs when it connects, so start the guest once after adding one.
 - Android lets the app start the VM from the background only with unrestricted battery
-  use. The app asks for it in a banner once a guest has jobs. It starts none without it,
-  nor with **Let the VM keep the phone awake** off in Settings, as the phone could then
-  fall asleep in the middle and leave the VM on.
+  use. The app asks for it in a banner once a guest has jobs; after **Don't run them** it
+  asks again only when the guest has another one. It starts none without it, nor with
+  **Let the VM keep the phone awake** off in Settings, as the phone could then fall asleep
+  in the middle and leave the VM on.
 - After the phone restarts, nothing runs before its first unlock. A force-stop of the
   app ends its schedule until you open it again.
 - Android picks the moment: a job starts some time after it's due and its conditions

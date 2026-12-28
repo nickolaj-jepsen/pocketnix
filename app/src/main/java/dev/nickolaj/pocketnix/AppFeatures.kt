@@ -274,7 +274,7 @@ internal class AppFeatures(
             DiskImage.REQUIREMENT,
             host.capabilities,
             ManagedScreens(
-                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { rebootQuestion(windowTitles()) }, { host.reboot() }, dismiss) } },
+                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { rebootQuestion(guest().name, windowTitles()).run { "$title $text" } }, { host.reboot() }, dismiss) } },
                 configure = { dismiss -> ComposeContent { ManagedDialog(hostFeature.source.state, dismiss) } },
                 setup = setupForm
             )
