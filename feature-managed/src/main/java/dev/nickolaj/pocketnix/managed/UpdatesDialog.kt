@@ -41,6 +41,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.HostState
+import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
@@ -114,7 +115,7 @@ fun UpdatesDialog(
             ) {
                 SectionCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SystemState(u, working, failure = systemFailure(refused, failures, u), choicesWait = choices.waiting && failures[Work.CHOICES] != null)
+                        SystemState(u, working, failure = systemFailure(refused, failures, u), choicesCompile = failures[Work.CHOICES]?.blocked.takeIf { choices.waiting })
                         if (u.sources.isNotEmpty()) {
                             if (managed) Text("Update also applies what you changed in the VM's configuration.nix.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,15 +172,15 @@ fun UpdatesDialog(
 }
 
 /** What went wrong last, once: the agent's own error is also what the work begun here failed with. */
-internal fun systemFailure(refused: String?, failures: Map<Work, String>, u: Updates): String? = if (u.busy) {
+internal fun systemFailure(refused: String?, failures: Map<Work, Failure>, u: Updates): String? = if (u.busy) {
     null
 } else {
-    refused ?: failures[Work.SWITCH] ?: failures[Work.UPDATE] ?: u.error.takeIf { u.blocked == null } ?: failures[Work.CHOICES].takeIf { u.blocked == null }
+    refused ?: failures[Work.SWITCH]?.why ?: failures[Work.UPDATE]?.why ?: u.error.takeIf { u.blocked == null } ?: failures[Work.CHOICES]?.takeIf { it.blocked == null }?.why
 }
 
-/** What the system is at, with why the last work on it failed, and what an update would do. [choicesWait] says a change stopped short of compiling. */
+/** What the system is at, with why the last work on it failed, and what an update would do. [choicesCompile] is what the last change stopped short of. */
 @Composable
-private fun SystemState(u: Updates, working: Work?, failure: String?, choicesWait: Boolean) {
+private fun SystemState(u: Updates, working: Work?, failure: String?, choicesCompile: Plan?) {
     val colors = MaterialTheme.colorScheme
 
     @Composable
@@ -191,7 +192,7 @@ private fun SystemState(u: Updates, working: Work?, failure: String?, choicesWai
         return
     }
     failure?.let { ErrorBox("Failed: $it") }
-    u.blocked?.takeIf { choicesWait }?.let { Small("Your last change would compile on the phone: ${it.builds.joinToString(", ")}. Update asks before it does.") }
+    choicesCompile?.let { Small(wouldCompile("Your last change", it, "Update")) }
     updateName(u)?.let { Small(it) }
     u.plan?.takeIf { u.available != null }?.let { p ->
         Small(

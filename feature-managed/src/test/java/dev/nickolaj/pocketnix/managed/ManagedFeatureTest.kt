@@ -78,8 +78,8 @@ class ManagedFeatureTest {
      * Updater does, pushing its busy state and then idle. It starts with
      * [has] written; a check finds [plan]'s update; an apply stops short of
      * building what that has unless allowed to, and else waits for [applying]
-     * before it ends, as a package does for [adding]; [busy] holds it busy
-     * until [becomeIdle].
+     * before it ends, as a package does for [adding], after stopping short of
+     * [compiles] likewise; [busy] holds it busy until [becomeIdle].
      */
     private class Guest(private val plan: Plan?, has: Selections? = null, private val busy: Boolean = false) {
         val requests = LinkedBlockingQueue<JSONObject>()
@@ -92,6 +92,12 @@ class ManagedFeatureTest {
 
         /** Why it writes no selections, or null. */
         @Volatile var refuses: String? = null
+
+        /** Why its checks fail, or null. */
+        @Volatile var offline: String? = null
+
+        /** What adding any package compiles. */
+        @Volatile var compiles: List<String> = emptyList()
 
         /** What its answer to selections waits for, or null. */
         @Volatile var answering: CountDownLatch? = null
@@ -121,6 +127,8 @@ class ManagedFeatureTest {
             return "${sel.getString("user")} ${on.keys().asSequence().filter(on::getBoolean).sorted().toList()} ${sel.optInt("keepGenerations")}"
         }
 
+        private fun stoppedShort(of: JSONArray) = updates("idle").put("error", "would build on the phone: $of").put("blocked", JSONObject().put("download", 0).put("builds", of))
+
         private fun ack(req: JSONObject) = JSONObject().put("type", req.getString("type")).put("id", req.getInt("id"))
 
         fun serve(c: FakeConn) {
@@ -146,8 +154,8 @@ class ManagedFeatureTest {
                         op++
                         c.send(updates("checking"))
                         c.send(ack(req))
-                        available = plan?.let { "/nix/store/b-system" }
-                        c.send(updates("idle"))
+                        if (offline == null) available = plan?.let { "/nix/store/b-system" }
+                        c.send(updates("idle").apply { offline?.let { put("error", it) } })
                     }
 
                     Wire.TYPE_UPDATE_APPLY -> {
@@ -156,7 +164,7 @@ class ManagedFeatureTest {
                         c.send(ack(req))
                         val builds = JSONArray(plan?.builds.orEmpty())
                         if (builds.length() > 0 && !req.optBoolean("allowBuilds")) {
-                            c.send(updates("idle").put("error", "would build on the phone: $builds").put("blocked", JSONObject().put("download", 0).put("builds", builds)))
+                            c.send(stoppedShort(builds))
                         } else {
                             applying.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
                             available = null
@@ -168,10 +176,14 @@ class ManagedFeatureTest {
                         op++
                         c.send(updates("installing"))
                         c.send(ack(req))
-                        adding.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                        val add = req.getJSONArray("packages")
-                        packages = packages + (0 until add.length()).map(add::getString)
-                        c.send(updates("idle"))
+                        if (compiles.isNotEmpty() && !req.optBoolean("allowBuilds")) {
+                            c.send(stoppedShort(JSONArray(compiles)))
+                        } else {
+                            adding.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            val add = req.getJSONArray("packages")
+                            packages = packages + (0 until add.length()).map(add::getString)
+                            c.send(updates("idle"))
+                        }
                     }
                 }
             }
@@ -350,7 +362,7 @@ class ManagedFeatureTest {
         feature.question.value?.answer(true)
         harness.awaitTrue("the rebuild's end") { !feature.choices.value.waiting }
         assertNull(feature.question.value)
-        assertEquals(emptyMap<Work, String>(), feature.failures.value)
+        assertEquals(emptyMap<Work, Failure>(), feature.failures.value)
     }
 
     @Test
@@ -366,6 +378,28 @@ class ManagedFeatureTest {
         harness.stopGuest()
         harness.awaitTrue("the question's end") { feature.question.value == null }
         assertTrue("the next connect tries again", feature.choices.value.waiting)
+    }
+
+    private fun banner(feature: ManagedFeature) = updatesBanner(managed = true, harness.control.updates.value, feature.working.value, feature.question.value?.work, feature.failures.value)
+
+    @Test
+    fun aNoToAPackageLeavesWhyTheChoicesFailed() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored).apply {
+            offline = "no network"
+            compiles = listOf("hello-2.12")
+        }
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("ssh"))) }
+        harness.awaitTrue("the failure") { Work.CHOICES in feature.failures.value }
+
+        harness.onHost { feature.startAdd("hello") }
+        harness.awaitTrue("the question") { feature.question.value != null }
+        feature.question.value?.answer(false)
+        harness.awaitTrue("the question's end") { feature.question.value == null }
+        assertEquals("Packages and services aren't applied yet: no network", banner(feature)?.text)
     }
 
     @Test
@@ -391,7 +425,7 @@ class ManagedFeatureTest {
         harness.onHost { feature.startSwitch(3) }
         harness.awaitTrue("the failure") { Work.SWITCH in feature.failures.value }
         feature.read(Work.SWITCH)
-        assertEquals(emptyMap<Work, String>(), feature.failures.value)
+        assertEquals(emptyMap<Work, Failure>(), feature.failures.value)
     }
 
     @Test

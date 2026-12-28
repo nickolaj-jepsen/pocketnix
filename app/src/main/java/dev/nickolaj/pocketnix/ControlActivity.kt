@@ -100,10 +100,10 @@ class ControlActivity : Activity() {
                     val old = m.store.selections ?: Selections("", emptySet())
                     val user = intent.getStringExtra(EXTRA_USER) ?: old.user
                     val services = if (intent.hasExtra(EXTRA_SERVICES)) services(intent) else old.services
-                    m.rebuild(Selections(user, services, intent.getIntExtra(EXTRA_KEEP, old.keepGenerations)), confirm)
+                    m.rebuild(Selections(user, services, intent.getIntExtra(EXTRA_KEEP, old.keepGenerations)), confirm)?.why
                 }
 
-                "update" -> m.update(confirm)
+                "update" -> m.update(confirm)?.why
 
                 "add" -> m.addPackage(pkg, allow).error
 

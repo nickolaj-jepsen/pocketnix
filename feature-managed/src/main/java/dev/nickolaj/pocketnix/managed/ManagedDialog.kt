@@ -63,7 +63,7 @@ fun ManagedDialog(managed: ManagedFeature, control: ControlChannel, hostState: S
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PackageSearch(managed, enabled = !busy, have = choices.packages) {
                         status?.takeIf { working != Work.CHOICES }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.primary) }
-                        failures[Work.PACKAGES]?.let { ErrorBox(notDone(Work.PACKAGES, it)) }
+                        failures[Work.PACKAGES]?.let { Unfinished(it, "A package", "Add") { why -> notDone(Work.PACKAGES, why) } }
                     }
                     for (p in choices.packages.sorted()) {
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
@@ -97,13 +97,7 @@ fun ManagedDialog(managed: ManagedFeature, control: ControlChannel, hostState: S
                         Text(status, style = MaterialTheme.typography.bodyMedium, color = colors.primary)
                     } else if (choices.waiting) {
                         Text("Your last change isn't applied yet.", style = MaterialTheme.typography.bodyMedium)
-                        val why = failures[Work.CHOICES]
-                        val blocked = u?.blocked
-                        if (why != null && blocked != null) {
-                            Text("It would compile on the phone: ${blocked.builds.joinToString(", ")}. Apply asks before it does.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                        } else if (why != null) {
-                            ErrorBox(why)
-                        }
+                        failures[Work.CHOICES]?.let { Unfinished(it, "It", "Apply") }
                     }
                     Button(
                         enabled = !busy && userError == null && (wanted != saved || choices.waiting),

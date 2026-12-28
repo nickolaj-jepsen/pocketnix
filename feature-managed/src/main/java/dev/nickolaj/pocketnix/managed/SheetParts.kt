@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.coreui.SectionCard
@@ -68,6 +69,15 @@ internal fun ServiceSwitches(on: Set<String>, enabled: Boolean = true, change: (
             Switch(s.id in on, { change(if (it) on + s.id else on - s.id) }, enabled = enabled)
         }
     }
+}
+
+internal fun wouldCompile(what: String, plan: Plan, button: String) = "$what would compile on the phone: ${plan.builds.joinToString(", ")}. $button asks before it does."
+
+/** Why [what] isn't done: what it would compile, which [button] asks about first, else [error] of why it failed. */
+@Composable
+internal fun Unfinished(failure: Failure, what: String, button: String, error: (String) -> String = { it }) {
+    val plan = failure.blocked ?: return ErrorBox(error(failure.why))
+    Text(wouldCompile(what, plan, button), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

@@ -35,6 +35,6 @@ class CheckAndApplyTest {
     @Test
     fun aFailedApplyFails() {
         val outcome = runBlocking { checkAndApply(agent(compiles, state(error = "switch failed")), confirm = { true }) }
-        assertEquals(UpdateOutcome.Failed("switch failed"), outcome)
+        assertEquals(UpdateOutcome.Failed(Failure("switch failed")), outcome)
     }
 }

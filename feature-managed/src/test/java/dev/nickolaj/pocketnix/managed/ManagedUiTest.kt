@@ -17,7 +17,7 @@ class ManagedUiTest {
 
     private fun updates(state: String = "idle") = Updates(emptyList(), state, 0, "", "", null, null, 0, null, emptyList(), emptyList())
 
-    private fun labels(u: Updates, failures: Map<Work, String>) = updatesBanner(managed = true, u, failures = failures)?.actions?.map { it.label }
+    private fun labels(u: Updates, failures: Map<Work, Failure>) = updatesBanner(managed = true, u, failures = failures)?.actions?.map { it.label }
 
     @Test
     fun aGuestThePhoneIsWorkingOnShowsItsLastLogLine() {
@@ -65,7 +65,7 @@ class ManagedUiTest {
 
     @Test
     fun choicesThatWontApplyCanBeTriedAgainOnceTheGuestIsIdle() {
-        val failures = mapOf(Work.CHOICES to "no network")
+        val failures = mapOf(Work.CHOICES to Failure("no network"))
         val idle = updatesBanner(managed = true, updates(), failures = failures)
         assertEquals("Packages and services aren't applied yet: no network", idle?.text)
         assertEquals(BannerTone.ERROR, idle?.tone)
@@ -75,7 +75,7 @@ class ManagedUiTest {
 
     @Test
     fun choicesThatWouldCompileWaitForAYes() {
-        val b = updatesBanner(managed = true, updates().copy(blocked = Plan(0, listOf("portal-1.0"))), failures = mapOf(Work.CHOICES to "would build on the phone"))
+        val b = updatesBanner(managed = true, updates(), failures = mapOf(Work.CHOICES to Failure("would build on the phone", Plan(0, listOf("portal-1.0")))))
         assertEquals(BannerTone.ACCENT, b?.tone)
         assertEquals("trying again would stop at the same place", listOf("Open"), b?.actions?.map { it.label })
     }
@@ -95,7 +95,7 @@ class ManagedUiTest {
 
     @Test
     fun anUpdateThatFailedSaysSoUntilItIsRead() {
-        val b = updatesBanner(managed = true, updates(), failures = mapOf(Work.UPDATE to "no network"))
+        val b = updatesBanner(managed = true, updates(), failures = mapOf(Work.UPDATE to Failure("no network")))
         assertEquals("The update failed: no network", b?.text)
         assertEquals(listOf("Details"), b?.actions?.map { it.label })
     }
@@ -104,15 +104,15 @@ class ManagedUiTest {
     fun nothingShowsForAnIdleGuestOrOneNotManaged() {
         assertNull(updatesBanner(managed = true, updates()))
         assertNull(updatesBanner(managed = false, updates("switching")))
-        assertNull(updatesBanner(managed = true, u = null, failures = mapOf(Work.CHOICES to "no network")))
+        assertNull(updatesBanner(managed = true, u = null, failures = mapOf(Work.CHOICES to Failure("no network"))))
     }
 
     @Test
     fun theSheetShowsAnErrorOnceAndNoneOfAChangeThatWaitsForAYes() {
         val failed = updates().copy(error = "no network")
-        assertEquals("no network", systemFailure(null, mapOf(Work.UPDATE to "no network"), failed))
+        assertEquals("no network", systemFailure(null, mapOf(Work.UPDATE to Failure("no network")), failed))
         assertEquals("an error no one here asked for", "no network", systemFailure(null, emptyMap(), failed))
-        val blocked = updates().copy(error = "would build on the phone", blocked = Plan(0, listOf("portal-1.0")))
-        assertNull(systemFailure(null, mapOf(Work.CHOICES to "would build on the phone"), blocked))
+        val plan = Plan(0, listOf("portal-1.0"))
+        assertNull(systemFailure(null, mapOf(Work.CHOICES to Failure("would build on the phone", plan)), updates().copy(error = "would build on the phone", blocked = plan)))
     }
 }

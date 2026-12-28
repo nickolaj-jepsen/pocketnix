@@ -84,7 +84,7 @@ fun updatesBanner(
     u: Updates?,
     working: Work? = null,
     question: Work? = null,
-    failures: Map<Work, String> = emptyMap(),
+    failures: Map<Work, Failure> = emptyMap(),
     retry: () -> Unit = {},
     details: () -> Unit = {},
     open: () -> Unit = {}
@@ -97,9 +97,9 @@ fun updatesBanner(
     }
     if (question != null) return banner(waitsForYes(question), BannerTone.ACCENT, sheet(question))
     if (u.busy) return banner("${updateStatus(u, working)} ${withoutStorePaths(u.log.lastOrNull().orEmpty())}", BannerTone.NEUTRAL, UiAction("Details", details))
-    val (work, why) = failures.entries.minByOrNull { it.key } ?: return null
-    if ((work == Work.CHOICES || work == Work.PACKAGES) && u.blocked != null) return banner(waitsForYes(work), BannerTone.ACCENT, sheet(work))
-    return banner(notDone(work, why), BannerTone.ERROR, UiAction("Try again", retry).takeIf { work == Work.CHOICES }, sheet(work))
+    val (work, failure) = failures.entries.minByOrNull { it.key } ?: return null
+    if (failure.blocked != null) return banner(waitsForYes(work), BannerTone.ACCENT, sheet(work))
+    return banner(notDone(work, failure.why), BannerTone.ERROR, UiAction("Try again", retry).takeIf { work == Work.CHOICES }, sheet(work))
 }
 
 private fun waitsForYes(work: Work) = when (work) {

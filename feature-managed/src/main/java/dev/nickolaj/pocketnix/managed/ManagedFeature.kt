@@ -73,6 +73,11 @@ enum class Work {
     PACKAGES
 }
 
+/** Why work came to nothing, with what it stopped short of compiling on the phone if it's that. */
+data class Failure(val why: String, val blocked: Plan? = null)
+
+private fun Updates.failure(): Failure? = error?.let { Failure(it, blocked) }
+
 /**
  * A guest the app manages (pocketnix.guest.managed): set up from the
  * release's base image, brought in line with [store] each time it connects,
@@ -128,13 +133,13 @@ class ManagedFeature(
     private val _choices = MutableStateFlow(stored())
     val choices: StateFlow<Choices> = _choices.asStateFlow()
 
-    private val _failures = MutableStateFlow<Map<Work, String>>(emptyMap())
+    private val _failures = MutableStateFlow<Map<Work, Failure>>(emptyMap())
 
     /**
      * Why the last try at each kind of work came to nothing. For [Work.CHOICES] until the guest runs them, which the next
      * connect tries again; for the others until the next try, or until it's [read].
      */
-    val failures: StateFlow<Map<Work, String>> = _failures.asStateFlow()
+    val failures: StateFlow<Map<Work, Failure>> = _failures.asStateFlow()
 
     /** Whether [work] may compile [plan] on the phone. */
     class Question(val work: Work, val plan: Plan) {
@@ -200,7 +205,7 @@ class ManagedFeature(
         _choices.value = stored()
     }
 
-    private fun tell(work: Work, failure: String?) = _failures.update { if (failure == null) it - work else it + (work to failure) }
+    private fun tell(work: Work, failure: Failure?) = _failures.update { if (failure == null) it - work else it + (work to failure) }
 
     /** Someone has seen why [works] failed. */
     fun read(vararg works: Work) = _failures.update { it - works.toSet() }
@@ -302,9 +307,9 @@ class ManagedFeature(
             // An agent that just booted may be pruning: wait rather than fail as busy.
             control.updates.filterNotNull().first { !it.busy }
             if (store.selections != sel) return
-            val err = rebuild(sel, null)
-            tell(Work.CHOICES, err)
-            if (err != null) Log.w(TAG, "rebuild to the app's selections: $err")
+            val failure = rebuild(sel, null)
+            tell(Work.CHOICES, failure)
+            if (failure != null) Log.w(TAG, "rebuild to the app's selections: ${failure.why}")
         } else {
             addKept(control)
         }
@@ -316,7 +321,7 @@ class ManagedFeature(
         val missing = store.packages - have
         if (missing.isNotEmpty()) {
             val u = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(missing.sorted())))
-            if (u.blocked != null) tell(Work.PACKAGES, u.error)
+            if (u.blocked != null) tell(Work.PACKAGES, u.failure())
         }
     }
 
@@ -333,7 +338,7 @@ class ManagedFeature(
      * the phone, then switches. Returns why it failed, or null (also when
      * [confirm] said no, which leaves the selections pending).
      */
-    suspend fun rebuild(sel: Selections, confirm: (suspend (Plan) -> Boolean)?): String? {
+    suspend fun rebuild(sel: Selections, confirm: (suspend (Plan) -> Boolean)?): Failure? {
         keep {
             if (sel != selections) rebuildPending = true
             selections = sel
@@ -342,7 +347,7 @@ class ManagedFeature(
             if (writeSelections(control(), sel).optBoolean("changed")) keep { rebuildPending = true }
             updateFor(Work.CHOICES, confirm)
         } catch (e: IOException) {
-            e.message ?: e.toString()
+            Failure(e.message ?: e.toString())
         }
     }
 
@@ -352,9 +357,9 @@ class ManagedFeature(
      * when [confirm] said no). One that's done applied [store]'s selections
      * too, if the guest took them.
      */
-    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = updateFor(Work.UPDATE, confirm)
+    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): Failure? = updateFor(Work.UPDATE, confirm)
 
-    private suspend fun updateFor(work: Work, confirm: (suspend (Plan) -> Boolean)?): String? {
+    private suspend fun updateFor(work: Work, confirm: (suspend (Plan) -> Boolean)?): Failure? {
         // Not what's written by the end, which it may not have applied.
         val applies = written
         val outcome = checkAndApply({ runOp(work, it) }, confirm, release.pin)
@@ -363,7 +368,7 @@ class ManagedFeature(
             tell(Work.CHOICES, null)
             control?.let { addKept(it) }
         }
-        return outcome.error
+        return outcome.failure
     }
 
     /** Has [work]'s compiling wait for an answer to [question]. An older question still open gets a no. */
@@ -379,7 +384,7 @@ class ManagedFeature(
 
     // What the sheets begin: it goes on when its sheet is closed, asks in [question] and tells in [failures].
 
-    private fun start(work: Work, job: suspend () -> String?) {
+    private fun start(work: Work, job: suspend () -> Failure?) {
         scope.launch {
             // Whoever begins something has read what came of the last.
             _failures.update { it.filterKeys { k -> k == Work.CHOICES } - work }
@@ -392,25 +397,25 @@ class ManagedFeature(
 
     /** [update], begun; for a guest with its owner's own flake, what its agent makes of that. */
     fun startUpdate() = start(Work.UPDATE) {
-        if (control?.config?.value?.managedFlake != null) update { ask(Work.UPDATE, it) } else runOp(Work.UPDATE, JSONObject().put("type", Wire.TYPE_UPDATE_APPLY)).error
+        if (control?.config?.value?.managedFlake != null) update { ask(Work.UPDATE, it) } else runOp(Work.UPDATE, JSONObject().put("type", Wire.TYPE_UPDATE_APPLY)).failure()
     }
 
     /** Begins to make [generation] of the system the current one. */
-    fun startSwitch(generation: Int) = start(Work.SWITCH) { runOp(Work.SWITCH, JSONObject().put("type", Wire.TYPE_SWITCH_GENERATION).put("generation", generation)).error }
+    fun startSwitch(generation: Int) = start(Work.SWITCH) { runOp(Work.SWITCH, JSONObject().put("type", Wire.TYPE_SWITCH_GENERATION).put("generation", generation)).failure() }
 
     /** [addPackage], begun, asking about what it would build. */
     fun startAdd(attr: String) = start(Work.PACKAGES) {
         val u = addPackage(attr, false)
         val plan = u.blocked
         when {
-            plan == null -> u.error
-            ask(Work.PACKAGES, plan) -> addPackage(attr, true).error
+            plan == null -> u.failure()
+            ask(Work.PACKAGES, plan) -> addPackage(attr, true).failure()
             else -> null
         }
     }
 
     /** [removePackage], begun. */
-    fun startRemove(attr: String) = start(Work.PACKAGES) { removePackage(attr).error }
+    fun startRemove(attr: String) = start(Work.PACKAGES) { removePackage(attr).failure() }
 
     /**
      * Sends an update request of [type] ([pin] for a check); its progress
@@ -478,16 +483,16 @@ class ManagedFeature(
 
 /** How a managed guest's [checkAndApply] ended. */
 sealed interface UpdateOutcome {
+    /** Why it failed, or null. */
+    val failure: Failure? get() = null
+
     /** It switched, or found nothing newer. */
     data object Done : UpdateOutcome
 
     /** The confirm said no to compiling on the phone: nothing was applied. */
     data object Declined : UpdateOutcome
 
-    data class Failed(val why: String) : UpdateOutcome
-
-    /** Why it failed, or null. */
-    val error: String? get() = (this as? Failed)?.why
+    data class Failed(override val failure: Failure) : UpdateOutcome
 }
 
 /**
@@ -500,11 +505,11 @@ sealed interface UpdateOutcome {
 internal suspend fun checkAndApply(runOp: suspend (JSONObject) -> Updates, confirm: (suspend (Plan) -> Boolean)?, pin: String? = null): UpdateOutcome {
     fun withPin(req: JSONObject): JSONObject = req.apply { pin?.let { put("pin", it) } }
     var u = runOp(withPin(JSONObject().put("type", Wire.TYPE_UPDATE_CHECK)))
-    u.error?.let { return UpdateOutcome.Failed(it) }
+    u.failure()?.let { return UpdateOutcome.Failed(it) }
     if (u.available == null) return UpdateOutcome.Done
     val plan = u.plan ?: Plan(0, emptyList())
     val builds = plan.builds.isNotEmpty()
     if (builds && confirm != null && !confirm(plan)) return UpdateOutcome.Declined
     u = runOp(withPin(JSONObject().put("type", Wire.TYPE_UPDATE_APPLY).put("allowBuilds", builds && confirm != null)))
-    return u.error?.let { UpdateOutcome.Failed(it) } ?: UpdateOutcome.Done
+    return u.failure()?.let { UpdateOutcome.Failed(it) } ?: UpdateOutcome.Done
 }
