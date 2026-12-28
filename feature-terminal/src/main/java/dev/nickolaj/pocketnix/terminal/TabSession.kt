@@ -58,7 +58,7 @@ class TabSession internal constructor(
         }
     }
 
-    /** After a session that was [cutOff], a new one's stream, whose output the tab's [model] shows below what that left. Null as [attach]. */
+    /** After a session that's over, a new one's stream, whose output the tab's [model] shows below what that left. Null as [attach]. */
     internal fun attachBelow(model: TerminalModel): TerminalBackend? {
         val next = attach() ?: return null
         val below = TerminalBackend.below(model)

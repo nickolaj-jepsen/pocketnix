@@ -74,13 +74,15 @@ class GuestSessions(
     }
 
     /**
-     * Starts ended tab [id] again: its session, if the agent may still hold it, in the same [Tab], else a new session of
-     * its profile and command in a [Tab] that takes its place. Null if it can't.
+     * Starts ended tab [id] again: its session, if the agent may still hold it, else a new one of its profile and command
+     * below its old text. A tab left on a full-screen program's screen, which has nowhere below, gives its place to a new
+     * [Tab] instead. Null if it can't.
      */
     fun reopen(id: Int): Tab? {
         val tab = tabs.all().firstOrNull { it.id == id && it.ended } ?: return null
         val kind = tab.kind as? Tab.Kind.Pty ?: return null
         tab.session?.takeIf { it.canContinue }?.let { return tabs.resume(id, it.attach() ?: return null) }
+        tab.session?.takeIf { !tab.model.alternateScreen }?.let { return tabs.resume(id, it.attachBelow(tab.model) ?: return null) }
         val session = session(kind)
         return tabs.reopen(id, session.attach() ?: return null, session)
     }

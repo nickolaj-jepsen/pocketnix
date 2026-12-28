@@ -234,7 +234,7 @@ class GuestSessionsTest {
 
         guest.answerWith = null
         guest.ptys.clear()
-        assertNotSame("a new session gets a new terminal", tab, harness.onHost { sessions.reopen(tab.id) })
+        harness.onHost { sessions.reopen(tab.id) }
         assertFalse(guest.nextPty().has("tab"))
     }
 
@@ -251,8 +251,38 @@ class GuestSessionsTest {
             tab.ended && PtyEnd.Gone.text(TabSession.SOME_HOST) in tab.model.transcript(TerminalModel.Screen.ACTIVE)
         }
         assertEquals("", tab.agentId)
-        assertNotSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        harness.onHost { sessions.reopen(tab.id) }
         assertFalse(guest.nextPty().has("tab"))
+    }
+
+    @Test
+    fun anEndedTabStartsAgainBelowItsOldText() {
+        val guest = guest(output = "a line of text", tabIds = listOf("s-1", "s-2"))
+        connect(guest)
+        val tab = opened(guest)
+        awaitShown(tab, "a line of text")
+        harness.onHost { tab.model.write(FakeGuest.EXIT) }
+        awaitEnd(tab)
+        assertSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        assertFalse(guest.nextPty().has("tab"))
+        harness.awaitTrue("the new session's id") { tab.agentId == "s-2" }
+        harness.awaitTrue("the output of both") {
+            tab.drainOutput()
+            tab.model.transcript(TerminalModel.Screen.ACTIVE).split("a line of text").size == 3
+        }
+    }
+
+    /** Its text would go with its screen, or stand in the way of the shell's. */
+    @Test
+    fun aTabLeftOnAFullScreenProgramStartsAgainWithoutItsText() {
+        val guest = guest(output = "\u001b[?1049hthe editor", tabIds = listOf("s-1", "s-2"), features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1))
+        connect(guest)
+        val tab = opened(guest)
+        awaitShown(tab, "the editor")
+        lose(tab)
+        val again = harness.onHost { sessions.reopen(tab.id) }!!
+        assertNotSame(tab, again)
+        assertEquals(tab.id, again.id)
     }
 
     @Test
@@ -303,11 +333,10 @@ class GuestSessionsTest {
         connect(guest)
         val tab = opened(guest)
         lose(tab)
-        val again = harness.onHost { sessions.reopen(tab.id) }!!
-        assertNotSame(tab, again)
+        harness.onHost { sessions.reopen(tab.id) }
         assertFalse(guest.nextPty().has("tab"))
 
-        lose(again)
+        lose(tab)
         linkUp()
         assertFalse("a new session, not the listed one", guest.nextPty().has("tab"))
         assertEquals(0, guest.listed.get())
