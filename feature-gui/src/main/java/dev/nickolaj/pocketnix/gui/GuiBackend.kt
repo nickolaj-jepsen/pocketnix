@@ -33,7 +33,7 @@ interface GuiBackend {
     /** Whether a monitor is attached that [showOnMonitor] can show a window on. */
     val canShowOnMonitor: Boolean get() = false
 
-    /** Whether closing a window ends the guest's desktop and every app in it, so the user is asked first. */
+    /** Whether closing a window now ends the guest's desktop and every app in it, so the user is asked first. */
     val closeEndsDesktop: Boolean
 
     /** Per-app window settings; a backend with one window keeps them under its one key. */

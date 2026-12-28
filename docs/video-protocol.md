@@ -61,7 +61,7 @@ The bridge answers with a Hello carrying:
 The bridge refuses with `{"type":"error","code":…,"message":…}` and closes when it
 shares no codec with the app (`invalid`), or when the desktop can't start
 (`unavailable`). The app doesn't redial after a refusal: it shows the message until
-the user opens the desktop again. A stream the agent can't hand over gets the
+the user tries again. A stream the agent can't hand over gets the
 agent's own error, as [The agent link](architecture.md#the-agent-link) has it.
 
 The first UNIT after the answer is a keyframe, whether or not the desktop has

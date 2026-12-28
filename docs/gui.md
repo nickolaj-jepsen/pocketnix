@@ -279,7 +279,7 @@ desktop as video in a page of the strip ([the video protocol](video-protocol.md)
 with the guest. Its apps start from its own bar, and a pinned app of such a guest opens the desktop.
 Going to another page or losing the link leaves it running, costing no encoding
 while it's out of view, and the app comes back to it. Closing it asks, then ends the
-desktop and every app in it.
+desktop and every app in it. One that couldn't start says why, with **Try again**.
 
 Pointer and Trackpad work as they do for a window, and pinch zooms the picture.
 The stream is half the view's size each side, scaled up, since decoding at the

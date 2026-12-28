@@ -7,7 +7,9 @@ import android.util.Log
 import android.view.PointerIcon
 import android.view.SurfaceControl
 import android.view.View
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import dev.nickolaj.pocketnix.agent.AgentDialer
@@ -56,7 +58,7 @@ internal interface VideoOutput {
  * (docs/video-protocol.md). The stream opens when the user opens the desktop,
  * as that starts it, once a view has given it a size. Leaving its page or a
  * dropped link keeps it running and redials; only [requestClose], the bridge's
- * `ended` or a refusal stop the redials, until [open].
+ * `ended` or a refusal stop the redials, until [open] or [tryAgain].
  */
 class VideoBackend internal constructor(
     private val app: Context,
@@ -72,7 +74,7 @@ class VideoBackend internal constructor(
 
     override val launcher: GuiLauncher? get() = null
     override val canMoveOut: Boolean get() = false
-    override val closeEndsDesktop: Boolean get() = true
+    override val closeEndsDesktop: Boolean get() = dialed
     override val drawsCursor: Boolean get() = false
     override val modifiers = GuestModifiers()
     override val appSettings = AppSettings(overrides)
@@ -103,7 +105,7 @@ class VideoBackend internal constructor(
     /** The agent's dialer while the guest's up. */
     @Volatile private var dialer: AgentDialer? = null
 
-    /** The user opened the desktop, and neither they nor the guest ended it. */
+    /** The user opened the desktop, and since then neither they nor the guest ended it, nor was it refused. */
     @Volatile private var opened = false
 
     /** A stream was dialed for this desktop and not refused, so it may be running in the guest. */
@@ -181,6 +183,14 @@ class VideoBackend internal constructor(
         val desktop = GuiWindow(Video.WINDOW, "", TITLE, host = guest().id, kind = WindowKind.DESKTOP)
         _stripWindows.value = listOf(desktop)
         requestFocus(desktop.key, false)
+        dial()
+    }
+
+    /** The page's button after a refusal, or a picture that couldn't be decoded: a new stream comes with a new decoder. */
+    internal fun tryAgain() {
+        link.stop()
+        opened = true
+        status(CONNECTING)
         dial()
     }
 
@@ -275,6 +285,7 @@ class VideoBackend internal constructor(
     }
 
     private fun refused(reason: AgentException) {
+        opened = false
         dialed = false
         status(reason.message ?: "The desktop refused to start.")
     }
@@ -294,8 +305,10 @@ class VideoBackend internal constructor(
 
     private fun status(text: String?) {
         message = text
-        onMain("desktop: status") { (host as? VideoPageView)?.message(text) }
+        onMain("desktop: status") { (host as? VideoPageView)?.let(::tell) }
     }
+
+    private fun tell(page: VideoPageView) = message.let { page.message(it, failed = it != null && it != CONNECTING) }
 
     private fun onMain(what: String, block: () -> Unit) {
         main.post { guard(what, block) }
@@ -308,7 +321,7 @@ class VideoBackend internal constructor(
         host?.dismiss()
         host = t
         placed = false
-        t.message(message)
+        tell(t)
         t.view.tag = t
         // Later: the page is still being made here, and the strip has yet to get it.
         onMain("desktop: full screen") { if (host === t) t.fullscreen(fullscreen) }
@@ -463,10 +476,22 @@ internal class VideoPageView(context: Context, session: VideoBackend, override v
     private var bound = true
     private var released = false
     private val presence = ViewPresence("desktop", view, page) { bound }
-    private val note = TextView(context).apply {
+    private val label = TextView(context).apply {
         setTextColor(android.graphics.Color.WHITE)
         gravity = android.view.Gravity.CENTER
+    }
+    private val tryAgain = Button(context, null, android.R.attr.borderlessButtonStyle).apply {
+        text = TRY_AGAIN
+        isAllCaps = false
+        setTextColor(android.graphics.Color.WHITE)
+        setOnClickListener { guard("desktop: try again") { session.tryAgain() } }
+    }
+    private val note = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = android.view.Gravity.CENTER
         visibility = View.GONE
+        addView(label)
+        addView(tryAgain, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     override val surface: WindowSurface = WindowSurface(context, session, this, { bound }, mayType = { presence.focused }, flags = presence::windowFlags)
@@ -481,10 +506,11 @@ internal class VideoPageView(context: Context, session: VideoBackend, override v
 
     override fun flags(f: PageFlags) = presence.flags(f)
 
-    /** Says [text] over the picture; null for nothing. */
-    fun message(text: String?) {
-        note.text = text
-        note.visibility = if (text == null) View.GONE else View.VISIBLE
+    /** Says [message] over the picture, with a way on where it [failed]; null for nothing. */
+    fun message(message: String?, failed: Boolean) {
+        label.text = message
+        tryAgain.visibility = if (failed) View.VISIBLE else View.GONE
+        note.visibility = if (message == null) View.GONE else View.VISIBLE
     }
 
     /** Stopped showing. Can be called again. */
@@ -512,4 +538,8 @@ internal class VideoPageView(context: Context, session: VideoBackend, override v
     override fun fullscreen(on: Boolean) = presence.fullscreen(on)
 
     override fun drawn() = presence.drawn()
+
+    private companion object {
+        const val TRY_AGAIN = "Try again"
+    }
 }

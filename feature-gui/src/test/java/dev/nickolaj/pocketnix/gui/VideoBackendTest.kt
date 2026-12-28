@@ -117,7 +117,11 @@ class VideoBackendTest {
     }
 
     private var guest: GuestRecord = GuestRecord.Local("test", "avf")
-    private val backend = VideoBackend(PhoneContext(), "test", { guest }, NoOverrides) { _, _ -> output }
+    private lateinit var cantDecode: (String) -> Unit
+    private val backend = VideoBackend(PhoneContext(), "test", { guest }, NoOverrides) { _, failed ->
+        cantDecode = failed
+        output
+    }
 
     private val toldFullscreen = CopyOnWriteArrayList<Boolean>()
     private val host = object : WindowHost {
@@ -350,6 +354,50 @@ class VideoBackendTest {
         assertNotNull(stream())
     }
 
+    /** Another page or the menu over it has the view report itself again. */
+    @Test
+    fun aRefusedDesktopIsDialedAgainOnlyWhenAsked() {
+        val a = agent()
+        refusals.add(Refusal("no sway", Wire.CODE_UNAVAILABLE))
+        backend.start(a.dialer, false)
+        backend.open()
+        viewIs(1000, 2000)
+        waitFor("the refusal") { backend.dump().any { "no sway" in it } }
+        viewIs(1000, 2000)
+        assertNoStream(a, 1)
+
+        backend.tryAgain()
+        assertNotNull(stream())
+        waitFor("the picture") { backend.dump().any { "message=null" in it } }
+    }
+
+    @Test
+    fun aPictureThatCantBeDecodedIsTriedAgainOnANewStream() {
+        val (_, first) = up()
+        cantDecode("no codec")
+        assertTrue("its desktop runs on", backend.closeEndsDesktop)
+        backend.tryAgain()
+        assertFalse(stream() === first)
+        waitFor("the picture") { backend.dump().any { "message=null" in it } }
+    }
+
+    /** Closing asks only then, as nothing else ends with the page. */
+    @Test
+    fun closingEndsADesktopFromItsDialUntilARefusal() {
+        val a = agent()
+        backend.start(a.dialer, false)
+        backend.open()
+        assertFalse("no view yet", backend.closeEndsDesktop)
+        viewIs(1000, 2000)
+        val s = stream()
+        assertTrue(backend.closeEndsDesktop)
+        refusals.add(Refusal("no sway", Wire.CODE_UNAVAILABLE))
+        s.conn.output.close()
+        waitFor("the refusal") { backend.dump().any { "no sway" in it } }
+        assertFalse(backend.closeEndsDesktop)
+        assertTrue("nor does a stop end one", backend.windowTitles().isEmpty())
+    }
+
     @Test
     fun closingAfterARefusalNeedsNoStream() {
         val a = agent()
@@ -486,7 +534,6 @@ class VideoBackendTest {
     fun itsOneWindowHasNoLauncherNoMoveAndNoTouchUnlessAnswered() {
         assertNull(backend.launcher)
         assertFalse(backend.canMoveOut)
-        assertTrue(backend.closeEndsDesktop)
         assertFalse(backend.drawsCursor)
         assertEquals(InputMode.POINTER, backend.inputMode(Video.WINDOW))
         assertEquals(Protocol.FEATURES[Wire.FEATURE_VIDEO], Wire.FEATURE_VIDEO_VERSION)
