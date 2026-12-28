@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watched machines on an API 34 emulator: a remote over ssh and one over TCP, each an agent this starts on the desktop, beside a local guest that is QEMU on an empty disk. What the switch in Guests does, what crosses a watch and what doesn't, and how it ends and comes back."""
+"""Watched machines on an API 34 emulator: a remote over ssh and one over TCP, each an agent this starts on the desktop, beside a local guest that is QEMU on an empty disk. What the entry in the hosts sheet does, what crosses a watch and what doesn't, and how it ends and comes back."""
 import atexit
 import json
 import os
@@ -17,7 +17,6 @@ PN = os.environ["POCKETNIX_BIN"]
 PKG = "dev.nickolaj.pocketnix.debug"
 CONTROL = f"content://{PKG}.control"
 LOCAL = "This phone"
-SWITCH = "Watch when another guest is active"
 fails = 0
 def ok(name, c, detail=""):
     global fails
@@ -172,24 +171,20 @@ def guests():
     if find("Add a machine", True) is None:
         # A question that has just popped up covers the top of the screen, and leaves when the shade opens.
         shade(True); shade(False)
-        tap("Menu"); tap(" · ", False); tap("Guests"); wait("Add a machine", True); time.sleep(0.5)
+        tap("Menu"); tap(" · ", False); tap("Hosts"); wait("Add a machine", True); time.sleep(0.5)
 def done():
     tap("Done"); gone("Add a machine")
-def row(m):
-    """What Guests says under [m]'s switch, and where that is."""
+def status(m):
+    """What the hosts sheet says under [m]'s name."""
     ns = nodes()
-    top = next((center(n)[1] for n in ns if n.get("text") == m.name), None)
-    labels = [n for n in ns if n.get("text") == SWITCH and top is not None and center(n)[1] > top]
-    if not labels: raise RuntimeError(f"no switch under {m.name}: {texts()}")
-    at = center(labels[0])
-    below = sorted((center(n)[1], n.get("text")) for n in ns if n.get("text") and center(n)[1] > at[1])
-    return at, below[0][1]
-def flip(m): adb("shell", "input", "tap", *map(str, row(m)[0]))
-def switch_to(name):
-    guests()
-    a, b, _, d = map(int, re.findall(r"\d+", wait(name, True).get("bounds")))
-    adb("shell", "input", "tap", str(a - 90), str((b + d) // 2))
-    wait(f"Switch to {name}?"); tap("Yes")
+    name = next((n for n in ns if n.get("text") == m.name), None)
+    if name is None: raise RuntimeError(f"no {m.name}: {texts()}")
+    def top(n): return int(re.findall(r"\d+", n.get("bounds"))[1])
+    end = int(re.findall(r"\d+", name.get("bounds"))[3])
+    # A pixel or two for the rounding of the rows' edges.
+    return min((top(n), n.get("text")) for n in ns if n.get("text") and top(n) >= end - 2)[1]
+def flip(m, on): tap(f"Options for {m.name}"); tap("Watch when disconnected" if on else "Stop watching when disconnected")
+def switch_to(name): guests(); tap(name); gone("Add a machine")
 def unlocking(m, what): return m.waiting("claude-hook", inp=json.dumps({"hook_event_name": "PermissionRequest", "session_id": what, "cwd": "/src/pocketnix", "tool_name": "Bash", "tool_input": {"command": what}}))
 def answer(p, timeout=20):
     """What a waiting program printed, once it has ended."""
@@ -216,14 +211,14 @@ def prove(m):
 
     # The switch. Its listener held still, a dial gets no answer, so Connecting… lasts long enough to be seen.
     guests()
-    says("the switch is off, with nothing under it", row(m)[1] == "Edit", row(m)[1])
+    says("without a watch it's disconnected", (line := status(m)) == "Disconnected", line)
     os.kill(m.listener(), signal.SIGSTOP)
     try:
-        flip(m)
-        soon("switched on, the line says it connects", lambda: row(m)[1] == "Connecting…", 10)
+        flip(m, True)
+        soon("switched on, the line says it connects", lambda: status(m) == "Connecting…", 10)
         shot(f"watch-connecting-{m.id}")
     finally: os.kill(m.listener(), signal.SIGCONT)
-    line = soon("then that it watches, with the open terminals", lambda: (l := row(m)[1]).startswith("Watching.") and l, 40) or row(m)[1]
+    line = soon("then that it watches, with the open terminals", lambda: (l := status(m)).startswith("Watching.") and l, 40) or status(m)
     says("the terminals are the machine's own", re.fullmatch(r"Watching\. 2 terminals: (shell, tail -f /dev/null|tail -f /dev/null, shell)", line), line)
     shot(f"watch-dialog-{m.id}"); done()
     says("over one connection", m.connections() == 1, str(m.sockets()))
@@ -285,7 +280,7 @@ def prove(m):
     was = pid(); m.stop(); answer(p)
     soon("the agent killed: the watch says so", lambda: (m.state() or "").startswith("unreachable reason="), 30)
     says("and the service goes on trying", foreground() == ["VmService"] and f"Watching {m.name}" in notice(), notice())
-    guests(); line = row(m)[1]; says("the line says why", ("won't connect to the agent" if m.listen.startswith("unix") else "Can't reach 10.0.2.2") in line, line); shot(f"watch-unreachable-{m.id}"); done(); home()
+    guests(); line = status(m); says("the line says why", ("won't connect to the agent" if m.listen.startswith("unix") else "Can't reach 10.0.2.2") in line, line); shot(f"watch-unreachable-{m.id}"); done(); home()
     m.start()
     soon("the agent back: so is the watch", lambda: m.state() == "up", 60)
     soon("the question that ended with the agent is gone", lambda: not note(tag=tag, title="Still there?"), 15)
@@ -304,7 +299,7 @@ def prove(m):
     soon("made active, it connects", said(r"^state=Running .*link=Up"), 60)
     says("and its watch has ended", m.state() == "active", str(m.state()))
     soon("only the active guest's connection is left", lambda: "Watching" not in notice() and (m.connections() == 1 if m.listen.startswith("unix") else m.connections() >= 1), 20)
-    guests(); line = row(m)[1]; says("the line says when it's watched", line == "Watched while another guest is active.", line); done()
+    guests(); line = status(m); says("the line says it's connected", line.startswith("Connected"), line); done()
     says("the question is still there, once", len([n for n in notes() if n["title"] == "Across?"]) == 1)
     code, out = m.guest("copy", "from the active machine"); time.sleep(2); has = pasted(); done()
     says("a copy crosses now", code == 0 and "from the active machine" in has, f"{code} {out} {has[:80]}")
@@ -312,6 +307,7 @@ def prove(m):
     soon("and so does an open", lambda: code == 0 and f"{m.id}.example.net" in opened(), 20)
     action("STOP")
     soon("disconnected, it's left alone", lambda: said(r"^state=Stopped")() and not m.connections(), 30)
+    guests(); line = status(m); says("the line says when it's watched", line == "Watched while another guest is active.", line); done()
     untouched(f"{m.name}: the active machine isn't watched", m, seconds=10)
     soon("and no service is left", lambda: not foreground(), 20)
     switch_to(LOCAL)
@@ -324,8 +320,8 @@ def prove(m):
     # Off.
     p = m.waiting("ask", "--title", "Anyone?", "--choice", "yes=Yes", "Asked before the switch goes off")
     soon("a question before the switch goes off shows", lambda: note(tag=tag, title="Anyone?"), 15)
-    guests(); flip(m)
-    soon("switched off, nothing is under the switch", lambda: row(m)[1] == "Edit", 15); shot(f"watch-off-{m.id}"); done()
+    guests(); flip(m, False)
+    soon("switched off, the line says it's disconnected", lambda: status(m) == "Disconnected", 15); shot(f"watch-off-{m.id}"); done()
     soon("the connection goes", lambda: m.connections() == 0, 20)
     soon("its question leaves the shade", lambda: not note(tag=tag, title="Anyone?"), 15)
     soon("the service ends, and its notification", lambda: not foreground() and not notice(), 20)
@@ -355,8 +351,10 @@ with open(f"{MACHINE}/authorized_keys", "a") as f: f.write(f"restrict,port-forwa
 user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
 action("DEBUG_ADD_REMOTE", "--es", "host", "10.0.2.2", "--es", "user", user, "--ei", "port", "2298", "--ez", "trust", "true")
 until("the ssh machine connects", said(r"^state=Running .*link=Up(.|\n)*guests active=10-0-2-2 "), 90)
+action("STOP"); until("and disconnects", said(r"^state=Stopped"), 30)
 action("START", "--es", "tcp", f"10.0.2.2:{free}")
 until("the TCP machine connects", said(rf"^state=Running .*link=Up(.|\n)*guests active={box.id} "), 60)
+action("STOP"); until("and disconnects too", said(r"^state=Stopped"), 30)
 action("DEBUG_GUEST", "--es", "guest", "local")
 until("back on the phone's guest", said(r"guests active=local "), 30)
 until("neither is connected", lambda: not desk.connections() and not box.connections(), 30)
@@ -415,7 +413,7 @@ subprocess.run(["bash", f"{HERE}/machine.sh", "rekey"], check=True, env={k: v fo
 for p in old: os.kill(p, signal.SIGKILL)
 until("its host key changed: the watch fails", lambda: "host key changed" in (desk.state() or ""), 60)
 until("and the service ends", lambda: not foreground(), 20)
-guests(); line = row(desk)[1]; ok("the line says what to do", "Switch to this machine once" in line, line); shot("watch-changed-key"); done()
+guests(); line = status(desk); ok("the line says what to do", "Switch to this machine once" in line, line); shot("watch-changed-key"); done()
 untouched("and nothing is dialled again", desk)
 
 crashes = adb("logcat", "-d", "-b", "crash")

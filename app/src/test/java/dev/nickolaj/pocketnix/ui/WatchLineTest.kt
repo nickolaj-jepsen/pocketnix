@@ -21,6 +21,7 @@ class WatchLineTest {
     @Test
     fun theActiveOneSaysWhenItWillBe() {
         assertEquals("Watched while another guest is active.", watchLine(desk, active = true, null, null))
+        assertEquals("on its card too", "Watched while another guest is active.", hostStatusLine(desk, summary = null, focused = true, null, null))
     }
 
     @Test

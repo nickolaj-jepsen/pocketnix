@@ -301,7 +301,7 @@ restrict,port-forwarding ssh-ed25519 AAAA… pocketnix
 ### Adding it in the app
 
 Add a machine from the first screen's "Connect to a machine", or later from
-⋮ → the guest's row → Guests → Add a machine.
+⋮ → the guest's row → Hosts → Add a machine.
 
 1. Fill in the host and user; the port starts at 22. The form shows the line above with
    the app's key, ready to copy. Get it into `~/.ssh/authorized_keys` on the
@@ -321,22 +321,22 @@ fingerprints side by side. Confirming re-pins it, and until you do nothing is
 sent past the key exchange. Editing a guest's host keeps its pin, so pointing it
 at another machine asks the same question.
 
-Switching guests under Guests, behind the guest's row in ⋮, ends the tabs and windows of
-the one you leave. A
-VM on the phone keeps running behind a remote. On a remote, Disconnect only closes
-the app's connection: what runs in its terminals goes on, and they come back when you
-connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
+Several guests can be up at once, the phone's VM among them. Tap one under Hosts, behind the
+guest's row in ⋮, to go to it: the tabs and windows of the one you leave stay, and it stays
+connected ([The shell](gui.md#the-shell) has the quicker ways between them). On a remote,
+Disconnect only closes the app's connection: what runs in its terminals goes on, and they
+come back when you connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
 The phone's Reboot, boot menu, console and System and updates aren't offered, since
 they'd be about the phone's VM.
 
 ### Watching a machine
 
-To get a machine's notifications while you're on another guest, or while nothing
-runs, turn on **Watch when another guest is active** under it in ⋮ → the guest's row →
-Guests. Their buttons answer the machine that sent them, and none of them switches guests. A line
-under the switch says whether the app reaches the machine and which terminals run
-there. If you removed the app's key or the host key changed, the watch stops and the
-line says so: switch to the machine once, or turn the switch off and on.
+A connected machine's notifications reach you whichever guest you're on. To get them while
+it's disconnected too, choose **Watch when disconnected** in its ⋮ menu under Hosts. The buttons
+of a notification answer the machine that sent it, and none of them switches guests. The
+machine's line there says whether the app reaches it and which terminals run on it. If you
+removed the app's key or the host key changed, the watch stops and the line says so: switch to
+the machine once, or stop watching it and start again.
 
 Watching keeps an ssh connection open, and pocketnix's own notification with it, until
 you turn it off. After Android ends the app, it starts again when you open the app or
@@ -344,10 +344,10 @@ start a guest. Disconnect on the machine you're on doesn't start a watch of it.
 
 ### What crosses to the machine
 
-The active guest is where the phone's data goes, so with a machine active it leaves the phone:
+The phone's data goes to the guests that are connected, so with a machine among them it leaves the phone:
 
-- Android's share sheet sends to the active guest (`~/Inbox`, by default) at once, without
-  asking which, and the toast names it. Other apps can use the share sheet too.
+- Android's share sheet sends to the connected guest (`~/Inbox`, by default) at once, and the
+  toast names it. With several connected it asks which. Other apps can use the share sheet too.
 - Your phone's clipboard isn't shared automatically with a remote machine by default.
   You can still paste into a terminal tab yourself. For automatic sharing on focus,
   open that machine's Settings, turn on **Send this phone's clipboard to the machine**
@@ -355,8 +355,9 @@ The active guest is where the phone's data goes, so with a machine active it lea
   remote; changing the endpoint or pinned host key needs fresh consent. Even with sharing on, clips
   marked sensitive stay on the phone; a secret that its copying app didn't mark
   sensitive is shared like any other clip. Copying *from* the machine can still set
-  Android's clipboard with sharing off.
-- The phone's network, battery and power-saving state and its theme go there as to a VM.
+  Android's clipboard with sharing off. Either way only the guest you're on takes part.
+- The phone's network, battery and power-saving state and its theme go to every connected
+  machine as to a VM.
 
 A machine you only watch gets none of this: the answers to its notifications, the app's
 version and what it asks to list the terminals are all that's sent.

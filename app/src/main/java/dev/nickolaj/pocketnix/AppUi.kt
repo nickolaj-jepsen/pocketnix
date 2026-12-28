@@ -100,7 +100,7 @@ fun appMenuEntries(
     add(MenuEntry(MENU_STATUS, "Status", run = status))
     if (console) add(MenuEntry(MENU_CONSOLE, ACTION_CONSOLE, run = showConsole))
     if (checkpoint != null) add(MenuEntry(MENU_CHECKPOINT, checkpoint, run = openCheckpoint))
-    add(MenuEntry(MENU_GUESTS, "Guests", run = guests))
+    add(MenuEntry(MENU_GUESTS, "Hosts", run = guests))
     add(MenuEntry(MENU_SETTINGS, "Settings", appWide = true, run = settings))
     if (running) {
         if (power) add(MenuEntry(MENU_REBOOT, "Reboot", enabled = agentUp, run = reboot))

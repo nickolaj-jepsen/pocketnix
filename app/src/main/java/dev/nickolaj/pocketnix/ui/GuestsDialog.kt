@@ -213,7 +213,7 @@ private fun HostCard(
     }
     var menuOpen by remember { mutableStateOf(false) }
 
-    val statusLine = hostStatusLine(guest, summary, watchState, sessions)
+    val statusLine = hostStatusLine(guest, summary, focused, watchState, sessions)
     val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
 
     Surface(
@@ -307,7 +307,7 @@ private fun HostCard(
     }
 }
 
-private fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watchState: WatchState?, sessions: List<String>?): String {
+internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, focused: Boolean, watchState: WatchState?, sessions: List<String>?): String {
     if (summary != null && summary.connected) {
         val base = when (summary.status.phase) {
             is VmPhase.Running -> if (guest is GuestRecord.Local) "Running" else "Connected"
@@ -320,7 +320,7 @@ private fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watch
         }
     }
     if (guest is GuestRecord.Remote && guest.watch) {
-        watchLine(guest, active = false, watchState, sessions)?.let { return it }
+        watchLine(guest, active = focused, watchState, sessions)?.let { return it }
     }
     val phase = summary?.status?.phase
     if (phase != null && phase != VmPhase.Stopped) return summary.status.short

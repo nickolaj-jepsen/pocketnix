@@ -56,7 +56,7 @@ class ControlActivity : Activity() {
             // Debug builds: the add form and its fingerprint prompt, for `--es host … --es user … [--ei port …] [--ez trust true]`.
             ACTION_ADD_REMOTE -> if (BuildConfig.DEBUG) addRemote(intent)
 
-            // Debug builds: choosing a guest in the Guests dialog, without its question.
+            // Debug builds: choosing a guest in the hosts sheet.
             ACTION_GUEST -> if (BuildConfig.DEBUG) {
                 val id = intent.getStringExtra(EXTRA_GUEST).orEmpty()
                 if (!vm.activate(id)) Log.w(TAG, "can't switch to guest '$id': ${vm.switchBlocked() ?: "no such guest"}")

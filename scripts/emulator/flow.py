@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The remote UI on an API 34 emulator without AVF: the first screen, the tile, the add form, fingerprints, scripted actions, Guests."""
+"""The remote UI on an API 34 emulator without AVF: the first screen, the tile, the add form, fingerprints, scripted actions, the hosts sheet, going between two machines."""
 import json
 import os
 import re
@@ -89,7 +89,7 @@ w = ctl("wait", "--tab", tab, "--timeout", "60s", "--lines", "40", "^r4-42$"); h
 ok("a tab echoes on the machine", "r4-42" in w and hn in w)
 m = ctl("menu", "--main"); open(f"{E}/menu-remote.txt", "w").write(m)
 ok("menu has no phone things", not re.search(r"System and updates|Reboot|boot menu|Configure", m), " / ".join(l.split("\t")[0] for l in m.splitlines()))
-ok("menu has Guests", "Guests" in m)
+ok("menu has Hosts", "Hosts" in m)
 
 # A window over the stream.
 foot = subprocess.run(["nix", "build", "--no-link", "--print-out-paths", "nixpkgs#foot"], capture_output=True, text=True).stdout.strip().splitlines()[-1]
@@ -112,7 +112,7 @@ if m: ctl("type", "--tab", tab, f"kill {m.group(1)}")
 # A changed key. The terminals still run, so Disconnect asks first.
 wait_strip("the window goes", lambda k: "window" not in k)
 to_launcher(); tap("Disconnect"); wait("Disconnect from 10.0.2.2:2298?"); shot("disconnect-question")
-ok("Disconnect asks while a terminal runs", "state=Running" in dump()); tap("Yes"); await_dump(r"state=Stopped")
+ok("Disconnect asks while a terminal runs", "state=Running" in dump()); tap("Disconnect"); await_dump(r"state=Stopped")
 subprocess.run(["bash", f"{HERE}/machine.sh", "rekey"], check=True)
 fp1new = open(f"{M}/fp2298.new").read().strip()
 tap("Connect"); wait("This machine's key changed"); time.sleep(1); shot("changed"); t = " | ".join(texts()); open(f"{E}/changed.txt", "w").write(t)
@@ -145,28 +145,29 @@ g = json.loads(adb("shell", "run-as", PKG, "cat", "files/guests.json"))
 ok("the same address is the same record", len([x for x in g["guests"] if x["kind"] == "remote"]) == 2, str([x["id"] for x in g["guests"]]))
 adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
 
-# Through the Guests dialog itself: a radio, its question, Remove, on the active guest and another.
-def radio_of(name):
-    n = wait(name, True); a, b, c, d = map(int, re.findall(r"\d+", n.get("bounds")))
-    return a - 90, (b + d) // 2
-def guests_open():
+# Through the hosts sheet itself: a tap switches, both stay connected, and Back returns.
+def hosts_open():
     if find("Add a machine", True) is None:
-        tap("Menu"); tap(" · ", False); tap("Guests"); wait("Add a machine", True); time.sleep(1)
+        tap("Menu"); tap(" · ", False); tap("Hosts"); wait("Add a machine", True); time.sleep(1)
 def active(): return re.search(r"guests active=(\S+) all=(\S+)", dump()).groups()
-def remove_of(name):
-    top = int(re.findall(r"\d+", wait(name, True).get("bounds"))[3])
-    for n in sorted((n for n in nodes() if n.get("text") == "Remove"), key=lambda n: int(re.findall(r"\d+", n.get("bounds"))[1])):
-        if int(re.findall(r"\d+", n.get("bounds"))[1]) > top: return center(n)
-    raise RuntimeError(f"no Remove below {name}")
-guests_open(); shot("guests")
-x, y = radio_of("10.0.2.2:2298"); adb("shell", "input", "tap", str(x), str(y)); wait("Switch to 10.0.2.2:2298?"); shot("switch-question"); tap("Yes")
-d = await_dump(r"state=Running.*link=Up"); ok("the radio's question switches", active()[0] == "10-0-2-2", str(active()))
+def remove(name):
+    hosts_open(); tap(f"Options for {name}"); tap("Remove"); wait(f"Remove {name}?"); shot("remove-question"); tap("Remove")
+def back(): adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1.5)
+hosts_open(); shot("hosts"); tap("10.0.2.2:2298"); gone("Add a machine")
+d = await_dump(r"state=Running.*link=Up(.|\n)*guests active=10-0-2-2 "); ok("a tap on a host switches, without a question", True)
 tabid = ctl("tab", "--timeout", "60s", "sh -c 'echo r4c-$((6*7))'").strip().splitlines()[-1]
 ok("and a tab echoes there", "r4c-42" in ctl("wait", "--tab", tabid, "--timeout", "60s", "--lines", "40", "^r4c-42$"))
-guests_open(); x, y = remove_of("10.0.2.2:2299"); adb("shell", "input", "tap", str(x), str(y)); wait("Remove 10.0.2.2:2299?"); shot("remove-question"); tap("Yes")
-gone("10.0.2.2:2299"); ok("Remove takes another guest", "10-0-2-2-2" not in active()[1], str(active()))
+hosts_open(); ok("the one that was left stays connected", find("Disconnect 10.0.2.2:2299", True) is not None, str(texts()))
+tap("10.0.2.2:2299"); gone("Add a machine"); await_dump(r"guests active=10-0-2-2-2 ")
+ok("its terminal is still there", f"tab {tab2} " in dump() and "terminal" in strip_kinds(), str(strip_kinds()))
+back(); ok("Back returns to the host the switch came from", active()[0] == "10-0-2-2", str(active()))
+tap("Overview"); time.sleep(1); shot("overview-hosts"); t = texts()
+ok("the overview names the other connected host", any("10.0.2.2:2299" in x for x in t), str(t))
+back(); ok("Back closes the overview where it was opened", active()[0] == "10-0-2-2", str(active()))
+remove("10.0.2.2:2299"); gone("10.0.2.2:2299")
+ok("Remove takes another guest", "10-0-2-2-2" not in active()[1], str(active()))
 ok("the active guest stayed", active()[0] == "10-0-2-2")
-x, y = remove_of("10.0.2.2:2298"); adb("shell", "input", "tap", str(x), str(y)); wait("Remove 10.0.2.2:2298?"); tap("Yes"); time.sleep(2)
+remove("10.0.2.2:2298"); time.sleep(2)
 ok("Remove takes the active guest, to the phone's", active() == ("local", "local"), str(active()))
 if find("Done", True) is not None: tap("Done")
 wait("Connect to a machine", True); ok("back at the card", True); shot("after-remove")

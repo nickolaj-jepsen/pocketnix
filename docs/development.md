@@ -159,7 +159,7 @@ adb shell rm -r /data/local/tmp/pn
 Debug builds can talk to an agent over TCP instead of booting a VM, so the UI
 runs on the Android emulator against a desktop agent. The address becomes a
 guest record, which the extra makes active (`""` goes back to the local guest),
-and Guests, behind the guest's row in ⋮, lists, edits and removes:
+and Hosts, behind the guest's row in ⋮, lists, edits and removes:
 
 ```bash
 nix run .#dev-agent
@@ -180,7 +180,7 @@ talks to an agent the way the app does (`pocketnix agent -h`).
 
 `scripts/emulator/run.sh` drives the real UI over uiautomator against a throwaway sshd
 and `nix run .#remote-agent`, which is the only place the add form, the fingerprint dialog, the
-Guests dialog, the tile and R8's login run. `--api 34` has no AVF, for the first screen's card
+Hosts sheet, the tile and R8's login run. `--api 34` has no AVF, for the first screen's card
 and the whole remote path; `--api 36` has the feature and no VM, for the setup form's way to a
 machine. Give it the APKs from `assembleDebug` and `assembleRelease`. It stops all it started.
 
