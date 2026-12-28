@@ -12,6 +12,9 @@ import android.util.Log
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 
+/** On the main activity's intent: opens the settings of the phone's VM. */
+const val EXTRA_VM_SETTINGS = "dev.nickolaj.pocketnix.extra.VM_SETTINGS"
+
 /**
  * Tells the user once when Android's memory limiter killed the app, and so the
  * VM (engine-avf/AGENTS.md, MemoryLimiter): to them it looks like an unexplained
@@ -52,15 +55,21 @@ object LimiterKills {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.app_alerts_channel), NotificationManager.IMPORTANCE_DEFAULT)
         )
-        val open = PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
+        // An identifier of its own, or this would be the other notices' PendingIntent, without the extra.
+        val settings = context.mainActivityNotice().putExtra(EXTRA_VM_SETTINGS, true).setIdentifier("vm-settings")
+        val open = PendingIntent.getActivity(context, 0, settings, PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle("Android stopped the VM")
             .setContentText(MESSAGE)
             .setStyle(Notification.BigTextStyle().bigText(MESSAGE))
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "Memory setting", open).build())
             .setAutoCancel(true)
             .build()
         manager.notify(NOTIFICATION_TAG, 0, n)
     }
+
+    /** Takes the notice away, which Android does for a tap on it but not on its button. */
+    fun dismiss(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_TAG, 0)
 }

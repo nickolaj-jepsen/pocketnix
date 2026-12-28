@@ -254,6 +254,13 @@ class AppUi(
     /** Opens the hosts sheet to switch, connect, disconnect, edit or add machines. */
     fun showGuests() = open.show(MENU_GUESTS) { dismiss -> ComposeContent { GuestsDialog(vm, dismiss) } }
 
+    fun showSettings() = open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } }
+
+    /** Opens the settings with the phone's VM in front, whose section they then have. */
+    fun showVmSettings() {
+        if (vm.active.guest.value is GuestRecord.Local || switchTo(GuestRecord.LOCAL_ID, connect = false)) showSettings()
+    }
+
     /** What the status sheet shows of the active guest now. */
     internal fun statusFacts(): StatusFacts {
         val guest = vm.active.guest.value
@@ -333,7 +340,7 @@ class AppUi(
             status = ::showStatus,
             showConsole = showConsole,
             guests = ::showGuests,
-            settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
+            settings = ::showSettings,
             reboot = { confirm(Question("Reboot ${vm.active.guest.value.name}?", everythingEnds(windowTitles())), "Reboot", vm::reboot) },
             restartBootMenu = ::askBootMenu,
             startBootMenu = { vm.start(bootMenu = true) },

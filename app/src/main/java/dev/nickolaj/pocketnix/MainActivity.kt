@@ -68,13 +68,17 @@ class MainActivity : ComponentActivity() {
         val root = vm.newShell { ShellRoot(this, AppShellHost.of(this, vm, lifecycleScope)) }
         shell = root
         setContentView(root)
-        if (isFresh(saved != null, intent.flags)) openWindow(intent)
+        if (isFresh(saved != null, intent.flags)) {
+            openWindow(intent)
+            openVmSettings(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openTab(intent)
         openWindow(intent)
+        openVmSettings(intent)
         guestNotificationOpened(intent)
         cameForward(intent)
     }
@@ -166,6 +170,14 @@ class MainActivity : ComponentActivity() {
         if (!guest.isNullOrEmpty() && guest != vm.active.guest.value.id && !vm.activate(guest)) return@guard
         val key = windowLink(extra, vm.active.guest.value.id)
         key?.let(s::goTo)
+    }
+
+    /** The notice about the VM's memory goes to its settings. Any app can send this too, so it does no more than that. */
+    private fun openVmSettings(intent: Intent) = guard("the VM's settings") {
+        if (!intent.getBooleanExtra(EXTRA_VM_SETTINGS, false)) return@guard
+        intent.removeExtra(EXTRA_VM_SETTINGS)
+        LimiterKills.dismiss(this)
+        vm.appUi.showVmSettings()
     }
 
     /** After the page that [intent] names has the focus. */

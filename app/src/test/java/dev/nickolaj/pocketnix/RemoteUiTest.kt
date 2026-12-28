@@ -77,6 +77,16 @@ class RemoteUiTest {
         rig.await("it gone on the remote") { MENU_UPDATES !in menuIds() }
     }
 
+    /** The notice about the VM's memory comes whichever machine is in front, whose settings have none to change. */
+    @Test
+    fun theVmsSettingsOpenOnTheVm() {
+        toDesk()
+        rig.onMain { rig.vm.appUi.showVmSettings() }
+        assertEquals(GuestRecord.LOCAL_ID, rig.vm.active.guest.value.id)
+        rig.await("the sheet") { rig.vm.ui.dialogs.value.any { it.id == MENU_SETTINGS } }
+        assertEquals("nothing starts it", VmState.Stopped, rig.local.state.value)
+    }
+
     private fun asksForJobs() = rig.vm.ui.banners.value.singleOrNull { it.id == BANNER_JOBS }
 
     private fun declare(vararg names: String) = rig.onMain { rig.vm.jobs.declared(names.map { GuestJob(it, charging = true, unmetered = false, intervalMs = 86_400_000, limitMs = 3_600_000) }) }
