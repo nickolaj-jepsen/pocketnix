@@ -16,6 +16,8 @@ import dev.nickolaj.pocketnix.core.Features
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.LinkFailure
+import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
@@ -224,7 +227,9 @@ internal class GuestSession(
         vmPhase(s, link, stop, late, answered, cfg?.hostname)
     }
 
-    val status: StateFlow<GuestStatus> = combine(phase, unset) { phase, unset -> GuestStatus(phase, boots = local, unset) }
+    private val linkFailure: Flow<LinkFailure?> = engine.flatMapLatest { (it as? RemoteLinkStatus)?.dialFailure ?: flowOf(null) }
+
+    val status: StateFlow<GuestStatus> = combine(phase, unset, linkFailure) { phase, unset, failure -> GuestStatus(phase, boots = local, unset, failure) }
         .stateIn(
             scope,
             SharingStarted.Eagerly,

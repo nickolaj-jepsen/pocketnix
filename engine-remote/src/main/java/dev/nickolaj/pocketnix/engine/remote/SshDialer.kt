@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.LinkFailure
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -220,8 +221,8 @@ internal class SshDialer(
     private val timeoutMs: Int,
     /** A connection failed in a way retrying can't fix: a [HostKeyRefused], [KeyNotAuthorized] or [NoSocketAnswer]. */
     private val onFatal: (IOException) -> Unit,
-    /** How the last dial went: why it failed, in the app's own words, or null. */
-    private val onDial: (String?) -> Unit = {},
+    /** How the last dial went: why it failed, or null. */
+    private val onDial: (LinkFailure?) -> Unit = {},
     /** What a record with no socket path asks the machine. */
     private val socketQuestion: String = SOCKET_QUESTION,
     /** How long the connection may be quiet before ssh asks after the machine. */
@@ -269,13 +270,16 @@ internal class SshDialer(
     }
 
     // Our words alone: a channel failure's message is the machine's.
-    private fun dialFailure(e: IOException): String = when {
+    private fun dialFailure(e: IOException): LinkFailure = when {
         // sshd sends the same reason for a socket no one serves and for forwarding it won't do.
-        e is OpenFailException -> "The ssh server on ${record.host} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?"
+        e is OpenFailException -> LinkFailure(
+            "The ssh server on ${record.host} won't connect to the agent. Is the agent running there, and is socket forwarding allowed (AllowTcpForwarding, DisableForwarding, this key's options)?",
+            "its ssh server won't connect to the agent"
+        )
 
-        e is NoClientKey -> "This phone's SSH key can't be used right now."
+        e is NoClientKey -> LinkFailure("This phone's SSH key can't be used right now.", "this phone's SSH key can't be used")
 
-        reached -> "Lost the connection to ${record.host}; still trying."
+        reached -> LinkFailure("Lost the connection to ${record.host}; still trying.", "lost the connection", systemWords(e))
 
         else -> connectFailure(record, e)
     }

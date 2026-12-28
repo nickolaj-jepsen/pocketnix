@@ -239,7 +239,7 @@ class WatchesTest {
         val port = ServerSocket(0).use { it.localPort }
         val id = add(port)
         rig.onMain { watches.resume() }
-        rig.await("the reason") { (state(id) as? WatchState.Unreachable)?.reason?.contains("$port") == true }
+        rig.await("the reason") { (state(id) as? WatchState.Unreachable)?.reason?.message?.contains("$port") == true }
         assertEquals("still trying", listOf(id), watches.running.value.map { it.id })
         val desk = machine(port = port)
         rig.onMain { rig.vm.retryNow() }

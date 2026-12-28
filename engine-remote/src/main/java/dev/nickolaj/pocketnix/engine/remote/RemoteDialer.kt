@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.AgentStream
 import dev.nickolaj.pocketnix.agent.TcpDialer
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.LinkFailure
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -24,9 +25,9 @@ interface RemoteDialer :
  * It goes by the record's pinned host key and asks nobody: an unpinned or changed one is fatal.
  *
  * [onDial] hears why the last dial failed, or null, and [onFatal] why retrying can't help, after which every dial fails.
- * Both are in the app's own words, and come on the dial's thread.
+ * Both come on the dial's thread.
  */
-fun watchDialer(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys, onDial: (String?) -> Unit, onFatal: (String) -> Unit): RemoteDialer? = when (record.transport) {
+fun watchDialer(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys, onDial: (LinkFailure?) -> Unit, onFatal: (LinkFailure) -> Unit): RemoteDialer? = when (record.transport) {
     GuestRecord.Transport.TCP -> if (debug) TcpWatchDialer(record, onDial) else null
 
     GuestRecord.Transport.SSH -> {
@@ -38,7 +39,7 @@ fun watchDialer(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys, onDia
             SSH_TIMEOUT_MS,
             onFatal = { e ->
                 d.close()
-                onFatal(watchEnd(record, e))
+                onFatal(if (e is HostKeyRefused) watchRefusal(record, e) else connectFailure(record, e, again = "Turning the watch off and on asks again."))
             },
             onDial = onDial,
             keepaliveS = TimeUnit.MILLISECONDS.toSeconds(WATCH_KEEPALIVE_MS).toInt()
@@ -47,13 +48,7 @@ fun watchDialer(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys, onDia
     }
 }
 
-private fun watchEnd(record: GuestRecord.Remote, e: IOException): String = if (e is HostKeyRefused) {
-    "${record.host}'s host key ${if (e.refusal.pinned == null) "isn't confirmed yet" else "changed"}. Switch to this machine once to check it."
-} else {
-    connectFailure(record, e, again = "Turning the watch off and on asks again.")
-}
-
-private class TcpWatchDialer(private val record: GuestRecord.Remote, private val onDial: (String?) -> Unit) : RemoteDialer {
+private class TcpWatchDialer(private val record: GuestRecord.Remote, private val onDial: (LinkFailure?) -> Unit) : RemoteDialer {
     private val tcp = TcpDialer(record.host, record.port)
 
     override fun dial(): AgentStream = try {

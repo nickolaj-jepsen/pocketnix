@@ -7,7 +7,6 @@ import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.cantStart
 import dev.nickolaj.pocketnix.gui.noAppsYet
 import dev.nickolaj.pocketnix.gui.splashStatus
-import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
 import dev.nickolaj.pocketnix.ui.statusText
 import org.junit.Assert.assertEquals
@@ -36,7 +35,7 @@ class GuestStatusTest {
 
     private fun surfaces(s: GuestStatus) = mapOf(
         "status line" to statusText(s),
-        "notification" to notificationText(s),
+        "line" to s.line,
         "tile" to tileSubtitle(s),
         "splash" to splashStatus("Foot", "laptop", s, guiEnabled = true, guiReady = true, LaunchState.Pending, guiOption = null).text
     )
@@ -47,7 +46,7 @@ class GuestStatusTest {
         assertEquals(where, says.word, status.short)
         assertEquals("tile in $where", says.word, tileSubtitle(status))
         val got = surfaces(status)
-        for (surface in listOf("status line", "notification")) {
+        for (surface in listOf("status line", "line")) {
             val text = got.getValue(surface)
             assertTrue("$surface in $where: $text", text.startsWith(says.word) && says.reason in text)
         }

@@ -262,11 +262,11 @@ internal fun stopLabel(guest: GuestRecord): String = if (guest is GuestRecord.Lo
 /** What a card says of [guest]: its state, and the reason or what its watch brings where there is one. */
 internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, watchState: WatchState?, sessions: List<String>?): String {
     val status = summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)
+    val up = summary?.connected == true
     return when {
-        status.withReason != status.short -> status.withReason
-        summary?.connected == true -> workspaceSubtitle(summary)
-        guest is GuestRecord.Remote && guest.watch -> "${status.short} · ${watchLine(watchState, sessions)}"
-        else -> status.short
+        guest is GuestRecord.Remote && guest.watch && !up -> watchedLine(status, watchState, sessions)
+        summary != null && up && status.line == status.short -> workspaceSubtitle(summary)
+        else -> status.line
     }
 }
 

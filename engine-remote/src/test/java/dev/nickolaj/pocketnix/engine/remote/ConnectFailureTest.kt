@@ -1,0 +1,56 @@
+package dev.nickolaj.pocketnix.engine.remote
+
+import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConnectFailureTest {
+    private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "10.0.2.2", 2397, "me", "", null)
+
+    private fun of(e: IOException) = connectFailure(desk, e)
+
+    /** As Android words them. */
+    @Test
+    fun theUsualCausesAreAFewWords() {
+        val dialing = "failed to connect to /10.0.2.2 (port 2397) from /10.0.2.16 (port 51720) after 15000ms"
+        val causes = mapOf(
+            ConnectException("$dialing: isConnected failed: ECONNREFUSED (Connection refused)") to "connection refused",
+            SocketTimeoutException(dialing) to "no answer",
+            ConnectException("$dialing: isConnected failed: ETIMEDOUT (Connection timed out)") to "no answer",
+            NoRouteToHostException("$dialing: isConnected failed: EHOSTUNREACH (No route to host)") to "host unreachable",
+            ConnectException("$dialing: connect failed: ENETUNREACH (Network is unreachable)") to "network unreachable",
+            UnknownHostException("Unable to resolve host \"desk.lan\": No address associated with hostname") to "name not found"
+        )
+        for ((e, words) in causes) {
+            assertEquals(words, of(e).short)
+            assertEquals("Can't reach 10.0.2.2:2397: $words", of(e).message)
+            assertEquals("whole, for a report", e.message, of(e).cause)
+        }
+    }
+
+    @Test
+    fun anyOtherIsToldAsTheSystemPutsIt() {
+        val f = of(IOException("Bad file descriptor"))
+        assertEquals("Can't reach 10.0.2.2:2397: Bad file descriptor", f.message)
+        assertNull("told already", f.cause)
+    }
+
+    @Test
+    fun whatNeedsThePersonIsShortInAList() {
+        fun refused(pinned: String?) = of(HostKeyRefused(HostKeyRefusal("desk", "10.0.2.2", 2397, pinned, "SHA256:new")))
+        assertEquals("host key not confirmed", refused(null).short)
+        assertTrue(refused(null).message, "SHA256:new" in refused(null).message)
+        assertEquals("host key changed", refused("SHA256:old").short)
+        val key = of(KeyNotAuthorized(IOException("publickey")))
+        assertEquals("it refused the app's SSH key", key.short)
+        assertTrue(key.message, "authorized_keys" in key.message)
+    }
+}

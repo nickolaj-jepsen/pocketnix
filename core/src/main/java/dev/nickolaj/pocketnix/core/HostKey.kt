@@ -24,10 +24,20 @@ interface HostKeyChecking {
     val refusedHostKey: StateFlow<HostKeyRefusal?>
 }
 
+/** Why a machine's agent can't be reached, in the app's own words but for [cause]. */
+data class LinkFailure(
+    /** In full, with what there is to do about it. */
+    val message: String,
+    /** In a few words, for a line in a list. */
+    val short: String = message,
+    /** What the system said, for a report. */
+    val cause: String? = null
+)
+
 /** An engine on another machine, which says why it can't reach that machine's agent. */
 interface RemoteLinkStatus {
-    /** Why the last dial failed, in the app's own words; null once one succeeds. */
-    val dialFailure: StateFlow<String?>
+    /** Why the last connect or dial failed; null once one succeeds, or after a stop. */
+    val dialFailure: StateFlow<LinkFailure?>
 
     /** The machine refused the app's own key at the last login. */
     val keyRefused: StateFlow<Boolean>

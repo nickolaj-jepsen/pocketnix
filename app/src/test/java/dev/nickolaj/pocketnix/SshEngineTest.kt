@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.agent.open
 import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
@@ -323,7 +324,7 @@ class SshEngineTest {
         // No agent on this path.
         val e = engine(fixture.record.copy(socketPath = fixture.record.socketPath + ".absent")).started()
         assertThrows(IOException::class.java) { e.dialer!!.dial() }
-        assertTrue(e.dialFailure.value, e.dialFailure.value!!.contains("agent"))
+        assertTrue("${e.dialFailure.value}", "agent" in e.dialFailure.value!!.message)
 
         val fine = engine().started()
         fine.dialer!!.dial().close()
@@ -337,7 +338,7 @@ class SshEngineTest {
             sshd.start()
             val e = engine(fixture.record.copy(port = sshd.port, hostKey = sshd.fingerprint())).started()
             assertThrows(IOException::class.java) { e.dialer!!.dial() }
-            assertTrue(e.dialFailure.value, e.dialFailure.value!!.contains("forwarding"))
+            assertTrue("${e.dialFailure.value}", "forwarding" in e.dialFailure.value!!.message)
         }
     }
 
@@ -525,7 +526,7 @@ class SshEngineTest {
     /** Its first dial makes the connection, as it has no engine to. */
     @Test
     fun aWatchDialerReconnectsAfterADrop() {
-        val dials = CopyOnWriteArrayList<String?>()
+        val dials = CopyOnWriteArrayList<LinkFailure?>()
         watchDialer(fixture.record, debug = false, fixture.keys, dials::add) { error("fatal: $it") }!!.use { d ->
             fun helloed() = runCatching { d.open(Protocol.hello(Wire.STREAM_WATCH, "test")).first }.getOrNull()
             val first = helloed()!!
@@ -543,7 +544,7 @@ class SshEngineTest {
     @Test
     fun aWatchDialerNeverPinsAndEndsAtARefusedKey() {
         for (pin in listOf(null, "SHA256:other")) {
-            val ended = CopyOnWriteArrayList<String>()
+            val ended = CopyOnWriteArrayList<LinkFailure>()
             watchDialer(fixture.record.copy(hostKey = pin), debug = false, fixture.keys, {}, ended::add)!!.use { d ->
                 repeat(2) { assertThrows(IOException::class.java) { d.dial() } }
                 assertEquals("told once, as it dials no more: $ended", 1, ended.size)
@@ -575,7 +576,7 @@ class SshEngineTest {
 
     @Test
     fun aWatchDialerOutlivesALoginCutShort() {
-        val ended = CopyOnWriteArrayList<String>()
+        val ended = CopyOnWriteArrayList<LinkFailure>()
         val keys = keysWith {
             // Silent first, so that the request is out and its answer is what the drop takes.
             fixture.sshd.freezeConnections(true)
@@ -586,7 +587,7 @@ class SshEngineTest {
         }
         watchDialer(fixture.record, debug = false, keys, {}, ended::add)!!.use { d ->
             assertThrows(IOException::class.java) { d.dial() }
-            assertEquals(emptyList<String>(), ended.toList())
+            assertEquals(emptyList<LinkFailure>(), ended.toList())
             d.dial().close()
         }
     }

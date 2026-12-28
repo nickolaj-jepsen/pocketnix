@@ -23,6 +23,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import dev.nickolaj.pocketnix.core.Knob
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.OpenDialogs
@@ -225,7 +226,7 @@ internal fun appBanners(
             add(Banner(BANNER_AGENT_LATE, "The VM started but isn't answering. The console shows what it's doing. If a change broke it, the boot menu starts an older generation.", listOfNotNull(console, UiAction("Boot menu", bootMenu), checkpoint?.let { UiAction("Checkpoint", it) }), tone = BannerTone.ERROR))
         } else {
             // The link may have dropped or the agent may not run; the engine knows when it has tried.
-            add(Banner(BANNER_AGENT_LATE, link.dialFailure ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction(ACTION_TRY_AGAIN, retry)), tone = BannerTone.ERROR))
+            add(Banner(BANNER_AGENT_LATE, link.dialFailure?.message ?: "Can't reach the agent on that machine. Is it running there, and the network up?", listOf(UiAction(ACTION_TRY_AGAIN, retry)), tone = BannerTone.ERROR))
         }
     }
 }
@@ -240,7 +241,7 @@ internal data class RemoteSignals(
     /** The machine refused the app's own key. */
     val keyRefused: Boolean = false,
     /** Why the last dial failed. */
-    val dialFailure: String? = null
+    val dialFailure: LinkFailure? = null
 )
 
 /** What [engine] says of its link; nothing for one without a link of its own. */

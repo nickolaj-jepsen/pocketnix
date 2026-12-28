@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.engine.remote.RemoteDialer
@@ -31,13 +32,13 @@ sealed interface WatchState {
     data object Up : WatchState
 
     /** The last dial failed, and another follows. */
-    data class Unreachable(val reason: String) : WatchState
+    data class Unreachable(val reason: LinkFailure) : WatchState
 
     /** Its agent knows no watch, so this one ended. */
     data object TooOld : WatchState
 
     /** Retrying can't help, so it ended. */
-    data class Failed(val reason: String) : WatchState
+    data class Failed(val reason: LinkFailure) : WatchState
 }
 
 /**
@@ -67,7 +68,7 @@ class Watches(
     private val connected: StateFlow<Set<String>>,
     private val restMs: Long = REST_MS,
     /** What reaches a remote, or null where this build can't; its callbacks are `watchDialer`'s, and may come on any thread. */
-    private val dialerTo: (GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit) -> RemoteDialer?
+    private val dialerTo: (GuestRecord.Remote, onDial: (LinkFailure?) -> Unit, onFatal: (LinkFailure) -> Unit) -> RemoteDialer?
 ) {
     private val watches = LinkedHashMap<String, Watch>()
     private var resumed = false
@@ -170,8 +171,8 @@ class Watches(
             WatchState.Connecting -> "connecting"
             WatchState.Up -> "up"
             WatchState.TooOld -> "too-old"
-            is WatchState.Unreachable -> "unreachable reason=${s.reason}"
-            is WatchState.Failed -> "failed reason=${s.reason}"
+            is WatchState.Unreachable -> "unreachable reason=${s.reason.message}"
+            is WatchState.Failed -> "failed reason=${s.reason.message}"
         }
         "watch ${r.id} state=$state"
     }
@@ -182,7 +183,7 @@ class Watches(
         private val scope = CoroutineScope(main.coroutineContext + SupervisorJob(main.coroutineContext[Job]))
         val channel = ControlChannel(scope, appVersion, keepaliveMs = WATCH_KEEPALIVE_MS, stream = Wire.STREAM_WATCH, maxSlowBackoffMs = MAX_BACKOFF_MS)
         private var dialer: RemoteDialer? = null
-        private var dialFailure: String? = null
+        private var dialFailure: LinkFailure? = null
 
         var state: WatchState = WatchState.Connecting
             private set
@@ -190,7 +191,7 @@ class Watches(
 
         fun start() {
             val d = dialerTo(record, { failure -> dialed(failure) }, { reason -> scope.launch { end(WatchState.Failed(reason)) } })
-                ?: return end(WatchState.Failed("This build can't reach ${record.name}."))
+                ?: return end(WatchState.Failed(LinkFailure("This build can't reach ${record.name}.", "this build can't reach it")))
             dialer = d
             notify.watch(record.id, channel, scope)
             // Before the start, and at once: the events have no replay, and the first come with the Hello.
@@ -201,7 +202,7 @@ class Watches(
             scope.launch { channel.link.collect { settle() } }
         }
 
-        private fun dialed(failure: String?) {
+        private fun dialed(failure: LinkFailure?) {
             scope.launch {
                 dialFailure = failure
                 settle()
@@ -210,7 +211,7 @@ class Watches(
 
         private fun settle() {
             when (val link = channel.link.value) {
-                is ControlChannel.Link.Refused -> return end(if (link.code == Wire.CODE_UNKNOWN_STREAM) WatchState.TooOld else WatchState.Failed("The agent refused: ${link.reason}"))
+                is ControlChannel.Link.Refused -> return end(if (link.code == Wire.CODE_UNKNOWN_STREAM) WatchState.TooOld else WatchState.Failed(LinkFailure("The agent refused: ${link.reason}", "refused: ${link.reason}")))
                 is ControlChannel.Link.Up -> state = WatchState.Up
                 ControlChannel.Link.Down -> state = dialFailure?.let(WatchState::Unreachable) ?: WatchState.Connecting
             }

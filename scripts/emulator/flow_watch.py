@@ -292,7 +292,7 @@ def prove(m):
     was = pid(); m.stop(); answer(p)
     soon("the agent killed: the watch says so", lambda: (m.state() or "").startswith("unreachable reason="), 30)
     says("and the service goes on trying", foreground() == ["VmService"] and watching(m), notice())
-    guests(); line = status(m); says("the line says why", ("won't connect to the agent" if m.listen.startswith("unix") else "Can't reach 10.0.2.2") in line, line); shot(f"watch-unreachable-{m.id}"); done(); home()
+    guests(); line = status(m); says("the line says why", ("won't connect to the agent" if m.listen.startswith("unix") else "connection refused") in line, line); shot(f"watch-unreachable-{m.id}"); done(); home()
     m.start()
     soon("the agent back: so is the watch", lambda: m.state() == "up", 60)
     soon("the question that ended with the agent is gone", lambda: not note(tag=tag, title="Still there?"), 15)
@@ -426,7 +426,7 @@ subprocess.run(["bash", f"{HERE}/machine.sh", "rekey"], check=True, env={k: v fo
 for p in old: os.kill(p, signal.SIGKILL)
 until("its host key changed: the watch fails", lambda: "host key changed" in (desk.state() or ""), 60)
 until("and the service ends", lambda: not foreground(), 20)
-guests(); line = status(desk); ok("the line says what to do", "Switch to this machine once" in line, line); shot("watch-changed-key"); done()
+guests(); line = status(desk); ok("the line says why", "host key changed" in line, line); shot("watch-changed-key"); done()
 untouched("and nothing is dialled again", desk)
 
 crashes = adb("logcat", "-d", "-b", "crash")

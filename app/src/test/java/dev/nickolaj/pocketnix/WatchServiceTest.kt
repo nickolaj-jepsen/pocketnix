@@ -46,7 +46,7 @@ class WatchServiceTest {
 
     private fun awaitOff(off: Boolean) = rig.await("a notice that's off: $off") { rig.vm.notice.value.off == off }
 
-    private val watched = NoticeHost("desk", "Desk", GuestStatus(VmPhase.Stopped, boots = false), watch = "notifications on")
+    private val watched = NoticeHost("desk", "Desk", GuestStatus(VmPhase.Stopped, boots = false), watched = "Disconnected · notifications on")
 
     @Test
     fun aWatchKeepsTheServiceWithEverythingStopped() {

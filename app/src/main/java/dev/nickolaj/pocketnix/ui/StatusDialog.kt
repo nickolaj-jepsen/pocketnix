@@ -52,6 +52,7 @@ internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildLi
     add("Host" to f.guest.name)
     add("Where" to where(f.guest, f.engineId))
     add("State" to statusText(f.status))
+    f.status.failure?.cause?.let { add("Cause" to it) }
     add(
         "Agent" to when (val link = f.link) {
             is ControlChannel.Link.Up -> "connected, version ${link.agentVersion}"

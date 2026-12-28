@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.ui
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.engine.Launched
 import org.junit.Assert.assertEquals
@@ -20,6 +21,14 @@ class StatusDetailsTest {
         val rows = statusDetails(StatusFacts(phone, GuestStatus(VmPhase.Failed(message), boots = true), "avf", ControlChannel.Link.Down)).toMap()
         assertEquals("Failed: $message", rows["State"])
         assertEquals("not connected", rows["Agent"])
+    }
+
+    @Test
+    fun aMachineOutOfReachHasTheSystemsWordsForAReport() {
+        val failure = LinkFailure("Can't reach 10.0.0.2:22: connection refused", "connection refused", "isConnected failed: ECONNREFUSED (Connection refused)")
+        val rows = statusDetails(StatusFacts(desktop, GuestStatus(VmPhase.Failed(failure.message), boots = false, failure = failure), "ssh", ControlChannel.Link.Down)).toMap()
+        assertEquals("Failed: Can't reach 10.0.0.2:22: connection refused", rows["State"])
+        assertEquals("isConnected failed: ECONNREFUSED (Connection refused)", rows["Cause"])
     }
 
     @Test

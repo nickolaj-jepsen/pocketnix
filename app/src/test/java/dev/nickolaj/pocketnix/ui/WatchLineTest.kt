@@ -3,17 +3,19 @@ package dev.nickolaj.pocketnix.ui
 import dev.nickolaj.pocketnix.WatchState
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The line under a host's name in the hosts sheet. */
 class WatchLineTest {
     private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "desk.lan", 22, "me", "", "SHA256:abc", watch = true)
 
-    private fun line(state: WatchState?, sessions: List<String>? = null, phase: VmPhase = VmPhase.Stopped, guest: GuestRecord = desk, connected: Boolean = false) = hostStatusLine(guest, WorkspaceSummary(guest.id, guest.name, local = false, GuestStatus(phase, boots = false), focused = true, connected = connected), state, sessions)
+    private val asleep = LinkFailure("Can't reach desk.lan:22: host unreachable", "host unreachable", "connect failed: EHOSTUNREACH (No route to host)")
+
+    private fun line(state: WatchState?, sessions: List<String>? = null, phase: VmPhase = VmPhase.Stopped, guest: GuestRecord = desk, connected: Boolean = false, failure: LinkFailure? = null) = hostStatusLine(guest, WorkspaceSummary(guest.id, guest.name, local = false, GuestStatus(phase, boots = guest is GuestRecord.Local, failure = failure), focused = true, connected = connected, pages = if (connected) 3 else 0), state, sessions)
 
     @Test
     fun withoutAWatchItsOnlyTheState() {
@@ -35,20 +37,28 @@ class WatchLineTest {
 
     @Test
     fun oneThatIsntSaysWhy() {
-        assertEquals("Disconnected · no notifications: the reason", line(WatchState.Unreachable("the reason")))
-        assertEquals("Disconnected · no notifications: the end", line(WatchState.Failed("the end")))
-        val old = line(WatchState.TooOld)
-        assertTrue(old, old.startsWith("Disconnected · no notifications: ") && "too old" in old)
+        assertEquals("Disconnected · no notifications: host unreachable", line(WatchState.Unreachable(asleep)))
+        assertEquals("No notifications: ${asleep.message}", watchDetail(WatchState.Unreachable(asleep), null))
+        assertEquals("Disconnected · no notifications: host unreachable", line(WatchState.Failed(asleep)))
+        assertEquals("Disconnected · no notifications: the agent there is too old", line(WatchState.TooOld))
+    }
+
+    /** The host's own reason is as good as the watch's, until the watch gets through. */
+    @Test
+    fun aHostThatFailedSaysSoOnce() {
+        fun failed(state: WatchState?, sessions: List<String>? = null) = line(state, sessions, VmPhase.Failed(asleep.message), failure = asleep)
+        assertEquals("Failed: host unreachable", failed(null))
+        assertEquals("Failed: host unreachable", failed(WatchState.Connecting))
+        assertEquals("Failed: host unreachable · no notifications", failed(WatchState.Unreachable(asleep)))
+        assertEquals("Failed · 2 terminals: shell, claude", failed(WatchState.Up, listOf("shell", "claude")))
     }
 
     @Test
-    fun aHostThatFailedSaysWhyWhateverItsWatchDoes() {
-        assertEquals("Failed: no route", line(WatchState.Up, listOf("shell"), VmPhase.Failed("no route")))
-        assertEquals("one that refuses is connected", "Refused: too old", line(null, phase = VmPhase.Refused("too old"), connected = true))
-    }
-
-    @Test
-    fun whileItsConnectedTheWatchHasNoWord() {
-        assertEquals("Connected", line(null, phase = VmPhase.Running("desk"), connected = true))
+    fun oneThatIsConnectedSaysWhatsWrongOrItsPages() {
+        fun connected(phase: VmPhase, guest: GuestRecord = desk, failure: LinkFailure? = null) = line(null, phase = phase, guest = guest, connected = true, failure = failure)
+        assertEquals("Connected · 3 pages", connected(VmPhase.Running("desk")))
+        assertEquals("Refused: too old", connected(VmPhase.Refused("too old")))
+        assertEquals("Not answering: host unreachable", connected(VmPhase.AgentLate, failure = asleep))
+        assertEquals("Not answering: see the console", connected(VmPhase.AgentLate, GuestRecord.Local("Phone VM", "avf")))
     }
 }

@@ -2,9 +2,10 @@ package dev.nickolaj.pocketnix.core
 
 /**
  * A guest as every status surface tells it: its [phase], and whether this phone [boots] it or only connects to it, which
- * decides the words. [unset] is of the phone's own VM: it has no disk yet, or the phone can't run one.
+ * decides the words. [unset] is of the phone's own VM: it has no disk yet, or the phone can't run one. [failure] is why
+ * the last dial of a machine failed, whose message a [VmPhase.Failed] has too.
  */
-data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolean = false) {
+data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolean = false, val failure: LinkFailure? = null) {
     /** The state in a word or two, the same on every surface. */
     val short: String
         get() = when (phase) {
@@ -34,7 +35,19 @@ data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolea
             VmPhase.Stopping -> if (boots) "Stopping" else "Disconnecting"
         }
 
-    /** [short] and, where there is one, the reason, which can be long. */
+    /** [short] and, where there is one, the reason in a few words, for a line in a list. */
+    val line: String
+        get() {
+            val why = when (phase) {
+                is VmPhase.Failed -> failure?.short ?: phase.message
+                is VmPhase.Refused -> phase.reason
+                VmPhase.AgentLate -> if (boots) "see the console" else failure?.short
+                else -> null
+            }
+            return if (why == null) short else "$short: $why"
+        }
+
+    /** [short] and, where there is one, the reason in full. */
     val withReason: String
         get() = when (phase) {
             is VmPhase.Failed -> "$short: ${phase.message}"

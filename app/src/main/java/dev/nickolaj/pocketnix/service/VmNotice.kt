@@ -18,9 +18,9 @@ data class VmNotice(
 /** The button [label], which stops host [id]. */
 data class HostStop(val id: String, val label: String)
 
-/** A host as the notification has it: [watch] is what a watch brings of a machine that's disconnected. */
-data class NoticeHost(val id: String, val name: String, val status: GuestStatus, val watch: String? = null) {
-    val line: String get() = listOfNotNull(name, notificationText(status), watch).joinToString(" · ")
+/** A host as the notification has it: [watched] is the state of a machine that's watched, with what that brings. */
+data class NoticeHost(val id: String, val name: String, val status: GuestStatus, val watched: String? = null) {
+    val line: String get() = "$name · ${watched ?: status.line}"
 }
 
 /**
@@ -69,6 +69,3 @@ internal fun hostText(notice: HostNoticeParcel?, name: String?, wake: String?): 
     val text = notice?.text ?: name?.let { "$it: running. Open pocketnix to reconnect" } ?: "The VM is starting"
     return if (wake == null) text else "$text\n$wake"
 }
-
-/** [status] in the notification's words. */
-fun notificationText(status: GuestStatus): String = if (status.boots && status.phase == VmPhase.AgentLate) "${status.short}: see the console" else status.withReason

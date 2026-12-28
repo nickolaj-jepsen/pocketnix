@@ -8,7 +8,6 @@ import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.splashStatus
-import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import dev.nickolaj.pocketnix.ui.statusText
@@ -70,9 +69,9 @@ class VmPhaseTest {
     @Test
     fun theNotificationSaysWhyAndTheTileOnlyThat() {
         val refused = local(VmPhase.Refused("too old"))
-        assertTrue(notificationText(refused).contains("too old"))
+        assertTrue(refused.line.contains("too old"))
         assertEquals("Refused", tileSubtitle(refused))
-        assertNotEquals(notificationText(local(VmPhase.Booting)), notificationText(local(VmPhase.AgentLate)))
+        assertNotEquals(local(VmPhase.Booting).line, local(VmPhase.AgentLate).line)
         assertNotEquals(tileSubtitle(local(VmPhase.Booting)), tileSubtitle(local(VmPhase.AgentLate)))
     }
 

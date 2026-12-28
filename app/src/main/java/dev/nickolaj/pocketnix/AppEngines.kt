@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobStorage
 import dev.nickolaj.pocketnix.core.KnobType
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.Visibility
 import dev.nickolaj.pocketnix.engine.VmEngine
 import dev.nickolaj.pocketnix.engine.avf.AvfEngine
@@ -99,7 +100,7 @@ internal class AppEngines(
     fun remote(record: GuestRecord.Remote): VmEngine = remoteEngine(record, debug, sshKeys)
 
     /** What reaches [record]'s agent for a watch: see [dev.nickolaj.pocketnix.engine.remote.watchDialer]. */
-    fun watchDialer(record: GuestRecord.Remote, onDial: (String?) -> Unit, onFatal: (String) -> Unit): RemoteDialer? = watchDialer(record, debug, sshKeys, onDial, onFatal)
+    fun watchDialer(record: GuestRecord.Remote, onDial: (LinkFailure?) -> Unit, onFatal: (LinkFailure) -> Unit): RemoteDialer? = watchDialer(record, debug, sshKeys, onDial, onFatal)
 
     companion object {
         /** The local record's engine while `guests.json` doesn't name one. */

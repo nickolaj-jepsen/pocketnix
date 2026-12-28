@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
@@ -181,7 +182,7 @@ class RemoteUiTest {
     fun aLateAgentNamesWhatTheDialFound() {
         val plain = banners(VmPhase.AgentLate, remote).single { it.id == BANNER_AGENT_LATE }.text
         assertFalse(plain, plain.contains("Connected"))
-        assertEquals("the engine's reason", banners(VmPhase.AgentLate, remote, RemoteSignals(dialFailure = "the reason")).single { it.id == BANNER_AGENT_LATE }.text, "the reason")
+        assertEquals("the engine's reason", banners(VmPhase.AgentLate, remote, RemoteSignals(dialFailure = LinkFailure("the reason", "why"))).single { it.id == BANNER_AGENT_LATE }.text, "the reason")
     }
 
     @Test

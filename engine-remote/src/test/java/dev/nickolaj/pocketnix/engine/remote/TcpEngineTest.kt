@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.engine.remote
 
 import android.content.ContextWrapper
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmSettings
@@ -45,10 +46,10 @@ class TcpEngineTest {
 
     @Test
     fun aWatchSaysWhatItsDialFound() {
-        val found = mutableListOf<String?>()
+        val found = mutableListOf<LinkFailure?>()
         val d = watchDialer(agent, debug = true, noKeys, found::add) { error("fatal: $it") }!!
         assertThrows(IOException::class.java) { d.dial() }
-        assertTrue("$found", found.last()!!.contains("${agent.port}"))
+        assertTrue("$found", "${agent.port}" in found.last()!!.message)
         ServerSocket(agent.port).use { d.dial().close() }
         assertNull(found.last())
     }

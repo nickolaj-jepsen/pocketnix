@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.HostKeyChecking
 import dev.nickolaj.pocketnix.core.HostKeyRefusal
+import dev.nickolaj.pocketnix.core.LinkFailure
 import dev.nickolaj.pocketnix.core.RemoteLinkStatus
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmState
@@ -45,8 +46,8 @@ class SshEngine(
     override val capabilities = EngineCapabilities.REMOTE
     override val agentLateMs = REMOTE_AGENT_LATE_MS
 
-    private val _dialFailure = MutableStateFlow<String?>(null)
-    override val dialFailure: StateFlow<String?> = _dialFailure.asStateFlow()
+    private val _dialFailure = MutableStateFlow<LinkFailure?>(null)
+    override val dialFailure: StateFlow<LinkFailure?> = _dialFailure.asStateFlow()
 
     private val _keyRefused = MutableStateFlow(false)
     override val keyRefused: StateFlow<Boolean> = _keyRefused.asStateFlow()
@@ -89,7 +90,7 @@ class SshEngine(
     }
 
     @Synchronized
-    private fun dialed(d: SshDialer, failure: String?) {
+    private fun dialed(d: SshDialer, failure: LinkFailure?) {
         if (current === d) _dialFailure.value = failure
     }
 
@@ -100,13 +101,17 @@ class SshEngine(
         current = null
         if (e is HostKeyRefused) _refusedHostKey.value = e.refusal
         _keyRefused.value = e is KeyNotAuthorized
-        _state.value = VmState.Failed(connectFailure(record, e))
+        val failure = connectFailure(record, e)
+        // Before the state, which is told with it.
+        _dialFailure.value = failure
+        _state.value = VmState.Failed(failure.message)
     }
 
     @Synchronized
     override fun forceStop() {
         current?.close()
         current = null
+        _dialFailure.value = null
         _state.value = VmState.Stopped
     }
 

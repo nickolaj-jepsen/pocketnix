@@ -17,7 +17,7 @@ import dev.nickolaj.pocketnix.service.vmNotice
 import dev.nickolaj.pocketnix.service.wakeHoldersOf
 import dev.nickolaj.pocketnix.service.wakeText
 import dev.nickolaj.pocketnix.service.withJob
-import dev.nickolaj.pocketnix.ui.watchLine
+import dev.nickolaj.pocketnix.ui.watchedLine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,12 +118,12 @@ internal class ServiceKeeper(
         val front = active.guest.value.id
         val up = active.upGuests.value
         val here = active.guests.value.filter { if (it is GuestRecord.Local) active.localState.value.up() && !localKeepsItself.value else it.id in up || (it.id == front && active.state.value.up()) }
-        fun host(g: GuestRecord, watch: String? = null) = NoticeHost(g.id, g.name, statuses.value[g.id] ?: GuestStatus(VmPhase.Stopped, boots = g is GuestRecord.Local), watch)
+        fun status(g: GuestRecord) = statuses.value[g.id] ?: GuestStatus(VmPhase.Stopped, boots = g is GuestRecord.Local)
         val notice = vmNotice(
-            here.map(::host),
+            here.map { NoticeHost(it.id, it.name, status(it)) },
             front,
             vmName = active.guests.value.first().name,
-            watched = watches.running.value.map { host(it, watchLine(watches.states.value[it.id], sessions = null)) },
+            watched = watches.running.value.map { NoticeHost(it.id, it.name, status(it), watchedLine(status(it), watches.states.value[it.id], sessions = null)) },
             work = diskWork(),
             job = jobs.hold.value
         )
