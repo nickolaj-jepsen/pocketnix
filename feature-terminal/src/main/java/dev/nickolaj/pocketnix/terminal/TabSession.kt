@@ -23,13 +23,18 @@ class TabSession internal constructor(
     /** What the person calls the guest; from any thread. */
     val hostName: () -> String = { SOME_HOST }
 ) {
-    private class Held(val tab: String, val read: Long)
+    private class Held(
+        val tab: String,
+        val read: Long,
+        /** The tab's model has the line that says its stream was lost. */
+        val told: Boolean
+    )
 
     // Streams end on their own threads; the rest comes from the main thread.
     private val lock = Any()
     private var stream: PtyBackend? = null
     private var streamDialer: AgentDialer? = null
-    private var held: Held? = existing?.let { Held(it, 0) }
+    private var held: Held? = existing?.let { Held(it, 0, told = false) }
     private var lastId = existing.orEmpty()
     private var closed = false
     private var cut = false
@@ -53,10 +58,13 @@ class TabSession internal constructor(
     /** Whether it's over though neither its program ended nor the person closed it: the agent lost it, can't keep one, or never started it. */
     val cutOff: Boolean get() = synchronized(lock) { cut }
 
-    /** The next stream, for the tab's model to run on: the held session's, from the bytes read of it, else a new session's. Null while the agent can't be reached. */
-    internal fun attach(): TerminalBackend? = attach(anew = false)
+    /**
+     * The next stream, for the tab's [model], if it has one yet, to run on: the held session's, from the bytes read of it,
+     * else a new session's. Null while the agent can't be reached.
+     */
+    internal fun attach(model: TerminalModel? = null): TerminalBackend? = attach(anew = false, model)
 
-    private fun attach(anew: Boolean): TerminalBackend? {
+    private fun attach(anew: Boolean, model: TerminalModel?): TerminalBackend? {
         val dialer = dialer() ?: return null
         return synchronized(lock) {
             val from = held.takeUnless { anew }
@@ -64,13 +72,15 @@ class TabSession internal constructor(
             cut = false
             stopped = false
             streamDialer = dialer
-            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, hostName, ::ended).also { stream = it }
+            // A full-screen program draws its own screen anew.
+            val again = CONNECTED_AGAIN.takeIf { from?.told == true && model?.alternateScreen == false }
+            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, again, onId, hostName, ::ended).also { stream = it }
         }
     }
 
     /** After a session that's over, a new one's stream, whose output the tab's [model] shows below what that left. Null as [attach]. */
     internal fun attachBelow(model: TerminalModel): TerminalBackend? {
-        val next = attach(anew = true) ?: return null
+        val next = attach(anew = true, model) ?: return null
         val below = TerminalBackend.below(model)
         return object : TerminalBackend by next {
             override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
@@ -85,7 +95,7 @@ class TabSession internal constructor(
             val s = stream ?: return
             stream = null
             lastId = if (end == PtyEnd.Gone) "" else s.agentTab
-            held = if (end.kept) Held(s.agentTab, s.received) else null
+            held = if (end.kept) Held(s.agentTab, s.received, told = true) else null
             cut = !end.kept && end !is PtyEnd.Exited && end !is PtyEnd.HungUp
             if (closed) takeHeld() else null
         }
@@ -124,5 +134,8 @@ class TabSession internal constructor(
     companion object {
         /** A guest's name where it isn't known. */
         const val SOME_HOST = "the host"
+
+        /** Follows the line of a lost stream ([PtyEnd.text]) once the session goes on. */
+        private const val CONNECTED_AGAIN = "\r\n[Connected again]\r\n"
     }
 }

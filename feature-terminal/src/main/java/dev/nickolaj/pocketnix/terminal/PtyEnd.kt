@@ -21,8 +21,7 @@ sealed interface PtyEnd {
 
     /** The link went under the session. */
     data class Lost(override val kept: Boolean) : PtyEnd {
-        override fun text(host: String) = "Connection to $host lost" +
-            (if (kept) ". This terminal comes back when the connection does, if it still runs there" else ", and this session with it") + enter()
+        override fun text(host: String) = "Connection to $host lost" + (if (kept) "" else ", and this session with it") + enter()
     }
 
     /** The agent no longer has the session a reattach named. */

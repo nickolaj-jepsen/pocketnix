@@ -20,6 +20,12 @@ class PtyEndTest {
         assertTrue(PtyEnd.Gone.text("desk").endsWith("press Enter to close"))
     }
 
+    /** It stays in the text above the session that goes on, at each loss. */
+    @Test
+    fun aLostLinksLineIsShort() {
+        assertEquals("Connection to desk lost - press Enter to try again", PtyEnd.Lost(kept = true).text("desk"))
+    }
+
     @Test
     fun aLostLinkAndAGoneSessionNameTheHost() {
         for (end in listOf(PtyEnd.Lost(true), PtyEnd.Lost(false), PtyEnd.Gone)) assertTrue("$end", "desk" in end.text("desk")!!)

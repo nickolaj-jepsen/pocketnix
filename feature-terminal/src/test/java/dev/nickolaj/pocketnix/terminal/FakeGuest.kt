@@ -66,8 +66,11 @@ internal class FakeGuest(
         features = features,
         answer = { hello ->
             when (hello.optString("stream")) {
-                Wire.STREAM_PTY -> mapOf("tab" to (answerWith ?: hello.optString("tab")).ifEmpty { tabIds[minOf(opened.getAndIncrement(), tabIds.lastIndex)] })
+                // From where it's asked to go on: this one dropped nothing.
+                Wire.STREAM_PTY -> mapOf("tab" to (answerWith ?: hello.optString("tab")).ifEmpty { tabIds[minOf(opened.getAndIncrement(), tabIds.lastIndex)] }, "offset" to hello.optLong("offset"))
+
                 Wire.STREAM_FONT -> mapOf("size" to font.size)
+
                 else -> emptyMap()
             }
         }

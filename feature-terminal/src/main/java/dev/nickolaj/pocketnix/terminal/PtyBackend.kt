@@ -26,6 +26,8 @@ class PtyBackend(
     private val command: String? = null,
     private val reattach: String? = null,
     private val offset: Long = 0,
+    /** Shown once the [reattach] worked, before what the session wrote meanwhile; null for nothing. */
+    private val again: String? = null,
     /** Told once [agentTab] holds the id of a session the agent started for this stream; on the stream's thread. */
     private val onId: () -> Unit = {},
     /** What [PtyEnd.text] calls the agent's host; on the stream's thread. */
@@ -123,7 +125,7 @@ class PtyBackend(
         // The agent's ring dropped bytes, or this tab shows none of the session yet: the replay doesn't join what the
         // model holds. A replay can start inside an escape sequence, which the model then reads as text: a known limit.
         var joining = reattach == null || received == offset
-        if (!joining) sink.onGap()
+        if (joining) again?.toByteArray()?.let { sink.onReplay(it, 0, it.size) } else sink.onGap()
         connected.countDown()
         // Closed while dialing: close()'s task, waiting for the stream, hangs it up.
         if (closed.get()) return PtyEnd.HungUp(kept = false)

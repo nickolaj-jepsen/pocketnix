@@ -145,6 +145,43 @@ class GuestSessionsTest {
         assertTrue(tab.model.running)
     }
 
+    @Test
+    fun aSessionThatGoesOnSaysSoBeforeItsOutput() {
+        val guest = guest(output = "out")
+        connect(guest)
+        val tab = opened(guest)
+        awaitShown(tab, "out")
+        lose(tab)
+        guest.live = listOf("s-1", "other")
+        linkUp()
+        awaitIds("s-1", "other")
+        harness.awaitTrue("the output of both") {
+            tab.drainOutput()
+            tab.model.transcript(TerminalModel.Screen.ACTIVE).lines().count { it == "out" } == 2
+        }
+        assertEquals(listOf("out", "[${PtyEnd.Lost(kept = true).text(TabSession.SOME_HOST)}]", "[Connected again]", "out"), transcript(tab).lines())
+        val other = harness.onHost { ptyTabs().last() }
+        awaitShown(other, "out")
+        assertEquals("nothing was lost here", listOf("out"), transcript(other).lines())
+    }
+
+    /** The program draws it anew, and what it holds of its lines would be off by ours. */
+    @Test
+    fun aFullScreenProgramGoesOnWithoutALineOfOurs() {
+        val guest = guest(output = "\u001b[?1049hthe editor")
+        connect(guest)
+        val tab = opened(guest)
+        awaitShown(tab, "the editor")
+        lose(tab)
+        assertSame(tab, harness.onHost { sessions.reopen(tab.id) })
+        guest.nextPty()
+        harness.awaitTrue("the output of both") {
+            tab.drainOutput()
+            tab.model.transcript(TerminalModel.Screen.ACTIVE).split("the editor").size == 3
+        }
+        assertFalse(transcript(tab), "Connected again" in transcript(tab))
+    }
+
     /** As when the phone changes networks: the old stream can take long to find out. */
     @Test
     fun aStreamThatEndsOnlyOnceTheNextLinkIsUpIsContinuedThenButNotAgainAndAgain() {

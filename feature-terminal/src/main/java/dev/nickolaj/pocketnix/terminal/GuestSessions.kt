@@ -92,7 +92,7 @@ class GuestSessions(
     fun reopen(id: Int): Tab? {
         val tab = tabs.all().firstOrNull { it.id == id && it.ended } ?: return null
         val kind = tab.kind as? Tab.Kind.Pty ?: return null
-        tab.session?.takeIf { it.mayRun }?.let { return tabs.resume(id, it.attach() ?: return null) }
+        tab.session?.takeIf { it.mayRun }?.let { return tabs.resume(id, it.attach(tab.model) ?: return null) }
         tab.session?.takeIf { !tab.model.alternateScreen }?.let { return tabs.resume(id, it.attachBelow(tab.model) ?: return null) }
         val session = session(kind)
         return tabs.reopen(id, session.attach() ?: return null, session)
@@ -188,14 +188,14 @@ class GuestSessions(
     }
 
     private fun keepOn(tab: Tab) {
-        if (kept) tab.session?.takeIf { it.canContinue }?.attach()?.let { tabs.resume(tab.id, it) }
+        if (kept) tab.session?.takeIf { it.canContinue }?.attach(tab.model)?.let { tabs.resume(tab.id, it) }
     }
 
     /** Continues each dropped tab on its session, or ends it as gone when [live] lacks that; how many continue. */
     private fun continueTabs(live: List<Live>): Int = tabs.all().count { tab ->
         val session = tab.session?.takeIf { tab.ended && it.canContinue } ?: return@count false
         val listed = live.any { it.tab == session.agentId }
-        val stream = (if (listed) session.attach() else session.gone()) ?: return@count false
+        val stream = (if (listed) session.attach(tab.model) else session.gone()) ?: return@count false
         tabs.resume(tab.id, stream) != null && listed
     }
 
