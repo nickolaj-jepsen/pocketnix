@@ -100,7 +100,7 @@ class ClipboardGrantTest {
         rig.awaitUp()
         rig.onMain {
             active.edit(lab.copy(host = "other.lan"))
-            val row = rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }
+            val row = rig.vm.settingsRows().single { it.knob.id == "clipboard.sync" }
             val form = KnobForm(rig.vm.settings)
             form.edit(row, true)
             form.save(listOf(row))

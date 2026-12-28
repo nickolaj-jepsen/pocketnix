@@ -456,7 +456,7 @@ class LocalVmLifecycle(
     private fun loopAdvice(attempt: Attempt) = if (attempt.boot?.launched?.cpus == 1) {
         "Pick an older generation in the boot menu."
     } else {
-        "Turn off \"$ALL_CORES_SETTING\" in Settings, or pick an older generation in the boot menu."
+        "Turn off \"$ALL_CORES_SETTING\" on the VM's page, or pick an older generation in the boot menu."
     }
 
     // Under the lock.
