@@ -72,18 +72,18 @@ class LocalEngineChoiceTest {
         rig.local.unmet = listOf("avf.feature")
         rig.onMain { rig.vm.readiness.check() }
         fun hosts() = rig.vm.workspaces.value.map { it.id }
-        rig.await("the verdict") { rig.vm.noHost }
+        rig.await("the verdict") { rig.vm.noHost.value }
         assertEquals("in front", listOf(GuestRecord.LOCAL_ID), hosts())
 
         val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.TCP, "127.0.0.1", 1, "", "", null)
         rig.onMain { rig.vm.active.add(desk) }
-        rig.await("a machine beside it") { hosts() == listOf(GuestRecord.LOCAL_ID, "desk") && !rig.vm.noHost }
+        rig.await("a machine beside it") { hosts() == listOf(GuestRecord.LOCAL_ID, "desk") && !rig.vm.noHost.value }
         rig.onMain { rig.vm.activate("desk", connect = false) }
         rig.await("the machine alone") { hosts() == listOf("desk") && rig.vm.hosts.value.map { it.id } == listOf("desk") }
         assertEquals("nothing to tell it from", emptyMap<String, String>(), rig.vm.hostNames.value)
 
         rig.onMain { rig.vm.active.remove("desk") }
-        rig.await("back on the VM") { hosts() == listOf(GuestRecord.LOCAL_ID) && rig.vm.noHost }
+        rig.await("back on the VM") { hosts() == listOf(GuestRecord.LOCAL_ID) && rig.vm.noHost.value }
     }
 
     /** The VM's page would only say that this phone can't run one. */
@@ -104,6 +104,18 @@ class LocalEngineChoiceTest {
         assertEquals("with no other left", GuestRecord.LOCAL_ID, front())
     }
 
+    /** Any app can ask for its page. */
+    @Test
+    fun aVmThePhoneCantRunHasNoSettingsToOpen() = rig().use { rig ->
+        rig.local.unmet = listOf("avf.feature")
+        rig.onMain {
+            rig.vm.readiness.checkLocal()
+            rig.vm.appUi.showGuests()
+            assertFalse(rig.vm.appUi.showVmSettings())
+        }
+        rig.await("what was open") { rig.vm.ui.dialogs.value.map { it.id } == listOf(MENU_GUESTS) }
+    }
+
     @Test
     fun aVmThePhoneCanRunStaysAHostWhileItsNotSetUp() = rig("avf").use { rig ->
         rig.local.unmet = listOf("avf.grant.manage", DiskImage.REQUIREMENT)
@@ -113,7 +125,7 @@ class LocalEngineChoiceTest {
             rig.vm.readiness.check()
         }
         rig.await("both") { rig.vm.workspaces.value.map { it.id to it.status.short } == listOf(GuestRecord.LOCAL_ID to "Not set up", "desk" to "Disconnected") }
-        assertFalse(rig.vm.noHost)
+        assertFalse(rig.vm.noHost.value)
         assertEquals("Desk", rig.vm.hostNames.value["desk"])
         assertEquals(setOf(GuestRecord.LOCAL_ID, "desk"), rig.vm.hostNames.value.keys)
     }

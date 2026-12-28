@@ -259,10 +259,11 @@ class RemoteUiTest {
 
     @Test
     fun sharedFoldersFollowARemotesFeaturesMap() {
-        assertTrue("a local guest's say so", showsHostFolders(true, null))
-        assertFalse("a remote not seen yet", showsHostFolders(false, null))
-        assertFalse("a remote's build leaves them out", showsHostFolders(false, mapOf(Wire.FEATURE_TERMINAL to 1)))
-        assertTrue(showsHostFolders(false, mapOf(Wire.FEATURE_HOST_FS to 1)))
+        assertTrue("a local guest's say so", showsHostFolders(SettingsPlace(local = true)))
+        assertFalse("a VM that can't run", showsHostFolders(SettingsPlace(local = true, runsVms = false)))
+        assertFalse("a remote not seen yet", showsHostFolders(SettingsPlace(local = false)))
+        assertFalse("a remote's build leaves them out", showsHostFolders(SettingsPlace(local = false, mapOf(Wire.FEATURE_TERMINAL to 1))))
+        assertTrue(showsHostFolders(SettingsPlace(local = false, mapOf(Wire.FEATURE_HOST_FS to 1))))
     }
 
     @Test

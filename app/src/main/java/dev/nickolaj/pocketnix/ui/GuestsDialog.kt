@@ -71,6 +71,9 @@ import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
 private const val MAX_PORT = 65_535
 internal const val CONNECT = "Connect to a machine"
 
+/** In place of a host, with neither a VM that can run nor a machine: see [Vm.noHost]. */
+internal const val NO_MACHINE = "No machine yet"
+
 // A keyboard's corrections would turn a host or user name into another one.
 private val ADDRESS_KEYBOARD = KeyboardOptions(autoCorrectEnabled = false)
 
@@ -110,7 +113,8 @@ internal fun EditHostDialog(vm: Vm, guest: GuestRecord, onDismiss: () -> Unit) {
 /** Every host with its state: a tap goes to it, and beside that are the button that starts or stops it and the way to its page. */
 @Composable
 fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
-    val guests by vm.hosts.collectAsState()
+    val hosts by vm.hosts.collectAsState()
+    val noHost by vm.noHost.collectAsState()
     val active by vm.active.guest.collectAsState()
     val workspaces by vm.workspaces.collectAsState()
     val watchStates by vm.watches.states.collectAsState()
@@ -138,7 +142,8 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                     Text("${it.name} couldn't be removed. Try again.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onErrorContainer)
                 }
             }
-            for (g in guests) {
+            if (noHost) Text(NO_MACHINE, Modifier.padding(4.dp), color = colors.onSurfaceVariant)
+            for (g in if (noHost) emptyList() else hosts) {
                 HostCard(
                     vm = vm,
                     guest = g,

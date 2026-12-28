@@ -39,7 +39,7 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
         .map { it.name }
         .stateIn(scope, SharingStarted.Eagerly, vm.active.guest.value.name)
     override val guestStatus: StateFlow<GuestStatus> get() = vm.status
-    override val noHost: Boolean get() = vm.noHost
+    override val noHost: Boolean get() = vm.noHost.value
     override val canNewTerminal: StateFlow<Boolean> = vm.status
         .map { it.phase is VmPhase.Running }
         .stateIn(scope, SharingStarted.Eagerly, vm.status.value.phase is VmPhase.Running)

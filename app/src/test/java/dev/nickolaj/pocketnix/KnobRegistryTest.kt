@@ -206,10 +206,11 @@ class KnobRegistryTest {
     }
 
     @Test
-    fun startAtBootIsTheVmsWhereThePhoneCanRunOne() {
-        assertEquals(SettingsSection.HOST, shown(SettingsPlace(local = true)).getValue("startOnBoot").section)
-        assertFalse("a machine's", "startOnBoot" in shown(SettingsPlace(local = false)))
-        assertFalse("no VM here", "startOnBoot" in shown(SettingsPlace(local = true, runsVms = false)))
+    fun whatIsTheVmsShowsWhereThePhoneCanRunOne() {
+        fun ofTheVm(place: SettingsPlace) = shown(place).filterValues { it.section == SettingsSection.HOST }.keys
+        assertEquals(setOf("memoryMb", "startOnBoot", "wakeLocks", "cpus", "network"), ofTheVm(SettingsPlace(local = true)))
+        assertEquals("a machine's", emptySet<String>(), ofTheVm(SettingsPlace(local = false)))
+        assertEquals("no VM here", emptySet<String>(), ofTheVm(SettingsPlace(local = true, runsVms = false)))
     }
 
     /** The knob itself takes a value before the features are known: see [KnobRegistry.guiBackend]. */

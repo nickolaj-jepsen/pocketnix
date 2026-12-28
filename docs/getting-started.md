@@ -335,7 +335,7 @@ Disconnect only closes the app's connection: what runs in its terminals goes on,
 come back when you connect again, as Enter in one of them does too, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
 Its [page](gui.md#a-hosts-page) has no Reboot, boot menu, console or System and updates, which
 are the phone's VM's. On a phone that can't run a VM, Hosts has your machines alone
-once you're on one.
+once you're on one, and says so while there's none.
 
 ### Notifications while disconnected
 

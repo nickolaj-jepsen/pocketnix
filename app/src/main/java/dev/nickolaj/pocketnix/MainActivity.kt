@@ -182,8 +182,7 @@ class MainActivity : ComponentActivity() {
     private fun openVmSettings(intent: Intent) = guard("the VM's settings") {
         if (!intent.getBooleanExtra(EXTRA_VM_SETTINGS, false)) return@guard
         intent.removeExtra(EXTRA_VM_SETTINGS)
-        LimiterKills.dismiss(this)
-        vm.appUi.showVmSettings()
+        if (vm.appUi.showVmSettings()) LimiterKills.dismiss(this)
     }
 
     /** The splash of an app that can't open sends the person to the launcher. */

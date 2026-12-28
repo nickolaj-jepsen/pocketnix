@@ -78,6 +78,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.ActionButton
 import dev.nickolaj.pocketnix.ui.BannerLine
 import dev.nickolaj.pocketnix.ui.GuestNeeds
+import dev.nickolaj.pocketnix.ui.NO_MACHINE
 
 /** The strip's last page: the guest's state and what it needs, new terminals, and the guest's apps. */
 @Composable
@@ -89,6 +90,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val status by vm.status.collectAsState()
     val guest by vm.active.guest.collectAsState()
     val workspaces by vm.workspaces.collectAsState()
+    val noHost by vm.noHost.collectAsState()
     val capabilities by vm.active.capabilities.collectAsState()
     val verdict by vm.readiness.verdict.collectAsState()
     val prompts by vm.ui.requirements.collectAsState()
@@ -133,16 +135,20 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             list = list
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                GuestLine(
-                    name = guest.name,
-                    header = header,
-                    animated = inFront,
-                    workspaces = workspaces,
-                    onSwitch = { id -> vm.appUi.switchTo(id) },
-                    onHosts = { vm.appUi.showGuests() },
-                    onOpen = { vm.appUi.showHost() },
-                    onStop = { vm.appUi.askStop() }
-                )
+                if (noHost) {
+                    Text(NO_MACHINE, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
+                } else {
+                    GuestLine(
+                        name = guest.name,
+                        header = header,
+                        animated = inFront,
+                        workspaces = workspaces,
+                        onSwitch = { id -> vm.appUi.switchTo(id) },
+                        onHosts = { vm.appUi.showGuests() },
+                        onOpen = { vm.appUi.showHost() },
+                        onStop = { vm.appUi.askStop() }
+                    )
+                }
                 GuestActions(header, inFront, { vm.start() }, { vm.appUi.askStop() }, console)
                 if (header.banners.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (b in header.banners) BannerLine(b) }
                 if (header.needs) Column { GuestNeeds(verdict, prompts, onConnect = { vm.appUi.addMachine() }.takeIf { setup !is ManagedFeature.Setup.Working }) }

@@ -41,6 +41,7 @@ adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActiv
 n = wait("Connect to a machine", True); time.sleep(1); shot("setup"); t = " | ".join(texts()); open(f"{E}/setup.txt", "w").write(t)
 ok("setup offers a machine", "Connect to a machine" in t)
 ok("setup says why", "can't run a VM" in t)
+ok("setup names no host", "No machine yet" in t and "Phone VM" not in t)
 ok("no grant step", "pm grant" not in t and "Grant " not in t)
 ok("no setup form", "Download and set up" not in t)
 

@@ -134,7 +134,7 @@ object KnobRegistry {
         KnobRow(keepScreenOn, "Keep the screen on in terminals", section = SettingsSection.TERMINAL),
         KnobRow(shellEdges, "Swipe from the sides to change page", useful = { !it.backGesture }),
         KnobRow(memoryMb, "Memory", localOnly = true),
-        KnobRow(startOnBoot, "Start the VM when the phone boots", localOnly = true, section = SettingsSection.HOST, useful = { it.runsVms }),
+        KnobRow(startOnBoot, "Start the VM when the phone boots", localOnly = true, section = SettingsSection.HOST),
         KnobRow(wakeLocks, "Let the VM keep the phone awake", localOnly = true, detail = "Its scheduled jobs need this too"),
         KnobRow(
             guiBackend,
@@ -202,9 +202,9 @@ data class SettingsPlace(
 
 /**
  * [knob]'s settings-dialog row. A [toggle] shows the knob as a switch, its
- * values (on, off); [localOnly] shows the row only for a guest on the phone,
- * as it sizes the VM there; [remoteOnly] only for a guest off it, as it says
- * what leaves the phone.
+ * values (on, off); [localOnly] shows the row only for a VM the phone can run,
+ * as it is about that; [remoteOnly] only for a guest off the phone, as it says
+ * what leaves it.
  */
 data class KnobRow<T : Any>(
     val knob: Knob<T>,
@@ -224,7 +224,7 @@ data class KnobRow<T : Any>(
 
 /** Those of these rows that show at [place], for a host whose knobs are [visible]. */
 fun List<KnobRow<*>>.shown(place: SettingsPlace, visible: (Knob<*>) -> Boolean): List<KnobRow<*>> = filter {
-    visible(it.knob) && (if (place.local) !it.remoteOnly else !it.localOnly) && it.useful(place)
+    visible(it.knob) && (if (place.local) !it.remoteOnly else !it.localOnly) && (place.runsVms || !it.localOnly) && it.useful(place)
 }
 
 fun Visibility.allows(ctx: VisibilityContext): Boolean = when (this) {

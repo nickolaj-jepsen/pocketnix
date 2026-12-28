@@ -98,6 +98,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val s = vm.active.forLocal
     val context = LocalContext.current
     val hosts by vm.hosts.collectAsState()
+    val noHost by vm.noHost.collectAsState()
     val inputs by s.visibilityChanges.collectAsState()
     val verdict by vm.readiness.local.collectAsState()
     val form = remember { KnobForm(s) }
@@ -112,7 +113,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         val place = SettingsPlace(local = true, runsVms = verdict !is Verdict.CantRunHere, backGesture = backGesture())
         val rows = remember(inputs, place) { vm.settingsRows(vm.localSession).shown(place, s::visible).groupBy { it.section } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            if (!vm.noHost) {
+            if (!noHost) {
                 Section("Hosts") {
                     hosts.forEachIndexed { i, g ->
                         if (i > 0) RowDivider()
@@ -298,10 +299,10 @@ private fun MemorySlider(row: KnobRow<*>, detail: String?, field: String, beside
 }
 
 /**
- * Whether shared folders can be offered: a local guest gets them as asked, an old
- * agent saying why not; a remote's agent runs as a user, so only its own [features] map (the last seen) can promise them.
+ * Whether shared folders can be offered: the phone's VM gets them as asked, an old
+ * agent saying why not; a remote's agent runs as a user, so only the [SettingsPlace.features] it was last seen with can promise them.
  */
-internal fun showsHostFolders(local: Boolean, features: Map<String, Int>?): Boolean = local || features?.serves(Wire.FEATURE_HOST_FS) == true
+internal fun showsHostFolders(place: SettingsPlace): Boolean = if (place.local) place.runsVms else place.features?.serves(Wire.FEATURE_HOST_FS) == true
 
 /**
  * A sheet's fields: each row's as edited, else as stored, so the rows may

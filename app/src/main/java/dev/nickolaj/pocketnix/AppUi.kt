@@ -313,11 +313,17 @@ class AppUi(
         show(DIALOG_HOST) { back, close -> ComposeContent { key(id) { HostPage(vm, s, at, close, back) } } }
     }
 
-    /** Opens the page of the phone's VM at its memory, which its notice of being killed for that leads to. */
-    fun showVmSettings() {
+    /**
+     * Opens the page of the phone's VM at its memory, which its notice of being killed for that leads to.
+     *
+     * @return false where the phone can't run a VM, which has nothing to set then
+     */
+    fun showVmSettings(): Boolean {
+        if (vm.readiness.local.value is Verdict.CantRunHere) return false
         // It comes from outside the app, whatever shows there: over a sheet it would be under it.
         open.close()
         showHost(GuestRecord.LOCAL_ID, at = KnobRegistry.memoryMb)
+        return true
     }
 
     internal fun showFolders(s: GuestSession) = show(DIALOG_FOLDERS) { back, close -> ComposeContent { SharedFoldersDialog(s.parts.hostFs, s.record.value.name, close, back) } }

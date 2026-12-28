@@ -530,7 +530,8 @@ class Vm internal constructor(
     }
 
     /** [hosts] holds nothing but a VM that this phone can't run. */
-    val noHost: Boolean get() = readiness.local.value is Verdict.CantRunHere && hosts.value.none { it is GuestRecord.Remote }
+    val noHost: StateFlow<Boolean> = combine(active.guests, readiness.local, ::none)
+        .stateIn(scope, SharingStarted.Eagerly, none(active.guests.value, readiness.local.value))
 
     override fun startIfReady(): List<Requirement> = readiness.check().unmet.also { if (it.isEmpty()) start() }
 
@@ -677,6 +678,8 @@ class Vm internal constructor(
         const val CHECKPOINT_HOLDER = "checkpoint"
 
         fun choices(all: List<GuestRecord>, focused: GuestRecord, local: Verdict): List<GuestRecord> = if (local is Verdict.CantRunHere && focused !is GuestRecord.Local) all.filter { it !is GuestRecord.Local } else all
+
+        fun none(all: List<GuestRecord>, local: Verdict): Boolean = local is Verdict.CantRunHere && all.none { it is GuestRecord.Remote }
 
         fun names(all: List<GuestRecord>, local: Verdict): Map<String, String> = all.filter { it !is GuestRecord.Local || local !is Verdict.CantRunHere }
             .takeIf { it.size > 1 }.orEmpty().associate { it.id to it.name }
