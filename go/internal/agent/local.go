@@ -206,29 +206,78 @@ func (u *Updater) localFetch(c UpdatesConfig, o Options, path string) error {
 	return u.runArgv(fetchTimeout, nil, u.throttled(c.managed, "", u.NixStore, "--realise", lc.drv))
 }
 
-// localSwitched moves the flake to what was switched to: the pinned
-// release in flake.nix, and the lock file.
-func (u *Updater) localSwitched(c UpdatesConfig) error {
+// moveFlake moves the flake to what the last check evaluated: its release in
+// flake.nix, and the lock file. A failure is only logged: the next check that
+// finds the system up to date tries again (followPin).
+func (u *Updater) moveFlake(c UpdatesConfig) {
 	u.mu.Lock()
 	lc := u.local
-	u.local = nil
 	u.mu.Unlock()
-	m := c.managed
 	if lc != nil && lc.pin != "" {
-		p := filepath.Join(m.Flake, "flake.nix")
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		b = pinLine.ReplaceAll(b, []byte("${1}"+lc.pin+"${3}"))
-		if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
-			return err
-		}
-		if err := os.Rename(p+".tmp", p); err != nil {
-			return err
+		if err := writePin(c.managed.Flake, lc.pin); err != nil {
+			u.logf("flake.nix wasn't moved to %s: %v", lc.pin, err)
+			return
 		}
 	}
-	return u.runArgv(evalTimeout, nil, u.throttled(m, "", u.Nix, nixArgs("flake", "lock", "path:"+m.Flake)...))
+	u.lockFlake(c.managed)
+}
+
+// followPin brings a flake left behind the running system, which is release
+// pin's, up to it. The lock file too, which root owns: a nixos-rebuild run as
+// the user can't. It leaves a flake alone that names no release or a newer one.
+func (u *Updater) followPin(m *ManagedConfig, pin string) {
+	b, err := os.ReadFile(filepath.Join(m.Flake, "flake.nix"))
+	if err != nil {
+		u.logf("%v", err)
+		return
+	}
+	l := pinLine.FindSubmatch(b)
+	if l == nil || !semver.MatchString(pin) || !semver.Match(l[2]) {
+		return
+	}
+	switch old := string(l[2]); compareReleases(old, pin) {
+	case 1:
+		return
+	case -1:
+		if err := writePin(m.Flake, pin); err != nil {
+			u.logf("flake.nix wasn't moved to %s: %v", pin, err)
+			return
+		}
+		u.logf("moved flake.nix from %s to %s, the running system's release", old, pin)
+	}
+	u.lockFlake(m)
+}
+
+func (u *Updater) lockFlake(m *ManagedConfig) {
+	if err := u.runArgv(evalTimeout, nil, u.throttled(m, "", u.Nix, nixArgs("flake", "lock", "path:"+m.Flake)...)); err != nil {
+		u.logf("the flake's lock wasn't updated: %v", err)
+	}
+}
+
+// compareReleases orders two versions that semver matches.
+func compareReleases(a, b string) int {
+	parts := func(v string) (n []int) {
+		for p := range strings.SplitSeq(v, ".") {
+			i, _ := strconv.Atoi(p)
+			n = append(n, i)
+		}
+		return n
+	}
+	return slices.Compare(parts(a), parts(b))
+}
+
+// writePin sets the release flake.nix pins, if it pins one.
+func writePin(flake, pin string) error {
+	p := filepath.Join(flake, "flake.nix")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	b = pinLine.ReplaceAll(b, []byte("${1}"+pin+"${3}"))
+	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(p+".tmp", p)
 }
 
 // pinOverride returns the --override-input that evaluates the flake at

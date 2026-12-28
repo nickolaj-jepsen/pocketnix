@@ -215,6 +215,34 @@ func TestUpdateFromBuildHost(t *testing.T) {
 	}
 }
 
+// A nixos-rebuild from a tab or a desktop, which tells the agent nothing: what
+// a check found for the system before it isn't offered over the new one.
+func TestUpdateForgetsACheckOfAnotherSystem(t *testing.T) {
+	g := newFakeGuest(t)
+	ctl := startUpdates(t, g, buildHost)
+	g.answer(t, g.systems[1])
+	if u, err := ctl.Run(ctl.UpdateCheck); err != nil || u.Available != g.systems[1] {
+		t.Fatalf("check: %v, available %q", err, u.Available)
+	}
+	other := filepath.Join(g.store, strings.Repeat("c", 32)+"-nixos-system-phone-26.05.3")
+	for _, top := range []string{g.systems[1], other} {
+		must(t, os.MkdirAll(top, 0o755))
+		must(t, os.Remove(g.current))
+		must(t, os.Symlink(top, g.current))
+		if err := ctl.RefreshUpdates(); err != nil {
+			t.Fatal(err)
+		}
+		u, err := ctl.WaitUpdates(func(u protocol.Updates) bool { return u.Current == top })
+		if err != nil || u.Available != "" || u.Source != "" {
+			t.Errorf("running %s: %v, available %q from %q", top, err, u.Available, u.Source)
+		}
+		// The app takes nothing available with a time for "up to date", which holds only for the one it found.
+		if checked := u.CheckedAt != 0; checked != (top == g.systems[1]) {
+			t.Errorf("running %s: checked is %v", top, checked)
+		}
+	}
+}
+
 func TestUpdateUpToDate(t *testing.T) {
 	g := newFakeGuest(t)
 	ctl := startUpdates(t, g, buildHost)

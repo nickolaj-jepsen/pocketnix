@@ -41,7 +41,8 @@ type Updates struct {
 	Source    string `json:"source,omitempty"`
 	// Plan is what applying Available costs, for the local source only.
 	Plan *Plan `json:"plan,omitempty"`
-	// CheckedAt is when the last check finished, in Unix seconds.
+	// CheckedAt is when the last check finished, in Unix seconds. Absent when
+	// a system runs that the check says nothing about.
 	CheckedAt int64 `json:"checkedAt,omitempty"`
 	// Error is why the last operation failed; cleared when the next starts.
 	Error string `json:"error,omitempty"`

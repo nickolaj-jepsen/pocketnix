@@ -63,6 +63,8 @@ type Updater struct {
 	op        int
 	available string
 	source    string
+	// checkedOn is the system that ran at that check.
+	checkedOn string
 	checkedAt time.Time
 	err       string
 	errCode   string
@@ -188,6 +190,7 @@ func (u *Updater) State() protocol.Updates {
 	if !u.checkedAt.IsZero() {
 		st.CheckedAt = u.checkedAt.Unix()
 	}
+	checkedOn := u.checkedOn
 	u.mu.Unlock()
 	if st.Sources == nil {
 		st.Sources = []string{}
@@ -197,6 +200,14 @@ func (u *Updater) State() protocol.Updates {
 	}
 	st.Current = resolve(u.Current)
 	st.Booted = resolve(u.Booted)
+	if st.Current != checkedOn {
+		// Another system runs since the check (a nixos-rebuild, a rollback, or a switch that failed late).
+		// The check says nothing about it, unless it's the one the check found.
+		if st.Current != st.Available {
+			st.CheckedAt = 0
+		}
+		st.Available, st.Source, st.Plan = "", "", nil
+	}
 	st.Generations = u.generations(st.Current, st.Booted)
 	return st
 }
@@ -246,17 +257,20 @@ func (u *Updater) Apply(o Options) error {
 		if err := u.cmd(envTimeout, u.NixEnv, "-p", u.Profile, "--set", path); err != nil {
 			return err
 		}
+		u.setState(protocol.UpdateSwitching)
+		if src == protocol.SourceLocal {
+			// Before the switch, which can fail with the new system running (a failed unit is enough):
+			// a flake still on the old release would have the next nixos-rebuild go back to it.
+			u.moveFlake(c)
+		}
 		if err := u.switchTo(path); err != nil {
 			return err
 		}
 		u.mu.Lock()
-		u.available, u.source = "", ""
+		u.available, u.source, u.local, u.checkedOn = "", "", nil, path
 		u.mu.Unlock()
 		// The switch worked: what fails after it is logged, not the operation's error.
 		if src == protocol.SourceLocal {
-			if err := u.localSwitched(c); err != nil {
-				u.logf("switched, but the flake's lock wasn't updated: %v", err)
-			}
 			// Before the prune, so what the packages leave behind is collected with the rest.
 			u.upgradePackages(c)
 		}
@@ -426,7 +440,7 @@ func (u *Updater) check(c UpdatesConfig, o Options) (path, source string, err er
 		}
 		current := resolve(u.Current)
 		u.mu.Lock()
-		u.checkedAt = time.Now()
+		u.checkedAt, u.checkedOn = time.Now(), current
 		if p == current {
 			u.available, u.source = "", ""
 		} else {
@@ -435,6 +449,10 @@ func (u *Updater) check(c UpdatesConfig, o Options) (path, source string, err er
 		u.mu.Unlock()
 		if p == current {
 			u.logf("%s: up to date (%s)", src, p)
+			if src == protocol.SourceLocal {
+				// The running system is this release's, whatever flake.nix still says.
+				u.followPin(c.managed, o.Pin)
+			}
 			return "", src, nil
 		}
 		u.logf("%s: %s is available", src, p)

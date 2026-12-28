@@ -67,7 +67,10 @@ build)
     cat $dir/dryrun >&2 2>/dev/null || true ;;
   *) cat $dir/built ;;
   esac ;;
-flake) [ "$2" = lock ] && echo locked > %[2]s/flake.lock ;;
+flake)
+  while [ -e $dir/lock-waits ]; do touch $dir/locking; sleep 0.02; done
+  [ -e $dir/lock-fails ] && { echo "error: unable to download" >&2; exit 1; }
+  [ "$2" = lock ] && echo locked > %[2]s/flake.lock ;;
 profile)
   sub=$2; shift 2
   list=$dir/profile
@@ -113,6 +116,7 @@ esac
 p=$2
 case "$3" in
 --set)
+  [ -e %[2]s/set-fails ] && { echo "error: No space left on device" >&2; exit 1; }
   n=$(ls %[1]s | sed -n 's/^system-\([0-9]*\)-link$/\1/p' | sort -n | tail -n1)
   n=$((n + 1))
   ln -s "$4" "$p-$n-link" && ln -sfn "$p-$n-link" "$p" ;;
@@ -124,7 +128,7 @@ case "$3" in
   for n; do rm "$p-$n-link"; done ;;
 *) exit 2 ;;
 esac
-`, filepath.Dir(g.profile)))
+`, filepath.Dir(g.profile), g.dir))
 	// The managed systems switch and install their boot loader.
 	for _, top := range g.systems {
 		g.script(t, filepath.Join(top, "bin", "switch-to-configuration"), fmt.Sprintf(`
@@ -141,6 +145,16 @@ esac
 func (g *managedGuest) write(t *testing.T, name, s string) {
 	t.Helper()
 	must(t, os.WriteFile(filepath.Join(g.dir, name), []byte(s+"\n"), 0o644))
+}
+
+// pin is the pocketnix release flake.nix names.
+func (g *managedGuest) pin(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(g.flake, "flake.nix"))
+	must(t, err)
+	_, rest, _ := strings.Cut(string(b), "pocketnix/v")
+	pin, _, _ := strings.Cut(rest, `"`)
+	return pin
 }
 
 func (g *managedGuest) read(t *testing.T, name string) string {
@@ -293,6 +307,9 @@ func TestManagedRebuild(t *testing.T) {
 	if u.Current != g.systems[0] {
 		t.Fatalf("a blocked apply switched to %s", u.Current)
 	}
+	if pin := g.pin(t); pin != "0.1.0" {
+		t.Errorf("a blocked apply moved flake.nix to %s", pin)
+	}
 
 	u, err = ctl.Run(func() error { return ctl.UpdateApplyWith("0.2.0", true) })
 	if err != nil {
@@ -304,11 +321,127 @@ func TestManagedRebuild(t *testing.T) {
 	if evals := strings.Count(g.read(t, "evals"), "drvPath"); evals != 1 {
 		t.Errorf("evaluated %d times; the apply should reuse the check", evals)
 	}
-	if b, _ := os.ReadFile(filepath.Join(g.flake, "flake.nix")); !strings.Contains(string(b), `pocketnix/v0.2.0"`) {
-		t.Errorf("flake.nix isn't pinned to 0.2.0:\n%s", b)
+	if pin := g.pin(t); pin != "0.2.0" {
+		t.Errorf("flake.nix pins %s, want 0.2.0", pin)
 	}
 	if _, err := os.Stat(filepath.Join(g.flake, "flake.lock")); err != nil {
 		t.Errorf("no lock file after the switch: %v", err)
+	}
+}
+
+// switch-to-configuration exits 4 when a unit failed, with the new system
+// running: the flake must build that one, or a nixos-rebuild goes back.
+func TestManagedFlakeFollowsASwitchWithAFailedUnit(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	g.write(t, "dryrun", "")
+	g.script(t, filepath.Join(g.systems[1], "bin", "switch-to-configuration"), fmt.Sprintf(`
+ln -sfn %s %s
+echo "warning: the following units failed: foo.service" >&2
+exit 4
+`, g.systems[1], g.current))
+	u, err := ctl.Run(func() error { return ctl.UpdateApplyWith("0.2.0", false) })
+	if err == nil || u.Current != g.systems[1] {
+		t.Fatalf("apply: err %v, current %q; want a failure with the new system running", err, u.Current)
+	}
+	if pin := g.pin(t); pin != "0.2.0" {
+		t.Errorf("flake.nix pins %s, want the running system's 0.2.0", pin)
+	}
+	if _, err := os.Stat(filepath.Join(g.flake, "flake.lock")); err != nil {
+		t.Errorf("no lock file: %v", err)
+	}
+	if u.Available != "" || u.Plan != nil {
+		t.Errorf("the running system is still offered: available %q, plan %+v", u.Available, u.Plan)
+	}
+}
+
+// A guest whose flake was left on an older release than its system's.
+func TestManagedCheckMovesALaggingFlake(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	must(t, os.Remove(g.current))
+	must(t, os.Symlink(g.systems[1], g.current))
+	u, err := ctl.Run(func() error { return ctl.UpdateCheckPin("0.2.0") })
+	if err != nil || u.Available != "" {
+		t.Fatalf("check: %v, available %q (log %q)", err, u.Available, u.Log)
+	}
+	if pin := g.pin(t); pin != "0.2.0" {
+		t.Errorf("flake.nix pins %s, want the running system's 0.2.0", pin)
+	}
+}
+
+// An up-to-date check brings the lock along even when an earlier try failed.
+func TestManagedCheckRetriesTheLock(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	must(t, os.Remove(g.current))
+	must(t, os.Symlink(g.systems[1], g.current))
+	lock := filepath.Join(g.flake, "flake.lock")
+	g.write(t, "lock-fails", "")
+	if u, err := ctl.Run(func() error { return ctl.UpdateCheckPin("0.2.0") }); err != nil {
+		t.Fatalf("check with a failing lock: %v (log %q)", err, u.Log)
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Fatal("the lock didn't fail")
+	}
+	must(t, os.Remove(filepath.Join(g.dir, "lock-fails")))
+	if u, err := ctl.Run(func() error { return ctl.UpdateCheckPin("0.2.0") }); err != nil {
+		t.Fatalf("check: %v (log %q)", err, u.Log)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("no lock file after the second check: %v", err)
+	}
+}
+
+// Whoever moved flake.nix past the app's release means to rebuild to it.
+func TestManagedCheckLeavesANewerFlake(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	must(t, os.Remove(g.current))
+	must(t, os.Symlink(g.systems[1], g.current))
+	flake := filepath.Join(g.flake, "flake.nix")
+	b, err := os.ReadFile(flake)
+	must(t, err)
+	must(t, os.WriteFile(flake, []byte(strings.Replace(string(b), "v0.1.0", "v0.10.0", 1)), 0o644))
+	if u, err := ctl.Run(func() error { return ctl.UpdateCheckPin("0.2.0") }); err != nil || u.Available != "" {
+		t.Fatalf("check: %v, available %q (log %q)", err, u.Available, u.Log)
+	}
+	if pin := g.pin(t); pin != "0.10.0" {
+		t.Errorf("the check moved flake.nix to %s", pin)
+	}
+}
+
+// Without the new system in the profile, the flake stays on the old one's release.
+func TestManagedFlakeStaysWhenTheProfileDoes(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	g.write(t, "dryrun", "")
+	g.write(t, "set-fails", "")
+	u, err := ctl.Run(func() error { return ctl.UpdateApplyWith("0.2.0", false) })
+	if err == nil || u.Current != g.systems[0] {
+		t.Fatalf("apply: err %v, current %q; want a failure on the old system", err, u.Current)
+	}
+	if pin := g.pin(t); pin != "0.1.0" {
+		t.Errorf("flake.nix pins %s, want the running system's 0.1.0", pin)
+	}
+}
+
+// By the time the flake moves, the update is past cancelling.
+func TestManagedFlakeMoveCantBeCancelled(t *testing.T) {
+	g := newManagedGuest(t)
+	ctl, _ := startManaged(t, g)
+	g.write(t, "dryrun", "")
+	g.write(t, "lock-waits", "")
+	before, _ := ctl.Updates()
+	must(t, ctl.UpdateApplyWith("0.2.0", false))
+	eventually(t, "lock", func() bool { _, err := os.Stat(filepath.Join(g.dir, "locking")); return err == nil })
+	if err := ctl.UpdateCancel(); err == nil {
+		t.Error("cancelled an update that had moved the flake")
+	}
+	must(t, os.Remove(filepath.Join(g.dir, "lock-waits")))
+	u, err := ctl.WaitUpdates(func(u protocol.Updates) bool { return u.Op > before.Op && u.State == protocol.UpdateIdle })
+	if err != nil || u.Error != "" || u.Current != g.systems[1] {
+		t.Errorf("after the lock: %v %q, current %q", err, u.Error, u.Current)
 	}
 }
 
