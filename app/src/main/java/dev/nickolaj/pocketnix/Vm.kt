@@ -238,7 +238,7 @@ class Vm internal constructor(
         KnobRow(engineKnob, "Engine of the VM", localOnly = true, section = SettingsSection.DEVELOPER, choiceLabels = ENGINE_LABELS)
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */
-    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), localSession.parts.localManaged, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }
+    val checkpoints: Checkpoints = Checkpoints(active, Checkpoint(app.filesDir, diskFs), localSession.parts.managed, scope, ::checkpointBlocked, ::lostOnTheWay) { readiness.check() }
     val engine: StateFlow<VmEngine> get() = active.engine
     override val state: StateFlow<VmState> get() = active.state
     override val guests: StateFlow<List<GuestRecord>> get() = active.guests

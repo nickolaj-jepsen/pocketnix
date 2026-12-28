@@ -208,7 +208,16 @@ class ManagedFeature(
         _question.value?.drop()
     }
 
-    override fun guestChanged(guest: GuestRecord) {
+    override fun guestChanged(guest: GuestRecord) = reread()
+
+    /** [ManagedStore.restore] of [store], for a guest that got the disk back that goes with [choices]. */
+    fun restore(choices: JSONObject) {
+        store.restore(choices)
+        reread()
+    }
+
+    /** Another disk's choices are in [store], and what failed was the last one's. */
+    private fun reread() {
         _failures.value = emptyMap()
         _choices.value = stored()
     }
@@ -314,8 +323,6 @@ class ManagedFeature(
      * if that stopped.
      */
     private suspend fun sync(control: ControlChannel) {
-        // A checkpoint gone back to writes the store behind this feature's back.
-        _choices.value = stored()
         val sel = store.selections ?: return tell(Work.CHOICES, null)
         val answer = writeSelections(control, sel)
         // Others applied meanwhile are their own rebuild's, which writes them after these.

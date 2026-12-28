@@ -122,6 +122,7 @@ class CheckpointsTest {
         assertNull(state.taken)
         assertEquals(OLD, disk.readText())
         assertEquals(ALICE, choices.selections)
+        assertEquals("the sheets and the launcher go by it before the next connect", ALICE, rig.vm.localSession.parts.managed.choices.value.selections)
         assertFalse("it was off", running())
     }
 

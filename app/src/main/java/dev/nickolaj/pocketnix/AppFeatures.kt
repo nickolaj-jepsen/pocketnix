@@ -64,7 +64,6 @@ import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedPhone
 import dev.nickolaj.pocketnix.managed.ManagedPrefs
 import dev.nickolaj.pocketnix.managed.ManagedScreens
-import dev.nickolaj.pocketnix.managed.ManagedStore
 import dev.nickolaj.pocketnix.managed.ManagedUi
 import dev.nickolaj.pocketnix.managed.PackageIndex
 import dev.nickolaj.pocketnix.managed.SetupCard
@@ -328,9 +327,6 @@ internal class AppFeatures(
 
     /** In attach order; they detach in reverse. */
     val list: List<Feature> = listOf(hostFeature, terminal, forward, audio, notifyEntry, hostFs, files, clipboard, managed, gui)
-
-    /** The managed choices of the local guest, whichever is active. */
-    val localManaged: ManagedStore = ManagedPrefs(app) { guests.local }
 
     /** A setup's progress, whose end made the disk. */
     val setup: StateFlow<ManagedFeature.Setup> get() = managed.setup

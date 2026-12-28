@@ -4,6 +4,7 @@ import android.util.Log
 import dev.nickolaj.pocketnix.engine.disk.Checkpoint
 import dev.nickolaj.pocketnix.host.StorageBalloon
 import dev.nickolaj.pocketnix.managed.CONFIGURE
+import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,7 @@ class Checkpoints(
     private val active: ActiveGuest,
     private val files: Checkpoint,
     /** The local guest's, whichever is active. */
-    private val managed: ManagedStore,
+    private val managed: ManagedFeature,
     private val scope: CoroutineScope,
     /** Why the disk mustn't be copied or replaced now, or null. */
     private val blocked: () -> String?,
@@ -135,7 +136,7 @@ class Checkpoints(
             working(Work.Copying(0))
             withContext(Dispatchers.IO) {
                 // With the VM down: a rebuild that still ran could change them.
-                files.take(managed.snapshot(), StorageBalloon.RESERVE, { cancelled }) { done, total ->
+                files.take(managed.store.snapshot(), StorageBalloon.RESERVE, { cancelled }) { done, total ->
                     working(Work.Copying(if (total <= 0) 0 else (done * 100 / total).toInt()))
                 }
             }
@@ -174,7 +175,7 @@ class Checkpoints(
     }
 
     /** Whether the app's own choices of services and packages are among what [discard] takes back. */
-    fun hasChoices(): Boolean = managed.selections != null
+    fun hasChoices(): Boolean = managed.store.selections != null
 
     fun dismissFailure() = _state.update { it.copy(failure = null) }
 
