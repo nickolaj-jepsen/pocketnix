@@ -4,6 +4,7 @@ import android.content.Context
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.ui.KnobForm
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -86,6 +87,27 @@ class ClipboardGrantTest {
             assertFalse(stored.contains("clipboard.sync"))
             active.activate(GuestRecord.LOCAL_ID)
             assertTrue(readsOnFocus())
+        }
+    }
+
+    /** It would hold again from the next connect, to the address it was given for. */
+    @Test
+    fun theSettingsTakeAGrantBackThatReadsAsNoneBeforeTheNextConnect() {
+        rig.onMain {
+            active.add(lab)
+            active.activate(lab.id)
+        }
+        rig.awaitUp()
+        rig.onMain {
+            active.edit(lab.copy(host = "other.lan"))
+            val row = rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }
+            val form = KnobForm(rig.vm.settings)
+            form.edit(row, true)
+            form.save(listOf(row))
+            assertTrue(stored.contains("clipboard.sync"))
+            form.edit(row, false)
+            form.save(listOf(row))
+            assertFalse(stored.contains("clipboard.sync"))
         }
     }
 }

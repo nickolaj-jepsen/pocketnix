@@ -321,7 +321,7 @@ internal class KnobForm(private val values: KnobValues) {
     /** Whether every one of [rows] holds a value its knob takes. */
     fun valid(rows: List<KnobRow<*>>): Boolean = rows.all { it.value(field(it)) != null }
 
-    /** Stores [rows]' valid values that changed. */
+    /** Stores [rows]' valid values, but for a preference's that didn't change. */
     fun save(rows: List<KnobRow<*>>) = rows.forEach { it.save(values, field(it)) }
 }
 
@@ -348,7 +348,8 @@ private fun <T : Any> KnobRow<T>.value(field: Any): T? {
 
 private fun <T : Any> KnobRow<T>.save(values: KnobValues, field: Any) {
     val v = value(field) ?: return
-    if (v != values[knob]) values[knob] = v
+    // One stored elsewhere may read as its default over what it holds: a clipboard's grant does while it names another machine.
+    if (v != values[knob] || knob.storage != null) values[knob] = v
 }
 
 @Composable
