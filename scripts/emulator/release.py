@@ -35,7 +35,7 @@ line = adb("shell", "cat", f"/data/data/{PKG}/files/ssh/id.pub").strip()
 open(f"{M}/authorized_keys", "a").write(f"restrict,port-forwarding {line}\n")
 before = open(f"{M}/sshd2299.log").read().count("Accepted publickey")
 # The debug app's sessions come back as pages, and none takes the focus from the launcher; a new terminal does.
-tap("Try again"); wait("Disconnect", True, 60); tap("New terminal"); wait("Keyboard", True, 60); time.sleep(3)
+tap("Try again"); wait("Disconnect", True, 60); tap("New terminal"); wait("Escape", True, 60); hide_ime(); wait("Keyboard", True); time.sleep(3)
 log = open(f"{M}/sshd2299.log").read()
 ok("release: logged in", log.count("Accepted publickey") > before)
 ok("release: channels", "server_request_direct_streamlocal" in log)
