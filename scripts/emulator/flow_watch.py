@@ -323,7 +323,7 @@ def prove(m):
     soon("still in front, it's watched again", lambda: m.state() == "up", 60)
     soon("over one connection again", lambda: m.connections() == 1, 20)
     guests(); line = status(m); says("the line says both", line.startswith("Disconnected · "), line); done()
-    up = lambda: {at for at, is_up in m.sockets() if is_up}
+    def up(): return {at for at, is_up in m.sockets() if is_up}
     was = up(); switch_to(LOCAL); time.sleep(3)
     says("back on the phone's VM, it's the same watch", m.state() == "up" and up() == was, f"{up()} after {was}")
     soon("the question outlived both switches", lambda: note(tag=tag, title="Across?", sub=m.name), 15)
