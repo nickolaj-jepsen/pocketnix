@@ -73,7 +73,7 @@ class TerminalWindowsTest {
     /** Hosts the feature on [guest], the guest [id]. */
     private fun start(guest: FakeGuest, id: String = "A") = harness.run {
         active = id to guest
-        start(AgentDialer { active!!.second.dialer.dial() }, listOf(feature))
+        start(AgentDialer { active!!.second.dialer.dial() }, listOf(feature), capabilities.value)
     }
 
     private fun list(): WindowList = harness.onHost { ui.windows.value }
@@ -455,13 +455,56 @@ class TerminalWindowsTest {
         assertFalse("null" in closeQuestion("vim", lostHost = null))
     }
 
-    @Test
-    fun closingALostTerminalOfAStoppedVmDoesNotAsk() {
-        val tab = lost()
+    /** The only terminal of the phone's VM, which stopped under it. */
+    private fun stoppedVms(): Tab {
         capabilities.value = EngineCapabilities.REMOTE.copy(localDisk = true)
+        val tab = terminalOf(guest())
+        harness.control.stop()
+        harness.stopGuest()
+        awaitLost(tab)
+        return tab
+    }
+
+    /** The first terminal of [guest], once it runs. */
+    private fun terminalOf(guest: FakeGuest): Tab {
+        start(guest)
+        await("the first terminal") { l -> l.entries.any { it.saved == "s-1" } }
+        return harness.onHost { tabs.all().first { it.agentId == "s-1" } }
+    }
+
+    private fun awaitLost(tab: Tab) = harness.awaitTrue("the lost stream") {
+        tab.drainOutput()
+        tab.ended
+    }
+
+    @Test
+    fun aTerminalOfAStoppedVmHasEndedAndClosesUnasked() {
+        val tab = stoppedVms()
+        assertEquals("shell (ended)", await("its end") { l -> l.entries.single().title != "shell" }.entries.single().title)
         close(tab)
         assertEquals(0, harness.onHost { ui.dialogs.value.size })
         assertFalse(tab in tabs.all())
+    }
+
+    /** The stop ended it, though the VM is up again and its agent hasn't said so. */
+    @Test
+    fun aTerminalOfAVmThatIsStartingAgainClosesUnaskedToo() {
+        val tab = stoppedVms()
+        harness.running.value = true
+        close(tab)
+        assertEquals(0, harness.onHost { ui.dialogs.value.size })
+        assertFalse(tab in tabs.all())
+    }
+
+    /** A stop only disconnects the app from it. */
+    @Test
+    fun aTerminalOfADisconnectedMachineIsLostAndClosesAfterAQuestion() {
+        val tab = terminalOf(guest())
+        harness.stopGuest()
+        awaitLost(tab)
+        assertEquals("shell (link lost)", await("its end") { l -> l.entries.single().title != "shell" }.entries.single().title)
+        close(tab)
+        assertEquals(1, harness.onHost { ui.dialogs.value.size })
     }
 
     @Test
@@ -482,9 +525,8 @@ class TerminalWindowsTest {
     }
 
     @Test
-    fun reopeningALostTerminalOfAStoppedVmClosesIt() {
-        val tab = lost()
-        capabilities.value = EngineCapabilities.REMOTE.copy(localDisk = true)
+    fun reopeningATerminalOfAStoppedVmClosesIt() {
+        val tab = stoppedVms()
         harness.onHost { ui.reopen(tab.id) }
         assertFalse(tab in tabs.all())
     }

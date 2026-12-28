@@ -143,7 +143,8 @@ same way.
   few seconds, in its place and as it was. Whether one waits is the guest's to say, and it goes
   by the marks of [`terminal.shellIntegration`](options.md): without them, or an answer, you
   get the question. A terminal that lost its link asks as well: what runs in it may go on at
-  the host, and ends with the close. Only with the phone's VM off it doesn't, as nothing runs there.
+  the host, and ends with the close. One of the phone's VM doesn't once that stopped, which ended
+  what ran in it.
 - When the page in front closes, you are back where you were too, or on its neighbour if
   that was nowhere. In the overview it's always the neighbour.
 - In the overview Back returns to the page you opened it from, wherever you have looked

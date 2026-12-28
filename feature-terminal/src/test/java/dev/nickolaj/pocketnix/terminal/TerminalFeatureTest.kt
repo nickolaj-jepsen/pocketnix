@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.Protocol
 import dev.nickolaj.pocketnix.agent.Refusal
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.EngineCapabilities
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.FeatureHost
@@ -343,10 +344,10 @@ class TerminalFeatureTest {
     }
 
     @Test
-    fun aLostTabsSessionRunsDetachedUntilTheGuestStops() {
+    fun aLostTabsSessionRunsDetachedUntilTheVmStops() {
         val guest = guest()
         val terminal = feature(guest)
-        harness.start(guest.dialer, listOf(terminal))
+        harness.start(guest.dialer, listOf(terminal), EngineCapabilities.REMOTE.copy(localDisk = true))
         guest.nextPty()
         val tab = harness.onHost { terminal.running().single() }
         harness.awaitTrue("the session's id") { tab.agentId.isNotEmpty() }

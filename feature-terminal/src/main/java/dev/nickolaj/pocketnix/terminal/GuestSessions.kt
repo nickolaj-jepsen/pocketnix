@@ -84,7 +84,7 @@ class GuestSessions(
     fun reopen(id: Int): Tab? {
         val tab = tabs.all().firstOrNull { it.id == id && it.ended } ?: return null
         val kind = tab.kind as? Tab.Kind.Pty ?: return null
-        tab.session?.takeIf { it.canContinue }?.let { return tabs.resume(id, it.attach() ?: return null) }
+        tab.session?.takeIf { it.mayRun }?.let { return tabs.resume(id, it.attach() ?: return null) }
         tab.session?.takeIf { !tab.model.alternateScreen }?.let { return tabs.resume(id, it.attachBelow(tab.model) ?: return null) }
         val session = session(kind)
         return tabs.reopen(id, session.attach() ?: return null, session)

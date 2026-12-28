@@ -108,7 +108,7 @@ internal class TerminalController(
         // Held since before the tab ended, it was meant for the program.
         if (repeated) return true
         // As [PtyEnd.text] says. A lost tab's program may still run, and closing would end it.
-        if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
+        if (tab.over) tabs.close(tab.id) else onReopen(tab.id)
         return true
     }
 

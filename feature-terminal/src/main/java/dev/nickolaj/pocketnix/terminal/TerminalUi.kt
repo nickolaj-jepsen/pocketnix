@@ -187,13 +187,10 @@ class TerminalUi(
         val up = control.link.value is ControlChannel.Link.Up
         when {
             up && feature.reopenTab(id) != null -> {}
-            vmIsOff -> tabs.close(id)
+            tabs.all().any { it.id == id && it.over } -> tabs.close(id)
             else -> actions.unreachable()
         }
     }
-
-    // A VM's sessions end with it.
-    private val vmIsOff: Boolean get() = capabilities.value.localDisk && !feature.guestRuns
 
     /** Takes the composer off every page; what is written in it stays. */
     fun closeComposer() {
@@ -291,7 +288,7 @@ class TerminalUi(
     private val asking = HashSet<Int>()
 
     // Its stream was lost, not its program: closing it ends that at the next link.
-    private fun runsOn(tab: Tab) = !tab.model.running && tab.session?.canContinue == true && !vmIsOff
+    private fun runsOn(tab: Tab) = tab.ended && !tab.over
 
     private fun close(tab: Tab) {
         if (!tab.model.running) return if (runsOn(tab)) confirmClose(tab) else tabs.close(tab.id)

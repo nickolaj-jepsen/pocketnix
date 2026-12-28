@@ -52,7 +52,7 @@ class Tab(
     val ended: Boolean get() = kind != Kind.Console && !model.running
 
     /** Whether it [ended] for good; the session of one that only lost its stream may run on in the guest. */
-    val over: Boolean get() = ended && session?.canContinue != true
+    val over: Boolean get() = ended && session?.mayRun != true
 
     /** [TabSession.agentId], "" for the console. */
     val agentId: String get() = session?.agentId.orEmpty()
@@ -289,6 +289,14 @@ class Tabs(
     /** The guest's streams end: each terminal session ends as a lost link, and its tab stays, to reopen. */
     fun disconnectAll() {
         for (tab in _tabs.value) if (tab.kind != Tab.Kind.Console) tab.model.disconnect()
+    }
+
+    /** [disconnectAll] for a guest that stopped and took its sessions along. */
+    fun guestStopped() {
+        for (tab in _tabs.value) tab.session?.guestStopped()
+        // Those whose stream ended before this are only now over.
+        _revision.update { it + 1 }
+        disconnectAll()
     }
 
     /**

@@ -33,6 +33,7 @@ class TabSession internal constructor(
     private var lastId = existing.orEmpty()
     private var closed = false
     private var cut = false
+    private var stopped = false
 
     /** The agent's id for the session (`POCKETNIX_TAB`), "" until it answers and once it no longer has the session. */
     val agentId: String get() = synchronized(lock) { stream?.agentTab ?: lastId }
@@ -43,16 +44,25 @@ class TabSession internal constructor(
     /** Whether no stream carries the session and the agent may still hold it, so the next [attach] continues it. */
     val canContinue: Boolean get() = synchronized(lock) { held != null && !closed }
 
+    /** Whether the agent may still run it: it [canContinue], and no stop of the guest took it along. */
+    val mayRun: Boolean get() = synchronized(lock) { held != null && !closed && !stopped }
+
+    /** The guest stopped and took its sessions along, as far as anyone can tell: an agent that lists this one says otherwise. */
+    internal fun guestStopped() = synchronized(lock) { stopped = true }
+
     /** Whether it's over though neither its program ended nor the person closed it: the agent lost it, can't keep one, or never started it. */
     val cutOff: Boolean get() = synchronized(lock) { cut }
 
     /** The next stream, for the tab's model to run on: the held session's, from the bytes read of it, else a new session's. Null while the agent can't be reached. */
-    internal fun attach(): TerminalBackend? {
+    internal fun attach(): TerminalBackend? = attach(anew = false)
+
+    private fun attach(anew: Boolean): TerminalBackend? {
         val dialer = dialer() ?: return null
         return synchronized(lock) {
-            val from = held
+            val from = held.takeUnless { anew }
             held = null
             cut = false
+            stopped = false
             streamDialer = dialer
             PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, hostName, ::ended).also { stream = it }
         }
@@ -60,7 +70,7 @@ class TabSession internal constructor(
 
     /** After a session that's over, a new one's stream, whose output the tab's [model] shows below what that left. Null as [attach]. */
     internal fun attachBelow(model: TerminalModel): TerminalBackend? {
-        val next = attach() ?: return null
+        val next = attach(anew = true) ?: return null
         val below = TerminalBackend.below(model)
         return object : TerminalBackend by next {
             override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {

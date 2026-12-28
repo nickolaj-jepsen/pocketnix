@@ -77,11 +77,11 @@ class TerminalFeature(
     /** [GuestSessions.kept]. */
     val keepsSessions: Boolean get() = sessions.kept
 
-    // Set by the guest's stop, which on the phone took the sessions along; the next link's restore says what is left.
-    private var stopped = false
+    // The guest is the phone's VM, whose stop ends its sessions; one of a machine only disconnects.
+    private var stopEnds = false
 
-    /** Whether the agent may still run the session of a tab whose stream was lost, for the next link to continue: a stop of the guest would end it. */
-    val runsDetached: Boolean get() = !stopped && tabs.open().any { it.session?.canContinue == true }
+    /** Whether the agent may still run the session of a tab whose stream was lost, for the next link to continue: a stop of the VM would end it. */
+    val runsDetached: Boolean get() = tabs.open().any { it.session?.mayRun == true }
 
     private val _guest = MutableStateFlow(guestId())
 
@@ -116,7 +116,7 @@ class TerminalFeature(
     private val unserved: Boolean get() = (control.link.value as? ControlChannel.Link.Up)?.serves(id) == false
 
     override fun attach(host: FeatureHost, scope: CoroutineScope) {
-        stopped = false
+        stopEnds = host.engine.value.localDisk
         if (!unserved) {
             scope.launch {
                 host.control.config.map { it?.theme }.collect { theme ->
@@ -134,9 +134,8 @@ class TerminalFeature(
 
     override fun detach(closeWindows: Boolean) {
         if (!closeWindows) return
-        stopped = true
         applied = null
-        tabs.disconnectAll()
+        if (stopEnds) tabs.guestStopped() else tabs.disconnectAll()
     }
 
     override fun guestRemoved(guest: GuestRecord) = sessions.forget(guest.id)
