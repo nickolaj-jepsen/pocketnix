@@ -407,7 +407,7 @@ class TerminalPageTest {
     fun theComposerClosesWithTheLastPage() {
         val first = page(open())
         val second = page(open())
-        ui.toggleComposer()
+        ui.compose()
         first.release()
         assertTrue(ui.composerOpen.value)
         second.release()

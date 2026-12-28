@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -37,6 +40,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.Glyph
+import dev.nickolaj.pocketnix.coreui.closeGlyph
 import dev.nickolaj.pocketnix.coreui.enterGlyph
 
 /**
@@ -44,7 +49,7 @@ import dev.nickolaj.pocketnix.coreui.enterGlyph
  * dictation; its text, [draft], goes to the terminal as a bracketed paste.
  */
 @Composable
-internal fun Composer(controller: TerminalController, draft: MutableState<String>, place: ComposerPlace) {
+internal fun Composer(controller: TerminalController, draft: MutableState<String>, place: ComposerPlace, onClose: () -> Unit) {
     var text by draft
     // Starts at the text's end, for a field that comes back to be typed on in.
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
@@ -61,6 +66,10 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Away from Send, which is for the thumb.
+        IconButton(onClick = onClose, modifier = Modifier.semantics { contentDescription = CLOSE_COMPOSER }) {
+            CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { closeGlyph(it) } }
+        }
         TextField(
             value = field,
             onValueChange = {
@@ -79,7 +88,7 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
             ),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = true)
         )
-        TextButton(enabled = hasText, onClick = { send(submit = false) }) { Text("Paste") }
+        TextButton(enabled = hasText, onClick = { send(submit = false) }) { Text("Insert") }
         FilledIconButton(
             enabled = hasText,
             onClick = { send(submit = true) },

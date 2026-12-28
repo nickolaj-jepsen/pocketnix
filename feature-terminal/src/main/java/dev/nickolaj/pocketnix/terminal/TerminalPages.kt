@@ -84,6 +84,9 @@ internal class TerminalPages(
         TerminalPage(context, host, tab, terminal, this, settings, actions, scope, density(context), post).also { pages += it }
     }
 
+    /** Whether the page the person works in has its composer on the screen. */
+    val composerShows: Boolean get() = focusedPage?.draft?.place?.show != null
+
     /** Opens the keyboard on the page the person works in, for its composer. */
     fun compose() {
         val page = focusedPage ?: return
@@ -146,7 +149,7 @@ internal class TerminalPages(
     @Composable
     fun Footer(c: TerminalController, draft: Draft) {
         val open by ui.composerOpen.collectAsState()
-        if (open) Composer(c, draft.text, draft.place)
+        if (open) Composer(c, draft.text, draft.place, ui::closeComposer)
     }
 }
 

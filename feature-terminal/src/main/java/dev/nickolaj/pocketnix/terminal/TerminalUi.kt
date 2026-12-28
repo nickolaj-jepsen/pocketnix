@@ -36,6 +36,7 @@ private const val NEW_TERMINAL = "New terminal"
 private const val MORE = "More"
 private const val SHARE_TRANSCRIPT = "Share transcript"
 const val CLOSE = "Close"
+internal const val CLOSE_COMPOSER = "Close composer"
 
 const val MENU_REOPEN_ENDED = "terminal.reopen-ended"
 private const val MENU_COMMANDS = "terminal.commands"
@@ -122,10 +123,7 @@ private fun links(tab: Tab, actions: TerminalActions) = linksEntry({ actions.lin
 private fun reset(tab: Tab) = resetEntry(tab.engine.resetErases) { tab.model.reset() }
 
 /** The command palette and the composer, which act on the terminal in front. */
-private fun toolEntries(agentUp: Boolean, composerOpen: Boolean, commands: () -> Unit, toggleComposer: () -> Unit) = listOf(
-    MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands),
-    MenuEntry(MENU_COMPOSER, if (composerOpen) "Close composer" else "Compose", run = toggleComposer)
-)
+private fun toolEntries(agentUp: Boolean, commands: () -> Unit, composer: MenuEntry) = listOf(MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands), composer)
 
 /** The terminal's entries in the main menu: none with no [terminal] on the agent. */
 fun terminalMenuEntries(
@@ -172,11 +170,13 @@ class TerminalUi(
 
     override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow
 
-    /** Whether the composer shows between the bar and the keyboard. */
+    /** Whether the composer is between the bar and the keyboard, out of sight while there is no keyboard. */
     val composerOpen: StateFlow<Boolean> = _composerOpen.asStateFlow()
 
-    fun toggleComposer() {
-        _composerOpen.value = !_composerOpen.value
+    /** Shows the composer on the page the person works in, and the keyboard with it. */
+    fun compose() {
+        _composerOpen.value = true
+        screen.compose()
     }
 
     /**
@@ -195,7 +195,7 @@ class TerminalUi(
     // A VM's sessions end with it.
     private val vmIsOff: Boolean get() = capabilities.value.localDisk && !feature.guestRuns
 
-    /** No page is left, and the next one starts with the keys alone. */
+    /** Takes the composer off every page; what is written in it stays. */
     fun closeComposer() {
         _composerOpen.value = false
     }
@@ -262,15 +262,11 @@ class TerminalUi(
 
     private fun windowMenu(tab: Tab): List<MenuEntry> {
         val link = control.link.value
-        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, composerOpen.value, ::openPalette, ::toggleComposerInPage) else emptyList()
+        val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, ::openPalette, composerEntry()) else emptyList()
         return tabEntries(tab, tools) + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
     }
 
-    // A page shows the composer only above the keyboard.
-    private fun toggleComposerInPage() {
-        toggleComposer()
-        if (composerOpen.value) screen.compose()
-    }
+    private fun composerEntry() = if (screen.composerShows) MenuEntry(MENU_COMPOSER, CLOSE_COMPOSER, run = ::closeComposer) else MenuEntry(MENU_COMPOSER, "Compose", run = ::compose)
 
     private fun closeWindow(tab: Tab) = guard("closing the terminal") {
         if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)

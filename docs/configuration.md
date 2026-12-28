@@ -65,7 +65,8 @@ On the phone:
 - CTRL and the other modifiers apply to the next key after a tap, and stay on after two.
   Held, one applies to every key until you let go.
 - The composer sends text through the phone keyboard with autocorrect and
-  dictation, as a bracketed paste.
+  dictation, as a bracketed paste: **Insert** leaves it at the prompt, and the
+  arrow presses Enter too.
 - A bell, OSC 9 or OSC 777 notification in a background tab marks it
   with a dot in the bar and posts an Android notification.
 - A hyperlink a program printed (OSC 8, as `ls --hyperlink` prints) is

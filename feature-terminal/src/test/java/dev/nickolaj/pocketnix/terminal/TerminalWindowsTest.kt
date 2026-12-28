@@ -256,6 +256,26 @@ class TerminalWindowsTest {
     }
 
     @Test
+    fun theComposerIsClosedWhileItIsOnScreenAndElseBroughtBack() {
+        harness.onHost { tabs.open(Tab.Kind.Pty("shell"), QuietBackend()) }
+        val w = await("the tab") { it.entries.isNotEmpty() }.entries.single()
+        fun composer() = w.menu().single { it.id == MENU_COMPOSER }
+        harness.onHost {
+            val page = (w.page as ShellPage).open(ContextWrapper(null), NoHost) as TerminalPage
+            page.flags(PageFlags(focused = true, visible = true))
+            composer().run()
+            assertTrue(ui.composerOpen.value)
+            assertEquals("gone with the keyboard", "Compose", composer().label)
+            composer().run()
+            assertTrue(ui.composerOpen.value)
+            page.draft.place.show = {}
+            assertEquals("Close composer", composer().label)
+            composer().run()
+            assertFalse(ui.composerOpen.value)
+        }
+    }
+
+    @Test
     fun theAppsMenuHasNeitherThePaletteNorTheComposer() {
         harness.awaitTrue("the app's menu") { ui.menuEntries.value.isNotEmpty() }
         assertEquals(setOf(MENU_REOPEN_ENDED), harness.onHost { ui.menuEntries.value.map { it.id }.toSet() })

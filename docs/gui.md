@@ -124,8 +124,8 @@ same way.
 - Over an app with the full screen, that bar comes and goes with the keyboard. It has a
   button that hides the keyboard where the title would be.
 - The composer, which **Compose** in a terminal's menu opens, stands between the bar and
-  the keyboard and goes away with it. It opens with the cursor in it. The bar's keys, Enter
-  too, still go to the terminal.
+  the keyboard. It goes away and comes back with that, until its × closes it. It opens with
+  the cursor in it. The bar's keys, Enter too, still go to the terminal.
 - Back goes to the page you were at before, wherever that is in the strip, and then to
   the one before that. Each page counts once, so in the end Back leaves the app. The
   launcher doesn't count, nor does a page that you only passed or saw in the overview.
