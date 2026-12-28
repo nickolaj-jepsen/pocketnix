@@ -240,7 +240,11 @@ class TerminalUi(
         if (tab.kind == Tab.Kind.Console) tabs.closeConsole() else close(tab)
     }
 
-    private fun shownTitle(tab: Tab) = tab.title + if (tab.ended) " (ended)" else ""
+    private fun shownTitle(tab: Tab) = tab.title + when {
+        !tab.ended -> ""
+        tab.session?.canContinue == true -> " (link lost)"
+        else -> " (ended)"
+    }
 
     private fun tabEntries(tab: Tab) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, screen::shareTranscript) {
         open.show("terminal.rename") { screen.rename(tab, it) }

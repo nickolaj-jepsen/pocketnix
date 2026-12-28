@@ -37,7 +37,7 @@ class PtyBackendDisconnectTest {
     }
 
     private fun started(): Pair<PtyBackend, Exit> {
-        val backend = PtyBackend(agent.dialer, "shell", "test")
+        val backend = PtyBackend(agent.dialer, "shell", "test", hostName = { "desk" })
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(opened.await(5, TimeUnit.SECONDS))
@@ -49,7 +49,7 @@ class PtyBackendDisconnectTest {
         val (backend, exit) = started()
         backend.disconnect()
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertEquals("Connection to the guest lost", exit.reason)
+        assertEquals(PtyEnd.Lost(kept = false).text("desk"), exit.reason)
     }
 
     @Test
@@ -63,11 +63,11 @@ class PtyBackendDisconnectTest {
     /** A dial still under way when the guest goes must not leave a session on it. */
     @Test
     fun aDisconnectBeforeTheDialEndsReportsTheLostLinkToo() {
-        val backend = PtyBackend(agent.dialer, "shell", "test")
+        val backend = PtyBackend(agent.dialer, "shell", "test", hostName = { "desk" })
         backend.disconnect()
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertEquals("Connection to the guest lost", exit.reason)
+        assertEquals(PtyEnd.Lost(kept = false).text("desk"), exit.reason)
     }
 }

@@ -54,7 +54,7 @@ interface TerminalBackend {
         /**
          * The session ended. [status] is the exit code, minus the signal number
          * that killed it, or null if unknown; [reason] is shown instead of a
-         * status when not null.
+         * status when not null, and says what Enter does then.
          */
         fun onExit(status: Int?, reason: String?)
     }

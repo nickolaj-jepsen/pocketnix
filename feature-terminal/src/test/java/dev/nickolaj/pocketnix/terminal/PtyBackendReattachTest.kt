@@ -139,7 +139,7 @@ class PtyBackendReattachTest {
         val (backend, exit) = started(agent())
         backend.disconnect()
         ended(exit)
-        assertEquals(PtyEnd.LOST_TEXT, exit.reason)
+        assertEquals(PtyEnd.Lost(kept = true).text(TabSession.SOME_HOST), exit.reason)
         assertFalse("$read", Frames.CLOSE in read)
         assertEquals(PtyEnd.Lost(kept = true), ends.single())
         assertEquals("kept", backend.agentTab)
@@ -152,7 +152,7 @@ class PtyBackendReattachTest {
             val (backend, exit) = started(agent(features = features, opened = opened), opened = opened)
             backend.disconnect()
             assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-            assertEquals(PtyEnd.LOST_TEXT, exit.reason)
+            assertEquals(PtyEnd.Lost(kept = false).text(TabSession.SOME_HOST), exit.reason)
             assertEquals("features $features", PtyEnd.Lost(kept = false), ends.last())
         }
     }
@@ -234,7 +234,7 @@ class PtyBackendReattachTest {
         val exit = Exit()
         backend.start(80, 24, 1, 1, exit)
         assertTrue(exit.done.await(5, TimeUnit.SECONDS))
-        assertEquals(PtyEnd.GONE_TEXT, exit.reason)
+        assertEquals(PtyEnd.Gone.text(TabSession.SOME_HOST), exit.reason)
         assertEquals(PtyEnd.Gone, ends.single())
         val hello = hellos.single()
         assertEquals("kept", hello.getString("tab"))
@@ -246,7 +246,7 @@ class PtyBackendReattachTest {
         val agent = agent(answer = mapOf("tab" to "fresh"))
         val (backend, exit) = started(agent, pty(agent.dialer, reattach = "kept"))
         ended(exit)
-        assertEquals(PtyEnd.GONE_TEXT, exit.reason)
+        assertEquals(PtyEnd.Gone.text(TabSession.SOME_HOST), exit.reason)
         assertEquals(PtyEnd.Gone, ends.single())
         assertTrue("$read", Frames.CLOSE in read)
     }

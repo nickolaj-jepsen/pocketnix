@@ -195,7 +195,7 @@ internal class SessionRun(
             a.backend.start(size[0], size[1], size[2], size[3], a)
         } catch (e: Exception) {
             Log.e(TAG, "the backend's start failed", e)
-            a.onExit(null, "The session didn't start: ${e.message}")
+            a.onExit(null, "The session didn't start: ${e.message} - press Enter to close")
         }
     }
 
@@ -348,20 +348,16 @@ internal class SessionRun(
         guarded("the backend's close") { attach.backend.close() }
         guarded("aborting a sequence") { engine.abortSequence() }
         guarded("ending a hold") { engine.endHold() }
-        val banner = "\r\n[${describe(exit)} - press Enter]".toByteArray()
+        val banner = "\r\n[${exit.reason ?: "${describe(exit.status)} - press Enter"}]".toByteArray()
         take(banner, banner.size)
         screenShown()
         tell { finished() }
     }
 
-    private fun describe(exit: Exit): String {
-        exit.reason?.let { return it }
-        val status = exit.status ?: return "Process completed"
-        return when {
-            status > 0 -> "Process completed (code $status)"
-            status < 0 -> "Process completed (signal ${-status})"
-            else -> "Process completed"
-        }
+    private fun describe(status: Int?): String = when {
+        status == null || status == 0 -> "Process completed"
+        status > 0 -> "Process completed (code $status)"
+        else -> "Process completed (signal ${-status})"
     }
 
     private inline fun tell(event: TerminalModel.Listener.() -> Unit) = guarded("the listener") { listener()?.event() }

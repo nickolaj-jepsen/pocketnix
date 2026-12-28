@@ -49,7 +49,7 @@ class TabSession internal constructor(
             val from = held
             held = null
             streamDialer = dialer
-            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, ::ended).also { stream = it }
+            PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, hostName, ::ended).also { stream = it }
         }
     }
 
@@ -69,7 +69,7 @@ class TabSession internal constructor(
         held = null
         lastId = ""
         object : TerminalBackend {
-            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyEnd.Gone.text)
+            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyEnd.Gone.text(hostName()))
             override fun write(data: ByteArray, offset: Int, count: Int) = Unit
             override fun resize(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int) = Unit
             override fun close() = Unit

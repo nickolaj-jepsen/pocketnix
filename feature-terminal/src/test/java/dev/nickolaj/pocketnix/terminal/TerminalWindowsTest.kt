@@ -391,6 +391,14 @@ class TerminalWindowsTest {
     }
 
     @Test
+    fun onlyATerminalThatCantComeBackIsTitledAsEnded() {
+        val tab = lost()
+        assertEquals("shell (link lost)", await("the lost link") { l -> l.entries.any { it.title != "shell" } }.entries.single().title)
+        harness.onHost { tabs.resume(tab.id, tab.session!!.gone()) }
+        assertEquals("shell (ended)", await("its end") { l -> l.entries.single().title != "shell (link lost)" }.entries.single().title)
+    }
+
+    @Test
     fun closingATerminalWhoseSessionIsGoneDoesNotAsk() {
         val tab = lost()
         harness.onHost { tabs.resume(tab.id, tab.session!!.gone()) }

@@ -292,13 +292,13 @@ class SessionRunTest {
             run(Engine(), backend)
             backend.sink.onExit(status, reason)
             turns.runAll()
-            return log.single { it.startsWith("take:") }.substringAfter('[').substringBefore(" - press Enter]")
+            return log.single { it.startsWith("take:") }.substringAfter('[').substringBefore(']')
         }
-        assertEquals("Process completed", words(0, null))
-        assertEquals("Process completed", words(null, null))
-        assertEquals("Process completed (code 3)", words(3, null))
-        assertEquals("Process completed (signal 9)", words(-9, null))
-        assertEquals("why", words(3, "why"))
+        assertEquals("Process completed - press Enter", words(0, null))
+        assertEquals("Process completed - press Enter", words(null, null))
+        assertEquals("Process completed (code 3) - press Enter", words(3, null))
+        assertEquals("Process completed (signal 9) - press Enter", words(-9, null))
+        assertEquals("the reason says itself what Enter does", "why", words(3, "why"))
     }
 
     @Test

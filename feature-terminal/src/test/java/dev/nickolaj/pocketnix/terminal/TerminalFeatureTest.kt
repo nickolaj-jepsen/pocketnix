@@ -312,7 +312,7 @@ class TerminalFeatureTest {
         harness.awaitTrue("the reconnect") { attaches.count.get() == 3 }
         harness.awaitTrue("the end with the reason") {
             tab.drainOutput()
-            tab.ended && tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyEnd.GONE_TEXT)
+            tab.ended && tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyEnd.Gone.text(TabSession.SOME_HOST))
         }
     }
 

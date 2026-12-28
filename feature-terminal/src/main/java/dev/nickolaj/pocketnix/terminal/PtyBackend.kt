@@ -28,6 +28,8 @@ class PtyBackend(
     private val offset: Long = 0,
     /** Told once [agentTab] holds the id of a session the agent started for this stream; on the stream's thread. */
     private val onId: () -> Unit = {},
+    /** What [PtyEnd.text] calls the agent's host; on the stream's thread. */
+    private val hostName: () -> String = { TabSession.SOME_HOST },
     /** Told how the stream ended, before [TerminalBackend.Sink.onExit]; on the stream's thread. */
     private val onEnd: (PtyEnd) -> Unit = {}
 ) : TerminalBackend {
@@ -84,7 +86,7 @@ class PtyBackend(
             }
             if (exited.compareAndSet(false, true)) {
                 onEnd(end)
-                sink.onExit((end as? PtyEnd.Exited)?.status, end.text)
+                sink.onExit((end as? PtyEnd.Exited)?.status, end.text(hostName()))
             }
         }
     }

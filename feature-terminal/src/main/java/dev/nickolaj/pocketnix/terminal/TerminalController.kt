@@ -106,7 +106,7 @@ internal class TerminalController(
         enterUsed = true
         // Held since before the tab ended, it was meant for the program.
         if (repeated) return true
-        // "[Process completed - press Enter]" closes the tab. A lost one's program may still run, and closing would end it.
+        // As [PtyEnd.text] says. A lost tab's program may still run, and closing would end it.
         if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
         return true
     }

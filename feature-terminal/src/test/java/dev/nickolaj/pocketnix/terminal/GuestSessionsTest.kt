@@ -230,7 +230,7 @@ class GuestSessionsTest {
         harness.onHost { sessions.reopen(tab.id) }
         awaitEnd(tab)
         assertEquals("another", guest.nextClose())
-        assertTrue(transcript(tab), PtyEnd.GONE_TEXT in transcript(tab))
+        assertTrue(transcript(tab), PtyEnd.Gone.text(TabSession.SOME_HOST) in transcript(tab))
 
         guest.answerWith = null
         guest.ptys.clear()
@@ -247,7 +247,7 @@ class GuestSessionsTest {
         linkUp()
         harness.awaitTrue("the end with the reason") {
             tab.drainOutput()
-            tab.ended && PtyEnd.GONE_TEXT in tab.model.transcript(TerminalModel.Screen.ACTIVE)
+            tab.ended && PtyEnd.Gone.text(TabSession.SOME_HOST) in tab.model.transcript(TerminalModel.Screen.ACTIVE)
         }
         assertEquals("", tab.agentId)
         assertNotSame(tab, harness.onHost { sessions.reopen(tab.id) })
@@ -567,6 +567,6 @@ class GuestSessionsTest {
         }
         assertTrue("the end is told", seen.size > 1)
         assertFalse(true in seen)
-        assertTrue(transcript(tab), PtyEnd.GONE_TEXT in transcript(tab))
+        assertTrue(transcript(tab), PtyEnd.Gone.text(TabSession.SOME_HOST) in transcript(tab))
     }
 }

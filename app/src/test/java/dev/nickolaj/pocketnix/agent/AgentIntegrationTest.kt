@@ -12,6 +12,7 @@ import dev.nickolaj.pocketnix.terminal.FontCache
 import dev.nickolaj.pocketnix.terminal.PtyBackend
 import dev.nickolaj.pocketnix.terminal.PtyEnd
 import dev.nickolaj.pocketnix.terminal.Tab
+import dev.nickolaj.pocketnix.terminal.TabSession
 import dev.nickolaj.pocketnix.terminal.Tabs
 import dev.nickolaj.pocketnix.terminal.TerminalBackend
 import dev.nickolaj.pocketnix.terminal.TerminalEngine
@@ -630,7 +631,7 @@ class AgentIntegrationTest {
 
             app.harness.stopGuest()
             await("the tab's end") { events.exits().isNotEmpty() && app.harness.onHost { !tab.model.running } }
-            assertEquals(listOf("exit:" + PtyEnd.LOST_TEXT), events.exits())
+            assertEquals(listOf("exit:" + PtyEnd.Lost(kept = true).text(TabSession.SOME_HOST)), events.exits())
             goOn.createNewFile()
             app.harness.running.value = true
 
@@ -699,7 +700,7 @@ class AgentIntegrationTest {
             }
             app.harness.running.value = true
 
-            await("the reason") { PtyEnd.GONE_TEXT.let { "exit:$it" in events.exits() } }
+            await("the reason") { "exit:${PtyEnd.Gone.text(TabSession.SOME_HOST)}" in events.exits() }
             await("the tab's end again") { app.harness.onHost { !tab.model.running } }
         }
     }
