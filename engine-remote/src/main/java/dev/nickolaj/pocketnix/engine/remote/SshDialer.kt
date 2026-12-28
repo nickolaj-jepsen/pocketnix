@@ -278,9 +278,7 @@ internal class SshDialer(
             "its ssh server won't connect to the agent"
         )
 
-        e is NoClientKey -> LinkFailure("This phone's SSH key can't be used right now.", "this phone's SSH key can't be used")
-
-        reached -> LinkFailure("Lost the connection to ${record.name}; still trying.", "lost the connection", systemWords(e))
+        reached && e !is NoClientKey -> LinkFailure("Lost the connection to ${record.name}; still trying.", "lost the connection", systemWords(e))
 
         else -> connectFailure(record, e)
     }

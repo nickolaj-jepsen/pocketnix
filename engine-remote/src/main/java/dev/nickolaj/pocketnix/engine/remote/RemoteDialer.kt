@@ -39,7 +39,7 @@ fun watchDialer(record: GuestRecord.Remote, debug: Boolean, keys: SshKeys, onDia
             SSH_TIMEOUT_MS,
             onFatal = { e ->
                 d.close()
-                onFatal(if (e is HostKeyRefused) watchRefusal(record, e) else connectFailure(record, e, again = "Turning the watch off and on asks again."))
+                onFatal(if (e is HostKeyRefused) watchRefusal(record, e) else connectFailure(record, e, again = "Turning notifications off and on asks it once more."))
             },
             onDial = onDial,
             keepaliveS = TimeUnit.MILLISECONDS.toSeconds(WATCH_KEEPALIVE_MS).toInt()

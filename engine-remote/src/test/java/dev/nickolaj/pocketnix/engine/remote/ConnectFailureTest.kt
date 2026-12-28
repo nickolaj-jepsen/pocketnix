@@ -8,6 +8,7 @@ import java.net.NoRouteToHostException
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import javax.net.SocketFactory
 import org.junit.Assert.assertEquals
@@ -32,14 +33,21 @@ class ConnectFailureTest {
             SocketTimeoutException(dialing) to "no answer",
             ConnectException("$dialing: isConnected failed: ETIMEDOUT (Connection timed out)") to "no answer",
             NoRouteToHostException("$dialing: isConnected failed: EHOSTUNREACH (No route to host)") to "host unreachable",
-            ConnectException("$dialing: connect failed: ENETUNREACH (Network is unreachable)") to "network unreachable",
-            UnknownHostException("Unable to resolve host \"desk.lan\": No address associated with hostname") to "name not found"
+            ConnectException("$dialing: connect failed: ENETUNREACH (Network is unreachable)") to "network unreachable"
         )
         for ((e, words) in causes) {
             assertEquals(words, of(e).short)
             assertEquals("Can't reach Desk at 10.0.2.2:2397: $words", of(e).message)
             assertEquals("whole, for a report", e.message, of(e).cause)
         }
+    }
+
+    /** What Java says of one is the name alone. */
+    @Test
+    fun aNameNobodyKnowsHasNoOtherCause() {
+        val f = of(UnknownHostException("desk.lan"))
+        assertEquals("Can't reach Desk at 10.0.2.2:2397: name not found", f.message)
+        assertNull(f.cause)
     }
 
     /** As a machine does whose system runs on with nothing else in it. */
@@ -49,6 +57,13 @@ class ConnectFailureTest {
             val dialer = SshDialer(desk.copy(host = "127.0.0.1", port = silent.localPort), keys, SocketFactory.getDefault(), timeoutMs = 100, onFatal = {})
             assertEquals("no answer", of(assertThrows(IOException::class.java) { dialer.connect() }).short)
         }
+    }
+
+    @Test
+    fun aKeyThePhoneCantUseIsNotTheMachinesFault() {
+        val f = of(NoClientKey("the app's SSH key: Keystore busy", GeneralSecurityException()))
+        assertEquals("This phone's SSH key can't be used right now.", f.message)
+        assertEquals("the app's SSH key: Keystore busy", f.cause)
     }
 
     @Test
