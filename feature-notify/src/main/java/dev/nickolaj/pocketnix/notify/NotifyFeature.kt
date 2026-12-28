@@ -95,7 +95,11 @@ interface GuestNotices {
  * The guest's open questions come whole on every change ([Wire.TYPE_ASKS]), so
  * one that ended while the link was down goes with the next push.
  */
-open class NotifyFeature(private val notices: GuestNotices) : Feature {
+open class NotifyFeature(
+    private val notices: GuestNotices,
+    /** Whether a [watch] of a guest follows once its session ends. */
+    private val watchFollows: (guest: String) -> Boolean = { false }
+) : Feature {
     override val id = Wire.FEATURE_NOTIFY
 
     private class Live(val guest: String, val control: ControlChannel, val scope: CoroutineScope)
@@ -149,12 +153,12 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
         findShown(guest)
     }
 
-    /** Ends [guest]'s full-session link; withdraws open questions when [withdraw] and no watch holds [guest]. Main thread only. */
+    /** Ends [guest]'s full-session link; withdraws open questions when [withdraw] and no watch holds [guest] or is to. Main thread only. */
     fun disconnect(guest: String, withdraw: Boolean) {
         connected.remove(guest)
         if (!withdraw) return
-        // A watch that took over already carries its questions.
-        if (guest !in watched) takeDown(guest, shown.remove(guest).orEmpty())
+        // A watch carries on with its questions, or takes them down where it can't.
+        if (guest !in watched && !watchFollows(guest)) takeDown(guest, shown.remove(guest).orEmpty())
     }
 
     /** Takes a push from connected guest [guest]. Main thread only. */

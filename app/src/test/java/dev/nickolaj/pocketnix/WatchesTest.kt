@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Refusal
@@ -371,58 +372,128 @@ class WatchesTest {
         }
     }
 
-    /** What [NotifyFeature] has on the phone, as `post` and `cancel` lines. */
+    /** What [NotifyFeature] has on the phone, and how that came to be, as `post` and `cancel` lines. */
     private class Shade : GuestNotices {
         val log = LinkedBlockingQueue<String>()
+        private val showing = mutableSetOf<Pair<String, Long>>()
 
-        override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean = log.add("post $guest ${n.id}")
+        override fun post(guest: String, n: GuestNotification, ask: Boolean): Boolean {
+            showing += guest to n.id
+            return log.add("post $guest ${n.id}")
+        }
 
         override fun cancel(guest: String, id: Long) {
+            showing -= guest to id
             log += "cancel $guest $id"
         }
 
-        override fun asks(guest: String): Set<Long> = emptySet()
+        override fun asks(guest: String): Set<Long> = showing.filter { it.first == guest }.map { it.second }.toSet()
 
         override fun notice(guest: String, title: String, body: String) = Unit
 
         override fun unanswered(guest: String) = Unit
     }
 
+    /** The watches of a store of their own, over a shade that shows. [connected] is who has a session. */
+    private class Questions : Closeable {
+        private val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+        private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        private val connected = MutableStateFlow(emptySet<String>())
+        private val shade = Shade()
+        val store = GuestStore(Files.createTempDirectory("watch-questions").toFile(), "avf")
+        private val notify = NotifyFeature(shade) { id -> (store.find(id) as? GuestRecord.Remote)?.watch == true }
+        private val watches = onMain {
+            Watches(store, notify, "test", scope, connected, restMs = 0) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) }.also { it.resume() }
+        }
+
+        private fun <T> onMain(block: () -> T): T = runBlocking { withContext(dispatcher) { block() } }
+
+        /** The next thing that happens in the shade. */
+        fun next(): String? = shade.log.poll(10, TimeUnit.SECONDS)
+
+        fun await(what: String, state: (WatchState?) -> Boolean, id: String) {
+            val deadline = System.currentTimeMillis() + 10_000
+            while (!onMain { state(watches.states.value[id]) }) {
+                check(System.currentTimeMillis() < deadline) { "timed out waiting for $what" }
+                Thread.sleep(5)
+            }
+        }
+
+        /** A session with guest [id] begins, which has [asks] open. */
+        fun connect(id: String, asks: JSONObject? = null) {
+            onMain {
+                connected.value = setOf(id)
+                notify.connect(id, ControlChannel(scope, "test"), scope)
+                asks?.let { notify.pushedConnected(id, it) }
+            }
+            await("the watch to make way", { it == null }, id)
+        }
+
+        /** As the features do for a Disconnect. */
+        fun disconnect(id: String) = onMain {
+            notify.disconnect(id, withdraw = true)
+            connected.value = emptySet()
+        }
+
+        override fun close() {
+            scope.cancel()
+            dispatcher.close()
+        }
+    }
+
     /** With the switch off nothing could carry the answer; a connected guest has a link of its own for it. */
     @Test
     fun onlyTurningItOffOrRemovingItTakesItsQuestionsAway() {
-        val shade = Shade()
-        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val scope = CoroutineScope(SupervisorJob() + dispatcher)
-        val store = GuestStore(Files.createTempDirectory("watch-questions").toFile(), "avf")
-        fun next() = shade.log.poll(10, TimeUnit.SECONDS)
-        fun <T> onMain(block: () -> T): T = runBlocking { withContext(dispatcher) { block() } }
-        try {
+        Questions().use { q ->
             val desk = GuestStore.tcpRecord("127.0.0.1", machine(greet = asks(7)).port).copy(watch = true)
-            val connected = MutableStateFlow(emptySet<String>())
-            val w = onMain { Watches(store, NotifyFeature(shade), "test", scope, connected, restMs = 0) { r, onDial, onFatal -> watchDialer(r, debug = true, SshKeys { error("plain TCP") }, onDial, onFatal) } }
-            onMain { w.resume() }
-            store.put(desk)
-            assertEquals("post ${desk.id} 7", next())
+            q.store.put(desk)
+            assertEquals("post ${desk.id} 7", q.next())
+            q.connect(desk.id)
+            q.disconnect(desk.id)
+            q.await("the next watch", { it == WatchState.Up }, desk.id)
 
-            connected.value = setOf(desk.id)
-            val deadline = System.currentTimeMillis() + 10_000
-            while (onMain { w.states.value.isNotEmpty() }) {
-                check(System.currentTimeMillis() < deadline) { "still watched while it's connected" }
-                Thread.sleep(5)
-            }
-            connected.value = emptySet()
-            assertEquals("posted by the next watch, and not taken away before", "post ${desk.id} 7", next())
+            q.store.setWatch(desk.id, false)
+            assertEquals("not taken away before", "cancel ${desk.id} 7", q.next())
+            q.store.setWatch(desk.id, true)
+            assertEquals("post ${desk.id} 7", q.next())
+            q.store.remove(desk.id)
+            assertEquals("cancel ${desk.id} 7", q.next())
+        }
+    }
 
-            store.setWatch(desk.id, false)
-            assertEquals("cancel ${desk.id} 7", next())
-            store.setWatch(desk.id, true)
-            assertEquals("post ${desk.id} 7", next())
-            store.remove(desk.id)
-            assertEquals("cancel ${desk.id} 7", next())
-        } finally {
-            scope.cancel()
-            dispatcher.close()
+    /** Taken away and posted again, it would ring again. */
+    @Test
+    fun aQuestionOfTheSessionStaysForTheWatchThatFollows() {
+        val agent = machine(greet = asks(7))
+        Questions().use { q ->
+            val desk = GuestStore.tcpRecord("127.0.0.1", agent.port).copy(watch = false)
+            q.store.put(desk)
+            q.connect(desk.id, asks(7))
+            assertEquals("post ${desk.id} 7", q.next())
+            q.disconnect(desk.id)
+            assertEquals("no watch follows", "cancel ${desk.id} 7", q.next())
+
+            q.connect(desk.id, asks(7))
+            assertEquals("post ${desk.id} 7", q.next())
+            q.store.setWatch(desk.id, true)
+            q.disconnect(desk.id)
+            q.await("the watch", { it == WatchState.Up }, desk.id)
+            agent.open.single { it.hello.optString("stream") == Wire.STREAM_WATCH }.send(asks(8))
+            assertEquals("the same one until it's over", listOf("cancel ${desk.id} 7", "post ${desk.id} 8"), listOf(q.next(), q.next()))
+        }
+    }
+
+    @Test
+    fun aWatchThatEndsForGoodTakesTheQuestionsAway() {
+        val agent = machine(old = true)
+        Questions().use { q ->
+            val desk = GuestStore.tcpRecord("127.0.0.1", agent.port).copy(watch = true)
+            q.connect(desk.id, asks(7))
+            assertEquals("post ${desk.id} 7", q.next())
+            q.store.put(desk)
+            q.disconnect(desk.id)
+            q.await("its refusal", { it == WatchState.TooOld }, desk.id)
+            assertEquals("cancel ${desk.id} 7", q.next())
         }
     }
 }

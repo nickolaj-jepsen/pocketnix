@@ -76,7 +76,7 @@ class Watches(
     private val resting = HashMap<String, Job>()
     private var live = emptySet<String>()
 
-    // Who could have questions on the phone that only a watch can answer.
+    // Who could have questions on the phone that a watch is to answer.
     private var opted = emptySet<String>()
 
     private val _states = MutableStateFlow<Map<String, WatchState>>(emptyMap())
@@ -124,7 +124,7 @@ class Watches(
         }
         // Turned off or removed: nothing is left to answer their questions.
         for (id in opted - on.keys) notify.unwatch(id, withdraw = true)
-        opted = without.keys
+        opted = on.keys
         for ((id, record) in wanted) if (id !in watches && id !in resting) Watch(record).also { watches[id] = it }.start()
         _due.value = resumed && on.keys.any { it in live || it in resting }
         publish()
@@ -219,15 +219,15 @@ class Watches(
 
         private fun end(last: WatchState) {
             state = last
-            close()
+            close(withdraw = true)
             publish()
         }
 
-        fun close() {
+        /** Its questions stay for the link that may follow, a session's or the next watch, unless they're to [withdraw]. */
+        fun close(withdraw: Boolean = false) {
             channel.stop()
             dialer?.close()
-            // Its questions stay for the link that may follow: a session's, or the next watch.
-            notify.unwatch(record.id)
+            notify.unwatch(record.id, withdraw)
             scope.cancel()
         }
     }

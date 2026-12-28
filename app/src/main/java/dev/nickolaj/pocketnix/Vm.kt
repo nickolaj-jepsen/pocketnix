@@ -119,7 +119,7 @@ class Vm internal constructor(
     val console = ConsoleLog()
 
     internal val guestNotifications = GuestNotifications(app, guestStore)
-    private val sharedNotify = NotifyFeature(guestNotifications)
+    private val sharedNotify = NotifyFeature(guestNotifications) { id -> (guestStore.find(id) as? GuestRecord.Remote)?.watch == true }
     private val portRegistry = PortRegistry()
     internal val offerNotices = OfferNotifications(app)
     private val sharedFolders = SharedFolders(app, { guestStore.active.value }, { guestStore.guests.value })

@@ -354,7 +354,7 @@ stateDiagram-v2
     opens it instead. An answer goes to its guest, over its session link or
     watch, and is dropped with a notice when there is neither. A pick or save
     notice routes to its guest's `FilesFeature`.
-    A question leaves with its guest's link, unless a watch takes over, and
+    A question leaves with its guest's link, unless a watch is to take over, and
     returns with the next link while it's open.
 
 ## Integrations
