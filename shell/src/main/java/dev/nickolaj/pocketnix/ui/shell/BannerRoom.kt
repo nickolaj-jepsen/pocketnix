@@ -25,7 +25,7 @@ internal class BannerRoom(
             if (room != before) give(room)
         }
 
-    /** While they stand higher or lower than their room: as near to it as they came. */
+    /** The room to come: while they stand higher than theirs, as low as they came; while lower, as they stand. */
     private var held: Int? = null
     private val settled = Runnable { guard("shell: the banners' room") { settle() } }
 
@@ -39,7 +39,7 @@ internal class BannerRoom(
         this.held = when {
             height > room && held != null && held > room -> minOf(held, height)
 
-            height < room && held != null && held < room -> maxOf(held, height)
+            height < room && held != null && held < room -> height
 
             else -> {
                 rest()

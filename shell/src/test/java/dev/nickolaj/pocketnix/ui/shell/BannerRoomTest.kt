@@ -57,6 +57,18 @@ class BannerRoomTest {
         assertEquals(listOf(60, 0), given)
     }
 
+    /** As a banner's way out, on which its frame is there a moment longer than its text. */
+    @Test
+    fun aBannerThatGoesInStepsGivesItsRoomBackAtOnce() {
+        room.stand(60)
+        pass(10_000)
+        room.stand(16)
+        pass(120)
+        room.stand(0)
+        pass(10_000)
+        assertEquals(listOf(60, 0), given)
+    }
+
     /** Its text changed on the way: what stood all the time counts first, the rest once that has stayed too. */
     @Test
     fun aBannerThatGrowsIsFollowed() {
