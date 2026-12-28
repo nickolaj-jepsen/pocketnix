@@ -2285,9 +2285,10 @@ null or string matching the pattern 0|((\[0-9]+(\\\.\[0-9]\*)?|\\\.\[0-9]+)(ns|u
 
 
 
-How many system generations to keep besides the running and the
-booted one\. After each boot and each switch the agent deletes the
-rest and collects the store’s garbage; null keeps every generation\.
+How many system generations to keep besides the running, the booted
+and the next to boot\. After each boot and each switch from the app the
+agent deletes the rest and collects the store’s garbage; null keeps every
+generation\.
 
 
 

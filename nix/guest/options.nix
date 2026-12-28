@@ -351,9 +351,10 @@ in {
         default = 0;
         example = 2;
         description = ''
-          How many system generations to keep besides the running and the
-          booted one. After each boot and each switch the agent deletes the
-          rest and collects the store's garbage; null keeps every generation.
+          How many system generations to keep besides the running, the booted
+          and the next to boot. After each boot and each switch from the app the
+          agent deletes the rest and collects the store's garbage; null keeps every
+          generation.
         '';
       };
     };

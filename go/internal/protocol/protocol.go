@@ -210,7 +210,7 @@ type Managed struct {
 
 // Selections are what the app configures in a managed guest, its flake's
 // pocketnix.json: the user, which [Services] are on, and how many
-// generations to keep besides the running and the booted one.
+// generations to keep besides the running, the booted and the next to boot.
 type Selections struct {
 	Type            string          `json:"type,omitempty"` // "selections" on the wire
 	User            string          `json:"user"`

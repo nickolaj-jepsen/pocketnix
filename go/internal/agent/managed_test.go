@@ -117,7 +117,11 @@ case "$3" in
   n=$((n + 1))
   ln -s "$4" "$p-$n-link" && ln -sfn "$p-$n-link" "$p" ;;
 --switch-generation) ln -sfn "$p-$4-link" "$p" ;;
---delete-generations) shift 3; for n; do rm "$p-$n-link"; done ;;
+--delete-generations)
+  shift 3
+  # Like Nix's, it deletes none if one is the profile's own.
+  for n; do [ "$(readlink "$p")" != "$p-$n-link" ] || { echo "error: cannot delete current version of profile" >&2; exit 1; }; done
+  for n; do rm "$p-$n-link"; done ;;
 *) exit 2 ;;
 esac
 `, filepath.Dir(g.profile)))
@@ -442,6 +446,8 @@ func TestPruneAfterBoot(t *testing.T) {
 	}
 	must(t, os.Remove(g.current))
 	must(t, os.Symlink(g.systems[3], g.current))
+	must(t, os.Remove(g.profile))
+	must(t, os.Symlink(g.profile+"-4-link", g.profile))
 	profiles := filepath.Join(g.home, filepath.Dir(adhocProfile))
 	must(t, os.MkdirAll(profiles, 0o755))
 	for _, n := range []string{"pocketnix-adhoc", "pocketnix-adhoc-1-link", "profile"} {
@@ -476,6 +482,64 @@ func TestPruneAfterBoot(t *testing.T) {
 	left, _ := os.ReadDir(profiles)
 	if len(left) != 1 || left[0].Name() != "profile" {
 		t.Errorf("profiles left: %v; want only the user's own", left)
+	}
+}
+
+// Generation 1 runs, picked in the boot menu or with a nixos-rebuild boot
+// waiting for its reboot: the profile's own stays, and stays the default.
+func TestPruneKeepsTheProfilesGeneration(t *testing.T) {
+	g := newManagedGuest(t)
+	old := filepath.Join(g.store, strings.Repeat("c", 32)+"-nixos-system-phone-26.05.0")
+	must(t, os.MkdirAll(old, 0o755))
+	must(t, os.Symlink(old, g.profile+"-2-link"))
+	must(t, os.Symlink(g.systems[1], g.profile+"-3-link"))
+	must(t, os.Remove(g.profile))
+	must(t, os.Symlink(g.profile+"-3-link", g.profile))
+
+	ctl, _ := startManaged(t, g)
+	u, err := ctl.Run(ctl.Reclaim)
+	if err != nil || u.Error != "" {
+		t.Fatalf("reclaim: %v %q (log %q)", err, u.Error, u.Log)
+	}
+	var kept []int
+	for _, gen := range u.Generations {
+		kept = append(kept, gen.Number)
+	}
+	if !slices.Equal(kept, []int{3, 1}) {
+		t.Errorf("kept generations %v, want the profile's 3 and the running 1", kept)
+	}
+	if g.read(t, "gc") == "" {
+		t.Error("no garbage collection")
+	}
+	if boot := strings.TrimSpace(g.read(t, "boot")); boot != g.systems[1] {
+		t.Errorf("boot loader installed from %q, want the profile's system", boot)
+	}
+}
+
+// nixos-rebuild switch --specialisation sets the profile to the parent system
+// and makes the specialisation the default to boot.
+func TestPruneKeepsASpecialisationTheDefault(t *testing.T) {
+	g := newManagedGuest(t)
+	work := filepath.Join(g.store, strings.Repeat("w", 32)+"-nixos-system-phone-26.05.2")
+	must(t, os.MkdirAll(filepath.Join(work, "bin"), 0o755))
+	g.script(t, filepath.Join(work, "bin", "switch-to-configuration"), fmt.Sprintf(`echo %s > %s/boot`, work, g.dir))
+	must(t, os.MkdirAll(filepath.Join(g.systems[1], "specialisation"), 0o755))
+	must(t, os.Symlink(work, filepath.Join(g.systems[1], "specialisation", "work")))
+	old := filepath.Join(g.store, strings.Repeat("c", 32)+"-nixos-system-phone-26.05.0")
+	must(t, os.MkdirAll(old, 0o755))
+	must(t, os.Symlink(old, g.profile+"-2-link"))
+	must(t, os.Symlink(g.systems[1], g.profile+"-3-link"))
+	must(t, os.Remove(g.profile))
+	must(t, os.Symlink(g.profile+"-3-link", g.profile))
+	must(t, os.Remove(g.current))
+	must(t, os.Symlink(work, g.current))
+
+	ctl, _ := startManaged(t, g)
+	if u, err := ctl.Run(ctl.Reclaim); err != nil {
+		t.Fatalf("reclaim: %v (log %q)", err, u.Log)
+	}
+	if boot := strings.TrimSpace(g.read(t, "boot")); boot != work {
+		t.Errorf("boot loader installed from %q, want the running specialisation", boot)
 	}
 }
 

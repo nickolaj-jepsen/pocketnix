@@ -135,8 +135,8 @@ type UpdatesConfig struct {
 	// CheckInterval is a Go duration between background checks; empty or
 	// zero checks only when the app asks.
 	CheckInterval string `json:"checkInterval,omitempty"`
-	// KeepGenerations is how many generations besides the running and the
-	// booted one survive a prune; nil never prunes.
+	// KeepGenerations is how many generations besides the running, the booted
+	// and the profile's own survive a prune; nil never prunes.
 	KeepGenerations *int `json:"keepGenerations,omitempty"`
 	// Disabled refuses everything that would change this machine's system or
 	// store, with [protocol.CodeDisabled]: what a remote's agent sets, where

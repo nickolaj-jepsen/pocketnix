@@ -65,10 +65,10 @@ const (
 	pruneReclaim
 )
 
-// prune deletes the system generations beyond the running, the booted and
-// the newest KeepGenerations others, and a managed guest's package profile
-// generations beyond its current and as many others, then collects garbage
-// and trims, as mode says. KeepGenerations nil deletes no generations, and
+// prune deletes the system generations beyond the running, the booted, the
+// profile's own and the newest KeepGenerations others, and a managed guest's
+// package profile generations beyond its current and as many others, then
+// collects garbage and trims, as mode says. KeepGenerations nil deletes no generations, and
 // then only a reclaim collects.
 func (u *Updater) prune(c UpdatesConfig, mode pruneMode) error {
 	if mode == pruneBoot && c.managed != nil {
@@ -87,10 +87,11 @@ func (u *Updater) prune(c UpdatesConfig, mode pruneMode) error {
 	var del []string
 	pkgs := 0
 	if c.KeepGenerations != nil {
-		keep := *c.KeepGenerations
+		// next is what boots next. Asked to delete it among others, Nix deletes none.
+		keep, next := *c.KeepGenerations, u.profileGeneration()
 		for _, g := range u.generations(current, booted) {
 			switch {
-			case g.Current || g.Booted:
+			case g.Current || g.Booted || g.Number == next:
 			case keep > 0:
 				keep--
 			default:
@@ -131,11 +132,29 @@ func (u *Updater) prune(c UpdatesConfig, mode pruneMode) error {
 		}
 	}
 	u.trim()
-	if len(del) > 0 && current != "" {
+	if next := resolve(u.Profile); len(del) > 0 && next != "" {
 		// The boot menu still lists the deleted generations until the boot loader is installed again.
-		return u.activate(current, "boot")
+		// The system it's installed from becomes the default. That's the profile's, as a nixos-rebuild boot
+		// may be waiting for its reboot, unless a specialisation of it runs, which the profile can't name.
+		specs, _ := filepath.Glob(filepath.Join(next, "specialisation", "*"))
+		if slices.ContainsFunc(specs, func(s string) bool { return resolve(s) == current }) {
+			next = current
+		}
+		return u.activate(next, "boot")
 	}
 	return nil
+}
+
+// profileGeneration is the number of the generation the system profile points
+// to, or 0.
+func (u *Updater) profileGeneration() int {
+	link, _ := os.Readlink(u.Profile)
+	m := generationLink.FindStringSubmatch(filepath.Base(link))
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[2])
+	return n
 }
 
 // trim discards the root filesystem's free blocks: the disk image is sparse,

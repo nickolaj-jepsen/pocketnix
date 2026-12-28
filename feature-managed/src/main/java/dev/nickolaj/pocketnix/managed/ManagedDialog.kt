@@ -90,7 +90,7 @@ fun ManagedDialog(onDismiss: () -> Unit) {
                         { v -> keep = v.filter(Char::isDigit).take(2) },
                         label = { Text("Older generations to keep") },
                         singleLine = true,
-                        supportingText = { Text("Besides the running and the booted one; the rest are deleted after each boot and switch.") },
+                        supportingText = { Text("Besides the running, the booted and the next to boot; the rest are deleted after each boot and each switch from the app.") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
