@@ -21,8 +21,9 @@ class ClipboardGrantTest {
     private val lab = GuestRecord.Remote("lab", "Lab", GuestRecord.Transport.TCP, "127.0.0.1", machine.port, "", "", null)
     private val stored = rig.context.getSharedPreferences("settings-lab", Context.MODE_PRIVATE)
 
+    /** As the settings and `pocketnix control knob` find it for the guest in front. */
     @Suppress("UNCHECKED_CAST") // a BOOL knob, by KnobTableTest
-    private val optIn = rig.vm.knobs.single { it.id == "clipboard.sync" } as Knob<Boolean>
+    private val optIn get() = rig.vm.knobs.single { it.id == "clipboard.sync" } as Knob<Boolean>
 
     @After
     fun tearDown() {
@@ -41,6 +42,18 @@ class ClipboardGrantTest {
         return read
     }
 
+    /** Each session has a consent of its own, and writing it has only that session forget what it kept of the clipboard. */
+    @Test
+    fun theSettingsHoldTheConsentOfTheMachineInFront() {
+        rig.onMain {
+            active.add(lab)
+            active.activate(lab.id)
+        }
+        val own = rig.vm.features.feature(ClipboardFeature::class)!!.optIn
+        assertEquals("`pocketnix control knob`", own, optIn)
+        assertEquals("the row", own, rig.vm.settingsRows.single { it.knob.id == "clipboard.sync" }.knob)
+    }
+
     @Test
     fun aGrantIsInTheMachinesPreferencesAndEndsWithAnEditOrASwitch() {
         assertTrue("the phone's own", rig.onMain { readsOnFocus() })
@@ -53,6 +66,7 @@ class ClipboardGrantTest {
             assertFalse(readsOnFocus())
             rig.vm.settings[optIn] = true
             assertTrue(readsOnFocus())
+            assertTrue("the settings show it, to be taken back", rig.vm.settings[optIn])
             assertEquals(setOf("clipboard.sync"), stored.all.filterValues { it is String }.keys)
 
             // Saved at once, while the app still talks to the machine granted.

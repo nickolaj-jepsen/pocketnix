@@ -214,12 +214,12 @@ class Vm internal constructor(
 
     private val engineKnob = engineKnob(guestStore)
 
-    /** Every knob this build has: [KnobRegistry.all] over its features. */
-    val knobs: List<Knob<*>> = KnobRegistry.all(localSession.parts.list, listOf(engineKnob))
+    /** Every knob this build has, for [settings]: [KnobRegistry.all] over the focused guest's features, whose knobs may be its session's own. */
+    val knobs: List<Knob<*>> get() = KnobRegistry.all(_currentSession.value.parts.list, listOf(engineKnob))
 
-    /** The settings dialog's rows, in order. */
-    val settingsRows: List<KnobRow<*>> = KnobRegistry.rows +
-        KnobRow(localSession.parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
+    /** The settings dialog's rows, in order; their knobs are as [knobs]. */
+    val settingsRows: List<KnobRow<*>> get() = KnobRegistry.rows +
+        KnobRow(_currentSession.value.parts.clipboardOptIn, "Send this phone's clipboard to the machine", toggle = true to false, remoteOnly = true) +
         KnobRow(engineKnob, "Engine of the VM", localOnly = true, developer = true, choiceLabels = ENGINE_LABELS)
 
     /** The copy of the local guest's disk to go back to. Here, as it finishes a discard cut short before anything can start the VM. */

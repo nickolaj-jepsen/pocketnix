@@ -75,7 +75,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
     val local = capabilities.localDisk
     val guest by vm.active.guest.collectAsState()
     val inputs by s.visibilityChanges.collectAsState()
-    val rows = remember(local, inputs) { vm.settingsRows.shown(local, s::visible) }
+    val rows = remember(guest, local, inputs) { vm.settingsRows.shown(local, s::visible) }
     // The guest this opened for, by its record: a switch or an edit under it takes the rows and the edits with it, so nothing typed
     // lands on another guest, and a save still reaches [s], whose flows the rest of the app follows.
     val form = remember(guest) { KnobForm(s) }
