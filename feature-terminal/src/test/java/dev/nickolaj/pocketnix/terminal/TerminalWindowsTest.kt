@@ -137,6 +137,7 @@ class TerminalWindowsTest {
         harness.onHost { tabs.select(tabs.console.id) }
         val w = await("the console") { it.entries.isNotEmpty() }.entries.single()
         assertEquals(WindowKey("A", WindowKind.CONSOLE, "console"), w.key)
+        assertEquals("Console", w.title)
         assertEquals("", w.saved)
         harness.onHost { w.close!!() }
         await("the console's close") { it.entries.isEmpty() }

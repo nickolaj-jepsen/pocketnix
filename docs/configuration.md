@@ -25,7 +25,7 @@ This page shows them by topic.
 pocketnix.guest = {
   user = "alice";
   terminal = {
-    # Kinds of tab, in the menu beside the launcher's New terminal. Each runs
+    # Kinds of terminal, in the menu beside the launcher's New terminal. Each runs
     # `$SHELL -l [-c command]`.
     profiles = {
       shell = {};
@@ -67,7 +67,7 @@ On the phone:
 - The composer sends text through the phone keyboard with autocorrect and
   dictation, as a bracketed paste: **Insert** leaves it at the prompt, and the
   arrow presses Enter too.
-- A bell, OSC 9 or OSC 777 notification in a background tab marks it
+- A bell, OSC 9 or OSC 777 notification in a background terminal marks it
   with a dot in the bar and posts an Android notification.
 - A hyperlink a program printed (OSC 8, as `ls --hyperlink` prints) is
   underlined, and a tap on it opens it, unless the program reads the mouse;
@@ -101,7 +101,7 @@ pocketnix.guest.sandbox = {
     home.copy = [".claude/settings.json" ".claude.json"];
   };
 };
-# A kind of tab that starts in one.
+# A kind of terminal that starts in one.
 pocketnix.guest.terminal.profiles.claude.command =
   "cd ~/dev/app && pocketnix-sandbox run --profile claude -- claude";
 ```
@@ -110,7 +110,7 @@ pocketnix.guest.terminal.profiles.claude.command =
 `--profile` the `default` profile, which has no network and no login. When the
 command ends it lists what changed and asks whether to view, apply, discard or
 keep it. `pocketnix-sandbox --help` has the rest: `list`, `diff`, `apply` and
-`discard` work on sessions you kept, or whose tab was closed.
+`discard` work on sessions you kept, or whose terminal was closed.
 
 It guards against mistakes: an agent that deletes the home, pushes a branch or
 installs things. **It is no boundary against hostile code.** The command shares
@@ -152,7 +152,7 @@ new one goes with the sandbox.
 - `apply` writes nothing if any of the files changed in the project since the
   sandbox started: it names them and keeps the session. Merge by hand from
   `pocketnix-sandbox diff` and the session's `upper/` directory, then discard.
-- An apply that is cut short, as by a closed tab or a guest losing power, leaves
+- An apply that is cut short, as by a closed terminal or a guest losing power, leaves
   each file as it was or as it should be. Apply again to finish it: discarding
   then would leave the project with part of the changes.
 - Commits, branches and everything else under `.git` stay behind; what was
@@ -165,7 +165,7 @@ new one goes with the sandbox.
 
 - `sudo`, `systemctl --user`, `notify-send` and `pocketnix-guest`: there is no
   setuid program, session bus or agent socket. A bell or an OSC 9 notification
-  still gets out through the tab.
+  still gets out through the terminal.
 - Nix builds, as the guest's: there is no daemon, so Nix starts an empty store
   in the sandbox's home, which goes with it.
 - git over ssh, and any program that ignores `HTTPS_PROXY`: there is no DNS and
@@ -273,7 +273,7 @@ notification can cut off part of the command. **Not now** leaves the question op
   can set beside its `command`.
 - `claude -p` has no prompt of its own: an unanswered question holds the run until
   that timeout, and the call is then denied as it would have been.
-- Claude has to reach the agent, so on a remote start it from a pocketnix tab.
+- Claude has to reach the agent, so on a remote start it from a pocketnix terminal.
 - It's for supervising Claude, not containing it: Claude runs as you, and can
   change its own settings.
 
@@ -345,7 +345,7 @@ A job the phone boots the guest for may start before the network is up, hence
   tries again sooner than `minInterval`. So it does with one that couldn't start. A
   job that ran, failed, took too long or was cut off with the VM waits its full interval.
 - The app powers off a VM it started for a job, once no update is under way in the guest.
-  It stays on if you open the app on this guest, or a tab or a window of it, or start
+  It stays on if you open the app on this guest, or a terminal or a window of it, or start
   the VM meanwhile, also by the phone boot setting. A forward or the Files app using the
   guest doesn't count.
 - A VM that's up already runs the job and stays up. For a guest you keep running, a

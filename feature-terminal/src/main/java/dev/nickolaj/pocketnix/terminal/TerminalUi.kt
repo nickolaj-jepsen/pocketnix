@@ -136,7 +136,7 @@ fun terminalMenuEntries(
 }
 
 /** Asks whether to close terminal [title], which runs, or whose stream to [lostHost] was lost. */
-internal fun closeQuestion(title: String, lostHost: String?): String = "Close $title? " + if (lostHost == null) "What runs in it gets a hangup." else "It may still run on $lostHost, and ends there too."
+internal fun closeQuestion(title: String, lostHost: String?): String = "Close $title? " + if (lostHost == null) "What runs in it ends." else "It may still run on $lostHost, and ends there too."
 
 /**
  * The terminal's part of the main screen: its tabs and their dialogs. Tabs

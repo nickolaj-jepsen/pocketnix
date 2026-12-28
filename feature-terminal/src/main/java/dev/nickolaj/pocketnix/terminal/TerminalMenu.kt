@@ -247,7 +247,9 @@ class TerminalActions(
     private val context: Context,
     private val scope: CoroutineScope,
     private val control: ControlChannel,
-    private val links: TerminalLinks
+    private val links: TerminalLinks,
+    /** What the person calls the active guest. */
+    private val hostName: () -> String = { TabSession.SOME_HOST }
 ) {
     /** How long the person gets to take something back: longer where Android's accessibility settings say so. */
     fun undoMs(): Long = context.getSystemService(AccessibilityManager::class.java)
@@ -263,7 +265,7 @@ class TerminalActions(
                     val f = runSuspendCatching { links.forward(w.port) }
                         .onFailure { Log.w(TAG, "forwarding guest port ${w.port}: ${it.message}") }
                         .getOrElse {
-                            toast("Can't forward guest port ${w.port}: ${it.message}")
+                            toast("Can't open port ${w.port} of ${hostName()}: ${it.message}")
                             return@launch
                         }
                     guard("opening ${w.url}") { links.openUrl(rewriteLocalhost(w.url, listOf(f))) }
@@ -280,7 +282,7 @@ class TerminalActions(
                 guard("opening ${target.path}") { links.openDocument(rel) }
             }
 
-            is LinkTarget.OtherHost -> toast("$url is a file on ${target.host}, not this guest")
+            is LinkTarget.OtherHost -> toast("$url is a file on ${target.host}, not on this machine")
 
             is LinkTarget.Refused -> toast("Not opening ${target.scheme.ifEmpty { "this" }} link")
         }
@@ -309,7 +311,7 @@ class TerminalActions(
     private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
     /** Says that a terminal can't get its session back now. */
-    fun unreachable() = guard("saying the guest is out of reach") { toast("The guest can't be reached. The terminal comes back once it can.") }
+    fun unreachable() = guard("saying the guest is out of reach") { toast("${hostName()} can't be reached. The terminal comes back once it can.") }
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 

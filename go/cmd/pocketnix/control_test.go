@@ -429,7 +429,7 @@ func fakeDump(state string, q url.Values) string {
 		}
 		kind, title := "Pty(profile=shell)", "fish"
 		if id == 0 {
-			kind, title = "Console", "console"
+			kind, title = "Console", "Console"
 		}
 		fmt.Fprintf(&out, "tab %d %s '%s' running=%t\n", id, kind, title, !exists(fakeTabPath(state, id)+".ended"))
 		b, _ := os.ReadFile(fakeTabPath(state, id))

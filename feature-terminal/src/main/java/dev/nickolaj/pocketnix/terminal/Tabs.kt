@@ -44,7 +44,7 @@ class Tab(
 
     val title: String
         get() = when (kind) {
-            Kind.Console -> "console"
+            Kind.Console -> "Console"
             is Kind.Pty -> tabTitle(userTitle, model.title, kind.name)
         }
 

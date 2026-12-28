@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="terminal_channel">Terminal tabs</string>
+    <string name="terminal_channel">Terminals</string>
     <string name="selection_share">Share</string>
     <string name="selection_more">More…</string>
 </resources>

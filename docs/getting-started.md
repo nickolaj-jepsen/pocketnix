@@ -204,7 +204,7 @@ The agent and the compositor can run on another Linux machine instead of a
 phone's VM, reached over ssh: each of the agent's streams is one ssh channel to
 its unix socket. They run as one ordinary user, never root, and the phone can't
 rebuild, reclaim, power off or re-time the machine, or get its listeners offered
-(`remoteAgentConfig` in `nix/gui-units.nix` and the agent's `--no-power` flag). Terminal tabs and
+(`remoteAgentConfig` in `nix/gui-units.nix` and the agent's `--no-power` flag). Terminals and
 Wayland apps work, drawn by the compositor and sent compressed on the stream, since a
 remote has no guest RAM. Shared Android folders don't: they need a root agent,
 and the agent's features map says so.
@@ -245,7 +245,7 @@ the same services and options, without `user`, since they run as the home's user
   elsewhere. Without it the services run only while that user is logged in. The
   app's own ssh connection counts as a login and brings them up, so the app can
   still connect, perhaps on a retry, but seconds after the last login ends the
-  services stop, and every tab and window with them.
+  services stop, and every terminal and window with them.
 - `POCKETNIX_GUEST_SOCKET` comes from `home.sessionVariables`, for the user's
   own programs to find the agent: `programs.bash`, `programs.zsh` and
   `programs.fish` read it in login shells, and any other shell has to source
@@ -357,7 +357,7 @@ The phone's data goes to the guests that are connected, so with a machine among 
 - Android's share sheet sends to the connected guest (`~/Inbox`, by default) at once, and the
   toast names it. With several connected it asks which. Other apps can use the share sheet too.
 - Your phone's clipboard isn't shared automatically with a remote machine by default.
-  You can still paste into a terminal tab yourself. For automatic sharing on focus,
+  You can still paste into a terminal yourself. For automatic sharing on focus,
   open Settings with that machine in front and turn on **Send this phone's clipboard**.
   This applies only to that connection, not your local VM or another
   remote; changing the endpoint or pinned host key needs fresh consent. Even with sharing on, clips

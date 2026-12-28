@@ -239,7 +239,8 @@ internal class AppFeatures(
             override fun offerable() = forward.offers.value.listening
 
             override suspend fun forward(port: Int): Forward = forward.forwardForLink(port)
-        }
+        },
+        hostName = { guest().name }
     )
 
     internal val terminal = TerminalFeature(
