@@ -65,6 +65,14 @@ class PageListTest {
         assertEquals("the launcher is in front", 0, firstRow(current = -1, room = 700f))
     }
 
+    /** Room for three rows and a bit, without them. */
+    @Test
+    fun theRowsAroundThePagesTakeTheirRoom() {
+        assertEquals("the hosts", 7, firstRow(current = 7, room = 240f, hosts = true))
+        assertEquals("the ended terminals", 7, firstRow(current = 7, room = 240f, ended = true))
+        assertEquals("both, of room for five", 6, firstRow(current = 7, room = 335f, hosts = true, ended = true))
+    }
+
     @Test
     fun aWindowThatIsAwayHasNoRow() {
         val s = strip.copy(columns = listOf(column(4, place("a", live = false)), column(2, place("b"))))

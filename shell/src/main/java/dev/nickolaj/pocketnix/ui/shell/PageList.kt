@@ -147,12 +147,13 @@ internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, action
     val workspaces by host.workspaces.collectAsState()
     val canNewTerminal by host.canNewTerminal.collectAsState()
     val ended by host.endedTerminals.collectAsState()
+    val severalHosts = workspaces.stacked().size > 1
     val usedHere = lastUsed?.takeIf { it.host == activeStrip.host }?.at
     val rows = remember(strip, entries, usedHere) { pageRows(strip, entries, usedHere) }
     val act by rememberUpdatedState(actions)
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value - if (ended > 0) LINE_DP else 0))
+    val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value, hosts = severalHosts, ended = ended > 0))
     val dismiss = { guard("pages: dismiss") { act.dismiss() } }
     val opened = remember { SystemClock.uptimeMillis() }
     val enter = remember { Animatable(0f) }
@@ -194,7 +195,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, action
             shadowElevation = 6.dp
         ) {
             Column(Modifier.padding(8.dp)) {
-                if (workspaces.stacked().size > 1) {
+                if (severalHosts) {
                     HostSwitcherRow(workspaces, lastUsed?.host, onPick = { act.switchWorkspace(it) }, onHosts = { act.openHosts() })
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 }
@@ -355,9 +356,10 @@ private fun AppIcon(icons: WindowIcons, app: String) {
     }
 }
 
-/** The row a list in [room] dp opens at, so that the [current] one, or -1, shows with some before it. */
-internal fun firstRow(current: Int, room: Float): Int {
-    val whole = ((room - AROUND_DP) / LINE_DP).toInt()
+/** The row a list in [room] dp opens at, so that the [current] one, or -1, shows with some before it; the row of [hosts] and the line of [ended] terminals take of the room. */
+internal fun firstRow(current: Int, room: Float, hosts: Boolean = false, ended: Boolean = false): Int {
+    val around = AROUND_DP + (if (hosts) HOSTS_DP else 0) + if (ended) LINE_DP else 0
+    val whole = ((room - around) / LINE_DP).toInt()
     return (current - ((whole - 1) / 2).coerceIn(0, ROWS_BEFORE)).coerceAtLeast(0)
 }
 
@@ -368,6 +370,9 @@ private const val LINE_DP = 48
 
 /** The list's last row, and all space around the rows. */
 private const val AROUND_DP = 89
+
+/** [HostSwitcherRow] and the line under it. */
+private const val HOSTS_DP = 49
 private val LINE_HEIGHT = LINE_DP.dp
 private val MARGIN = 8.dp
 private val MAX_WIDTH = 480.dp
