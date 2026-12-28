@@ -17,4 +17,4 @@ internal fun shellMenu(page: List<MenuEntry>, app: List<MenuEntry>, host: MenuAc
 private fun List<MenuEntry>.actions() = map { it.toAction() }
 
 /** The way to the page of the host in front: its [name] and its state, which go on two lines at the dot where one hasn't the room. */
-internal fun hostEntry(name: String, status: GuestStatus, open: () -> Unit): MenuAction = MenuAction("$name ·\u00A0${status.short}", leaves = true, run = open)
+internal fun hostEntry(name: String, status: GuestStatus, open: () -> Unit): MenuAction = MenuAction("$name ${"· ${status.short}".replace(' ', '\u00A0')}", leaves = true, run = open)

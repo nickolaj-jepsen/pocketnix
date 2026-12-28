@@ -55,6 +55,13 @@ class ShellMenuTest {
         assertEquals(listOf("phone", "hosts", "settings"), shellMenu(emptyList(), all, phone).map { it.label })
     }
 
+    /** Where the row takes two lines, it breaks at a plain space. */
+    @Test
+    fun theHostsRowKeepsItsStateInOnePiece() {
+        val row = hostEntry("Phone VM", GuestStatus(VmPhase.AgentLate, boots = true)) {}.label
+        assertEquals(listOf("Phone", "VM", "·\u00A0Not\u00A0answering"), row.split(' '))
+    }
+
     @Test
     fun theHostsRowHasItsStateInAWordOrTwo() {
         fun row(phase: VmPhase) = hostEntry("Phone VM", GuestStatus(phase, boots = true)) {}.label
