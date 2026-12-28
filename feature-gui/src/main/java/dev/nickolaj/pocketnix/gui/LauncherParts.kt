@@ -62,14 +62,20 @@ internal fun rememberAppIcon(gui: GuiSession, app: AppEntry, size: Int, revision
     return icon
 }
 
+/** Whether the menu needs a "New window" of its own: none of the app's actions is one, by its name or, as that may be in the guest's language, its id. */
+internal val AppEntry.needsNewWindow: Boolean
+    get() = actions.none { a -> listOf(a.id, a.name).any { it.filter(Char::isLetter).equals("newwindow", ignoreCase = true) } }
+
 /** What a long press on [app] offers. */
 @Composable
 internal fun AppMenu(app: AppEntry, expanded: Boolean, dismiss: () -> Unit, open: (AppEntry, String, Boolean) -> Unit, pin: (AppEntry) -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = dismiss) {
-        DropdownMenuItem(text = { Text("New window") }, onClick = {
-            dismiss()
-            open(app, "", true)
-        })
+        if (app.needsNewWindow) {
+            DropdownMenuItem(text = { Text("New window") }, onClick = {
+                dismiss()
+                open(app, "", true)
+            })
+        }
         for (a in app.actions) {
             DropdownMenuItem(text = { Text(a.name.ifEmpty { a.id }) }, onClick = {
                 dismiss()
