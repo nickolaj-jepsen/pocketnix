@@ -183,20 +183,14 @@ class TerminalUi(
 
     /**
      * The person wants tab [id] back, whose session the agent may still hold. While the link is down it waits, and a
-     * guest that is off is started or connected: with the link every such tab comes back by itself.
+     * guest that is off is started or connected: with the link every such tab comes back by itself, or says that its
+     * session is gone.
      */
     fun reopen(id: Int) {
-        val up = control.link.value is ControlChannel.Link.Up
-        when {
-            up && feature.reopenTab(id) != null -> {}
-
-            !feature.guestRuns -> {
-                connect()
-                actions.connecting()
-            }
-
-            else -> actions.unreachable()
-        }
+        if (control.link.value is ControlChannel.Link.Up && feature.reopenTab(id) != null) return
+        val off = !feature.guestRuns
+        if (off) connect()
+        actions.waiting(connecting = off, kept = tabs.all().any { it.id == id && !it.over })
     }
 
     /** Takes the composer off every page; what is written in it stays. */

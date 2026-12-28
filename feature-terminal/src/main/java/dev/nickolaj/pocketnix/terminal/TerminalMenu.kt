@@ -221,6 +221,16 @@ fun terminalMenu(paste: MenuEntry, links: MenuEntry, reset: MenuEntry, jumpToPro
     add(reset)
 }
 
+/**
+ * What a terminal that the person wants back waits for: [host], which is [connecting] or out of reach. One whose session
+ * isn't [kept] isn't sure to come back with it: a VM that starts again gives a new shell to one terminal at most.
+ */
+internal fun waitsFor(host: String, connecting: Boolean, kept: Boolean): String = when {
+    !kept -> "Waiting for $host."
+    connecting -> "Connecting to $host. The terminal comes back with it."
+    else -> "$host can't be reached. The terminal comes back once it can."
+}
+
 /** What the terminal's links and shares take from the app's other features. */
 interface TerminalLinks {
     /** Opens web [url], offering only what's safe for a link. */
@@ -310,11 +320,8 @@ class TerminalActions(
     // The agent's name for a guest path's document.
     private suspend fun resolve(path: String): String = control.call(JSONObject().put("type", Wire.TYPE_RESOLVE_PATH).put("path", path)).optString("path")
 
-    /** Says that a terminal comes back once the start or connect under way is through. */
-    fun connecting() = guard("saying that the guest is on its way") { toast("Waiting for ${hostName()}. The terminal comes back with it.") }
-
-    /** Says that a terminal can't get its session back now. */
-    fun unreachable() = guard("saying the guest is out of reach") { toast("${hostName()} can't be reached. The terminal comes back once it can.") }
+    /** Says what a terminal that the person wants back [waitsFor]. */
+    fun waiting(connecting: Boolean, kept: Boolean) = guard("saying what the terminal waits for") { toast(waitsFor(hostName(), connecting, kept)) }
 
     private fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 

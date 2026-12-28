@@ -4,6 +4,8 @@ import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.coreui.toAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TerminalMenuTest {
@@ -52,6 +54,14 @@ class TerminalMenuTest {
         val entry = linksEntry({ emptyList() }) {}.toAction()
         assertEquals(true, entry.enabled)
         assertEquals(listOf("No links" to false), entry.open().map { it.label to it.enabled })
+    }
+
+    @Test
+    fun onlyATerminalWhoseSessionIsKeptIsSaidToComeBack() {
+        for (connecting in listOf(true, false)) {
+            assertTrue("comes back" in waitsFor("Phone VM", connecting, kept = true))
+            assertFalse("comes back" in waitsFor("Phone VM", connecting, kept = false))
+        }
     }
 
     @Test
