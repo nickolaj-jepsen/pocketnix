@@ -91,7 +91,7 @@ internal class DebugDiagnostics(
         val kill = LimiterKills.newest(LimiterKills.read(app), settings.limiterKillSeen) { isVmProcess(it) || appHoldsVm } ?: return false
         settings.limiterKillSeen = kill.timestamp
         limiterKill = kill
-        console.append("\r\n[pocketnix: ${LimiterKills.MESSAGE}]\r\n")
+        console.append("\r\n[pocketnix: ${LimiterKills.TITLE}: ${LimiterKills.TEXT}]\r\n")
         LimiterKills.notify(app)
         return true
     }

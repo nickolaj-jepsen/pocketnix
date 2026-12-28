@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import dev.nickolaj.pocketnix.agent.GuestJob
+import dev.nickolaj.pocketnix.core.PROBLEM_CHANNEL
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.peerText
@@ -80,7 +81,7 @@ class AndroidJobNotices(private val context: Context, private val guestName: () 
         val tag = "$TAG:$job"
         val shown = manager.activeNotifications.firstOrNull { it.tag == tag }?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val open = PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(context, if (notice.low) GuestNotifications.CHANNEL_LOW else GuestNotifications.CHANNEL)
+        val n = Notification.Builder(context, if (notice.low) GuestNotifications.CHANNEL_LOW else PROBLEM_CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(notice.title)
             .setContentText(notice.text)

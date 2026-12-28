@@ -3,12 +3,12 @@ package dev.nickolaj.pocketnix
 import android.Manifest
 import android.app.ActivityManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import dev.nickolaj.pocketnix.core.PROBLEM_CHANNEL
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 
@@ -22,12 +22,11 @@ const val EXTRA_VM_SETTINGS = "dev.nickolaj.pocketnix.extra.VM_SETTINGS"
  * and the docs don't promise that description's format.
  */
 object LimiterKills {
-    const val MESSAGE = "Android closed pocketnix for using too much memory, which powered off the VM. " +
-        "The VM may need less memory, in its settings."
+    const val TITLE = "Android stopped the VM"
+    const val TEXT = "pocketnix used more memory than Android allows. Lower Memory in the VM's settings."
 
     private const val MARK = "MemoryLimiter"
     private const val TAG = "LimiterKills"
-    private const val CHANNEL = "app-alerts"
     private const val NOTIFICATION_TAG = "limiter-kill"
 
     /** How many of Android's exit records to look through: it keeps few per app. */
@@ -48,21 +47,18 @@ object LimiterKills {
             .map { Exit(it.timestamp, it.description, it.processName) }
     }.onFailure { Log.w(TAG, "reading exit reasons", it) }.getOrDefault(emptyList())
 
-    /** Posts [MESSAGE], when the user allows notifications. */
+    /** Posts it, when the user allows notifications. [GuestNotifications] makes its channel. */
     fun notify(context: Context) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.app_alerts_channel), NotificationManager.IMPORTANCE_DEFAULT)
-        )
         // An identifier of its own, or this would be the other notices' PendingIntent, without the extra.
         val settings = context.mainActivityNotice().putExtra(EXTRA_VM_SETTINGS, true).setIdentifier("vm-settings")
         val open = PendingIntent.getActivity(context, 0, settings, PendingIntent.FLAG_IMMUTABLE)
-        val n = Notification.Builder(context, CHANNEL)
+        val n = Notification.Builder(context, PROBLEM_CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
-            .setContentTitle("Android stopped the VM")
-            .setContentText(MESSAGE)
-            .setStyle(Notification.BigTextStyle().bigText(MESSAGE))
+            .setContentTitle(TITLE)
+            .setContentText(TEXT)
+            .setStyle(Notification.BigTextStyle().bigText(TEXT))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Memory setting", open).build())
             .setAutoCancel(true)

@@ -65,6 +65,7 @@ class NotifyFeatureTest {
         override fun cancel(guest: String, id: Long) = log.put("cancel $guest $id")
         override fun asks(guest: String): Set<Long> = shade[guest].orEmpty()
         override fun notice(guest: String, title: String, body: String) = log.put("notice $guest $title $body")
+        override fun unanswered(guest: String) = log.put("unanswered $guest")
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
@@ -105,7 +106,7 @@ class NotifyFeatureTest {
         assertEquals("notice local Old agent", notices.next())
         assertEquals("cancel local 7", notices.next())
         feature.answer("desk", 7, "ok")
-        assertEquals("a chosen action says it reached nobody", true, notices.next()?.startsWith("notice desk "))
+        assertEquals("a chosen action says it reached nobody", "unanswered desk", notices.next())
         feature.answer("desk", 7, null)
         assertEquals("a dismissal has nothing to say", null, notices.log.poll())
         // The next request the agent sees is this one.
@@ -189,7 +190,7 @@ class NotifyFeatureTest {
         asker.refusing = Wire.CODE_INVALID
         harness.onHost { feature.answer("local", 1, "allow") }
         assertEquals("allow", nextRequest()!!.getString("key"))
-        assertEquals("the user hears of it", true, notices.next()?.startsWith("notice "))
+        assertEquals("the user hears of it", "unanswered local", notices.next())
         c.push(1)
         assertEquals("ask local 1 Q []", notices.next())
     }
@@ -206,7 +207,7 @@ class NotifyFeatureTest {
         // Only the chosen action's failure has something to say, so it's the first notice.
         harness.onHost { feature.answer("local", 1, null) }
         harness.onHost { feature.answer("local", 2, "ok") }
-        assertEquals(true, notices.next()?.startsWith("notice "))
+        assertEquals("unanswered local", notices.next())
         assertEquals(listOf(1L, 2L), List(2) { nextRequest()!!.getLong("notification") })
 
         asker.refusing = Wire.CODE_UNKNOWN_REQUEST
@@ -233,7 +234,7 @@ class NotifyFeatureTest {
                 feature.unwatch("desk")
                 scope.cancel()
             }
-            assertEquals(true, notices.next()?.startsWith("notice "))
+            assertEquals("unanswered desk", notices.next())
         }
     }
 

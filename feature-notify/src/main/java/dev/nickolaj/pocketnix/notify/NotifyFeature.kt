@@ -76,8 +76,11 @@ interface GuestNotices {
     /** The ids of [guest]'s questions Android now shows, an earlier process's included. */
     fun asks(guest: String): Set<Long>
 
-    /** Shows a line about [guest] that can't be answered: an older agent's notification, which has no id, or the app's own. */
+    /** Shows an older agent's notification, which has no id and can't be answered. */
     fun notice(guest: String, title: String, body: String)
+
+    /** Says that the user's answer to [guest] may be lost. */
+    fun unanswered(guest: String)
 }
 
 /**
@@ -297,13 +300,11 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
     /** Lets a question come back, and tells the user of a chosen action. */
     private fun unanswered(guest: String, id: Long, key: String?) {
         shown[guest]?.remove(id)
-        if (key != null) notices.notice(guest, APP_NAME, UNANSWERED)
+        if (key != null) notices.unanswered(guest)
     }
 
     private companion object {
         const val TAG = "NotifyFeature"
-        const val APP_NAME = "pocketnix"
-        const val UNANSWERED = "Your answer may not have reached the machine that notification came from."
 
         // org.freedesktop.Notifications' "dismissed by the user".
         const val CLOSED_DISMISSED = 2

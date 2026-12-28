@@ -17,6 +17,7 @@ import dev.nickolaj.pocketnix.core.EXTRA_NOTICE
 import dev.nickolaj.pocketnix.core.GUEST_CHANNEL
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.PROBLEM_CHANNEL
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.mainActivityNotice
 import dev.nickolaj.pocketnix.core.requireFeature
@@ -54,7 +55,8 @@ class GuestNotifications(
                 NotificationChannel(CHANNEL_CRITICAL, context.getString(R.string.guest_critical_channel), NotificationManager.IMPORTANCE_HIGH),
                 NotificationChannel(CHANNEL_PERMISSION, context.getString(R.string.guest_permission_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = context.getString(R.string.guest_permission_channel_description)
-                }
+                },
+                NotificationChannel(PROBLEM_CHANNEL, context.getString(R.string.problem_channel), NotificationManager.IMPORTANCE_DEFAULT)
             )
         )
     }
@@ -150,11 +152,13 @@ class GuestNotifications(
 
     override fun notice(guest: String, title: String, body: String) = notice(guest, title, body, null)
 
+    override fun unanswered(guest: String) = notice(guest, "pocketnix", "Your answer may not have reached ${guests.find(guest)?.name ?: "the machine that asked"}.", null, PROBLEM_CHANNEL)
+
     /**
      * Shows a notice for [guest], titled [title] (the guest's name when empty),
      * that starts [start] when tapped, or opens the app.
      */
-    fun notice(guest: String, title: String, body: String, start: Intent?) {
+    fun notice(guest: String, title: String, body: String, start: Intent?, channel: String = CHANNEL) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val name = guests.find(guest)?.name
         synchronized(this) {
@@ -165,7 +169,7 @@ class GuestNotifications(
             } else {
                 PendingIntent.getActivity(context, 0, context.mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE)
             }
-            val n = Notification.Builder(context, CHANNEL)
+            val n = Notification.Builder(context, channel)
                 .setSmallIcon(CoreR.drawable.ic_pocketnix)
                 .setContentTitle(title.ifEmpty { name ?: "pocketnix" })
                 .setContentText(body)

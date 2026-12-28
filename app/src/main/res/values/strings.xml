@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="guest_channel">Guest notifications</string>
-    <string name="guest_low_channel">Guest notifications, low urgency</string>
-    <string name="guest_critical_channel">Guest notifications, critical</string>
-    <string name="guest_permission_channel">Guest permission requests</string>
+    <string name="guest_channel">Messages from programs</string>
+    <string name="guest_low_channel">Quiet messages</string>
+    <string name="guest_critical_channel">Urgent messages</string>
+    <string name="guest_permission_channel">Questions to approve</string>
     <string name="guest_permission_channel_description">Leave pop-ups off here: a pop-up shows Allow beside only the start of what it allows.</string>
-    <string name="app_alerts_channel">VM alerts</string>
+    <string name="problem_channel">Problems</string>
 </resources>

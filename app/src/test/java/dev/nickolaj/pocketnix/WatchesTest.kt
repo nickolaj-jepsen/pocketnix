@@ -354,6 +354,8 @@ class WatchesTest {
         override fun asks(guest: String): Set<Long> = emptySet()
 
         override fun notice(guest: String, title: String, body: String) = Unit
+
+        override fun unanswered(guest: String) = Unit
     }
 
     /** With the switch off nothing could carry the answer; a connected guest has a link of its own for it. */

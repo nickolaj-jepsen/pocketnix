@@ -3,11 +3,14 @@ package dev.nickolaj.pocketnix.core
 import android.content.Context
 import android.content.Intent
 
-/** The notification channel of what the VM is doing: running, or being set up. */
+/** The notification channel of what runs and is connected, and of the VM's setup. */
 const val VM_CHANNEL = "vm"
 
-/** The notification channel of the guest's notifications of normal urgency, and the app's own notices for the guest. */
+/** The notification channel of a guest's notifications of normal urgency, and of what else it asks of the phone. */
 const val GUEST_CHANNEL = "guest"
+
+/** The notification channel of what the app itself couldn't do, or lost. */
+const val PROBLEM_CHANNEL = "app-alerts"
 
 /** The main activity's class, out of a feature module's reach; a component name doesn't change. */
 const val MAIN_ACTIVITY = "dev.nickolaj.pocketnix.MainActivity"

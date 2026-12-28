@@ -34,6 +34,8 @@ class MultiHostNotifyTest {
         override fun asks(guest: String): Set<Long> = emptySet()
 
         override fun notice(guest: String, title: String, body: String) {}
+
+        override fun unanswered(guest: String) {}
     }
 
     @Test
