@@ -158,7 +158,14 @@ private fun backGesture(): Boolean {
 }
 
 /** What [row] says under its label, on a host that is [up] or not. */
-internal fun rowDetail(row: KnobRow<*>, up: Boolean): String? = row.detail ?: "Applies after a reboot or the next start".takeIf { up && row.knob.scope == KnobScope.BEFORE_BOOT }
+internal fun rowDetail(row: KnobRow<*>, up: Boolean): String? = row.detail ?: when {
+    !up || row.knob.scope != KnobScope.BEFORE_BOOT -> null
+
+    // These pick the engine and its process, which a guest that reboots keeps.
+    row.section == SettingsSection.DEVELOPER -> "Applies at the VM's next start"
+
+    else -> "Applies after a reboot or the next start"
+}
 
 /** The memory slider's step; a value set otherwise (`ControlActivity`'s extra) keeps its place between steps. */
 internal const val MEMORY_STEP_MIB = 256

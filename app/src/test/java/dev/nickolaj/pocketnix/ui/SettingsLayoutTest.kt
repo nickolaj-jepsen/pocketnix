@@ -5,8 +5,10 @@ import dev.nickolaj.pocketnix.KnobRow
 import dev.nickolaj.pocketnix.SettingsSection
 import dev.nickolaj.pocketnix.core.AppInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsLayoutTest {
@@ -25,6 +27,18 @@ class SettingsLayoutTest {
         assertNull(rowDetail(memory, up = false))
         assertNull(rowDetail(KnobRow(KnobRegistry.startOnBoot, "Start"), up = true))
         assertEquals("why", rowDetail(KnobRow(KnobRegistry.wakeLocks, "Wake", detail = "why"), up = true))
+    }
+
+    /** A guest that reboots does so under the engine and in the process it has. */
+    @Test
+    fun whatPicksTheVmsEngineWaitsForMoreThanAReboot() {
+        val rows = KnobRegistry.rows.filter { it.knob === KnobRegistry.forceNoAvf || it.knob === KnobRegistry.vmProcess }
+        assertEquals(2, rows.size)
+        for (row in rows) {
+            assertFalse(row.label, "reboot" in rowDetail(row, up = true)!!)
+            assertNull(row.label, rowDetail(row, up = false))
+        }
+        assertTrue("reboot" in rowDetail(KnobRow(KnobRegistry.memoryMb, "Memory"), up = true)!!)
     }
 
     @Test
