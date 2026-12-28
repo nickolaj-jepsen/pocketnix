@@ -197,7 +197,7 @@ class LaunchesTest {
         gui: Boolean? = true,
         ready: Boolean = true,
         launch: LaunchState = LaunchState.Pending
-    ) = splashStatus("Foot", GuestStatus(vm, boots = true), gui, ready, launch)
+    ) = splashStatus("Foot", "laptop", GuestStatus(vm, boots = true), gui, ready, launch, guiOption = "gui.enable")
 
     @Test
     fun theSplashFollowsTheBootThenTheLaunch() {
@@ -236,5 +236,12 @@ class LaunchesTest {
         assertTrue(status(vm = VmPhase.Refused("too old")).failed)
         // A failure the launch reported wins over a VM that stopped since.
         assertFalse(status(vm = VmPhase.Stopped, launch = LaunchState.Failed(LaunchState.UNKNOWN, "")).canRetry)
+    }
+
+    @Test
+    fun theOptionForDesktopAppsIsTheHostsOwnModules() {
+        assertEquals("pocketnix.guest.gui.enable", guiOption(boots = true, managed = false))
+        assertEquals("pocketnix.remote.gui.enable", guiOption(boots = false, managed = false))
+        assertNull("the app has a switch", guiOption(boots = true, managed = true))
     }
 }

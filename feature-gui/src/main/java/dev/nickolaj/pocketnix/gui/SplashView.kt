@@ -36,7 +36,7 @@ internal class SplashView(context: Context, onCancel: () -> Unit, onRetry: () ->
     private val status = TextView(context)
     private val progress = ProgressBar(context)
     private val cancel = button(context.getString(android.R.string.cancel), onSurfaceVariant, onCancel)
-    private val retry = button("Retry", primary, onRetry)
+    private val retry = button("Try again", primary, onRetry)
     private val close = button("Close", onSurfaceVariant, onClose)
 
     init {

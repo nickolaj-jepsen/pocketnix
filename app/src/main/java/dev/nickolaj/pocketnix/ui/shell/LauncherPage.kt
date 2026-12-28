@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.nickolaj.pocketnix.ACTION_TRY_AGAIN
 import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.UiAction
@@ -69,8 +70,9 @@ import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.LauncherList
+import dev.nickolaj.pocketnix.gui.guiEnabled
 import dev.nickolaj.pocketnix.gui.pinApp
-import dev.nickolaj.pocketnix.gui.switchFor
+import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import dev.nickolaj.pocketnix.ui.BannerLine
 import dev.nickolaj.pocketnix.ui.GuestNeeds
@@ -97,10 +99,12 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val told by currentSession.appOpener.told.collectAsState()
     val strip = currentSession.strip.strip.collectAsState()
     val inFront by remember { derivedStateOf { strip.value.focus == Focus.Launcher } }
-    val listed = remember(session, revision) { session.catalog.apps.isNotEmpty() }
+    val entries by vm.ui.menuEntries.collectAsState()
+    val listed = remember(session, revision) { session.catalog.apps.any { !it.noDisplay } }
     // Before the agent sends a config, the app's own selections say so.
     val managed = config?.managedFlake != null || (config == null && gui.managedGuest.hasSelections)
-    val header = launcherHeader(status, verdict.unmet, config?.gui?.enable, ready, gui.managedGuest.switchFor(managed), listed, desktopOnly = backend.launcher == null, banners, openings)
+    val openSwitch = entries.firstOrNull { it.id == MENU_CONFIGURE }?.let { UiAction(it.label, it.run) }
+    val header = launcherHeader(guest.name, status, verdict.unmet, config?.guiEnabled, ready, managed, openSwitch, listed, desktopOnly = backend.launcher == null, banners, openings)
     val console = vm.appUi.showConsole.takeIf { capabilities.console }
     val list = rememberLazyListState()
 
@@ -117,6 +121,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
             guest = gui.managedGuest,
             packages = config?.managedFlake != null && status.phase is VmPhase.Running,
             note = header.note,
+            noteAction = header.noteAction,
             inFront = inFront,
             open = { app, action, newWindow -> vm.appOpener.open(app, action, newWindow) },
             pin = { app -> pinApp(context, session, app) },
@@ -317,10 +322,10 @@ private fun LaunchProgress(line: LaunchLine, animated: Boolean, onRetry: () -> U
         Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 4.dp)) {
             Text(line.app, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(s.text, Modifier.padding(end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-            if (!s.failed) Box(Modifier.padding(top = 12.dp, end = 8.dp)) { Progress(animated) }
+            if (!s.failed && !line.waits) Box(Modifier.padding(top = 12.dp, end = 8.dp)) { Progress(animated) }
             Row(Modifier.align(Alignment.End)) {
                 TextButton(onClick = onClose) { Text(if (s.failed) "Close" else "Cancel") }
-                if (s.failed && s.canRetry) TextButton(onClick = onRetry) { Text("Retry") }
+                if (s.failed && s.canRetry) TextButton(onClick = onRetry) { Text(ACTION_TRY_AGAIN) }
             }
         }
     }

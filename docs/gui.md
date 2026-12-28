@@ -28,7 +28,10 @@ own.
   window**, the app's own actions and **Add to home screen**.
 - The list and icons are cached, so the launcher and home screen icons work with the
   VM off. Tapping an app boots the VM. The launcher shows how far it is; a home
-  screen icon shows a splash until the window opens.
+  screen icon shows a splash until the window opens. An app that the launcher has on its
+  way waits while the VM is off, and opens after the next start.
+- While `gui.enable` is off the launcher names it. A [managed
+  guest](updates.md#a-managed-guest) has a button there to its switch instead.
 
 ## Where windows go
 

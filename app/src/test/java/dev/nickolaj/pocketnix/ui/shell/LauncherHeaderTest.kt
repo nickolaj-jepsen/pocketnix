@@ -27,16 +27,19 @@ class LauncherHeaderTest {
         missing: List<Requirement> = emptyList(),
         guiEnabled: Boolean? = true,
         guiReady: Boolean = true,
+        managed: Boolean = false,
         listed: Boolean = true,
         desktopOnly: Boolean = false,
         banners: List<Banner> = emptyList(),
         launch: LaunchState? = null
     ) = launcherHeader(
+        "laptop",
         GuestStatus(phase, boots),
         missing,
         guiEnabled,
         guiReady,
-        "gui.enable",
+        managed,
+        UiAction("The sheet") {},
         listed,
         desktopOnly,
         banners,
@@ -114,8 +117,19 @@ class LauncherHeaderTest {
     }
 
     @Test
-    fun anEmptyListSaysHowToFillIt() {
-        assertTrue(header(VmPhase.Stopped, listed = false).note!!.contains("gui.enable"))
+    fun anEmptyListSaysWhenItFills() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("no disk"), VmPhase.Booting)) {
+            assertEquals("$phase", "No apps yet. They show here after the VM has run once.", header(phase, listed = false).note)
+            assertEquals("$phase", "No apps yet. They show here once you've connected.", header(phase, boots = false, listed = false).note)
+        }
+    }
+
+    @Test
+    fun aHostThatIsUpIsntToldToStart() {
+        val up = VmPhase.Running("nixos")
+        assertEquals("No desktop apps are installed.", header(up, listed = false).note)
+        assertEquals("the search is right there", "No desktop apps are installed. Search below to add one.", header(up, managed = true, listed = false).note)
+        assertEquals("its list is on its way", "Getting the list of apps…", header(up, guiReady = false, listed = false).note)
     }
 
     @Test
@@ -156,14 +170,42 @@ class LauncherHeaderTest {
     }
 
     @Test
-    fun aGuestWithoutGuiSaysSoThoughItsAppsAreKnown() {
-        assertEquals("GUI apps are off in this guest (gui.enable).", header(VmPhase.Running("nixos"), guiEnabled = false).note)
+    fun aGuestWithoutDesktopAppsSaysWhatTurnsThemOnThoughItsAppsAreKnown() {
+        val up = VmPhase.Running("nixos")
+        val own = header(up, guiEnabled = false)
+        assertEquals("Desktop apps are off. pocketnix.guest.gui.enable turns them on.", own.note)
+        assertNull(own.noteAction)
+        val machine = header(up, boots = false, guiEnabled = false)
+        assertEquals("Desktop apps are off. pocketnix.remote.gui.enable turns them on.", machine.note)
+        assertNull(machine.noteAction)
+        val managed = header(up, guiEnabled = false, managed = true)
+        assertEquals("Desktop apps are off.", managed.note)
+        assertEquals("The sheet", managed.noteAction?.label)
+    }
+
+    @Test
+    fun onlyDesktopAppsThatAreOffLeadToTheirSwitch() {
+        for (h in listOf(header(VmPhase.Stopped, managed = true, listed = false), header(VmPhase.Running("nixos"), managed = true, listed = false))) assertNull(h.note, h.noteAction)
     }
 
     @Test
     fun aLaunchSaysHowFarItIs() {
         assertEquals(LaunchLine("l1", "Foot", SplashStatus("Starting the VM…")), header(VmPhase.Booting, launch = LaunchState.Pending).launches.single())
         assertEquals("Starting Foot…", header(VmPhase.Running("nixos"), launch = LaunchState.Started).launches.single().status.text)
+    }
+
+    @Test
+    fun anAppWaitsForAGuestThatIsOffWithoutRepeatingWhyItIs() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("out of memory"))) {
+            assertEquals("$phase", LaunchLine("l1", "Foot", SplashStatus("Opens once the VM runs."), waits = true), header(phase, launch = LaunchState.Pending).launches.single())
+            assertEquals("$phase", "Opens once you've connected.", header(phase, boots = false, launch = LaunchState.Pending).launches.single().status.text)
+        }
+    }
+
+    @Test
+    fun anAppThatFailedSaysSoThoughItsGuestIsOffSince() {
+        val status = header(VmPhase.Stopped, launch = LaunchState.Failed(LaunchState.UNKNOWN, "")).launches.single().status
+        assertEquals(SplashStatus("Foot is no longer on laptop.", failed = true), status)
     }
 
     @Test

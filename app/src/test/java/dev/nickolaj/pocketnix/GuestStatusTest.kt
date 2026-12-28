@@ -1,10 +1,11 @@
 package dev.nickolaj.pocketnix
 
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.cantStart
-import dev.nickolaj.pocketnix.gui.noAppsHint
+import dev.nickolaj.pocketnix.gui.noAppsYet
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.notificationText
 import dev.nickolaj.pocketnix.service.tileSubtitle
@@ -37,7 +38,7 @@ class GuestStatusTest {
         "status line" to statusText(s),
         "notification" to notificationText(s),
         "tile" to tileSubtitle(s),
-        "splash" to splashStatus("Foot", s, guiEnabled = true, guiReady = true, LaunchState.Pending).text
+        "splash" to splashStatus("Foot", "laptop", s, guiEnabled = true, guiReady = true, LaunchState.Pending, guiOption = null).text
     )
 
     private fun check(phase: VmPhase, boots: Boolean, says: Says) {
@@ -99,6 +100,7 @@ class GuestStatusTest {
         for (row in table) {
             for ((surface, text) in surfaces(GuestStatus(row.phase, boots = false))) assertFalse("$surface in ${row.phase}: $text", phonesOwn.containsMatchIn(text))
         }
-        for (text in listOf(noAppsHint(boots = false, "gui.enable"), cantStart(boots = false, listOf("remote.tcp")).text)) assertFalse(text, phonesOwn.containsMatchIn(text))
+        val laptop = GuestRecord.Remote("laptop", "laptop", GuestRecord.Transport.SSH, "10.0.0.2", 22, "nick", "", null)
+        for (text in listOf(noAppsYet(boots = false), cantStart(laptop).text)) assertFalse(text, phonesOwn.containsMatchIn(text))
     }
 }

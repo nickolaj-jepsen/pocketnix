@@ -198,49 +198,56 @@ internal suspend fun GuestLifecycle.activateAndWait(to: String, active: StateFlo
 /** What a launch's splash says, and whether it ended without a window. */
 data class SplashStatus(val text: String, val failed: Boolean = false, val canRetry: Boolean = false)
 
-/** What turns GUI apps on in a guest the user writes a flake for; a managed one has [ManagedGuest.guiSwitch]. */
-const val MODULE_GUI_SWITCH = "pocketnix.guest.gui.enable"
+/**
+ * The option that turns desktop apps on, of the module that a guest this phone [boots] has, or a machine: null for a guest
+ * the app looks after ([managed]), as the app has a switch for them.
+ */
+fun guiOption(boots: Boolean, managed: Boolean): String? = when {
+    !boots -> "pocketnix.remote.gui.enable"
+    managed -> null
+    else -> "pocketnix.guest.gui.enable"
+}
 
-/** Why a guest with `gui.enable` off has no apps, naming [guiSwitch]. */
-fun guiOffHint(guiSwitch: String): String = "GUI apps are off in this guest ($guiSwitch)."
+/** Why a host that's up has no apps; [option] is what turns them on ([guiOption]). */
+fun guiOff(option: String?): String = "Desktop apps are off." + option?.let { " $it turns them on." }.orEmpty()
 
-/** Why app-list entry [name] can't launch any more. */
-fun appGone(name: String): String = "$name is no longer installed in the guest."
+/** Why app-list entry [name] can't launch any more on [host]. */
+fun appGone(name: String, host: String): String = "$name is no longer on $host."
 
-/** The splash when the guest, which this phone [boots] or only connects to, still needs [missing] (requirement ids). */
-fun cantStart(boots: Boolean, missing: List<String>): SplashStatus = SplashStatus("${if (boots) "The VM can't start" else "Can't connect"} yet (${missing.joinToString()}): pocketnix shows what's missing.", failed = true)
+/** The splash when [host] still needs something before it can start. */
+fun cantStart(host: GuestRecord): SplashStatus = SplashStatus("${if (host is GuestRecord.Local) "The VM can't start" else "Can't connect to ${host.name}"} yet: pocketnix shows what's missing.", failed = true)
 
-/** Why [name]'s launch ended without a window. */
-fun launchFailed(name: String, why: LaunchState.Failed): SplashStatus = when (why.reason) {
-    LaunchState.UNKNOWN -> SplashStatus(appGone(name), failed = true)
+/** Why [name]'s launch on [host] ended without a window. */
+fun launchFailed(name: String, host: String, why: LaunchState.Failed): SplashStatus = when (why.reason) {
+    LaunchState.UNKNOWN -> SplashStatus(appGone(name, host), failed = true)
     LaunchState.CLOSED -> SplashStatus("$name opened and closed its window while pocketnix was away.", failed = true, canRetry = true)
-    LaunchState.SWITCHED -> SplashStatus("Another guest became active before $name started.", failed = true, canRetry = true)
+    LaunchState.SWITCHED -> SplashStatus("You switched to another host before $name started.", failed = true, canRetry = true)
     LaunchState.TIMEOUT -> SplashStatus("$name opened no window. ${why.message}".trim(), failed = true, canRetry = true)
     else -> SplashStatus("$name couldn't start. ${why.message}".trim(), failed = true, canRetry = true)
 }
 
 /**
- * The splash's line for launching [name]: [guest] booting or connecting, the GUI stream
- * connecting, the app starting, or why none of it worked. [guiEnabled] is
- * the guest config's `gui.enable`, null before the agent sent one;
- * [guiReady] that the GUI stream finished a replay; [guiSwitch] is what turns
- * GUI apps on in this guest.
+ * The splash's line for launching [name] on [host]: [guest] booting or connecting, the GUI stream
+ * connecting, the app starting, or why none of it worked. [guiEnabled] is whether
+ * the host's config turns desktop apps on, null before the agent sent one;
+ * [guiReady] that the GUI stream finished a replay; [guiOption] is what turns them on.
  */
 fun splashStatus(
     name: String,
+    host: String,
     guest: GuestStatus,
     guiEnabled: Boolean?,
     guiReady: Boolean,
     launch: LaunchState,
-    guiSwitch: String = MODULE_GUI_SWITCH
+    guiOption: String?
 ): SplashStatus = when {
-    launch is LaunchState.Failed -> launchFailed(name, launch)
+    launch is LaunchState.Failed -> launchFailed(name, host, launch)
     launch.ended -> SplashStatus("Opening $name…")
     guest.phase.off -> SplashStatus(guest.long, failed = true, canRetry = true)
     guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true)
     guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
     guest.phase !is VmPhase.Running -> SplashStatus(guest.long)
-    guiEnabled == false -> SplashStatus(guiOffHint(guiSwitch), failed = true)
-    !guiReady -> SplashStatus("Connecting to the guest's display…")
+    guiEnabled == false -> SplashStatus(guiOff(guiOption), failed = true)
+    !guiReady -> SplashStatus("Getting $name's screen ready…")
     else -> SplashStatus("Starting $name…")
 }

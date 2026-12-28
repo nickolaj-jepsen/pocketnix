@@ -226,9 +226,11 @@ internal fun NixpkgsResults(
 /** The launcher's line above the apps of a guest that's off. */
 fun launcherOff(status: GuestStatus): String = "${status.short}. Tapping an app ${if (status.boots) "starts it" else "connects"}."
 
-/** The launcher's words while it knows no apps of a guest this phone [boots] or only connects to; [guiSwitch] turns GUI apps on in it. */
-fun noAppsHint(boots: Boolean, guiSwitch: String): String = if (boots) {
-    "No apps yet. With $guiSwitch on, start the VM once: pocketnix keeps the guest's app list for when it's off."
-} else {
-    "No apps yet. With $guiSwitch on, connect once: pocketnix keeps the machine's app list for when you're not connected."
-}
+/** The launcher's words while it knows no apps of a guest that isn't up, which this phone [boots] or only connects to. */
+fun noAppsYet(boots: Boolean): String = "No apps yet. They show here ${if (boots) "after the VM has run once" else "once you've connected"}."
+
+/** The launcher's words for a guest that is up and has no apps; [packages] of nixpkgs can be searched for below them. */
+fun noAppsInstalled(packages: Boolean): String = "No desktop apps are installed.${if (packages) " Search below to add one." else ""}"
+
+/** The launcher's words for a guest that is up and has yet to say which apps it has. */
+const val APPS_COMING = "Getting the list of apps…"

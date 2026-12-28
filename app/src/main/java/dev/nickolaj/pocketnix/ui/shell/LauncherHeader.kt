@@ -11,10 +11,14 @@ import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.gui.APPS_COMING
+import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.SplashStatus
-import dev.nickolaj.pocketnix.gui.guiOffHint
+import dev.nickolaj.pocketnix.gui.guiOff
+import dev.nickolaj.pocketnix.gui.guiOption
 import dev.nickolaj.pocketnix.gui.launcherOff
-import dev.nickolaj.pocketnix.gui.noAppsHint
+import dev.nickolaj.pocketnix.gui.noAppsInstalled
+import dev.nickolaj.pocketnix.gui.noAppsYet
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import dev.nickolaj.pocketnix.ui.statusText
@@ -39,22 +43,28 @@ internal data class LauncherHeader(
     val terminals: Boolean = false,
     /** Why there are no apps, or why they won't start. */
     val note: String? = null,
+    /** What there is to do about [note]. */
+    val noteAction: UiAction? = null,
     val launches: List<LaunchLine> = emptyList()
 )
 
-/** An app on its way, or why it isn't. [id] is its [Opening]'s. */
-internal data class LaunchLine(val id: String, val app: String, val status: SplashStatus)
+/** An app on its way, or why it isn't. [id] is its [Opening]'s. One that [waits] opens once the person has started the guest. */
+internal data class LaunchLine(val id: String, val app: String, val status: SplashStatus, val waits: Boolean = false)
 
 internal fun launcherHeader(
+    /** The guest's name in Hosts. */
+    name: String,
     status: GuestStatus,
     /** What the guest needs before it can start. */
     missing: List<Requirement>,
-    /** `gui.enable` of the guest's config; null before one arrived. */
+    /** Whether the guest's config turns desktop apps on; null before one arrived. */
     guiEnabled: Boolean?,
     /** The GUI stream is up. */
     guiReady: Boolean,
-    /** What turns GUI apps on in this guest. */
-    guiSwitch: String,
+    /** The app looks after the guest's system. */
+    managed: Boolean,
+    /** Opens the sheet with a managed guest's switch for desktop apps. */
+    openSwitch: UiAction?,
     /** The guest's apps are known. */
     listed: Boolean,
     /** The guest's GUI is a desktop alone, which has its apps inside it. */
@@ -65,6 +75,8 @@ internal fun launcherHeader(
     val phase = status.phase
     val needs = showsRequirements(phase, missing)
     val running = phase is VmPhase.Running
+    val option = guiOption(status.boots, managed)
+    val appsOff = !needs && running && guiEnabled == false
     val start = when {
         !phase.off || needs -> null
         phase is VmPhase.Failed -> ACTION_TRY_AGAIN
@@ -95,11 +107,21 @@ internal fun launcherHeader(
         needs = needs,
         terminals = running,
         note = when {
-            needs -> null
-            running && guiEnabled == false -> guiOffHint(guiSwitch)
-            !listed && !desktopOnly -> noAppsHint(status.boots, guiSwitch)
-            else -> null
+            appsOff -> guiOff(option)
+            needs || listed || desktopOnly -> null
+            !running -> noAppsYet(status.boots)
+            guiReady -> noAppsInstalled(packages = managed)
+            else -> APPS_COMING
         },
-        launches = openings.map { LaunchLine(it.id, it.app.label, splashStatus(it.app.label, status, guiEnabled, guiReady, it.state, guiSwitch)) }
+        noteAction = openSwitch.takeIf { appsOff && option == null },
+        launches = openings.map {
+            val app = it.app.label
+            if (phase.off && it.state !is LaunchState.Failed) {
+                // Why the guest is off stands above, with the button that starts it, and the launch goes along with that start.
+                LaunchLine(it.id, app, SplashStatus(if (status.boots) "Opens once the VM runs." else "Opens once you've connected."), waits = true)
+            } else {
+                LaunchLine(it.id, app, splashStatus(app, name, status, guiEnabled, guiReady, it.state, option))
+            }
+        }
     )
 }

@@ -37,7 +37,7 @@ class GuiSession internal constructor(
     private val app: Context,
     appVersion: String,
     /** The active guest, whose app list, icons and app settings these are. */
-    private val guest: () -> GuestRecord,
+    internal val guest: () -> GuestRecord,
     overrides: OverrideStore,
     /** What decodes the surfaces in video. */
     decoders: SurfaceDecoders,

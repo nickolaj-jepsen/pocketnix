@@ -55,7 +55,6 @@ import dev.nickolaj.pocketnix.hostfs.HostFsFeature
 import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
-import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
@@ -67,7 +66,6 @@ import dev.nickolaj.pocketnix.managed.ManagedScreens
 import dev.nickolaj.pocketnix.managed.ManagedStore
 import dev.nickolaj.pocketnix.managed.ManagedUi
 import dev.nickolaj.pocketnix.managed.PackageIndex
-import dev.nickolaj.pocketnix.managed.SERVICES
 import dev.nickolaj.pocketnix.managed.SetupCard
 import dev.nickolaj.pocketnix.managed.UpdatesDialog
 import dev.nickolaj.pocketnix.notify.NotifyFeature
@@ -164,13 +162,9 @@ private class AndroidManaged(private val context: Context, private val checkpoin
     override fun freeGb(): Int = DiskImage.freeGb(context)
 }
 
-/** What turns GUI apps on in a managed guest, which the user never writes a flake for: the app's switch. */
-internal val MANAGED_GUI_SWITCH = "${SERVICES.first { it.id == "gui" }.label} in ⋮ → the guest → $CONFIGURE"
-
 /** [ManagedGuest] on the app's [managed] feature. */
 internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGuest {
     override val hasSelections get() = managed.store.selections != null
-    override val guiSwitch get() = MANAGED_GUI_SWITCH
     override val kept get() = managed.store.packages
 
     override suspend fun packages(): PackageSearch {

@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.gui
 
 import android.content.ClipData
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.GuestConfig
 import dev.nickolaj.pocketnix.agent.Updates
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.EngineCapabilities
@@ -34,9 +35,6 @@ interface ManagedGuest {
     /** The app's own selections make this guest managed: all there is to go on before the agent sends a config. */
     val hasSelections: Boolean
 
-    /** What turns GUI apps on in a managed guest. */
-    val guiSwitch: String
-
     /** The attributes the user chose to keep. */
     val kept: Set<String>
 
@@ -50,8 +48,8 @@ interface ManagedGuest {
     suspend fun keep(attr: String, allowBuilds: Boolean): Updates
 }
 
-/** What turns GUI apps on in this guest, given whether it's [managed] by the app. */
-fun ManagedGuest.switchFor(managed: Boolean): String = if (managed) guiSwitch else MODULE_GUI_SWITCH
+/** Whether the config turns desktop apps on: one without a `gui` section, of a host that has no compositor, doesn't. */
+val GuestConfig.guiEnabled: Boolean get() = gui?.enable == true
 
 /**
  * The guest's GUI: the backend the knob picks among those the agent advertises

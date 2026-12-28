@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -51,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.plusGlyph
 import dev.nickolaj.pocketnix.coreui.searchGlyph
@@ -58,8 +61,9 @@ import dev.nickolaj.pocketnix.feature.gui.R
 
 /**
  * The guest's apps one to a line, with a search field below them. [header] scrolls with the apps,
- * above them, and so does [note], which says why there are none or that they won't start. With [packages], what nixpkgs
- * has for the query follows them. The query goes once an app opens, or the list is no longer [inFront]. [open], [pin] and [runInTab] run on the main thread, unguarded.
+ * above them, and so does [note], which says why there are none or that they won't start, with a button for [noteAction].
+ * With [packages], what nixpkgs has for the query follows them. The query goes once an app opens, or the list is no
+ * longer [inFront]. [open], [pin] and [runInTab] run on the main thread, unguarded.
  */
 @Composable
 fun LauncherList(
@@ -67,6 +71,7 @@ fun LauncherList(
     guest: ManagedGuest,
     packages: Boolean,
     note: String?,
+    noteAction: UiAction?,
     inFront: Boolean,
     open: (AppEntry, String, Boolean) -> Unit,
     pin: (AppEntry) -> Unit,
@@ -97,7 +102,15 @@ fun LauncherList(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list) {
             // An app's id is never empty.
             item(key = "") { Box(Modifier.padding(bottom = 16.dp)) { header() } }
-            if (note != null) item { Text(note, Modifier.padding(horizontal = 8.dp).padding(bottom = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (note != null) {
+                item {
+                    Column(Modifier.padding(bottom = 16.dp)) {
+                        Text(note, Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        // Its own padding puts its label under the text.
+                        noteAction?.let { a -> TextButton({ guard("launcher: ${a.label}") { a.run() } }, contentPadding = PaddingValues(8.dp)) { Text(a.label) } }
+                    }
+                }
+            }
             runner.status?.takeIf { query.isBlank() }?.let { status -> item { NixpkgsStatus(runner, status) } }
             items(apps, key = { it.id }) { app -> AppRow(gui, app, revision, start, pin) }
             if (query.isNotBlank()) {

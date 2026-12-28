@@ -80,7 +80,7 @@ class VmPhaseTest {
     fun everySurfaceSaysWhyTheAgentRefused() {
         val refused = local(VmPhase.Refused("too old"))
         assertTrue(statusText(refused).contains("too old"))
-        assertTrue(splashStatus("Foot", refused, true, true, LaunchState.Pending).text.contains("too old"))
+        assertTrue(splashStatus("Foot", "phone", refused, true, true, LaunchState.Pending, guiOption = null).text.contains("too old"))
     }
 
     @Test
@@ -90,14 +90,5 @@ class VmPhaseTest {
         assertTrue(showsRequirements(VmPhase.Failed("No disk image yet"), missing))
         assertFalse(showsRequirements(VmPhase.Running("box"), missing))
         assertFalse(showsRequirements(VmPhase.Stopped, emptyList()))
-    }
-
-    @Test
-    fun aManagedGuestsGuiOffHintNamesAnotherSwitch() {
-        val running = local(VmPhase.Running("box"))
-        val unmanaged = splashStatus("Foot", running, false, true, LaunchState.Pending)
-        val managed = splashStatus("Foot", running, false, true, LaunchState.Pending, guiSwitch = MANAGED_GUI_SWITCH)
-        assertTrue(managed.failed)
-        assertNotEquals(unmanaged.text, managed.text)
     }
 }

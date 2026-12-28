@@ -141,7 +141,7 @@ internal class WindowSplashHost(
             LaunchGuest.Active -> {}
 
             LaunchGuest.Gone -> {
-                splash?.show(SplashStatus("The guest this app belongs to was removed from pocketnix.", failed = true))
+                splash?.show(SplashStatus("This app's machine was removed from pocketnix.", failed = true))
                 return
             }
 
@@ -152,7 +152,7 @@ internal class WindowSplashHost(
         }
         when (val o = gui.openApp(target.app, target.action, newWindow = target.newWindow)) {
             is AppOpening.Raised -> activity.finishAndRemoveTask()
-            is AppOpening.Missing -> splash?.show(cantStart(activity.guestLifecycle.status.value.boots, o.requirements.map { it.id }))
+            is AppOpening.Missing -> splash?.show(cantStart(active))
             is AppOpening.Launched -> follow(o.launch)
         }
     }
@@ -180,7 +180,7 @@ internal class WindowSplashHost(
         watch?.cancel()
         watch = scope.launch {
             val vmFlows = combine(activity.guestLifecycle.status, activity.featureHost.control.config, gui.ready) { guest, cfg, ready ->
-                { ls: LaunchState -> splashStatus(name, guest, cfg?.gui?.enable, ready, ls, guiSwitch = feature.managedGuest.switchFor(cfg?.managedFlake != null)) }
+                { ls: LaunchState -> splashStatus(name, gui.guest().name, guest, cfg?.guiEnabled, ready, ls, guiOption(guest.boots, managed = cfg?.managedFlake != null)) }
             }
             launch { desktopInstead(feature.backends.active.first { it.launcher == null }) }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->

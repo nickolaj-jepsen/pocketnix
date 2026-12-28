@@ -644,7 +644,6 @@ internal class FakeVideo : GuiBackend {
 
 private object NoManagedGuest : ManagedGuest {
     override val hasSelections = false
-    override val guiSwitch = ""
     override val kept = emptySet<String>()
     override suspend fun packages() = error("not a managed guest")
     override suspend fun run(attr: String, allowBuilds: Boolean) = error("not a managed guest")

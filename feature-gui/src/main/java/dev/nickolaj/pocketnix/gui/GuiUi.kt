@@ -16,7 +16,6 @@ import dev.nickolaj.pocketnix.core.WindowFocusRequests
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WindowKind
 import dev.nickolaj.pocketnix.core.WindowList
-import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.coreui.ComposeContent
 import dev.nickolaj.pocketnix.coreui.ConfirmDialog
@@ -151,13 +150,13 @@ class GuiUi(
         val session = backends.wayland
         val launch = when (val o = session.openApp(entry.id, newWindow = true)) {
             is AppOpening.Launched -> o.launch
-            is AppOpening.Missing -> return say(cantStart(app.guestLifecycle.status.value.boots, o.requirements.map { it.id }))
+            is AppOpening.Missing -> return say(cantStart(session.guest()))
             is AppOpening.Raised -> return
         }
         scope.launch {
             val end = launch.state.first { it.ended }
             session.launches.forget(launch.id)
-            if (end is LaunchState.Failed) say(launchFailed(entry.label, end))
+            if (end is LaunchState.Failed) say(launchFailed(entry.label, session.guest().name, end))
         }
     }
 
