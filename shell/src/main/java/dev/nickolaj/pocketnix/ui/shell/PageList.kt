@@ -33,6 +33,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -120,6 +121,12 @@ internal interface PageListActions {
 
     fun newTerminal()
 
+    /** [ShellHost.startEndedTerminals]. */
+    fun startEnded() {}
+
+    /** [ShellHost.closeEndedTerminals]. */
+    fun closeEnded() {}
+
     fun switchWorkspace(id: String) {}
 
     fun openHosts() {}
@@ -139,12 +146,13 @@ internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, action
     val entries by activeStrip.entries.collectAsState()
     val workspaces by host.workspaces.collectAsState()
     val canNewTerminal by host.canNewTerminal.collectAsState()
+    val ended by host.endedTerminals.collectAsState()
     val usedHere = lastUsed?.takeIf { it.host == activeStrip.host }?.at
     val rows = remember(strip, entries, usedHere) { pageRows(strip, entries, usedHere) }
     val act by rememberUpdatedState(actions)
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value))
+    val state = rememberLazyListState(firstRow(rows.indexOfFirst { it.current }, with(density) { place.height.toDp() }.value - if (ended > 0) LINE_DP else 0))
     val dismiss = { guard("pages: dismiss") { act.dismiss() } }
     val opened = remember { SystemClock.uptimeMillis() }
     val enter = remember { Animatable(0f) }
@@ -191,6 +199,7 @@ internal fun PageList(host: ShellHost, place: ListPlace, lastUsed: Spot?, action
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 }
                 LazyColumn(Modifier.weight(1f, fill = false), state) { items(rows, key = { it.key.toString() }) { PageLine(it, host.icons, act) } }
+                if (ended > 0) EndedLine(ended, canStart = canNewTerminal, act)
                 if (rows.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val fixed = Modifier.weight(1f)
@@ -295,6 +304,16 @@ private fun PageLine(row: PageRow, icons: WindowIcons, actions: PageListActions)
                 CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) { Glyph { closeGlyph(it) } }
             }
         }
+    }
+}
+
+/** The [count] terminals that ended, to deal with all at once. */
+@Composable
+private fun EndedLine(count: Int, canStart: Boolean, actions: PageListActions) {
+    Row(Modifier.fillMaxWidth().heightIn(min = LINE_HEIGHT).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$count ended", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TextButton({ guard("pages: start the ended") { actions.startEnded() } }, enabled = canStart) { Text("Start all again") }
+        TextButton({ guard("pages: close the ended") { actions.closeEnded() } }) { Text("Close all") }
     }
 }
 

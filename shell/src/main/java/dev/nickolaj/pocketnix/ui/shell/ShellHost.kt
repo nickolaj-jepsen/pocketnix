@@ -35,6 +35,15 @@ interface ShellHost {
     val noHost: Boolean get() = false
     val canNewTerminal: StateFlow<Boolean>
 
+    /** How many of the active host's terminals have ended for good, not counting one that may still run there. */
+    val endedTerminals: StateFlow<Int> get() = MutableStateFlow(0)
+
+    /** Starts every terminal of the active host that isn't running again, in its place. */
+    fun startEndedTerminals() {}
+
+    /** Closes the [endedTerminals]. */
+    fun closeEndedTerminals() {}
+
     /** Opens a new terminal; returns true if one opened. */
     fun newTerminal(): Boolean
 

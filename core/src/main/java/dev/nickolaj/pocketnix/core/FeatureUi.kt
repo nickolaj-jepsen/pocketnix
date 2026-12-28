@@ -57,6 +57,8 @@ data class MenuEntry(
     val checked: Boolean = false,
     /** In place of [children], for those that take work to list: built each time the page opens, on the main thread. */
     val page: (() -> List<MenuEntry>)? = null,
+    /** For `pocketnix control menu --main` alone: no menu draws it. */
+    val scripted: Boolean = false,
     val run: () -> Unit = {}
 )
 

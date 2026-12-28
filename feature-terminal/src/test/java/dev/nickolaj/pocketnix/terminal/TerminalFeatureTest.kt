@@ -282,6 +282,30 @@ class TerminalFeatureTest {
     }
 
     @Test
+    fun theEndedTabsAreCountedAndClosedWithoutTheLostOnes() {
+        val guest = guest(tabIds = listOf("t-1", "t-2", "t-3"))
+        val terminal = feature(guest)
+        harness.start(guest.dialer, listOf(terminal))
+        guest.nextPty()
+        val (ends, lost) = List(2) { harness.onHost { terminal.openTab() }!!.also { guest.nextPty() } }
+        harness.awaitTrue("the sessions' ids") { listOf(ends, lost).none { it.agentId.isEmpty() } }
+        fun count() = runBlocking { terminal.endedTabs.first() }
+        assertEquals(0, count())
+        harness.onHost {
+            ends.model.write(FakeGuest.EXIT)
+            lost.model.disconnect()
+        }
+        harness.awaitTrue("the ends") { listOf(ends, lost).onEach { it.drainOutput() }.all { it.ended } }
+        assertEquals(1, count())
+
+        harness.onHost { terminal.closeEndedTabs() }
+        assertEquals(0, count())
+        assertFalse(harness.onHost { ends in terminal.tabs.all() })
+        assertTrue(harness.onHost { lost in terminal.tabs.all() })
+        assertTrue("the lost one's session runs on", guest.closes.isEmpty())
+    }
+
+    @Test
     fun aDroppedTabReattachesWhenTheLinkReturnsAndStartsAnewWhenItsSessionIsGone() {
         val guest = guest()
         val terminal = feature(guest)

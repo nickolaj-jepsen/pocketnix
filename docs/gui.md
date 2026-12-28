@@ -97,7 +97,9 @@ same way.
   that one's name then: a second tap goes to it, so two taps go back and forth between two
   pages, while you type too. With several hosts connected, a row of host chips at the top
   switches hosts in one tap beside a button for the **Hosts** sheet. A tap in the list goes to a
-  page, and its × closes the window as its menu does. **New terminal** and **Launcher**
+  page, and its × closes the window as its menu does. Once terminals have ended, a line under
+  the pages says how many, with **Start all again** and **Close all**; one that lost its
+  connection isn't among them, as its program may still run. **New terminal** and **Launcher**
   are at the bottom. The keyboard stays as it is; on a low screen the list covers the bar.
 - A swipe down on the bar puts away what is open, once the finger lets go: the keyboard
   first, whose button lights up or whose title says so, then the overview, then a bar that was swiped in over

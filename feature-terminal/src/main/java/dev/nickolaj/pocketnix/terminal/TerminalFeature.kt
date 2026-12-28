@@ -17,9 +17,12 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -169,9 +172,17 @@ class TerminalFeature(
     /** [GuestSessions.idle]. */
     suspend fun idle(tab: Tab): Boolean = sessions.idle(tab)
 
-    /** Starts every ended terminal tab again, each in its place. */
+    /** How many tabs are [Tab.over]. */
+    val endedTabs: Flow<Int> = combine(tabs.tabs, tabs.closing, tabs.revision) { _, _, _ -> tabs.open().count { it.over } }.distinctUntilChanged()
+
+    /** Starts every ended terminal tab again, each in its place, and tries those that lost their stream. */
     fun reopenEndedTabs() {
-        for (tab in tabs.all().filter { it.ended }) reopenTab(tab.id)
+        for (tab in tabs.open().filter { it.ended }) reopenTab(tab.id)
+    }
+
+    /** Closes the [endedTabs]. */
+    fun closeEndedTabs() {
+        for (tab in tabs.open().filter { it.over }) tabs.close(tab.id)
     }
 
     /** The user's shell history for the command palette, newest first; empty while the agent can't be reached. */

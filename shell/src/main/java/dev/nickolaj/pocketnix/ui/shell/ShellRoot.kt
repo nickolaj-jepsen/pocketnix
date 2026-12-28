@@ -305,6 +305,10 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
 
         override fun newTerminal() = move(ShellMove.NewTerminal)
 
+        override fun startEnded() = host.startEndedTerminals()
+
+        override fun closeEnded() = host.closeEndedTerminals()
+
         override fun switchWorkspace(id: String) {
             host.switchWorkspace(id, connect = !ui.overview)
         }

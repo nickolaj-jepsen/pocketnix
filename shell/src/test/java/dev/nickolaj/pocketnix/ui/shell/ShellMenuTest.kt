@@ -46,6 +46,12 @@ class ShellMenuTest {
     }
 
     @Test
+    fun whatIsForScriptsAloneIsNotDrawn() {
+        val all = app + entry("reopen").copy(scripted = true)
+        assertEquals(listOf("console", "guests"), shellMenu(emptyList(), all, "phone").first().children.map { it.label })
+    }
+
+    @Test
     fun theRowHasTheStateInAWordOrTwo() {
         fun row(phase: VmPhase) = guestRow("Phone VM", GuestStatus(phase, boots = true))
         assertEquals("Phone VM · Stopped", row(VmPhase.Stopped))

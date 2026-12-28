@@ -51,6 +51,9 @@ class Tab(
     /** A terminal tab whose session is over; the console never ends. */
     val ended: Boolean get() = kind != Kind.Console && !model.running
 
+    /** Whether it [ended] for good; the session of one that only lost its stream may run on in the guest. */
+    val over: Boolean get() = ended && session?.canContinue != true
+
     /** [TabSession.agentId], "" for the console. */
     val agentId: String get() = session?.agentId.orEmpty()
 

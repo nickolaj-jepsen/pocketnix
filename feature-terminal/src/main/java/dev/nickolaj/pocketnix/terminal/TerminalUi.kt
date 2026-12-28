@@ -93,7 +93,7 @@ fun TerminalFeature.tabEntries(tab: Tab, linkUp: Boolean, actions: TerminalActio
         again = when {
             !tab.ended -> null
 
-            tab.session?.canContinue != true -> Again.NEW
+            tab.over -> Again.NEW
 
             // The link's return brings it back too, unless the agent refused then.
             else -> Again.CONTINUED.takeIf { linkUp }
@@ -125,14 +125,14 @@ private fun reset(tab: Tab) = resetEntry(tab.engine.resetErases) { tab.model.res
 /** The command palette and the composer, which act on the terminal in front. */
 private fun toolEntries(agentUp: Boolean, commands: () -> Unit, composer: MenuEntry) = listOf(MenuEntry(MENU_COMMANDS, "Commands", enabled = agentUp, run = commands), composer)
 
-/** The terminal's entries in the main menu: none with no [terminal] on the agent. */
+/** The terminal's entry in the main menu, for scripts; the person has the list of pages. None with no [terminal] on the agent. */
 fun terminalMenuEntries(
     endedTabs: Boolean,
     agentUp: Boolean,
     terminal: Boolean = true,
     reopenEnded: () -> Unit = {}
 ): List<MenuEntry> = buildList {
-    if (terminal) add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
+    if (terminal) add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, scripted = true, run = reopenEnded))
 }
 
 /** Asks whether to close terminal [title], which runs, or whose stream to [lostHost] was lost. */
@@ -274,8 +274,8 @@ class TerminalUi(
 
     private fun shownTitle(tab: Tab) = tab.title + when {
         !tab.ended -> ""
-        tab.session?.canContinue == true -> " (link lost)"
-        else -> " (ended)"
+        tab.over -> " (ended)"
+        else -> " (link lost)"
     }
 
     private fun tabEntries(tab: Tab, tools: List<MenuEntry>) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, actions, tools) {

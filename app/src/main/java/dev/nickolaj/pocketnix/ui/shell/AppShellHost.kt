@@ -44,6 +44,15 @@ internal class AppShellHost(private val vm: Vm, scope: CoroutineScope, icons: Wi
         .map { it.phase is VmPhase.Running }
         .stateIn(scope, SharingStarted.Eagerly, vm.status.value.phase is VmPhase.Running)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override val endedTerminals: StateFlow<Int> = vm.currentSession
+        .flatMapLatest { it.parts.terminal.endedTabs }
+        .stateIn(scope, SharingStarted.Eagerly, 0)
+
+    override fun startEndedTerminals() = vm.currentSession.value.parts.terminal.reopenEndedTabs()
+
+    override fun closeEndedTerminals() = vm.currentSession.value.parts.terminal.closeEndedTabs()
+
     override fun newTerminal(): Boolean = vm.currentSession.value.parts.terminal.openTabToType() != null
 
     override fun stripOf(id: String): StripStore? = vm.sessionOf(id)?.strip

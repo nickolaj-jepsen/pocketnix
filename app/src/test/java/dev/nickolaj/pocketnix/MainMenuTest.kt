@@ -7,6 +7,7 @@ import dev.nickolaj.pocketnix.gui.BANNER_MONITOR
 import dev.nickolaj.pocketnix.gui.guiMenuEntries
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.managedMenuEntries
+import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.terminalMenuEntries
 import dev.nickolaj.pocketnix.ui.MainUi
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +99,12 @@ class MainMenuTest {
         failed.actions.single().run()
         assertEquals(1, read)
         assertEquals(emptyList<Banner>(), banners(Checkpoints.State()))
+    }
+
+    /** The person has the list of pages for it. */
+    @Test
+    fun reopenEndedTabsIsForScriptsAlone() {
+        assertEquals(listOf(MENU_REOPEN_ENDED), menu(desktop = true, managed = true).menuEntries.value.filter { it.scripted }.map { it.id })
     }
 
     @Test
