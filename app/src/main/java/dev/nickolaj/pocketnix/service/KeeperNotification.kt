@@ -13,7 +13,8 @@ internal fun Context.keeperNotification(title: String, text: String, stops: List
     val builder = Notification.Builder(this, VM_CHANNEL)
         .setSmallIcon(R.drawable.ic_pocketnix)
         .setContentTitle(title)
-        .setContentText(text)
+        // Collapsed, it has one line.
+        .setContentText(text.replace("\n", ", "))
         .setStyle(Notification.BigTextStyle().bigText(text))
         .setOngoing(true)
         .setContentIntent(PendingIntent.getActivity(this, 0, mainActivityNotice(), PendingIntent.FLAG_IMMUTABLE))

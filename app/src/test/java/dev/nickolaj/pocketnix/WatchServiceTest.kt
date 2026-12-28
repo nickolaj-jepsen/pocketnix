@@ -30,7 +30,7 @@ class WatchServiceTest {
     private val files = Files.createTempDirectory("watch-service").toFile()
     private val machine = MachineAgent()
     private val avf = HostedVm("avf")
-    private val rig = VmRig(files, AgentDialer { throw IOException("no agent") }, hosted = listOf(avf.hosted))
+    private val rig = VmRig(files, AgentDialer { throw IOException("no agent") }, immediate = true, hosted = listOf(avf.hosted))
 
     @After
     fun tearDown() {
@@ -104,7 +104,7 @@ class WatchServiceTest {
         rig.await("the watch") { rig.vm.watches.states.value[id] == WatchState.Up }
         seen.cancel()
         assertFalse("$notices", notices.any { it.off })
-        assertTrue("it's about the machine all along: $notices", notices.all { "Desk" in it.title })
+        assertTrue("it's about the machine all along, once: $notices", notices.all { it.title.split("Desk").size == 2 })
     }
 
     @Test

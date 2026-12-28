@@ -122,8 +122,8 @@ internal class ServiceKeeper(
         val up = active.upGuests.value
         val here = active.guests.value.filter { if (it is GuestRecord.Local) active.localState.value.up() && !localKeepsItself.value else it.id in up || (it.id == front && active.state.value.up()) }
         fun status(g: GuestRecord) = statuses.value[g.id] ?: GuestStatus(VmPhase.Stopped, boots = g is GuestRecord.Local)
-        // One that only rests until its watch is no less watched.
-        val watched = watches.running.value + watches.due.value.filter { w -> here.none { it.id == w.id } }
+        // One that only rests until its watch is no less watched. As one state follows another, a machine can be in two of them.
+        val watched = (watches.running.value + watches.due.value).distinctBy { it.id }.filter { w -> here.none { it.id == w.id } }
         val notice = vmNotice(
             here.map { NoticeHost(it.id, it.name, status(it)) },
             front,
