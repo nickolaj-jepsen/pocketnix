@@ -135,7 +135,7 @@ class ForwardFeature(
                 val open = o.offers.values.filter { it.state == ForwardOffers.State.OFFERED }
                 guard("withdrawing port offers") { notices.cancel(guest.id, posted.map { it.port } - open.map { it.port }.toSet()) }
                 val phone = promise(guest.id, open)
-                val offers = open.map { PortOffer(guest, it.port, phone[it.port], it.lan, it.failure) }
+                val offers = open.map { PortOffer(guest, it.port, phone[it.port], it.lan, it.failure, asked = it.wanted != null) }
                 val new = offers - posted.toSet()
                 if (new.isNotEmpty()) guard("offering ports") { notices.post(new) }
                 // Last: what an agent restart cuts off is still to be offered.

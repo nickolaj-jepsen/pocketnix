@@ -11,9 +11,11 @@ data class PortOffer(
     /** Allow opens it on every network of the phone. */
     val lan: Boolean = false,
     /** Why the last Allow didn't get it. */
-    val failure: String? = null
+    val failure: String? = null,
+    /** The machine's config wants it forwarded, whether or not anything listens there. */
+    val asked: Boolean = false
 ) {
-    val title: String get() = "Port $port is open on ${guest.name}"
+    val title: String get() = if (asked) "${guest.name} asks for port $port" else "Port $port is open on ${guest.name}"
 
     /** What Allow does: nobody agrees to one that hasn't said so. */
     val text: String get() = listOfNotNull(
@@ -42,8 +44,9 @@ internal data class OfferNotice(
 internal fun offerNotice(offers: List<PortOffer>): OfferNotice {
     offers.singleOrNull()?.let { return OfferNotice(it.title, it.text, it.takeIf { o -> o.allow != null }) }
     val hosts = offers.groupBy { it.guest.id }.values.map { of -> of.first().guest.name to of.map { it.port }.sorted().joinToString(", ") }
+    val names = hosts.joinToString(", ") { it.first }
     return OfferNotice(
-        "${offers.size} ports are open on ${hosts.joinToString(", ") { it.first }}",
+        if (offers.any { it.asked }) "$names ${if (hosts.size == 1) "asks" else "ask"} for ${offers.size} ports" else "${offers.size} ports are open on $names",
         if (hosts.size == 1) hosts.single().second else hosts.joinToString("\n") { "${it.first}: ${it.second}" },
         allow = null
     )

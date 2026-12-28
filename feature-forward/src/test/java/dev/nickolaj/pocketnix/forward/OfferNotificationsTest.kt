@@ -50,6 +50,15 @@ class OfferNotificationsTest {
         assertNull(offerNotice(listOf(vite.copy(phonePort = null))).allow)
     }
 
+    /** Whether anything listens there, the app can't tell. */
+    @Test
+    fun aForwardOfTheMachinesConfigIsAskedForAndNotCalledOpen() {
+        val asked = vite.copy(port = 8080, asked = true)
+        assertEquals("laptop asks for port 8080", offerNotice(listOf(asked)).title)
+        assertEquals("laptop asks for 2 ports", offerNotice(listOf(vite, asked)).title)
+        assertEquals("laptop, Pixel ask for 2 ports", offerNotice(listOf(asked, vite.copy(guest = pixel))).title)
+    }
+
     /** What each Allow opens takes more room than a notification has. */
     @Test
     fun severalOffersAreListedByHostAndAllowedInTheDialog() {
