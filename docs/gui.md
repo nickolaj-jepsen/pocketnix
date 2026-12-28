@@ -217,7 +217,8 @@ An app that takes no touch gets `pointer` in place of `touch`, and the window me
   every host, one-tap switching, and buttons to start, stop, connect and disconnect them) and
   **Settings**. In the overview and on the launcher the menu has those three alone.
 - A popped-out window has a slim bar of its own: keyboard, title, and the window's
-  menu, which has the same entries as on a page.
+  menu, which has the same entries as on a page. With several hosts the title ends in its
+  host's name, in Recents too.
 - Fullscreen apps hide either bar until a swipe up from the bottom edge, and either then
   has **Exit full screen**. The shell's also comes with the keyboard, and has **Hide
   keyboard** instead while you type.

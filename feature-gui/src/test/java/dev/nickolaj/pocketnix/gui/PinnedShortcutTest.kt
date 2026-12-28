@@ -73,6 +73,12 @@ class PinnedShortcutTest {
     }
 
     @Test
+    fun aPoppedOutWindowNamesItsHostWhereThatNeedsTelling() {
+        assertEquals("notes.txt · Desk", GuiWindowActivity.windowTitle("notes.txt", "Desk"))
+        assertEquals("notes.txt", GuiWindowActivity.windowTitle("notes.txt", null))
+    }
+
+    @Test
     fun poppedOutWindowTargetPreservesOwningGuest() {
         val localWindow = GuiWindowActivity.windowTarget("pocketnix-gui", "window", listOf("inst1", "7"), emptyMap<String, String>()::get)
         assertEquals(GuiWindowActivity.WindowTarget("inst1", 7, GuestRecord.LOCAL_ID), localWindow)

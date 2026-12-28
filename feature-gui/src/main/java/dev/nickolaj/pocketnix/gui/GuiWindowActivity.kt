@@ -59,6 +59,7 @@ import dev.nickolaj.pocketnix.core.KeysBeforeIme
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.ExtraKeysBar
 import dev.nickolaj.pocketnix.coreui.MenuAction
@@ -72,6 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /** What a launch asks of the active guest. */
 internal sealed interface LaunchGuest {
@@ -135,9 +137,9 @@ class GuiWindowActivity :
     /** The bar's keyboard button does this; without it the bar has none. */
     internal var keyboardAction by mutableStateOf<(() -> Unit)?>(null)
 
-    // A launch's splash, until it's bound to the window.
+    // A launch's splash until it's bound to the window, and then the window's title.
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "splash failed", e) }
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> Log.e(TAG, "following the app failed", e) }
     )
     private var target: AppTarget? = null
     private var splashHost: WindowSplashHost? = null
@@ -193,7 +195,7 @@ class GuiWindowActivity :
         surface = s
         keyboardAction = s.ime::toggleKeyboard
         setContent { PocketnixTheme { WindowContent(s) } }
-        toplevelChanged()
+        scope.launch { guestLifecycle.hostNames.collect { guard("window ${id.u}: title") { toplevelChanged() } } }
         // The activity started before its window existed.
         if (started) s.pushState()
         if (focused) s.input.focused()
@@ -377,7 +379,7 @@ class GuiWindowActivity :
 
     override fun toplevelChanged() {
         if (!bound) return
-        val t = gui.title(windowId)
+        val t = windowTitle(gui.title(windowId), guestLifecycle.hostNames.value[boundGuestId])
         title = t
         barTitle = t
         val icon = gui.appOf(windowId)?.let(::iconBitmap)
@@ -434,6 +436,9 @@ class GuiWindowActivity :
             val app = path.singleOrNull()?.takeIf(::validAppId) ?: return null
             return AppTarget(app, query("action").orEmpty(), query(GUEST_PARAM) ?: GuestRecord.LOCAL_ID, newWindow = query(NEW_PARAM) != null)
         }
+
+        /** What the bar and Recents call a window: the strip isn't there to tell whose it is. [host] is null while that needs no telling. */
+        internal fun windowTitle(title: String, host: String?): String = if (host == null) title else "$title · $host"
 
         /** What [wanted], a launch's guest, asks of an app on [active] among [guests]. */
         internal fun launchGuest(wanted: String, active: GuestRecord, guests: List<GuestRecord>): LaunchGuest = when {
