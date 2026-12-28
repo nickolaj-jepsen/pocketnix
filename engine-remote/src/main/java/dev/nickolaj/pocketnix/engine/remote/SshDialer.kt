@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.SocketTimeoutException
 import java.security.GeneralSecurityException
 import java.security.PublicKey
 import java.util.concurrent.Executors
@@ -335,10 +336,18 @@ internal class SshDialer(
         latest = ssh
         try {
             val identity = keys.identity()
+            val late = AtomicBoolean()
+            // sshj waits for ever for a machine that takes the connection and says nothing.
+            val stuck = watchdog.schedule({
+                late.set(true)
+                runCatching { ssh.socket?.close() }
+            }, 2L * timeoutMs, TimeUnit.MILLISECONDS)
             try {
                 ssh.connect(record.host, record.port)
             } catch (e: Exception) {
-                throw end.explain(e)
+                throw if (late.get()) SocketTimeoutException("no ssh server answered on the connection") else end.explain(e)
+            } finally {
+                stuck.cancel(false)
             }
             ssh.socket?.tcpNoDelay = true
             ssh.authPublickey(record.user, KeyPairWrapper(identity.keyPair))

@@ -5,15 +5,21 @@ import dev.nickolaj.pocketnix.core.HostKeyRefusal
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.security.KeyPairGenerator
+import javax.net.SocketFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectFailureTest {
     private val desk = GuestRecord.Remote("desk", "Desk", GuestRecord.Transport.SSH, "10.0.2.2", 2397, "me", "", null)
+
+    private val keys = SshKeys { SshIdentity(KeyPairGenerator.getInstance("EC").generateKeyPair(), "ec") }
 
     private fun of(e: IOException) = connectFailure(desk, e)
 
@@ -33,6 +39,15 @@ class ConnectFailureTest {
             assertEquals(words, of(e).short)
             assertEquals("Can't reach Desk at 10.0.2.2:2397: $words", of(e).message)
             assertEquals("whole, for a report", e.message, of(e).cause)
+        }
+    }
+
+    /** As a machine does whose system runs on with nothing else in it. */
+    @Test(timeout = 10_000)
+    fun aMachineThatTakesTheConnectionAndSaysNothingGivesNoAnswer() {
+        ServerSocket(0).use { silent ->
+            val dialer = SshDialer(desk.copy(host = "127.0.0.1", port = silent.localPort), keys, SocketFactory.getDefault(), timeoutMs = 100, onFatal = {})
+            assertEquals("no answer", of(assertThrows(IOException::class.java) { dialer.connect() }).short)
         }
     }
 
