@@ -35,14 +35,11 @@ class ReviewQuestionActivity :
         val dialog = AlertDialog.Builder(this)
             .setView(R.layout.review_question)
             .setNegativeButton("Not now", null)
-            .setOnDismissListener {
-                // Its own answer ends the question too.
-                watch?.close()
-                finish()
-            }
+            .setOnDismissListener { finish() }
             .create()
         watch = requireFeature<NotifyFeature>().whenOver(guest, id) {
-            Toast.makeText(this, "This question is over: it was answered elsewhere, or $machine stopped asking.", Toast.LENGTH_LONG).show()
+            // Android shows two lines of a toast.
+            Toast.makeText(this, "This question is over. It was answered elsewhere or withdrawn.", Toast.LENGTH_LONG).show()
             dialog.dismiss()
             finish()
         }
@@ -70,6 +67,8 @@ class ReviewQuestionActivity :
             button.text = label
             button.isAllCaps = false
             button.setOnClickListener {
+                // Its own answer ends the question too, and may be back before the dialog is gone.
+                watch?.close()
                 guard("answering a question") { GuestNotificationReceiver.choose(this, guest, id, key) }
                 dialog.dismiss()
             }

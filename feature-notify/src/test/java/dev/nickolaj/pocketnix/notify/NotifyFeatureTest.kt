@@ -371,8 +371,12 @@ class NotifyFeatureTest {
             feature.whenOver("desk", 3) { over += "desk 3" }
             feature.whenOver("laptop", 8) { over += "laptop 8" }
             feature.whenOver("laptop", 9) { over += "an earlier process's, which may be open yet" }
+            notices.shade["desk"] = setOf(3, 4)
+            feature.pushed("desk", asks(4))
+            feature.unwatch("desk", withdraw = true)
+            feature.whenOver("desk", 4) { over += "desk 4, withdrawn with its watch" }
         }
-        assertEquals(listOf("desk 3", "laptop 8"), over.toList())
+        assertEquals(listOf("desk 3", "laptop 8", "desk 4, withdrawn with its watch"), over.toList())
     }
 
     @Test

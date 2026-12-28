@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.notify.GuestNotification
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,6 +46,19 @@ class GuestNotificationTest {
             JSONObject("""{"type":"notify","body":"b","notification":7,"actions":[{"key":"later","label":"Later"},{"key":"allow","label":"Allow","auth":true},{"key":"deny"}]}""")
         )!!
         assertEquals(listOf("later" to "Later", "allow" to "Allow", "deny" to "deny"), GuestNotifications.choices(n))
+    }
+
+    /** A machine must not be able to hide or turn round part of what it asks for. */
+    @Test
+    fun aGuestsTextIsCleanedButNotCut() {
+        val n = GuestNotification.parse(
+            JSONObject().put("notification", 7).put("title", "Run\u202E it?").put("body", "if x:\n\trm a\u200B.b\n" + "y".repeat(5000)).put("appName", "a\nb")
+                .put("actions", JSONArray().put(JSONObject().put("key", "o\u200Bk").put("label", "O\u202EK")))
+        )!!
+        assertEquals("Run it?", n.title)
+        assertEquals("its lines and indents stay", "if x:\n rm a.b\n" + "y".repeat(5000), n.body)
+        assertEquals("ab", n.appName)
+        assertEquals("the key goes back as it came", listOf("o\u200Bk" to "OK"), n.buttons)
     }
 
     @Test

@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import dev.nickolaj.pocketnix.core.peerText
 import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,7 @@ data class GuestNotification(
     companion object {
         const val DEFAULT_ACTION = "default"
 
-        /** The notify event's notification, or null for an older agent's, which has no id. */
+        /** The notify event's notification, its text fit to show in full, or null for an older agent's, which has no id. */
         fun parse(msg: JSONObject): GuestNotification? {
             val id = msg.optLong("notification")
             if (id == 0L) return null
@@ -49,11 +50,12 @@ data class GuestNotification(
             val actions = (0 until a.length()).map { a.getJSONObject(it) }
             return GuestNotification(
                 id = id,
-                title = msg.optString("title"),
-                body = msg.optString("body"),
-                appName = msg.optString("appName"),
+                title = peerText(msg.optString("title"), Int.MAX_VALUE),
+                // A tab may stand between the words of a command.
+                body = peerText(msg.optString("body").replace('\t', ' '), Int.MAX_VALUE, keepLines = true),
+                appName = peerText(msg.optString("appName")),
                 urgency = msg.optString("urgency").ifEmpty { "normal" },
-                actions = actions.map { it.optString("key") to it.optString("label") },
+                actions = actions.map { it.optString("key") to peerText(it.optString("label")) },
                 auth = actions.filter { it.optBoolean("auth") }.map { it.optString("key") }.toSet()
             )
         }
@@ -216,8 +218,8 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
 
     /** Calls [over] once [guest]'s question [id] takes no answer any more, at once if that is so already. Main thread only. */
     fun whenOver(guest: String, id: Long, over: () -> Unit): Closeable {
-        // Android may still list one that has just ended. [shown] knows, but not of a guest without a link since the app started.
-        if (id !in notices.asks(guest) || shown[guest]?.contains(id) == false) {
+        // Android may still list one that has just ended. [shown] and [withdrawn] know, but not of a guest without a link since the app started.
+        if (id !in notices.asks(guest) || shown[guest]?.contains(id) == false || withdrawn[guest]?.contains(id) == true) {
             over()
             return Closeable {}
         }

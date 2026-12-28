@@ -12,19 +12,20 @@
         android:paddingHorizontal="?android:attr/dialogPreferredPadding"
         android:paddingTop="?android:attr/dialogPreferredPadding">
 
-        <TextView
-            android:id="@+id/question_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:accessibilityHeading="true"
-            android:textAppearance="@android:style/TextAppearance.DeviceDefault.DialogWindowTitle" />
-
+        <!-- Above the title, which is the machine's own text and could name another one. -->
         <TextView
             android:id="@+id/question_machine"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textAppearance="@android:style/TextAppearance.DeviceDefault.Small"
             android:textColor="?android:attr/textColorSecondary" />
+
+        <TextView
+            android:id="@+id/question_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityHeading="true"
+            android:textAppearance="@android:style/TextAppearance.DeviceDefault.DialogWindowTitle" />
 
         <TextView
             android:id="@+id/question_body"
