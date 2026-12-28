@@ -216,7 +216,7 @@ internal class AppFeatures(
     private val portRegistry: PortRegistry? = null,
     /** Where the offers of every session show; its own if omitted. */
     offerNotices: OfferNotices? = null,
-    /** Whether this session's guest is currently focused; gates clipboard sync. */
+    /** Whether this session's guest is currently focused; gates clipboard sync and the recent apps on the home screen. */
     private val isFocused: () -> Boolean = { true },
     /** Shared notification poster; created if omitted. */
     guestNotifications: GuestNotifications? = null
@@ -293,7 +293,7 @@ internal class AppFeatures(
         folders,
         HostFolderLinks(control, appVersion) { SafFolder(app.contentResolver, it.uri.toUri()) }
     )
-    private val session = GuiSession(app, appVersion, guest)
+    private val session = GuiSession(app, appVersion, guest, inFront = isFocused)
     private val backends = GuiBackends(session, VideoBackend(app, appVersion, guest), scope)
 
     internal val gui = GuiFeature(

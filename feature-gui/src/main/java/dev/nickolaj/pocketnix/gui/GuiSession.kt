@@ -50,6 +50,8 @@ class GuiSession internal constructor(
     monitorScreen: (GuiSession) -> MonitorScreen = { AndroidMonitorScreen(app, it) },
     /** When to ask again for a monitor that Android refused, and how long one that went is waited for. */
     timer: Timer = MainTimer("showing on a monitor"),
+    /** Whether its guest is the one on screen. */
+    inFront: () -> Boolean = { true },
     /** Runs a block on the main thread, later. */
     private val post: (Runnable) -> Unit = Handler(Looper.getMainLooper()).let { h -> { h.post(it) } }
 ) : GuiLink.Listener,
@@ -57,8 +59,8 @@ class GuiSession internal constructor(
     GuiLauncher,
     WindowSession,
     Closeable {
-    constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest)) :
-        this(app, appVersion, guest, overrides, MediaCodecDecoders, { GuiNative })
+    constructor(app: Context, appVersion: String, guest: () -> GuestRecord, overrides: OverrideStore = PrefsOverrideStore(app, guest), inFront: () -> Boolean = { true }) :
+        this(app, appVersion, guest, overrides, MediaCodecDecoders, { GuiNative }, inFront = inFront)
 
     override val launcher: GuiLauncher get() = this
     override val canMoveOut: Boolean get() = true
@@ -128,6 +130,7 @@ class GuiSession internal constructor(
     private val catalogService: GuiCatalogService = GuiCatalogService(
         app = app,
         guest = guest,
+        inFront = inFront,
         overrides = overrides,
         lock = lock,
         send = link::send,

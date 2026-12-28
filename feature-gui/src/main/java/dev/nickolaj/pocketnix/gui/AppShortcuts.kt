@@ -24,16 +24,23 @@ import dev.nickolaj.pocketnix.feature.gui.R
 import kotlin.math.roundToInt
 
 /**
- * Launcher shortcuts for the guest's apps: pins, and the recent apps on the
+ * Launcher shortcuts for one guest's apps: pins, and the recent apps on the
  * long-press menu of pocketnix's icon. Shortcut calls run on their own
  * thread: they are binder calls, and some throw when Android rate-limits an
  * app in the background.
  *
- * The recent apps are the active guest's. A pin is its guest's for good: its id
- * and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]), and its app
- * changes only while that guest is active; [nameHosts] keeps up its host's name.
+ * There is one list of recent apps for all guests, which has those of the one
+ * [inFront]; the next one there replaces them at its [update]. A pin is its guest's
+ * for good: its id and intent name a remote ([shortcutId], [GuiWindowActivity.appIntent]);
+ * [nameHosts] keeps up its host's name.
  */
-class AppShortcuts(private val context: Context, private val catalog: AppCatalog, private val guest: () -> GuestRecord, private val iconSize: () -> Int) {
+class AppShortcuts(
+    private val context: Context,
+    private val catalog: AppCatalog,
+    private val guest: () -> GuestRecord,
+    private val inFront: () -> Boolean,
+    private val iconSize: () -> Int
+) {
     private val handler = Handler(HandlerThread("gui-shortcuts").apply { start() }.looper)
     private val sm: ShortcutManager get() = context.getSystemService(ShortcutManager::class.java)
     private val syncNow = Runnable { guard("shortcuts: sync") { sync(catalog.apps.associateBy { it.id }) } }
@@ -99,6 +106,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
         // Names and icons change with a switch.
         if (present.isNotEmpty()) sm.updateShortcuts(present.map { info(apps.getValue(appOf(it.id)), it.id, 0) })
 
+        if (!inFront()) return
         val recent = catalog.recent.filter { !it.noDisplay }.take(RECENT_SHOWN)
         val active = guest().id
         sm.dynamicShortcuts = recent.mapIndexed { rank, app -> info(app, shortcutId(active, RECENT, app.id), rank) }

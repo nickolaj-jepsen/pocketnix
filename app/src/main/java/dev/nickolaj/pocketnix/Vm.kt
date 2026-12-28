@@ -349,6 +349,7 @@ class Vm internal constructor(
             if (screenShown) prev.parts.tabs.screenStopped()
             prev.parts.clipboard.forgetSeen()
             _currentSession.value = next
+            next.parts.gui.session.shortcuts.update()
             if (screenShown) next.parts.tabs.screenStarted()
         }
     }

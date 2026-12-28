@@ -9,12 +9,13 @@ import java.io.File
 import kotlin.math.roundToInt
 
 /**
- * Owns the active guest's app catalog, icon cache/requests, home-screen shortcuts, and per-app window settings.
+ * Owns a guest's app catalog, icon cache/requests, home-screen shortcuts, and per-app window settings.
  * Shares [lock] with [GuiSession] for [askedIcons].
  */
 internal class GuiCatalogService(
     private val app: Context,
     private val guest: () -> GuestRecord,
+    inFront: () -> Boolean,
     overrides: OverrideStore,
     private val lock: Any,
     private val send: (ByteArray) -> Unit,
@@ -23,7 +24,7 @@ internal class GuiCatalogService(
     private val onAppsChanged: () -> Unit
 ) {
     val catalog = AppCatalog(catalogDir())
-    val shortcuts = AppShortcuts(app, catalog, guest) { iconSize(large = true) }
+    val shortcuts = AppShortcuts(app, catalog, guest, inFront) { iconSize(large = true) }
     val appSettings = AppSettings(overrides)
 
     // The factors the compositor last got on this connection.
