@@ -163,6 +163,9 @@ class ManagedFeature(
 
     @Volatile private var attached = false
 
+    // What the attached guest's flake has for selections; null until it took any, and once it may hold half of some.
+    @Volatile private var written: Selections? = null
+
     // The attach's scope: what's for this guest only ends with it.
     @Volatile private var attachScope: CoroutineScope? = null
 
@@ -172,6 +175,7 @@ class ManagedFeature(
         val control = host.control
         this.control = control
         attachScope = scope
+        written = null
         attached = true
         scope.launch {
             control.config.map { it?.managedFlake != null }.distinctUntilChanged().collectLatest { managed -> if (managed) trySync(control) }
@@ -309,7 +313,10 @@ class ManagedFeature(
         }
     }
 
-    private suspend fun writeSelections(control: ControlChannel, sel: Selections): JSONObject = control.call(JSONObject().put("type", Wire.TYPE_SELECTIONS).put("selections", sel.toJson()))
+    private suspend fun writeSelections(control: ControlChannel, sel: Selections): JSONObject {
+        written = null
+        return control.call(JSONObject().put("type", Wire.TYPE_SELECTIONS).put("selections", sel.toJson())).also { written = sel }
+    }
 
     private fun control(): ControlChannel = control?.takeIf { attached } ?: throw IOException("the agent isn't connected")
 
@@ -336,13 +343,13 @@ class ManagedFeature(
      * Checks for and applies an update, as [rebuild] does without new
      * selections (see [checkAndApply]). Returns why it failed, or null (also
      * when [confirm] said no). One that's done applied [store]'s selections
-     * too: the last connect or [rebuild] wrote them into the flake it builds.
+     * too, if the guest took them.
      */
     suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = updateFor(Work.UPDATE, confirm)
 
     private suspend fun updateFor(work: Work, confirm: (suspend (Plan) -> Boolean)?): String? {
         val outcome = checkAndApply({ runOp(work, it) }, confirm, release.pin)
-        if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null) {
+        if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null && written == store.selections) {
             keep { rebuildPending = false }
             tell(Work.CHOICES, null)
         }

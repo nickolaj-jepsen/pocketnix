@@ -90,6 +90,9 @@ class ManagedFeatureTest {
         private var written: String? = has?.toJson()?.let(::key)
         private var packages = emptyList<String>()
 
+        /** Why it writes no selections, or null. */
+        @Volatile var refuses: String? = null
+
         @Volatile private var conn: FakeConn? = null
 
         fun becomeIdle() = conn!!.send(updates("idle"))
@@ -126,7 +129,9 @@ class ManagedFeatureTest {
                 if (req.optString("type") == Wire.TYPE_PING) continue
                 requests.put(req)
                 when (req.getString("type")) {
-                    Wire.TYPE_SELECTIONS -> {
+                    Wire.TYPE_SELECTIONS -> if (refuses != null) {
+                        c.send(ack(req).put("type", Wire.TYPE_ERROR).put("message", refuses))
+                    } else {
                         val sel = key(req.getJSONObject("selections"))
                         val changed = written != sel
                         written = sel
@@ -244,6 +249,29 @@ class ManagedFeatureTest {
         assertNull(runBlocking { feature.update { true } })
         assertNull(feature.failures.value[Work.CHOICES])
         assertFalse(store.rebuildPending)
+    }
+
+    /** It builds the flake with the choices the guest still has. */
+    @Test
+    fun anUpdateLeavesChoicesWaitingThatNeverReachedTheGuest() {
+        val stored = Selections("alice", setOf("ssh"))
+        val guest = Guest(Plan(1_000, emptyList()), has = stored).apply { applying.countDown() }
+        val store = Store(selections = stored)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        guest.refuses = "no space left on device"
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("ssh", "gui"))) }
+        harness.awaitTrue("the refusal") { feature.failures.value[Work.CHOICES] != null }
+
+        assertNull(runBlocking { feature.update { true } })
+        assertTrue(store.rebuildPending)
+        assertNotNull(feature.failures.value[Work.CHOICES])
+
+        guest.refuses = null
+        assertNull(runBlocking { feature.rebuild(store.selections!!) { true } })
+        assertFalse(store.rebuildPending)
+        assertNull(feature.failures.value[Work.CHOICES])
     }
 
     @Test
