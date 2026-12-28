@@ -228,8 +228,8 @@ An app that takes no touch gets `pointer` in place of `touch`, and the window me
 Everything about one host is on its page: its state, the buttons that start, stop, connect
 or reboot it, why it failed, its console, **Details**, and its settings. The phone's VM also
 has its [updates](updates.md), packages and checkpoint there. The page opens from the host's
-row in ⋮, from the launcher's first line and from **Settings**, which itself has what is about
-the app.
+row in ⋮, from its gear in **Hosts**, from the launcher's first line and from **Settings**,
+which itself has what is about the app.
 
 It works for a host behind another too, and acts on that one alone. **Go to** brings it to the
 front; its console and its whole desktop do the same. What opens from the page has an arrow

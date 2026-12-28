@@ -159,7 +159,7 @@ adb shell rm -r /data/local/tmp/pn
 Debug builds can talk to an agent over TCP instead of booting a VM, so the UI
 runs on the Android emulator against a desktop agent. The address becomes a
 guest record, which the extra makes active (`""` goes back to the local guest),
-and Hosts, in ⋮, lists, edits and removes:
+and Hosts, in ⋮, lists. Its page there edits and removes it:
 
 ```bash
 nix run .#dev-agent

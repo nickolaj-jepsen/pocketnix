@@ -155,8 +155,8 @@ The machine first has to authorize the key in `run-as dev.nickolaj.pocketnix.deb
 Read the outcome from `dump`: its first line, then `guests active=…`. On a remote the
 console isn't on screen, though `dump` still lists tab 0.
 
-`guest-watch` turns the watch of a remote on or off, as its menu under Hosts, in ⋮,
-does; the dump's `watch <id>` line then says how it's doing (`active` while the machine is
+`guest-watch` turns the watch of a remote on or off, as **Notifications while
+disconnected** on its page does; the dump's `watch <id>` line then says how it's doing (`active` while the machine is
 connected, `waiting` until the app has been on screen or a guest was up, for a moment after a
 disconnect, and in front after a failed connect):
 

@@ -252,6 +252,15 @@ fun DrawScope.powerGlyph(color: Color) {
     drawArc(color, startAngle = -50f, sweepAngle = 280f, useCenter = false, topLeft = Offset(w / 2 - r, w * 0.515f - r), size = Size(2 * r, 2 * r), style = style)
 }
 
+/** A cogwheel: what there is to set. */
+fun DrawScope.gearGlyph(color: Color) {
+    val w = size.width
+    val style = line(w * 0.075f)
+    drawCircle(color, w * 0.23f, style = style)
+    drawCircle(color, w * 0.07f)
+    for (tooth in 0..7) rotate(45f * tooth) { drawLine(color, Offset(w / 2, w * 0.2f), Offset(w / 2, w * 0.15f), w * 0.11f, StrokeCap.Round) }
+}
+
 /** Nine dots: the apps. */
 fun DrawScope.gridGlyph(color: Color) {
     val w = size.width

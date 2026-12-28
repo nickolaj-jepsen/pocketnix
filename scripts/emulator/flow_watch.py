@@ -183,7 +183,10 @@ def status(m):
     end = int(re.findall(r"\d+", name.get("bounds"))[3])
     # A pixel or two for the rounding of the rows' edges.
     return min((top(n), n.get("text")) for n in ns if n.get("text") and top(n) >= end - 2)[1]
-def flip(m): tap(f"Options for {m.name}"); tap("Notifications while disconnected")
+def flip(m):
+    """Turns the watch of [m] on or off on its page, from the hosts sheet and back to it."""
+    tap(f"Options for {m.name}"); wait("This machine", True); scroll_to("Notifications while disconnected"); tap("Notifications while disconnected")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK"); wait("Add a machine", True)
 def switch_to(name): guests(); tap(name); gone("Add a machine")
 def unlocking(m, what): return m.waiting("claude-hook", inp=json.dumps({"hook_event_name": "PermissionRequest", "session_id": what, "cwd": "/src/pocketnix", "tool_name": "Bash", "tool_input": {"command": what}}))
 def answer(p, timeout=20):

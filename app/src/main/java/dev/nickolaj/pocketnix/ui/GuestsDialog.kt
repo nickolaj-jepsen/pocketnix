@@ -1,6 +1,5 @@
 package dev.nickolaj.pocketnix.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +21,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,8 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,12 +60,10 @@ import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.coreui.ConfirmDialog
 import dev.nickolaj.pocketnix.coreui.CopyButton
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.Glyph
-import dev.nickolaj.pocketnix.coreui.checkGlyph
-import dev.nickolaj.pocketnix.coreui.menuGlyph
+import dev.nickolaj.pocketnix.coreui.gearGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.ui.shell.StatusDot
 import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
@@ -115,15 +107,13 @@ internal fun EditHostDialog(vm: Vm, guest: GuestRecord, onDismiss: () -> Unit) {
     GuestForm(vm, "${if (rename) "Rename" else "Edit"} ${guest.name}", guest, if (rename) "Rename" else "Save", onDismiss = onDismiss) { vm.active.edit(it) }
 }
 
-/** Hosts sheet: tap a host to switch immediately, see live status across all hosts, connect/disconnect, edit, watch, or remove. */
+/** Every host with its state: a tap goes to it, and beside that are the button that starts or stops it and the way to its page. */
 @Composable
 fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     val guests by vm.hosts.collectAsState()
     val active by vm.active.guest.collectAsState()
     val workspaces by vm.workspaces.collectAsState()
     val watchStates by vm.watches.states.collectAsState()
-    var removing by remember { mutableStateOf<GuestRecord.Remote?>(null) }
-    var editing by remember { mutableStateOf<GuestRecord?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addingTcp by remember { mutableStateOf(false) }
     val blocked = vm.switchBlocked()
@@ -162,8 +152,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
                         onDismiss()
                     },
                     onTogglePower = { up -> if (up) vm.appUi.askStop(g.id) else vm.appUi.startOrGo(g.id) },
-                    onEdit = { editing = g },
-                    onRemove = { if (g is GuestRecord.Remote) removing = g }
+                    onOpen = { vm.appUi.showHost(g.id) }
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,16 +162,6 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
         }
     }
 
-    removing?.let { g ->
-        ConfirmDialog(
-            "Its settings and files on this phone go. ${vm.stopQuestion(g.id)?.text ?: "The machine isn't touched."}",
-            onDismiss = { removing = null },
-            confirmLabel = "Remove",
-            destructive = true,
-            title = "Remove ${g.name}?"
-        ) { vm.active.remove(g.id) }
-    }
-    editing?.let { g -> EditHostDialog(vm, g) { editing = null } }
     if (adding) AddMachineDialog(vm, onDismiss = { adding = false }, onGone = onDismiss)
     if (addingTcp) {
         GuestForm(vm, "Add TCP agent", GuestStore.tcpRecord("10.0.2.2", Wire.CONTROL_PORT.toInt()).copy(name = ""), "Add", onDismiss = { addingTcp = false }) { edited ->
@@ -203,12 +182,10 @@ private fun HostCard(
     canStart: Boolean,
     onSelect: () -> Unit,
     onTogglePower: (currentlyUp: Boolean) -> Unit,
-    onEdit: () -> Unit,
-    onRemove: () -> Unit
+    onOpen: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val up = summary?.connected == true
-    var menuOpen by remember { mutableStateOf(false) }
     val statusLine = hostStatusLine(guest, summary, watchState, watchedSessions(vm, guest.id, watchState, up))
     val container = if (focused) colors.secondaryContainer else colors.surfaceContainerHigh
 
@@ -257,47 +234,11 @@ private fun HostCard(
                     Text(label)
                 }
             }
-            Box {
-                IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "Options for ${guest.name}" }
-                ) {
-                    Glyph { menuGlyph(it) }
-                }
-                DropdownMenu(menuOpen, { menuOpen = false }) {
-                    if (guest is GuestRecord.Remote) {
-                        DropdownMenuItem(
-                            text = { Text("Notifications while disconnected") },
-                            modifier = Modifier.semantics { toggleableState = ToggleableState(guest.watch) },
-                            trailingIcon = if (guest.watch) {
-                                { Canvas(Modifier.size(20.dp)) { checkGlyph(colors.primary) } }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                menuOpen = false
-                                guard("hosts: watch ${guest.id}") { vm.active.setWatch(guest.id, !guest.watch) }
-                            }
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(if (guest is GuestRecord.Local) "Rename" else "Edit") },
-                        onClick = {
-                            menuOpen = false
-                            onEdit()
-                        }
-                    )
-                    if (guest is GuestRecord.Remote) {
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("Remove", color = colors.error) },
-                            onClick = {
-                                menuOpen = false
-                                onRemove()
-                            }
-                        )
-                    }
-                }
+            IconButton(
+                onClick = { guard("hosts: open ${guest.id}", onOpen) },
+                modifier = Modifier.semantics { contentDescription = "Options for ${guest.name}" }
+            ) {
+                Glyph { gearGlyph(it) }
             }
         }
     }
