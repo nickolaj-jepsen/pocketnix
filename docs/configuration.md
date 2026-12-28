@@ -247,15 +247,16 @@ From the background, Android won't let an app open an activity, so `open` and
 `ask` waits until someone answers, dismisses the notification or kills it, so
 `timeout 5m pocketnix-guest ask --choice yes --choice no 'Deploy?'` gives up by
 itself. It fails at once with no app connected, and needs an app that knows
-questions.
+questions. A tap on the notification opens the whole question with every choice;
+**Not now** there leaves it open.
 
 ### Claude Code's permission prompts
 
 Claude Code in a guest or on a remote can ask for permission on the phone too:
 a notification with what it wants to run, Allow and Deny. The terminal's own prompt
-stays, and the first answer wins. Choose **Allow…** in the notification shade to
-unlock the phone and review the full request before confirming. Even an expanded
-notification can cut off part of the command. Cancel leaves the question open.
+stays, and the first answer wins. Tap the notification, or its **Allow…**, to
+unlock the phone and review the full request before you answer: even an expanded
+notification can cut off part of the command. **Not now** leaves the question open.
 
 `pocketnix-guest claude-hook --settings` prints the hooks; merge them into
 `~/.claude/settings.json` yourself, as nothing here edits it. They need Claude Code
@@ -264,7 +265,7 @@ notification can cut off part of the command. Cancel leaves the question open.
 - Only the terminal asks when the phone isn't connected, for a subagent's requests,
   for Claude's own questions and plans, and for anything too long for a notification
   to show in full or with characters that could disguise it.
-- Dismissing or tapping the notification leaves the decision to the terminal.
+- Swiping the notification away leaves the decision to the terminal.
   Claude Code stops waiting for the phone after the hook's `timeout`, which you
   can set beside its `command`.
 - `claude -p` has no prompt of its own: an unanswered question holds the run until

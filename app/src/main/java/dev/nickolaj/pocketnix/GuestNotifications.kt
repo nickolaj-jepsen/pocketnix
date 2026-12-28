@@ -57,17 +57,21 @@ class GuestNotifications(
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         val channel = channel(n)
         if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
-        val content = if (n.hasDefault) {
-            answer(guest, n.id, GuestNotification.DEFAULT_ACTION)
-        } else {
-            // Opens the app (a receiver may not start an activity) and tells the guest it was dismissed: see [isNotificationTap].
-            val open = Intent().setClassName(context, TAP_ALIAS)
-                .setData(uri(guest, n.id, "open"))
-                .putExtra(EXTRA_NOTICE, true)
-                .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
-                .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            PendingIntent.getActivity(context, 0, open, FLAGS)
+        val content = when {
+            ask -> review(guest, n)
+
+            n.hasDefault -> answer(guest, n.id, GuestNotification.DEFAULT_ACTION)
+
+            else -> {
+                // Opens the app (a receiver may not start an activity) and tells the guest it was dismissed: see [isNotificationTap].
+                val open = Intent().setClassName(context, TAP_ALIAS)
+                    .setData(uri(guest, n.id, "open"))
+                    .putExtra(EXTRA_NOTICE, true)
+                    .putExtra(GuestNotificationReceiver.EXTRA_GUEST, guest)
+                    .putExtra(GuestNotificationReceiver.EXTRA_ID, n.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                PendingIntent.getActivity(context, 0, open, FLAGS)
+            }
         }
         val dismissed = Intent(context, GuestNotificationReceiver::class.java)
             .setAction(GuestNotificationReceiver.ACTION_DISMISSED)
@@ -83,21 +87,14 @@ class GuestNotifications(
             .setSubText(listOfNotNull(machine, n.appName.takeIf { it.isNotEmpty() }).joinToString(" · ").ifEmpty { null })
             .setContentIntent(content)
             .setDeleteIntent(PendingIntent.getBroadcast(context, 0, dismissed, FLAGS))
-            .setAutoCancel(true)
+            // A question stays until its answer.
+            .setAutoCancel(!ask)
             // A replacement (a progress update) doesn't ring again.
             .setOnlyAlertOnce(true)
         if (ask) b.addExtras(Bundle().apply { putBoolean(EXTRA_ASK, true) })
-        for ((key, label) in n.buttons.take(Wire.MAX_ASK_CHOICES)) {
-            val choice = label.ifEmpty { key }
+        for ((key, choice) in choices(n)) {
             val auth = key in n.auth
-            val reply = answer(guest, n.id, key)
-            val action = if (auth) {
-                val name = guests.find(guest)?.name ?: guest
-                val review = ReviewQuestionActivity.intent(context, name, n, choice, reply).setData(uri(guest, n.id, key))
-                PendingIntent.getActivity(context, 0, review, FLAGS)
-            } else {
-                reply
-            }
+            val action = if (auth) review(guest, n) else answer(guest, n.id, key)
             b.addAction(Notification.Action.Builder(null, if (auth) "$choice…" else choice, action).setAuthenticationRequired(auth).build())
         }
         manager.notify(tag(guest), n.androidId, b.build())
@@ -140,6 +137,12 @@ class GuestNotifications(
                 .build()
             manager.notify(id, n)
         }
+    }
+
+    /** Opens the question [n] of [guest] in full, on an unlocked phone only: the activity doesn't show over the lock screen. */
+    private fun review(guest: String, n: GuestNotification): PendingIntent {
+        val i = ReviewQuestionActivity.intent(context, guest, guests.find(guest)?.name ?: guest, n).setData(uri(guest, n.id, null))
+        return PendingIntent.getActivity(context, 0, i, FLAGS)
     }
 
     private fun answer(guest: String, id: Long, key: String): PendingIntent {
@@ -198,6 +201,9 @@ class GuestNotifications(
             else -> CHANNEL
         }
 
+        /** The choices of [n] that show, in order: key to label. */
+        fun choices(n: GuestNotification): List<Pair<String, String>> = n.buttons.take(Wire.MAX_ASK_CHOICES).map { (key, label) -> key to label.ifEmpty { key } }
+
         // PendingIntents differ by data, not extras: one per guest, notification and action.
         private fun uri(guest: String, id: Long, key: String?): Uri = Uri.Builder().scheme("pocketnix-notification").authority(id.toString()).apply { if (key != null) appendPath(key) }.appendQueryParameter("guest", guest).build()
     }
@@ -211,12 +217,7 @@ class GuestNotificationReceiver : BroadcastReceiver() {
             val guest = intent.getStringExtra(EXTRA_GUEST)
             if (id == 0L || guest == null) return
             when (intent.action) {
-                ACTION_CHOSEN -> {
-                    // Android removes a notification on its own tap (auto-cancel), not on a button.
-                    context.getSystemService(NotificationManager::class.java).cancel(GuestNotifications.tag(guest), id.toInt())
-                    context.requireFeature<NotifyFeature>().answer(guest, id, intent.getStringExtra(EXTRA_KEY) ?: return)
-                }
-
+                ACTION_CHOSEN -> choose(context, guest, id, intent.getStringExtra(EXTRA_KEY) ?: return)
                 ACTION_DISMISSED -> context.requireFeature<NotifyFeature>().answer(guest, id, null)
             }
         }.onFailure { Log.e(TAG, "guest notification answer", it) }
@@ -229,5 +230,12 @@ class GuestNotificationReceiver : BroadcastReceiver() {
         const val EXTRA_GUEST = "dev.nickolaj.pocketnix.extra.GUEST"
         const val EXTRA_ID = "dev.nickolaj.pocketnix.extra.ID"
         const val EXTRA_KEY = "dev.nickolaj.pocketnix.extra.KEY"
+
+        /** Answers [guest]'s notification [id] with [key], and takes it down. */
+        fun choose(context: Context, guest: String, id: Long, key: String) {
+            // Android removes a notification on its own tap (auto-cancel), not on a button.
+            context.getSystemService(NotificationManager::class.java).cancel(GuestNotifications.tag(guest), id.toInt())
+            context.requireFeature<NotifyFeature>().answer(guest, id, key)
+        }
     }
 }

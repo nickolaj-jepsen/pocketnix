@@ -343,9 +343,10 @@ stateDiagram-v2
   - Notification channels are shared. `NotifyFeature` serves every connected
     guest alongside watched remotes. A notification carries its guest: a
     remote's tag names it, so another guest's same id can't replace it. Tapping
-    a background guest's notification switches to that guest. An answer goes to
-    its guest, over its session link or watch, and is dropped with a notice when
-    there is neither. A pick or save notice routes to its guest's `FilesFeature`.
+    a background guest's notification switches to that guest; tapping a question
+    opens it instead. An answer goes to its guest, over its session link or
+    watch, and is dropped with a notice when there is neither. A pick or save
+    notice routes to its guest's `FilesFeature`.
     A question leaves with its guest's link, unless a watch takes over, and
     returns with the next link while it's open.
 

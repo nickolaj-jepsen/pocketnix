@@ -40,6 +40,14 @@ class GuestNotificationTest {
     }
 
     @Test
+    fun aQuestionsChoicesKeepTheirOrderAndOneWithoutALabelShowsItsKey() {
+        val n = GuestNotification.parse(
+            JSONObject("""{"type":"notify","body":"b","notification":7,"actions":[{"key":"later","label":"Later"},{"key":"allow","label":"Allow","auth":true},{"key":"deny"}]}""")
+        )!!
+        assertEquals(listOf("later" to "Later", "allow" to "Allow", "deny" to "deny"), GuestNotifications.choices(n))
+    }
+
+    @Test
     fun aNotificationWithoutAnIdIsTheOldKind() {
         assertNull(GuestNotification.parse(JSONObject("""{"type":"notify","title":"t","body":"b"}""")))
     }
@@ -107,6 +115,7 @@ class GuestNotificationTest {
         assertEquals("false", review.getAttribute("android:exported"))
         assertEquals("true", review.getAttribute("android:noHistory"))
         assertEquals("true", review.getAttribute("android:excludeFromRecents"))
+        assertEquals("its choices need the unlock", "", review.getAttribute("android:showWhenLocked"))
     }
 
     @Test
