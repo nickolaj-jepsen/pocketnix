@@ -281,7 +281,7 @@ class SessionRunTest {
         turns.runAll()
         assertFalse(run.running)
         assertEquals(
-            listOf("take:abcd", "screen", "take:efgh", "screen", "abort", "endHold", "take:<below>", "take:\r\n[Process completed (code 3) - press Enter]", "screen", "finished"),
+            listOf("take:abcd", "screen", "take:efgh", "screen", "abort", "endHold", "take:<below>", "take:\r\n[Process completed (code 3) - press Enter to close]", "screen", "finished"),
             log
         )
     }
@@ -296,10 +296,10 @@ class SessionRunTest {
             turns.runAll()
             return log.single { it.startsWith("take:\r\n") }.substringAfter('[').substringBefore(']')
         }
-        assertEquals("Process completed - press Enter", words(0, null))
-        assertEquals("Process completed - press Enter", words(null, null))
-        assertEquals("Process completed (code 3) - press Enter", words(3, null))
-        assertEquals("Process completed (signal 9) - press Enter", words(-9, null))
+        assertEquals("Process completed - press Enter to close", words(0, null))
+        assertEquals("Process completed - press Enter to close", words(null, null))
+        assertEquals("Process completed (code 3) - press Enter to close", words(3, null))
+        assertEquals("Process completed (signal 9) - press Enter to close", words(-9, null))
         assertEquals("the reason says itself what Enter does", "why", words(3, "why"))
     }
 

@@ -29,7 +29,7 @@ func tabDevice(t *testing.T, reaction fakeReaction) (*fakeDevice, []string) {
 	return d, []string{"run", "--out", filepath.Join(t.TempDir(), "out"), "--reps", "1", "--cooldown", "0s", "--ssh", "false"}
 }
 
-var tabEnds = fakeReaction{Output: []string{"[Process completed - press Enter]"}, Appended: 200_000_000, Ends: true}
+var tabEnds = fakeReaction{Output: []string{"[Process completed - press Enter to close]"}, Appended: 200_000_000, Ends: true}
 
 func readRun(t *testing.T, dir string) map[string]any {
 	t.Helper()
@@ -81,8 +81,18 @@ func TestBenchTabRunsItsCommandAndRecordsTheTabsCounters(t *testing.T) {
 	}
 }
 
+func TestBenchTabKnowsAnOlderAppsEnd(t *testing.T) {
+	d, args := tabDevice(t, fakeReaction{Output: []string{"[Process completed - press Enter]"}, Appended: 1, Ends: true})
+	if err := runBench(append(args, tabWorkload)); err != nil {
+		t.Fatal(err)
+	}
+	if fakeTabExists(d.state, 1) {
+		t.Error("the run's tab is still open")
+	}
+}
+
 func TestBenchTabFailsAndClosesItsTabWhenTheCommandFails(t *testing.T) {
-	d, args := tabDevice(t, fakeReaction{Output: []string{"[Process completed (code 1) - press Enter]"}, Ends: true})
+	d, args := tabDevice(t, fakeReaction{Output: []string{"[Process completed (code 1) - press Enter to close]"}, Ends: true})
 	if err := runBench(append(args, tabWorkload)); err == nil {
 		t.Fatal("the failed command went unnoticed")
 	}

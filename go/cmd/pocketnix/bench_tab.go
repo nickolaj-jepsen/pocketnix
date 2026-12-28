@@ -26,8 +26,9 @@ var (
 	// reads. A run's lines start with a space, which keeps them out of the shell's history.
 	tabReadyLine = " sh -c 'echo pocketnix-bench-ready-$((40+2))'"
 	tabReady     = regexp.MustCompile(`^pocketnix-bench-ready-42$`)
-	// tabClean is the end of a session whose command succeeded (TerminalSession.describeExit's words).
-	tabClean = regexp.MustCompile(`\[Process completed - press Enter\]`)
+	// tabClean is the end of a session whose command succeeded (SessionRun.describe's words);
+	// an older app's stop at Enter.
+	tabClean = regexp.MustCompile(`\[Process completed - press Enter( to close)?\]`)
 	// tabTimes are how often a run reads the app, which costs the phone a `content` process
 	// each time, and how long a closed tab's memory gets to go. Tests shorten them.
 	tabTimes = struct{ poll, settle, shown time.Duration }{2 * time.Second, 2 * time.Second, 10 * time.Second}
