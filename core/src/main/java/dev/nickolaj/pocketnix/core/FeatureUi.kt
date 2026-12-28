@@ -44,8 +44,8 @@ data class Banner(
 )
 
 /**
- * An entry in a menu. One with [children] opens them as a page of their own
- * instead of calling [run].
+ * An entry in a menu. One with [children], or a [page], opens them as a page of
+ * their own instead of calling [run].
  */
 data class MenuEntry(
     val id: String,
@@ -55,6 +55,8 @@ data class MenuEntry(
     /** Shown at the top level of the shell menu rather than under the guest row. */
     val appWide: Boolean = false,
     val checked: Boolean = false,
+    /** In place of [children], for those that take work to list: built each time the page opens, on the main thread. */
+    val page: (() -> List<MenuEntry>)? = null,
     val run: () -> Unit = {}
 )
 

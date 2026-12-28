@@ -27,38 +27,39 @@ private val KEEPS_KEYBOARD = PopupProperties(flags = WindowManager.LayoutParams.
 
 private val MENU_SHAPE = RoundedCornerShape(16.dp)
 
+/** The menu's top, or the page [title] opened, with its entries as they were then and how far down it is scrolled. */
+private class Page(val title: String?, val items: List<MenuAction>) {
+    val scroll = ScrollState(0)
+}
+
 /**
- * A dropdown of [items], whose entries with children open as a page of
- * their own. [items] is read each time it opens. An open keyboard stays.
+ * A dropdown of [items], where an entry that [opens][MenuAction.opens] shows a
+ * page of its own. [items] is read each time it opens. An open keyboard stays.
  */
 @Composable
 fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAction>) {
-    // The page shown, as the path of labels from the top; reset whenever the menu closes.
-    var page by remember(expanded) { mutableStateOf<List<String>>(emptyList()) }
-    val top = remember(expanded) { if (expanded) items() else emptyList() }
-    // One for each page: a page opens at its first entry, and the way back is to where the person was.
-    val scrolls = remember(expanded) { HashMap<List<String>, ScrollState>() }
+    // The way from the top to the page shown.
+    var pages by remember(expanded) { mutableStateOf(listOf(Page(null, if (expanded) items() else emptyList()))) }
+    val page = pages.last()
     val colors = MaterialTheme.colorScheme
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        scrollState = scrolls.getOrPut(page) { ScrollState(0) },
+        scrollState = page.scroll,
         shape = MENU_SHAPE,
         containerColor = colors.surfaceContainerHigh,
         properties = KEEPS_KEYBOARD
     ) {
-        var shown = top
-        for (label in page) shown = shown.firstOrNull { it.label == label }?.children ?: shown
-        if (page.isNotEmpty()) {
+        if (page.title != null) {
             DropdownMenuItem(
-                text = { Text(page.last(), fontWeight = FontWeight.Medium) },
+                text = { Text(page.title, fontWeight = FontWeight.Medium) },
                 leadingIcon = { Canvas(Modifier.size(20.dp)) { chevronGlyph(colors.onSurfaceVariant, 270f) } },
-                onClick = { page = page.dropLast(1) }
+                onClick = { pages = pages.dropLast(1) }
             )
             HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant)
         }
-        val anyChecked = shown.any { it.checked }
-        for (a in shown) {
+        val anyChecked = page.items.any { it.checked }
+        for (a in page.items) {
             if (a.divided) HorizontalDivider(Modifier.padding(vertical = 6.dp), color = colors.outlineVariant)
             DropdownMenuItem(
                 text = { Text(a.label) },
@@ -69,15 +70,15 @@ fun PagedMenu(expanded: Boolean, onDismiss: () -> Unit, items: () -> List<MenuAc
                 } else {
                     null
                 },
-                trailingIcon = if (a.children.isNotEmpty()) {
+                trailingIcon = if (a.opens) {
                     { Canvas(Modifier.size(20.dp)) { chevronGlyph(colors.onSurfaceVariant, 90f) } }
                 } else {
                     null
                 },
                 enabled = a.enabled,
                 onClick = {
-                    if (a.children.isNotEmpty()) {
-                        page = page + a.label
+                    if (a.opens) {
+                        guard("menu: ${a.label}") { pages = pages + Page(a.label, a.open()) }
                     } else {
                         onDismiss()
                         guard("menu: ${a.label}") { a.run() }

@@ -16,7 +16,5 @@ internal fun shellMenu(page: List<MenuEntry>, app: List<MenuEntry>, guest: Strin
     return parts.filter { it.isNotEmpty() }.flatMapIndexed { i, part -> if (i == 0) part else listOf(part.first().under()) + part.drop(1) }
 }
 
-private fun MenuAction.under() = MenuAction(label, enabled, children, divided = true, run = run)
-
 /** The guest's row: its [name] and its state. */
 internal fun guestRow(name: String, status: GuestStatus): String = "$name · ${status.short}"

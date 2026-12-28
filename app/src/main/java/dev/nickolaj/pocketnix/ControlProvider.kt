@@ -464,12 +464,12 @@ class ControlProvider : ContentProvider() {
         for ((i, label) in labels.withIndex()) {
             val a = page.firstOrNull { it.label == label } ?: error("no entry '$label'")
             if (!a.enabled) error("'$label' is disabled")
-            if (a.children.isEmpty()) {
+            if (!a.opens) {
                 if (i != labels.lastIndex) error("'$label' is an action, not a page")
                 a.run()
                 return null
             }
-            page = a.children
+            page = a.open()
         }
         return page
     }

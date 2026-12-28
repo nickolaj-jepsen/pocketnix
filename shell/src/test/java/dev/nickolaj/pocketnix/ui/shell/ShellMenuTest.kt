@@ -40,6 +40,12 @@ class ShellMenuTest {
     }
 
     @Test
+    fun anEntryUnderALineIsStillItself() {
+        val zoom = MenuEntry("zoom", "Zoom", checked = true) {}
+        assertEquals(listOf(true), shellMenu(listOf(zoom), app, "phone", bar = listOf(entry("Overview"))).filter { it.checked }.map { it.divided })
+    }
+
+    @Test
     fun theRowHasTheStateInAWordOrTwo() {
         fun row(phase: VmPhase) = guestRow("Phone VM", GuestStatus(phase, boots = true))
         assertEquals("Phone VM · Stopped", row(VmPhase.Stopped))
