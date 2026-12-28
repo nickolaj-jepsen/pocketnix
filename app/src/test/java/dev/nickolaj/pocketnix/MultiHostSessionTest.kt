@@ -10,6 +10,8 @@ import dev.nickolaj.pocketnix.files.ClipboardFeature
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
 import java.nio.file.Files
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -177,5 +179,22 @@ class MultiHostSessionTest {
         rig.onMain { rig.vm.stopGuest(labId) }
         rig.await("its line goes, and the button is the other's") { hosts().size == 2 && stops() == listOf(GuestRecord.LOCAL_ID, deskId) }
         assertFalse(rig.onMain { rig.vm.notice.value.off })
+    }
+
+    /** The offers are in one notification: a second host adds to it, and takes along only its own. */
+    @Test
+    fun theHostsShareTheNotificationOfTheirPorts() {
+        fun offering(port: Int) = RigAgent(config = JSONObject().put("forwards", JSONArray().put(JSONObject().put("name", "web").put("guestPort", port).put("hostPort", port))))
+        offering(5173).use { one ->
+            offering(5173).use { other ->
+                fun offered() = rig.vm.offerNotices.shown.value.map { it.guest.id to it.port }
+                val oneId = rig.onMain { rig.vm.active.add(GuestStore.tcpRecord("127.0.0.1", one.port)).id.also(rig.vm::startGuest) }
+                rig.await("its offer") { offered() == listOf(oneId to 5173) }
+                val otherId = rig.onMain { rig.vm.active.add(GuestStore.tcpRecord("127.0.0.1", other.port)).id.also(rig.vm::startGuest) }
+                rig.await("both offers") { offered() == listOf(oneId to 5173, otherId to 5173) }
+                rig.onMain { rig.vm.stopGuest(oneId) }
+                rig.await("the other's stays") { offered() == listOf(otherId to 5173) }
+            }
+        }
     }
 }

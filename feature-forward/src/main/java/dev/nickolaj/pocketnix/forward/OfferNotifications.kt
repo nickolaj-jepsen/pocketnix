@@ -10,92 +10,124 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.R as CoreR
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.featureOf
 import dev.nickolaj.pocketnix.core.guard
-import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.feature.forward.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/** Posts and withdraws [ForwardOffers]' offers; Allow, Dismiss and a swipe go through [ForwardOfferReceiver]. */
+/** Shows every guest's offers in one notification: a desktop has dozens. Its answers go through [ForwardOfferReceiver], a tap opens [OffersActivity]. */
 class OfferNotifications(private val context: Context) : OfferNotices {
-    private val manager = context.getSystemService(NotificationManager::class.java)
+    // Null only in JVM tests, which build the real features.
+    private val manager: NotificationManager? = context.getSystemService(NotificationManager::class.java)
+
+    private val _shown = MutableStateFlow<List<PortOffer>>(emptyList())
+    override val shown: StateFlow<List<PortOffer>> = _shown.asStateFlow()
 
     init {
-        // Null only in JVM tests, which build the real features.
         manager?.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.forward_offers_channel), NotificationManager.IMPORTANCE_DEFAULT))
         // Offers are this process's: one that outlived a crash (and the VM) can't be answered.
-        guard("withdrawing stale offers") {
-            manager.activeNotifications.filter { it.tag == TAG || it.tag?.startsWith("$TAG:") == true }.forEach { manager.cancel(it.tag, it.id) }
-        }
+        guard("withdrawing stale offers") { manager?.activeNotifications?.filter { it.tag?.startsWith(TAG) == true }?.forEach { manager.cancel(it.tag, it.id) } }
     }
 
-    override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) {
+    override fun post(offers: List<PortOffer>) {
+        val before = _shown.value
+        fun List<PortOffer>.has(o: PortOffer) = any { it.isOf(o.guest.id, o.port) }
+        _shown.value = before.filterNot(offers::has) + offers
+        show(alert = !offers.all(before::has))
+    }
+
+    override fun cancel(guest: String, ports: Collection<Int>) {
+        val before = _shown.value
+        _shown.value = before.filterNot { it.guest.id == guest && it.port in ports }
+        if (_shown.value.size != before.size) show(alert = false)
+    }
+
+    private fun show(alert: Boolean) {
+        val manager = manager ?: return
+        val offers = shown.value
+        if (offers.isEmpty()) return manager.cancel(TAG, ID)
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val port = offer.port
-        val where = when {
-            phonePort == null -> "No phone port is free for it."
-            lan -> "Allow forwards phone port $phonePort, on every network, to it."
-            else -> "Allow forwards phone port $phonePort to it."
-        }
-        val text = listOfNotNull(offer.failure, where).joinToString(" ")
+        val notice = offerNotice(offers)
+        val open = PendingIntent.getActivity(context, 0, OffersActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
+        val dismiss = ForwardOfferReceiver.dismiss(context, offers)
         val b = Notification.Builder(context, CHANNEL)
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
-            .setContentTitle("Guest port $port is listening")
-            .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
-            // The record's name: a machine calls itself what it likes.
-            .setSubText(guest.name)
-            .setDeleteIntent(answer(port, guest.id, ForwardOfferReceiver.ACTION_DISMISS))
-            .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Allow", answer(port, guest.id, ForwardOfferReceiver.ACTION_ALLOW, lan)).build())
-            .addAction(Notification.Action.Builder(null, "Dismiss", answer(port, guest.id, ForwardOfferReceiver.ACTION_DISMISS)).build())
-        manager.notify(tag(guest.id), port, b.build())
+            .setContentTitle(notice.title)
+            .setContentText(notice.text)
+            .setStyle(Notification.BigTextStyle().bigText(notice.text))
+            .setContentIntent(open)
+            .setDeleteIntent(dismiss)
+            .setOnlyAlertOnce(!alert)
+        if (notice.allow != null) {
+            b.addAction(Notification.Action.Builder(null, notice.allow.allow, ForwardOfferReceiver.allow(context, notice.allow)).build())
+        } else if (offers.size > 1) {
+            b.addAction(Notification.Action.Builder(null, "Choose", open).build())
+        }
+        b.addAction(Notification.Action.Builder(null, NOT_NOW, dismiss).build())
+        manager.notify(TAG, ID, b.build())
     }
 
-    override fun cancel(port: Int) = manager.cancel(TAG, port)
+    internal companion object {
+        // Tagged, so that its id doesn't collide with the app's other notifications.
+        private const val TAG = "forward-offer"
+        private const val ID = 1
+        private const val CHANNEL = "forward-offers"
 
-    override fun cancel(port: Int, guest: String?) = manager.cancel(tag(guest), port)
-
-    private fun answer(port: Int, guest: String, action: String, shownLan: Boolean = false): PendingIntent {
-        val i = Intent(context, ForwardOfferReceiver::class.java)
-            .setAction(action)
-            // PendingIntents differ by data, not extras: one per guest, port and answer.
-            .setData(Uri.Builder().scheme("pocketnix-offer").authority(port.toString()).appendPath(action).appendQueryParameter("guest", guest).build())
-            .putExtra(ForwardOfferReceiver.EXTRA_PORT, port)
-            .putExtra(ForwardOfferReceiver.EXTRA_LAN, shownLan)
-            .putExtra(ForwardOfferReceiver.EXTRA_GUEST, guest)
-        return PendingIntent.getBroadcast(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
-
-    private companion object {
-        // Tagged, so ports don't collide with the app's other notification ids or another guest's same port.
-        const val TAG = "forward-offer"
-        const val CHANNEL = "forward-offers"
-
-        fun tag(guest: String?): String = if (guest == null || guest == GuestRecord.LOCAL_ID) TAG else "$TAG:$guest"
+        /** Hides the offers until their guests start again. */
+        const val NOT_NOW = "Not now"
     }
 }
 
-/** An offer's Allow, Dismiss or swipe; not exported, only its own PendingIntents reach it. */
+/** The notification's answers, a swipe among them; not exported, only its own PendingIntents reach it. */
 class ForwardOfferReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = guard("forward offer ${intent.action}") {
-        val port = intent.getIntExtra(EXTRA_PORT, 0)
-        val guest = intent.getStringExtra(EXTRA_GUEST)
-        if (port <= 0) return@guard
-        val feature = guest?.let { context.featureHost.featureOf<ForwardFeature>(it) } ?: context.requireFeature<ForwardFeature>()
+        val offers = intent.getStringArrayExtra(EXTRA_GUESTS).orEmpty().zip(intent.getIntArrayExtra(EXTRA_PORTS)?.toList().orEmpty())
         when (intent.action) {
-            ACTION_ALLOW -> feature.answerOfferLater(port, allow = true, shownLan = intent.getBooleanExtra(EXTRA_LAN, false), guest = guest)
-            ACTION_DISMISS -> feature.answerOfferLater(port, allow = false, guest = guest)
+            ACTION_ALLOW -> offers.singleOrNull()?.let { (guest, port) -> context.allowOffer(guest, port, intent.getBooleanExtra(EXTRA_LAN, false)) }
+            ACTION_DISMISS -> context.dismissOffers(offers)
         }
     }
 
-    companion object {
-        const val ACTION_ALLOW = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_ALLOW"
-        const val ACTION_DISMISS = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_DISMISS"
-        const val EXTRA_PORT = "dev.nickolaj.pocketnix.extra.PORT"
-        const val EXTRA_LAN = "dev.nickolaj.pocketnix.extra.LAN"
-        const val EXTRA_GUEST = "dev.nickolaj.pocketnix.extra.GUEST"
+    internal companion object {
+        private const val ACTION_ALLOW = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_ALLOW"
+        private const val ACTION_DISMISS = "dev.nickolaj.pocketnix.action.FORWARD_OFFER_DISMISS"
+        private const val EXTRA_GUESTS = "dev.nickolaj.pocketnix.extra.GUESTS"
+        private const val EXTRA_PORTS = "dev.nickolaj.pocketnix.extra.PORTS"
+        private const val EXTRA_LAN = "dev.nickolaj.pocketnix.extra.LAN"
+
+        // PendingIntents differ by data, not extras: a button still on screen never answers for an offer that changed since.
+        fun allow(context: Context, offer: PortOffer): PendingIntent = answer(context, ACTION_ALLOW, listOf(offer), Uri.fromParts("pocketnix-offer", "${offer.port}/${offer.lan}", offer.guest.id))
+
+        /** Answers all of [offers] with Not now. */
+        fun dismiss(context: Context, offers: List<PortOffer>): PendingIntent = answer(context, ACTION_DISMISS, offers, null)
+
+        private fun answer(context: Context, action: String, offers: List<PortOffer>, data: Uri?): PendingIntent {
+            val i = Intent(context, ForwardOfferReceiver::class.java)
+                .setAction(action)
+                .setData(data)
+                .putExtra(EXTRA_GUESTS, offers.map { it.guest.id }.toTypedArray())
+                .putExtra(EXTRA_PORTS, offers.map { it.port }.toIntArray())
+                .putExtra(EXTRA_LAN, offers.any { it.lan })
+            return PendingIntent.getBroadcast(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+    }
+}
+
+/** Allows [guest]'s offer of [port], whose notice said [lan]. */
+internal fun Context.allowOffer(guest: String, port: Int, lan: Boolean) {
+    featureHost.featureOf<ForwardFeature>(guest)?.answerOfferLater(port, allow = true, shownLan = lan, guest = guest)
+}
+
+/** Hides [offers], a guest's id and port each, until their guests start again. */
+internal fun Context.dismissOffers(offers: List<Pair<String, Int>>) {
+    for ((guest, ports) in offers.groupBy({ it.first }, { it.second })) {
+        val feature = featureHost.featureOf<ForwardFeature>(guest) ?: continue
+        // At once: Android drops updates that come one for each port.
+        feature.notices.cancel(guest, ports)
+        ports.forEach { feature.answerOfferLater(it, allow = false, guest = guest) }
     }
 }

@@ -51,7 +51,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A guest's agent: counts its tab streams and records what the control stream asks. */
-class RigAgent(features: Map<String, Int>? = Protocol.FEATURES) : Closeable {
+class RigAgent(
+    features: Map<String, Int>? = Protocol.FEATURES,
+    /** What its config says; null for one that sends none. */
+    config: JSONObject? = null
+) : Closeable {
     val tabsOpened = AtomicInteger()
     val tabsEnded = AtomicInteger()
     val controlOpened = AtomicInteger()
@@ -66,6 +70,7 @@ class RigAgent(features: Map<String, Int>? = Protocol.FEATURES) : Closeable {
         when (c.hello.optString("stream")) {
             Wire.STREAM_CONTROL -> {
                 controlOpened.incrementAndGet()
+                config?.let { c.send(JSONObject(it.toString()).put("type", Wire.TYPE_CONFIG)) }
                 while (true) {
                     val req = c.readJson() ?: break
                     val type = req.optString("type")

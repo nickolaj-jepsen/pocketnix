@@ -34,15 +34,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Where offers are shown: [OfferNotifications] on the phone. */
+/** Where every guest's offers are shown: [OfferNotifications] on the phone. */
 interface OfferNotices {
-    /** Offers [offer] of [guest], naming [phonePort] (null: none is free) as where Allow would forward it. */
-    fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord)
+    /** The offers shown, the newest last. */
+    val shown: StateFlow<List<PortOffer>>
 
-    fun cancel(port: Int)
+    /** Shows [offers], each in place of the last of its port. */
+    fun post(offers: List<PortOffer>)
 
-    /** Withdraws [guest]'s offer of [port]; defaults to [cancel] for single-guest test fakes. */
-    fun cancel(port: Int, guest: String?) = cancel(port)
+    /** Withdraws [guest]'s offers of [ports]. */
+    fun cancel(guest: String, ports: Collection<Int>)
 }
 
 /**
@@ -57,7 +58,7 @@ interface OfferNotices {
  */
 class ForwardFeature(
     private val forwards: PortForwards,
-    private val notices: OfferNotices,
+    internal val notices: OfferNotices,
     /** Outlives the attaches: an answer from a notification runs here. */
     private val scope: CoroutineScope,
     /** A monotonic clock in milliseconds. */
@@ -129,14 +130,15 @@ class ForwardFeature(
         scope.launch {
             _offers.collect { after ->
                 val n = after.noticesSince(noticed)
-                noticed = after
-                val guestId = host.guest.value.id
-                for (port in n.cancel) guard("withdrawing the offer of $port") { notices.cancel(port, guestId) }
-                for (o in n.post) {
-                    val taken = after.takenPhonePorts(module) + registry?.takenTcpPorts(guestId).orEmpty()
-                    val phone = withContext(Dispatchers.IO) { pickPhonePort(o.phoneFrom, o.lan, taken) }
-                    guard("offering ${o.port}") { notices.post(o, phone, o.lan, host.guest.value) }
+                val guest = host.guest.value
+                guard("withdrawing port offers") { notices.cancel(guest.id, n.cancel) }
+                if (n.post.isNotEmpty()) {
+                    val taken = after.takenPhonePorts(module) + registry?.takenTcpPorts(guest.id).orEmpty()
+                    val offers = withContext(Dispatchers.IO) { n.post.map { PortOffer(guest, it.port, pickPhonePort(it.phoneFrom, it.lan, taken), it.lan, it.failure) } }
+                    guard("offering ports") { notices.post(offers) }
                 }
+                // Last: what an agent restart cuts off is still to be offered.
+                noticed = after
             }
         }
         scope.launch {
@@ -209,7 +211,7 @@ class ForwardFeature(
             }
         }
         _offers.value = ForwardOffers()
-        for (port in ForwardOffers().noticesSince(noticed).cancel) guard("withdrawing the offer of $port") { notices.cancel(port, guestId) }
+        if (guestId != null) guard("withdrawing port offers") { notices.cancel(guestId, ForwardOffers().noticesSince(noticed).cancel) }
         noticed = ForwardOffers()
     }
 

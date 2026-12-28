@@ -341,9 +341,9 @@ stateDiagram-v2
   - Share: `ShareActivity` shares directly when one guest is connected and asks
     which connected guest to share to when several are connected.
   - Port forwards: `PortRegistry` tracks phone-side ports across all connected
-    guests. Auto-picked ports skip ports held by another guest, explicit bind
-    conflicts name the holding guest, and forward-offer notifications tag and
-    route back to their guest.
+    guests. Auto-picked ports skip ports held by another guest, and explicit bind
+    conflicts name the holding guest. `OfferNotifications` shows the offers of all
+    guests in one notification, and each answer goes to the guest it names.
   - A SAF tree permission is released only when no guest's list names the URI.
   - Notification channels are shared. `NotifyFeature` serves every connected
     guest alongside watched remotes. A notification carries its guest: a

@@ -189,7 +189,7 @@ A failed dump reads `error: <message>`.
 
 ## Checking port forward offers
 
-An offer is also a notification, readable over adb:
+The offers of all hosts are also in one notification, readable over adb:
 `adb shell dumpsys notification --noredact | grep -A3 forward-offer`. To
 reach an allowed forward from the desktop, forward to its phone port:
 `adb forward tcp:<local> tcp:<phone port>`. Against the dev agent (`nix run

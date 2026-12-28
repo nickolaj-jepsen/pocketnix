@@ -193,7 +193,8 @@ pocketnix.guest.forwards = {
   clients and ssh are unaffected.
 - A server you start in the guest, say `npm run dev`, is offered as a
   forward without editing the flake: the app asks in a notification
-  (`pocketnix.guest.forwardOffers`). Only `pocketnix.guest.user`'s
+  (`pocketnix.guest.forwardOffers`), one for the ports of all hosts. Tap it for an
+  Allow for each; a tap alone opens no port. Only `pocketnix.guest.user`'s
   listeners are offered, and an allowed one is forgotten when the guest
   reboots. A server on `::1` alone is reached too.
 

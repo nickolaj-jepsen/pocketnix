@@ -31,6 +31,7 @@ import dev.nickolaj.pocketnix.files.ClipboardGuests
 import dev.nickolaj.pocketnix.files.FilesFeature
 import dev.nickolaj.pocketnix.files.Opens
 import dev.nickolaj.pocketnix.forward.ForwardFeature
+import dev.nickolaj.pocketnix.forward.OfferNotices
 import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.PortRegistry
@@ -210,6 +211,8 @@ internal class AppFeatures(
     private val sharedNotify: NotifyFeature? = null,
     /** Shared port ledger across concurrent sessions; null for isolated tests. */
     private val portRegistry: PortRegistry? = null,
+    /** Where the offers of every session show; its own if omitted. */
+    offerNotices: OfferNotices? = null,
     /** Whether this session's guest is currently focused; gates clipboard sync. */
     private val isFocused: () -> Boolean = { true },
     /** Shared notification poster; created if omitted. */
@@ -255,7 +258,7 @@ internal class AppFeatures(
         hostName = { guest().name }
     )
     internal val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
-    private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope, registry = portRegistry)
+    private val forward = ForwardFeature(PortForwards(appVersion), offerNotices ?: OfferNotifications(app), scope, registry = portRegistry)
     private val notifications = guestNotifications ?: GuestNotifications(app, guests)
     internal val notify = sharedNotify ?: NotifyFeature(notifications)
     private val notifyEntry: Feature = sharedNotify?.sessionAdapter(guest().id) ?: notify

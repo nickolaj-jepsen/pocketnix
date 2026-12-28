@@ -20,6 +20,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -49,8 +50,9 @@ class ForwardFeatureTest {
     /** Records the offers it is asked to show and withdraw. */
     private class Notices : OfferNotices {
         val log = LinkedBlockingQueue<String>()
-        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) = log.put("post ${offer.port}")
-        override fun cancel(port: Int) = log.put("cancel $port")
+        override val shown = MutableStateFlow(emptyList<PortOffer>())
+        override fun post(offers: List<PortOffer>) = offers.forEach { log.put("post ${it.port}") }
+        override fun cancel(guest: String, ports: Collection<Int>) = ports.forEach { log.put("cancel $it") }
         fun next(): String? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 
@@ -269,8 +271,9 @@ class ForwardFeatureTest {
     /** Records each offer's guest port, phone port and address as the notification would say them. */
     private class LanNotices : OfferNotices {
         val log = LinkedBlockingQueue<Triple<Int, Int?, Boolean>>()
-        override fun post(offer: ForwardOffers.Offer, phonePort: Int?, lan: Boolean, guest: GuestRecord) = log.put(Triple(offer.port, phonePort, lan))
-        override fun cancel(port: Int) {}
+        override val shown = MutableStateFlow(emptyList<PortOffer>())
+        override fun post(offers: List<PortOffer>) = offers.forEach { log.put(Triple(it.port, it.phonePort, it.lan)) }
+        override fun cancel(guest: String, ports: Collection<Int>) {}
         fun next(): Triple<Int, Int?, Boolean>? = log.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
     }
 

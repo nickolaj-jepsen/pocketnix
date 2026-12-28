@@ -23,6 +23,7 @@ import dev.nickolaj.pocketnix.core.peerText
 import dev.nickolaj.pocketnix.core.vmPhase
 import dev.nickolaj.pocketnix.engine.ConsoleLog
 import dev.nickolaj.pocketnix.engine.VmEngine
+import dev.nickolaj.pocketnix.forward.OfferNotices
 import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
@@ -72,6 +73,7 @@ internal class GuestSession(
     sharedNotify: NotifyFeature,
     guestNotifications: GuestNotifications,
     portRegistry: PortRegistry,
+    offerNotices: OfferNotices,
     private val vmHost: AppFeatureHost,
     private val appVisible: () -> Boolean,
     private val startIfReady: () -> List<Requirement>,
@@ -140,6 +142,7 @@ internal class GuestSession(
         guest = ::savedRecord,
         sharedNotify = sharedNotify,
         portRegistry = portRegistry,
+        offerNotices = offerNotices,
         isFocused = { guestStore.active.value.id == id },
         guestNotifications = guestNotifications
     )

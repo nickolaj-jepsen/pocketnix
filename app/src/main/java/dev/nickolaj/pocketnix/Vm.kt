@@ -37,6 +37,7 @@ import dev.nickolaj.pocketnix.engine.disk.DiskFs
 import dev.nickolaj.pocketnix.engine.disk.DiskImage
 import dev.nickolaj.pocketnix.engine.disk.DiskLock
 import dev.nickolaj.pocketnix.engine.remote.sshKeyLine
+import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.host.HostMonitor
@@ -117,6 +118,7 @@ class Vm internal constructor(
     internal val guestNotifications = GuestNotifications(app, guestStore)
     private val sharedNotify = NotifyFeature(guestNotifications)
     private val portRegistry = PortRegistry()
+    internal val offerNotices = OfferNotifications(app)
     private val sharedFolders = SharedFolders(app, { guestStore.active.value }, { guestStore.guests.value })
 
     private val sessionMap = LinkedHashMap<String, GuestSession>()
@@ -187,6 +189,7 @@ class Vm internal constructor(
             sharedNotify = sharedNotify,
             guestNotifications = guestNotifications,
             portRegistry = portRegistry,
+            offerNotices = offerNotices,
             vmHost = featureHost,
             appVisible = { AppForeground.process.visible.value },
             startIfReady = { startIfReady(record.id) },

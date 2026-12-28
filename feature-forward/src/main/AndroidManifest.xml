@@ -2,9 +2,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- A port forward offer's Allow, Dismiss and swipe; only its own PendingIntents reach it. -->
+        <!-- The answers to port forward offers, a swipe among them; only its own PendingIntents reach it. -->
         <receiver
             android:name="dev.nickolaj.pocketnix.forward.ForwardOfferReceiver"
             android:exported="false" />
+
+        <activity
+            android:name="dev.nickolaj.pocketnix.forward.OffersActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Translucent" />
     </application>
 </manifest>
