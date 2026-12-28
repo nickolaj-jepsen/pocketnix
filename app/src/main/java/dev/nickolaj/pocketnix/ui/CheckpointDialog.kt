@@ -21,6 +21,7 @@ import dev.nickolaj.pocketnix.Checkpoints
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.megabytes
+import dev.nickolaj.pocketnix.gui.Question
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.workText
 import java.io.IOException
@@ -66,11 +67,14 @@ internal fun checkpointText(state: Checkpoints.State, room: Checkpoints.Room?, u
 }
 
 /** Asks to go back to the checkpoint made [at], with what goes with it: the app's [choices], and what the VM has open if it's [up]. */
-internal fun restoreQuestion(at: String, choices: Boolean, up: Boolean, windows: List<String>): String = listOfNotNull(
-    "Go back to the disk as it was at $at? Everything done in the VM since is lost, its files included.",
-    "The services and packages you chose in the app go back too.".takeIf { choices },
-    "The VM shuts down for it and starts again. Every terminal ends. ${closingWindows(windows)}".trim().takeIf { up }
-).joinToString(" ")
+internal fun restoreQuestion(at: String, choices: Boolean, up: Boolean, windows: List<String>) = Question(
+    "Restore the checkpoint from $at?",
+    listOfNotNull(
+        "The disk goes back to how it was then. Everything done in the VM since is lost, its files included.",
+        "The services and packages you chose in the app go back too.".takeIf { choices },
+        "The VM shuts down for it and starts again. Every terminal ends. ${closingWindows(windows)}".trim().takeIf { up }
+    ).joinToString(" ")
+)
 
 /** When a checkpoint was made, [at] ms since the epoch: the time, with the date unless that's today's. */
 internal fun checkpointTime(at: Long): String = checkpointTime(at, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault())

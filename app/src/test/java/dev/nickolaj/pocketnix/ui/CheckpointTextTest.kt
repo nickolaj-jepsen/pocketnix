@@ -44,15 +44,16 @@ class CheckpointTextTest {
     fun aVmThatsUpShutsDownFirstAndEndsItsTerminals() {
         assertTrue("Every terminal ends." in text(State(), up = true).all)
         assertFalse("Every terminal ends." in text(State(), up = false).all)
-        assertTrue("Every terminal ends." in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()))
-        assertFalse("Every terminal ends." in restoreQuestion("14:02", choices = false, up = false, windows = emptyList()))
+        assertTrue("Every terminal ends." in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()).text)
+        assertFalse("Every terminal ends." in restoreQuestion("14:02", choices = false, up = false, windows = emptyList()).text)
     }
 
     @Test
     fun aRestoreSaysWhatGoesWithIt() {
         val all = restoreQuestion("14:02", choices = true, up = true, windows = listOf("Foot"))
-        for (said in listOf("14:02", "services and packages", "Foot")) assertTrue(all, said in all)
-        assertFalse("services and packages" in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()))
+        assertTrue(all.title, "14:02" in all.title)
+        for (said in listOf("services and packages", "Foot")) assertTrue(all.text, said in all.text)
+        assertFalse("services and packages" in restoreQuestion("14:02", choices = false, up = true, windows = emptyList()).text)
     }
 
     @Test

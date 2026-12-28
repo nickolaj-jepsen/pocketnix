@@ -527,14 +527,14 @@ class AppUi(
     }
 
     private fun askDelete() = askOfCheckpoint("Delete checkpoint", vm.checkpoints::keep) { at ->
-        "Delete the checkpoint from $at and keep the disk as it is? You can't go back after this."
+        Question("Delete the checkpoint from $at?", "The disk stays as it is. You can't go back after this.")
     }
 
     private fun askRestore() = askOfCheckpoint("Restore checkpoint", vm.checkpoints::discard) { at ->
         restoreQuestion(at, vm.checkpoints.hasChoices(), vm.active.localState.value.up(), vm.sessionOf(GuestRecord.LOCAL_ID)?.parts?.windowTitles().orEmpty())
     }
 
-    private fun askOfCheckpoint(confirmLabel: String, yes: () -> Unit, question: (at: String) -> String) {
+    private fun askOfCheckpoint(confirmLabel: String, yes: () -> Unit, question: (at: String) -> Question) {
         val taken = vm.checkpoints.state.value.taken ?: return
         confirm(question(checkpointTime(taken.at)), confirmLabel, yes = leaving(yes))
     }
@@ -570,10 +570,8 @@ class AppUi(
     }
 
     /** Asks before what ends something. */
-    private fun confirm(question: Question, confirmLabel: String, yes: () -> Unit) = confirm(question.text, confirmLabel, question.title, yes)
-
-    private fun confirm(question: String, confirmLabel: String, title: String? = null, yes: () -> Unit) = open.show("app.confirm") { dismiss ->
-        Asked(title ?: question, yes) { ConfirmDialog(question, dismiss, confirmLabel = confirmLabel, destructive = true, title = title, onYes = yes) }
+    private fun confirm(question: Question, confirmLabel: String, yes: () -> Unit) = open.show("app.confirm") { dismiss ->
+        Asked(question.title, yes) { ConfirmDialog(question.text, dismiss, confirmLabel = confirmLabel, destructive = true, title = question.title, onYes = yes) }
     }
 
     /** Asks [about] something before it does [yes]. */
