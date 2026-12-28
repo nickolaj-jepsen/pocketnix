@@ -34,8 +34,11 @@ const val CONFIGURE = "Packages and services"
 /** The name of [MENU_UPDATES]' entry and of its sheet. */
 const val SYSTEM = "System and updates"
 
-// A log line it quotes may be any length.
-private const val BANNER_LINES = 2
+// A log line may be any length, and the next one's banner is to stand as high.
+private const val LOG_LINES = 2
+
+// An agent's error may be any length too. More than the app's LINES_BESIDE, or a long one is cut off beside the buttons.
+private const val BANNER_LINES = 4
 
 /** What the managed feature's UI draws with, which the app assembles: they need a neighbouring feature and the VM. */
 class ManagedScreens(
@@ -90,13 +93,13 @@ fun updatesBanner(
     open: () -> Unit = {}
 ): Banner? {
     if (!managed || u == null) return null
-    fun banner(text: String, tone: BannerTone, vararg actions: UiAction?) = Banner(BANNER_UPDATES, text, listOfNotNull(*actions), BANNER_LINES, tone = tone)
+    fun banner(text: String, tone: BannerTone, vararg actions: UiAction?, lines: Int = BANNER_LINES) = Banner(BANNER_UPDATES, text, listOfNotNull(*actions), lines, tone = tone)
     fun sheet(work: Work) = when (work) {
         Work.CHOICES, Work.PACKAGES -> UiAction("Open", open)
         Work.UPDATE, Work.SWITCH -> UiAction("Details", details)
     }
     if (question != null) return banner(waitsForYes(question), BannerTone.ACCENT, sheet(question))
-    if (u.busy) return banner("${updateStatus(u, working)} ${withoutStorePaths(u.log.lastOrNull().orEmpty())}", BannerTone.NEUTRAL, UiAction("Details", details))
+    if (u.busy) return banner("${updateStatus(u, working)} ${withoutStorePaths(u.log.lastOrNull().orEmpty())}", BannerTone.NEUTRAL, UiAction("Details", details), lines = LOG_LINES)
     val (work, failure) = failures.entries.minByOrNull { it.key } ?: return null
     if (failure.blocked != null) return banner(waitsForYes(work), BannerTone.ACCENT, sheet(work))
     return banner(notDone(work, failure.why), BannerTone.ERROR, UiAction("Try again", retry).takeIf { work == Work.CHOICES }, sheet(work))

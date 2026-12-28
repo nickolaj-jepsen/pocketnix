@@ -112,4 +112,4 @@ internal fun ActionButton(action: UiAction, color: Color, modifier: Modifier = M
 }
 
 /** The most lines of a banner's text that its buttons stand beside: more is a narrow column. */
-private const val LINES_BESIDE = 3
+internal const val LINES_BESIDE = 3
