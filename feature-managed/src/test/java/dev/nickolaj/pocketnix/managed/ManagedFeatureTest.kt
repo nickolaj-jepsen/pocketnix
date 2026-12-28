@@ -402,6 +402,68 @@ class ManagedFeatureTest {
         assertEquals("Packages and services aren't applied yet: no network", banner(feature)?.text)
     }
 
+    /** A checkpoint gone back to: its store and its disk are from before the choices that failed. */
+    @Test
+    fun aConnectWithNothingToApplyEndsTheChoicesFailure() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored)
+        val store = Store(selections = stored)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        guest.refuses = "no space left on device"
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("ssh"))) }
+        harness.awaitTrue("the failure") { Work.CHOICES in feature.failures.value }
+
+        harness.stopGuest()
+        store.selections = stored
+        store.rebuildPending = false
+        guest.refuses = null
+        harness.running.value = true
+        harness.awaitTrue("the failure's end") { feature.failures.value.isEmpty() }
+    }
+
+    @Test
+    fun aKeptPackageThatALaterConnectAddsIsNoFailure() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored).apply {
+            compiles = listOf("hello-2.12")
+            adding.countDown()
+        }
+        val feature = feature(Store(selections = stored, packages = setOf("hello")))
+        harness.start(agent(guest).dialer, listOf(feature))
+        fun adds() = guest.requests.count { it.getString("type") == Wire.TYPE_PACKAGE_ADD }
+        harness.awaitTrue("the stop") { Work.PACKAGES in feature.failures.value }
+        harness.stopGuest()
+        harness.running.value = true
+        harness.awaitTrue("the next connect's stop") { adds() == 2 && feature.working.value == null }
+        assertEquals(setOf(Work.PACKAGES), feature.failures.value.keys)
+
+        harness.stopGuest()
+        guest.compiles = emptyList()
+        harness.running.value = true
+        harness.awaitTrue("the package") { harness.control.updates.value?.packages == listOf("hello") }
+        harness.awaitTrue("the failure's end") { feature.failures.value.isEmpty() }
+    }
+
+    @Test
+    fun aConnectThatAddsTheKeptPackagesLeavesTheFailureOfAnotherOne() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored).apply { adding.countDown() }
+        val store = Store(selections = stored)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.stopGuest()
+        harness.onHost { feature.startAdd("hello") }
+        harness.awaitTrue("the failure") { Work.PACKAGES in feature.failures.value }
+
+        store.packages = setOf("ripgrep")
+        harness.running.value = true
+        harness.awaitTrue("the kept package") { harness.control.updates.value?.packages == listOf("ripgrep") && feature.working.value == null }
+        assertEquals(setOf(Work.PACKAGES), feature.failures.value.keys)
+    }
+
     @Test
     fun aManagedGuestThatIsOffKeepsItsEntriesGreyed() {
         val content = object : FeatureContent {}

@@ -137,7 +137,8 @@ class ManagedFeature(
 
     /**
      * Why the last try at each kind of work came to nothing. For [Work.CHOICES] until the guest runs them, which the next
-     * connect tries again; for the others until the next try, or until it's [read].
+     * connect tries again; for the others until the next try, or until it's [read]. A connect that adds the packages kept
+     * from an earlier disk ends the failure of the connect that didn't.
      */
     val failures: StateFlow<Map<Work, Failure>> = _failures.asStateFlow()
 
@@ -170,6 +171,9 @@ class ManagedFeature(
 
     // What the attached guest's flake has for selections; null until it took any, and once it may hold half of some.
     @Volatile private var written: Selections? = null
+
+    // What [addKept] told last, which a later one ends: the failure of someone's own change to the packages isn't its to end.
+    @Volatile private var keptWaits: Failure? = null
 
     // The attach's scope: what's for this guest only ends with it.
     @Volatile private var attachScope: CoroutineScope? = null
@@ -298,7 +302,7 @@ class ManagedFeature(
     private suspend fun sync(control: ControlChannel) {
         // A checkpoint gone back to writes the store behind this feature's back.
         _choices.value = stored()
-        val sel = store.selections ?: return
+        val sel = store.selections ?: return tell(Work.CHOICES, null)
         val answer = writeSelections(control, sel)
         // Others applied meanwhile are their own rebuild's, which writes them after these.
         if (store.selections != sel) return
@@ -311,6 +315,7 @@ class ManagedFeature(
             tell(Work.CHOICES, failure)
             if (failure != null) Log.w(TAG, "rebuild to the app's selections: ${failure.why}")
         } else {
+            tell(Work.CHOICES, null)
             addKept(control)
         }
     }
@@ -321,8 +326,13 @@ class ManagedFeature(
         val missing = store.packages - have
         if (missing.isNotEmpty()) {
             val u = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(missing.sorted())))
-            if (u.blocked != null) tell(Work.PACKAGES, u.failure())
+            if (u.blocked != null) {
+                keptWaits = u.failure()
+                tell(Work.PACKAGES, keptWaits)
+            }
+            if (u.error != null) return
         }
+        _failures.update { if (it[Work.PACKAGES] == keptWaits) it - Work.PACKAGES else it }
     }
 
     private suspend fun writeSelections(control: ControlChannel, sel: Selections): JSONObject {
