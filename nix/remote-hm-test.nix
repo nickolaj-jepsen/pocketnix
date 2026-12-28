@@ -1,4 +1,4 @@
-# homeManagerModules.remote, reached from a client node as the app reaches it:
+# homeModules.remote, reached from a client node as the app reaches it:
 # one user through home-manager's NixOS module, and one activating it as
 # `home-manager switch` does, beside a manager already running.
 {
@@ -25,7 +25,7 @@
     (home-manager.lib.homeManagerConfiguration {
       inherit pkgs;
       modules = [
-        self.homeManagerModules.remote
+        self.homeModules.remote
         {
           home = {
             username = "carol";
@@ -57,7 +57,7 @@ in
     nodes.remote = {
       imports = [home-manager.nixosModules.home-manager];
       home-manager.users.alice = {
-        imports = [self.homeManagerModules.remote];
+        imports = [self.homeModules.remote];
         home = {
           inherit stateVersion;
           # On home-manager's profile, so that the compositor's own PATH must find it.

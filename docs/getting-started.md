@@ -225,12 +225,12 @@ The user lingers, so the services run without a login. A desktop of the
 machine's own carries on undisturbed: the compositor has its own Wayland
 display, which only the app's tabs and the apps it launches see.
 
-With home-manager, on NixOS or any other Linux, `homeManagerModules.remote` has
+With home-manager, on NixOS or any other Linux, `homeModules.remote` has
 the same services and options, without `user`, since they run as the home's user:
 
 ```nix
 {
-  imports = [pocketnix.homeManagerModules.remote];
+  imports = [pocketnix.homeModules.remote];
   pocketnix.remote.enable = true;
 }
 ```

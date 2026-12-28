@@ -1,4 +1,4 @@
-# The options nixosModules.remote and homeManagerModules.remote have in common.
+# The options nixosModules.remote and homeModules.remote have in common.
 {self}: {
   lib,
   pkgs,

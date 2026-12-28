@@ -107,7 +107,7 @@ that cross directories.
 - A lingering user manager comes up beside home-manager's boot activation, which
   may link its units after the manager has looked for them, and whose
   `reloadSystemd` skips a manager that's still starting: on a first boot the
-  units then exist and nothing starts them. `homeManagerModules.remote` reloads
+  units then exist and nothing starts them. `homeModules.remote` reloads
   and starts them itself.
 - In `nix/qemu-android`'s cross set, `buildPackages.rustc` and a package's `cargoDeps` are
   built with the cross rustc, so with the NDK: using them in `nix/third-party` puts the NDK

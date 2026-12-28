@@ -9,7 +9,7 @@
   };
 
   inputs.nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
-  # Only checks.remote-hm evaluates it: homeManagerModules.remote takes the consumer's.
+  # Only checks.remote-hm evaluates it: homeModules.remote takes the consumer's.
   inputs.home-manager = {
     url = "github:nix-community/home-manager/release-26.11";
     inputs.nixpkgs.follows = "nixpkgs";
@@ -247,7 +247,7 @@
     # A machine the app reaches over ssh.
     nixosModules.remote = import ./nix/remote.nix {inherit self;};
     # The same, for a home-manager user.
-    homeManagerModules.remote = import ./nix/remote-hm.nix {inherit self;};
+    homeModules.remote = import ./nix/remote-hm.nix {inherit self;};
 
     templates.default = {
       path = ./templates/default;
