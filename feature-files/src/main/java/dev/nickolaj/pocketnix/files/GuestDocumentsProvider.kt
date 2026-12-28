@@ -22,23 +22,25 @@ import dev.nickolaj.pocketnix.agent.GuestFile
 import dev.nickolaj.pocketnix.agent.GuestFiles
 import dev.nickolaj.pocketnix.agent.RangedFile
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.R
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.featureOf
+import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.mimeTypeOf
-import dev.nickolaj.pocketnix.core.requireFeature
 import java.io.File
 import java.io.FileNotFoundException
 
 /**
  * The guest's file-provider root (`pocketnix.guest.files.root`) in the Files
  * app and every file picker, read-write through the agent's file streams.
- * While the VM is stopped the root is still listed, and says to start it.
+ * Each connected guest has a root of its own. With none connected the active
+ * guest's is still listed, and says what to do.
  *
- * The root is the active guest's. Document ids are "/" + the path under the
- * root, after `@<guest>` for a remote ([docId]): a grant an app kept names its
- * guest's file, and fails while another guest is active rather than reaching
- * the same path there.
+ * Document ids are "/" + the path under the root, after `@<guest>` for a
+ * remote ([docId]): a grant an app kept names its guest's file, and fails while
+ * that guest is away rather than reaching the same path on another.
  */
 class GuestDocumentsProvider : DocumentsProvider() {
     // The copy fallback's close callbacks (the upload of a written file) run here.
@@ -54,44 +56,29 @@ class GuestDocumentsProvider : DocumentsProvider() {
 
     private fun documentsDir() = File(ctx.cacheDir, "documents")
 
-    private val guestId: String get() = ctx.featureHost.guest.value.id
+    private fun filesOf(guest: String): GuestFiles? = ctx.featureHost.featureOf<FilesFeature>(guest)?.files()
 
-    private fun featureFor(guest: String): FilesFeature? = ctx.featureHost.featureOf<FilesFeature>(guest)
+    private fun record(guest: String): GuestRecord? = ctx.guestLifecycle.guests.value.find { it.id == guest }
 
-    private fun filesFor(guest: String): GuestFiles = featureFor(guest)?.files() ?: throw FileNotFoundException("the guest isn't running; connect it in pocketnix")
+    private fun away(guest: String): String = awayText(record(guest), unset = guest == ctx.featureHost.guest.value.id && ctx.guestLifecycle.status.value.unset)
+
+    private fun filesFor(guest: String): GuestFiles = filesOf(guest) ?: throw FileNotFoundException(away(guest))
 
     /** Splits [docId] into its guest id and path under the root. */
     private fun split(docId: String): Pair<String, String> = splitDocId(docId) ?: throw IllegalArgumentException("bad document id $docId")
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
-        val connected = ctx.featureHost.connectedGuests.mapNotNull { g ->
-            val f = featureFor(g.id)
-            if (f?.files() != null) g to f else null
-        }
-        if (connected.isEmpty()) {
-            val active = ctx.featureHost.guest.value
-            val f = featureFor(active.id) ?: ctx.requireFeature<FilesFeature>()
-            val up = f.files() != null
+        val connected = ctx.featureHost.connectedGuests.filter { filesOf(it.id) != null }
+        for (g in connected.ifEmpty { listOf(ctx.featureHost.guest.value) }) {
+            val up = g in connected
             c.newRow().apply {
-                add(Root.COLUMN_ROOT_ID, rootId(active.id))
-                add(Root.COLUMN_DOCUMENT_ID, docId(active.id, ""))
-                add(Root.COLUMN_TITLE, ctx.getString(R.string.app_name))
-                add(Root.COLUMN_SUMMARY, if (up) f.hostname() else "Start the VM to see its files")
+                add(Root.COLUMN_ROOT_ID, rootId(g.id))
+                add(Root.COLUMN_DOCUMENT_ID, docId(g.id, ""))
+                add(Root.COLUMN_TITLE, "${ctx.getString(R.string.app_name)}: ${g.name}")
+                add(Root.COLUMN_SUMMARY, (if (up) GuestStatus(VmPhase.Running(null), boots = g is GuestRecord.Local) else ctx.guestLifecycle.status.value).short)
                 add(Root.COLUMN_FLAGS, if (up) Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD else 0)
                 add(Root.COLUMN_ICON, R.drawable.ic_pocketnix)
-            }
-        } else {
-            val singleLocal = connected.size == 1 && connected[0].first.id == GuestRecord.LOCAL_ID
-            for ((g, f) in connected) {
-                c.newRow().apply {
-                    add(Root.COLUMN_ROOT_ID, rootId(g.id))
-                    add(Root.COLUMN_DOCUMENT_ID, docId(g.id, ""))
-                    add(Root.COLUMN_TITLE, if (singleLocal) ctx.getString(R.string.app_name) else g.name)
-                    add(Root.COLUMN_SUMMARY, f.hostname() ?: g.name)
-                    add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
-                    add(Root.COLUMN_ICON, R.drawable.ic_pocketnix)
-                }
             }
         }
         c.setNotificationUri(ctx.contentResolver, DocumentsContract.buildRootsUri(authority(ctx)))
@@ -101,13 +88,12 @@ class GuestDocumentsProvider : DocumentsProvider() {
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         val (guest, path) = split(documentId)
-        val feature = featureFor(guest)
-        val f = feature?.files()
+        val f = filesOf(guest)
         when {
-            f != null -> row(c, guest, feature.hostname(), call { f.stat(path) })
+            f != null -> row(c, guest, call { f.stat(path) })
 
             // The root exists while stopped, so pickers can show why it's empty.
-            path.isEmpty() && guest == guestId -> row(c, guest, null, GuestFile("", ctx.getString(R.string.app_name), dir = true, size = 0, mtime = 0, writable = false))
+            path.isEmpty() && guest == ctx.featureHost.guest.value.id -> row(c, guest, GuestFile("", "", dir = true, size = 0, mtime = 0, writable = false))
 
             else -> throw FileNotFoundException(documentId)
         }
@@ -118,14 +104,12 @@ class GuestDocumentsProvider : DocumentsProvider() {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
         c.setNotificationUri(ctx.contentResolver, DocumentsContract.buildChildDocumentsUri(authority(ctx), parentDocumentId))
         val (guest, path) = split(parentDocumentId)
-        val feature = featureFor(guest)
-        val f = feature?.files()
+        val f = filesOf(guest)
         if (f == null) {
-            c.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "Start the VM in pocketnix to see its files.") }
+            c.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, away(guest)) }
             return c
         }
-        val hostname = feature.hostname()
-        for (e in call { f.list(path) }.sortedWith(compareBy({ !it.dir }, { it.name.lowercase() }))) row(c, guest, hostname, e)
+        for (e in call { f.list(path) }.sortedWith(compareBy({ !it.dir }, { it.name.lowercase() }))) row(c, guest, e)
         return c
     }
 
@@ -133,7 +117,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         val (guestId, p) = split(documentId)
         val f = filesFor(guestId)
         // A failed upload's copy stays this guest's, whoever is active when it closes.
-        val guest = ctx.featureHost.connectedGuests.firstOrNull { it.id == guestId } ?: ctx.featureHost.guest.value
+        val guest = record(guestId) ?: throw FileNotFoundException(away(guestId))
         val ranged = call { f.openRanged(p, mode) } ?: return openCopy(f, guest, documentId, p, mode)
         // Its own thread: a slow guest read mustn't stall every other open file.
         val thread = HandlerThread("guest-document").apply { start() }
@@ -145,7 +129,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
         return try {
             ctx.getSystemService(StorageManager::class.java)
-                .openProxyFileDescriptor(pfdMode, Ranged(ranged, documentId, thread), Handler(thread.looper))
+                .openProxyFileDescriptor(pfdMode, Ranged(ranged, guest, p, documentId, thread), Handler(thread.looper))
         } catch (e: Exception) {
             ranged.close()
             thread.quitSafely()
@@ -159,6 +143,8 @@ class GuestDocumentsProvider : DocumentsProvider() {
      */
     private inner class Ranged(
         private val file: RangedFile,
+        private val guest: GuestRecord,
+        private val path: String,
         private val documentId: String,
         private val thread: HandlerThread
     ) : ProxyFileDescriptorCallback() {
@@ -185,13 +171,14 @@ class GuestDocumentsProvider : DocumentsProvider() {
             try {
                 if (file.changed && !failed) {
                     file.commit()
+                    PendingUploads.saved(ctx, guest, path)
                     notifyChanged(parentOf(documentId))
                 } else {
                     file.close()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "commit $documentId", e)
-                PendingUploads.notify(ctx, documentId, "Couldn't save ${documentId.substringAfterLast('/')} in the guest", "The guest lost the changes; save again.")
+                PendingUploads.lost(ctx, guest, path)
             } finally {
                 thread.quitSafely()
             }
@@ -241,6 +228,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
             try {
                 tmp.inputStream().use { input -> f.write(p, tmp.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
                 tmp.delete()
+                PendingUploads.saved(ctx, guest, p)
                 notifyChanged(parentOf(documentId))
             } catch (t: Exception) {
                 Log.e(TAG, "upload $documentId", t)
@@ -285,7 +273,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    private fun row(c: MatrixCursor, guest: String, hostname: String?, f: GuestFile) {
+    private fun row(c: MatrixCursor, guest: String, f: GuestFile) {
         var flags = 0
         if (f.writable) {
             flags = if (f.dir) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE
@@ -293,7 +281,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
         }
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId(guest, f.path))
-            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { hostname ?: ctx.getString(R.string.app_name) })
+            add(Document.COLUMN_DISPLAY_NAME, f.name.ifEmpty { record(guest)?.name ?: ctx.getString(R.string.app_name) })
             add(Document.COLUMN_MIME_TYPE, if (f.dir) Document.MIME_TYPE_DIR else mimeTypeOf(f.name))
             add(Document.COLUMN_SIZE, if (f.dir) null else f.size)
             add(Document.COLUMN_LAST_MODIFIED, f.mtime.takeIf { it > 0 })

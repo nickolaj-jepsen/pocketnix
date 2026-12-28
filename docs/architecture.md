@@ -335,7 +335,8 @@ stateDiagram-v2
     Launching another guest's app switches to that guest without ending the
     previous guest's sessions.
   - Documents: `GuestDocumentsProvider` exposes one root per connected guest
-    (`"guest"` for the local guest, `"guest:<id>"` for remotes). Each document id
+    (`"guest"` for the local guest, `"guest:<id>"` for remotes), and the focused
+    guest's while none is. Each document id
     names its guest and routes to that guest's `FilesFeature`, so a grant kept
     for one guest never reaches another.
   - Share: `ShareActivity` shares directly when one guest is connected and asks

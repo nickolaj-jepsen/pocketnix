@@ -8,6 +8,7 @@ import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.FakeContext
 import dev.nickolaj.pocketnix.core.GuestRecord
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -52,6 +53,57 @@ class PendingUploadsGuestTest {
             assertEquals("a draft is still kept", setOf("home/me/notes"), PendingUploads.retry(context, desk, files))
             assertEquals(setOf("home/me/draft"), PendingUploads.retry(context, desk, files))
         }
+    }
+
+    private val uploads = CopyOnWriteArrayList<String>()
+
+    /** An agent that takes files, but for the uploads [refuse] counts, and has their contents in [uploads]. */
+    private fun taking(refuse: (Int) -> Boolean = { false }): FakeAgent {
+        val asked = AtomicInteger()
+        return FakeAgent(refuse = { Refusal("full", Wire.CODE_INVALID).takeIf { refuse(asked.incrementAndGet()) } }) { c ->
+            uploads += String(c.input.readNBytes(c.hello.getInt("size")))
+            c.send(JSONObject().put("type", "done"))
+        }
+    }
+
+    private fun keep(context: FakeContext, path: String, vararg contents: String) = contents.forEach { PendingUploads.keep(context, desk, path, File(tmp.root, "copy-$it").apply { writeText(it) }) }
+
+    @Test
+    fun aFilesSavesGoUpInTheOrderTheyWereMade() {
+        val files = tmp.newFolder("files")
+        val context = FakeContext(files)
+        val versions = List(12) { "version $it" }
+        keep(context, "home/me/notes", *versions.toTypedArray())
+        // Made last, as a directory may list files by when they were made.
+        for ((name, day) in listOf("c0de" to 2L, "beef" to 1L)) {
+            val kept = File(files, "guests/desk/pending-uploads/$name").apply { writeText("without a number, day $day") }
+            File("$kept.path").apply { writeText("home/me/notes") }.setLastModified(day * 86_400_000)
+        }
+        taking().use { PendingUploads.retry(context, desk, GuestFiles(it.dialer, "test")) }
+        assertEquals(listOf("without a number, day 1", "without a number, day 2") + versions, uploads)
+    }
+
+    /** The first is refused: were the second to go up, the next try would put the first over it. */
+    @Test
+    fun aRefusedSaveHoldsBackTheNewerOnesOfItsFile() {
+        val context = FakeContext(tmp.newFolder("files"))
+        keep(context, "home/me/notes", "old", "new")
+        taking(refuse = { it == 1 }).use { agent ->
+            val files = GuestFiles(agent.dialer, "test")
+            assertEquals(emptySet<String>(), PendingUploads.retry(context, desk, files))
+            assertEquals(setOf("home/me/notes"), PendingUploads.retry(context, desk, files))
+        }
+        assertEquals(listOf("old", "new"), uploads)
+    }
+
+    @Test
+    fun aLaterSaveThatWorkedTakesThePlaceOfTheKeptOnes() {
+        val context = FakeContext(tmp.newFolder("files"))
+        keep(context, "home/me/notes", "old")
+        keep(context, "home/me/other", "other")
+        PendingUploads.saved(context, desk, "home/me/notes")
+        taking().use { PendingUploads.retry(context, desk, GuestFiles(it.dialer, "test")) }
+        assertEquals(listOf("other"), uploads)
     }
 
     @Test

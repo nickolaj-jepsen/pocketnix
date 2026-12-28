@@ -80,12 +80,9 @@ class FilesFeature(val opens: Opens, private val appVersion: String, private val
     /** The guest's control channel while attached, or null. */
     fun control(): ControlChannel? = live?.control
 
-    /** The guest's reported hostname while attached, or null. */
-    fun hostname(): String? = live?.control?.config?.value?.hostname
-
     /** Shares [text] into the guest as the share sheet does; returns where it landed, or throws. */
     suspend fun shareText(text: String): String {
-        val control = live?.control ?: throw IOException("the VM isn't running")
+        val control = live?.control ?: throw IOException("it isn't connected any more")
         return control.call(JSONObject().put("type", Wire.TYPE_SHARE_TEXT).put("text", text)).optString("path")
     }
 }
