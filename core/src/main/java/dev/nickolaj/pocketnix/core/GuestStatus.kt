@@ -1,32 +1,87 @@
 package dev.nickolaj.pocketnix.core
 
 /**
- * The active guest as every status surface tells it: its [phase], and whether this phone [boots] it or only connects to
- * it, which decides the words. A surface with room for more, or a tap to offer, says its own for those phases.
+ * A guest as every status surface tells it: its [phase], and whether this phone [boots] it or only connects to it, which
+ * decides the words. [unset] is of the phone's own VM: it has no disk yet, or the phone can't run one.
  */
-data class GuestStatus(val phase: VmPhase, val boots: Boolean) {
-    /** A few words, for a line with other things on it. */
+data class GuestStatus(val phase: VmPhase, val boots: Boolean, val unset: Boolean = false) {
+    /** The state in a word or two, the same on every surface. */
     val short: String
         get() = when (phase) {
-            VmPhase.Stopped -> "Stopped"
+            VmPhase.Stopped -> if (!boots) {
+                "Disconnected"
+            } else if (unset) {
+                "Not set up"
+            } else {
+                "Stopped"
+            }
+
             is VmPhase.Failed -> "Failed"
+
             VmPhase.Starting -> if (boots) "Starting" else "Connecting"
-            VmPhase.Booting -> if (boots) "Booting" else "Waiting for the agent"
-            VmPhase.AgentLate -> "No agent yet"
-            is VmPhase.Running -> phase.host ?: "Running"
-            is VmPhase.Refused -> "Refused: ${phase.reason}"
-            VmPhase.Stopping -> "Stopping"
+
+            VmPhase.Booting -> if (boots) "Booting" else "Connecting"
+
+            // A machine is dialled again by itself.
+            VmPhase.Lost -> if (boots) "Not answering" else "Connecting"
+
+            VmPhase.AgentLate -> "Not answering"
+
+            is VmPhase.Running -> if (boots) "Running" else "Connected"
+
+            is VmPhase.Refused -> "Refused"
+
+            VmPhase.Stopping -> if (boots) "Stopping" else "Disconnecting"
+        }
+
+    /** [short] and, where there is one, the reason, which can be long. */
+    val withReason: String
+        get() = when (phase) {
+            is VmPhase.Failed -> "$short: ${phase.message}"
+            is VmPhase.Refused -> "$short: ${phase.reason}"
+            else -> short
         }
 
     /** A sentence, for a screen about the guest's apps rather than the guest. */
     val long: String
         get() = when (phase) {
-            VmPhase.Stopped -> if (boots) "The VM is stopped." else "Not connected to this machine."
+            VmPhase.Stopped -> if (!boots) {
+                "Not connected to this machine."
+            } else if (unset) {
+                "The VM isn't set up."
+            } else {
+                "The VM is stopped."
+            }
+
             is VmPhase.Failed -> if (boots) "The VM failed: ${phase.message}" else "Connecting failed: ${phase.message}"
+
             VmPhase.Starting, VmPhase.Booting -> if (boots) "The VM is starting." else "Connecting."
-            VmPhase.AgentLate -> if (boots) "The guest's agent hasn't answered. pocketnix's console shows the boot." else "The agent on this machine can't be reached."
-            is VmPhase.Running -> phase.host?.let { "Running on $it" } ?: "Running"
-            is VmPhase.Refused -> "The guest's agent refused pocketnix: ${phase.reason}"
+
+            VmPhase.Lost -> if (boots) VM_SILENT else "Connecting."
+
+            VmPhase.AgentLate -> if (boots) VM_SILENT else "The agent on this machine isn't answering."
+
+            is VmPhase.Running -> short
+
+            is VmPhase.Refused -> if (boots) "The VM refused pocketnix: ${phase.reason}" else "The agent on this machine refused pocketnix: ${phase.reason}"
+
             VmPhase.Stopping -> if (boots) "The VM is stopping." else "Disconnecting."
         }
+
+    /** Goes with [short]: one word never has two colours. */
+    val light: Light
+        get() = when (phase) {
+            VmPhase.Stopped -> Light.OFF
+            VmPhase.Starting, VmPhase.Booting, VmPhase.Stopping -> Light.BUSY
+            is VmPhase.Running -> Light.ON
+            VmPhase.Lost -> if (boots) Light.FAILED else Light.BUSY
+            VmPhase.AgentLate, is VmPhase.Refused, is VmPhase.Failed -> Light.FAILED
+        }
+
+    private companion object {
+        const val VM_SILENT = "The VM isn't answering. The console shows what it's doing."
+    }
 }
+
+/** The dot beside a guest's name: a colour for each group of states. */
+enum class Light { OFF, BUSY, ON, FAILED }

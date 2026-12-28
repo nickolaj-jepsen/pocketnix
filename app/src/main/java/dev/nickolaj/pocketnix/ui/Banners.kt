@@ -24,18 +24,14 @@ import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 
 /** [status] in one line, for the launcher's page and the status dialog. */
-internal fun statusText(status: GuestStatus): String = when (val phase = status.phase) {
-    VmPhase.Stopped -> status.short
-    VmPhase.Stopping, VmPhase.Starting -> "${status.short}…"
-    is VmPhase.Failed -> "Failed: ${phase.message}"
-    is VmPhase.Running -> "Running · ${phase.host ?: "guest"}"
-    is VmPhase.Refused -> "Agent refused: ${phase.reason}"
-    VmPhase.AgentLate -> if (status.boots) "Booting (no agent yet)" else "Can't reach the agent"
-    VmPhase.Booting -> if (status.boots) "Booting (waiting for the agent)" else status.short
+internal fun statusText(status: GuestStatus): String = when {
+    status.light == Light.BUSY -> "${status.short}…"
+    else -> listOfNotNull(status.withReason, (status.phase as? VmPhase.Running)?.host).joinToString(" · ")
 }
 
 @Composable

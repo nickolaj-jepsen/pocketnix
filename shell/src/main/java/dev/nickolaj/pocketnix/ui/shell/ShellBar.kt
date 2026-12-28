@@ -316,7 +316,7 @@ private fun Title(state: BarState, act: BarActions, modifier: Modifier, cue: Cue
         Row(horizontalArrangement = Arrangement.spacedBy(if (host != null) 5.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (swap != null) Canvas(Modifier.size(18.dp)) { swapGlyph(content) }
             if (host != null) {
-                Box(Modifier.size(6.dp).background(if (state.hostConnected) colors.primary else colors.outline, CircleShape))
+                StatusDot(state.light, sizeDp = 6)
                 Text(host, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("·", color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
             }

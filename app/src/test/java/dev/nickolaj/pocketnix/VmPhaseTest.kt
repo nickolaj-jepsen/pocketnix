@@ -24,8 +24,9 @@ class VmPhaseTest {
         link: Link = Link.Up("1"),
         stopping: Boolean = false,
         late: Boolean = false,
+        answered: Boolean = false,
         hostname: String? = "box"
-    ) = vmPhase(state, link, stopping, late, hostname)
+    ) = vmPhase(state, link, stopping, late, answered, hostname)
 
     private fun local(phase: VmPhase) = GuestStatus(phase, boots = true)
 
@@ -47,6 +48,14 @@ class VmPhaseTest {
     }
 
     @Test
+    fun aGuestThatLostItsAgentIsntBooting() {
+        assertEquals(VmPhase.Lost, phase(link = Link.Down, answered = true))
+        assertEquals("long enough and it's late again", VmPhase.AgentLate, phase(link = Link.Down, answered = true, late = true))
+        assertEquals(VmPhase.Running("box"), phase(answered = true))
+        assertEquals("the next boot starts over", VmPhase.Starting, phase(state = VmState.Starting, link = Link.Down, answered = true))
+    }
+
+    @Test
     fun aRefusingAgentIsNeverLate() {
         assertEquals(VmPhase.Refused("too old"), phase(link = Link.Refused("too old"), late = true))
     }
@@ -59,17 +68,12 @@ class VmPhaseTest {
     }
 
     @Test
-    fun theNotificationAndTileSayRefusedAndLate() {
+    fun theNotificationSaysWhyAndTheTileOnlyThat() {
         val refused = local(VmPhase.Refused("too old"))
         assertTrue(notificationText(refused).contains("too old"))
-        assertTrue(tileSubtitle(refused).contains("too old"))
+        assertEquals("Refused", tileSubtitle(refused))
         assertNotEquals(notificationText(local(VmPhase.Booting)), notificationText(local(VmPhase.AgentLate)))
         assertNotEquals(tileSubtitle(local(VmPhase.Booting)), tileSubtitle(local(VmPhase.AgentLate)))
-    }
-
-    @Test
-    fun theTileNamesTheHost() {
-        assertTrue(tileSubtitle(local(VmPhase.Running("box"))).contains("box"))
     }
 
     @Test

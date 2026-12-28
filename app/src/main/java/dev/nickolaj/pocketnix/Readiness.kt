@@ -69,24 +69,34 @@ class Readiness(
     /** What changes an answer beside the active engine and its state. */
     changes: Flow<*>
 ) {
+    private val _local = MutableStateFlow(readLocal())
+
+    /** On the phone's own guest, whichever is active, as of the last [check]. */
+    val local: StateFlow<Verdict> = _local.asStateFlow()
+
     private val _verdict = MutableStateFlow(read())
 
     /** On the active guest, as of the last [check]. */
     val verdict: StateFlow<Verdict> = _verdict.asStateFlow()
 
     init {
-        scope.launch { combine(active.engine, active.state, changes) { _, _, _ -> }.collect { check() } }
+        scope.launch { combine(active.engine, active.state, active.localState, changes) { _, _, _, _ -> }.collect { check() } }
     }
 
-    /** The verdict on the active guest, read now. */
-    fun check(): Verdict = read().also { _verdict.value = it }
+    /** The verdict on the active guest, read now, as [local] is. */
+    fun check(): Verdict {
+        checkLocal()
+        return read().also { _verdict.value = it }
+    }
 
     /** The verdict on the phone's own guest, read now, whichever guest is active. */
-    fun local(): Verdict = active.local.let { e -> verdictOn(true, e.state.value.up(), e.id in runnable()) { e.requirements(app) } }
+    fun checkLocal(): Verdict = readLocal().also { _local.value = it }
+
+    private fun readLocal(): Verdict = active.local.let { e -> verdictOn(true, e.state.value.up(), e.id in runnable()) { e.requirements(app) } }
 
     // The local guest's engine is the one a start would run, which a changed record makes another than the active one.
     private fun read(): Verdict = if (active.guest.value is GuestRecord.Local) {
-        local()
+        _local.value
     } else {
         active.engine.value.let { e -> verdictOn(false, e.state.value.up(), runnable = false) { e.requirements(app) } }
     }

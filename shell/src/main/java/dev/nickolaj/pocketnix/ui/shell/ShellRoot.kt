@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import dev.nickolaj.pocketnix.core.KeysBeforeIme
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.Shell
 import dev.nickolaj.pocketnix.core.WindowKey
@@ -531,7 +532,7 @@ class ShellRoot(private val activity: ComponentActivity, private val host: Shell
             ui.list,
             lastUsed = lastUsed?.let(::titleOf),
             host = if (multi) current?.name ?: host.guestName.value else null,
-            hostConnected = current?.connected == true
+            light = current?.status?.light ?: Light.OFF
         )
     }
 

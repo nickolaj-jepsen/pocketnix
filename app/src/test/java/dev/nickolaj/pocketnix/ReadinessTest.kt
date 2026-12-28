@@ -76,6 +76,23 @@ class ReadinessTest {
         }
     }
 
+    @Test
+    fun aVmWithoutADiskIsntSetUpWhicheverGuestIsActive() {
+        rig.onMain {
+            rig.vm.active.add(deskRecord)
+            rig.vm.activate(deskRecord.id)
+        }
+        rig.await("the remote") { rig.vm.state.value == VmState.Running }
+        fun word() = rig.vm.workspaces.value.first { it.id == GuestRecord.LOCAL_ID }.status.short
+        rig.await("the VM") { word() == "Stopped" }
+        rig.local.unmet = listOf(DiskImage.REQUIREMENT)
+        rig.onMain { rig.vm.readiness.check() }
+        rig.await("the missing disk") { word() == "Not set up" }
+        rig.local.unmet = listOf("avf.grant.manage")
+        rig.onMain { rig.vm.readiness.check() }
+        rig.await("a grant is no disk") { word() == "Stopped" }
+    }
+
     // --- The call a feature starts the guest with: an app's launch, the setup form ---
 
     @Test

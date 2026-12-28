@@ -143,7 +143,7 @@ class ActiveGuestControlsTest {
         val pixel = GuestRecord.Local("Pixel", "avf")
         val active = hostNotice(pixel, local(VmPhase.Running("box")), active = true, wake = "awake for a build")
         assertTrue(active.stoppable)
-        assertTrue(active.text, "Pixel" in active.text && "box" in active.text)
+        assertEquals("Pixel: Running", active.text)
         assertEquals("awake for a build", active.wake)
         assertFalse(hostNotice(pixel, local(VmPhase.Stopped), active = true).stoppable)
 
@@ -196,9 +196,9 @@ class ActiveGuestControlsTest {
 
     @Test
     fun theTileNamesTheActiveGuest() {
-        assertTrue(tileLine(deskRecord, remote(VmPhase.Stopped)).contains("Desk"))
-        assertTrue(tileLine(deskRecord, remote(VmPhase.Running("box"))).contains("box"))
-        assertTrue(tileLine(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped)).contains("Pixel"))
+        assertEquals("Desk · Disconnected", tileLine(deskRecord, remote(VmPhase.Stopped)))
+        assertEquals("Desk · Connected", tileLine(deskRecord, remote(VmPhase.Running("box"))))
+        assertEquals("Pixel · Stopped", tileLine(GuestRecord.Local("Pixel", "avf"), local(VmPhase.Stopped)))
     }
 
     @Test

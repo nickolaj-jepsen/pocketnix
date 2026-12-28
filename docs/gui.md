@@ -103,7 +103,8 @@ same way.
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
   With one host, a tap opens its details (from where the console opens too); with several
   hosts, a tap opens a host switcher menu with **Host details** and **Manage hosts…**.
-  On other pages the menu has the state.
+  On other pages the menu has the state. A VM that ran and whose agent is out of reach is
+  **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
 - Banners, such as one about an agent that is late, lie over the top of the page in
   front. The launcher has them among its own content.
 - The menu leaves the keyboard open. While you type, **Hide keyboard** and **Overview** are

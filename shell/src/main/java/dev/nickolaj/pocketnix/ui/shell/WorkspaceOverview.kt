@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -37,8 +36,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
+import dev.nickolaj.pocketnix.coreui.on
 import kotlin.math.roundToInt
 
 /**
@@ -155,7 +155,7 @@ private fun ActiveWorkspaceHeader(ws: WorkspaceSummary, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatusDot(ws)
+            StatusDot(ws.status.light)
             Text(ws.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("·", color = colors.onSurfaceVariant, fontSize = 12.sp)
             Text(workspaceSubtitle(ws), color = colors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -182,7 +182,7 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatusDot(ws)
+            StatusDot(ws.status.light)
             Text(ws.name, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("·", color = colors.onSurfaceVariant, fontSize = 11.sp)
             Text(workspaceSubtitle(ws), Modifier.weight(1f), color = colors.onSurfaceVariant, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -212,32 +212,24 @@ private fun PeekingWorkspaceRow(ws: WorkspaceSummary, onClick: () -> Unit) {
     }
 }
 
+/** The one dot for a host's state, wherever its name is. */
 @Composable
-fun StatusDot(ws: WorkspaceSummary, sizeDp: Int = 7) {
+fun StatusDot(light: Light, sizeDp: Int = 7, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val color = statusDotColor(ws, colors.primary, colors.onTertiaryContainer, colors.error, colors.outline)
-    Box(Modifier.size(sizeDp.dp).background(color, CircleShape))
-}
-
-internal fun statusDotColor(ws: WorkspaceSummary, busy: Color, connected: Color, error: Color, off: Color): Color = when (ws.status.phase) {
-    is VmPhase.Running -> connected
-    is VmPhase.Failed, is VmPhase.Refused -> error
-    VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping -> busy
-    VmPhase.Stopped -> if (ws.watched) busy.copy(alpha = 0.7f) else off
-}
-
-fun workspaceSubtitle(ws: WorkspaceSummary): String = when {
-    ws.status.phase is VmPhase.Running -> when (ws.pages) {
-        0 -> if (ws.local) "Running" else "Connected"
-        1 -> "1 page"
-        else -> "${ws.pages} pages"
+    val color = when (light) {
+        Light.OFF -> colors.outline
+        Light.BUSY -> colors.primary
+        Light.ON -> colors.on
+        Light.FAILED -> colors.error
     }
+    Box(modifier.size(sizeDp.dp).background(color, CircleShape))
+}
 
-    ws.status.phase != VmPhase.Stopped -> ws.status.short
-
-    ws.watchDetail != null -> ws.watchDetail!!
-
-    else -> if (ws.local) "Stopped" else "Disconnected"
+/** The host's state, and how many pages it has while it's connected. */
+fun workspaceSubtitle(ws: WorkspaceSummary): String = when {
+    !ws.connected || ws.pages == 0 -> ws.status.short
+    ws.pages == 1 -> "${ws.status.short} · 1 page"
+    else -> "${ws.status.short} · ${ws.pages} pages"
 }
 
 private const val PEEK_ALPHA = 0.85f

@@ -40,5 +40,6 @@ class ShellMenuTest {
         assertEquals("This phone · Booting", row(VmPhase.Booting))
         assertEquals("This phone · Running", row(VmPhase.Running("nixos")))
         assertEquals("This phone · Refused", row(VmPhase.Refused("a reason of any length")))
+        assertEquals("desk · Connected", guestRow("desk", GuestStatus(VmPhase.Running("nixos"), boots = false)))
     }
 }

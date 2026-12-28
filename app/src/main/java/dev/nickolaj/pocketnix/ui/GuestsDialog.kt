@@ -53,7 +53,9 @@ import dev.nickolaj.pocketnix.Vm
 import dev.nickolaj.pocketnix.WatchState
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.GuestRecord
+import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.GuestStore
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
 import dev.nickolaj.pocketnix.core.guard
@@ -64,6 +66,8 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.menuGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.gui.switchEnds
+import dev.nickolaj.pocketnix.ui.shell.StatusDot
+import dev.nickolaj.pocketnix.ui.shell.workspaceSubtitle
 
 private const val MAX_PORT = 65_535
 private const val CONNECT = "Connect to a machine"
@@ -114,7 +118,7 @@ fun GuestsDialog(vm: Vm, onDismiss: () -> Unit) {
     val blocked = vm.switchBlocked()
     val removeFailed by vm.active.removeFailed.collectAsState()
     val colors = MaterialTheme.colorScheme
-    val canRunVm = remember { vm.readiness.local() !is Verdict.CantRunHere }
+    val canRunVm = remember { vm.readiness.checkLocal() !is Verdict.CantRunHere }
     val summaryById = remember(workspaces) { workspaces.associateBy { it.id } }
 
     FullScreenSheet("Hosts", onDismiss) {
@@ -208,13 +212,6 @@ private fun HostCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val up = summary?.connected == true
-    val phase = summary?.status?.phase ?: VmPhase.Stopped
-    val dotColor = when (phase) {
-        is VmPhase.Running -> colors.onTertiaryContainer
-        is VmPhase.Failed, is VmPhase.Refused -> colors.error
-        VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping -> colors.primary
-        VmPhase.Stopped -> if (summary?.watched == true) colors.primary.copy(alpha = 0.7f) else colors.outline
-    }
     var sessions by remember(guest.id) { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(guest.id, watchState == WatchState.Up) {
         sessions = if (!up && watchState == WatchState.Up) vm.watches.sessions(guest.id) else null
@@ -237,7 +234,7 @@ private fun HostCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(Modifier.size(10.dp).background(dotColor, CircleShape))
+            StatusDot(summary?.status?.light ?: Light.OFF, sizeDp = 10)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(guest.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -320,22 +317,12 @@ internal fun powerLabel(guest: GuestRecord, up: Boolean, canStart: Boolean): Str
 
 internal fun hostStatusLine(guest: GuestRecord, summary: WorkspaceSummary?, focused: Boolean, watchState: WatchState?, sessions: List<String>?): String {
     if (summary != null && summary.connected) {
-        val base = when (summary.status.phase) {
-            is VmPhase.Running -> if (guest is GuestRecord.Local) "Running" else "Connected"
-            else -> summary.status.short
-        }
-        return when (summary.pages) {
-            0 -> base
-            1 -> "$base · 1 page"
-            else -> "$base · ${summary.pages} pages"
-        }
+        return workspaceSubtitle(summary)
     }
     if (guest is GuestRecord.Remote && guest.watch) {
         watchLine(guest, active = focused, watchState, sessions)?.let { return it }
     }
-    val phase = summary?.status?.phase
-    if (phase != null && phase != VmPhase.Stopped) return summary.status.short
-    return if (guest is GuestRecord.Local) "Stopped" else "Disconnected"
+    return (summary?.status ?: GuestStatus(VmPhase.Stopped, boots = guest is GuestRecord.Local)).short
 }
 
 /** The app's SSH key, for the machine's owner to authorize. */

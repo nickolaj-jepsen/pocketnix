@@ -242,7 +242,7 @@ private fun HostSwitcherRow(workspaces: List<WorkspaceSummary>, lastUsed: String
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    StatusDot(ws, sizeDp = 6)
+                    StatusDot(ws.status.light, sizeDp = 6)
                     Text(ws.name, color = fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold.takeIf { ws.focused }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (used) Canvas(Modifier.size(14.dp)) { swapGlyph(fg) }
                     if (ws.pages > 0) {

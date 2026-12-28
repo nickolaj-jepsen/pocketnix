@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.ACTION_TRY_AGAIN
 import dev.nickolaj.pocketnix.BANNER_FAILED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -40,9 +41,6 @@ internal data class LauncherHeader(
     val launches: List<LaunchLine> = emptyList()
 )
 
-/** The dot beside the guest's name. */
-internal enum class Light { OFF, BUSY, ON, FAILED }
-
 /** An app on its way, or why it isn't. [id] is its [Opening]'s. */
 internal data class LaunchLine(val id: String, val app: String, val status: SplashStatus)
 
@@ -73,15 +71,10 @@ internal fun launcherHeader(
     return LauncherHeader(
         status = when {
             phase is VmPhase.Failed -> if (status.boots) "The VM failed" else "Connecting failed"
-            phase == VmPhase.Stopped && listed && !needs -> launcherOff(status.boots)
+            phase == VmPhase.Stopped && listed && !needs -> launcherOff(status)
             else -> statusText(status)
         },
-        light = when (phase) {
-            VmPhase.Stopped -> Light.OFF
-            is VmPhase.Failed, is VmPhase.Refused -> Light.FAILED
-            is VmPhase.Running -> Light.ON
-            VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate, VmPhase.Stopping -> Light.BUSY
-        },
+        light = status.light,
         start = when {
             !phase.off || needs -> null
             phase is VmPhase.Failed -> ACTION_TRY_AGAIN

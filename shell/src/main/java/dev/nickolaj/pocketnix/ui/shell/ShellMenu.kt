@@ -2,7 +2,6 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.MenuEntry
-import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.coreui.MenuAction
 import dev.nickolaj.pocketnix.coreui.toAction
 
@@ -19,13 +18,5 @@ internal fun shellMenu(page: List<MenuEntry>, app: List<MenuEntry>, guest: Strin
 
 private fun MenuAction.under() = MenuAction(label, enabled, children, divided = true, run = run)
 
-/** The guest's row: its [name] and a word or two on its state. */
-internal fun guestRow(name: String, status: GuestStatus): String = "$name · " + when (status.phase) {
-    // Its host's name says nothing about the state.
-    is VmPhase.Running -> "Running"
-
-    // The reason can be long, and is behind the row.
-    is VmPhase.Refused -> "Refused"
-
-    else -> status.short
-}
+/** The guest's row: its [name] and its state. */
+internal fun guestRow(name: String, status: GuestStatus): String = "$name · ${status.short}"

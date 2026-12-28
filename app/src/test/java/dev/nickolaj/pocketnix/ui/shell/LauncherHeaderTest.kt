@@ -5,6 +5,7 @@ import dev.nickolaj.pocketnix.BANNER_FAILED
 import dev.nickolaj.pocketnix.BANNER_NOT_CONNECTED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -45,7 +46,7 @@ class LauncherHeaderTest {
     @Test
     fun aStoppedGuestCanBeStarted() {
         val h = header(VmPhase.Stopped)
-        assertEquals("The VM is off. Tapping an app starts it.", h.status)
+        assertEquals("Stopped. Tapping an app starts it.", h.status)
         assertEquals(Light.OFF, h.light)
         assertEquals("Start", h.start)
         assertNull(h.stop)
@@ -55,16 +56,15 @@ class LauncherHeaderTest {
     @Test
     fun aMachineIsConnectedToAndNotStarted() {
         val h = header(VmPhase.Stopped, boots = false)
-        assertEquals("Not connected. Tapping an app connects.", h.status)
+        assertEquals("Disconnected. Tapping an app connects.", h.status)
         assertEquals("Connect", h.start)
         assertEquals("Disconnect", header(VmPhase.Running("box"), boots = false).stop)
     }
 
     @Test
     fun aStartingGuestCanBeStopped() {
-        for (phase in listOf(VmPhase.Starting, VmPhase.Booting, VmPhase.AgentLate)) {
+        for (phase in listOf(VmPhase.Starting, VmPhase.Booting, VmPhase.Lost, VmPhase.AgentLate)) {
             val h = header(phase)
-            assertEquals("$phase", Light.BUSY, h.light)
             assertEquals("$phase", "Stop", h.stop)
             assertNull("$phase", h.start)
             assertFalse("$phase", h.terminals)

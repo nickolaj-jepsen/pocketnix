@@ -1,11 +1,13 @@
 package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.agent.AgentDialer
+import dev.nickolaj.pocketnix.agent.FakeAgent
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,6 +68,23 @@ class AgentLateTest {
             rig.bootSilently()
             rig.staysOnTime()
             assertFalse(rig.vm.agentLate.value)
+        }
+    }
+
+    @Test
+    fun aGuestThatLosesItsAgentIsntBootingAgain() {
+        val end = CountDownLatch(1)
+        FakeAgent { end.await() }.use { agent ->
+            VmRig(File(root, "vm").apply { mkdirs() }, agent.dialer).use { rig ->
+                rig.boot()
+                agent.close()
+                end.countDown()
+                rig.await("the loss") { rig.vm.status.value.phase == VmPhase.Lost }
+
+                rig.onMain { rig.vm.active.forceStop {} }
+                rig.bootSilently()
+                rig.await("the next boot") { rig.vm.status.value.phase == VmPhase.Booting }
+            }
         }
     }
 

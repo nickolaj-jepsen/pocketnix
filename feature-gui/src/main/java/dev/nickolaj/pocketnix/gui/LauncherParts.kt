@@ -218,8 +218,8 @@ internal fun NixpkgsResults(
     }
 }
 
-/** The launcher's line above the apps of a guest that's off, which this phone [boots] or only connects to. */
-fun launcherOff(boots: Boolean): String = if (boots) "The VM is off. Tapping an app starts it." else "Not connected. Tapping an app connects."
+/** The launcher's line above the apps of a guest that's off. */
+fun launcherOff(status: GuestStatus): String = "${status.short}. Tapping an app ${if (status.boots) "starts it" else "connects"}."
 
 /** The launcher's words while it knows no apps of a guest this phone [boots] or only connects to; [guiSwitch] turns GUI apps on in it. */
 fun noAppsHint(boots: Boolean, guiSwitch: String): String = if (boots) {

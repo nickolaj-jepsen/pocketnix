@@ -36,6 +36,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -75,9 +77,13 @@ internal class GuestSession(
     private val startIfReady: () -> List<Requirement>,
     private val onAgentUp: (GuestRecord, ControlChannel.Link.Up) -> Unit,
     private val onLocalConfig: (GuestConfig) -> Unit = {},
+    /** [GuestStatus.unset], of the phone's own VM. */
+    private val unset: StateFlow<Boolean> = MutableStateFlow(false),
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : Closeable {
     val scope: CoroutineScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
+
+    private val local = id == GuestRecord.LOCAL_ID
 
     /** This host's record as saved in [guestStore], retaining its last known value while closing. */
     val record: StateFlow<GuestRecord> = guestStore.guests
@@ -200,16 +206,21 @@ internal class GuestSession(
     private val _agentLate = MutableStateFlow(false)
     val agentLate: StateFlow<Boolean> = _agentLate.asStateFlow()
 
-    val status: StateFlow<GuestStatus> =
-        combine(
-            combine(state, control.link, stopping, agentLate, control.config) { s, link, stop, late, cfg -> vmPhase(s, link, stop, late, cfg?.hostname) },
-            record
-        ) { phase, rec -> GuestStatus(phase, boots = rec is GuestRecord.Local) }
-            .stateIn(
-                scope,
-                SharingStarted.Eagerly,
-                GuestStatus(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, control.config.value?.hostname), boots = initialRecord is GuestRecord.Local)
-            )
+    /** The agent answered since the guest last started. */
+    private val answered: StateFlow<Boolean> = combine(state, control.link, ::Pair)
+        .scan(false) { before, (s, link) -> s == VmState.Running && (before || link is ControlChannel.Link.Up) }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    private val phase: Flow<VmPhase> = combine(state, control.link, stopping, combine(agentLate, answered, ::Pair), control.config) { s, link, stop, (late, answered), cfg ->
+        vmPhase(s, link, stop, late, answered, cfg?.hostname)
+    }
+
+    val status: StateFlow<GuestStatus> = combine(phase, unset) { phase, unset -> GuestStatus(phase, boots = local, unset) }
+        .stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            GuestStatus(vmPhase(state.value, control.link.value, stopping.value, agentLate.value, answered.value, control.config.value?.hostname), boots = local, unset.value)
+        )
 
     init {
         scope.launch {
@@ -239,7 +250,7 @@ internal class GuestSession(
                     }
                 }
         }
-        if (id == GuestRecord.LOCAL_ID) {
+        if (local) {
             scope.launch {
                 control.config.collect { cfg -> if (cfg != null) onLocalConfig(cfg) }
             }
@@ -247,25 +258,19 @@ internal class GuestSession(
     }
 
     /** Current workspace summary of this host for the shell's overview and host switcher. */
-    fun summary(focusedId: String, watchState: WatchState?): WorkspaceSummary {
-        val rec = record.value
-        val st = status.value
+    fun summary(focusedId: String): WorkspaceSummary {
         val s = strip.strip.value
         val entries = strip.entries.value
         val titles = s.shown.mapNotNull { col -> col.current?.key?.let { k -> entries[k]?.let { it.title.ifEmpty { it.app } } } }
         val attentionCount = s.shown.count { col ->
             col.windows.mapNotNull { it.key }.any { it != s.focusedKey && (it in s.unseen || entries[it]?.attention == true) }
         }
-        val remote = rec as? GuestRecord.Remote
-        val up = state.value.up()
         return WorkspaceSummary(
             id = id,
-            name = rec.name,
-            local = rec is GuestRecord.Local,
-            status = st,
-            connected = up,
-            watched = !up && remote?.watch == true,
-            watchDetail = if (!up && remote != null) watchSummary(watchState) else null,
+            name = record.value.name,
+            local = local,
+            status = status.value,
+            connected = state.value.up(),
             pages = s.shown.size,
             pageTitles = titles,
             attention = attentionCount,
@@ -281,19 +286,10 @@ internal class GuestSession(
 
     private companion object {
         const val TAG = "GuestSession"
-
-        fun watchSummary(state: WatchState?): String? = when (state) {
-            null -> null
-            WatchState.Connecting -> "Watching…"
-            WatchState.Up -> "Watching"
-            is WatchState.Unreachable -> "Unreachable"
-            WatchState.TooOld -> "Agent too old"
-            is WatchState.Failed -> "Watch failed"
-        }
     }
 }
 
-private fun <T> kotlinx.coroutines.flow.Flow<T?>.runningValue(scope: CoroutineScope, initial: T): StateFlow<T> {
+private fun <T> Flow<T?>.runningValue(scope: CoroutineScope, initial: T): StateFlow<T> {
     val state = MutableStateFlow(initial)
     scope.launch { collect { if (it != null) state.value = it } }
     return state.asStateFlow()

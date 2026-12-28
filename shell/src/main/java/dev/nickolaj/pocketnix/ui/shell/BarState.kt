@@ -1,5 +1,6 @@
 package dev.nickolaj.pocketnix.ui.shell
 
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.WindowEntry
 import dev.nickolaj.pocketnix.core.WindowKey
 
@@ -18,8 +19,8 @@ data class BarState(
     val swap: String? = null,
     /** The focused host's name, to stand beside the title; null unless it's one of several that are [stacked]. */
     val host: String? = null,
-    /** Whether [host] is currently connected/running. */
-    val hostConnected: Boolean = false
+    /** [host]'s state. */
+    val light: Light = Light.OFF
 )
 
 /** [entries] are the live windows' of [strip], and [lastUsed] is the title of the page that was used before. */
@@ -30,7 +31,7 @@ fun barState(
     list: Boolean = false,
     lastUsed: String? = strip.lastUsed?.let { pageTitle(entries[strip.keyAt(it)]) },
     host: String? = null,
-    hostConnected: Boolean = false
+    light: Light = Light.OFF
 ): BarState {
     val stops = strip.stops
     val wants = strip.shown.withIndex().mapNotNull { (i, column) -> wanted(strip, entries, column)?.let { i to pageTitle(entries[it]) } }
@@ -43,7 +44,7 @@ fun barState(
         lastUsed = lastUsed != null,
         swap = lastUsed.takeIf { list },
         host = host,
-        hostConnected = hostConnected
+        light = light
     )
 }
 

@@ -8,10 +8,6 @@ data class WorkspaceSummary(
     val status: GuestStatus,
     /** True when this guest has a running/connected engine (even if not focused). */
     val connected: Boolean,
-    /** True when this guest is watched while disconnected. */
-    val watched: Boolean = false,
-    /** Status detail from the watch stream when disconnected and watched; null otherwise. */
-    val watchDetail: String? = null,
     /** Number of open window pages (excluding the launcher). */
     val pages: Int = 0,
     /** Titles of open pages, for compact previews in adjacent overview workspaces. */

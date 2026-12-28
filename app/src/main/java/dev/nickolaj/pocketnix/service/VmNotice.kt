@@ -72,10 +72,4 @@ internal fun hostText(notice: HostNoticeParcel?, name: String?, wake: String?): 
 }
 
 /** [status] in the notification's words. */
-fun notificationText(status: GuestStatus): String = when (val phase = status.phase) {
-    is VmPhase.Running -> status.long
-    VmPhase.AgentLate -> if (status.boots) "Still booting and no agent yet: see the console" else "The agent can't be reached"
-    is VmPhase.Failed -> "Failed: ${phase.message}"
-    is VmPhase.Refused -> "The agent refused: ${phase.reason}"
-    VmPhase.Stopped, VmPhase.Starting, VmPhase.Booting, VmPhase.Stopping -> status.short
-}
+fun notificationText(status: GuestStatus): String = if (status.boots && status.phase == VmPhase.AgentLate) "${status.short}: see the console" else status.withReason

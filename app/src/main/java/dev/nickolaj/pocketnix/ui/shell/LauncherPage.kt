@@ -6,7 +6,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
@@ -161,12 +160,6 @@ private fun GuestLine(
     onStop: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val light = when (header.light) {
-        Light.OFF -> colors.outline
-        Light.BUSY -> colors.primary
-        Light.ON -> colors.primary
-        Light.FAILED -> colors.error
-    }
     val dotAlpha = if (header.light == Light.BUSY && animated) {
         val pulse = rememberInfiniteTransition(label = "guestPulse")
         pulse.animateFloat(
@@ -194,7 +187,7 @@ private fun GuestLine(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(10.dp).alpha(dotAlpha).background(light, CircleShape))
+                    StatusDot(header.light, sizeDp = 10, Modifier.alpha(dotAlpha))
                     Column(Modifier.weight(1f)) {
                         Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
@@ -212,7 +205,7 @@ private fun GuestLine(
                             DropdownMenuItem(
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        StatusDot(ws, sizeDp = 8)
+                                        StatusDot(ws.status.light, sizeDp = 8)
                                         Column(Modifier.weight(1f)) {
                                             Text(ws.name, fontWeight = if (ws.focused) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(workspaceSubtitle(ws), color = colors.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

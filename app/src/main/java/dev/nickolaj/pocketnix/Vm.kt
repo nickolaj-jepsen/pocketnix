@@ -23,6 +23,7 @@ import dev.nickolaj.pocketnix.core.GuestStore
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.Shell
+import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.WindowKey
 import dev.nickolaj.pocketnix.core.WorkspaceSummary
@@ -121,6 +122,9 @@ class Vm internal constructor(
     private val _sessions = MutableStateFlow<Map<String, GuestSession>>(emptyMap())
     internal val sessions: StateFlow<Map<String, GuestSession>> = _sessions.asStateFlow()
 
+    /** [GuestStatus.unset] of the local guest, as [readiness] sees it. */
+    private val localUnset = MutableStateFlow(false)
+
     @Volatile
     private var screenShown = false
 
@@ -188,7 +192,8 @@ class Vm internal constructor(
             appVisible = { AppForeground.process.visible.value },
             startIfReady = { startIfReady(record.id) },
             onAgentUp = ::onSessionAgentUp,
-            onLocalConfig = ::onLocalConfig
+            onLocalConfig = ::onLocalConfig,
+            unset = if (record is GuestRecord.Local) localUnset else MutableStateFlow(false)
         )
         sessionMap[record.id] = s
         _sessions.value = sessionMap.toMap()
@@ -262,7 +267,7 @@ class Vm internal constructor(
                 ?: checkpoints.state.value.work?.let(::workText)
                 ?: outOfReach()
                 ?: "a disk image is on its way to the phone".takeIf { DiskImage.arriving(app) }
-                ?: readiness.local().unmet.takeIf { it.isNotEmpty() }?.joinToString { it.fix }
+                ?: readiness.checkLocal().unmet.takeIf { it.isNotEmpty() }?.joinToString { it.fix }
 
             override suspend fun keep(): Boolean = keeper.keepForJob(world.waits.serviceMs)
         },
@@ -486,7 +491,7 @@ class Vm internal constructor(
     fun startIfReady(id: String): List<Requirement> = if (id == active.guest.value.id) {
         startIfReady()
     } else if (id == GuestRecord.LOCAL_ID) {
-        readiness.local().unmet.also { if (it.isEmpty()) startGuest(id) }
+        readiness.checkLocal().unmet.also { if (it.isEmpty()) startGuest(id) }
     } else {
         startGuest(id)
         emptyList()
@@ -502,7 +507,7 @@ class Vm internal constructor(
         if (!settings.startOnBoot) return false
         // A job may have been quicker, whose VM would go off again.
         jobs.claim()
-        return readiness.local().unmet.isEmpty() && active.startLocal()
+        return readiness.checkLocal().unmet.isEmpty() && active.startLocal()
     }
 
     /** What the app itself does to the local guest's disk now, with its VM off, or null. */
@@ -560,22 +565,19 @@ class Vm internal constructor(
     val activeStrip: StateFlow<StripStore> = _currentSession.map { it.strip }.stateIn(scope, SharingStarted.Eagerly, _currentSession.value.strip)
 
     /** Live workspace summaries for every known guest, in store order, for the shell's vertical overview & host switcher. */
-    val workspaces: StateFlow<List<WorkspaceSummary>> = combine(active.guests, active.guest, _sessions, watches.states) { all, focused, map, watchStates ->
-        Triple(all, focused.id, map to watchStates)
-    }.flatMapLatest { (all, focusedId, pair) ->
-        val (map, watchStates) = pair
+    val workspaces: StateFlow<List<WorkspaceSummary>> = combine(active.guests, active.guest, _sessions, ::Triple).flatMapLatest { (all, focused, map) ->
         val perGuest = all.map { rec ->
             val s = map[rec.id]
             if (s != null) {
                 combine(s.record, s.status, s.state, s.strip.strip, s.strip.entries) { _, _, _, _, _ ->
-                    s.summary(focusedId, watchStates[rec.id])
+                    s.summary(focused.id)
                 }
             } else {
-                flowOf(disconnectedSummary(rec, focusedId, watchStates[rec.id]))
+                flowOf(disconnectedSummary(rec, focused.id))
             }
         }
         if (perGuest.isEmpty()) flowOf(emptyList()) else combine(perGuest) { it.toList() }
-    }.stateIn(scope, SharingStarted.Eagerly, guestStore.guests.value.map { disconnectedSummary(it, guestStore.active.value.id, null) })
+    }.stateIn(scope, SharingStarted.Eagerly, guestStore.guests.value.map { disconnectedSummary(it, guestStore.active.value.id) })
 
     private val diagnostics = DebugDiagnostics(app, settings, console, { control }, { _currentSession.value.parts }, watches) { strip }
 
@@ -603,6 +605,7 @@ class Vm internal constructor(
     }
 
     init {
+        scope.launch { readiness.local.collect { v -> localUnset.value = v is Verdict.CantRunHere || v.unmet.any { it.id == DiskImage.REQUIREMENT } } }
         // Told only on the local guest, to whom it happened: it waits for a process that starts there.
         if (active.guest.value is GuestRecord.Local) diagnostics.tellLimiterKill(scope)
         scope.launch { engines.deaths.filter { it > 0 }.collect { diagnostics.tellLimiterKill(scope, justNow = true) } }
@@ -616,25 +619,9 @@ class Vm internal constructor(
         /** [DiskLock]'s holder for a copy of the disk, beside the engines' ids. */
         const val CHECKPOINT_HOLDER = "checkpoint"
 
-        fun disconnectedSummary(rec: GuestRecord, focusedId: String, watchState: WatchState?): WorkspaceSummary {
-            val remote = rec as? GuestRecord.Remote
-            return WorkspaceSummary(
-                id = rec.id,
-                name = rec.name,
-                local = rec is GuestRecord.Local,
-                status = GuestStatus(dev.nickolaj.pocketnix.core.VmPhase.Stopped, boots = rec is GuestRecord.Local),
-                connected = false,
-                watched = remote?.watch == true,
-                watchDetail = when (watchState) {
-                    null -> null
-                    WatchState.Connecting -> "Watching…"
-                    WatchState.Up -> "Watching"
-                    is WatchState.Unreachable -> "Unreachable"
-                    WatchState.TooOld -> "Agent too old"
-                    is WatchState.Failed -> "Watch failed"
-                },
-                focused = rec.id == focusedId
-            )
+        fun disconnectedSummary(rec: GuestRecord, focusedId: String): WorkspaceSummary {
+            val local = rec is GuestRecord.Local
+            return WorkspaceSummary(rec.id, rec.name, local, GuestStatus(VmPhase.Stopped, boots = local), connected = false, focused = rec.id == focusedId)
         }
     }
 }

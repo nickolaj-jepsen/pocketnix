@@ -16,22 +16,21 @@ import org.junit.Test
 
 /** What each status surface says of a guest the phone boots and of one it only connects to, in every phase. */
 class GuestStatusTest {
-    /** A word each surface has to use for a phase, where the two kinds of guest differ in it or it carries a reason. */
+    /** The word every surface has for a phase, and what the longer texts have to say of it where the word isn't in them. */
     private class Row(val phase: VmPhase, val local: Says, val remote: Says)
 
-    private class Says(val status: String, val notification: String, val tile: String, val splash: String)
-
-    private fun all(word: String) = Says(word, word, word, word)
+    private class Says(val word: String, val splash: String, val reason: String = "")
 
     private val table = listOf(
-        Row(VmPhase.Stopped, Says("Stopped", "Stopped", "Stopped", "VM is stopped"), Says("Stopped", "Stopped", "Stopped", "Not connected to this machine")),
-        Row(VmPhase.Starting, Says("Starting", "Starting", "Starting", "Starting the VM"), all("Connecting")),
-        Row(VmPhase.Booting, Says("Booting", "Booting", "Booting", "Starting the VM"), Says("Waiting for the agent", "Waiting for the agent", "Waiting for the agent", "Connecting")),
-        Row(VmPhase.AgentLate, Says("no agent yet", "the console", "No agent yet", "console shows"), Says("reach the agent", "can't be reached", "No agent yet", "can't be reached")),
-        Row(VmPhase.Running("box"), Says("box", "box", "box", "Foot"), Says("box", "box", "box", "Foot")),
-        Row(VmPhase.Refused("too old"), all("too old"), all("too old")),
-        Row(VmPhase.Stopping, Says("Stopping", "Stopping", "Stopping", "VM is stopping"), Says("Stopping", "Stopping", "Stopping", "Disconnecting")),
-        Row(VmPhase.Failed("no route"), Says("no route", "no route", "Failed", "VM failed: no route"), Says("no route", "no route", "Failed", "no route"))
+        Row(VmPhase.Stopped, Says("Stopped", "VM is stopped"), Says("Disconnected", "Not connected to this machine")),
+        Row(VmPhase.Starting, Says("Starting", "Starting the VM"), Says("Connecting", "Connecting")),
+        Row(VmPhase.Booting, Says("Booting", "Starting the VM"), Says("Connecting", "Connecting")),
+        Row(VmPhase.Lost, Says("Not answering", "console shows"), Says("Connecting", "Connecting")),
+        Row(VmPhase.AgentLate, Says("Not answering", "console shows"), Says("Not answering", "isn't answering")),
+        Row(VmPhase.Running("box"), Says("Running", "Foot"), Says("Connected", "Foot")),
+        Row(VmPhase.Refused("too old"), Says("Refused", "too old", "too old"), Says("Refused", "too old", "too old")),
+        Row(VmPhase.Stopping, Says("Stopping", "VM is stopping"), Says("Disconnecting", "Disconnecting")),
+        Row(VmPhase.Failed("no route"), Says("Failed", "VM failed: no route", "no route"), Says("Failed", "no route", "no route"))
     )
 
     private fun surfaces(s: GuestStatus) = mapOf(
@@ -42,9 +41,16 @@ class GuestStatusTest {
     )
 
     private fun check(phase: VmPhase, boots: Boolean, says: Says) {
-        val want = mapOf("status line" to says.status, "notification" to says.notification, "tile" to says.tile, "splash" to says.splash)
-        val got = surfaces(GuestStatus(phase, boots))
-        for ((surface, word) in want) assertTrue("$surface in $phase, boots=$boots: ${got[surface]}", got.getValue(surface).contains(word))
+        val status = GuestStatus(phase, boots)
+        val where = "$phase, boots=$boots"
+        assertEquals(where, says.word, status.short)
+        assertEquals("tile in $where", says.word, tileSubtitle(status))
+        val got = surfaces(status)
+        for (surface in listOf("status line", "notification")) {
+            val text = got.getValue(surface)
+            assertTrue("$surface in $where: $text", text.startsWith(says.word) && says.reason in text)
+        }
+        assertTrue("splash in $where: ${got["splash"]}", says.splash in got.getValue("splash"))
     }
 
     @Test
@@ -61,6 +67,30 @@ class GuestStatusTest {
             check(row.phase, boots = true, row.local)
             check(row.phase, boots = false, row.remote)
         }
+    }
+
+    @Test
+    fun theStatusLineNamesTheMachineThatRuns() {
+        assertEquals("Running · box", statusText(GuestStatus(VmPhase.Running("box"), boots = true)))
+        assertEquals("Connected · box", statusText(GuestStatus(VmPhase.Running("box"), boots = false)))
+        assertEquals("Running", statusText(GuestStatus(VmPhase.Running(null), boots = true)))
+    }
+
+    @Test
+    fun aVmWithoutADiskIsNotSetUp() {
+        val status = GuestStatus(VmPhase.Stopped, boots = true, unset = true)
+        for ((surface, text) in surfaces(status) - "splash" + ("tile" to tileSubtitle(status))) assertEquals(surface, "Not set up", text)
+    }
+
+    @Test
+    fun oneWordHasOneColour() {
+        val lights = table.flatMap { row -> listOf(true, false).map { GuestStatus(row.phase, it) } }.groupBy({ it.short }, { it.light })
+        for ((word, colours) in lights) assertEquals(word, 1, colours.toSet().size)
+    }
+
+    @Test
+    fun onlyAMachineHasAnAgentToItsOwner() {
+        for (row in table) for ((surface, text) in surfaces(GuestStatus(row.phase, boots = true))) assertFalse("$surface in ${row.phase}: $text", "agent" in text)
     }
 
     @Test
