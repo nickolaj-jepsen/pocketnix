@@ -4,6 +4,7 @@ import dev.nickolaj.pocketnix.ACTION_CONNECT
 import dev.nickolaj.pocketnix.ACTION_CONSOLE
 import dev.nickolaj.pocketnix.ACTION_TRY_AGAIN
 import dev.nickolaj.pocketnix.BANNER_FAILED
+import dev.nickolaj.pocketnix.BANNER_HOST_KEY
 import dev.nickolaj.pocketnix.BANNER_NOT_CONNECTED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
@@ -31,7 +32,7 @@ internal data class LauncherHeader(
     val start: String? = null,
     /** The button that stops it or ends the connection; null for none. */
     val stop: String? = null,
-    /** Why the last start failed. */
+    /** Why the last start failed, unless one of [banners] says it. */
     val failure: String? = null,
     /** What there is to do about [failure] beside the page's own buttons. */
     val failureActions: List<UiAction> = emptyList(),
@@ -90,7 +91,7 @@ internal fun launcherHeader(
         status = when {
             phase is VmPhase.Failed -> if (status.boots) "The VM failed" else "Connecting failed"
             phase == VmPhase.Stopped && listed && !needs -> launcherOff(status)
-            else -> statusText(status)
+            else -> statusText(status, name)
         },
         light = status.light,
         start = start,
@@ -101,7 +102,7 @@ internal fun launcherHeader(
         } else {
             "Disconnect"
         },
-        failure = (phase as? VmPhase.Failed)?.message,
+        failure = (phase as? VmPhase.Failed)?.message?.takeIf { others.none { b -> b.id == BANNER_HOST_KEY } },
         failureActions = failed.flatMap { it.actions },
         banners = others,
         needs = needs,

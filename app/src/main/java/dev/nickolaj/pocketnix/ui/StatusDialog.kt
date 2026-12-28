@@ -51,7 +51,7 @@ internal data class StatusFacts(
 internal fun statusDetails(f: StatusFacts): List<Pair<String, String>> = buildList {
     add("Host" to f.guest.name)
     add("Where" to where(f.guest, f.engineId))
-    add("State" to statusText(f.status))
+    add("State" to statusText(f.status, f.guest.name))
     f.status.failure?.cause?.let { add("Cause" to it) }
     add(
         "Agent" to when (val link = f.link) {

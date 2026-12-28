@@ -78,7 +78,7 @@ class VmPhaseTest {
     @Test
     fun everySurfaceSaysWhyTheAgentRefused() {
         val refused = local(VmPhase.Refused("too old"))
-        assertTrue(statusText(refused).contains("too old"))
+        assertTrue(statusText(refused, "phone").contains("too old"))
         assertTrue(splashStatus("Foot", "phone", refused, true, true, LaunchState.Pending, guiOption = null).text.contains("too old"))
     }
 

@@ -31,10 +31,10 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.CopyButton
 
-/** [status] in one line, for the launcher's page and the status dialog. */
-internal fun statusText(status: GuestStatus): String = when {
+/** [status] of the host [name] in one line beside that name, for the launcher's page and the status dialog. */
+internal fun statusText(status: GuestStatus, name: String): String = when {
     status.light == Light.BUSY -> "${status.short}…"
-    else -> listOfNotNull(status.withReason, (status.phase as? VmPhase.Running)?.host).joinToString(" · ")
+    else -> listOfNotNull(status.withReason, (status.phase as? VmPhase.Running)?.host?.takeUnless { it.equals(name, ignoreCase = true) }).joinToString(" · ")
 }
 
 @Composable

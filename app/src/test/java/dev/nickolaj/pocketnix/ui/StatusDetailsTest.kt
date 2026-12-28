@@ -62,6 +62,7 @@ class StatusDetailsTest {
     fun aRemoteSaysWhereAndHowLongItsConnected() {
         val rows = statusDetails(StatusFacts(desktop, GuestStatus(VmPhase.Running("desktop"), boots = false), "remote", ControlChannel.Link.Up("0.9.0"), agentUpMs = 60_000)).toMap()
         assertEquals("desktop", rows["Host"])
+        assertEquals("which needn't say that again", "Connected", rows["State"])
         assertEquals("alice@10.0.0.2:22 over ssh", rows["Where"])
         assertEquals("1m 0s", rows["Connected for"])
         assertFalse(rows.toString(), "Memory" in rows)

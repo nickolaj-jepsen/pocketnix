@@ -2,6 +2,7 @@ package dev.nickolaj.pocketnix.ui.shell
 
 import dev.nickolaj.pocketnix.BANNER_AGENT_LATE
 import dev.nickolaj.pocketnix.BANNER_FAILED
+import dev.nickolaj.pocketnix.BANNER_HOST_KEY
 import dev.nickolaj.pocketnix.BANNER_NOT_CONNECTED
 import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.GuestStatus
@@ -85,6 +86,7 @@ class LauncherHeaderTest {
     fun aRunningGuestOpensTerminals() {
         val h = header(VmPhase.Running("nixos"))
         assertEquals("Running · nixos", h.status)
+        assertEquals("the name is above it", "Running", header(VmPhase.Running("laptop")).status)
         assertEquals(Light.ON, h.light)
         assertEquals("Stop", h.stop)
         assertNull(h.start)
@@ -143,6 +145,16 @@ class LauncherHeaderTest {
         assertEquals("refused", h.failure)
         assertEquals(listOf("Copy key"), h.failureActions.map { it.label })
         assertEquals(listOf("other"), h.banners.map { it.id })
+    }
+
+    /** Its fingerprint is in the question that Review opens. */
+    @Test
+    fun anUnconfirmedHostKeyIsToldByItsBannerAlone() {
+        val review = Banner(BANNER_HOST_KEY, "This machine's host key needs your confirmation.", listOf(UiAction("Review") {}))
+        val h = header(VmPhase.Failed("10.0.0.2's host key needs confirming: SHA256:abc"), boots = false, banners = listOf(review))
+        assertNull(h.failure)
+        assertEquals(listOf(review), h.banners)
+        assertEquals("Try again", h.start)
     }
 
     @Test

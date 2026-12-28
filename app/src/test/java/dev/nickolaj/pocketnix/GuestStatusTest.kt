@@ -34,7 +34,7 @@ class GuestStatusTest {
     )
 
     private fun surfaces(s: GuestStatus) = mapOf(
-        "status line" to statusText(s),
+        "status line" to statusText(s, "phone"),
         "line" to s.line,
         "tile" to tileSubtitle(s),
         "splash" to splashStatus("Foot", "laptop", s, guiEnabled = true, guiReady = true, LaunchState.Pending, guiOption = null).text
@@ -71,9 +71,9 @@ class GuestStatusTest {
 
     @Test
     fun theStatusLineNamesTheMachineThatRuns() {
-        assertEquals("Running · box", statusText(GuestStatus(VmPhase.Running("box"), boots = true)))
-        assertEquals("Connected · box", statusText(GuestStatus(VmPhase.Running("box"), boots = false)))
-        assertEquals("Running", statusText(GuestStatus(VmPhase.Running(null), boots = true)))
+        assertEquals("Running · box", statusText(GuestStatus(VmPhase.Running("box"), boots = true), "phone"))
+        assertEquals("Connected · box", statusText(GuestStatus(VmPhase.Running("box"), boots = false), "phone"))
+        assertEquals("Running", statusText(GuestStatus(VmPhase.Running(null), boots = true), "phone"))
     }
 
     @Test
