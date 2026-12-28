@@ -3,7 +3,6 @@ package dev.nickolaj.pocketnix.agent
 import java.io.Closeable
 import java.io.File
 import java.net.ServerSocket
-import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
@@ -24,7 +23,10 @@ class TestSshd : Closeable {
     val hostKey = File(dir, "host_ed25519")
     val log = File(dir, "sshd.log")
     val user: String = System.getProperty("user.name")!!
-    val port = ServerSocket(0).use { it.localPort }
+
+    /** Where [start] listens. The first [start] moves it where another process took it meanwhile. */
+    var port = freePort()
+        private set
     private val pidFile = File(dir, "sshd.pid")
     private val authorized = File(dir, "authorized_keys").apply { writeText("") }
     private var proc: Process? = null
@@ -45,6 +47,17 @@ class TestSshd : Closeable {
     /** Listens on [port]; a session's `XDG_RUNTIME_DIR` is [runtimeDir] if given. */
     fun start(runtimeDir: File? = null): TestSshd {
         if (!hostKey.exists()) newHostKey()
+        val first = !log.exists()
+        while (!listens(runtimeDir)) {
+            check(first && "Address already in use" in log.readText()) { "sshd exited: " + log.readText() }
+            log.delete()
+            port = freePort()
+        }
+        return this
+    }
+
+    /** Starts sshd on [port], and returns whether it listens; false once it exited. Another's sshd may answer there, so its own log says. */
+    private fun listens(runtimeDir: File?): Boolean {
         val cfg = File(dir, "sshd_config")
         cfg.writeText(
             """
@@ -69,17 +82,19 @@ class TestSshd : Closeable {
             ${runtimeDir?.let { "SetEnv XDG_RUNTIME_DIR=${it.path}" }.orEmpty()}
             """.trimIndent() + "\n"
         )
+        val logged = log.length()
         // sshd re-execs itself and its sshd-session by absolute path.
         val started = ProcessBuilder(File(bin).absolutePath, "-D", "-e", "-f", cfg.path)
             .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)).start()
         proc = started
         val deadline = System.currentTimeMillis() + START_MS
-        while (runCatching { Socket("127.0.0.1", port).close() }.isFailure) {
-            check(started.isAlive) { "sshd exited: " + log.readText() }
+        fun up() = pidFile.exists() && "Server listening on" in log.readBytes().drop(logged.toInt()).toByteArray().decodeToString()
+        while (!up()) {
+            if (!started.isAlive) return false
             check(System.currentTimeMillis() < deadline) { "sshd didn't listen: " + log.readText() }
             Thread.sleep(POLL_MS)
         }
-        return this
+        return true
     }
 
     /** The processes under sshd, by /proc: this module compiles against Android's JDK, which has no ProcessHandle. */
@@ -133,6 +148,8 @@ class TestSshd : Closeable {
         check(p.waitFor() == 0) { "${command.first()}: $out" }
         return out
     }
+
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
 
     private companion object {
         const val START_MS = 10_000L
