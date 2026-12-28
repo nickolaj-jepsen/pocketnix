@@ -33,6 +33,16 @@ interface TerminalBackend {
     companion object {
         /** A full reset (RIS) and the scrollback's erasure (ED 3), which both engines take. */
         internal val START_OVER = "\u001bc\u001b[3J".toByteArray()
+
+        /**
+         * Readies [model]'s primary screen for a new session below all its text, whatever a program that was cut off left on:
+         * DECSTR, then the modes that ghostty's leaves (mouse, focus, paste and Kitty keys), and the title.
+         */
+        internal fun below(model: TerminalModel): ByteArray {
+            // The cursor may be above some of the text, which a shell's prompt would erase.
+            val row = model.rows(TerminalModel.Screen.ACTIVE).drop(model.scrollbackRows(TerminalModel.Screen.ACTIVE)).indexOfLast { it.text.isNotBlank() } + 1
+            return "\u001b[!p\u001b[?1000;1002;1003;1004;1005;1006;1015;1016;2004l\u001b[=0u\u001b]2;\u0007\u001b[${row}H\r\n[New session]\r\n".toByteArray()
+        }
     }
 
     interface Sink {

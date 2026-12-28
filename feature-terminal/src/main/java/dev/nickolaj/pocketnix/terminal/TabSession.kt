@@ -32,6 +32,7 @@ class TabSession internal constructor(
     private var held: Held? = existing?.let { Held(it, 0) }
     private var lastId = existing.orEmpty()
     private var closed = false
+    private var cut = false
 
     /** The agent's id for the session (`POCKETNIX_TAB`), "" until it answers and once it no longer has the session. */
     val agentId: String get() = synchronized(lock) { stream?.agentTab ?: lastId }
@@ -42,14 +43,30 @@ class TabSession internal constructor(
     /** Whether no stream carries the session and the agent may still hold it, so the next [attach] continues it. */
     val canContinue: Boolean get() = synchronized(lock) { held != null && !closed }
 
+    /** Whether it's over though neither its program ended nor the person closed it: the agent lost it, can't keep one, or never started it. */
+    val cutOff: Boolean get() = synchronized(lock) { cut }
+
     /** The next stream, for the tab's model to run on: the held session's, from the bytes read of it, else a new session's. Null while the agent can't be reached. */
     internal fun attach(): TerminalBackend? {
         val dialer = dialer() ?: return null
         return synchronized(lock) {
             val from = held
             held = null
+            cut = false
             streamDialer = dialer
             PtyBackend(dialer, profile, appVersion, command, from?.tab, from?.read ?: 0, onId, hostName, ::ended).also { stream = it }
+        }
+    }
+
+    /** After a session that was [cutOff], a new one's stream, whose output the tab's [model] shows below what that left. Null as [attach]. */
+    internal fun attachBelow(model: TerminalModel): TerminalBackend? {
+        val next = attach() ?: return null
+        val below = TerminalBackend.below(model)
+        return object : TerminalBackend by next {
+            override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) {
+                sink.onReplay(below, 0, below.size)
+                next.start(columns, rows, cellWidthPixels, cellHeightPixels, sink)
+            }
         }
     }
 
@@ -59,6 +76,7 @@ class TabSession internal constructor(
             stream = null
             lastId = if (end == PtyEnd.Gone) "" else s.agentTab
             held = if (end.kept) Held(s.agentTab, s.received) else null
+            cut = !end.kept && end !is PtyEnd.Exited && end !is PtyEnd.HungUp
             if (closed) takeHeld() else null
         }
         left?.invoke()
@@ -68,6 +86,7 @@ class TabSession internal constructor(
     internal fun gone(): TerminalBackend = synchronized(lock) {
         held = null
         lastId = ""
+        cut = true
         object : TerminalBackend {
             override fun start(columns: Int, rows: Int, cellWidthPixels: Int, cellHeightPixels: Int, sink: TerminalBackend.Sink) = sink.onExit(null, PtyEnd.Gone.text(hostName()))
             override fun write(data: ByteArray, offset: Int, count: Int) = Unit

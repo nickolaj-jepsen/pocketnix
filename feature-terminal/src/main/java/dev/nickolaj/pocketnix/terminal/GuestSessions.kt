@@ -87,7 +87,8 @@ class GuestSessions(
 
     /**
      * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], and a guest left with no
-     * running tab gets a first one, if [firstTab] says so by then. Cancelled, it does nothing more.
+     * running tab gets a first one, if [firstTab] says so by then: the shell used last that was cut off starts again, below
+     * its old text, else a new one opens. Cancelled, it does nothing more.
      */
     fun linkUp(scope: CoroutineScope) {
         // One at a time: two would each give a listed session a tab, or reattach a tab twice.
@@ -131,7 +132,15 @@ class GuestSessions(
 
     // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
     private fun openFirst() {
-        if (firstTab() && !anyRunning()) open(Tab.Kind.Pty(defaultProfile()), null, Origin.First)
+        if (!firstTab() || anyRunning()) return
+        val shell = Tab.Kind.Pty(defaultProfile())
+        // Else each restart of the agent would leave a dead page. No full-screen program's: its text would go with its screen.
+        val left = tabs.open().filter { it.kind == shell && it.ended && it.session?.cutOff == true && !it.model.alternateScreen }.maxByOrNull { it.lastUsed }
+        if (left == null) {
+            open(shell, null, Origin.First)
+        } else {
+            left.session?.attachBelow(left.model)?.let { tabs.resume(left.id, it) }?.let { tabs.onStartedAgain?.invoke(it) }
+        }
     }
 
     private fun anyRunning() = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }

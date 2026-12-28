@@ -21,8 +21,8 @@ class WindowFocusRequests {
     private val _flow = MutableStateFlow<WindowFocusRequest?>(null)
     val flow: StateFlow<WindowFocusRequest?> = _flow.asStateFlow()
 
-    fun request(key: WindowKey, byGuest: Boolean = false, types: Boolean = false) {
-        _flow.update { WindowFocusRequest((it?.seq ?: 0) + 1, key, byGuest, types) }
+    fun request(key: WindowKey, byGuest: Boolean = false, types: Boolean = false, fromLauncher: Boolean = false) {
+        _flow.update { WindowFocusRequest((it?.seq ?: 0) + 1, key, byGuest, types, fromLauncher) }
     }
 }
 

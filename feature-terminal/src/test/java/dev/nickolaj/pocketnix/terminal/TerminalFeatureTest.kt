@@ -282,7 +282,7 @@ class TerminalFeatureTest {
     }
 
     @Test
-    fun aDroppedTabReattachesWhenTheLinkReturnsAndEndsWhenItsSessionIsGone() {
+    fun aDroppedTabReattachesWhenTheLinkReturnsAndStartsAnewWhenItsSessionIsGone() {
         val guest = guest()
         val terminal = feature(guest)
         val attaches = Attaches()
@@ -310,10 +310,12 @@ class TerminalFeatureTest {
         guest.live = emptyList()
         guest.dropControl()
         harness.awaitTrue("the reconnect") { attaches.count.get() == 3 }
-        harness.awaitTrue("the end with the reason") {
+        harness.awaitTrue("the reason") {
             tab.drainOutput()
-            tab.ended && tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyEnd.Gone.text(TabSession.SOME_HOST))
+            tab.model.transcript(TerminalModel.Screen.ACTIVE).contains(PtyEnd.Gone.text(TabSession.SOME_HOST))
         }
+        assertFalse(guest.nextPty().has("tab"))
+        assertSame(tab, harness.onHost { terminal.running().single() })
     }
 
     @Test

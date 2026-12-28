@@ -57,6 +57,9 @@ class Tab(
     /** [TabSession.guest], "" for the console. */
     val host: String get() = session?.guest.orEmpty()
 
+    /** The highest is that of the tab that got the focus last; 0 for one that never had it. */
+    internal var lastUsed = 0L
+
     /** Rang or notified while nobody watched it; cleared when it's shown. */
     @Volatile var attention = false
         internal set
@@ -92,6 +95,9 @@ class Tabs(
 
     /** Called at each [select], with its [types][select]. */
     @Volatile var onSelectTab: ((Tab, types: Boolean) -> Unit)? = null
+
+    /** Called for an ended tab that started again by itself, as the terminal a guest gets once it's up. */
+    @Volatile var onStartedAgain: ((Tab) -> Unit)? = null
 
     /** Screens started and not yet stopped: a new instance's start can come before the old one's stop. */
     private var screensStarted = 0
@@ -181,7 +187,10 @@ class Tabs(
      */
     fun reopen(id: Int, backend: TerminalBackend, session: TabSession? = null): Tab? {
         val old = _tabs.value.firstOrNull { it.id == id }?.takeIf { it.ended } ?: return null
-        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, session, old.origin).apply { userTitle = old.userTitle }
+        val tab = Tab(id, old.kind, model(old.engine, backend), old.engine, session, old.origin).apply {
+            userTitle = old.userTitle
+            lastUsed = old.lastUsed
+        }
         _tabs.update { list -> list.map { if (it === old) tab else it } }
         alerts?.seen(old)
         return tab
@@ -223,9 +232,12 @@ class Tabs(
      */
     fun focusChanged(tabId: Int?) {
         val focused = tabId?.let { id -> _tabs.value.firstOrNull { it.id == id } }
+        focused?.lastUsed = ++uses
         _focused.value = focused?.id ?: NO_TAB
         if (shown) focused?.let(::seen)
     }
+
+    private var uses = 0L
 
     private fun focusedTab(): Tab? = _tabs.value.firstOrNull { it.id == _focused.value }
 

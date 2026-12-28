@@ -244,6 +244,7 @@ class GuestSessionsTest {
         connect(guest)
         val tab = opened(guest)
         lose(tab)
+        firstTab = false
         linkUp()
         harness.awaitTrue("the end with the reason") {
             tab.drainOutput()
@@ -308,8 +309,8 @@ class GuestSessionsTest {
 
         lose(again)
         linkUp()
-        assertFalse("a first tab, not the listed session's", guest.nextPty().has("tab"))
-        assertEquals(2, harness.onHost { ptyTabs() }.size)
+        assertFalse("a new session, not the listed one", guest.nextPty().has("tab"))
+        assertEquals(0, guest.listed.get())
     }
 
     private fun listed(tab: String, profile: String = "shell", command: String = "") = JSONObject().put("tab", tab).put("profile", profile).put("command", command)
@@ -524,30 +525,101 @@ class GuestSessionsTest {
         assertTrue(tab in tabs.all())
     }
 
-    @Test
-    fun aGuestWhoseLostTabsAreGoneGetsAFirstTab() {
-        val before = guest()
-        connect(before)
-        lose(opened(before))
-        val again = guest(tabIds = listOf("s-2"))
+    /** Connects to an agent that came back without the sessions of the one before, and waits for the new shell. */
+    private fun comeBack(again: FakeGuest) {
         harness.control.stop()
         connect(again)
         linkUp()
         assertFalse(again.nextPty().has("tab"))
-        assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
+    }
+
+    private fun awaitShown(tab: Tab, text: String) = harness.awaitTrue("$text in ${tab.id}") {
+        tab.drainOutput()
+        text in tab.model.transcript(TerminalModel.Screen.ACTIVE)
     }
 
     @Test
-    fun aGuestWhoseAgentStoppedKeepingSessionsGetsAFirstTab() {
+    fun theFirstShellTakesThePlaceOfAPageWhoseSessionIsGoneBelowItsText() {
+        val before = guest(output = "old text")
+        connect(before)
+        val tab = opened(before)
+        awaitShown(tab, "old text")
+        lose(tab)
+        comeBack(guest(output = "new prompt", tabIds = listOf("s-2")))
+        awaitShown(tab, "new prompt")
+        assertEquals(listOf(tab), harness.onHost { ptyTabs() })
+        assertTrue(transcript(tab), transcript(tab).indexOf("old text") in 0 until transcript(tab).indexOf("new prompt"))
+        harness.awaitTrue("the new session's id") { tab.agentId == "s-2" }
+    }
+
+    @Test
+    fun onlyTheOneUsedLastStartsAgainByItself() {
+        val before = guest(tabIds = listOf("s-1", "s-2", "s-3"))
+        connect(before)
+        val left = List(3) { opened(before) }
+        harness.onHost { listOf(left[2], left[0], left[1]).forEach { tabs.focusChanged(it.id) } }
+        left.forEach(::lose)
+        val again = guest(tabIds = listOf("s-4"))
+        comeBack(again)
+        assertEquals(left, harness.onHost { ptyTabs() })
+        assertEquals(listOf(left[1]), harness.onHost { ptyTabs().filter { it.model.running } })
+        assertNull("a second shell", again.ptys.poll())
+    }
+
+    @Test
+    fun aGuestWhoseAgentStoppedKeepingSessionsGetsItsShellInPlaceToo() {
         val before = guest()
         connect(before)
-        lose(opened(before))
-        val again = guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1), tabIds = listOf("s-2"))
-        harness.control.stop()
-        connect(again)
-        linkUp()
-        assertFalse(again.nextPty().has("tab"))
+        val tab = opened(before)
+        lose(tab)
+        comeBack(guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1), tabIds = listOf("s-2")))
+        assertEquals(listOf(tab), harness.onHost { ptyTabs() })
+    }
+
+    /** How the tabs came to be once the guest has a shell again, after [leave], which leaves an ended tab. */
+    private fun afterLeaving(leave: (FakeGuest) -> Tab): List<Origin> {
+        val before = guest()
+        connect(before)
+        val tab = leave(before)
+        comeBack(guest(tabIds = listOf("s-2")))
+        assertFalse(tab.model.running)
+        return harness.onHost { ptyTabs().map { it.origin } }
+    }
+
+    @Test
+    fun aPageWhoseProgramEndedKeepsItsPlace() {
+        val left = afterLeaving { guest ->
+            opened(guest).also {
+                harness.onHost { it.model.write(FakeGuest.EXIT) }
+                awaitEnd(it)
+            }
+        }
+        assertEquals(listOf(Origin.User, Origin.First), left)
+    }
+
+    /** It could be anything: nobody asked for it to run again. */
+    @Test
+    fun aPageOfAnotherCommandIsNotStartedAgain() {
+        val left = afterLeaving { guest ->
+            harness.onHost { sessions.open(command = "/bin/deploy") }!!.also {
+                guest.nextPty()
+                harness.awaitTrue("the session's id") { it.agentId.isNotEmpty() }
+                lose(it)
+            }
+        }
+        assertEquals(listOf(Origin.User, Origin.First), left)
+    }
+
+    @Test
+    fun aFullScreenProgramsLastScreenIsLeftAsItIs() {
+        val before = guest(output = "\u001b[?1049hthe editor")
+        connect(before)
+        val tab = opened(before)
+        awaitShown(tab, "the editor")
+        lose(tab)
+        comeBack(guest(tabIds = listOf("s-2")))
         assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
+        assertTrue(transcript(tab), "the editor" in transcript(tab))
     }
 
     /** What follows the tabs takes a running one for someone's use of the guest, as the app's jobs do. */

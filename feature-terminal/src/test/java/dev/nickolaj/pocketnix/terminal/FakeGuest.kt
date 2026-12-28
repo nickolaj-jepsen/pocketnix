@@ -103,6 +103,10 @@ internal class FakeGuest(
                 while (true) {
                     val f = Frames.read(c.input) ?: break
                     if (f.type == Frames.DATA) synchronized(typed) { typed.write(f.payload) }
+                    if (f.type == Frames.DATA && String(f.payload) == EXIT) {
+                        Frames.write(c.output, Frames.EXIT, ByteArray(4))
+                        break
+                    }
                     if (f.type == Frames.CLOSE) {
                         // A close ends the session, so a later list leaves it out.
                         live -= answerWith ?: c.hello.optString("tab")
@@ -131,4 +135,9 @@ internal class FakeGuest(
     fun nextPty(): JSONObject = checkNotNull(ptys.poll(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "no pty stream" }
 
     override fun close() = agent.close()
+
+    companion object {
+        /** Typed at once, it ends the session's program. */
+        const val EXIT = "exit\r"
+    }
 }

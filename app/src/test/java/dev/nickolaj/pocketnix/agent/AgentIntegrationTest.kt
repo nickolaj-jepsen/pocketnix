@@ -681,7 +681,7 @@ class AgentIntegrationTest {
     }
 
     @Test
-    fun aSessionTheAgentNoLongerHasEndsItsTabWithTheReason() {
+    fun aSessionTheAgentNoLongerHasEndsWithTheReasonAndANewOneTakesItsTab() {
         App().use { app ->
             app.start()
             await("the first tab") { app.ptyTabs().isNotEmpty() }
@@ -701,7 +701,10 @@ class AgentIntegrationTest {
             app.harness.running.value = true
 
             await("the reason") { "exit:${PtyEnd.Gone.text(TabSession.SOME_HOST)}" in events.exits() }
-            await("the tab's end again") { app.harness.onHost { !tab.model.running } }
+            await("the new session") { tab.agentId !in listOf("", session) }
+            assertEquals(listOf(tab), app.ptyTabs())
+            app.harness.onHost { app.terminal.debugType(tab.id, "echo again-$((5+6))", true) }
+            await("the new shell") { "again-11" in events.text() }
         }
     }
 }

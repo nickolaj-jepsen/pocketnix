@@ -107,6 +107,24 @@ class TerminalWindowsTest {
     }
 
     @Test
+    fun aTerminalThatStartsAgainByItselfAsksForTheFocusOfTheLauncherAlone() {
+        val guest = guest(listOf("s-1", "s-2"))
+        start(guest)
+        await("the first terminal") { l -> l.entries.any { it.saved == "s-1" } }
+        val tab = harness.onHost { tabs.all().first { it.agentId == "s-1" } }
+        harness.onHost { tab.model.disconnect() }
+        harness.awaitTrue("the lost stream") {
+            tab.drainOutput()
+            tab.ended
+        }
+        assertNull(ui.focusRequests.value)
+        guest.dropControl()
+        val again = await("the new session") { l -> l.entries.any { it.saved == "s-2" } }.entries.single()
+        assertEquals(again.key, ui.focusRequests.value?.key)
+        assertTrue(ui.focusRequests.value!!.fromLauncher)
+    }
+
+    @Test
     fun aListThatFailedIsNotComplete() {
         start(guest().apply { listFails = true })
         assertFalse(await("the first tab") { it.entries.isNotEmpty() }.complete)

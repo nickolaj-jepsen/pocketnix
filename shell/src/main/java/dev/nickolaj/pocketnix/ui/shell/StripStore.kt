@@ -176,6 +176,7 @@ class StripStore(
             if (req.seq == seenRequests[i]) continue
             seenRequests[i] = req.seq
             if (req.key.host != _strip.value.host) continue
+            if (req.fromLauncher && _strip.value.focus != Focus.Launcher) continue
             // Whoever works a window on a monitor from its page here keeps the keys.
             val stays = req.byGuest && _strip.value.focusedKey?.let(_entries.value::get)?.onMonitor == true
             change(if (stays) StripEvent.Mark(req.key) else StripEvent.Go(Target.Window(req.key), if (req.byGuest) By.GUEST else By.USER))

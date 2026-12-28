@@ -191,7 +191,8 @@ An engine registers the same way, in `AppEngines`, implementing `VmEngine` in
   reattaches by itself and continues its terminal from the bytes it has read,
   and a live session no tab shows (after an app restart) gets a tab that starts
   from a reset and replays the output the agent kept; the agent's `sessions`
-  request lists them. Closing a tab says so on the
+  request lists them. A tab whose session the agent lost ends; if none runs then, the shell used
+  last starts again in its tab, below the old text. Closing a tab says so on the
   stream (`FrameClose`), and the agent hangs the session up. With a peer below
   `TerminalReattachVersion`, any end of the stream hangs it up.
 - The app pings a quiet control stream and drops one that stays silent, so a

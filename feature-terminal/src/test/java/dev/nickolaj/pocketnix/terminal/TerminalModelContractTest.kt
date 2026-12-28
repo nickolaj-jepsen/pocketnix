@@ -828,6 +828,28 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         }
     }
 
+    @Test
+    fun aNewSessionBelowACutOffOneInheritsItsTextAlone() {
+        val r = rig(columns = 40, rows = 12)
+        r.output("old-text$ESC]2;editor$BEL$ESC[?1000;1002;1004;1006;2004h$ESC[?1h$ESC[>1u\r\n\r\n\r\nunder-the-cursor$ESC[1;5H")
+        assertTrue("the old program has the mouse", r.model.mouseTracking)
+        r.exit(null, "gone")
+        val next = Backend()
+        assertTrue(r.model.resume(next))
+        val below = TerminalBackend.below(r.model)
+        next.sink.onReplay(below, 0, below.size)
+        val bytes = "$ESC[Jnew-text".toByteArray()
+        next.sink.onOutput(bytes, 0, bytes.size)
+        fixture.pump(r.model)
+        assertEquals(listOf("old-text", "[gone]", "under-the-cursor", "[New session]", "new-text"), r.model.transcript(Screen.ACTIVE).lines().filter { it.isNotBlank() })
+        assertFalse(r.model.mouseTracking)
+        assertTrue("${r.model.title}", r.model.title.isNullOrBlank())
+        r.model.key(KeyEvent.KEYCODE_DPAD_UP)
+        r.model.key(KeyEvent.KEYCODE_ESCAPE)
+        r.model.paste("pasted", submit = false)
+        next.awaitTyped("$ESC[A${ESC}pasted")
+    }
+
     // A throw here is a throw on the main thread, which powers off the VM.
     @Test
     fun garbageDoesntThrow() {

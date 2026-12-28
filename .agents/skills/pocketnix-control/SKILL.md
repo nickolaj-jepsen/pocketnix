@@ -81,7 +81,9 @@ command it rejected there, and `--no-enter` leaves text behind, so the next
 
 ## Reading the state
 
-- A tab's `running=false` means its session ended (shell exited, agent gone).
+- A tab's `running=false` means its session ended (shell exited, agent gone). When an agent comes
+  back without its sessions and no tab runs, the shell used last starts again in its tab, below the
+  old text, so its lines there may be from before.
 - On the state line, `phase=` is what the app's status surfaces show
   (`VmPhase`, from `state=`, `link=` and the app's own flags): wait for
   `phase=Running` rather than reading `state=` and `link=` apart.

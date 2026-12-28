@@ -132,6 +132,7 @@ class TerminalUi(
 
     init {
         tabs.onSelectTab = { tab, types -> focus.request(windowKeyOf(tab, feature.guest.value), types = types) }
+        tabs.onStartedAgain = { tab -> focus.request(windowKeyOf(tab, feature.guest.value), byGuest = true, fromLauncher = true) }
     }
 
     override val focusRequests: StateFlow<WindowFocusRequest?> = focus.flow

@@ -83,6 +83,7 @@ data class WindowList(
 /**
  * A request from a feature to focus [key] in the shell's strip. [byGuest] is true when a guest program asked for it
  * rather than the person. [seq] is monotonic so the same window can be requested twice. The person is about to type in one
- * that [types]: the keyboard comes with it.
+ * that [types]: the keyboard comes with it. One [fromLauncher] holds only while the launcher is in front, as
+ * [Origin.First] does for a new window.
  */
-data class WindowFocusRequest(val seq: Long, val key: WindowKey, val byGuest: Boolean = false, val types: Boolean = false)
+data class WindowFocusRequest(val seq: Long, val key: WindowKey, val byGuest: Boolean = false, val types: Boolean = false, val fromLauncher: Boolean = false)

@@ -275,6 +275,24 @@ class StripStoreTest {
         assertEquals("abc/7", store.front)
     }
 
+    @Test
+    fun aTerminalThatStartedAgainByItselfTakesTheFocusOnlyFromTheLauncher() {
+        val store = store()
+        val tab = onMain { open(Origin.Restored).also { listed(it) } }
+        onMain { shown(7) }
+        await("both windows") { store.row.size == 2 }
+        onMain { store.send(StripEvent.Go(Target.Window(windowKey(7)), By.USER)) }
+        onMain { terminalRequests.request(key(tab), byGuest = true, fromLauncher = true) }
+        onMain { store.catchUp() }
+        assertEquals("abc/7", store.front)
+
+        onMain { store.send(StripEvent.Go(Target.Launcher, By.USER)) }
+        onMain { store.catchUp() }
+        assertNull("a request that came too early", store.front)
+        onMain { terminalRequests.request(key(tab), byGuest = true, fromLauncher = true) }
+        await("the terminal") { store.front == "${tab.id}" }
+    }
+
     private fun StripStore.lands() = onMain { landed(strip.value.focus) }
 
     @Test
