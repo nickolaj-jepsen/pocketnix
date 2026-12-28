@@ -26,6 +26,7 @@ class LaunchStartTest {
         override val state: StateFlow<VmState> = MutableStateFlow(VmState.Stopped)
         override val status: StateFlow<GuestStatus> = MutableStateFlow(GuestStatus(VmPhase.Stopped, boots = true))
         override val guests: StateFlow<List<GuestRecord>> = MutableStateFlow(emptyList())
+        override val hostNames: StateFlow<Map<String, String>> = MutableStateFlow(emptyMap())
         override fun startIfReady() = emptyList<Requirement>()
         override fun activate(id: String) = activates
         override fun switchBlocked(): String? = null

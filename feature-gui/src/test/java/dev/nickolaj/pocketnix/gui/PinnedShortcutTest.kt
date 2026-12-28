@@ -58,11 +58,10 @@ class PinnedShortcutTest {
     }
 
     @Test
-    fun aPinSaysWhichHostItsAppIsOnOnceThereAreSeveral() {
+    fun aPinSaysWhichHostItsAppIsOnWhereThatNeedsTelling() {
         val calculator = AppEntry("org.gnome.Calculator", "Calculator")
-        assertEquals("Calculator on Desk", AppShortcuts.longLabel(calculator, guests.nameIfSeveral("desk")))
-        assertEquals("Calculator on This phone", AppShortcuts.longLabel(calculator, guests.nameIfSeveral(GuestRecord.LOCAL_ID)))
-        assertEquals("Calculator", AppShortcuts.longLabel(calculator, listOf(local).nameIfSeveral(GuestRecord.LOCAL_ID)))
+        assertEquals("Calculator on Desk", AppShortcuts.longLabel(calculator, "Desk"))
+        assertEquals("Calculator", AppShortcuts.longLabel(calculator, null))
     }
 
     @Test

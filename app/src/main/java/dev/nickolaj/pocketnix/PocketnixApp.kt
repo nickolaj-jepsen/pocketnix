@@ -74,6 +74,8 @@ class PocketnixApp :
 
     override val guests: StateFlow<List<GuestRecord>> get() = vm.guests
 
+    override val hostNames: StateFlow<Map<String, String>> get() = vm.hostNames
+
     override fun activate(id: String): Boolean = vm.activate(id)
 
     override fun switchBlocked(): String? = vm.switchBlocked()

@@ -91,6 +91,7 @@ abstract class SessionRig {
         override val state: StateFlow<VmState> get() = error("not asked")
         override val status: StateFlow<GuestStatus> get() = error("not asked")
         override val guests: StateFlow<List<GuestRecord>> get() = error("not asked")
+        override val hostNames: StateFlow<Map<String, String>> get() = error("not asked")
         override fun activate(id: String) = error("not asked")
         override fun switchBlocked() = error("not asked")
     }

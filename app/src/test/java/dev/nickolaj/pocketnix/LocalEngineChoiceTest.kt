@@ -80,6 +80,7 @@ class LocalEngineChoiceTest {
         rig.await("a machine beside it") { hosts() == listOf(GuestRecord.LOCAL_ID, "desk") && !rig.vm.noHost }
         rig.onMain { rig.vm.activate("desk", connect = false) }
         rig.await("the machine alone") { hosts() == listOf("desk") && rig.vm.hosts.value.map { it.id } == listOf("desk") }
+        assertEquals("nothing to tell it from", emptyMap<String, String>(), rig.vm.hostNames.value)
 
         rig.onMain { rig.vm.active.remove("desk") }
         rig.await("back on the VM") { hosts() == listOf(GuestRecord.LOCAL_ID) && rig.vm.noHost }
@@ -95,6 +96,8 @@ class LocalEngineChoiceTest {
         }
         rig.await("both") { rig.vm.workspaces.value.map { it.id to it.status.short } == listOf(GuestRecord.LOCAL_ID to "Not set up", "desk" to "Disconnected") }
         assertFalse(rig.vm.noHost)
+        assertEquals("Desk", rig.vm.hostNames.value["desk"])
+        assertEquals(setOf(GuestRecord.LOCAL_ID, "desk"), rig.vm.hostNames.value.keys)
     }
 
     @Test

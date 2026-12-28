@@ -517,6 +517,9 @@ class Vm internal constructor(
     val hosts: StateFlow<List<GuestRecord>> = combine(active.guests, active.guest, readiness.local, ::choices)
         .stateIn(scope, SharingStarted.Eagerly, choices(active.guests.value, active.guest.value, readiness.local.value))
 
+    override val hostNames: StateFlow<Map<String, String>> = combine(active.guests, readiness.local, ::names)
+        .stateIn(scope, SharingStarted.Eagerly, names(active.guests.value, readiness.local.value))
+
     /** [hosts] holds nothing but a VM that this phone can't run. */
     val noHost: Boolean get() = readiness.local.value is Verdict.CantRunHere && hosts.value.none { it is GuestRecord.Remote }
 
@@ -655,6 +658,9 @@ class Vm internal constructor(
         const val CHECKPOINT_HOLDER = "checkpoint"
 
         fun choices(all: List<GuestRecord>, focused: GuestRecord, local: Verdict): List<GuestRecord> = if (local is Verdict.CantRunHere && focused !is GuestRecord.Local) all.filter { it !is GuestRecord.Local } else all
+
+        fun names(all: List<GuestRecord>, local: Verdict): Map<String, String> = all.filter { it !is GuestRecord.Local || local !is Verdict.CantRunHere }
+            .takeIf { it.size > 1 }.orEmpty().associate { it.id to it.name }
 
         fun disconnectedSummary(rec: GuestRecord, focusedId: String): WorkspaceSummary {
             val local = rec is GuestRecord.Local

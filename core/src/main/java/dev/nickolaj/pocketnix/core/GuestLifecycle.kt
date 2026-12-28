@@ -26,6 +26,9 @@ interface GuestLifecycle {
     /** Every guest; [FeatureHost.guest] is the active one. */
     val guests: StateFlow<List<GuestRecord>>
 
+    /** The [guests]' names by id, for places that have to tell them apart: none while there's only one that this phone can run or reach. */
+    val hostNames: StateFlow<Map<String, String>>
+
     /**
      * Makes guest [id] active, on the main thread: the old guest's tabs and
      * windows end, a local VM keeps running, and a remote connects. False when

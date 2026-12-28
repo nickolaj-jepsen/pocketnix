@@ -26,9 +26,6 @@ const val EXTRA_WINDOW_GUEST = "dev.nickolaj.pocketnix.extra.WINDOW_GUEST"
 /** On the main activity's intent: go to the launcher, which shows what keeps the active guest from opening an app. */
 const val EXTRA_LAUNCHER = "dev.nickolaj.pocketnix.extra.LAUNCHER"
 
-/** Host [id]'s name where it needs telling: null while there's only one. */
-internal fun List<GuestRecord>.nameIfSeveral(id: String): String? = if (size > 1) firstOrNull { it.id == id }?.name else null
-
 /** What Android has of the guest's windows: their tasks, their notifications and the main screen. */
 internal interface WindowTasks {
     /** The user is looking at pocketnix; only then does Android let it start an activity. */
@@ -97,7 +94,7 @@ internal class AndroidWindowTasks(private val app: Context, private val guestId:
             .setSmallIcon(CoreR.drawable.ic_pocketnix)
             .setContentTitle(title)
             .setContentText("Opened a window. Tap to show it.")
-            .setSubText(app.guestLifecycle.guests.value.nameIfSeveral(g))
+            .setSubText(app.guestLifecycle.hostNames.value[g])
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()

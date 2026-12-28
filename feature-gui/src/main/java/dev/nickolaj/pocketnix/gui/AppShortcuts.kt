@@ -105,7 +105,7 @@ class AppShortcuts(private val context: Context, private val catalog: AppCatalog
 
     private fun info(app: AppEntry, id: String, rank: Int): ShortcutInfo = ShortcutInfo.Builder(context, id)
         .setShortLabel(app.label)
-        .setLongLabel(longLabel(app, context.guestLifecycle.guests.value.nameIfSeveral(guest().id)))
+        .setLongLabel(longLabel(app, context.guestLifecycle.hostNames.value[guest().id]))
         .setIcon(icon(app))
         .setIntent(GuiWindowActivity.appIntent(context, app.id, guest = guest().id))
         .setRank(rank)
