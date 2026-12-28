@@ -82,8 +82,8 @@ internal class ServiceKeeper(
             wakeHoldersOf(wake, link is ControlChannel.Link.Up, s == VmState.Running, allowed)
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    /** [JobRunner.hold] as a reason to stay awake, which the local guest's own setting decides; the active guest's tells of a change of it. */
-    private val jobHolder: Flow<String?> = combine(jobs.hold, settings.flow(KnobRegistry.wakeLocks)) { job, _ -> job.takeIf { active.forLocal[KnobRegistry.wakeLocks] } }
+    /** [JobRunner.hold] as a reason to stay awake, which the local guest's own setting decides, whichever guest is active. */
+    private val jobHolder: Flow<String?> = combine(jobs.hold, active.forLocal.flow(KnobRegistry.wakeLocks)) { job, allowed -> job.takeIf { allowed } }
 
     /** Who the phone stays awake for (see [wakeHoldersOf] and [withJob]), or null. */
     val wakeHolders: StateFlow<List<WakeHolder>?> =

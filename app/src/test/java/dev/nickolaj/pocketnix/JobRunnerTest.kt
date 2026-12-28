@@ -591,6 +591,25 @@ class JobRunnerTest {
     }
 
     @Test
+    fun theVmsWakeLocksDecideOnItsJobsBehindARemote() {
+        val rig = rig()
+        rig.toDesk()
+        assertEquals(listOf(3), phone.plans.last().map { it.id })
+        rig.fire()
+        val run = rig.awaitRun()
+        rig.await("the phone kept awake for it") { rig.vm.wakeHolders.value != null }
+
+        rig.onMain { rig.vm.active.forLocal[KnobRegistry.wakeLocks] = false }
+        rig.await("the phone let go") { rig.vm.wakeHolders.value == null }
+
+        agent.state(run.ref, Wire.JOB_DONE)
+        rig.awaitIdle()
+        rig.await("nothing planned") { phone.plans.last().isEmpty() }
+        rig.onMain { rig.vm.active.forLocal[KnobRegistry.wakeLocks] = true }
+        rig.await("a plan again") { phone.plans.last().map { it.id } == listOf(3) }
+    }
+
+    @Test
     fun aRepairOfAWholePlanLeavesItAlone() {
         val rig = rig()
         val plans = phone.plans.size

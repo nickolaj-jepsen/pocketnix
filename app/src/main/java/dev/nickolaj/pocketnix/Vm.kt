@@ -341,7 +341,7 @@ class Vm internal constructor(
             watches.resume()
         }
         scope.launch { settings.flow(KnobRegistry.forceNoAvf).collect { active.followLocalEngine() } }
-        scope.launch { settings.flow(KnobRegistry.wakeLocks).drop(1).collect { jobs.repair() } }
+        scope.launch { active.forLocal.flow(KnobRegistry.wakeLocks).drop(1).collect { jobs.repair() } }
     }
 
     /** Registers [MainActivity]'s screen visibility so the focused session's terminals draw. */
