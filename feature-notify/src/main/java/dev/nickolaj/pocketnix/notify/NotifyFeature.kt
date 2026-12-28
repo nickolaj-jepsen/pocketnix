@@ -6,6 +6,8 @@ import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.Feature
 import dev.nickolaj.pocketnix.core.FeatureHost
+import java.io.Closeable
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -107,6 +109,9 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
     // cancel returns, so [GuestNotices.asks] may still list it. Main thread only.
     private val withdrawn = HashMap<String, MutableSet<Long>>()
 
+    // Called with the guest and id of each question that ends.
+    private val overs = CopyOnWriteArrayList<(String, Long) -> Unit>()
+
     // Single-host attach compatibility: the guest attached via [attach], for [detach] and [events].
     @Volatile private var attachedGuest: String? = null
     private var last: String? = null
@@ -199,7 +204,27 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
 
     private fun takeDown(guest: String, ids: Set<Long>) {
         withdrawn.getOrPut(guest) { mutableSetOf() } += ids
-        for (id in ids) notices.cancel(guest, id)
+        end(guest, ids)
+    }
+
+    private fun end(guest: String, ids: Set<Long>) {
+        for (id in ids) {
+            notices.cancel(guest, id)
+            for (over in overs) over(guest, id)
+        }
+    }
+
+    /** Calls [over] once [guest]'s question [id] takes no answer any more, at once if that is so already. Main thread only. */
+    fun whenOver(guest: String, id: Long, over: () -> Unit): Closeable {
+        // Android may still list one that has just ended. [shown] knows, but not of a guest without a link since the app started.
+        if (id !in notices.asks(guest) || shown[guest]?.contains(id) == false) {
+            over()
+            return Closeable {}
+        }
+        lateinit var listener: (String, Long) -> Unit
+        listener = { g, i -> if (g == guest && i == id && overs.remove(listener)) over() }
+        overs += listener
+        return Closeable { overs -= listener }
     }
 
     /**
@@ -227,8 +252,8 @@ open class NotifyFeature(private val notices: GuestNotices) : Feature {
         val open = (0 until list.length()).mapNotNull { runCatching { GuestNotification.parse(list.getJSONObject(it)) }.getOrNull() }
         val ids = shown.getOrPut(guest) { mutableSetOf() }
         val ended = ids - open.map { it.id }.toSet()
-        for (id in ended) notices.cancel(guest, id)
         ids -= ended
+        end(guest, ended)
         for (n in open) {
             if (!ids.add(n.id)) continue
             withdrawn[guest]?.remove(n.id)

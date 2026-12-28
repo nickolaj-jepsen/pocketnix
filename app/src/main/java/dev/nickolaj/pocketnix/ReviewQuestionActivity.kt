@@ -10,17 +10,23 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import dev.nickolaj.pocketnix.core.Helper
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.notify.GuestNotification
+import dev.nickolaj.pocketnix.notify.NotifyFeature
+import java.io.Closeable
 
 /**
  * A guest's question in full, as even an expanded notification may cut it, and all of its choices. Closed without one,
- * it leaves the question open.
+ * it leaves the question open; it closes by itself once the question is over.
  */
 class ReviewQuestionActivity :
     Activity(),
     Helper {
+    private var watch: Closeable? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val guest = intent.getStringExtra(GUEST) ?: return finish()
@@ -29,8 +35,19 @@ class ReviewQuestionActivity :
         val dialog = AlertDialog.Builder(this)
             .setView(R.layout.review_question)
             .setNegativeButton("Not now", null)
-            .setOnDismissListener { finish() }
-            .show()
+            .setOnDismissListener {
+                // Its own answer ends the question too.
+                watch?.close()
+                finish()
+            }
+            .create()
+        watch = requireFeature<NotifyFeature>().whenOver(guest, id) {
+            Toast.makeText(this, "This question is over: it was answered elsewhere, or $machine stopped asking.", Toast.LENGTH_LONG).show()
+            dialog.dismiss()
+            finish()
+        }
+        if (isFinishing) return
+        dialog.show()
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
             isAllCaps = false
             // Else a keyboard's Enter takes the first choice.
@@ -58,6 +75,11 @@ class ReviewQuestionActivity :
             }
             choices.addView(button)
         }
+    }
+
+    override fun onDestroy() {
+        watch?.close()
+        super.onDestroy()
     }
 
     companion object {

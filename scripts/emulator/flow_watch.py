@@ -265,6 +265,10 @@ def prove(m):
     tap("Allow")
     a = answer(p)
     says("Allow reaches the hook", a and a[0] == 0 and '"behavior":"allow"' in a[1], str(a))
+    p = m.waiting("ask", "--title", "Overtaken?", "--choice", "yes=Yes", "A question its program gives up")
+    soon("one more question shows", lambda: note(tag=tag, title="Overtaken?"), 15)
+    press("Overtaken?", "A question its program gives up"); wait("Not now", True)
+    p.kill(); p.wait(); gone("Not now")
 
     # What doesn't.
     copy_key()

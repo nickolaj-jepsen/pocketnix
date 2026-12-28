@@ -347,6 +347,35 @@ class NotifyFeatureTest {
     }
 
     @Test
+    fun whatShowsAQuestionHearsOfItsEnd() = withWatchedDesk { feature, notices, _, _ ->
+        val over = LinkedBlockingQueue<String>()
+        notices.shade["desk"] = setOf(3, 4, 5)
+        harness.onHost {
+            feature.pushed("desk", asks(3, 4, 5))
+            for (id in 3L..4L) feature.whenOver("desk", id) { over += "desk $id" }
+            feature.whenOver("desk", 5) { over += "closed" }.close()
+            feature.pushed("desk", asks(4))
+        }
+        assertEquals("as when it's answered in the terminal", listOf("desk 3"), over.toList())
+        harness.onHost { feature.unwatch("desk", withdraw = true) }
+        assertEquals("nothing can answer it now", listOf("desk 3", "desk 4"), over.toList())
+    }
+
+    @Test
+    fun aQuestionThatEndedBeforeItWasShownSaysSoAtOnce() = withWatchedDesk { feature, notices, _, _ ->
+        val over = LinkedBlockingQueue<String>()
+        notices.shade["laptop"] = setOf(9)
+        harness.onHost {
+            feature.pushed("desk", asks())
+            // Android may still list it.
+            feature.whenOver("desk", 3) { over += "desk 3" }
+            feature.whenOver("laptop", 8) { over += "laptop 8" }
+            feature.whenOver("laptop", 9) { over += "an earlier process's, which may be open yet" }
+        }
+        assertEquals(listOf("desk 3", "laptop 8"), over.toList())
+    }
+
+    @Test
     fun aWatchThatTookOverKeepsTheQuestions() = withWatchedDesk { feature, notices, asker, _ ->
         asker.connected().push(1)
         assertEquals("ask local 1 Q []", notices.next())
