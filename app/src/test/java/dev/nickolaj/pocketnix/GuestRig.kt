@@ -143,6 +143,8 @@ class FakeLocalEngine(private val agentDialer: AgentDialer, override val id: Str
 class RecordedGrants : UriGrants {
     val released = CopyOnWriteArrayList<String>()
 
+    override fun readOnly(uri: String) = false
+
     override fun release(uri: String) {
         released += uri
     }

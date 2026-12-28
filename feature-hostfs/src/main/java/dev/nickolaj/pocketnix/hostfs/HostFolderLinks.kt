@@ -62,7 +62,7 @@ class HostFolderLinks(
      */
     suspend fun share(link: ControlChannel.Link.Up, dialer: AgentDialer, folders: List<SharedFolder>) = coroutineScope {
         if (!link.serves(Wire.FEATURE_HOST_FS)) {
-            _error.value = "The guest's agent doesn't mount folders."
+            _error.value = "The host's agent doesn't mount folders."
             return@coroutineScope
         }
         val current = synchronized(servers) {

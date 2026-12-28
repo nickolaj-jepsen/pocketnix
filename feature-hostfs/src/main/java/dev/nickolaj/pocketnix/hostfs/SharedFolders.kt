@@ -33,6 +33,9 @@ interface FolderStore {
 
     fun update(folder: SharedFolder, name: String = folder.name, writable: Boolean = folder.writable)
 
+    /** Whether Android gave [folder] for reading alone, so that it can't be made writable. */
+    fun readOnly(folder: SharedFolder): Boolean
+
     fun remove(folder: SharedFolder)
 
     /** Reads the folders again, for the guest that's active now. */
@@ -40,8 +43,11 @@ interface FolderStore {
 }
 
 /** The app's persisted permissions on SAF trees: there is one for a URI, whichever guests share it. */
-fun interface UriGrants {
+interface UriGrants {
     fun release(uri: String)
+
+    /** Whether there is a permission for [uri], and none to write. */
+    fun readOnly(uri: String): Boolean
 }
 
 /** [UriGrants] in Android's persisted permissions. */
@@ -54,6 +60,10 @@ class AndroidGrants(private val context: Context) : UriGrants {
             .recoverCatching { resolver.releasePersistableUriPermission(parsed, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             .onFailure { Log.w("SharedFolders", "releasing $uri: ${it.message}") }
     }
+
+    override fun readOnly(uri: String): Boolean = runCatching {
+        context.contentResolver.persistedUriPermissions.firstOrNull { it.uri == uri.toUri() }?.isWritePermission == false
+    }.getOrDefault(false)
 }
 
 /**
@@ -76,7 +86,8 @@ class SharedFolders(
     private fun load(of: GuestRecord): List<SharedFolder> = runCatching {
         val a = JSONArray(prefs(of).getString(KEY, "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
-            SharedFolder(it.getString("name"), it.getString("uri"), it.optBoolean("writable", true))
+            val uri = it.getString("uri")
+            SharedFolder(it.getString("name"), uri, it.optBoolean("writable", true) && !grants.readOnly(uri))
         }
     }.onFailure { Log.w(TAG, "shared folders: ${it.message}") }.getOrDefault(emptyList())
 
@@ -106,6 +117,8 @@ class SharedFolders(
     override fun update(folder: SharedFolder, name: String, writable: Boolean) {
         save(folders.value.map { if (it == folder) it.copy(name = name, writable = writable) else it })
     }
+
+    override fun readOnly(folder: SharedFolder): Boolean = grants.readOnly(folder.uri)
 
     override fun remove(folder: SharedFolder) {
         save(folders.value - folder)

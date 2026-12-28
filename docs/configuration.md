@@ -276,9 +276,11 @@ notification can cut off part of the command. **Not now** leaves the question op
 
 ## Shared Android folders
 
-Pick folders in the app's settings. They mount in the guest under
+Pick folders under **Shared folders** in Settings. They mount in the guest under
 `hostFolders.mountPoint`.
 
+- The guest can write to a folder unless its switch is off, or Android gave the app read
+  access only.
 - Only the user can enter them, not even root.
 - While the app is gone, operations fail with EIO and the mount stays.
 - No symlinks; permission and owner changes are accepted and ignored.

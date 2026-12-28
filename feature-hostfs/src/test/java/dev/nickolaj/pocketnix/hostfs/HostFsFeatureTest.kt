@@ -61,6 +61,7 @@ class HostFsFeatureTest {
         override fun problem(name: String, except: String?): String? = null
         override fun add(uri: Uri, name: String) = error("not the feature's")
         override fun update(folder: SharedFolder, name: String, writable: Boolean) = error("not the feature's")
+        override fun readOnly(folder: SharedFolder) = error("not the feature's")
         override fun remove(folder: SharedFolder) = error("not the feature's")
         override fun reload() {}
     }
