@@ -10,6 +10,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalSurface
 /** Ghostty's emulator, libghostty-vt, which has no renderer, and [GhosttySurface], which draws it on a Canvas. */
 object GhosttyEngine : TerminalEngine {
     override val id = "ghostty"
+    override val resetErases = true
 
     /** Whether this build carries the native library; without it, nothing else here may be called. */
     val available: Boolean get() = GhosttyNative.available

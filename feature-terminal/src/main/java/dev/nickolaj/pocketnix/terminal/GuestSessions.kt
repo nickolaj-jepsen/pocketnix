@@ -68,6 +68,9 @@ class GuestSessions(
 
     private fun defaultProfile() = control.config.value?.defaultProfile?.takeIf { it.isNotEmpty() } ?: "shell"
 
+    /** Whether a new tab runs [profile] unless told otherwise. Any may be the one while there is no link to say so. */
+    fun isDefault(profile: String): Boolean = control.config.value == null || profile == defaultProfile()
+
     private fun open(kind: Tab.Kind.Pty, existing: String?, origin: Origin): Tab? {
         val session = session(kind, existing)
         return tabs.open(kind, session.attach() ?: return null, session, origin)

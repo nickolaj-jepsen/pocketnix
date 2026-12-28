@@ -38,7 +38,7 @@ commands:
         engine …, gui window …), never a transcript
   close --tab <id>
         close a terminal tab, as Close in its menu does: what still runs in
-        it gets a hangup
+        it ends
   drop
         end every terminal tab's stream as a lost link would, leaving the
         app and the guest running: each tab shows the lost connection, and
@@ -59,7 +59,7 @@ commands:
   rename --tab <id> <title>
         give a terminal tab its own title; "" goes back to the shell's
   reopen --tab <id>
-        start an ended terminal tab again, in its place
+        start an ended terminal tab again, below its old text
   select --tab <id> <r0> <c0> <r1> <c1>
         show the tab and select those cells in its view, inclusive, which
         copies them to the phone's clipboard, and print them; rows count from

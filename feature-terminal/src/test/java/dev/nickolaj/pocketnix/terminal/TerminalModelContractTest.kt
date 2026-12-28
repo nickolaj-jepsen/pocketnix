@@ -614,6 +614,14 @@ class TerminalModelContractTest(private val fixture: Fixture) {
         r.backend.awaitTyped("p$ESC[A")
     }
 
+    @Test
+    fun aResetErasesTheTextWhereItsEngineSaysSo() {
+        val r = rig()
+        r.output("some text\r\n")
+        r.model.reset()
+        assertEquals(fixture.engine.resetErases, "some text" !in r.model.transcript(Screen.ACTIVE))
+    }
+
     // Well over one's bound, with room for an engine that keeps whole pages of it.
     @Test
     fun scrollbackIsBounded() {

@@ -41,7 +41,7 @@ that cross directories.
 ## Settled for the ghostty engine
 
 - It follows desktop Ghostty's default settings where the two engines differ, so these
-  are intended, not bugs: the menu's Reset terminal clears the text, as Ghostty's reset
+  are intended, not bugs: the menu's reset clears the text, as Ghostty's own
   does (Termux keeps it), the cursor blinks, and bold doesn't brighten a colour.
 
 ## Traps in the ghostty view (verified on an API 36 emulator)

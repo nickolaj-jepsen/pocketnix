@@ -28,9 +28,6 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
     var active = false
         private set
 
-    /** The text selected when More… was chosen, until cleared. */
-    var stored: String? = null
-
     private var actionMode: ActionMode? = null
 
     /** Where in the view the toolbar was last placed. */
@@ -137,6 +134,7 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
                     val clipboard = view.context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager?
                     menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, android.R.string.copy).setShowAsAction(show)
                     menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, android.R.string.paste).setEnabled(clipboard?.hasPrimaryClip() == true).setShowAsAction(show)
+                    menu.add(Menu.NONE, ACTION_SHARE, Menu.NONE, R.string.selection_share).setShowAsAction(show)
                     menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, R.string.selection_more).setShowAsAction(show)
                     return true
                 }
@@ -151,6 +149,12 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
                         ACTION_PASTE -> {
                             stop()
                             client.pasteRequested()
+                        }
+
+                        ACTION_SHARE -> {
+                            val text = view.model?.selectionText()
+                            stop()
+                            text?.let(client::share)
                         }
 
                         ACTION_MORE -> more()
@@ -178,7 +182,6 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
     }
 
     private fun more() {
-        stored = view.model?.selectionText()
         val cells = view.grid.selection
         // Under the selection's last row, at its first column; stopped first, or its handles stay over the menu.
         val x = (cells?.startColumn ?: 0) * view.fontWidth
@@ -270,6 +273,7 @@ internal class GhosttySelection(private val view: GhosttyView, private val clien
     private companion object {
         const val ACTION_COPY = 1
         const val ACTION_PASTE = 2
-        const val ACTION_MORE = 3
+        const val ACTION_SHARE = 3
+        const val ACTION_MORE = 4
     }
 }

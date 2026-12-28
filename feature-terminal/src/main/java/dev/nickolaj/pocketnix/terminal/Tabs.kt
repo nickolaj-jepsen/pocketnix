@@ -317,8 +317,12 @@ class Tabs(
         alerts?.alert(tab, watched, shown, title, body)
     }
 
-    /** Types the phone's clipboard into [model] as a paste; false if it can't be read, as outside the foreground, or nothing took it. */
+    /** Whether [pasteClipboard] has something to paste and [model] a program to take it. */
+    fun canPaste(model: TerminalModel): Boolean = model.running && context.getSystemService(ClipboardManager::class.java)?.hasPrimaryClip() == true
+
+    /** Types the phone's clipboard into [model] as a paste, after what its keyboard still composes; false if it can't be read, as outside the foreground, or nothing took it. */
     fun pasteClipboard(model: TerminalModel): Boolean {
+        surfaces.surfaceOf(model)?.settle()
         val cm = context.getSystemService(ClipboardManager::class.java) ?: return false
         val text = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: return false
         return model.paste(text, submit = false)

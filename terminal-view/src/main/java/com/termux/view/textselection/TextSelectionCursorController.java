@@ -1,4 +1,4 @@
-// Modified by the pocketnix project, 2026-12-23: Copy, Paste and More go to the view's client; it can be ended at once, and outlives the view's session.
+// Modified by the pocketnix project, 2026-12-28: Copy, Paste, Share and More go to the view's client; it can be ended at once, and outlives the view's session.
 package com.termux.view.textselection;
 
 import android.content.ClipboardManager;
@@ -33,7 +33,8 @@ public class TextSelectionCursorController implements CursorController {
     private ActionMode mActionMode;
     public final int ACTION_COPY = 1;
     public final int ACTION_PASTE = 2;
-    public final int ACTION_MORE = 3;
+    public final int ACTION_SHARE = 3;
+    public final int ACTION_MORE = 4;
 
     public TextSelectionCursorController(TerminalView terminalView) {
         this.terminalView = terminalView;
@@ -123,6 +124,7 @@ public class TextSelectionCursorController implements CursorController {
                 ClipboardManager clipboard = (ClipboardManager) terminalView.getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                 menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, R.string.copy_text).setShowAsAction(show);
                 menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, R.string.paste_text).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
+                menu.add(Menu.NONE, ACTION_SHARE, Menu.NONE, R.string.share_text).setShowAsAction(show);
                 menu.add(Menu.NONE, ACTION_MORE, Menu.NONE, R.string.text_selection_more);
                 return true;
             }
@@ -148,6 +150,11 @@ public class TextSelectionCursorController implements CursorController {
                     case ACTION_PASTE:
                         terminalView.stopTextSelectionMode();
                         terminalView.mClient.onPasteRequested();
+                        break;
+                    case ACTION_SHARE:
+                        String sharedText = getSelectedText();
+                        terminalView.stopTextSelectionMode();
+                        terminalView.mClient.onShareSelection(sharedText);
                         break;
                     case ACTION_MORE:
                         // We first store the selected text in case TerminalViewClient needs the

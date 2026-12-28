@@ -9,6 +9,7 @@ import dev.nickolaj.pocketnix.terminal.TerminalSurface
 /** The vendored Termux emulator and view. */
 object TermuxEngine : TerminalEngine {
     override val id = "termux"
+    override val resetErases = false
     override val defaultPalette: TerminalPalette get() = termuxDefaultPalette
 
     override fun model(backend: TerminalBackend, scrollbackRows: Int, version: String) = TermuxModel(backend, scrollbackRows, version)

@@ -32,12 +32,6 @@ internal class GhosttySurface(context: Context, client: TerminalSurface.Client) 
 
     override fun hyperlinkAt(x: Float, y: Float): String? = terminal.hyperlinkAt(x, y)
 
-    override val storedSelection: String? get() = terminal.selection.stored
-
-    override fun clearStoredSelection() {
-        terminal.selection.stored = null
-    }
-
     override fun clearSelection(): Boolean = terminal.selection.active.also { terminal.selection.stop() }
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)

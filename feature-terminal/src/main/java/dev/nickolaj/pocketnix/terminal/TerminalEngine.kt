@@ -9,6 +9,9 @@ interface TerminalEngine {
     /** Names it: the `terminal.engine` knob's value, and the contract test's run. */
     val id: String
 
+    /** Whether [TerminalModel.reset] erases the text and the scrollback too. */
+    val resetErases: Boolean
+
     /** The colours a model starts with. */
     val defaultPalette: TerminalPalette
 

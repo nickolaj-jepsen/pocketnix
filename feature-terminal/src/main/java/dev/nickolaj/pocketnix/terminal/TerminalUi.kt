@@ -32,9 +32,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 const val RENAME = "Rename…"
-private const val NEW_TAB = "New tab"
-const val REOPEN = "Reopen"
-const val SHARE_TRANSCRIPT = "Share transcript"
+private const val NEW_TERMINAL = "New terminal"
+private const val MORE = "More"
+private const val SHARE_TRANSCRIPT = "Share transcript"
 const val CLOSE = "Close"
 
 const val MENU_REOPEN_ENDED = "terminal.reopen-ended"
@@ -47,44 +47,79 @@ const val TERMINAL_APP = "pocketnix.terminal"
 /** The console's [WindowKey.id]. */
 private const val CONSOLE_WINDOW = "console"
 
-/**
- * What a terminal tab's menu has whether or not it's focused: the console gets only Share transcript,
- * an [ended] tab also Reopen. Every action runs inside [guard]: a throw on
- * the main thread would kill the app and the VM.
- */
-fun tabMenu(
-    console: Boolean,
-    ended: Boolean,
-    canOpen: Boolean,
-    rename: () -> Unit,
-    newTab: () -> Unit,
-    shareTranscript: () -> Unit,
-    reopen: () -> Unit
-): List<MenuEntry> = buildList {
-    if (ended) add(MenuEntry(REOPEN, REOPEN, enabled = canOpen) { guard("reopening the tab") { reopen() } })
-    if (!console) {
-        add(MenuEntry(RENAME, RENAME) { guard("renaming the tab") { rename() } })
-        add(MenuEntry(NEW_TAB, NEW_TAB, enabled = canOpen) { guard("opening a tab") { newTab() } })
-    }
-    add(MenuEntry(SHARE_TRANSCRIPT, SHARE_TRANSCRIPT) { guard("sharing the transcript") { shareTranscript() } })
-}
+/** How an ended terminal starts again: anew, or with the session that a lost link left running. */
+enum class Again(val label: String) { NEW("Start again"), CONTINUED("Try again") }
 
 /**
- * [tab]'s [tabMenu]; [rename] asks for the new title. Empty when
- * building it fails: it's built during composition, where a throw would kill
- * the app and the VM.
+ * A terminal's ⋮, all but its Close: the way back of one that ended comes first ([again]), a new terminal is of its
+ * [profile], null for the default, and what is needed less is behind More. [tools] are those of the one in front. Every
+ * action runs inside [guard]: a throw on the main thread would kill the app and the VM.
  */
-fun TerminalFeature.tabEntries(tab: Tab, canOpen: Boolean, shareTranscript: (Tab) -> Unit, rename: () -> Unit): List<MenuEntry> = guard("building the tab menu", emptyList()) {
+fun tabMenu(
+    again: Again?,
+    profile: String?,
+    canOpen: Boolean,
+    paste: MenuEntry,
+    links: MenuEntry,
+    tools: List<MenuEntry>,
+    reset: MenuEntry,
+    reopen: () -> Unit,
+    newTerminal: () -> Unit,
+    rename: () -> Unit,
+    shareTranscript: () -> Unit
+): List<MenuEntry> = buildList {
+    if (again != null) add(MenuEntry(again.label, again.label, enabled = canOpen) { guard("reopening the terminal") { reopen() } })
+    add(MenuEntry(NEW_TERMINAL, if (profile == null) NEW_TERMINAL else "$NEW_TERMINAL ($profile)", enabled = canOpen) { guard("opening a terminal") { newTerminal() } })
+    add(paste)
+    add(links)
+    addAll(tools)
+    add(MenuEntry(MORE, MORE, children = listOf(MenuEntry(RENAME, RENAME) { guard("renaming the terminal") { rename() } }, transcriptEntry(shareTranscript), reset)))
+}
+
+/** The console's ⋮, all but its Close: it neither ends nor has a name of its own. */
+fun consoleMenu(tools: List<MenuEntry>, shareTranscript: () -> Unit): List<MenuEntry> = listOf(transcriptEntry(shareTranscript)) + tools
+
+private fun transcriptEntry(share: () -> Unit) = MenuEntry(SHARE_TRANSCRIPT, SHARE_TRANSCRIPT) { guard("sharing the transcript") { share() } }
+
+/**
+ * [tab]'s [tabMenu], or [consoleMenu]; [rename] asks for the new title. Empty
+ * when building it fails: it's built during composition, where a throw would
+ * kill the app and the VM.
+ */
+fun TerminalFeature.tabEntries(tab: Tab, linkUp: Boolean, actions: TerminalActions, tools: List<MenuEntry> = emptyList(), rename: () -> Unit): List<MenuEntry> = guard("building the terminal's menu", emptyList()) {
+    val kind = tab.kind as? Tab.Kind.Pty ?: return@guard consoleMenu(tools) { actions.shareTranscript(tab) }
     tabMenu(
-        console = tab.kind == Tab.Kind.Console,
-        ended = tab.ended,
-        canOpen = canOpen,
+        again = when {
+            !tab.ended -> null
+
+            tab.session?.canContinue != true -> Again.NEW
+
+            // The link's return brings it back too, unless the agent refused then.
+            else -> Again.CONTINUED.takeIf { linkUp }
+        },
+        profile = kind.profile.takeUnless(::isDefaultProfile),
+        canOpen = linkUp,
+        paste = paste(tab),
+        links = links(tab, actions),
+        tools = tools,
+        reset = reset(tab),
+        reopen = { reopenTab(tab.id)?.let { tabs.select(it.id) } },
+        newTerminal = { openTabToType(kind.profile) },
         rename = rename,
-        newTab = { (tab.kind as? Tab.Kind.Pty)?.let { openTabToType(it.profile) } },
-        shareTranscript = { shareTranscript(tab) },
-        reopen = { reopenTab(tab.id)?.let { tabs.select(it.id) } }
+        shareTranscript = { actions.shareTranscript(tab) }
     )
 }
+
+/** [tab]'s [terminalMenu]; [jumpToPrompt] is null for an engine without it. Empty as [tabEntries]. */
+fun TerminalFeature.contextEntries(tab: Tab, actions: TerminalActions, jumpToPrompt: ((Int) -> Unit)?): List<MenuEntry> = guard("building the terminal's menu", emptyList()) {
+    terminalMenu(paste(tab), links(tab, actions), reset(tab), jumpToPrompt)
+}
+
+private fun TerminalFeature.paste(tab: Tab) = pasteEntry(tabs.canPaste(tab.model)) { tabs.pasteClipboard(tab.model) }
+
+private fun links(tab: Tab, actions: TerminalActions) = linksEntry({ actions.links(tab) }, actions::open)
+
+private fun reset(tab: Tab) = resetEntry(tab.engine.resetErases) { tab.model.reset() }
 
 /** The command palette and the composer, which act on the terminal in front. */
 private fun toolEntries(agentUp: Boolean, composerOpen: Boolean, commands: () -> Unit, toggleComposer: () -> Unit) = listOf(
@@ -228,7 +263,7 @@ class TerminalUi(
     private fun windowMenu(tab: Tab): List<MenuEntry> {
         val link = control.link.value
         val tools = if (screen.isFocused(tab.id) && link.servesTerminal()) toolEntries(link is ControlChannel.Link.Up, composerOpen.value, ::openPalette, ::toggleComposerInPage) else emptyList()
-        return tabEntries(tab) + tools + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
+        return tabEntries(tab, tools) + MenuEntry(CLOSE, CLOSE) { closeWindow(tab) }
     }
 
     // A page shows the composer only above the keyboard.
@@ -247,7 +282,7 @@ class TerminalUi(
         else -> " (ended)"
     }
 
-    private fun tabEntries(tab: Tab) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, screen::shareTranscript) {
+    private fun tabEntries(tab: Tab, tools: List<MenuEntry>) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, actions, tools) {
         open.show("terminal.rename") { screen.rename(tab, it) }
     }
 

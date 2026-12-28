@@ -43,11 +43,6 @@ interface TerminalSurface {
     /** The OSC 8 link at view-relative pixels, or null. */
     fun hyperlinkAt(x: Float, y: Float): String?
 
-    /** The text selected when the context menu was asked for, until [clearStoredSelection]. */
-    val storedSelection: String?
-
-    fun clearStoredSelection()
-
     /** Ends the selection being made, without copying it; false when there was none. */
     fun clearSelection(): Boolean
 
@@ -92,6 +87,9 @@ interface TerminalSurface {
 
         /** The user copied [text] from the surface. */
         fun copy(text: String)
+
+        /** The user shares [text] selected in the surface. */
+        fun share(text: String)
 
         /** The user asked to paste, in the surface; never from guest output. */
         fun pasteRequested()

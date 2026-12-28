@@ -211,13 +211,48 @@ class TerminalWindowsTest {
         harness.onHost {
             val page = (one.page as ShellPage).open(ContextWrapper(null), NoHost)
             page.flags(PageFlags(visible = true))
-            assertEquals(listOf("Rename…", "New tab", "Share transcript", "Close"), one.labels())
+            assertEquals(listOf("New terminal", "Paste", "Open link…", "More", "Close"), one.labels())
             page.flags(PageFlags(focused = true, visible = true))
-            assertEquals(listOf("Rename…", "New tab", "Share transcript", "Commands", "Compose", "Close"), one.labels())
-            assertEquals(listOf("Rename…", "New tab", "Share transcript", "Close"), two.labels())
+            assertEquals(listOf("New terminal", "Paste", "Open link…", "Commands", "Compose", "More", "Close"), one.labels())
+            assertEquals(listOf("New terminal", "Paste", "Open link…", "More", "Close"), two.labels())
             page.release()
-            assertEquals(listOf("Rename…", "New tab", "Share transcript", "Close"), one.labels())
+            assertEquals(listOf("New terminal", "Paste", "Open link…", "More", "Close"), one.labels())
         }
+    }
+
+    @Test
+    fun theConsolesMenuSharesItsText() {
+        harness.onHost { tabs.select(tabs.console.id) }
+        val console = await("the console") { it.entries.isNotEmpty() }.entries.single()
+        assertEquals(listOf("Share transcript", "Close"), harness.onHost { console.labels() })
+    }
+
+    @Test
+    fun aTerminalWhoseProgramEndedStartsAgainAndALostOneIsTriedAgain() {
+        twoShells()
+        val (ends, lost) = harness.onHost { listOf("s-1", "s-2").map { id -> tabs.all().first { it.agentId == id } } }
+        harness.onHost {
+            ends.model.write(FakeGuest.EXIT)
+            lost.model.disconnect()
+        }
+        harness.awaitTrue("the ends") { listOf(ends, lost).onEach { it.drainOutput() }.all { it.ended } }
+        val first = list().entries.associate { it.key.id to harness.onHost { it.labels().first() } }
+        assertEquals(mapOf("${ends.id}" to "Start again", "${lost.id}" to "Try again"), first)
+    }
+
+    @Test
+    fun aLostTerminalIsNotTriedAgainWithoutALink() {
+        lost()
+        assertEquals("New terminal", await("its page") { it.entries.isNotEmpty() }.entries.single().let { harness.onHost { it.labels().first() } })
+    }
+
+    @Test
+    fun aNewTerminalFromOneOfAnotherProfileNamesThatProfile() {
+        twoShells()
+        val other = harness.onHost { feature.openTab("claude") }!!
+        val entry = await("its page") { it.entries.size == 3 }.entries.single { it.key.id == "${other.id}" }
+        harness.awaitTrue("the module's default") { harness.control.config.value != null }
+        assertTrue(harness.onHost { "New terminal (claude)" in entry.labels() })
     }
 
     @Test

@@ -120,10 +120,6 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
 
     override fun hyperlinkAt(x: Float, y: Float): String? = terminal.getHyperlinkAt(x, y)
 
-    override val storedSelection: String? get() = terminal.storedSelectedText
-
-    override fun clearStoredSelection() = terminal.unsetStoredSelectedText()
-
     override fun clearSelection(): Boolean = terminal.isSelectingText.also { if (it) terminal.stopTextSelectionMode() }
 
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = terminal.copyCells(startRow, startColumn, endRow, endColumn)
@@ -220,6 +216,8 @@ internal class TermuxSurface(context: Context, private val client: TerminalSurfa
         override fun onContextMenu(x: Float, y: Float) = client.onContextMenu(x, y)
 
         override fun onCopySelection(text: String) = client.copy(text)
+
+        override fun onShareSelection(text: String) = client.share(text)
 
         override fun onPasteRequested() = client.pasteRequested()
 

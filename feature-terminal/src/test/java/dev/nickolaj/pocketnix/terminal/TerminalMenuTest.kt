@@ -1,7 +1,8 @@
 package dev.nickolaj.pocketnix.terminal
 
 import dev.nickolaj.pocketnix.agent.Forward
-import dev.nickolaj.pocketnix.coreui.MenuAction
+import dev.nickolaj.pocketnix.core.MenuEntry
+import dev.nickolaj.pocketnix.coreui.toAction
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -13,35 +14,44 @@ class TerminalMenuTest {
         assertEquals(TapAction.Keyboard, tapAction(null, mouseTracking = false))
     }
 
-    private fun menu(
-        links: List<String> = emptyList(),
-        selection: String? = null,
-        opened: MutableList<String> = mutableListOf(),
-        reset: () -> Unit = {},
-        jumpToPrompt: ((Int) -> Unit)? = null
-    ) = terminalMenu(links, selection, open = { opened += it }, share = {}, shareTranscript = {}, reset = reset, jumpToPrompt = jumpToPrompt)
+    private fun menu(canPaste: Boolean = true, erases: Boolean = false, reset: () -> Unit = {}, jumpToPrompt: ((Int) -> Unit)? = null) = terminalMenu(pasteEntry(canPaste) {}, linksEntry({ emptyList() }) {}, resetEntry(erases, reset), jumpToPrompt)
 
-    private fun List<MenuAction>.entry(label: String) = single { it.label == label }
+    private fun List<MenuEntry>.entry(label: String) = single { it.label == label }
 
     @Test
-    fun entriesWithNothingToActOnAreDisabled() {
-        val items = menu()
-        assertEquals(false, items.entry("Open link…").enabled)
-        assertEquals(false, items.entry("Share selection").enabled)
-        assertEquals(true, items.entry("Share transcript").enabled)
-        assertEquals(true, items.entry("Reset terminal").enabled)
+    fun theMenuHasWhatActsOnTheTextInOrder() {
+        assertEquals(listOf("Paste", "Open link…", "Previous prompt", "Next prompt", "Reset terminal"), menu(jumpToPrompt = {}).map { it.label })
     }
 
     @Test
-    fun openLinkListsEachLinkAndOpensTheOneChosen() {
+    fun pasteIsGreyWithNothingToPaste() {
+        assertEquals(false, menu(canPaste = false).entry("Paste").enabled)
+        assertEquals(true, menu(canPaste = true).entry("Paste").enabled)
+    }
+
+    @Test
+    fun theResetSaysWhereItErasesTheText() {
+        assertEquals("Reset and clear", menu(erases = true).last().label)
+        assertEquals("Reset terminal", menu(erases = false).last().label)
+    }
+
+    @Test
+    fun openLinkListsTheLinksThereAreWhenItOpensAndOpensTheOneChosen() {
         val opened = mutableListOf<String>()
-        val items = menu(links = listOf("https://b.example", "https://a.example"), selection = "picked", opened = opened)
-        val page = items.entry("Open link…")
-        assertEquals(true, page.enabled)
-        assertEquals(listOf("https://b.example", "https://a.example"), page.children.map { it.label })
-        page.children.single { it.label == "https://a.example" }.run()
+        var links = listOf("https://a.example")
+        val entry = linksEntry({ links }) { opened += it }.toAction()
+        links = listOf("https://b.example", "https://a.example")
+        val page = entry.open()
+        assertEquals(links, page.map { it.label })
+        page.single { it.label == "https://a.example" }.run()
         assertEquals(listOf("https://a.example"), opened)
-        assertEquals(true, items.entry("Share selection").enabled)
+    }
+
+    @Test
+    fun openLinkSaysThatThereAreNone() {
+        val entry = linksEntry({ emptyList() }) {}.toAction()
+        assertEquals(true, entry.enabled)
+        assertEquals(listOf("No links" to false), entry.open().map { it.label to it.enabled })
     }
 
     @Test
@@ -51,12 +61,12 @@ class TerminalMenuTest {
         items.entry("Previous prompt").run()
         items.entry("Next prompt").run()
         assertEquals(listOf(-1, 1), jumps)
-        assertEquals(emptyList<MenuAction>(), menu().filter { it.label == "Previous prompt" || it.label == "Next prompt" })
+        assertEquals(emptyList<MenuEntry>(), menu().filter { it.label == "Previous prompt" || it.label == "Next prompt" })
     }
 
     @Test
     fun aThrowingActionDoesNotEscape() {
-        menu(reset = { throw IllegalStateException("boom") }).entry("Reset terminal").run()
+        menu(reset = { throw IllegalStateException("boom") }).last().run()
     }
 
     @Test
@@ -158,7 +168,7 @@ class TerminalMenuTest {
 
         val long = "https://x.example/" + "a".repeat(300)
         val opened = mutableListOf<String>()
-        val entry = menu(links = listOf(long), opened = opened).entry("Open link…").children.single()
+        val entry = linksEntry({ listOf(long) }) { opened += it }.toAction().open().single()
         assertEquals(true, entry.label.length <= MAX_LINK_LABEL)
         entry.run()
         assertEquals(listOf(long), opened)

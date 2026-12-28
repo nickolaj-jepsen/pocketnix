@@ -75,6 +75,12 @@ class TerminalActionsTest {
     }
 
     @Test
+    fun aSelectionIsSharedAsText() {
+        actions.shareSelection("picked")
+        assertEquals(listOf("selection" to "picked"), shared)
+    }
+
+    @Test
     fun theTranscriptSharedIsTheShellsEvenUnderAFullScreenProgram() {
         output("shell-text\r\n$ESC[?1049htui-text")
         actions.shareTranscript(tab)

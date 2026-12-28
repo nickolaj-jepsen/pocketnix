@@ -7,17 +7,19 @@ import android.widget.Toast
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.Forward
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.MenuEntry
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.runSuspendCatching
-import dev.nickolaj.pocketnix.coreui.MenuAction
 import java.net.URI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-const val OPEN_LINK = "Open link…"
-const val SHARE_SELECTION = "Share selection"
-const val RESET_TERMINAL = "Reset terminal"
+private const val PASTE = "Paste"
+private const val OPEN_LINK = "Open link…"
+private const val NO_LINKS = "No links"
+private const val RESET_TERMINAL = "Reset terminal"
+private const val RESET_AND_CLEAR = "Reset and clear"
 const val PREVIOUS_PROMPT = "Previous prompt"
 const val NEXT_PROMPT = "Next prompt"
 
@@ -189,29 +191,34 @@ fun linkList(links: List<LinkAt>): List<String> = links.filter { it.url.length <
 /** [url] shortened in the middle to [MAX_LINK_LABEL] characters, for a menu entry. */
 fun linkLabel(url: String): String = if (url.length <= MAX_LINK_LABEL) url else url.take(MAX_LINK_LABEL / 2) + "…" + url.takeLast(MAX_LINK_LABEL - MAX_LINK_LABEL / 2 - 1)
 
-/**
- * The terminal's context menu: [links] as Open link…'s page, sharing the
- * [selection] More… stored, and, for an engine that offers it, [jumpToPrompt]
- * by one prompt back or on. Every action runs inside [guard]: a throw on the
- * main thread would kill the app and the VM.
- */
-fun terminalMenu(
-    links: List<String>,
-    selection: String?,
-    open: (String) -> Unit,
-    share: (String) -> Unit,
-    shareTranscript: () -> Unit,
-    reset: () -> Unit,
-    jumpToPrompt: ((Int) -> Unit)? = null
-): List<MenuAction> = buildList {
-    add(MenuAction(OPEN_LINK, enabled = links.isNotEmpty(), children = links.map { url -> MenuAction(linkLabel(url)) { guard("opening $url") { open(url) } } }))
-    if (jumpToPrompt != null) {
-        add(MenuAction(PREVIOUS_PROMPT) { guard("jumping to the previous prompt") { jumpToPrompt(-1) } })
-        add(MenuAction(NEXT_PROMPT) { guard("jumping to the next prompt") { jumpToPrompt(1) } })
+/** Paste: the phone's clipboard into the terminal, if it [can]. */
+fun pasteEntry(can: Boolean, paste: () -> Unit) = MenuEntry(PASTE, PASTE, enabled = can) { guard("pasting") { paste() } }
+
+/** Open link…, whose page has the [links] there are when it opens. */
+fun linksEntry(links: () -> List<String>, open: (String) -> Unit) = MenuEntry(
+    OPEN_LINK,
+    OPEN_LINK,
+    page = {
+        links().map { url -> MenuEntry(url, linkLabel(url)) { guard("opening $url") { open(url) } } }
+            .ifEmpty { listOf(MenuEntry(NO_LINKS, NO_LINKS, enabled = false)) }
     }
-    add(MenuAction(SHARE_SELECTION, enabled = !selection.isNullOrEmpty()) { guard("sharing the selection") { selection?.let(share) } })
-    add(MenuAction(SHARE_TRANSCRIPT) { guard("sharing the transcript") { shareTranscript() } })
-    add(MenuAction(RESET_TERMINAL) { guard("resetting the terminal") { reset() } })
+)
+
+/** [TerminalModel.reset], which on some engines [erases] the text. */
+fun resetEntry(erases: Boolean, reset: () -> Unit) = (if (erases) RESET_AND_CLEAR else RESET_TERMINAL).let { MenuEntry(it, it) { guard("resetting the terminal") { reset() } } }
+
+/**
+ * The terminal's context menu, of the entries above and, for an engine that offers it, [jumpToPrompt] by one prompt
+ * back or on. Every action runs inside [guard]: a throw on the main thread would kill the app and the VM.
+ */
+fun terminalMenu(paste: MenuEntry, links: MenuEntry, reset: MenuEntry, jumpToPrompt: ((Int) -> Unit)? = null): List<MenuEntry> = buildList {
+    add(paste)
+    add(links)
+    if (jumpToPrompt != null) {
+        add(MenuEntry(PREVIOUS_PROMPT, PREVIOUS_PROMPT) { guard("jumping to the previous prompt") { jumpToPrompt(-1) } })
+        add(MenuEntry(NEXT_PROMPT, NEXT_PROMPT) { guard("jumping to the next prompt") { jumpToPrompt(1) } })
+    }
+    add(reset)
 }
 
 /** What the terminal's links and shares take from the app's other features. */
@@ -281,8 +288,8 @@ class TerminalActions(
 
     /**
      * [tab]'s Open link… list; inside a full-screen program, its screen's
-     * links come first. Empty when reading the emulator fails: the menu is
-     * built during composition, where a throw would kill the app and the VM.
+     * links come first. It searches the whole scrollback. Empty when reading
+     * the emulator fails.
      */
     fun links(tab: Tab): List<String> = guard("listing links", emptyList()) {
         val model = tab.model
@@ -290,16 +297,8 @@ class TerminalActions(
         screens.flatMap { s -> linkList(plainLinks(model.rows(s), -model.scrollbackRows(s)) + model.hyperlinks(s)) }.distinct().take(MAX_LINKS)
     }
 
-    /** [tab]'s context menu, with the [selection] More… stored; [jumpToPrompt] is null for an engine without it. */
-    fun menu(tab: Tab, selection: String?, jumpToPrompt: ((Int) -> Unit)?): List<MenuAction> = terminalMenu(
-        links(tab),
-        selection,
-        open = ::open,
-        share = { links.shareText(it, name = "selection") },
-        shareTranscript = { shareTranscript(tab) },
-        reset = { tab.model.reset() },
-        jumpToPrompt = jumpToPrompt
-    )
+    /** Shares [text], which was selected in a terminal; nothing for a selection of blanks alone. */
+    fun shareSelection(text: String) = guard("sharing the selection") { if (text.isNotBlank()) links.shareText(text, name = "selection") }
 
     /** Shares [tab]'s scrollback, the shell's even while a full-screen program shows. */
     fun shareTranscript(tab: Tab) = guard("sharing the transcript") {

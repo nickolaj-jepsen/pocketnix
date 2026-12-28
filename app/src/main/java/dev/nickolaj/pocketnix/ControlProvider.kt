@@ -26,6 +26,7 @@ import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.RENAME
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.contextEntries
 import dev.nickolaj.pocketnix.terminal.tabEntries
 import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.Focus
@@ -176,7 +177,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  * - `--method type --arg <tab id> --extra input:s:<text> [--extra enter:b:true]`:
  *   types into an open tab
  * - `--method menu --arg <tab id> [--extra label0:s:<label> [--extra label1:s:…]]`:
- *   the tab's context menu (`TerminalActions.menu`, with no selection), or the
+ *   the tab's context menu (`contextEntries`), or the
  *   page the labels lead to, as `entries`: `<label>\t<enabled|disabled>`
  *   lines; a path ending at an action runs it
  * - `--method window-menu --arg <tab id> [--extra label0:s:<label> …]`: the
@@ -190,8 +191,7 @@ internal fun reopen(terminal: TerminalFeature, id: Int) {
  * - `--method rename --arg <tab id> --extra title:s:<title>`: gives a terminal
  *   tab its user title; an empty one clears it
  * - `--method reopen --arg <tab id>`: starts an ended terminal tab again, and the strip goes to it
- * - `--method close --arg <tab id>`: closes a terminal tab, hanging up
- *   what still runs in it
+ * - `--method close --arg <tab id>`: closes a terminal tab, which ends what runs in it
  * - `--method drop`: ends every terminal tab's stream as a lost link
  *   (`Tabs.disconnectAll`), the app and the guest running on
  * - `--method select --arg <tab id> --extra r0:i:<row> --extra c0:i:<column>
@@ -264,14 +264,14 @@ class ControlProvider : ContentProvider() {
                         val tab = tab(vm, id)
                         // The screen's surface, while it shows this tab, as the menu on the screen offers it.
                         val surface = terminal.tabs.surfaces.surfaceOf(tab.model)?.takeIf { it.jumpsToPrompts }
-                        actions().menu(tab, null, surface?.let { it::jumpToPrompt })
+                        terminal.contextEntries(tab, actions(), surface?.let { it::jumpToPrompt }).map { it.toAction() }
                     }
                 }
 
                 "window-menu" -> {
                     val id = tabId(arg ?: error("window-menu needs a tab id"))
                     var asked = false
-                    menu(out, extras) { terminal.tabEntries(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()::shareTranscript) { asked = true }.map { it.toAction() } }
+                    menu(out, extras) { terminal.tabEntries(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()) { asked = true }.map { it.toAction() } }
                     if (asked) error("$RENAME asks on the screen: use rename")
                 }
 

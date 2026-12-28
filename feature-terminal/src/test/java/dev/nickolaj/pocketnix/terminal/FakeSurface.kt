@@ -65,8 +65,6 @@ internal class FakeSurface(
     }
 
     override fun hyperlinkAt(x: Float, y: Float): String? = null
-    override val storedSelection: String? = null
-    override fun clearStoredSelection() = Unit
     override fun clearSelection() = selecting.also { selecting = false }
     override fun select(startRow: Int, startColumn: Int, endRow: Int, endColumn: Int): String? = null
     override val jumpsToPrompts = false

@@ -84,6 +84,9 @@ internal class TerminalController(
     /** The terminal's context menu is wanted at view-relative pixels: More… on a selection, or a right-click. */
     var onContextMenu: (x: Float, y: Float) -> Unit = { _, _ -> }
 
+    /** The user shares text selected in the terminal. */
+    var onShare: (String) -> Unit = {}
+
     /** Enter in ended tab [id][Tab.id], whose session the agent may still hold: the person wants it back. */
     var onReopen: (id: Int) -> Unit = {}
 
@@ -107,13 +110,6 @@ internal class TerminalController(
         // As [PtyEnd.text] says. A lost tab's program may still run, and closing would end it.
         if (tab.session?.canContinue == true) onReopen(tab.id) else tabs.close(tab.id)
         return true
-    }
-
-    /** The text selected when More… was chosen, until [clearStoredSelection]. */
-    fun storedSelection(): String? = surface?.storedSelection
-
-    fun clearStoredSelection() {
-        surface?.clearStoredSelection()
     }
 
     /** See [TerminalSurface.clearSelection]. */
@@ -336,10 +332,10 @@ internal class TerminalController(
 
         override fun copy(text: String) = context.copyToClipboard(text)
 
+        override fun share(text: String) = onShare(text)
+
         override fun pasteRequested() {
-            val s = surface ?: return
-            s.settle()
-            s.model?.let(tabs::pasteClipboard)
+            surface?.model?.let(tabs::pasteClipboard)
         }
 
         override fun readModifier(modifier: Modifier): Boolean = modifiers.consume(modifier)

@@ -173,7 +173,7 @@ class TerminalControllerTest {
 
     @Test
     fun aPasteFollowsWhatTheKeyboardIsComposing() {
-        val c = controller()
+        val c = controller().apply { visible = true }
         c.show(open())
         val surface = plain.made.single()
         surface.composing = "ls"
@@ -182,6 +182,15 @@ class TerminalControllerTest {
         surface.composing = "ls"
         surface.client!!.pasteRequested()
         assertEquals("lsls", surface.typed.toString())
+    }
+
+    @Test
+    fun textSharedInTheTerminalGoesToThePagesShare() {
+        val shared = mutableListOf<String>()
+        val c = controller().apply { onShare = { shared += it } }
+        c.show(open())
+        plain.made.single().client!!.share("picked")
+        assertEquals(listOf("picked"), shared)
     }
 
     @Test

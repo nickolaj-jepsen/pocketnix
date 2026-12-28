@@ -21,6 +21,7 @@ import dev.nickolaj.pocketnix.coreui.PageHost
 import dev.nickolaj.pocketnix.coreui.PageView
 import dev.nickolaj.pocketnix.coreui.PagedMenu
 import dev.nickolaj.pocketnix.coreui.PocketnixTheme
+import dev.nickolaj.pocketnix.coreui.toAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -75,6 +76,7 @@ internal class TerminalPage(
     init {
         controller.onOpenLink = actions::open
         controller.onContextMenu = { x, y -> guard("the terminal's menu") { openMenu(x.toInt(), y.toInt()) } }
+        controller.onShare = actions::shareSelection
         controller.onReopen = { id -> guard("reopening the terminal") { screen.reopen(id) } }
         controller.onDrawn = ::onDrawn
         controller.takesKeyboard = draft.place::takesKeyboard
@@ -245,7 +247,7 @@ internal class TerminalPage(
         // Built during composition.
         private fun items(): List<MenuAction> = guard("building the terminal's menu", emptyList()) {
             val tab = current() ?: return@guard emptyList()
-            actions.menu(tab, controller.storedSelection(), controller::jumpToPrompt.takeIf { controller.jumpsToPrompts })
+            terminal.contextEntries(tab, actions, controller::jumpToPrompt.takeIf { controller.jumpsToPrompts }).map { it.toAction() }
         }
 
         fun open(x: Int, y: Int) {
@@ -257,7 +259,6 @@ internal class TerminalPage(
 
         fun dismiss() = guard("closing the terminal's menu") {
             open = false
-            controller.clearStoredSelection()
         }
     }
 

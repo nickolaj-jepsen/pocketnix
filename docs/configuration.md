@@ -74,14 +74,16 @@ On the phone:
   open, and a `file` link only when it's this guest's and under
   `files.root`. A `localhost` link whose port a forward maps elsewhere on
   the phone opens on that port.
-- More… on a selection, or a mouse right-click, opens the terminal's menu:
-  Open link… lists the links printed in the tab, hyperlinks or plain URLs,
-  newest first; Share selection; Share transcript (the shell's scrollback,
-  even from inside a full-screen program); and Reset terminal (modes and
-  colours, not the screen).
-- On the ghostty engine that menu and the command palette also offer
-  Previous prompt and Next prompt, which scroll to the prompts a shell
-  marked with OSC 133; without marks they do nothing.
+- Open link… in a terminal's menu lists the links printed in it, hyperlinks or
+  plain URLs, newest first. Behind **More** are Share transcript (the shell's
+  scrollback, even from inside a full-screen program) and the reset: on the
+  ghostty engine Reset and clear, which erases the screen and the scrollback
+  too, and on the Termux engine Reset terminal (modes and colours, not the
+  text).
+- More… on a selection, or a mouse right-click, opens a menu at the text with
+  Paste, Open link… and the reset. On the ghostty engine that menu and the
+  command palette also offer Previous prompt and Next prompt, which scroll to
+  the prompts a shell marked with OSC 133; without marks they do nothing.
 
 ## Sandbox
 

@@ -139,8 +139,6 @@ internal class TerminalPages(
     /** [TerminalUi.reopen]. */
     fun reopen(tab: Int) = ui.reopen(tab)
 
-    fun shareTranscript(tab: Tab) = actions.shareTranscript(tab)
-
     /** What the bar's keys type into [c]. */
     fun keys(c: TerminalController) = PageKeys(c.modifiers, control.config, c::press)
 

@@ -154,6 +154,9 @@ class TerminalFeature(
     /** [openTab] for the person, who is about to type in it. */
     fun openTabToType(profile: String? = null): Tab? = openTab(profile)?.also { tabs.select(it.id, types = true) }
 
+    /** [GuestSessions.isDefault]. */
+    fun isDefaultProfile(profile: String): Boolean = sessions.isDefault(profile)
+
     /** [GuestSessions.ensureTab]. */
     fun ensureTab() = sessions.ensureTab()
 
