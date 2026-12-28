@@ -290,7 +290,7 @@ class AppUi(
             slowBoot = slowToBoot(engine),
             checkpoint = if (checkpoint) ::openCheckpoint else null,
             showConsole = showConsole,
-            bootMenu = vm::restartWithBootMenu,
+            bootMenu = ::askBootMenu,
             reviewHostKey = hostKey::review,
             copySshKey = ::copySshKey,
             start = { vm.start() }.takeIf { verdict.unmet.isEmpty() },
@@ -325,7 +325,7 @@ class AppUi(
             guests = ::showGuests,
             settings = { open.show(MENU_SETTINGS) { dismiss -> ComposeContent { SettingsDialog(vm, dismiss) } } },
             reboot = { confirm("Reboot the guest? Every tab ends. ${closingWindows(windowTitles())}".trim(), "Reboot", destructive = true, yes = vm::reboot) },
-            restartBootMenu = { confirm("Restart into the boot menu? This stops the guest at once, without shutting it down.", "Restart", destructive = true, yes = vm::restartWithBootMenu) },
+            restartBootMenu = ::askBootMenu,
             startBootMenu = { vm.start(bootMenu = true) },
             openCheckpoint = ::openCheckpoint
         )
@@ -402,6 +402,14 @@ class AppUi(
         val taken = vm.checkpoints.state.value.taken ?: return
         confirm(question(checkpointTime(taken.at)), confirmLabel, destructive, yes)
     }
+
+    /** Restarts the VM into its boot menu once the person has said yes: it isn't shut down for that. */
+    private fun askBootMenu() = confirm(
+        "Restart into the boot menu? This stops the VM at once, without shutting it down. Every terminal ends. ${closingWindows(windowTitles())}".trim(),
+        "Restart",
+        destructive = true,
+        yes = vm::restartWithBootMenu
+    )
 
     /** Stops the active guest, asking [Vm.stopQuestion] first, if there is one. */
     fun askStop() {
