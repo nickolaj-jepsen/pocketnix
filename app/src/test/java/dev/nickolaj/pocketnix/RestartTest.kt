@@ -24,7 +24,8 @@ class RestartTest {
         files.deleteRecursively()
     }
 
-    private fun VmRig.entry(id: String) = vm.ui.menuEntries.value.single { it.id == id }
+    // The menu follows the VM a moment later.
+    private fun VmRig.entry(id: String) = vm.ui.menuEntries.value.singleOrNull { it.id == id }
 
     private fun VmRig.asked() = vm.ui.dialogs.value.map { it.id }
 
@@ -40,7 +41,8 @@ class RestartTest {
             rig.await("the banner's question") { rig.asked().size == 1 }
             val question = rig.asked()
             rig.onMain { rig.vm.ui.dialogs.value.single().dismiss() }
-            rig.onMain { rig.entry(MENU_RESTART_BOOT_MENU).run() }
+            rig.await("the menu's way") { rig.entry(MENU_RESTART_BOOT_MENU) != null }
+            rig.onMain { rig.entry(MENU_RESTART_BOOT_MENU)!!.run() }
             rig.await("the menu's question") { rig.asked() == question }
             assertEquals(0, rig.local.forceStops)
             assertEquals(VmState.Running, rig.local.state.value)
@@ -61,11 +63,11 @@ class RestartTest {
         agent.use {
             VmRig(files, agent.dialer).use { rig ->
                 rig.boot()
-                rig.await("the reboot of an idle guest") { rig.entry(MENU_REBOOT).enabled }
+                rig.await("the reboot of an idle guest") { rig.entry(MENU_REBOOT)?.enabled == true }
                 updates("switching")
-                rig.await("the switch") { !rig.entry(MENU_REBOOT).enabled }
+                rig.await("the switch") { rig.entry(MENU_REBOOT)?.enabled == false }
                 updates("idle")
-                rig.await("its end") { rig.entry(MENU_REBOOT).enabled }
+                rig.await("its end") { rig.entry(MENU_REBOOT)?.enabled == true }
             }
         }
     }
