@@ -185,6 +185,9 @@ internal interface AppFeatureHost {
     val unattendedJob: Boolean
     val disk: StateFlow<List<Requirement>>
     fun setupNote(): String?
+
+    /** Starts or connects the guest, if it can. */
+    fun connect()
     fun reboot()
 }
 
@@ -253,7 +256,7 @@ internal class AppFeatures(
         listOf(KnobRegistry.textSize, KnobRegistry.keepScreenOn, KnobRegistry.terminalEngine),
         guestId = { guest().id },
         actions = terminalActions,
-        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, host.capabilities) },
+        uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, host.capabilities, host::connect) },
         firstTab = { guest() !is GuestRecord.Local || !host.unattendedJob },
         hostName = { guest().name }
     )

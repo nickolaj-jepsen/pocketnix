@@ -22,6 +22,7 @@ import java.nio.file.Files
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import org.junit.After
@@ -59,7 +60,10 @@ class TerminalWindowsTest {
     )
 
     @Volatile private var undoMs = 60_000L
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { 1f }, { undoMs }) }
+
+    /** How often the person's wish for a terminal had its machine connected. */
+    private val connects = AtomicInteger()
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { connects.incrementAndGet() }, { 1f }, { undoMs }) }
 
     @After
     fun tearDown() {
@@ -532,10 +536,23 @@ class TerminalWindowsTest {
     }
 
     @Test
-    fun reopeningALostTerminalOfAMachineOutOfReachKeepsIt() {
+    fun reopeningALostTerminalOfAMachineThatIsOffConnectsIt() {
         val tab = lost()
-        capabilities.value = EngineCapabilities.REMOTE
         harness.onHost { ui.reopen(tab.id) }
+        assertEquals(1, connects.get())
+        assertTrue(tab in tabs.all())
+        assertTrue(tab.session!!.canContinue)
+    }
+
+    /** It is dialled again by itself. */
+    @Test
+    fun reopeningALostTerminalOfAMachineOutOfReachKeepsIt() {
+        val tab = terminalOf(guest())
+        harness.control.stop()
+        harness.onHost { tab.model.disconnect() }
+        awaitLost(tab)
+        harness.onHost { ui.reopen(tab.id) }
+        assertEquals(0, connects.get())
         assertTrue(tab in tabs.all())
         assertTrue(tab.session!!.canContinue)
     }

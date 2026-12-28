@@ -125,6 +125,10 @@ internal class GuestSession(
 
         override fun setupNote(): String? = vmHost.setupNote()
 
+        override fun connect() {
+            startIfReady()
+        }
+
         override fun reboot() = this@GuestSession.reboot()
     }
 

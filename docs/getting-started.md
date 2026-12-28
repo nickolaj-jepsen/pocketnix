@@ -332,7 +332,7 @@ Several hosts can be up at once, the phone's VM among them. Tap one under Hosts,
 to go to it: the terminals and windows of the one you leave stay, and it stays
 connected ([The shell](gui.md#the-shell) has the quicker ways between them). On a remote,
 Disconnect only closes the app's connection: what runs in its terminals goes on, and they
-come back when you connect again, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
+come back when you connect again, as Enter in one of them does too, unless `pocketnix.remote.terminal.detachedTimeout` ended them first.
 Its [page](gui.md#a-hosts-page) has no Reboot, boot menu, console or System and updates, which
 are the phone's VM's. On a phone that can't run a VM, Hosts has your machines alone
 once you're on one.

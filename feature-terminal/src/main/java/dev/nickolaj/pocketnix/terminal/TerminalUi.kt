@@ -153,6 +153,8 @@ class TerminalUi(
     private val actions: TerminalActions,
     /** The active engine's. */
     private val capabilities: StateFlow<EngineCapabilities>,
+    /** Starts or connects the active guest, which is off or on its way up. */
+    private val connect: () -> Unit,
     density: (Context) -> Float = { it.resources.displayMetrics.density },
     /** How long a closed terminal can come back, in ms. */
     private val undoMs: () -> Long = actions::undoMs
@@ -180,14 +182,21 @@ class TerminalUi(
     }
 
     /**
-     * The person wants tab [id] back, whose session the agent may still hold. While the link is down it waits: with the
-     * link every such tab comes back by itself.
+     * The person wants tab [id] back, whose session the agent may still hold. While the link is down it waits, and a
+     * machine that is off is connected: with the link every such tab comes back by itself.
      */
     fun reopen(id: Int) {
         val up = control.link.value is ControlChannel.Link.Up
         when {
             up && feature.reopenTab(id) != null -> {}
+
             tabs.all().any { it.id == id && it.over } -> tabs.close(id)
+
+            !feature.guestRuns -> {
+                connect()
+                actions.connecting()
+            }
+
             else -> actions.unreachable()
         }
     }
