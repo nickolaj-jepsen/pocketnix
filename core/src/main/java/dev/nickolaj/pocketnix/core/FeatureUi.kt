@@ -25,8 +25,10 @@ interface FeatureUi {
     val undo: StateFlow<UndoOffer?>
 }
 
-/** A labelled action; [run] is called on the main thread. */
-data class UiAction(val label: String, val run: () -> Unit)
+/** A labelled action; [run] is called on the main thread. One that [copies] is seen by nothing but its button, which says that it did. */
+data class UiAction(val label: String, val copies: Boolean, val run: () -> Unit) {
+    constructor(label: String, run: () -> Unit) : this(label, copies = false, run)
+}
 
 /** Says in [text] what was done, which [undo], called on the main thread, takes back. One that came too late does nothing. */
 class UndoOffer(val text: String, val undo: () -> Unit)

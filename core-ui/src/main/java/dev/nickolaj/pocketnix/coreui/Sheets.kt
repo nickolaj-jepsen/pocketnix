@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -155,7 +157,7 @@ private const val COPIED_FEEDBACK_MS = 1500L
 
 /** A text button that briefly flips to "Copied" with a check mark after [onCopy] runs. */
 @Composable
-fun CopyButton(label: String = "Copy", enabled: Boolean = true, onCopy: () -> Unit) {
+fun CopyButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = MaterialTheme.colorScheme.primary, onCopy: () -> Unit) {
     var copied by remember { mutableStateOf(false) }
     var seq by remember { mutableIntStateOf(0) }
     LaunchedEffect(seq) {
@@ -164,16 +166,17 @@ fun CopyButton(label: String = "Copy", enabled: Boolean = true, onCopy: () -> Un
         delay(COPIED_FEEDBACK_MS)
         copied = false
     }
-    val tint = MaterialTheme.colorScheme.primary
     TextButton(
         enabled = enabled,
         onClick = {
             onCopy()
             seq++
-        }
+        },
+        modifier = modifier,
+        colors = ButtonDefaults.textButtonColors(contentColor = color)
     ) {
         if (copied) {
-            Canvas(Modifier.size(16.dp)) { checkGlyph(tint) }
+            Canvas(Modifier.size(16.dp)) { checkGlyph(color) }
             Spacer(Modifier.width(4.dp))
             Text("Copied")
         } else {

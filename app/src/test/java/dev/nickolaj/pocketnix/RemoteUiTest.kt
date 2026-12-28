@@ -248,6 +248,7 @@ class RemoteUiTest {
         val refused = banners(VmPhase.Failed("x"), remote, RemoteSignals(keyRefused = true)).single()
         assertEquals(BANNER_FAILED, refused.id)
         assertEquals(listOf("Copy key"), refused.actions.map { it.label })
+        assertTrue("nothing else shows that it copied", refused.actions.single().copies)
         assertTrue("an unreachable machine has no use for it", banners(VmPhase.Failed("x"), remote).single().actions.isEmpty())
     }
 

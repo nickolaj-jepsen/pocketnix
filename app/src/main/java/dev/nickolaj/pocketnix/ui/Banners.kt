@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -25,8 +26,10 @@ import dev.nickolaj.pocketnix.core.Banner
 import dev.nickolaj.pocketnix.core.BannerTone
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.Light
+import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.guard
+import dev.nickolaj.pocketnix.coreui.CopyButton
 
 /** [status] in one line, for the launcher's page and the status dialog. */
 internal fun statusText(status: GuestStatus): String = when {
@@ -56,8 +59,7 @@ internal fun BannerLine(b: Banner, elevation: Dp = 0.dp) {
             Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = announced.padding(horizontal = 14.dp, vertical = 10.dp))
             return@Surface
         }
-        val btnColors = ButtonDefaults.textButtonColors(contentColor = actionColor)
-        val buttons: @Composable () -> Unit = { for (a in b.actions) TextButton(onClick = { guard(a.label) { a.run() } }, colors = btnColors) { Text(a.label) } }
+        val buttons: @Composable () -> Unit = { for (a in b.actions) ActionButton(a, actionColor) }
         if (b.actions.size > BUTTONS_BESIDE) {
             Column(announced.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.padding(end = 6.dp))
@@ -69,6 +71,17 @@ internal fun BannerLine(b: Banner, elevation: Dp = 0.dp) {
             Text(b.text, style = textStyle, maxLines = b.maxLines, overflow = overflow, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
             buttons()
         }
+    }
+}
+
+/** [action]'s text button, in [color]. */
+@Composable
+internal fun ActionButton(action: UiAction, color: Color, modifier: Modifier = Modifier) {
+    val run = { guard(action.label) { action.run() } }
+    if (action.copies) {
+        CopyButton(action.label, modifier = modifier, color = color, onCopy = run)
+    } else {
+        TextButton(run, modifier, colors = ButtonDefaults.textButtonColors(contentColor = color)) { Text(action.label) }
     }
 }
 

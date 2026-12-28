@@ -75,6 +75,7 @@ import dev.nickolaj.pocketnix.gui.pinApp
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.ui.ActionButton
 import dev.nickolaj.pocketnix.ui.BannerLine
 import dev.nickolaj.pocketnix.ui.GuestNeeds
 
@@ -259,7 +260,7 @@ private fun GuestActions(header: LauncherHeader, animated: Boolean, onStart: () 
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.errorContainer) {
             Column {
                 Text(it, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), fontSize = 15.sp, lineHeight = 21.sp)
-                for (a in header.failureActions) FailureButton(a, Modifier.align(Alignment.End).padding(end = 8.dp))
+                for (a in header.failureActions) ActionButton(a, LocalContentColor.current, Modifier.align(Alignment.End).padding(end = 8.dp))
             }
         }
     }
@@ -274,11 +275,6 @@ private fun GuestActions(header: LauncherHeader, animated: Boolean, onStart: () 
         if (console != null && showsConsole) BigButton("Console", Modifier.weight(1f), { terminalGlyph(it) }, quiet = true, onClick = console)
         if (stop != null) BigButton(stop, Modifier.weight(1f), { powerGlyph(it) }, quiet = true, onClick = onStop)
     }
-}
-
-@Composable
-private fun FailureButton(action: UiAction, modifier: Modifier) {
-    TextButton({ guard("launcher: ${action.label}") { action.run() } }, modifier, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(action.label) }
 }
 
 /** An endless bar, still while nobody sees it: this page is composed behind the others too. */
