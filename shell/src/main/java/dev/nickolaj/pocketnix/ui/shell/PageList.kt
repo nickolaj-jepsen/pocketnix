@@ -314,7 +314,7 @@ private fun EndedLine(count: Int, canStart: Boolean, actions: PageListActions) {
     Row(Modifier.fillMaxWidth().heightIn(min = LINE_HEIGHT).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$count ended", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         TextButton({ guard("pages: start the ended") { actions.startEnded() } }, enabled = canStart) { Text("Start all again") }
-        TextButton({ guard("pages: close the ended") { actions.closeEnded() } }) { Text("Close all") }
+        TextButton({ guard("pages: close the ended") { actions.closeEnded() } }) { Text("Close ended") }
     }
 }
 

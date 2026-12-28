@@ -109,11 +109,11 @@ internal fun PaletteDialog(terminal: TerminalFeature, control: ControlChannel, c
                         TextField(
                             value = query,
                             onValueChange = { query = it },
-                            placeholder = { Text("Filter actions, snippets and history") },
+                            placeholder = { Text("Search commands") },
                             leadingIcon = { Canvas(Modifier.size(20.dp)) { searchGlyph(colors.onSurfaceVariant) } },
                             trailingIcon = if (query.isNotEmpty()) {
                                 {
-                                    IconButton({ query = "" }, Modifier.semantics { contentDescription = "Clear filter" }) {
+                                    IconButton({ query = "" }, Modifier.semantics { contentDescription = "Clear the search" }) {
                                         Canvas(Modifier.size(18.dp)) { closeGlyph(colors.onSurfaceVariant) }
                                     }
                                 }
