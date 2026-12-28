@@ -32,6 +32,8 @@ class GuestSessions(
     /** The active guest's id: whose agent a close is owed to. */
     private val guestId: () -> String,
     private val idleAnswerMs: Long = IDLE_ANSWER_MS,
+    /** [TabSession.hostName] of the active guest. */
+    private val hostName: () -> String = { TabSession.SOME_HOST },
     /** Whether a guest left with no running tab gets one, asked each time; after a no, [ensureTab] is the caller's. */
     private val firstTab: () -> Boolean = { true }
 ) {
@@ -58,7 +60,7 @@ class GuestSessions(
 
     private fun session(kind: Tab.Kind.Pty, existing: String? = null): TabSession {
         val guest = guestId()
-        return TabSession(guest, kind.profile, kind.command, appVersion, ::reachable, { dialer, tab, read -> owed.close(guest, dialer, tab, read) }, existing, tabs::idKnown)
+        return TabSession(guest, kind.profile, kind.command, appVersion, ::reachable, { dialer, tab, read -> owed.close(guest, dialer, tab, read) }, existing, tabs::idKnown, hostName)
     }
 
     /** A new tab running [profile], or [command] when set; null while the agent can't be reached. */

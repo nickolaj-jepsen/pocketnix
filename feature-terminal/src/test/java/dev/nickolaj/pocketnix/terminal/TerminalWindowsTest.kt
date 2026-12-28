@@ -355,7 +355,48 @@ class TerminalWindowsTest {
 
     private fun lost(): Tab {
         val held = TabSession("A", "shell", null, "test", { null }, { _, _, _ -> }, existing = "s-1")
-        return harness.onHost { tabs.open(Tab.Kind.Pty("shell"), QuietBackend(), held) }
+        val backend = QuietBackend()
+        return harness.onHost {
+            tabs.open(Tab.Kind.Pty("shell"), backend, held).also {
+                backend.sink.onExit(null, "lost")
+                it.drainOutput()
+            }
+        }
+    }
+
+    private fun close(tab: Tab) = await("its page") { l -> l.entries.any { it.key.id == "${tab.id}" } }.entries.single { it.key.id == "${tab.id}" }.let { harness.onHost { it.close!!() } }
+
+    @Test
+    fun closingALostTerminalWhoseProgramMayStillRunAsks() {
+        val tab = lost()
+        close(tab)
+        assertEquals(1, harness.onHost { ui.dialogs.value.size })
+        assertTrue(tab in tabs.all())
+        assertTrue(tab.session!!.canContinue)
+    }
+
+    @Test
+    fun theQuestionNamesTheHostOnlyOfALostTerminal() {
+        assertTrue("workstation" in closeQuestion("vim", lostHost = "workstation"))
+        assertFalse("null" in closeQuestion("vim", lostHost = null))
+    }
+
+    @Test
+    fun closingALostTerminalOfAStoppedVmDoesNotAsk() {
+        val tab = lost()
+        capabilities.value = EngineCapabilities.REMOTE.copy(localDisk = true)
+        close(tab)
+        assertEquals(0, harness.onHost { ui.dialogs.value.size })
+        assertFalse(tab in tabs.all())
+    }
+
+    @Test
+    fun closingATerminalWhoseSessionIsGoneDoesNotAsk() {
+        val tab = lost()
+        harness.onHost { tabs.resume(tab.id, tab.session!!.gone()) }
+        close(tab)
+        assertEquals(0, harness.onHost { ui.dialogs.value.size })
+        assertFalse(tab in tabs.all())
     }
 
     @Test

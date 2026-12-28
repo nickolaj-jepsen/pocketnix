@@ -58,13 +58,15 @@ class TerminalFeature(
     /** Whether the guest may get its first tab unasked, for [GuestSessions]; [ensureTab] when that becomes true. */
     firstTab: () -> Boolean = { true },
     /** How long [idle] waits for the agent, in ms. */
-    idleAnswerMs: Long = GuestSessions.IDLE_ANSWER_MS
+    idleAnswerMs: Long = GuestSessions.IDLE_ANSWER_MS,
+    /** The active guest's name, for [GuestSessions]. */
+    hostName: () -> String = { TabSession.SOME_HOST }
 ) : Feature,
     GuestScoped {
     override val id = Wire.FEATURE_TERMINAL
 
     /** The tabs' sessions in the guest. */
-    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId, idleAnswerMs, firstTab)
+    private val sessions = GuestSessions(tabs, control, dialer, appVersion, guestId, idleAnswerMs, hostName, firstTab)
 
     /** [GuestSessions.restored]. */
     val restored: StateFlow<Boolean> get() = sessions.restored

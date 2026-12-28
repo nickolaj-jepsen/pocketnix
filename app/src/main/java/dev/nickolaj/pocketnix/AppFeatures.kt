@@ -259,7 +259,8 @@ internal class AppFeatures(
         guestId = { guest().id },
         actions = terminalActions,
         uiOf = { f -> TerminalUi(f, control, scope, TerminalSettings(settings, KnobRegistry.textSize, KnobRegistry.keepScreenOn), terminalActions, host.capabilities) },
-        firstTab = { guest() !is GuestRecord.Local || !host.unattendedJob }
+        firstTab = { guest() !is GuestRecord.Local || !host.unattendedJob },
+        hostName = { guest().name }
     )
     internal val audio = AudioFeature(GuestAudio(appVersion), KnobRegistry.audio)
     private val forward = ForwardFeature(PortForwards(appVersion), OfferNotifications(app), scope, registry = portRegistry)

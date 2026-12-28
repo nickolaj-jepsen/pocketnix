@@ -102,6 +102,9 @@ fun terminalMenuEntries(
     if (terminal) add(MenuEntry(MENU_REOPEN_ENDED, "Reopen ended tabs", enabled = endedTabs && agentUp, run = reopenEnded))
 }
 
+/** Asks whether to close terminal [title], which runs, or whose stream to [lostHost] was lost. */
+internal fun closeQuestion(title: String, lostHost: String?): String = "Close $title? " + if (lostHost == null) "What runs in it gets a hangup." else "It may still run on $lostHost, and ends there too."
+
 /**
  * The terminal's part of the main screen: its tabs and their dialogs. Tabs
  * and their windows outlive the link, as the tabs run on their own streams.
@@ -148,13 +151,13 @@ class TerminalUi(
         val up = control.link.value is ControlChannel.Link.Up
         when {
             up && feature.reopenTab(id) != null -> {}
-
-            // A VM's sessions end with it.
-            capabilities.value.localDisk && !feature.guestRuns -> tabs.close(id)
-
+            vmIsOff -> tabs.close(id)
             else -> actions.unreachable()
         }
     }
+
+    // A VM's sessions end with it.
+    private val vmIsOff: Boolean get() = capabilities.value.localDisk && !feature.guestRuns
 
     /** No page is left, and the next one starts with the keys alone. */
     fun closeComposer() {
@@ -251,8 +254,11 @@ class TerminalUi(
     // The tabs whose close waits for the agent.
     private val asking = HashSet<Int>()
 
+    // Its stream was lost, not its program: closing it ends that at the next link.
+    private fun runsOn(tab: Tab) = !tab.model.running && tab.session?.canContinue == true && !vmIsOff
+
     private fun close(tab: Tab) {
-        if (!tab.model.running) return tabs.close(tab.id)
+        if (!tab.model.running) return if (runsOn(tab)) confirmClose(tab) else tabs.close(tab.id)
         if (!asking.add(tab.id)) return
         scope.launch {
             val idle = try {
@@ -264,12 +270,8 @@ class TerminalUi(
             guard("closing the terminal") {
                 when {
                     tab !in tabs.all() -> {}
-
-                    // One whose link dropped meanwhile may still be busy in the guest.
-                    !tab.model.running && (idle || tab.session?.canContinue != true) -> tabs.close(tab.id)
-
+                    !tab.model.running && (idle || !runsOn(tab)) -> tabs.close(tab.id)
                     idle -> closeSoon(tab)
-
                     else -> confirmClose(tab)
                 }
             }
@@ -299,8 +301,9 @@ class TerminalUi(
     }
 
     private fun confirmClose(tab: Tab) {
+        val question = closeQuestion(tab.title, tab.session?.takeIf { runsOn(tab) }?.hostName?.invoke())
         open.show("terminal.close") { dismiss ->
-            ComposeContent { ConfirmDialog("Close ${tab.title}? What runs in it gets a hangup.", dismiss, confirmLabel = "Close", destructive = true) { tabs.close(tab.id) } }
+            ComposeContent { ConfirmDialog(question, dismiss, confirmLabel = "Close", destructive = true) { tabs.close(tab.id) } }
         }
     }
 }

@@ -19,7 +19,9 @@ class TabSession internal constructor(
     /** A session the agent already runs, for the tab to show from its kept output's start; null to start one. */
     existing: String? = null,
     /** Told when [agentId] is known; on the stream's thread. */
-    private val onId: () -> Unit = {}
+    private val onId: () -> Unit = {},
+    /** What the person calls the guest; from any thread. */
+    val hostName: () -> String = { SOME_HOST }
 ) {
     private class Held(val tab: String, val read: Long)
 
@@ -88,5 +90,10 @@ class TabSession internal constructor(
         val d = streamDialer ?: return null
         held = null
         return { endHeld(d, h.tab, h.read) }
+    }
+
+    companion object {
+        /** A guest's name where it isn't known. */
+        const val SOME_HOST = "the host"
     }
 }
