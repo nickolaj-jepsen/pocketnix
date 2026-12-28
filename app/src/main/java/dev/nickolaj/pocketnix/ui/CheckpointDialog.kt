@@ -24,10 +24,12 @@ import dev.nickolaj.pocketnix.coreui.megabytes
 import dev.nickolaj.pocketnix.gui.closingWindows
 import dev.nickolaj.pocketnix.workText
 import java.io.IOException
+import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.flow.StateFlow
 
 /** What the dialog says and offers. */
@@ -70,13 +72,15 @@ internal fun restoreQuestion(at: String, choices: Boolean, up: Boolean, windows:
     "The VM shuts down for it and starts again. Every terminal ends. ${closingWindows(windows)}".trim().takeIf { up }
 ).joinToString(" ")
 
-/** When a checkpoint was made, [at] ms since the epoch: the time, with the day unless that's today's. */
+/** When a checkpoint was made, [at] ms since the epoch: the time, with the date unless that's today's. */
 internal fun checkpointTime(at: Long): String = checkpointTime(at, System.currentTimeMillis(), ZoneId.systemDefault(), Locale.getDefault())
 
 internal fun checkpointTime(at: Long, now: Long, zone: ZoneId, locale: Locale): String {
-    val then = Instant.ofEpochMilli(at).atZone(zone)
-    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    return DateTimeFormatter.ofPattern(if (then.toLocalDate() == today) "HH:mm" else "d MMM HH:mm", locale).format(then)
+    fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    // java.text's formats follow the phone's 24-hour setting, java.time's don't.
+    val format = if (day(at) == day(now)) DateFormat.getTimeInstance(DateFormat.SHORT, locale) else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale)
+    format.timeZone = TimeZone.getTimeZone(zone)
+    return format.format(Date(at))
 }
 
 /** Makes the checkpoint, or ends it: [onRestore] and [onDelete] ask before they do. [onBack] is as [FullScreenSheet] has it. */

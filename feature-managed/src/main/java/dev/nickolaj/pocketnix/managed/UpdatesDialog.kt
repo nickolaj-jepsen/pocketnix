@@ -255,10 +255,10 @@ private fun GenerationRow(g: Generation, enabled: Boolean, onSwitch: () -> Unit)
                 if (g.booted) StatusBadge("booted", colors.surfaceContainerHighest, colors.onSurfaceVariant)
             }
             Text(
-                listOfNotNull(g.label, generationTime(g)).joinToString(" · "),
+                listOfNotNull(generationTime(g), g.label).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

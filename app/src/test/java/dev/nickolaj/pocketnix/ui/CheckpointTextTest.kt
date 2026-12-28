@@ -72,11 +72,15 @@ class CheckpointTextTest {
     }
 
     @Test
-    fun anotherDaysTimeHasItsDate() {
+    fun aTimeIsInThePhonesClockAndAnotherDaysHasItsDate() {
         val utc = ZoneId.of("UTC")
         // 2026-12-17 14:02 and 23:59, and 2026-12-18 00:01.
         val at = 1_797_516_120_000
-        assertEquals("14:02", checkpointTime(at, 1_797_551_940_000, utc, Locale.US))
-        assertEquals("17 Dec 14:02", checkpointTime(at, 1_797_552_060_000, utc, Locale.US))
+        val sameDay = 1_797_551_940_000
+        assertEquals("14:02", checkpointTime(at, sameDay, utc, Locale.UK))
+        // The space before PM is a narrow one in some versions.
+        assertTrue(checkpointTime(at, sameDay, utc, Locale.US).matches(Regex("2:02.PM")))
+        val nextDays = checkpointTime(at, 1_797_552_060_000, utc, Locale.UK)
+        assertTrue(nextDays, "17/12" in nextDays && "14:02" in nextDays)
     }
 }
