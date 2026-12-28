@@ -27,7 +27,7 @@ internal fun connectFailure(record: GuestRecord.Remote, e: IOException, again: S
     else -> reason(e).let { LinkFailure("Can't reach ${nameAndAddress(record)}: $it", it, systemWords(e).takeIf { words -> words != it }) }
 }
 
-private fun nameAndAddress(record: GuestRecord.Remote): String = "${record.host}:${record.port}".let { if (it == record.name) it else "${record.name} at $it" }
+private fun nameAndAddress(record: GuestRecord.Remote): String = "${record.host}:${record.port}".let { if (record.name == it || record.name == record.host) it else "${record.name} at $it" }
 
 /** Why a watch, which asks nobody about a host key, ends at a refusal of [record]'s. */
 internal fun watchRefusal(record: GuestRecord.Remote, e: HostKeyRefused): LinkFailure {

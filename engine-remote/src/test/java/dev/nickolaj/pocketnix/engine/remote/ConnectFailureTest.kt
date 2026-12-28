@@ -43,11 +43,12 @@ class ConnectFailureTest {
         assertNull("told already", f.cause)
     }
 
-    /** What a machine is called until someone names it. */
+    /** The first is what a machine is called until someone names it. */
     @Test
     fun anAddressForANameIsSaidOnce() {
-        val f = connectFailure(desk.copy(name = "10.0.2.2:2397"), SocketTimeoutException("timed out"))
-        assertEquals("Can't reach 10.0.2.2:2397: no answer", f.message)
+        for (name in listOf("10.0.2.2:2397", "10.0.2.2")) {
+            assertEquals("Can't reach 10.0.2.2:2397: no answer", connectFailure(desk.copy(name = name), SocketTimeoutException("timed out")).message)
+        }
     }
 
     /** Two machines can share an address, and even a port one after the other. */
