@@ -32,12 +32,13 @@ object PendingUploads {
         val kept = File(dir(context, guest), id)
         if (!copy.renameTo(kept)) copy.copyTo(kept, overwrite = true).also { copy.delete() }
         File(dir(context, guest), "$id.path").writeText(path)
-        notify(context, "Couldn't save ${path.substringAfterLast('/')} in the guest", "Kept a copy; it's saved when the VM is back.")
+        notify(context, GuestDocumentsProvider.docId(guest.id, path), "Couldn't save ${path.substringAfterLast('/')} in the guest", "Kept a copy; it's saved when the VM is back.")
     }
 
-    /** Uploads what's pending for [guest], through its [files]; returns how many went through. Blocks. */
-    fun retry(context: Context, guest: GuestRecord, files: GuestFiles): Int {
-        var done = 0
+    /** Uploads what's pending for [guest], through its [files]; returns the files that have nothing left to save. Blocks. */
+    fun retry(context: Context, guest: GuestRecord, files: GuestFiles): Set<String> {
+        val saved = mutableSetOf<String>()
+        val left = mutableSetOf<String>()
         for (target in dir(context, guest).listFiles { f -> f.name.endsWith(".path") }.orEmpty()) {
             val data = File(target.path.removeSuffix(".path"))
             val path = target.readText()
@@ -45,23 +46,28 @@ object PendingUploads {
                 data.inputStream().use { input -> files.write(path, data.length()).use { input.copyTo(it, GuestFiles.COPY_BUFFER) } }
                 data.delete()
                 target.delete()
-                done++
+                saved += path
             } catch (e: Exception) {
                 Log.w(TAG, "upload $path: ${e.message}")
+                left += path
             }
         }
-        if (done > 0) notify(context, "Saved $done file${if (done > 1) "s" else ""} in the guest", "Edits kept while the VM was away are in place now.")
+        val done = saved - left
+        // Null only in JVM tests.
+        val manager: NotificationManager? = context.getSystemService(NotificationManager::class.java)
+        for (path in done) manager?.cancel(GuestDocumentsProvider.docId(guest.id, path), NOTIFICATION)
+        if (done.isNotEmpty()) notify(context, GuestDocumentsProvider.docId(guest.id, ""), "Saved ${done.size} file${if (done.size > 1) "s" else ""} in the guest", "Edits kept while the VM was away are in place now.")
         return done
     }
 
-    /** Posts the file provider's save notice (one at a time). */
-    fun notify(context: Context, title: String, text: String) {
+    /** Posts the file provider's save notice about [documentId], in place of its last. */
+    fun notify(context: Context, documentId: String, title: String, text: String) {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val n = Notification.Builder(context, GUEST_CHANNEL)
             .setSmallIcon(R.drawable.ic_pocketnix)
             .setContentTitle(title)
             .setContentText(text)
             .build()
-        context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, n)
+        context.getSystemService(NotificationManager::class.java).notify(documentId, NOTIFICATION, n)
     }
 }

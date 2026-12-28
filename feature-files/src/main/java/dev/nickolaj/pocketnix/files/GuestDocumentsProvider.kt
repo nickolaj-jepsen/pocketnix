@@ -191,7 +191,7 @@ class GuestDocumentsProvider : DocumentsProvider() {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "commit $documentId", e)
-                PendingUploads.notify(ctx, "Couldn't save ${documentId.substringAfterLast('/')} in the guest", "The guest lost the changes; save again.")
+                PendingUploads.notify(ctx, documentId, "Couldn't save ${documentId.substringAfterLast('/')} in the guest", "The guest lost the changes; save again.")
             } finally {
                 thread.quitSafely()
             }
