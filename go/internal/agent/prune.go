@@ -47,7 +47,7 @@ func (u *Updater) PruneAfterBoot(ctx context.Context, delay time.Duration, marke
 }
 
 // Reclaim prunes, collects garbage, hard-links the store's identical files
-// and trims, in the background: what the app's Reclaim button does.
+// and trims, in the background: what the app's Free up space does.
 func (u *Updater) Reclaim() error {
 	return u.start(protocol.UpdateCleaning, func(c UpdatesConfig) error { return u.prune(c, pruneReclaim) })
 }

@@ -50,7 +50,7 @@ class ControlActivity : Activity() {
                 requireFeature<ManagedFeature>().install(Selections.forNewGuest(intent.getStringExtra(EXTRA_USER).orEmpty(), services(intent))) { vm.start() }
             }
 
-            // Debug builds: what Configure and the launcher do; results show in `pocketnix control dump`.
+            // Debug builds: what the managed guest's sheets and the launcher do; results show in `pocketnix control dump`.
             ACTION_MANAGED -> if (BuildConfig.DEBUG) managed(intent)
 
             // Debug builds: the add form and its fingerprint prompt, for `--es host … --es user … [--ei port …] [--ez trust true]`.

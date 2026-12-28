@@ -56,7 +56,6 @@ import dev.nickolaj.pocketnix.hostfs.SafFolder
 import dev.nickolaj.pocketnix.hostfs.SharedFolders
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
-import dev.nickolaj.pocketnix.managed.MENU_UPDATE
 import dev.nickolaj.pocketnix.managed.MENU_UPDATES
 import dev.nickolaj.pocketnix.managed.ManagedDialog
 import dev.nickolaj.pocketnix.managed.ManagedFeature
@@ -97,7 +96,6 @@ internal val mainUiOrder = MainUiOrder(
 )
 
 private val MENU_ORDER = listOf(
-    MENU_UPDATE,
     MENU_STATUS,
     MENU_CONSOLE,
     MENU_UPDATES,
@@ -276,8 +274,8 @@ internal class AppFeatures(
             DiskImage.REQUIREMENT,
             host.capabilities,
             ManagedScreens(
-                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { host.reboot() }, dismiss) } },
-                configure = { dismiss -> ComposeContent { ManagedDialog(dismiss) } },
+                updates = { dismiss -> ComposeContent { UpdatesDialog(hostFeature.source.state, { rebootQuestion(windowTitles()) }, { host.reboot() }, dismiss) } },
+                configure = { dismiss -> ComposeContent { ManagedDialog(hostFeature.source.state, dismiss) } },
                 setup = setupForm
             )
         )

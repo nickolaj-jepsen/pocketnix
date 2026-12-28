@@ -18,8 +18,10 @@ import dev.nickolaj.pocketnix.core.runSuspendCatching
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,8 +30,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,6 +65,15 @@ interface ManagedPhone {
     fun freeGb(): Int
 }
 
+/** What the app has the agent do to a guest's system because someone asked for it. */
+enum class Work {
+    /** [ManagedStore.selections]. */
+    CHOICES,
+    UPDATE,
+    SWITCH,
+    PACKAGES
+}
+
 /**
  * A guest the app manages (pocketnix.guest.managed): set up from the
  * release's base image, brought in line with [store] each time it connects,
@@ -77,7 +90,7 @@ class ManagedFeature(
     knobValues: KnobValues,
     /** Where debug builds take the release's files from instead of GitHub ([Release.url]). */
     releaseUrl: Knob<String>,
-    /** Outlives the attaches: setups run here. */
+    /** Outlives the attaches and the sheets: setups run here, and what a sheet starts. */
     private val scope: CoroutineScope,
     /** Builds its part of the main screen; null for none. */
     uiOf: ((ManagedFeature) -> FeatureUi)? = null
@@ -105,10 +118,43 @@ class ManagedFeature(
     private val _setup = MutableStateFlow<Setup>(Setup.Idle)
     val setup: StateFlow<Setup> = _setup.asStateFlow()
 
-    private val _syncError = MutableStateFlow<String?>(null)
+    /** What [store] holds, as of the last change this feature made to it. */
+    data class Choices(
+        val selections: Selections?,
+        /** [ManagedStore.rebuildPending]. */
+        val waiting: Boolean,
+        val packages: Set<String>
+    )
 
-    /** Why the guest isn't running the app's selections yet; the next connect tries again. */
-    val syncError: StateFlow<String?> = _syncError.asStateFlow()
+    private val _choices = MutableStateFlow(stored())
+    val choices: StateFlow<Choices> = _choices.asStateFlow()
+
+    private val _failures = MutableStateFlow<Map<Work, String>>(emptyMap())
+
+    /**
+     * Why the last try at each kind of work came to nothing. For [Work.CHOICES] until the guest runs them, which the next
+     * connect tries again; for the others until the next try, or until it's [read].
+     */
+    val failures: StateFlow<Map<Work, String>> = _failures.asStateFlow()
+
+    /** Whether [work] may compile [plan] on the phone. */
+    class Question(val work: Work, val plan: Plan) {
+        internal val said = CompletableDeferred<Boolean>()
+
+        fun answer(yes: Boolean) {
+            said.complete(yes)
+        }
+    }
+
+    private val _question = MutableStateFlow<Question?>(null)
+
+    /** What work begun with a `start…` waits to be told, whether or not a sheet is there to show it. */
+    val question: StateFlow<Question?> = _question.asStateFlow()
+
+    private val _working = MutableStateFlow<Work?>(null)
+
+    /** What the agent's operation under way is for; null for none, and for one nobody here asked for. */
+    val working: StateFlow<Work?> = _working.asStateFlow()
 
     // One operation at a time from here; the agent refuses a second anyway.
     private val ops = Mutex()
@@ -136,11 +182,25 @@ class ManagedFeature(
     // The attach's scope ends its sync; an operation under way ends with the link.
     override fun detach(closeWindows: Boolean) {
         attached = false
+        _question.value?.answer(false)
     }
 
     override fun guestChanged(guest: GuestRecord) {
-        _syncError.value = null
+        _failures.value = emptyMap()
+        _choices.value = stored()
     }
+
+    private fun stored() = Choices(store.selections, store.rebuildPending, store.packages)
+
+    private fun keep(change: ManagedStore.() -> Unit) {
+        store.change()
+        _choices.value = stored()
+    }
+
+    private fun tell(work: Work, failure: String?) = _failures.update { if (failure == null) it - work else it + (work to failure) }
+
+    /** Someone has seen why [works] failed. */
+    fun read(vararg works: Work) = _failures.update { it - works.toSet() }
 
     override fun dump(): List<String> {
         val control = control
@@ -156,7 +216,7 @@ class ManagedFeature(
     /** The last [lines] of the updates' log, empty while there are none. */
     fun log(lines: Int): List<String> = control?.updates?.value?.log?.takeLast(lines).orEmpty()
 
-    /** Runs the sync a connect runs again, after [syncError]. */
+    /** Runs the sync a connect runs again, after a failure of [Work.CHOICES]. */
     fun retrySync() {
         val control = control?.takeIf { attached } ?: return
         attachScope?.launch { trySync(control) }
@@ -183,8 +243,10 @@ class ManagedFeature(
         scope.launch {
             try {
                 withContext(Dispatchers.IO) { installImage() }
-                store.selections = selections
-                store.rebuildPending = true
+                keep {
+                    this.selections = selections
+                    rebuildPending = true
+                }
                 _setup.value = Setup.Idle
                 onReady()
             } catch (e: CancellationException) {
@@ -225,14 +287,16 @@ class ManagedFeature(
      * for that), then gets the packages it lacks.
      */
     private suspend fun sync(control: ControlChannel) {
+        // A checkpoint gone back to writes the store behind this feature's back.
+        _choices.value = stored()
         val sel = store.selections ?: return
         val answer = writeSelections(control, sel)
         if (answer.optBoolean("changed") || store.rebuildPending) {
-            store.rebuildPending = true
+            keep { rebuildPending = true }
             // An agent that just booted may be pruning: wait rather than fail as busy.
             control.updates.filterNotNull().first { !it.busy }
             val err = rebuild(sel, null)
-            _syncError.value = err
+            tell(Work.CHOICES, err)
             if (err != null) {
                 Log.w(TAG, "rebuild to the app's selections: $err")
                 return
@@ -240,7 +304,10 @@ class ManagedFeature(
         }
         val have = control.updates.filterNotNull().first().packages.toSet()
         val missing = store.packages - have
-        if (missing.isNotEmpty()) runOp(JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(missing.sorted())))
+        if (missing.isNotEmpty()) {
+            val u = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(missing.sorted())))
+            if (u.blocked != null) tell(Work.PACKAGES, u.error)
+        }
     }
 
     private suspend fun writeSelections(control: ControlChannel, sel: Selections): JSONObject = control.call(JSONObject().put("type", Wire.TYPE_SELECTIONS).put("selections", sel.toJson()))
@@ -254,10 +321,13 @@ class ManagedFeature(
      * [confirm] said no, which leaves the selections pending).
      */
     suspend fun rebuild(sel: Selections, confirm: (suspend (Plan) -> Boolean)?): String? {
-        store.selections = sel
+        keep {
+            if (sel != selections) rebuildPending = true
+            selections = sel
+        }
         return try {
-            if (writeSelections(control(), sel).optBoolean("changed")) store.rebuildPending = true
-            update(confirm)
+            if (writeSelections(control(), sel).optBoolean("changed")) keep { rebuildPending = true }
+            updateFor(Work.CHOICES, confirm)
         } catch (e: IOException) {
             e.message ?: e.toString()
         }
@@ -269,23 +339,70 @@ class ManagedFeature(
      * when [confirm] said no). One that's done applied [store]'s selections
      * too: the last connect or [rebuild] wrote them into the flake it builds.
      */
-    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? {
-        val outcome = checkAndApply(::runOp, confirm, release.pin)
+    suspend fun update(confirm: (suspend (Plan) -> Boolean)?): String? = updateFor(Work.UPDATE, confirm)
+
+    private suspend fun updateFor(work: Work, confirm: (suspend (Plan) -> Boolean)?): String? {
+        val outcome = checkAndApply({ runOp(work, it) }, confirm, release.pin)
         if (outcome == UpdateOutcome.Done && control?.updates?.value?.blocked == null) {
-            store.rebuildPending = false
-            _syncError.value = null
+            keep { rebuildPending = false }
+            tell(Work.CHOICES, null)
         }
         return outcome.error
     }
 
+    /** Has [work]'s compiling wait for an answer to [question]. An older question still open gets a no. */
+    private suspend fun ask(work: Work, plan: Plan): Boolean {
+        val asked = Question(work, plan)
+        _question.getAndUpdate { asked }?.answer(false)
+        return try {
+            asked.said.await()
+        } finally {
+            _question.compareAndSet(asked, null)
+        }
+    }
+
+    // What the sheets begin: it goes on when its sheet is closed, asks in [question] and tells in [failures].
+
+    private fun start(work: Work, job: suspend () -> String?) {
+        scope.launch {
+            // Whoever begins something has read what came of the last.
+            _failures.update { it.filterKeys { k -> k == Work.CHOICES } - work }
+            tell(work, job())
+        }
+    }
+
+    /** [rebuild], begun. */
+    fun startRebuild(sel: Selections) = start(Work.CHOICES) { rebuild(sel) { ask(Work.CHOICES, it) } }
+
+    /** [update], begun; for a guest with its owner's own flake, what its agent makes of that. */
+    fun startUpdate() = start(Work.UPDATE) {
+        if (control?.config?.value?.managedFlake != null) update { ask(Work.UPDATE, it) } else runOp(Work.UPDATE, JSONObject().put("type", Wire.TYPE_UPDATE_APPLY)).error
+    }
+
+    /** Begins to make [generation] of the system the current one. */
+    fun startSwitch(generation: Int) = start(Work.SWITCH) { runOp(Work.SWITCH, JSONObject().put("type", Wire.TYPE_SWITCH_GENERATION).put("generation", generation)).error }
+
+    /** [addPackage], begun, asking about what it would build. */
+    fun startAdd(attr: String) = start(Work.PACKAGES) {
+        val u = addPackage(attr, false)
+        val plan = u.blocked
+        when {
+            plan == null -> u.error
+            ask(Work.PACKAGES, plan) -> addPackage(attr, true).error
+            else -> null
+        }
+    }
+
+    /** [removePackage], begun. */
+    fun startRemove(attr: String) = start(Work.PACKAGES) { removePackage(attr).error }
+
     /**
-     * Sends an update request of [type] ([generation] for switch-generation,
-     * [pin] for a check); its progress arrives in [ControlChannel.updates].
-     * Returns why the agent refused, or null.
+     * Sends an update request of [type] ([pin] for a check); its progress
+     * arrives in [ControlChannel.updates]. Returns why the agent refused, or
+     * null.
      */
-    suspend fun updateRequest(type: String, generation: Int? = null, pin: String? = null): String? {
+    suspend fun updateRequest(type: String, pin: String? = null): String? {
         val req = JSONObject().put("type", type)
-        if (generation != null) req.put("generation", generation)
         if (pin != null) req.put("pin", pin)
         return runSuspendCatching { control().call(req) }.exceptionOrNull()?.message
     }
@@ -293,28 +410,29 @@ class ManagedFeature(
     /** The guest's root filesystem's use, or null while the agent can't say. */
     suspend fun storage(): GuestStorage? = runSuspendCatching { GuestStorage.parse(control().call(JSONObject().put("type", Wire.TYPE_STORAGE))) }.getOrNull()
 
-    /** Installs a package into the user's profile and keeps it. The answer's blocked plan says what it would build. */
-    suspend fun addPackage(attr: String, allowBuilds: Boolean): Updates {
-        val u = runOp(JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(listOf(attr))).put("allowBuilds", allowBuilds))
-        if (attr in u.packages) store.packages = store.packages + attr
-        return u
-    }
+    /** Installs a package into the user's profile and keeps it, also when who asked is gone by then. The answer's blocked plan says what it would build. */
+    suspend fun addPackage(attr: String, allowBuilds: Boolean): Updates = scope.async {
+        val u = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_ADD).put("packages", JSONArray(listOf(attr))).put("allowBuilds", allowBuilds))
+        if (attr in u.packages) keep { packages = packages + attr }
+        u
+    }.await()
 
     suspend fun removePackage(attr: String): Updates {
-        store.packages = store.packages - attr
-        return runOp(JSONObject().put("type", Wire.TYPE_PACKAGE_REMOVE).put("packages", JSONArray(listOf(attr))))
+        keep { packages = packages - attr }
+        return runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_PACKAGE_REMOVE).put("packages", JSONArray(listOf(attr))))
     }
 
     /** Fetches a package to run once; the answer's run says how to start it, or its blocked plan what it would build. */
-    suspend fun run(attr: String, allowBuilds: Boolean): Updates = runOp(JSONObject().put("type", Wire.TYPE_RUN).put("package", attr).put("allowBuilds", allowBuilds))
+    suspend fun run(attr: String, allowBuilds: Boolean): Updates = runOp(Work.PACKAGES, JSONObject().put("type", Wire.TYPE_RUN).put("package", attr).put("allowBuilds", allowBuilds))
 
     /**
-     * Starts an agent operation and waits for it to end. An agent that
-     * refused it, or went away before it ended, answers with its last state
-     * and why in [Updates.error].
+     * Starts an agent operation for [work] and waits for it to end. An agent
+     * that refused it, or went away before it ended, answers with its last
+     * state and why in [Updates.error].
      */
-    private suspend fun runOp(req: JSONObject): Updates = ops.withLock {
+    private suspend fun runOp(work: Work, req: JSONObject): Updates = ops.withLock {
         val control = control?.takeIf { attached }
+        _working.value = work
         try {
             if (control == null) throw IOException("the agent isn't connected")
             val before = upState(control).first().second
@@ -326,6 +444,8 @@ class ManagedFeature(
         } catch (e: IOException) {
             val why = e.message ?: e.toString()
             control?.updates?.value?.copy(error = why, blocked = null, run = null) ?: noState(why)
+        } finally {
+            _working.value = null
         }
     }
 

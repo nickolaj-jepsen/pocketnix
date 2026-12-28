@@ -14,13 +14,13 @@ data class Service(val id: String, val label: String, val detail: String)
 val SERVICES = Wire.ServiceId.entries.map {
     when (it) {
         // Port 2022 is the module's forwards.ssh hostPort for this switch.
-        Wire.ServiceId.SSH -> Service(it.id, "SSH", "Log in from your computer: phone port 2022, keys only")
+        Wire.ServiceId.SSH -> Service(it.id, "SSH", "Log in from your computer on phone port 2022. Needs your public key in ~/.ssh/authorized_keys first.")
 
-        Wire.ServiceId.TAILSCALE -> Service(it.id, "Tailscale", "Join your tailnet")
+        Wire.ServiceId.TAILSCALE -> Service(it.id, "Tailscale", "Join your tailnet: run `tailscale up` in a terminal afterwards")
 
         Wire.ServiceId.PODMAN -> Service(it.id, "Podman", "Run containers")
 
-        Wire.ServiceId.GUI -> Service(it.id, "Desktop apps", "Show Linux apps as Android windows, with their sound and the clipboard")
+        Wire.ServiceId.GUI -> Service(it.id, "Desktop apps", "Show them as pages here, with their sound and the clipboard")
     }
 }
 

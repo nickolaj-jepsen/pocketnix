@@ -128,6 +128,9 @@ internal fun checkpointLabel(local: Boolean, disk: Boolean, takenAt: Long?, time
     else -> null
 }
 
+/** Asks for a reboot of guest [name], which closes [windows]. */
+internal fun rebootQuestion(name: String, windows: List<String>) = Question("Reboot $name?", everythingEnds(windows))
+
 /** What [state] has to say: an operation under way, and one that failed until it's read. */
 internal fun checkpointBanners(state: Checkpoints.State, cancel: () -> Unit = {}, dismiss: () -> Unit = {}): List<Banner> = buildList {
     val work = state.work
@@ -341,7 +344,7 @@ class AppUi(
             showConsole = showConsole,
             guests = ::showGuests,
             settings = ::showSettings,
-            reboot = { confirm(Question("Reboot ${vm.active.guest.value.name}?", everythingEnds(windowTitles())), "Reboot", vm::reboot) },
+            reboot = { confirm(rebootQuestion(vm.active.guest.value.name, windowTitles()), "Reboot", vm::reboot) },
             restartBootMenu = ::askBootMenu,
             startBootMenu = { vm.start(bootMenu = true) },
             openCheckpoint = ::openCheckpoint

@@ -88,7 +88,7 @@ tab = ctl("tab", "--timeout", "60s", "sh -c 'echo r4-$((6*7)); uname -n'").strip
 w = ctl("wait", "--tab", tab, "--timeout", "60s", "--lines", "40", "^r4-42$"); hn = os.uname().nodename
 ok("a tab echoes on the machine", "r4-42" in w and hn in w)
 m = ctl("menu", "--main"); open(f"{E}/menu-remote.txt", "w").write(m)
-ok("menu has no phone things", not re.search(r"System and updates|Reboot|boot menu|Configure", m), " / ".join(l.split("\t")[0] for l in m.splitlines()))
+ok("menu has no phone things", not re.search(r"System and updates|Reboot|boot menu|Packages and services", m), " / ".join(l.split("\t")[0] for l in m.splitlines()))
 ok("menu has Hosts", "Hosts" in m)
 
 # A window over the stream.

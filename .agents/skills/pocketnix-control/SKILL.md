@@ -133,7 +133,7 @@ its place while it's away: its feature hasn't listed it yet, or it has a task of
 
 ## A managed guest
 
-Setup and Configure's operations have no provider command: they are
+Setup, the app's rebuild and its package operations have no provider command: they are
 `ControlActivity` actions over `adb shell am start` (`docs/development.md`,
 "Scripted control"; knob extras are `KnobRegistry.all`'s, the rest are `ControlActivity`'s `EXTRA_*` constants).
 Read their outcome from `dump`: `setup=` while a disk is set up, then the

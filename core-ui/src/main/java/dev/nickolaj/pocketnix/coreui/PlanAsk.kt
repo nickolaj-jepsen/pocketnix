@@ -35,8 +35,14 @@ class PlanAsk {
 @Composable
 fun PlanAskDialog(ask: PlanAsk) {
     val (plan, answer) = ask.pending ?: return
+    PlanAskDialog(plan) { answer.complete(it) }
+}
+
+/** Asks whether to go on with [plan]. */
+@Composable
+fun PlanAskDialog(plan: Plan, answer: (Boolean) -> Unit) {
     AlertDialog(
-        onDismissRequest = { answer.complete(false) },
+        onDismissRequest = { answer(false) },
         title = { Text("Compile on the phone?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -45,8 +51,8 @@ fun PlanAskDialog(ask: PlanAsk) {
                 if (plan.download > 0) Text("It also downloads ${megabytes(plan.download)}.")
             }
         },
-        confirmButton = { TextButton(onClick = { answer.complete(true) }) { Text("Compile") } },
-        dismissButton = { TextButton(onClick = { answer.complete(false) }) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { answer(true) }) { Text("Compile") } },
+        dismissButton = { TextButton(onClick = { answer(false) }) { Text("Cancel") } }
     )
 }
 

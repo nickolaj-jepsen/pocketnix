@@ -13,7 +13,8 @@ To reach a machine you already have instead of running a VM on the phone, see
    If it offers emulation instead, there's nothing to grant: the same guest runs
    under QEMU without a computer. Expect a boot to take minutes.
 3. Fill in the setup form. The app downloads and configures NixOS, then opens a
-   [terminal](#4-first-boot). Use Configure to change your choices later.
+   [terminal](#4-first-boot). **Packages and services**, behind the VM's row in ⋮,
+   changes your choices later.
 
 You don't need a Nix installation for this route. If you already have the CLI,
 `pocketnix provision` without `--image` starts this setup over adb instead.

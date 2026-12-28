@@ -62,7 +62,7 @@ class MainMenuTest {
     @Test
     fun theMenuKeepsItsOrderOnScreen() {
         assertEquals(
-            listOf("Update", "Status", "Console", "System and updates", "Configure", "Checkpoint", "Desktop", "Reopen ended tabs", "Reboot", "Restart with boot menu", "Hosts", "Settings"),
+            listOf("Status", "Console", "System and updates (update ready)", "Packages and services", "Checkpoint", "Desktop", "Reopen ended tabs", "Reboot", "Restart with boot menu", "Hosts", "Settings"),
             menu(desktop = true, managed = true, updateAvailable = true, checkpoint = "Checkpoint").labels()
         )
     }

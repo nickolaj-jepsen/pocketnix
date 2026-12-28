@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -16,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,11 +42,10 @@ import dev.nickolaj.pocketnix.agent.Generation
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.HostState
 import dev.nickolaj.pocketnix.agent.Updates
+import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.featureHost
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
-import dev.nickolaj.pocketnix.coreui.PlanAsk
-import dev.nickolaj.pocketnix.coreui.PlanAskDialog
 import dev.nickolaj.pocketnix.coreui.SectionCard
 import dev.nickolaj.pocketnix.coreui.megabytes
 import java.text.DateFormat
@@ -55,22 +57,25 @@ import kotlinx.coroutines.withContext
 
 /**
  * The guest's updates and generations (docs/updates.md). [hostState] tells a
- * metered network, and [reboot] asks the guest to reboot.
+ * metered network, [rebootQuestion] what a reboot ends, and [reboot] has the
+ * guest reboot.
  */
 @Composable
-fun UpdatesDialog(hostState: StateFlow<HostState?>, reboot: () -> Unit, onDismiss: () -> Unit) {
+fun UpdatesDialog(hostState: StateFlow<HostState?>, rebootQuestion: () -> String, reboot: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val control = context.featureHost.control
     val updates by control.updates.collectAsState()
     val scope = rememberCoroutineScope()
     var refused by remember { mutableStateOf<String?>(null) }
     val host by hostState.collectAsState()
-    var confirmingMetered by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<Asking?>(null) }
     val config by control.config.collectAsState()
     val managed = config?.managedFlake != null
     val feature = context.requireFeature<ManagedFeature>()
-    val ask = remember { PlanAsk() }
-    PlanAskDialog(ask)
+    val working by feature.working.collectAsState()
+    val failures by feature.failures.collectAsState()
+    val choices by feature.choices.collectAsState()
+    SheetQuestions(feature, asking) { asking = null }
     // A desktop's `switch` changes generations without telling the agent.
     LaunchedEffect(Unit) { control.refreshUpdates() }
     var storage by remember { mutableStateOf<StorageUse?>(null) }
@@ -82,170 +87,78 @@ fun UpdatesDialog(hostState: StateFlow<HostState?>, reboot: () -> Unit, onDismis
         storage = StorageUse(withContext(Dispatchers.IO) { feature.phone.diskAllocated() }, guest)
     }
 
-    fun send(type: String, generation: Int? = null) {
-        scope.launch { refused = feature.updateRequest(type, generation) }
+    fun send(type: String, pin: String? = null) {
+        scope.launch { refused = feature.updateRequest(type, pin) }
     }
 
-    // A managed guest checks against this app's release, and asks before compiling on the phone.
-    fun update() {
-        scope.launch { refused = if (managed) feature.update(ask::ask) else feature.updateRequest("update-apply") }
+    /** Runs [work], which downloads [what], after a yes where the network is metered. */
+    fun download(what: String, yesLabel: String, work: () -> Unit) {
+        refused = null
+        if (host?.metered == true) asking = Asking(meteredQuestion(what), yesLabel, yes = work) else work()
     }
 
-    FullScreenSheet("System", onDismiss, dismissLabel = "Close") {
+    FullScreenSheet(SYSTEM, onDismiss, dismissLabel = "Close") {
         val u = updates
         if (u == null) {
             Column(Modifier.weight(1f).padding(16.dp)) {
-                Text("The agent isn't connected.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The VM isn't answering. What there is to do here shows once it does.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            val metered = host?.metered == true
-            UpdatesBody(
-                u = u,
-                refused = refused,
-                storage = storage,
-                metered = metered,
-                confirmingMetered = confirmingMetered,
-                onCheck = { scope.launch { refused = feature.updateRequest("update-check", pin = if (managed) feature.release.pin else null) } },
-                onUpdate = {
-                    if (metered && !confirmingMetered) {
-                        confirmingMetered = true
-                    } else {
-                        confirmingMetered = false
-                        update()
-                    }
-                },
-                onCancel = { send("update-cancel") },
-                onSwitch = { send("switch-generation", it) },
-                onReclaim = { send("reclaim") },
-                onReboot = reboot,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun UpdatesBody(
-    u: Updates,
-    refused: String?,
-    storage: StorageUse?,
-    metered: Boolean,
-    confirmingMetered: Boolean,
-    onCheck: () -> Unit,
-    onUpdate: () -> Unit,
-    onCancel: () -> Unit,
-    onSwitch: (Int) -> Unit,
-    onReclaim: () -> Unit,
-    onReboot: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SectionCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(updateStatus(u), style = MaterialTheme.typography.bodyLarge)
-                if (u.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                refused?.let {
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = colors.errorContainer) {
-                        Text(it, Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer)
-                    }
-                }
-                u.error?.takeIf { !u.busy && u.blocked == null }?.let {
-                    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), color = colors.errorContainer) {
-                        Text("Failed: $it", Modifier.padding(10.dp), style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer)
-                    }
-                }
-                u.blocked?.takeIf { !u.busy }?.let {
-                    Text(
-                        "Stopped before compiling on the phone: ${it.builds.joinToString(", ")}. Update asks again.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                u.plan?.takeIf { u.available != null && !u.busy }?.let { p ->
-                    Text(
-                        listOfNotNull(
-                            "Downloads ${megabytes(p.download)}.".takeIf { p.download > 0 },
-                            "Compiles on the phone: ${p.builds.joinToString(", ")}.".takeIf { p.builds.isNotEmpty() }
-                        ).joinToString(" ").ifEmpty { "Nothing to download or compile." },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                if (u.sources.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !u.busy, onClick = onUpdate) {
-                            Text(if (metered && confirmingMetered) "Metered: update?" else "Update")
+            val busy = u.busy || working != null
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                SectionCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SystemState(u, working, failure = systemFailure(refused, failures, u), choicesWait = choices.waiting && failures[Work.CHOICES] != null)
+                        if (u.sources.isNotEmpty()) {
+                            if (managed) Text("Update also applies what you changed in the VM's configuration.nix.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !busy, onClick = { download("the update", "Update", feature::startUpdate) }) { Text("Update") }
+                                OutlinedButton(enabled = !busy, onClick = { send(Wire.TYPE_UPDATE_CHECK, pin = if (managed) feature.release.pin else null) }) { Text("Check for updates") }
+                                // A check or download can hang on a build host that went away; a switch must finish.
+                                if (u.busy && u.state != "switching") {
+                                    TextButton(onClick = { send(Wire.TYPE_UPDATE_CANCEL) }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Cancel") }
+                                }
+                            }
                         }
-                        OutlinedButton(enabled = !u.busy, onClick = onCheck) { Text("Check") }
-                        // A check or download can hang on a build host that went away; a switch must finish.
-                        if (u.busy && u.state != "switching") {
-                            TextButton(onClick = onCancel, colors = ButtonDefaults.textButtonColors(contentColor = colors.error)) {
-                                Text("Cancel")
+                        if (u.rebootPending) {
+                            Divider()
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Part of the last change waits for a reboot.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(enabled = !busy, onClick = { asking = Asking(rebootQuestion(), "Reboot", destructive = true, yes = reboot) }) { Text("Reboot") }
+                            }
+                        }
+                        if (u.log.isNotEmpty() && (u.busy || u.error != null)) Log(u.log)
+                    }
+                }
+
+                SheetSection("Storage") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(storage?.let(::storageText) ?: "…", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(enabled = !busy, onClick = { send(Wire.TYPE_RECLAIM) }) { Text("Free up space") }
+                    }
+                }
+
+                SheetSection("Generations", "Every update or change makes one. Switch goes back to an older one; your files stay as they are.") {
+                    u.generations.forEachIndexed { idx, g ->
+                        if (idx > 0) Divider(Modifier.padding(horizontal = 16.dp))
+                        GenerationRow(g, enabled = !busy) {
+                            asking = Asking("Switch the VM to generation ${g.number}, of ${generationTime(g)}? Your files stay as they are.", "Switch") {
+                                refused = null
+                                feature.startSwitch(g.number)
                             }
                         }
                     }
-                }
-                if (u.rebootPending) {
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
-                    // A reboot ends every tab: the first tap only asks.
-                    var confirmingReboot by remember { mutableStateOf(false) }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            if (confirmingReboot) "Reboot now? Every tab ends." else "Running a generation it didn't boot; a reboot boots it fully.",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant
-                        )
-                        TextButton(
-                            enabled = !u.busy,
-                            onClick = { if (confirmingReboot) onReboot() else confirmingReboot = true },
-                            colors = if (confirmingReboot) ButtonDefaults.textButtonColors(contentColor = colors.error) else ButtonDefaults.textButtonColors()
-                        ) { Text(if (confirmingReboot) "Confirm" else "Reboot") }
-                    }
-                }
-                if (u.log.isNotEmpty() && (u.busy || u.error != null)) {
-                    Text(
-                        u.log.takeLast(12).joinToString("\n"),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 14.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.surfaceContainerHigh, RoundedCornerShape(10.dp))
-                            .padding(10.dp)
-                    )
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Storage", style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(horizontal = 4.dp))
-            SectionCard {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(storage?.let(::storageText) ?: "…", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    OutlinedButton(enabled = !u.busy, onClick = onReclaim) { Text("Reclaim") }
-                }
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Generations", style = MaterialTheme.typography.titleSmall, color = colors.primary, modifier = Modifier.padding(horizontal = 4.dp))
-            SectionCard {
-                // A switch is a rollback: the first tap only asks.
-                var confirming by remember { mutableStateOf<Int?>(null) }
-                u.generations.forEachIndexed { idx, g ->
-                    if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant.copy(alpha = 0.45f))
-                    GenerationRow(g, enabled = !u.busy && !g.current, confirming = confirming == g.number) {
-                        if (confirming == g.number) {
-                            confirming = null
-                            onSwitch(g.number)
-                        } else {
-                            confirming = g.number
+                    choices.selections?.takeIf { managed }?.let { saved ->
+                        if (u.generations.isNotEmpty()) Divider(Modifier.padding(horizontal = 16.dp))
+                        KeepGenerations(saved.keepGenerations, enabled = !busy) { keep ->
+                            download("what the change needs", "Apply") { feature.startRebuild(saved.copy(keepGenerations = keep)) }
                         }
                     }
                 }
@@ -254,8 +167,76 @@ private fun UpdatesBody(
     }
 }
 
+/** What went wrong last, once: the agent's own error is also what the work begun here failed with. */
+internal fun systemFailure(refused: String?, failures: Map<Work, String>, u: Updates): String? = if (u.busy) {
+    null
+} else {
+    refused ?: failures[Work.SWITCH] ?: failures[Work.UPDATE] ?: u.error.takeIf { u.blocked == null } ?: failures[Work.CHOICES].takeIf { u.blocked == null }
+}
+
+/** What the system is at, with why the last work on it failed, and what an update would do. [choicesWait] says a change stopped short of compiling. */
 @Composable
-private fun GenerationRow(g: Generation, enabled: Boolean, confirming: Boolean, onSwitch: () -> Unit) {
+private fun SystemState(u: Updates, working: Work?, failure: String?, choicesWait: Boolean) {
+    val colors = MaterialTheme.colorScheme
+
+    @Composable
+    fun Small(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+
+    Text(updateStatus(u, working), style = MaterialTheme.typography.bodyLarge)
+    if (u.busy) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    failure?.let { ErrorBox("Failed: $it") }
+    u.blocked?.takeIf { choicesWait }?.let { Small("Your last change would compile on the phone: ${it.builds.joinToString(", ")}. Update asks before it does.") }
+    updateName(u)?.let { Small(it) }
+    u.plan?.takeIf { u.available != null }?.let { p ->
+        Small(
+            listOfNotNull(
+                "Downloads ${megabytes(p.download)}.".takeIf { p.download > 0 },
+                "Compiles on the phone: ${p.builds.joinToString(", ")}.".takeIf { p.builds.isNotEmpty() }
+            ).joinToString(" ").ifEmpty { "Nothing to download or compile." }
+        )
+    }
+}
+
+@Composable
+private fun Log(lines: List<String>) = Text(
+    lines.takeLast(12).joinToString("\n"),
+    fontFamily = FontFamily.Monospace,
+    fontSize = 11.sp,
+    lineHeight = 14.sp,
+    modifier = Modifier
+        .fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
+        .padding(10.dp)
+)
+
+@Composable
+private fun Divider(modifier: Modifier = Modifier) = HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+/** How many older generations stay, [saved] now; [onApply] gets another number. */
+@Composable
+private fun KeepGenerations(saved: Int, enabled: Boolean, onApply: (Int) -> Unit) {
+    var keep by remember(saved) { mutableStateOf(saved.toString()) }
+    val wanted = keep.toIntOrNull()
+    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            keep,
+            { v -> keep = v.filter(Char::isDigit).take(2) },
+            Modifier.weight(1f),
+            label = { Text("Older generations to keep") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
+        OutlinedButton(enabled = enabled && wanted != null && wanted != saved, onClick = { wanted?.let(onApply) }) { Text("Apply") }
+    }
+}
+
+private fun generationTime(g: Generation): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(g.date * 1000))
+
+@Composable
+private fun GenerationRow(g: Generation, enabled: Boolean, onSwitch: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -269,20 +250,14 @@ private fun GenerationRow(g: Generation, enabled: Boolean, confirming: Boolean, 
                 if (g.booted) StatusBadge("booted", colors.surfaceContainerHighest, colors.onSurfaceVariant)
             }
             Text(
-                listOfNotNull(g.label, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(g.date * 1000))).joinToString(" · "),
+                listOfNotNull(g.label, generationTime(g)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (!g.current) {
-            OutlinedButton(
-                enabled = enabled,
-                onClick = onSwitch,
-                colors = if (confirming) ButtonDefaults.outlinedButtonColors(contentColor = colors.error) else ButtonDefaults.outlinedButtonColors()
-            ) { Text(if (confirming) "Confirm" else "Switch") }
-        }
+        if (!g.current) OutlinedButton(enabled = enabled, onClick = onSwitch) { Text("Switch") }
     }
 }
 
@@ -299,5 +274,5 @@ private data class StorageUse(val phone: Long, val guest: GuestStorage?)
 private fun storageText(s: StorageUse): String {
     val phone = "Takes ${megabytes(s.phone)} of the phone."
     val g = s.guest ?: return phone
-    return "$phone The guest uses ${megabytes(g.used)} and has room for ${megabytes(g.available)} more."
+    return "$phone The VM uses ${megabytes(g.used)} and has room for ${megabytes(g.available)} more."
 }

@@ -23,28 +23,32 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-const val CONFIGURE = "Configure"
 const val MENU_CONFIGURE = "managed.configure"
 const val MENU_UPDATES = "managed.updates"
-const val MENU_UPDATE = "managed.update"
 const val BANNER_UPDATES = "managed.updates"
+
+/** The name of [MENU_CONFIGURE]'s entry and of its sheet. */
+const val CONFIGURE = "Packages and services"
+
+/** The name of [MENU_UPDATES]' entry and of its sheet. */
+const val SYSTEM = "System and updates"
 
 // A log line it quotes may be any length.
 private const val BANNER_LINES = 2
 
-/** What the managed feature's UI draws with, which the app assembles: one needs a neighbouring feature and the VM. */
+/** What the managed feature's UI draws with, which the app assembles: they need a neighbouring feature and the VM. */
 class ManagedScreens(
-    /** System and updates. */
+    /** The [SYSTEM] sheet. */
     val updates: (dismiss: () -> Unit) -> FeatureContent,
-    /** The guest's configuration. */
+    /** The [CONFIGURE] sheet. */
     val configure: (dismiss: () -> Unit) -> FeatureContent,
     /** The form that sets up the disk. */
     val setup: FeatureContent
 )
 
 /**
- * The managed feature's entries in the main menu, with one of its own for an update that is
- * [updateAvailable]: none unless the app looks after this guest's [system].
+ * The managed feature's entries in the main menu: none unless the app looks after this guest's [system], and only
+ * [SYSTEM] for one that isn't [managed]. They're there, but off, while no agent is up.
  */
 fun managedMenuEntries(
     managed: Boolean,
@@ -57,9 +61,8 @@ fun managedMenuEntries(
     emptyList()
 } else {
     buildList {
-        if (updateAvailable) add(MenuEntry(MENU_UPDATE, "Update", run = updates))
         if (managed) add(MenuEntry(MENU_CONFIGURE, CONFIGURE, enabled = agentUp, run = configure))
-        add(MenuEntry(MENU_UPDATES, "System and updates", enabled = agentUp, run = updates))
+        add(MenuEntry(MENU_UPDATES, if (updateAvailable) "$SYSTEM (update ready)" else SYSTEM, enabled = agentUp, run = updates))
     }
 }
 
@@ -71,26 +74,46 @@ fun managedMenuEntries(
 fun looksAfterSystem(capabilities: EngineCapabilities, link: ControlChannel.Link): Boolean = capabilities.localDisk && (link as? ControlChannel.Link.Up)?.serves(Wire.FEATURE_MANAGED) != false
 
 /**
- * The banner for a guest the phone is working on (its first rebuild, say):
- * what it does, and the way to the details. Null for a guest not [managed], and
- * one with nothing under way.
+ * The banner for a [managed] guest: the [question] it waits on, else what the phone is [working] on in it (its first
+ * rebuild, say), else the first of [failures]. Null without any, and for a guest that isn't managed. [details] opens
+ * [SYSTEM], and [open] [CONFIGURE].
  */
-fun updatesBanner(managed: Boolean, u: Updates?, syncError: String?, retry: () -> Unit = {}, details: () -> Unit = {}): Banner? {
+fun updatesBanner(
+    managed: Boolean,
+    u: Updates?,
+    working: Work? = null,
+    question: Work? = null,
+    failures: Map<Work, String> = emptyMap(),
+    retry: () -> Unit = {},
+    details: () -> Unit = {},
+    open: () -> Unit = {}
+): Banner? {
     if (!managed || u == null) return null
-    val failed = syncError?.takeIf { !u.busy && u.blocked == null }
-    if (!u.busy && u.blocked == null && failed == null) return null
-    val text = when {
-        u.busy -> "${updateStatus(u)} ${u.log.lastOrNull().orEmpty()}"
-        failed != null -> "Your settings aren't applied yet: $failed"
-        else -> "An update waits for your yes to compile on the phone."
+    fun banner(text: String, tone: BannerTone, vararg actions: UiAction?) = Banner(BANNER_UPDATES, text, listOfNotNull(*actions), BANNER_LINES, tone = tone)
+    fun sheet(work: Work) = when (work) {
+        Work.CHOICES, Work.PACKAGES -> UiAction("Open", open)
+        Work.UPDATE, Work.SWITCH -> UiAction("Details", details)
     }
-    val tone = when {
-        failed != null -> BannerTone.ERROR
-        u.blocked != null -> BannerTone.ACCENT
-        else -> BannerTone.NEUTRAL
-    }
-    return Banner(BANNER_UPDATES, text, listOfNotNull(failed?.let { UiAction("Retry", retry) }, UiAction("Details", details)), BANNER_LINES, tone = tone)
+    if (question != null) return banner(waitsForYes(question), BannerTone.ACCENT, sheet(question))
+    if (u.busy) return banner("${updateStatus(u, working)} ${withoutStorePaths(u.log.lastOrNull().orEmpty())}", BannerTone.NEUTRAL, UiAction("Details", details))
+    val (work, why) = failures.entries.minByOrNull { it.key } ?: return null
+    if ((work == Work.CHOICES || work == Work.PACKAGES) && u.blocked != null) return banner(waitsForYes(work), BannerTone.ACCENT, sheet(work))
+    return banner(notDone(work, why), BannerTone.ERROR, UiAction("Try again", retry).takeIf { work == Work.CHOICES }, sheet(work))
 }
+
+private fun waitsForYes(work: Work) = when (work) {
+    Work.CHOICES -> "$CONFIGURE wait"
+    Work.PACKAGES -> "A package waits"
+    Work.UPDATE, Work.SWITCH -> "An update waits"
+} + " for your yes to compile on the phone."
+
+/** What someone reads of [work] that failed for [why]. */
+internal fun notDone(work: Work, why: String) = when (work) {
+    Work.CHOICES -> "$CONFIGURE aren't applied yet"
+    Work.UPDATE -> "The update failed"
+    Work.SWITCH -> "Switching to another generation failed"
+    Work.PACKAGES -> "Changing the packages failed"
+} + ": $why"
 
 /**
  * The managed feature's part of the main screen. A setup happens with the
@@ -98,7 +121,7 @@ fun updatesBanner(managed: Boolean, u: Updates?, syncError: String?, retry: () -
  * a detach: it follows the channel's state and what the engine still needs.
  */
 class ManagedUi(
-    feature: ManagedFeature,
+    private val feature: ManagedFeature,
     control: ControlChannel,
     scope: CoroutineScope,
     /** What the active engine still needs from the phone. */
@@ -111,19 +134,35 @@ class ManagedUi(
 ) : NoFeatureUi() {
     private val open = OpenDialogs()
 
-    private fun openUpdates() = open.show("managed.updates", screens.updates)
+    // Each tells of its own failures, which are read when it closes.
+    private fun openUpdates() = open.show("managed.updates") { dismiss ->
+        screens.updates {
+            feature.read(Work.UPDATE, Work.SWITCH)
+            dismiss()
+        }
+    }
 
-    override val banners: StateFlow<List<Banner>> = combine(control.config, control.updates, feature.syncError, capabilities) { cfg, u, err, engine ->
-        listOfNotNull(updatesBanner(engine.localDisk && cfg?.managedFlake != null, u, err, feature::retrySync, ::openUpdates))
+    private fun openConfigure() = open.show("managed.configure") { dismiss ->
+        screens.configure {
+            feature.read(Work.PACKAGES)
+            dismiss()
+        }
+    }
+
+    private val managed = combine(control.config, capabilities) { cfg, engine -> engine.localDisk && cfg?.managedFlake != null }
+
+    override val banners: StateFlow<List<Banner>> = combine(managed, control.updates, feature.working, feature.question, feature.failures) { managed, u, working, question, failures ->
+        listOfNotNull(updatesBanner(managed, u, working, question?.work, failures, feature::retrySync, ::openUpdates, ::openConfigure))
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, control.link, control.updates, capabilities) { cfg, link, u, engine ->
+    override val menuEntries: StateFlow<List<MenuEntry>> = combine(control.config, control.link, control.updates, capabilities, feature.choices) { cfg, link, u, engine, choices ->
         managedMenuEntries(
-            managed = cfg?.managedFlake != null,
+            // Before the agent sends a config, the app's own selections say so.
+            managed = cfg?.managedFlake != null || (cfg == null && choices.selections != null),
             agentUp = link is ControlChannel.Link.Up,
             updateAvailable = u?.available != null,
             system = looksAfterSystem(engine, link),
-            configure = { open.show("managed.configure", screens.configure) },
+            configure = ::openConfigure,
             updates = ::openUpdates
         )
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -136,25 +175,33 @@ class ManagedUi(
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 }
 
-/** The line that says what an update's doing. */
-fun updateStatus(u: Updates): String = when {
-    u.state == "checking" -> "Checking for an update…"
-    u.state == "fetching" -> "Downloading ${u.available?.let(::storeName) ?: "the update"}…"
-    u.state == "switching" -> "Switching…"
-    u.state == "installing" -> "Installing packages…"
-    u.state == "cleaning" -> "Freeing space…"
-    u.sources.isEmpty() -> "No update source is configured (pocketnix.guest.updates)."
-    u.available != null -> "Update available from ${sourceName(u.source)}: ${storeName(u.available.orEmpty())}"
-    u.checkedAt > 0 -> "Up to date (checked ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(u.checkedAt * 1000))})."
-    else -> "Not checked yet."
+/** The line that says what the guest's system is at, with what the agent is [working] on for someone here. */
+fun updateStatus(u: Updates, working: Work? = null): String {
+    val choices = working == Work.CHOICES
+    return when {
+        u.state == "checking" -> if (choices) "Applying your changes…" else "Checking for an update…"
+        u.state == "fetching" -> if (choices) "Applying your changes: downloading…" else "Downloading the update…"
+        u.state == "switching" -> if (choices) "Applying your changes: switching…" else "Switching…"
+        u.state == "installing" -> "Working on packages…"
+        u.state == "cleaning" -> "Freeing space…"
+        u.sources.isEmpty() -> "This VM is updated from a computer, or with nixos-rebuild in a terminal."
+        u.available != null -> "A new system is ready."
+        u.checkedAt > 0 -> "Up to date (checked ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(u.checkedAt * 1000))})."
+        else -> "Not checked yet."
+    }
 }
+
+/** What [updateStatus] speaks of, by its name in the store and where it's from; null for nothing. */
+internal fun updateName(u: Updates): String? = u.available?.let { path -> listOfNotNull(withoutStorePaths(path), sourceName(u.source)).joinToString(" from ") }
 
 private fun sourceName(s: String?) = when (s) {
     "buildHost" -> "the build host"
     "published" -> "the published path"
-    "local" -> "this guest's flake"
-    else -> s ?: "?"
+    "local" -> "this VM's flake"
+    else -> s
 }
 
-/** /nix/store/<hash>-nixos-system-host-26.05… → nixos-system-host-26.05… */
-private fun storeName(path: String) = path.substringAfterLast('/').substringAfter('-')
+private val STORE_PATH = Regex("/nix/store/[0-9a-z]{32}-")
+
+/** [text] with /nix/store/<hash>-nixos-system-host-26.05… as nixos-system-host-26.05… */
+internal fun withoutStorePaths(text: String) = text.replace(STORE_PATH, "")

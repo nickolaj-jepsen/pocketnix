@@ -6,6 +6,8 @@ import dev.nickolaj.pocketnix.agent.FakeConn
 import dev.nickolaj.pocketnix.agent.Plan
 import dev.nickolaj.pocketnix.agent.Wire
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.EngineCapabilities
+import dev.nickolaj.pocketnix.core.FeatureContent
 import dev.nickolaj.pocketnix.core.FeatureHarness
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
@@ -20,6 +22,10 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -72,11 +78,13 @@ class ManagedFeatureTest {
      * Updater does, pushing its busy state and then idle. It starts with
      * [has] written; a check finds [plan]'s update; an apply stops short of
      * building what that has unless allowed to, and else waits for [applying]
-     * before it ends; [busy] holds it busy until [becomeIdle].
+     * before it ends, as a package does for [adding]; [busy] holds it busy
+     * until [becomeIdle].
      */
     private class Guest(private val plan: Plan?, has: Selections? = null, private val busy: Boolean = false) {
         val requests = LinkedBlockingQueue<JSONObject>()
         val applying = CountDownLatch(1)
+        val adding = CountDownLatch(1)
         private var op = 0
         private var available: String? = null
         private var written: String? = has?.toJson()?.let(::key)
@@ -151,6 +159,7 @@ class ManagedFeatureTest {
                         op++
                         c.send(updates("installing"))
                         c.send(ack(req))
+                        adding.await(FeatureHarness.TIMEOUT_MS, TimeUnit.MILLISECONDS)
                         val add = req.getJSONArray("packages")
                         packages = packages + (0 until add.length()).map(add::getString)
                         c.send(updates("idle"))
@@ -199,7 +208,10 @@ class ManagedFeatureTest {
 
     @Test
     fun aConnectRebuildsAPendingGuestWithoutBuildingAndAddsTheMissingPackages() {
-        val guest = Guest(Plan(1_000, emptyList())).apply { applying.countDown() }
+        val guest = Guest(Plan(1_000, emptyList())).apply {
+            applying.countDown()
+            adding.countDown()
+        }
         val agent = agent(guest)
         val store = Store(selections = Selections("alice", setOf("ssh")), rebuildPending = true, packages = setOf("ripgrep"))
         harness.start(agent.dialer, listOf(feature(store)))
@@ -223,15 +235,93 @@ class ManagedFeatureTest {
         val store = Store(selections = Selections("alice", setOf("gui")), rebuildPending = true)
         val feature = feature(store)
         harness.start(agent(guest).dialer, listOf(feature))
-        harness.awaitTrue("the rebuild to stop") { feature.syncError.value != null }
+        harness.awaitTrue("the rebuild to stop") { feature.failures.value[Work.CHOICES] != null }
 
         assertNull(runBlocking { feature.update { false } })
-        assertNotNull("a no to compiling applies nothing", feature.syncError.value)
+        assertNotNull("a no to compiling applies nothing", feature.failures.value[Work.CHOICES])
         assertTrue(store.rebuildPending)
 
         assertNull(runBlocking { feature.update { true } })
-        assertNull(feature.syncError.value)
+        assertNull(feature.failures.value[Work.CHOICES])
         assertFalse(store.rebuildPending)
+    }
+
+    @Test
+    fun aRebuildBegunAsksAndGoesOnWithoutItsSheet() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(Plan(1_000, listOf("portal-1.0")), has = stored).apply { applying.countDown() }
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        assertFalse(feature.choices.value.waiting)
+
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("gui"))) }
+        harness.awaitTrue("the question") { feature.question.value != null }
+        assertEquals(listOf("portal-1.0"), feature.question.value?.plan?.builds)
+        assertEquals("what the sheet reads follows the change", setOf("gui"), feature.choices.value.selections?.services)
+        assertTrue(feature.choices.value.waiting)
+
+        feature.question.value?.answer(true)
+        harness.awaitTrue("the rebuild's end") { !feature.choices.value.waiting }
+        assertNull(feature.question.value)
+        assertEquals(emptyMap<Work, String>(), feature.failures.value)
+    }
+
+    @Test
+    fun aQuestionNobodyCanActOnAnyMoreIsANo() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(Plan(1_000, listOf("portal-1.0")), has = stored)
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+
+        harness.onHost { feature.startRebuild(Selections("alice", setOf("gui"))) }
+        harness.awaitTrue("the question") { feature.question.value != null }
+        harness.stopGuest()
+        harness.awaitTrue("the question's end") { feature.question.value == null }
+        assertTrue("the next connect tries again", feature.choices.value.waiting)
+    }
+
+    @Test
+    fun aManagedGuestThatIsOffKeepsItsEntriesGreyed() {
+        val content = object : FeatureContent {}
+        val local = MutableStateFlow(EngineCapabilities.REMOTE.copy(localDisk = true))
+        fun entries(stored: Selections?) = ManagedUi(feature(Store(selections = stored)), harness.control, harness.scope, MutableStateFlow(emptyList()), "disk", local, ManagedScreens({ content }, { content }, content))
+            .let { ui -> harness.onHost { ui.menuEntries.first { it.isNotEmpty() } } }
+            .associate { it.id to it.enabled }
+        assertEquals(mapOf(MENU_CONFIGURE to false, MENU_UPDATES to false), entries(Selections("alice", emptySet())))
+        assertEquals("one with its owner's own flake has nothing to choose here", mapOf(MENU_UPDATES to false), entries(null))
+    }
+
+    @Test
+    fun aFailureStaysUntilItIsRead() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored)
+        val feature = feature(Store(selections = stored))
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+        harness.stopGuest()
+
+        harness.onHost { feature.startSwitch(3) }
+        harness.awaitTrue("the failure") { Work.SWITCH in feature.failures.value }
+        feature.read(Work.SWITCH)
+        assertEquals(emptyMap<Work, String>(), feature.failures.value)
+    }
+
+    @Test
+    fun aPackageIsKeptThoughWhoAskedForItIsGone() {
+        val stored = Selections("alice", emptySet())
+        val guest = Guest(null, has = stored)
+        val store = Store(selections = stored)
+        val feature = feature(store)
+        harness.start(agent(guest).dialer, listOf(feature))
+        assertEquals(Wire.TYPE_SELECTIONS, guest.next()?.getString("type"))
+
+        val sheet = harness.scope.launch { feature.addPackage("ripgrep", false) }
+        assertEquals(Wire.TYPE_PACKAGE_ADD, guest.next()?.getString("type"))
+        runBlocking { sheet.cancelAndJoin() }
+        guest.adding.countDown()
+        harness.awaitTrue("the package's end") { "ripgrep" in store.packages }
     }
 
     /** The next guest's idle ending the wait would write this guest's selections into that guest's store. */

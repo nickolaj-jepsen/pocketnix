@@ -10,7 +10,7 @@
   inherit (import (pkgs.path + "/nixos/tests/ssh-keys.nix") pkgs) snakeOilEd25519PrivateKey snakeOilEd25519PublicKey;
   save = ../scripts/recovery/save.sh;
   restore = ../scripts/recovery/restore.sh;
-  # What the app's Configure screen sets up: the user, sudo without a password,
+  # What the app's setup form sets up: the user, sudo without a password,
   # ssh with the test's key; and no AVF, which a test VM doesn't have.
   guest = {lib, ...}: {
     imports = [self.nixosModules.managed ./managed/configuration.nix];

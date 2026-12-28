@@ -54,7 +54,7 @@ commands:
   switch-generation <n>  switch to generation <n> (a rollback, or forward again)
   history [limit]        print the user's shell history, newest first
   selections [json]      print a managed guest's selections (protocol.Selections),
-                         or write <json> first, as Configure does
+                         or write <json> first, as the app's switches do
   package-add [--allow-builds] <attr>…   add nixpkgs packages to a managed guest's user
   package-remove <attr>…                 remove them
   run [--allow-builds] <attr>            fetch a nixpkgs package to run, as the

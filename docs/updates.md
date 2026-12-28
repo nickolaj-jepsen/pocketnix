@@ -5,7 +5,7 @@ phone: every update arrives as a finished system path. You push it from a
 desktop with `nixos-rebuild`, as for any NixOS machine, or the guest pulls it from a
 build host, a URL your CI publishes, or both. A guest the app manages is the
 exception: it rebuilds its own flake (see [A managed guest](#a-managed-guest)).
-However a system arrived, the app's System menu shows it, rolls back and lists
+However a system arrived, **System and updates** in the app shows it, rolls back and lists
 generations; checking and updating there need a source to pull from.
 
 ## Pushing from a desktop
@@ -137,12 +137,14 @@ advance (see [Configuration](configuration.md#secrets)).
 `nixosModules.managed` is the guest the app sets up from the release's base
 image. Its system is the flake in `/etc/nixos`, seeded on first boot:
 
-- `pocketnix.json` holds what the app's Configure screen sets (the user and
-  the service switches). The app owns it and keeps a copy, and a disk that
+- `pocketnix.json` holds what the app sets: the user and the service switches
+  under Packages and services, and how many older generations to keep under
+  System and updates. The app owns it and keeps a copy, and a disk that
   lacks it is rebuilt from that copy when it connects. Desktop apps is
   `pocketnix.guest.gui.enable`, so with it the guest's windows also bring
   their sound and share the clipboard ([Desktop apps](gui.md)).
-- `configuration.nix` is yours, for anything the switches don't cover. The
+- `configuration.nix` is yours, for anything the switches don't cover. Update
+  applies what you change in it, also when there's nothing newer. The
   app doesn't keep a copy, so a fresh disk starts from the seed's. See
   [Backup and restore](recovery.md) to take it and your home with you.
 - `flake.nix` pins one pocketnix release, whose nixpkgs the guest uses, so
@@ -175,7 +177,7 @@ nixos-rebuild switch --sudo
 - It builds the release `flake.nix` names. Update moves that, and a check moves one
   left behind the running system.
 - The app writes its own copy of `pocketnix.json` back when it connects: change the
-  user and the services in Configure.
+  user and the services under **Packages and services**.
 - With `/etc/nixos` in git, `git add` new files, `pocketnix.json` and `flake.lock` included:
   `nixos-rebuild` leaves out what git doesn't track. Update doesn't look at git.
 
@@ -186,8 +188,8 @@ generations besides the running, the booted and the next to boot that
 `pocketnix.guest.updates.keepGenerations` doesn't keep (null keeps them all),
 and a managed guest's package profile generations beyond its current one and
 as many others. Then it collects the garbage and trims, which hands the space
-back to the phone. A managed guest sets the number from the app's Configure
-screen.
+back to the phone. A managed guest sets the number under System and updates in
+the app.
 
 ## Rollback
 
@@ -199,8 +201,9 @@ prunes, there is none.
 A guest set up in the app starts out keeping the generation before, so an update
 can also be undone after the reboot. What that one doesn't share with the newer
 system stays on the phone, the packages added in the app at their older versions
-included: little after a change in Configure, and almost a second system after
-an update that brings a new nixpkgs. Configure can set it back to none.
+included: little after a change in Packages and services, and almost a second
+system after an update that brings a new nixpkgs. The app can set it back to
+none.
 
 ## A generation that won't boot
 
