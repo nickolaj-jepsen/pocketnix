@@ -36,6 +36,7 @@ import dev.nickolaj.pocketnix.forward.OfferNotifications
 import dev.nickolaj.pocketnix.forward.PortForwards
 import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.gui.BANNER_MONITOR
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.GuestPackage
 import dev.nickolaj.pocketnix.gui.GuiBackends
 import dev.nickolaj.pocketnix.gui.GuiFeature
@@ -88,6 +89,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 
 /** The order on screen across contributors, which no contributor can state: the entries' and the banners'. */
 internal val mainUiOrder = MainUiOrder(
@@ -163,8 +165,16 @@ private class AndroidManaged(private val context: Context, private val checkpoin
 
 /** [ManagedGuest] on the app's [managed] feature. */
 internal class ManagedGuestOf(private val managed: ManagedFeature) : ManagedGuest {
-    override val hasSelections get() = managed.store.selections != null
-    override val kept get() = managed.store.packages
+    override val desktopApps = managed.choices.map { c ->
+        c.selections?.let {
+            when {
+                Wire.ServiceId.GUI.id !in it.services -> DesktopApps.OFF
+                c.waiting -> DesktopApps.COMING
+                else -> DesktopApps.ON
+            }
+        }
+    }
+    override val kept = managed.choices.map { it.packages }
 
     override suspend fun packages(): PackageSearch {
         val all = managed.index.packages()

@@ -212,8 +212,11 @@ fun guiOption(boots: Boolean, managed: Boolean): String? = when {
     else -> "pocketnix.guest.gui.enable"
 }
 
-/** Why a host that's up has no apps; [option] is what turns them on ([guiOption]). */
+/** Why a host has no apps; [option] is what turns them on ([guiOption]). */
 fun guiOff(option: String?): String = "Desktop apps are off." + option?.let { " $it turns them on." }.orEmpty()
+
+/** Why a VM has no apps while [DesktopApps.COMING]; the rebuild may be under way, wait for the VM or an answer, or have failed. */
+const val GUI_COMING = "Desktop apps aren't on yet. The VM has to finish a rebuild first."
 
 /** Why app-list entry [name] can't launch any more on [host]. */
 fun appGone(name: String, host: String): String = "$name is no longer on $host."
@@ -232,15 +235,15 @@ fun launchFailed(name: String, host: String, why: LaunchState.Failed): SplashSta
 
 /**
  * The splash's line for launching [name] on [host]: [guest] booting or connecting, the GUI stream
- * connecting, the app starting, or why none of it worked. [guiEnabled] is whether
- * the host's config turns desktop apps on, null before the agent sent one;
- * [guiReady] that the GUI stream finished a replay; [guiOption] is what turns them on.
+ * connecting, the app starting, or why none of it worked. [apps] is what is known
+ * of the host's desktop apps ([desktopApps]), and [guiOption] what turns them on;
+ * [guiReady] that the GUI stream finished a replay.
  */
 fun splashStatus(
     name: String,
     host: String,
     guest: GuestStatus,
-    guiEnabled: Boolean?,
+    apps: DesktopApps?,
     guiReady: Boolean,
     launch: LaunchState,
     guiOption: String?
@@ -251,7 +254,8 @@ fun splashStatus(
     guest.phase is VmPhase.Refused -> SplashStatus(guest.long, failed = true, needsApp = true)
     guest.phase == VmPhase.Starting || guest.phase == VmPhase.Booting -> SplashStatus(if (guest.boots) "Starting the VM…" else "Connecting…")
     guest.phase !is VmPhase.Running -> SplashStatus(guest.long, needsApp = guest.light == Light.FAILED)
-    guiEnabled == false -> SplashStatus(guiOff(guiOption), failed = true, needsApp = true)
+    apps == DesktopApps.OFF -> SplashStatus(guiOff(guiOption), failed = true, needsApp = true)
+    apps == DesktopApps.COMING -> SplashStatus(GUI_COMING, needsApp = true)
     !guiReady -> SplashStatus("Getting $name's screen ready…")
     else -> SplashStatus("Starting $name…")
 }

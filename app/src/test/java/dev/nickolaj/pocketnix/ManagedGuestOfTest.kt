@@ -2,10 +2,12 @@ package dev.nickolaj.pocketnix
 
 import dev.nickolaj.pocketnix.core.AppInfo
 import dev.nickolaj.pocketnix.core.FeatureHarness
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Knob
 import dev.nickolaj.pocketnix.core.KnobScope
 import dev.nickolaj.pocketnix.core.KnobType
 import dev.nickolaj.pocketnix.core.Visibility
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.GuestPackage
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.managed.ManagedPhone
@@ -14,12 +16,13 @@ import dev.nickolaj.pocketnix.managed.Selections
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The launcher sees a managed guest's selections and package list through [ManagedGuestOf]. */
@@ -62,13 +65,32 @@ class ManagedGuestOfTest {
         dir.deleteRecursively()
     }
 
+    /** What [guest] says of desktop apps once the feature knows [services], or no choices at all, and the [rebuildPending]. */
+    private fun desktopApps(services: Set<String>?, rebuildPending: Boolean = false): DesktopApps? {
+        store.selections = services?.let { Selections("alice", it) }
+        store.rebuildPending = rebuildPending
+        feature.guestChanged(GuestRecord.Local("phone", "avf"))
+        return runBlocking { guest.desktopApps.first() }
+    }
+
     @Test
-    fun theStoreSaysWhatIsSelectedAndKept() {
-        assertFalse(guest.hasSelections)
-        store.selections = Selections("alice", emptySet())
-        store.packages = setOf("hello")
-        assertTrue(guest.hasSelections)
-        assertEquals(setOf("hello"), guest.kept)
+    fun theSwitchSaysWhetherDesktopAppsAreOnOrStillToCome() {
+        assertNull(desktopApps(null))
+        assertEquals(DesktopApps.OFF, desktopApps(setOf("ssh")))
+        assertEquals(DesktopApps.OFF, desktopApps(emptySet(), rebuildPending = true))
+        assertEquals(DesktopApps.COMING, desktopApps(setOf("gui"), rebuildPending = true))
+        assertEquals(DesktopApps.ON, desktopApps(setOf("gui")))
+    }
+
+    /** The search stays open under the sheet that removes one. */
+    @Test
+    fun aRemovedPackageIsNoLongerKept() = runBlocking {
+        store.packages = setOf("hello", "firefox")
+        feature.guestChanged(GuestRecord.Local("phone", "avf"))
+        val kept = guest.kept.stateIn(harness.scope)
+        assertEquals(setOf("hello", "firefox"), kept.value)
+        feature.removePackage("hello")
+        harness.awaitTrue("the removal") { kept.value == setOf("firefox") }
     }
 
     @Test

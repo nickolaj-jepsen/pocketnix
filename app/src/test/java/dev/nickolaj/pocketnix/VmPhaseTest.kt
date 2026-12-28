@@ -6,6 +6,7 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.vmPhase
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.splashStatus
 import dev.nickolaj.pocketnix.service.tileSubtitle
@@ -79,7 +80,7 @@ class VmPhaseTest {
     fun everySurfaceSaysWhyTheAgentRefused() {
         val refused = local(VmPhase.Refused("too old"))
         assertTrue(statusText(refused, "phone").contains("too old"))
-        assertTrue(splashStatus("Foot", "phone", refused, true, true, LaunchState.Pending, guiOption = null).text.contains("too old"))
+        assertTrue(splashStatus("Foot", "phone", refused, DesktopApps.ON, true, LaunchState.Pending, guiOption = null).text.contains("too old"))
     }
 
     @Test

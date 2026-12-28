@@ -35,6 +35,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.After
@@ -643,8 +644,8 @@ internal class FakeVideo : GuiBackend {
 }
 
 private object NoManagedGuest : ManagedGuest {
-    override val hasSelections = false
-    override val kept = emptySet<String>()
+    override val desktopApps = flowOf(null)
+    override val kept = flowOf(emptySet<String>())
     override suspend fun packages() = error("not a managed guest")
     override suspend fun run(attr: String, allowBuilds: Boolean) = error("not a managed guest")
     override suspend fun keep(attr: String, allowBuilds: Boolean) = error("not a managed guest")

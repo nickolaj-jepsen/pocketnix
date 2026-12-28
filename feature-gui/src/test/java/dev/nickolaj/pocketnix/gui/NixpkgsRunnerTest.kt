@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.After
@@ -47,8 +48,8 @@ class NixpkgsRunnerTest {
     private class Host(val name: String, files: File) : ManagedGuest {
         val gui = GuiSession(Phone(File(files, name)), "test", { GuestRecord.Local(name, "avf") }, NoOverrides)
         val fetched = CompletableDeferred<Unit>()
-        override val hasSelections = true
-        override val kept = emptySet<String>()
+        override val desktopApps = flowOf(DesktopApps.ON)
+        override val kept = flowOf(emptySet<String>())
         override suspend fun packages() = error("no list")
         override suspend fun keep(attr: String, allowBuilds: Boolean) = error("not kept")
         override suspend fun run(attr: String, allowBuilds: Boolean): Updates {

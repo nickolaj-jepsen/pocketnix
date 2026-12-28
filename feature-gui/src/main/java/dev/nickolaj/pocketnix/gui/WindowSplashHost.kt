@@ -179,8 +179,10 @@ internal class WindowSplashHost(
         val name = gui.catalog.app(l.app)?.label ?: l.app
         watch?.cancel()
         watch = scope.launch {
-            val vmFlows = combine(activity.guestLifecycle.status, activity.featureHost.control.config, gui.ready) { guest, cfg, ready ->
-                { ls: LaunchState -> splashStatus(name, gui.guest().name, guest, cfg?.guiEnabled, ready, ls, guiOption(guest.boots, managed = cfg?.managedFlake != null)) }
+            val vmFlows = combine(activity.guestLifecycle.status, activity.featureHost.control.config, feature.managedGuest.desktopApps, gui.ready) { guest, cfg, choice, ready ->
+                val managed = if (cfg == null) choice != null else cfg.managedFlake != null
+                val status = { ls: LaunchState -> splashStatus(name, gui.guest().name, guest, desktopApps(cfg, choice), ready, ls, guiOption(guest.boots, managed)) }
+                status
             }
             launch { desktopInstead(feature.backends.active.first { it.launcher == null }) }
             combine(vmFlows, l.state) { status, ls -> status(ls) to ls }.collect { (status, ls) ->

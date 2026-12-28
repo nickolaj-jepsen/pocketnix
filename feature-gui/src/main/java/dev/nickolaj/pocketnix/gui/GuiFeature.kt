@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.core.GuestScoped
 import dev.nickolaj.pocketnix.core.Knob
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
@@ -32,11 +33,11 @@ fun interface PackageSearch {
 
 /** What the launcher offers of a guest the app manages, which is another feature's. */
 interface ManagedGuest {
-    /** The app's own selections make this guest managed: all there is to go on before the agent sends a config. */
-    val hasSelections: Boolean
+    /** What the app's own switch says of the guest's desktop apps; null where the app has no choices for it. */
+    val desktopApps: Flow<DesktopApps?>
 
     /** The attributes the user chose to keep. */
-    val kept: Set<String>
+    val kept: Flow<Set<String>>
 
     /** The package list's search, downloading the list if it isn't here yet; throws if that fails. */
     suspend fun packages(): PackageSearch
@@ -50,6 +51,23 @@ interface ManagedGuest {
 
 /** Whether the config turns desktop apps on: one without a `gui` section, of a host that has no compositor, doesn't. */
 val GuestConfig.guiEnabled: Boolean get() = gui?.enable == true
+
+/** How a host is about desktop apps. */
+enum class DesktopApps {
+    ON,
+    OFF,
+
+    /** The app's switch for them is on, and the VM has yet to finish the rebuild to that. */
+    COMING
+}
+
+/** What is known of a host's desktop apps by its [config], or before the agent sent one by the app's own [choice] ([ManagedGuest.desktopApps]). */
+fun desktopApps(config: GuestConfig?, choice: DesktopApps?): DesktopApps? = when {
+    config == null -> choice
+    config.guiEnabled -> DesktopApps.ON
+    config.managedFlake != null && choice == DesktopApps.COMING -> DesktopApps.COMING
+    else -> DesktopApps.OFF
+}
 
 /**
  * The guest's GUI: the backend the knob picks among those the agent advertises

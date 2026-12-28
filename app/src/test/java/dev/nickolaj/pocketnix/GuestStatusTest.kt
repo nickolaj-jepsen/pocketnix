@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix
 import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.GuestStatus
 import dev.nickolaj.pocketnix.core.VmPhase
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.cantStart
 import dev.nickolaj.pocketnix.gui.noAppsYet
@@ -37,7 +38,7 @@ class GuestStatusTest {
         "status line" to statusText(s, "phone"),
         "line" to s.line,
         "tile" to tileSubtitle(s),
-        "splash" to splashStatus("Foot", "laptop", s, guiEnabled = true, guiReady = true, LaunchState.Pending, guiOption = null).text
+        "splash" to splashStatus("Foot", "laptop", s, DesktopApps.ON, guiReady = true, LaunchState.Pending, guiOption = null).text
     )
 
     private fun check(phase: VmPhase, boots: Boolean, says: Says) {

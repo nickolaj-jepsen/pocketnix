@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.nickolaj.pocketnix.ACTION_TRY_AGAIN
 import dev.nickolaj.pocketnix.Vm
+import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.Light
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
@@ -68,9 +69,10 @@ import dev.nickolaj.pocketnix.coreui.Glyph
 import dev.nickolaj.pocketnix.coreui.chevronGlyph
 import dev.nickolaj.pocketnix.coreui.powerGlyph
 import dev.nickolaj.pocketnix.coreui.terminalGlyph
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.GuiFeature
 import dev.nickolaj.pocketnix.gui.LauncherList
-import dev.nickolaj.pocketnix.gui.guiEnabled
+import dev.nickolaj.pocketnix.gui.desktopApps
 import dev.nickolaj.pocketnix.gui.pinApp
 import dev.nickolaj.pocketnix.managed.MENU_CONFIGURE
 import dev.nickolaj.pocketnix.switchBlocker
@@ -106,10 +108,13 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
     val inFront by remember { derivedStateOf { strip.value.focus == Focus.Launcher } }
     val entries by vm.ui.menuEntries.collectAsState()
     val listed = remember(session, revision) { session.catalog.apps.any { !it.noDisplay } }
+    val choice by gui.managedGuest.desktopApps.collectAsState(null)
     // Before the agent sends a config, the app's own selections say so.
-    val managed = config?.managedFlake != null || (config == null && gui.managedGuest.hasSelections)
-    val openSwitch = entries.firstOrNull { it.id == MENU_CONFIGURE }?.let { UiAction(it.label, it.run) }
-    val header = launcherHeader(guest.name, status, verdict.unmet, config?.guiEnabled, ready, managed, openSwitch, listed, desktopOnly = backend.launcher == null, banners, openings)
+    val managed = config?.managedFlake != null || (config == null && choice != null)
+    // Else what its last config said, which is kept for the phone's VM alone.
+    val apps = desktopApps(config, choice) ?: DesktopApps.OFF.takeIf { guest is GuestRecord.Local && !vm.active.forLocal.guestGui }
+    val openSwitch = entries.firstOrNull { it.id == MENU_CONFIGURE && it.enabled }?.let { UiAction(it.label, it.run) }
+    val header = launcherHeader(guest.name, status, verdict.unmet, apps, ready, managed, openSwitch, listed, desktopOnly = backend.launcher == null, banners, openings)
     val console = { vm.appUi.showConsole() }.takeIf { capabilities.console }
     val list = rememberLazyListState()
 

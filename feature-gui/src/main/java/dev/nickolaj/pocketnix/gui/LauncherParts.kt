@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -199,7 +200,7 @@ internal fun NixpkgsResults(
         runCatching { guest.packages() }.onSuccess { all = it }.onFailure { failed = "The package list didn't download: ${it.message}" }
     }
     val results = remember(all, query) { all?.search(query, limit = 20).orEmpty() }
-    val kept = guest.kept
+    val kept by guest.kept.collectAsState(emptySet())
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("From nixpkgs", style = MaterialTheme.typography.titleSmall)
         Text("Run fetches one for now; Add installs it for good.", style = MaterialTheme.typography.bodySmall)
@@ -228,7 +229,7 @@ internal fun NixpkgsResults(
 fun launcherOff(status: GuestStatus): String = "${status.short}. Tapping an app ${if (status.boots) "starts it" else "connects"}."
 
 /** The launcher's words while it knows no apps of a guest that isn't up, which this phone [boots] or only connects to. */
-fun noAppsYet(boots: Boolean): String = "No apps yet. They show here ${if (boots) "after the VM has run once" else "once you've connected"}."
+fun noAppsYet(boots: Boolean): String = "No apps yet. They show here ${if (boots) "when the VM runs with desktop apps on" else "while you're connected, if desktop apps are on there"}."
 
 /** The launcher's words for a guest that is up and has no apps; [packages] of nixpkgs can be searched for below them. */
 fun noAppsInstalled(packages: Boolean): String = "No desktop apps are installed.${if (packages) " Search below to add one." else ""}"

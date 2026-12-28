@@ -13,6 +13,8 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.APPS_COMING
+import dev.nickolaj.pocketnix.gui.DesktopApps
+import dev.nickolaj.pocketnix.gui.GUI_COMING
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.SplashStatus
 import dev.nickolaj.pocketnix.gui.guiOff
@@ -21,6 +23,7 @@ import dev.nickolaj.pocketnix.gui.launcherOff
 import dev.nickolaj.pocketnix.gui.noAppsInstalled
 import dev.nickolaj.pocketnix.gui.noAppsYet
 import dev.nickolaj.pocketnix.gui.splashStatus
+import dev.nickolaj.pocketnix.managed.CONFIGURE
 import dev.nickolaj.pocketnix.ui.showsRequirements
 import dev.nickolaj.pocketnix.ui.statusText
 
@@ -58,13 +61,13 @@ internal fun launcherHeader(
     status: GuestStatus,
     /** What the guest needs before it can start. */
     missing: List<Requirement>,
-    /** Whether the guest's config turns desktop apps on; null before one arrived. */
-    guiEnabled: Boolean?,
+    /** What is known of the guest's desktop apps. */
+    apps: DesktopApps?,
     /** The GUI stream is up. */
     guiReady: Boolean,
     /** The app looks after the guest's system. */
     managed: Boolean,
-    /** Opens the sheet with a managed guest's switch for desktop apps. */
+    /** Opens the sheet with a managed guest's switch for desktop apps; null while it can't. */
     openSwitch: UiAction?,
     /** The guest's apps are known. */
     listed: Boolean,
@@ -77,7 +80,7 @@ internal fun launcherHeader(
     val needs = showsRequirements(phase, missing)
     val running = phase is VmPhase.Running
     val option = guiOption(status.boots, managed)
-    val appsOff = !needs && running && guiEnabled == false
+    val appsOff = apps == DesktopApps.OFF
     val start = when {
         !phase.off || needs -> null
         phase is VmPhase.Failed -> ACTION_TRY_AGAIN
@@ -108,20 +111,23 @@ internal fun launcherHeader(
         needs = needs,
         terminals = running,
         note = when {
+            needs -> null
+            appsOff && option == null && openSwitch == null -> "Desktop apps are off. $CONFIGURE turns them on while the VM runs."
             appsOff -> guiOff(option)
-            needs || listed || desktopOnly -> null
+            apps == DesktopApps.COMING -> GUI_COMING
+            listed || desktopOnly -> null
             !running -> noAppsYet(status.boots)
             guiReady -> noAppsInstalled(packages = managed)
             else -> APPS_COMING
         },
-        noteAction = openSwitch.takeIf { appsOff && option == null },
+        noteAction = openSwitch.takeIf { !needs && appsOff && option == null },
         launches = openings.map {
             val app = it.app.label
             if (phase.off && it.state !is LaunchState.Failed) {
                 // Why the guest is off stands above, with the button that starts it, and the launch goes along with that start.
                 LaunchLine(it.id, app, SplashStatus(if (status.boots) "Opens once the VM runs." else "Opens once you've connected."), waits = true)
             } else {
-                LaunchLine(it.id, app, splashStatus(app, name, status, guiEnabled, guiReady, it.state, option))
+                LaunchLine(it.id, app, splashStatus(app, name, status, apps, guiReady, it.state, option))
             }
         }
     )

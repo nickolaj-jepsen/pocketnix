@@ -11,6 +11,7 @@ import dev.nickolaj.pocketnix.core.Requirement
 import dev.nickolaj.pocketnix.core.UiAction
 import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.gui.AppEntry
+import dev.nickolaj.pocketnix.gui.DesktopApps
 import dev.nickolaj.pocketnix.gui.LaunchState
 import dev.nickolaj.pocketnix.gui.SplashStatus
 import org.junit.Assert.assertEquals
@@ -26,21 +27,22 @@ class LauncherHeaderTest {
         phase: VmPhase,
         boots: Boolean = true,
         missing: List<Requirement> = emptyList(),
-        guiEnabled: Boolean? = true,
+        apps: DesktopApps? = DesktopApps.ON,
         guiReady: Boolean = true,
         managed: Boolean = false,
         listed: Boolean = true,
         desktopOnly: Boolean = false,
         banners: List<Banner> = emptyList(),
+        openSwitch: UiAction? = UiAction("The sheet") {},
         launch: LaunchState? = null
     ) = launcherHeader(
         "laptop",
         GuestStatus(phase, boots),
         missing,
-        guiEnabled,
+        apps,
         guiReady,
         managed,
-        UiAction("The sheet") {},
+        openSwitch,
         listed,
         desktopOnly,
         banners,
@@ -121,8 +123,28 @@ class LauncherHeaderTest {
     @Test
     fun anEmptyListSaysWhenItFills() {
         for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("no disk"), VmPhase.Booting)) {
-            assertEquals("$phase", "No apps yet. They show here after the VM has run once.", header(phase, listed = false).note)
-            assertEquals("$phase", "No apps yet. They show here once you've connected.", header(phase, boots = false, listed = false).note)
+            assertEquals("$phase", "No apps yet. They show here when the VM runs with desktop apps on.", header(phase, apps = null, listed = false).note)
+            assertEquals("$phase", "No apps yet. They show here while you're connected, if desktop apps are on there.", header(phase, boots = false, apps = null, listed = false).note)
+        }
+    }
+
+    /** Another run brings it no apps. */
+    @Test
+    fun aVmKnownToHaveDesktopAppsOffSaysSoWhileItIsOff() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Failed("no disk"), VmPhase.AgentLate)) {
+            assertEquals("$phase", "Desktop apps are off. pocketnix.guest.gui.enable turns them on.", header(phase, apps = DesktopApps.OFF, listed = false).note)
+            val managed = header(phase, apps = DesktopApps.OFF, managed = true, listed = false, openSwitch = null)
+            assertEquals("$phase", "Desktop apps are off. Packages and services turns them on while the VM runs.", managed.note)
+            assertNull("$phase", managed.noteAction)
+        }
+    }
+
+    @Test
+    fun aVmThatIsToTurnDesktopAppsOnIsntToldThatTheyAreOff() {
+        for (phase in listOf(VmPhase.Stopped, VmPhase.Running("nixos"))) {
+            val h = header(phase, apps = DesktopApps.COMING, guiReady = false, managed = true, listed = false)
+            assertEquals("$phase", "Desktop apps aren't on yet. The VM has to finish a rebuild first.", h.note)
+            assertNull("$phase: the switch is on", h.noteAction)
         }
     }
 
@@ -184,13 +206,13 @@ class LauncherHeaderTest {
     @Test
     fun aGuestWithoutDesktopAppsSaysWhatTurnsThemOnThoughItsAppsAreKnown() {
         val up = VmPhase.Running("nixos")
-        val own = header(up, guiEnabled = false)
+        val own = header(up, apps = DesktopApps.OFF)
         assertEquals("Desktop apps are off. pocketnix.guest.gui.enable turns them on.", own.note)
         assertNull(own.noteAction)
-        val machine = header(up, boots = false, guiEnabled = false)
+        val machine = header(up, boots = false, apps = DesktopApps.OFF)
         assertEquals("Desktop apps are off. pocketnix.remote.gui.enable turns them on.", machine.note)
         assertNull(machine.noteAction)
-        val managed = header(up, guiEnabled = false, managed = true)
+        val managed = header(up, apps = DesktopApps.OFF, managed = true)
         assertEquals("Desktop apps are off.", managed.note)
         assertEquals("The sheet", managed.noteAction?.label)
     }
