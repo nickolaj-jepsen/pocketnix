@@ -27,6 +27,9 @@ class OfferNotifications(private val context: Context) : OfferNotices {
     private val _shown = MutableStateFlow<List<PortOffer>>(emptyList())
     override val shown: StateFlow<List<PortOffer>> = _shown.asStateFlow()
 
+    // Android didn't show the last offers, and won't by itself once it may.
+    private var hidden = false
+
     init {
         manager?.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.forward_offers_channel), NotificationManager.IMPORTANCE_DEFAULT))
         // Offers are this process's: one that outlived a crash (and the VM) can't be answered.
@@ -46,11 +49,20 @@ class OfferNotifications(private val context: Context) : OfferNotices {
         if (_shown.value.size != before.size) show(alert = false)
     }
 
+    /** The app is in front again: offers that Android wouldn't show go up if it shows them by now. */
+    fun lookAgain() {
+        if (hidden) show(alert = false)
+    }
+
+    private fun shows(manager: NotificationManager) = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+        manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
     private fun show(alert: Boolean) {
         val manager = manager ?: return
         val offers = shown.value
+        hidden = offers.isNotEmpty() && !shows(manager)
         if (offers.isEmpty()) return manager.cancel(TAG, ID)
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (hidden) return
         val notice = offerNotice(offers)
         val open = PendingIntent.getActivity(context, 0, OffersActivity.intent(context), PendingIntent.FLAG_IMMUTABLE)
         val dismiss = ForwardOfferReceiver.dismiss(context, offers)

@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
         // A VM started from the background (adb, a locked phone) may run without its service.
         vm.retryService(notifies(this))
         vm.guestNotifications.lookAgain()
+        vm.offerNotices.lookAgain()
         // Android's question about the battery only pauses this, and its settings may have been the way back here.
         vm.jobs.repair()
         guard("shell: readiness") { vm.readiness.check() }

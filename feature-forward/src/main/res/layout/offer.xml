@@ -21,6 +21,7 @@
 
     <Button
         android:id="@+id/offer_allow"
+        style="@android:style/Widget.DeviceDefault.Button.Colored"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textAllCaps="false" />
