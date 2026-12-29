@@ -422,6 +422,17 @@ class ManagedFeatureTest {
         harness.awaitTrue("the failure") { feature.failures.value[Work.CHOICES]?.why == "no space left on device" }
     }
 
+    /** What the failure's banner opens says why, and offers to apply them, only of choices that wait. */
+    @Test
+    fun choicesThatTheAgentRefusesAtAConnectWait() {
+        val store = Store(selections = Selections("alice", setOf("ssh")), rebuildPending = false)
+        val feature = feature(store)
+        harness.start(agent(Guest(null).apply { refuses = "no space left on device" }).dialer, listOf(feature))
+        harness.awaitTrue("the failure") { Work.CHOICES in feature.failures.value }
+        assertTrue(store.rebuildPending)
+        assertTrue(feature.choices.value.waiting)
+    }
+
     /** A checkpoint gone back to: its store and its disk are from before the choices that failed. */
     @Test
     fun aConnectWithNothingToApplyEndsTheChoicesFailure() {

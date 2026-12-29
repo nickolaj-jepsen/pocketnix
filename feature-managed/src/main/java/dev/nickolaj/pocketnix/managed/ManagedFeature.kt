@@ -328,7 +328,10 @@ class ManagedFeature(
         val answer = try {
             writeSelections(control, sel)
         } catch (e: AgentException) {
-            if (store.selections == sel) tell(Work.CHOICES, Failure(e.message ?: e.toString()))
+            if (store.selections == sel) {
+                keep { rebuildPending = true }
+                tell(Work.CHOICES, Failure(e.message ?: e.toString()))
+            }
             throw e
         }
         // Others applied meanwhile are their own rebuild's, which writes them after these.
