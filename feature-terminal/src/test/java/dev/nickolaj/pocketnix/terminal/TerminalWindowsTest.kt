@@ -64,7 +64,11 @@ class TerminalWindowsTest {
 
     /** How often the person's wish for a terminal had its machine connected. */
     private val connects = AtomicInteger()
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { connects.incrementAndGet() > 0 }, { 1f }, { undoMs }) }
+
+    /** How often the person was told what a terminal waits for, which names its host. */
+    private val waits = AtomicInteger()
+    private val actions = TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks) { "the host".also { waits.incrementAndGet() } }
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, actions, capabilities, { connects.incrementAndGet() > 0 }, { 1f }, { undoMs }) }
 
     @After
     fun tearDown() {
@@ -579,6 +583,22 @@ class TerminalWindowsTest {
         assertTrue(tab in tabs.all())
     }
 
+    /** As from a menu that was open when it came back. */
+    @Test
+    fun startAgainInATerminalThatRunsAgainHasNothingToWaitFor() {
+        twoShells()
+        val tab = harness.onHost { tabs.all().first { it.agentId == "s-1" } }
+        harness.onHost { tab.model.write(FakeGuest.EXIT) }
+        awaitLost(tab)
+        harness.onHost {
+            val again = ui.windows.value.entries.first { it.key.id == "${tab.id}" }.menu().first { it.label == "Start again" }
+            again.run()
+            assertFalse(tab.ended)
+            again.run()
+        }
+        assertEquals(0, waits.get())
+    }
+
     /** The usual order: the agent goes before the VM is off. */
     @Test
     fun enterInATerminalThatLostItsLinkBeforeTheVmStoppedDoesSoToo() {
@@ -610,6 +630,7 @@ class TerminalWindowsTest {
         awaitLost(tab)
         harness.onHost { ui.reopen(tab.id) }
         assertEquals(0, connects.get())
+        assertEquals(1, waits.get())
         assertTrue(tab in tabs.all())
         assertTrue(tab.session!!.canContinue)
     }

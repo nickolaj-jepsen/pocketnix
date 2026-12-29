@@ -187,6 +187,8 @@ class TerminalUi(
      * connected: with the link a tab whose session the agent may still hold comes back by itself, or says that it's gone.
      */
     fun reopen(id: Int) {
+        // It may have come back or been closed under an open menu.
+        if (tabs.all().none { it.id == id && it.ended }) return
         val again = if (control.link.value is ControlChannel.Link.Up) feature.reopenTab(id) else null
         if (again != null) return tabs.select(again.id)
         val off = !feature.guestRuns
