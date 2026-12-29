@@ -110,9 +110,9 @@ class AvfEngine internal constructor(
                 try {
                     return attempt(manager, plan, settings, console, context)
                 } catch (e: GuestRamNotCarried) {
-                    if (!refusals.refuseGuestRam()) throw IOException("guest RAM: ${e.message}", e)
+                    if (!refusals.refuseGuestRam()) throw IOException("The app's memory didn't reach the VM: ${e.message}", e)
                     Log.w(TAG, "guest RAM refused, launching on crosvm's RAM (the GPU isn't to blame)", e)
-                    context.note("\r\n[Guest RAM didn't reach the VM: starting it on its own RAM.]\r\n")
+                    context.note("\r\n[The app's memory didn't reach the VM: starting it on its own RAM.]\r\n")
                 } catch (e: VmServiceDied) {
                     // The descriptor can be what killed it, and nothing says otherwise.
                     if (!plan.guestRam || !refusals.refuseGuestRam()) throw e

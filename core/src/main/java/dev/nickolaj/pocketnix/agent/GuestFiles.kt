@@ -189,5 +189,5 @@ internal class LimitedInput(input: InputStream, private var left: Long) : Filter
         return n
     }
 
-    private fun truncated() = EOFException("the guest's file stream ended $left bytes early")
+    private fun truncated() = EOFException("the file ended $left bytes early")
 }

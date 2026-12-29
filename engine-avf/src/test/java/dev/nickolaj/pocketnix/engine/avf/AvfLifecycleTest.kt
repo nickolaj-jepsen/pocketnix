@@ -853,7 +853,7 @@ class AvfLifecycleTest {
         assertEquals("the GPU stays", GpuChoice.GFXSTREAM, vm.spec.gpu)
         assertFalse(engine.launched!!.guestRam)
         assertFalse(engine.launched!!.gpuRefused)
-        assertTrue(logText, "Guest RAM" in logText)
+        assertTrue(logText, "[The app's memory" in logText)
     }
 
     @Test

@@ -72,7 +72,7 @@ class RangedFile internal constructor(
 
     private fun call(type: Int, payload: ByteArray): ByteArray {
         synchronized(s) { Frames.write(s.output, type, payload) }
-        val f = Frames.read(s.input) ?: throw IOException("the guest closed the file")
+        val f = Frames.read(s.input) ?: throw IOException("the host closed the file")
         return when (f.type) {
             Frames.FILE_OK -> f.payload
             Frames.FILE_ERROR -> throw AgentException(f.payload.decodeToString())
