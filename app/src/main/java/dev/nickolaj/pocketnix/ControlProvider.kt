@@ -26,6 +26,7 @@ import dev.nickolaj.pocketnix.terminal.MENU_REOPEN_ENDED
 import dev.nickolaj.pocketnix.terminal.RENAME
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.contextEntries
 import dev.nickolaj.pocketnix.terminal.tabEntries
 import dev.nickolaj.pocketnix.ui.shell.By
@@ -271,7 +272,7 @@ class ControlProvider : ContentProvider() {
                 "window-menu" -> {
                     val id = tabId(arg ?: error("window-menu needs a tab id"))
                     var asked = false
-                    menu(out, extras) { terminal.tabEntries(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions()) { asked = true }.map { it.toAction() } }
+                    menu(out, extras) { terminal.tabEntries(tab(vm, id), vm.control.link.value is ControlChannel.Link.Up, actions(), reopen = { (terminal.ui as TerminalUi).reopen(id) }) { asked = true }.map { it.toAction() } }
                     if (asked) error("$RENAME asks on the screen: use rename")
                 }
 

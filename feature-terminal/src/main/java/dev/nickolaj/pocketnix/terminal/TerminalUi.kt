@@ -53,8 +53,9 @@ enum class Again(val label: String) { NEW("Start again"), CONTINUED("Try again")
 
 /**
  * A terminal's ⋮, all but its Close: the way back of one that ended comes first ([again]), a new terminal is of its
- * [profile], null for the default, and what is needed less is behind More. [tools] are those of the one in front. Every
- * action runs inside [guard]: a throw on the main thread would kill the app and the VM.
+ * [profile], null for the default, and what is needed less is behind More. A new one waits until it [canOpen]; the way
+ * back starts or connects a host that is off. [tools] are those of the one in front. Every action runs inside [guard]: a
+ * throw on the main thread would kill the app and the VM.
  */
 fun tabMenu(
     again: Again?,
@@ -69,7 +70,7 @@ fun tabMenu(
     rename: () -> Unit,
     shareTranscript: () -> Unit
 ): List<MenuEntry> = buildList {
-    if (again != null) add(MenuEntry(again.label, again.label, enabled = canOpen) { guard("reopening the terminal") { reopen() } })
+    if (again != null) add(MenuEntry(again.label, again.label) { guard("reopening the terminal") { reopen() } })
     add(MenuEntry(NEW_TERMINAL, if (profile == null) NEW_TERMINAL else "$NEW_TERMINAL ($profile)", enabled = canOpen) { guard("opening a terminal") { newTerminal() } })
     add(paste)
     add(links)
@@ -83,11 +84,11 @@ fun consoleMenu(tools: List<MenuEntry>, shareTranscript: () -> Unit): List<MenuE
 private fun transcriptEntry(share: () -> Unit) = MenuEntry(SHARE_TRANSCRIPT, SHARE_TRANSCRIPT) { guard("sharing the transcript") { share() } }
 
 /**
- * [tab]'s [tabMenu], or [consoleMenu]; [rename] asks for the new title. Empty
+ * [tab]'s [tabMenu], or [consoleMenu]; [reopen] is [TerminalUi.reopen], and [rename] asks for the new title. Empty
  * when building it fails: it's built during composition, where a throw would
  * kill the app and the VM.
  */
-fun TerminalFeature.tabEntries(tab: Tab, linkUp: Boolean, actions: TerminalActions, tools: List<MenuEntry> = emptyList(), rename: () -> Unit): List<MenuEntry> = guard("building the terminal's menu", emptyList()) {
+fun TerminalFeature.tabEntries(tab: Tab, linkUp: Boolean, actions: TerminalActions, tools: List<MenuEntry> = emptyList(), reopen: () -> Unit, rename: () -> Unit): List<MenuEntry> = guard("building the terminal's menu", emptyList()) {
     val kind = tab.kind as? Tab.Kind.Pty ?: return@guard consoleMenu(tools) { actions.shareTranscript(tab) }
     tabMenu(
         again = when {
@@ -104,7 +105,7 @@ fun TerminalFeature.tabEntries(tab: Tab, linkUp: Boolean, actions: TerminalActio
         links = links(tab, actions),
         tools = tools,
         reset = reset(tab),
-        reopen = { reopenTab(tab.id)?.let { tabs.select(it.id) } },
+        reopen = reopen,
         newTerminal = { openTabToType(kind.profile) },
         rename = rename,
         shareTranscript = { actions.shareTranscript(tab) }
@@ -153,8 +154,8 @@ class TerminalUi(
     private val actions: TerminalActions,
     /** The active engine's. */
     private val capabilities: StateFlow<EngineCapabilities>,
-    /** Starts or connects the active guest, which is off or on its way up. */
-    private val connect: () -> Unit,
+    /** Starts or connects the active guest, which is off or on its way up; false when it lacks something for that, which the app then shows. */
+    private val connect: () -> Boolean,
     density: (Context) -> Float = { it.resources.displayMetrics.density },
     /** How long a closed terminal can come back, in ms. */
     private val undoMs: () -> Long = actions::undoMs
@@ -182,14 +183,14 @@ class TerminalUi(
     }
 
     /**
-     * The person wants tab [id] back, whose session the agent may still hold. While the link is down it waits, and a
-     * guest that is off is started or connected: with the link every such tab comes back by itself, or says that its
-     * session is gone.
+     * The person wants ended tab [id] back. While the link is down it waits, and a guest that is off is started or
+     * connected: with the link a tab whose session the agent may still hold comes back by itself, or says that it's gone.
      */
     fun reopen(id: Int) {
-        if (control.link.value is ControlChannel.Link.Up && feature.reopenTab(id) != null) return
+        val again = if (control.link.value is ControlChannel.Link.Up) feature.reopenTab(id) else null
+        if (again != null) return tabs.select(again.id)
         val off = !feature.guestRuns
-        if (off) connect()
+        if (off && !connect()) return
         actions.waiting(connecting = off, kept = tabs.all().any { it.id == id && !it.over })
     }
 
@@ -276,7 +277,7 @@ class TerminalUi(
         else -> " (link lost)"
     }
 
-    private fun tabEntries(tab: Tab, tools: List<MenuEntry>) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, actions, tools) {
+    private fun tabEntries(tab: Tab, tools: List<MenuEntry>) = feature.tabEntries(tab, control.link.value is ControlChannel.Link.Up, actions, tools, reopen = { reopen(tab.id) }) {
         open.show("terminal.rename") { screen.rename(tab, it) }
     }
 

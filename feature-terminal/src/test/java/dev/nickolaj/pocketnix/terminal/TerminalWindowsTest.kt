@@ -64,7 +64,7 @@ class TerminalWindowsTest {
 
     /** How often the person's wish for a terminal had its machine connected. */
     private val connects = AtomicInteger()
-    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { connects.incrementAndGet() }, { 1f }, { undoMs }) }
+    private val ui = harness.onHost { TerminalUi(feature, harness.control, harness.scope, settings, TerminalActions(ContextWrapper(null), harness.scope, harness.control, NoLinks), capabilities, { connects.incrementAndGet() > 0 }, { 1f }, { undoMs }) }
 
     @After
     fun tearDown() {
@@ -566,6 +566,18 @@ class TerminalWindowsTest {
 
     @Test
     fun enterInATerminalOfAStoppedVmStartsItAndKeepsTheText() = assertEnterTriesAgain(stoppedVms())
+
+    /** By touch too, where there is no Enter while the keyboard is away. */
+    @Test
+    fun startAgainInATerminalOfAStoppedVmStartsIt() {
+        val tab = stoppedVms()
+        harness.onHost {
+            active = null
+            ui.windows.value.entries.single().menu().single { it.label == "Start again" }.run()
+        }
+        assertEquals(1, connects.get())
+        assertTrue(tab in tabs.all())
+    }
 
     /** The usual order: the agent goes before the VM is off. */
     @Test

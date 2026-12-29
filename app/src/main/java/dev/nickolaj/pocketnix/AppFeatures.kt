@@ -198,8 +198,8 @@ internal interface AppFeatureHost {
     val disk: StateFlow<List<Requirement>>
     fun setupNote(): String?
 
-    /** Starts or connects the guest, if it can. */
-    fun connect()
+    /** Starts or connects the guest; false when it lacks something for that, which its launcher then shows. */
+    fun connect(): Boolean
     fun reboot()
 }
 

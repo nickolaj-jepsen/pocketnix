@@ -146,9 +146,7 @@ class Vm internal constructor(
 
         override fun setupNote(): String? = appUi.setupNote()
 
-        override fun connect() {
-            startIfReady()
-        }
+        override fun connect(): Boolean = startIfReady().isEmpty()
 
         override fun reboot() = reboot(active.guest.value.id)
     }

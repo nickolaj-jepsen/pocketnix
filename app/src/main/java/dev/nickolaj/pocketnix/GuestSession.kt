@@ -35,8 +35,10 @@ import dev.nickolaj.pocketnix.forward.PortRegistry
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.ui.shell.AppOpener
+import dev.nickolaj.pocketnix.ui.shell.By
 import dev.nickolaj.pocketnix.ui.shell.StripEvent
 import dev.nickolaj.pocketnix.ui.shell.StripStore
+import dev.nickolaj.pocketnix.ui.shell.Target
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -134,9 +136,7 @@ internal class GuestSession(
 
         override fun setupNote(): String? = vmHost.setupNote()
 
-        override fun connect() {
-            startIfReady()
-        }
+        override fun connect(): Boolean = startIfReady().isEmpty().also { if (!it) strip.send(StripEvent.Go(Target.Launcher, By.USER)) }
 
         override fun reboot() = this@GuestSession.reboot()
     }

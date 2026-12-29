@@ -149,7 +149,7 @@ same way.
   what ran in it.
 - A terminal whose program exited stays, and says how under its text, beside **Start again**
   and **Close**. Enter closes it too. In one that lost its link, or whose VM stopped, Enter
-  tries again, and starts or connects a host that is off.
+  tries again, and starts or connects a host that is off. So does **Start again**.
 - When the page in front closes, you are back where you were too, or on its neighbour if
   that was nowhere. In the overview it's always the neighbour.
 - In the overview Back returns to the page you opened it from, wherever you have looked

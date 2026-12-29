@@ -161,12 +161,11 @@ internal class TerminalPages(
     /** Below the text of tab [tab], which is over: what ended it, and what to do about it. */
     @Composable
     fun EndedRow(tab: Int, by: String) {
-        val link by control.link.collectAsState()
         val colors = MaterialTheme.colorScheme
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainerHigh) {
             Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(by, Modifier.weight(1f), color = colors.onSurfaceVariant, fontSize = 15.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                TextButton({ guard("starting the terminal again") { terminal.reopenTab(tab)?.let { terminal.tabs.select(it.id) } } }, enabled = link is ControlChannel.Link.Up) { Text(Again.NEW.label) }
+                TextButton({ guard("starting the terminal again") { ui.reopen(tab) } }) { Text(Again.NEW.label) }
                 TextButton({ guard("closing the ended terminal") { terminal.tabs.close(tab) } }) { Text("Close") }
             }
         }

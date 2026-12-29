@@ -53,9 +53,9 @@ class TabMenuTest {
     }
 
     @Test
-    fun withoutTheAgentNothingOpens() {
+    fun withoutTheAgentAnEndedTerminalStartsAgainButNoNewOneOpens() {
         val items = menu(Again.NEW, canOpen = false)
-        assertEquals(false, items.entry("Start again").enabled)
+        assertEquals(true, items.entry("Start again").enabled)
         assertEquals(false, items.entry("New terminal").enabled)
         assertEquals(true, items.entry("More").children.entry("Rename…").enabled)
     }
