@@ -231,7 +231,7 @@ private fun KeepGenerations(saved: Int, enabled: Boolean, onApply: (Int) -> Unit
             keep,
             { v -> keep = v.filter(Char::isDigit).take(2) },
             Modifier.weight(1f),
-            label = { Text("Older generations to keep") },
+            label = { Text("Older to keep") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )

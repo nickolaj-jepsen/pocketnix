@@ -140,7 +140,7 @@ internal fun LauncherPage(vm: Vm, modifier: Modifier = Modifier) {
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (noHost) {
-                    Text(NO_MACHINE, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(NO_MACHINE, style = MaterialTheme.typography.titleMedium)
                 } else {
                     GuestLine(
                         name = guest.name,
@@ -238,7 +238,7 @@ private fun GuestLine(
                         }
                         HorizontalDivider()
                         DropdownMenuItem(
-                            text = { Text("Status") },
+                            text = { Text("$name's page", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             onClick = {
                                 switcherOpen = false
                                 guard("opening the host's page", onOpen)
@@ -357,6 +357,8 @@ private fun BigButton(
         modifier = modifier.heightIn(min = 56.dp),
         shape = shape,
         colors = if (quiet) ButtonDefaults.buttonColors(colors.surfaceContainerHigh, colors.onSurface) else ButtonDefaults.buttonColors(),
+        // Two that share a narrow row keep their labels whole.
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         content = { ButtonLabel(label, glyph) }
     )
 }
