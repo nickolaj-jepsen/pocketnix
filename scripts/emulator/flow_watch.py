@@ -43,16 +43,19 @@ def foreground():
     out = adb("shell", "dumpsys", "activity", "services", PKG)
     return sorted(m[1] for r in out.split("* ServiceRecord{")[1:] if "isForeground=true" in r and (m := re.search(r"\.service\.(\w+)", r)))
 def notes():
-    """The app's notifications up now: tag, channel, title, text and sub text of each."""
+    """The app's notifications up now: tag, channel, title, text, sub text and the text of each opened up."""
     out = []
     for r in re.split(r"\n\s*NotificationRecord\(", adb("shell", "dumpsys", "notification", "--noredact").split("Notification List:")[-1])[1:]:
         m = re.match(r"\S+ pkg=(\S+) .*? id=(-?\d+) tag=(\S+) ", r)
         if not m or m[1] != PKG: continue
-        extra = {k: v for k, v in re.findall(r"android\.(title|text|subText)=\w+ \((.*?)\)\n", r, re.S)}
-        out.append({"id": int(m[2]), "tag": m[3], "channel": re.search(r"channel=(\S+)", r)[1], "title": extra.get("title", ""), "text": extra.get("text", ""), "sub": extra.get("subText")})
+        extra = {k: v for k, v in re.findall(r"android\.(title|text|subText|bigText)=\w+ \((.*?)\)\n", r, re.S)}
+        out.append({"id": int(m[2]), "tag": m[3], "channel": re.search(r"channel=(\S+)", r)[1], "title": extra.get("title", ""), "text": extra.get("text", ""), "sub": extra.get("subText"), "big": extra.get("bigText", "")})
     return out
 def note(**want): return next((n for n in notes() if all(n[k] == v for k, v in want.items())), None)
-def notice(): return (note(id=1, tag="null") or {}).get("text", "")
+def ongoing(): return note(id=1, tag="null")
+def notice():
+    """The ongoing notification's lines, which it has only opened up."""
+    return (ongoing() or {}).get("big", "")
 def watching(m): return any(l.startswith(f"{m.name} · Disconnected · ") for l in notice().splitlines())
 def action(name, *extra): adb("shell", "am", "start", "-n", f"{PKG}/dev.nickolaj.pocketnix.ControlActivity", "-a", f"dev.nickolaj.pocketnix.action.{name}", *extra)
 def app(): adb("shell", "am", "start", "-W", "-n", f"{PKG}/dev.nickolaj.pocketnix.MainActivity")
@@ -337,7 +340,7 @@ def prove(m):
     soon("switched off, the line says it's disconnected", lambda: status(m) == "Disconnected", 15); shot(f"watch-off-{m.id}"); done()
     soon("the connection goes", lambda: m.connections() == 0, 20)
     soon("its question leaves the shade", lambda: not note(tag=tag, title="Anyone?"), 15)
-    soon("the service ends, and its notification", lambda: not foreground() and not notice(), 20)
+    soon("the service ends, and its notification", lambda: not foreground() and not ongoing(), 20)
     says("the dump has no watch", m.state() is None)
     code, out = m.guest("notify", "nobody sees this"); says("notify fails there again", code == 1 and "isn't connected" in out, f"{code} {out}")
     p.kill(); p.wait()
