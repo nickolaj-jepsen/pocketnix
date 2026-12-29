@@ -348,6 +348,24 @@ class WatchesTest {
         }
     }
 
+    /** The switch is on the page that says why, and [ActiveGuest.setWatch] changes nothing of the connection. */
+    @Test
+    fun turningItOnOrOffInFrontKeepsWhyTheConnectFailed() {
+        SshFixture().use { machine ->
+            VmRig(Files.createTempDirectory("watch-failed").toFile(), phone.dialer, sshKeys = machine.keys).use { r ->
+                machine.sshd.stop()
+                val id = r.onMain { r.vm.active.add(machine.record) }.id
+                r.onMain { r.vm.activate(id) }
+                r.await("the failure") { r.vm.state.value is VmState.Failed }
+                val failure = r.vm.state.value
+                for (on in listOf(true, false)) {
+                    assertTrue(r.onMain { r.vm.active.setWatch(id, on) })
+                    assertEquals(failure, r.vm.active.engine.value.state.value)
+                }
+            }
+        }
+    }
+
     /** What the machine or this app refused stays refused, so the watch asks once and no more. */
     @Test
     fun aRefusedConnectIsntDialedOverAndOver() {

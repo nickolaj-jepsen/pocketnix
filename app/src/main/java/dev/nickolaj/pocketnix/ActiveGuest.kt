@@ -228,13 +228,7 @@ class ActiveGuest(
     }
 
     /** The current [Connection] for guest [id], or null if [id] isn't in [store]. */
-    fun connectionOf(id: String): Connection? {
-        val g = store.find(id) ?: return null
-        if (g is GuestRecord.Local) return Connection(g, local)
-        val existing = remotes[id]
-        if (existing != null && (existing.engine.state.value.up() || existing.record == g)) return existing
-        return connectionTo(g)
-    }
+    fun connectionOf(id: String): Connection? = store.find(id)?.let(::connectionTo)
 
     /** The record that machine [id] is connected by, which an edit since hasn't changed; null while it's off. */
     fun connectedBy(id: String): GuestRecord.Remote? = remotes[id]?.takeIf { it.engine.state.value.up() }?.record as? GuestRecord.Remote
@@ -254,12 +248,15 @@ class ActiveGuest(
         return conn
     }
 
+    /** Whether this can go on as [g]'s: it's up, or [g] differs in nothing a connection goes by. */
+    private fun Connection.serves(g: GuestRecord.Remote): Boolean = engine.state.value.up() || (record as GuestRecord.Remote).copy(watch = g.watch) == g
+
     private fun connectionTo(g: GuestRecord): Connection = when (g) {
         is GuestRecord.Local -> Connection(g, local)
 
         is GuestRecord.Remote -> {
             val existing = if (keepSessions) remotes[g.id] else null
-            if (existing != null && (existing.engine.state.value.up() || existing.record == g)) {
+            if (existing != null && existing.serves(g)) {
                 existing
             } else {
                 makeRemoteConnection(g)
