@@ -683,7 +683,7 @@ func (s *smoker) inhibit() smokeStep {
 	}
 	err = pollUntil(s.ctx, smokeTimes.wake, func() (bool, error) { return s.wakeLock(uid) })
 	if err != nil {
-		return stepFail(name, "the guest holds a sleep inhibitor, but the app took no %s wake lock: %v (wake locks off in the guest, or refused in the app's settings?)", wakeLockTag, err)
+		return stepFail(name, "the guest holds a sleep inhibitor, but the app took no %s wake lock: %v (wake locks off in the guest, or refused on the VM's page in the app?)", wakeLockTag, err)
 	}
 	s.wakeOurs = true
 	return stepOK(name, "a guest sleep inhibitor holds the app's %s wake lock", wakeLockTag)

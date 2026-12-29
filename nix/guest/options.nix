@@ -587,10 +587,10 @@ in {
       default = null;
       example = "/mnt/android";
       description = ''
-        Where the Android folders shared in the app's settings are mounted,
-        each in a directory of its name: absolute, or relative to the user's
-        home. Null is `~/Android`. Only the user can enter the mounts (not
-        even root), and they fail with EIO while the app is away.
+        Where the Android folders shared on the host's page in the app are
+        mounted, each in a directory of its name: absolute, or relative to
+        the user's home. Null is `~/Android`. Only the user can enter the
+        mounts (not even root), and they fail with EIO while the app is away.
       '';
     };
 

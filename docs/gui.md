@@ -111,7 +111,7 @@ same way.
 - The launcher has the guest's name and state, with the buttons that start and stop
   it, or connect and disconnect a [remote machine](getting-started.md#a-remote-machine).
   With one host, a tap opens [its page](#a-hosts-page); with several hosts, a tap opens a host
-  switcher menu, with **Status**, which opens that page, and **Hosts** at its end.
+  switcher menu, with that page, by the host's name, and **Hosts** at its end.
   On other pages the menu has the state. A VM that ran and whose agent is out of reach is
   **Not answering**; a machine is dialled again, so it's **Connecting** until that has taken too long.
 - Banners, such as one about a VM that isn't answering, lie over the top of the page in
