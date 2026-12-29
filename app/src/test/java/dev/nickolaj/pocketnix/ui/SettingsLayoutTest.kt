@@ -72,6 +72,13 @@ class SettingsLayoutTest {
     }
 
     @Test
+    fun theNotificationsRowSaysWhatTurningThemOffCosts() {
+        assertTrue("VM" in notificationsDetail(on = true, vmUp = true)!!)
+        assertNull(notificationsDetail(on = true, vmUp = false))
+        assertTrue("lost" in notificationsDetail(on = false, vmUp = true)!!)
+    }
+
+    @Test
     fun aboutNamesADebugBuild() {
         assertEquals("Version 1.2.3", versionLine(AppInfo("1.2.3", debug = false)))
         assertEquals("Version 1.2.3, a debug build", versionLine(AppInfo("1.2.3", debug = true)))

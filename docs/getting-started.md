@@ -182,7 +182,8 @@ sequenceDiagram
   while a terminal runs or a window is open.
 - Allow the app's notifications. The guest's questions, port offers and alerts are lost
   without them; **Notifications** in Settings says when they are off and opens Android's page,
-  and a banner says so once a question was lost.
+  and a banner says so once a question was lost. Shut the VM down before you turn them off:
+  Android closes the app as you do, which cuts the VM's power.
 
 ## 5. Reach it from your desktop
 

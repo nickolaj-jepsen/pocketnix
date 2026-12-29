@@ -124,7 +124,7 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
             }
             rows[SettingsSection.TERMINAL]?.let { Section("Terminal") { KnobRows(vm, it, form, vmUp) } }
             Section("App") {
-                SheetLinkRow("Notifications", onClick = { context.openNotificationSettings() }, detail = "Off: questions, port offers and alerts are lost".takeIf { !notifies })
+                SheetLinkRow("Notifications", onClick = { context.openNotificationSettings() }, detail = notificationsDetail(notifies, vmUp))
                 RowDivider()
                 rows[SettingsSection.APP]?.let {
                     KnobRows(vm, it, form, vmUp)
@@ -137,6 +137,13 @@ fun SettingsDialog(vm: Vm, onDismiss: () -> Unit) {
         }
     }
     if (about) AboutDialog(vm.features.app) { about = false }
+}
+
+/** What is lost without notifications, or what turning them off costs: Android then kills the app, and with [vmUp] the VM. */
+internal fun notificationsDetail(on: Boolean, vmUp: Boolean): String? = when {
+    !on -> "Off: questions, port offers and alerts are lost"
+    vmUp -> "Turning them off makes Android close pocketnix, which powers off the VM"
+    else -> null
 }
 
 /** Whether Android shows the app's notifications. */
