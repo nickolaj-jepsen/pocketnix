@@ -1,6 +1,7 @@
 package dev.nickolaj.pocketnix.managed
 
 import android.util.Log
+import dev.nickolaj.pocketnix.agent.AgentException
 import dev.nickolaj.pocketnix.agent.ControlChannel
 import dev.nickolaj.pocketnix.agent.GuestStorage
 import dev.nickolaj.pocketnix.agent.Plan
@@ -324,7 +325,12 @@ class ManagedFeature(
      */
     private suspend fun sync(control: ControlChannel) {
         val sel = store.selections ?: return tell(Work.CHOICES, null)
-        val answer = writeSelections(control, sel)
+        val answer = try {
+            writeSelections(control, sel)
+        } catch (e: AgentException) {
+            if (store.selections == sel) tell(Work.CHOICES, Failure(e.message ?: e.toString()))
+            throw e
+        }
         // Others applied meanwhile are their own rebuild's, which writes them after these.
         if (store.selections != sel) return
         if (answer.optBoolean("changed") || store.rebuildPending) {

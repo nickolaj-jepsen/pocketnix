@@ -413,6 +413,15 @@ class ManagedFeatureTest {
         assertEquals("Packages and services aren't applied yet: no network", banner(feature)?.text)
     }
 
+    /** Nobody asked for a connect's rebuild, so nothing else says why the choices wait. */
+    @Test
+    fun aConnectWhoseChoicesTheAgentRefusesSaysWhy() {
+        val guest = Guest(null).apply { refuses = "no space left on device" }
+        val feature = feature(Store(selections = Selections("alice", setOf("ssh"))))
+        harness.start(agent(guest).dialer, listOf(feature))
+        harness.awaitTrue("the failure") { feature.failures.value[Work.CHOICES]?.why == "no space left on device" }
+    }
+
     /** A checkpoint gone back to: its store and its disk are from before the choices that failed. */
     @Test
     fun aConnectWithNothingToApplyEndsTheChoicesFailure() {
