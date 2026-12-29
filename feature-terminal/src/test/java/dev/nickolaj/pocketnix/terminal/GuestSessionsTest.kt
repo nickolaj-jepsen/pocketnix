@@ -754,6 +754,43 @@ class GuestSessionsTest {
         assertFalse(left[0].model.running)
     }
 
+    @Test
+    fun aLinkThatDropsBeforeItsSessionsAreListedLeavesTheTerminalsAskedForToTheNext() {
+        val left = twoExited()
+        harness.onHost { left.forEach { sessions.reopenLater(it.id) } }
+        val short = guest().apply { holdList = CountDownLatch(1) }
+        connect(short)
+        val restore = Job()
+        harness.onHost { sessions.linkUp(CoroutineScope(harness.scope.coroutineContext + restore)) }
+        harness.awaitTrue("the request") { short.listed.get() > 0 }
+        dialer = AgentDialer { throw IOException("unreachable") }
+        harness.control.stop()
+        runBlocking { withTimeout(FeatureHarness.TIMEOUT_MS) { restore.children.forEach { it.join() } } }
+        short.holdList!!.countDown()
+
+        connect(guest(tabIds = listOf("s-3", "s-4")))
+        linkUp()
+        harness.awaitTrue("both of them") {
+            left.forEach { it.drainOutput() }
+            left.map { it.agentId }.toSet() == setOf("s-3", "s-4")
+        }
+        assertEquals("and no other", left, harness.onHost { ptyTabs() })
+    }
+
+    /** The link can be gone by the time it's told of. */
+    @Test
+    fun aTerminalAskedForIsTheOneThatALinkGoneAtOnceLeavesToTheNext() {
+        val left = twoExited()
+        harness.onHost { sessions.reopenLater(left[0].id) }
+        val again = guest(tabIds = listOf("s-3", "s-4"))
+        dialer = again.dialer
+        linkUp()
+        connect(again)
+        linkUp()
+        harness.awaitTrue("the one asked for") { left[0].model.running }
+        assertEquals("and no first one beside it", left, harness.onHost { ptyTabs() })
+    }
+
     /** It could be anything: nobody asked for it to run again. */
     @Test
     fun aPageOfAnotherCommandIsNotStartedAgain() {

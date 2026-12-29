@@ -164,7 +164,8 @@ class GuestSessions(
 
     // A boot lands in a shell, not the console; a reconnect keeps the tabs it has.
     private fun openFirst() {
-        if (!firstTab() || anyRunning()) return
+        // One still wanted starts with the next link, and this would stand beside it.
+        if (!firstTab() || anyRunning() || wanted.isNotEmpty()) return
         val shell = Tab.Kind.Pty(defaultProfile())
         // Else each restart of the agent would leave a dead page. No full-screen program's: its text would go with its screen.
         val left = tabs.open().filter { it.kind == shell && it.ended && it.session?.cutOff == true && !it.model.alternateScreen && tabs.hasNewEngine(it) }.maxByOrNull { it.lastUsed }
@@ -176,6 +177,8 @@ class GuestSessions(
     }
 
     private fun reopenWanted() {
+        // It dropped while the agent was asked: they'd only fail, and start with the next.
+        if (link == null) return
         // None stays wanted, also not one that couldn't: the person sees it ended, and may have changed their mind by the next link.
         val started = wanted.toList().mapNotNull(::reopen)
         started.lastOrNull()?.let { tabs.onStartedAgain?.invoke(it) }
