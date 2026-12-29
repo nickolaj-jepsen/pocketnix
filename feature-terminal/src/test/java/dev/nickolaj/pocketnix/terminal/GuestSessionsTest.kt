@@ -791,6 +791,24 @@ class GuestSessionsTest {
         assertEquals("and no first one beside it", left, harness.onHost { ptyTabs() })
     }
 
+    /** Nobody looks at a guest that a job booted, and a terminal there would keep it on after the job. */
+    @Test
+    fun aTerminalAskedForIsHeldBackAsAFirstOneIs() {
+        val left = twoExited()
+        harness.onHost { sessions.reopenLater(left[0].id) }
+        firstTab = false
+        val guest = guest(tabIds = listOf("s-3"))
+        connect(guest)
+        linkUp()
+        awaitRestored(guest)
+        assertFalse(left[0].model.running)
+
+        firstTab = true
+        harness.onHost { sessions.ensureTab() }
+        assertTrue(left[0].model.running)
+        assertEquals("and no first one beside it", left, harness.onHost { ptyTabs() })
+    }
+
     /** It could be anything: nobody asked for it to run again. */
     @Test
     fun aPageOfAnotherCommandIsNotStartedAgain() {

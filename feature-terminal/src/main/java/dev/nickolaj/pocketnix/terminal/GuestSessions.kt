@@ -152,11 +152,13 @@ class GuestSessions(
     fun streamsEnd() = older.clear()
 
     /**
-     * The first tab that [firstTab] held back, now that it says yes: opened unless one runs. While the link is down or
-     * the tabs are being restored it does nothing, as both end in asking for one.
+     * The tabs of [reopenLater] and the first tab that [firstTab] held back, now that it says yes: the latter opened unless
+     * one runs. While the link is down or the tabs are being restored it does nothing, as both end in asking for them.
      */
     fun ensureTab() {
-        if (link != null && restoring?.isActive != true) openFirst()
+        if (link == null || restoring?.isActive == true) return
+        reopenWanted()
+        openFirst()
     }
 
     /** Guest [id] is removed: its agent is out of reach for good, so nothing would deliver the closes owed to it. */
@@ -180,8 +182,9 @@ class GuestSessions(
     }
 
     private fun reopenWanted() {
-        // It dropped while the agent was asked: they'd only fail, and start with the next.
-        if (link == null) return
+        // On a link that dropped while the agent was asked they'd only fail: they start with the next. And where the first
+        // tab is held back, one of these would do the harm too: a VM that a job booted would stay on.
+        if (link == null || !firstTab()) return
         // None stays wanted, also not one that couldn't: the person sees it ended, and may have changed their mind by the next link.
         val started = wanted.toList().mapNotNull(::reopen)
         started.lastOrNull()?.let { tabs.onStartedAgain?.invoke(it) }
