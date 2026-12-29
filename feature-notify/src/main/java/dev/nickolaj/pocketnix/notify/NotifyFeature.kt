@@ -161,6 +161,12 @@ open class NotifyFeature(
         if (guest !in watched && !watchFollows(guest)) takeDown(guest, shown.remove(guest).orEmpty())
     }
 
+    /** [guest] is gone for good, so nothing can answer its questions, an earlier process's among them: they go. Main thread only. */
+    fun forget(guest: String) {
+        connected.remove(guest)
+        unwatch(guest, withdraw = true)
+    }
+
     /** Takes a push from connected guest [guest]. Main thread only. */
     fun pushedConnected(guest: String, ev: JSONObject) {
         if (connected.containsKey(guest)) pushes[ev.optString("type")]?.invoke(guest, ev)

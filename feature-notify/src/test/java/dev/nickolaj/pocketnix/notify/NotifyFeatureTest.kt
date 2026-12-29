@@ -348,6 +348,20 @@ class NotifyFeatureTest {
     }
 
     @Test
+    fun aGuestThatIsForgottenLeavesNoQuestionWhateverItsLink() = withWatchedDesk { feature, notices, asker, _ ->
+        asker.connected().push(1)
+        assertEquals("ask local 1 Q []", notices.next())
+        notices.shade["laptop"] = setOf(9)
+        harness.onHost {
+            feature.forget("local")
+            feature.forget("desk")
+            feature.forget("laptop")
+        }
+        assertEquals("connected, watched and an earlier process's", listOf("cancel local 1", "cancel desk 3", "cancel laptop 9"), List(3) { notices.next() })
+        assertEquals(null, notices.log.poll())
+    }
+
+    @Test
     fun whatShowsAQuestionHearsOfItsEnd() = withWatchedDesk { feature, notices, _, _ ->
         val over = LinkedBlockingQueue<String>()
         notices.shade["desk"] = setOf(3, 4, 5)
