@@ -87,7 +87,7 @@ class QemuEngine internal constructor(private val context: Context, private val 
             val how = exit
             return when {
                 stopRequested -> BootOutcome.Stopped
-                how?.shutdown == GUEST_RESET -> BootOutcome.BootAgain("\r\n[The guest rebooted: booting it again.]\r\n", guestReboot = true)
+                how?.shutdown == GUEST_RESET -> BootOutcome.BootAgain("\r\n[The VM rebooted: booting it again.]\r\n", guestReboot = true)
                 how?.shutdown == GUEST_SHUTDOWN -> BootOutcome.Stopped
                 else -> BootOutcome.Failed(how?.description?.ifEmpty { null } ?: "QEMU stopped")
             }

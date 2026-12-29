@@ -103,7 +103,7 @@ class ManagedPrefs(private val context: Context, private val guest: () -> GuestR
             .putBoolean("rebuildPending", rebuildPending)
             .putString("packages", JSONArray(packages.sorted()).toString())
             .commit()
-        if (!written) throw IOException("The app couldn't save the guest's choices.")
+        if (!written) throw IOException("The app couldn't save the VM's choices.")
     }
 
     private fun strings(a: JSONArray): Set<String> = (0 until a.length()).map { a.getString(it) }.toSet()

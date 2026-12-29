@@ -8,7 +8,7 @@ import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 
 /** Someone else has the guest's disk, in this process or another. */
-class DiskBusy internal constructor(holder: String) : IOException("The guest's disk is in use${if (holder.isEmpty()) "" else " ($holder)"}. Try again shortly, or restart the app if this keeps happening.")
+class DiskBusy internal constructor(holder: String) : IOException("The VM's disk is in use${if (holder.isEmpty()) "" else " ($holder)"}. Try again shortly, or restart the app if this keeps happening.")
 
 /** One holder's claim on the guest's disk. Both calls may block, on files and on another process. */
 interface DiskClaim {

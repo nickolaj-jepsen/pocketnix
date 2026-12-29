@@ -242,18 +242,18 @@ class ForwardFeature(
      * when that isn't the active one.
      */
     suspend fun answerOffer(port: Int, allow: Boolean, shownLan: Boolean? = null, guest: String? = null) {
-        if (guest != null && guest != host?.guest?.value?.id) error("that offer of port $port was another guest's")
+        if (guest != null && guest != host?.guest?.value?.id) error("that offer of port $port was another host's")
         val o = _offers.value
-        val offer = o.offers[port] ?: error("guest port $port isn't offered")
+        val offer = o.offers[port] ?: error("port $port isn't offered")
         if (!allow) {
             _offers.update { it.dismiss(port) }
             return
         }
         if (offer.state == ForwardOffers.State.ALLOWED) return
-        if (shownLan != null && shownLan != offer.lan) error("guest port $port's offer changed")
-        if (port !in o.listening) error("nothing listens on guest port $port")
+        if (shownLan != null && shownLan != offer.lan) error("port $port's offer changed")
+        if (port !in o.listening) error("nothing listens on port $port")
         val module = module
-        val id = host?.guest?.value?.id ?: error("no guest offers port $port")
+        val id = host?.guest?.value?.id ?: error("no host offers port $port")
         val told = shownLan?.let { posted.find { it.port == port }?.phonePort }
         // Another Allow may take the picked port while this one probes: pick again then.
         repeat(ALLOW_ATTEMPTS) {
@@ -270,7 +270,7 @@ class ForwardFeature(
             _offers.update { s -> s.allowUnlessTaken(port, phone, module, offer.lan)?.also { allowed = true } ?: s.also { allowed = false } }
             if (allowed) return
         }
-        error("guest port $port's phone port kept being taken")
+        error("port $port's phone port kept being taken")
     }
 
     /**
@@ -283,11 +283,11 @@ class ForwardFeature(
         return withTimeoutOrNull(LINK_WAIT_MS) {
             combine(listening, _offers) { l, o -> l.firstOrNull { !it.udp && it.guestPort == port } to o.offers[port] }
                 .map { (f, o) ->
-                    if (f == null && o?.state != ForwardOffers.State.ALLOWED) error(o?.failure ?: "guest port $port is no longer allowed")
+                    if (f == null && o?.state != ForwardOffers.State.ALLOWED) error(o?.failure ?: "port $port is no longer allowed")
                     f
                 }
                 .first { it != null }
-        } ?: error("guest port $port's forward isn't listening")
+        } ?: error("port $port's forward isn't listening")
     }
 
     /** [answerOffer] from a notification: a failure is logged. */

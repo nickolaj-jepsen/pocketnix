@@ -12,7 +12,7 @@ data class MemoryLimit(val notVisibleMib: Int, val notVisibleSwapMib: Int) {
     /** What to tell someone giving the VM [vmMib], with the app and its engine holding [besideRamMib] more, or null when that fits the limit. */
     fun warning(vmMib: Int, besideRamMib: Int = OVERHEAD_MIB): String? {
         if (vmMib + besideRamMib <= notVisibleMib) return null
-        return "Android limits the app to $notVisibleMib MB while it isn't in front. A guest that uses " +
+        return "Android limits the app to $notVisibleMib MB while it isn't in front. A VM that uses " +
             "more can freeze the phone until the app comes back, and past ${notVisibleMib + notVisibleSwapMib} MB " +
             "Android closes the app, which powers off the VM."
     }

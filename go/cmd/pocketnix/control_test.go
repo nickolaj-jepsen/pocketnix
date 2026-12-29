@@ -128,7 +128,7 @@ func fakeControl(state, line string) (string, int) {
 		if model && len(w) == 10 && w[9] == "answer:s:allow" {
 			port := w[7]
 			if !exists(filepath.Join(state, "control", "listening", port)) {
-				return "Result: Bundle[{error=nothing listens on guest port " + port + "}]\n", 0
+				return "Result: Bundle[{error=nothing listens on port " + port + "}]\n", 0
 			}
 			putFile(filepath.Join(state, "control", "allowed", port), port)
 		}

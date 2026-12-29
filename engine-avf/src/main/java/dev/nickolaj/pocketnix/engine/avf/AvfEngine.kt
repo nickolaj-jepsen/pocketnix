@@ -101,7 +101,7 @@ class AvfEngine internal constructor(
                 throw IOException("This phone's hypervisor runs protected VMs only, and pocketnix needs a non-protected one.")
             }
             if (settings.network && manager.networkBuiltIn() == false) {
-                context.note("\r\n[This phone's AVF was built without networking: the guest has no network.]\r\n")
+                context.note("\r\n[This phone's AVF was built without networking: the VM has no network.]\r\n")
             }
 
             while (true) {
@@ -395,7 +395,7 @@ private class AvfBoot(
                 BootOutcome.Stopped
             }
 
-            reason == StopReasons.REBOOT -> BootOutcome.BootAgain("\r\n[The guest rebooted: booting it again.]\r\n", guestReboot = true)
+            reason == StopReasons.REBOOT -> BootOutcome.BootAgain("\r\n[The VM rebooted: booting it again.]\r\n", guestReboot = true)
 
             gpuLaunch && !answered && refusals.refuseGpu() -> {
                 Log.w(TAG, "a GPU boot ended with ${StopReasons.describe(reason)} before its agent answered, booting without")
