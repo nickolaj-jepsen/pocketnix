@@ -708,7 +708,7 @@ flowchart LR
   `versionCode` is the release's plus `n`, so it sorts between that release and
   the next, and Obtainium with "Include prereleases" offers each. It uses the
   release's base image and package index. Only the newest three are kept, each
-  deleted with its source and tag. `n` past 999 fails the build: tag a release
+  deleted with its source and tag. `n` past 9999 fails the build: tag a release
   before then. A version is published once, on the commit `ci` ran on: a rerun
   finds the release it would make and leaves it, and a tag left by a publish
   that stopped midway is reused only if it is that commit's.

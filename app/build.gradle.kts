@@ -17,7 +17,8 @@ android {
         applicationId = "dev.nickolaj.pocketnix"
         targetSdk = 36
         // Android installs only a higher code over an existing app: major.minor.patch, two digits
-        // each, then three for the prerelease, so a build of main sorts between its release and the next.
+        // each, then four for the prerelease, so a build of main sorts between its release and the next.
+        // Google Play takes no code above 2100000000, hence the limit on major.
         val (release, build) = prerelease?.let {
             val m = requireNotNull(Regex("""(\d+\.\d+\.\d+)-main\.(\d+)""").matchEntire(it)) {
                 "POCKETNIX_PRERELEASE $it isn't <version>-main.<n>"
@@ -25,8 +26,8 @@ android {
             m.groupValues[1] to m.groupValues[2].toInt()
         } ?: (pocketnixVersion to 0)
         versionCode = release.split(".").map { it.toInt() }.let { (major, minor, patch) ->
-            require(minor < 100 && patch < 100 && build < 1000) { "$release, build $build, doesn't fit versionCode" }
-            (major * 10000 + minor * 100 + patch) * 1000 + build
+            require(major <= 20 && minor < 100 && patch < 100 && build < 10000) { "$release, build $build, doesn't fit versionCode" }
+            (major * 10000 + minor * 100 + patch) * 10000 + build
         }
         versionName = prerelease ?: pocketnixVersion
     }
