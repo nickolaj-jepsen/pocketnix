@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -81,6 +82,7 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
             Canvas(Modifier.size(20.dp)) { enterGlyph(ink) }
         }
     }
+    val low = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < LOW_WINDOW.dp
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val beside = maxWidth >= BUTTONS_BESIDE.dp * LocalDensity.current.fontScale
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -94,7 +96,8 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
                         text = it.text
                     },
                     modifier = Modifier.weight(1f).keptFocus(controller, place),
-                    maxLines = 4,
+                    // Under a phone held sideways, more would push the keys' row off the screen. The text scrolls.
+                    maxLines = if (low) 1 else 4,
                     placeholder = { Text("Compose", color = colors.onSurfaceVariant) },
                     shape = RoundedCornerShape(22.dp),
                     colors = TextFieldDefaults.colors(
@@ -120,6 +123,9 @@ internal fun Composer(controller: TerminalController, draft: MutableState<String
 
 /** The composer's width, in dp at the default font size, from which its buttons leave the field room for a line of text. */
 private const val BUTTONS_BESIDE = 400
+
+/** The height in dp under which a window has no room for more than a line of text over the keyboard. */
+private const val LOW_WINDOW = 480
 
 /** Whether the person types in a terminal's composer, also while it's out of sight, as it is without the keyboard. */
 internal class ComposerPlace {
