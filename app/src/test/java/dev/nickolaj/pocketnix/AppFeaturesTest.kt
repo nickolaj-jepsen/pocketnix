@@ -15,11 +15,13 @@ import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.notify.NotifyFeature
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import dev.nickolaj.pocketnix.terminal.TerminalUi
 import dev.nickolaj.pocketnix.terminal.termux.TermuxModel
 import java.nio.file.Files
 import kotlin.reflect.KClass
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -90,6 +92,28 @@ class AppFeaturesTest {
         assertNotNull(rig.onMain { rig.vm.stopQuestion() })
         rig.onMain { rig.local.state.value = VmState.Stopped }
         rig.await("the stop") { rig.vm.stopQuestion() == null }
+    }
+
+    /** The next start may be hours later, and for something else. */
+    @Test
+    fun aTerminalAskedForIsNoLongerOnceItsHostIsStopped() {
+        val terminal = rig.vm.features.requireFeature<TerminalFeature>()
+        rig.boot()
+        loseTerminals()
+        val asked = checkNotNull(rig.onMain { terminal.openTab(command = "/bin/deploy") })
+        loseTerminals()
+        rig.onMain { rig.local.state.value = VmState.Stopped }
+        rig.await("its end") { asked.over }
+        rig.onMain {
+            (terminal.ui as TerminalUi).reopen(asked.id)
+            assertEquals("the VM starts for it", VmState.Running, rig.local.state.value)
+            rig.vm.stop()
+        }
+        rig.await("the stop") { rig.local.state.value == VmState.Stopped }
+        val before = phone.tabsOpened.get()
+        rig.boot()
+        rig.await("a terminal") { phone.tabsOpened.get() > before }
+        assertFalse(asked.model.running)
     }
 
     /** It goes on there whether this disconnects or not. */

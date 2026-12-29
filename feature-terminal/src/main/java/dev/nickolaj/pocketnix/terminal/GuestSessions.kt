@@ -107,6 +107,9 @@ class GuestSessions(
         wanted += id
     }
 
+    /** The person stops the guest: no tab of [reopenLater] is to start with its next link, which may be much later. */
+    fun reopenNone() = wanted.clear()
+
     /**
      * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], those of [reopenLater]
      * start again, and a guest left with no running tab gets a first one, if [firstTab] says so by then: the shell used

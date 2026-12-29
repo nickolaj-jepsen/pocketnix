@@ -455,6 +455,7 @@ class Vm internal constructor(
             return
         }
         val session = sessionMap[id]
+        session?.parts?.terminal?.reopenNoTab()
         active.stop(id) { e ->
             if (!e.capabilities.power || session == null) return@stop false
             session.control.link.value is ControlChannel.Link.Up && session.control.request(Wire.TYPE_POWEROFF)
@@ -584,6 +585,7 @@ class Vm internal constructor(
         if (current is GuestRecord.Remote) {
             stopGuest(current.id)
         } else {
+            localSession.parts.terminal.reopenNoTab()
             active.stop()
         }
     }
