@@ -150,6 +150,32 @@ class GhosttyModelTest {
         backend.awaitTyped("$ESC[8;6;40t")
     }
 
+    /** Neovim asks for its size in-band where it can, and then ignores the signal that has other programs draw anew. */
+    @Test
+    fun aFullScreenProgramThatGetsItsSizeInBandGetsItAgainAfterAReattach() {
+        output("$ESC[?1049h$ESC[?2048h")
+        backend.sink.onExit(null, "lost")
+        model.drainOutput()
+        val again = Backend()
+        assertTrue(model.resume(again))
+        again.awaitTyped("$ESC[48;6;40;120;400t")
+        again.sink.onExit(0, null)
+        model.drainOutput()
+    }
+
+    @Test
+    fun aShellGetsNoSizeAfterAReattach() {
+        output("$ESC[?1049h$ESC[?1049l")
+        backend.sink.onExit(null, "lost")
+        model.drainOutput()
+        val again = Backend()
+        assertTrue(model.resume(again))
+        model.write("x")
+        again.awaitTyped("x")
+        again.sink.onExit(0, null)
+        model.drainOutput()
+    }
+
     @Test
     fun aPlainSpaceIsNoKeyAndCtrlSpaceIsNul() {
         assertFalse(model.key(KeyEvent.KEYCODE_SPACE))

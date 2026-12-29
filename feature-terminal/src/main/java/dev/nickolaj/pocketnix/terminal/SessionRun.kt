@@ -80,7 +80,8 @@ internal class SessionRun(
     private var attach = Attach(backend)
 
     /** Columns, rows and a cell's pixels; null until the session starts. */
-    private var size: List<Int>? = null
+    var size: List<Int>? = null
+        private set
 
     @Volatile var running = true
         private set

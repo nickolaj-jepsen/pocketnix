@@ -274,7 +274,17 @@ class GhosttyModel internal constructor(backend: TerminalBackend, private val sc
         run.screenShown()
     }
 
-    override fun resume(backend: TerminalBackend): Boolean = run.resume(backend)
+    override fun resume(backend: TerminalBackend): Boolean {
+        if (!run.resume(backend)) return false
+        // A program that asked for its size in-band (DECSET 2048), as Neovim does, ignores the signal that has others draw
+        // anew. libghostty tells it at a resize to the same size too, and no program that didn't ask.
+        val size = run.size
+        if (alternateScreen && size != null) {
+            native(Unit) { GhosttyNative.resize(it, size[0], size[1], size[2], size[3]) }
+            takeEvents()
+        }
+        return true
+    }
 
     override fun finish() = run.finish()
 
