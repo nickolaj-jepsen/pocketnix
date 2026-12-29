@@ -15,6 +15,7 @@ import dev.nickolaj.pocketnix.core.GuestRecord
 import dev.nickolaj.pocketnix.core.NoFeatureUi
 import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.core.runSuspendCatching
+import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +66,8 @@ class ForwardFeature(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     /** Shared across simultaneously connected guests to skip taken ports and name bind conflicts. */
     private val registry: PortRegistry = PortRegistry()
-) : Feature {
+) : Feature,
+    Closeable {
     override val id = Wire.FEATURE_FORWARD
 
     private val _errors = MutableStateFlow<List<String>>(emptyList())
@@ -205,8 +207,9 @@ class ForwardFeature(
         val attach = attachJob
         val before = closing
         val guestId = host?.guest?.value?.id
-        // Off the host's thread, as closing a stream may do I/O and apply may wait on another apply's binds.
-        closing = scope.launch(Dispatchers.IO) {
+        // Off the host's thread, as closing a stream may do I/O and apply may wait on another apply's binds. And not in
+        // [scope], which a guest that's removed takes along at once: its phone ports would stay taken.
+        closing = CoroutineScope(Dispatchers.IO).launch {
             // A cancelled apply may be past its check and still to run: after this one, it would listen for a stopped guest.
             attach?.join()
             before?.join()
@@ -220,6 +223,9 @@ class ForwardFeature(
         if (guestId != null) guard("withdrawing port offers") { notices.cancel(guestId, posted.map { it.port }) }
         posted = emptyList()
     }
+
+    /** The guest is removed, whose stop [detach] may not have heard of. */
+    override fun close() = detach(closeWindows = true)
 
     override fun dump(): List<String> = listOf(
         "forwards listening=${listening.value.joinToString(",") { "${it.hostPort}:${it.guestPort}" }} failing=${_errors.value.size}"

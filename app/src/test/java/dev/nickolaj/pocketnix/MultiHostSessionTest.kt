@@ -9,11 +9,15 @@ import dev.nickolaj.pocketnix.core.VmPhase
 import dev.nickolaj.pocketnix.core.VmState
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.files.ClipboardFeature
+import dev.nickolaj.pocketnix.forward.ForwardFeature
 import dev.nickolaj.pocketnix.managed.BANNER_UPDATES
 import dev.nickolaj.pocketnix.managed.ManagedFeature
 import dev.nickolaj.pocketnix.terminal.Tab
 import dev.nickolaj.pocketnix.terminal.TerminalFeature
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
+import kotlin.random.Random
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -217,10 +221,11 @@ class MultiHostSessionTest {
         assertFalse(rig.onMain { rig.vm.notice.value.off })
     }
 
+    private fun offering(vararg ports: Int) = RigAgent(config = JSONObject().put("forwards", JSONArray(ports.map { JSONObject().put("name", "web$it").put("guestPort", it).put("hostPort", it) })))
+
     /** The offers are in one notification: a second host adds to it, and takes along only its own. */
     @Test
     fun theHostsShareTheNotificationOfTheirPorts() {
-        fun offering(port: Int) = RigAgent(config = JSONObject().put("forwards", JSONArray().put(JSONObject().put("name", "web").put("guestPort", port).put("hostPort", port))))
         offering(5173).use { one ->
             offering(5173).use { other ->
                 fun offered() = rig.vm.offerNotices.shown.value.map { it.guest.id to it.port }
@@ -230,6 +235,36 @@ class MultiHostSessionTest {
                 rig.await("both offers") { offered() == listOf(oneId to 5173, otherId to 5173) }
                 rig.onMain { rig.vm.stopGuest(oneId) }
                 rig.await("the other's stays") { offered() == listOf(otherId to 5173) }
+            }
+        }
+    }
+
+    /** Its session goes in the same moment, which cuts off what that still has to do. */
+    @Test
+    fun aMachineRemovedWhileConnectedGivesItsPhonePortsBack() {
+        // Below the ports that the system gives out by itself.
+        val (allowed, offered) = generateSequence { Random.nextInt(20_000, 30_000) }.distinct().filter { runCatching { ServerSocket(it).close() }.isSuccess }.take(2).toList()
+        fun listens() = runCatching { Socket("127.0.0.1", allowed).close() }.isSuccess
+        for (immediate in listOf(true, false)) {
+            val rig = VmRig(Files.createTempDirectory("machine-removed").toFile(), phone.dialer, immediate = immediate)
+            fun offers() = rig.vm.offerNotices.shown.value.map { it.guest.id to it.phonePort }
+            fun connect(agent: RigAgent) = rig.onMain { rig.vm.active.add(GuestStore.tcpRecord("127.0.0.1", agent.port)).id.also(rig.vm::startGuest) }
+            offering(allowed, offered).use { one ->
+                offering(allowed, offered).use { other ->
+                    rig.use {
+                        val oneId = connect(one)
+                        rig.await("its offers") { offers() == listOf(oneId to allowed, oneId to offered) }
+                        val forward = rig.vm.featureOf(oneId, ForwardFeature::class)!!
+                        rig.onMain { forward.answerOffer(allowed, allow = true) }
+                        rig.await("the forward") { listens() }
+
+                        assertTrue(rig.onMain { rig.vm.active.remove(oneId) })
+                        rig.await("the offer's end") { offers().isEmpty() }
+                        rig.await("the forward's end") { !listens() }
+                        val otherId = connect(other)
+                        rig.await("the other's offers of the same ports") { offers() == listOf(otherId to allowed, otherId to offered) }
+                    }
+                }
             }
         }
     }
