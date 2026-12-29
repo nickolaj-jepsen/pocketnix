@@ -46,6 +46,9 @@ class GuestSessions(
     // continue them.
     private val older = HashSet<Int>()
 
+    // The tabs of [reopenLater], in the order asked for.
+    private val wanted = LinkedHashSet<Int>()
+
     init {
         tabs.onEnded = { tab -> if (older.remove(tab.id)) keepOn(tab) }
     }
@@ -98,10 +101,15 @@ class GuestSessions(
         return tabs.reopen(id, session.attach() ?: return null, session)
     }
 
+    /** Ended tab [id] is to [reopen] with this guest's next link, once the tabs have their sessions back. */
+    fun reopenLater(id: Int) {
+        wanted += id
+    }
+
     /**
-     * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], and a guest left with no
-     * running tab gets a first one, if [firstTab] says so by then: the shell used last that was cut off starts again, below
-     * its old text, else a new one opens. Cancelled, it does nothing more.
+     * The link is up: the tabs get back the sessions an agent that keeps them holds, in [scope], those of [reopenLater]
+     * start again, and a guest left with no running tab gets a first one, if [firstTab] says so by then: the shell used
+     * last that was cut off starts again, below its old text, else a new one opens. Cancelled, it does nothing more.
      */
     fun linkUp(scope: CoroutineScope) {
         // One at a time: two would each give a listed session a tab, or reattach a tab twice.
@@ -113,7 +121,10 @@ class GuestSessions(
         val up = link
         if (up?.serves(Wire.FEATURE_TERMINAL, Wire.TERMINAL_REATTACH_VERSION) != true) {
             // It keeps no sessions, so those of dropped tabs are gone.
-            if (up != null) continueTabs(emptyList())
+            if (up != null) {
+                continueTabs(emptyList())
+                reopenWanted()
+            }
             openFirst()
             // Without a link nothing is known of the agent.
             _restored.value = up != null
@@ -130,6 +141,7 @@ class GuestSessions(
         restoring?.cancel()
         _restored.value = false
         older.clear()
+        wanted.clear()
     }
 
     /** The app itself ends the tabs' streams next: none is to go on by itself. */
@@ -162,6 +174,13 @@ class GuestSessions(
         }
     }
 
+    private fun reopenWanted() {
+        val started = wanted.mapNotNull(::reopen)
+        // Also one that couldn't: the person sees it ended, and may have changed their mind by the next link.
+        wanted.clear()
+        started.lastOrNull()?.let { tabs.onStartedAgain?.invoke(it) }
+    }
+
     private fun anyRunning() = tabs.all().any { it.kind is Tab.Kind.Pty && it.model.running }
 
     private suspend fun restore() {
@@ -177,11 +196,13 @@ class GuestSessions(
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "sessions: ${e.message}")
+            reopenWanted()
             openFirst()
             return
         }
         val continued = continueTabs(live)
         val opened = openUnshown(live)
+        reopenWanted()
         if (!hadRunning && continued + opened == 0) openFirst()
         // An agent lost meanwhile left listed sessions without a tab.
         _restored.value = reachable() != null

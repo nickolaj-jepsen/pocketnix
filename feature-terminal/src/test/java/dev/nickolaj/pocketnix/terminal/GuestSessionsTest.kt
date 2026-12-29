@@ -688,6 +688,59 @@ class GuestSessionsTest {
         assertEquals(listOf(Origin.User, Origin.First), left)
     }
 
+    /** Two terminals whose programs ended, with the link gone since. */
+    private fun twoExited(): List<Tab> {
+        val before = guest(tabIds = listOf("s-1", "s-2"))
+        connect(before)
+        val left = List(2) { opened(before) }
+        for (tab in left) {
+            harness.onHost { tab.model.write(FakeGuest.EXIT) }
+            awaitEnd(tab)
+        }
+        harness.control.stop()
+        return left
+    }
+
+    @Test
+    fun theTerminalAskedForWithoutALinkStartsAgainWithTheNextAndNoOther() {
+        val left = twoExited()
+        val focused = mutableListOf<Int>()
+        harness.onHost {
+            tabs.onStartedAgain = { focused += it.id }
+            sessions.reopenLater(left[0].id)
+        }
+        val again = guest(tabIds = listOf("s-3"))
+        comeBack(again)
+        assertEquals(left, harness.onHost { ptyTabs() })
+        assertEquals(listOf(left[0]), harness.onHost { ptyTabs().filter { it.model.running } })
+        assertEquals(listOf(left[0].id), harness.onHost { focused.toList() })
+        assertNull("a second shell", again.ptys.poll())
+    }
+
+    @Test
+    fun aTerminalAskedForStartsAgainOnAnAgentWithoutSessionsToo() {
+        val left = twoExited()
+        harness.onHost { sessions.reopenLater(left[1].id) }
+        comeBack(guest(features = Protocol.FEATURES + (Wire.FEATURE_TERMINAL to Wire.TERMINAL_REATTACH_VERSION - 1), tabIds = listOf("s-3")))
+        assertEquals(listOf(left[1]), harness.onHost { ptyTabs().filter { it.model.running } })
+    }
+
+    @Test
+    fun aTerminalAskedForIsStartedOnceAndNotIfItWasClosed() {
+        val left = twoExited()
+        harness.onHost {
+            left.forEach { sessions.reopenLater(it.id) }
+            tabs.close(left[0].id)
+        }
+        comeBack(guest(tabIds = listOf("s-3")))
+        harness.onHost { left[1].model.write(FakeGuest.EXIT) }
+        awaitEnd(left[1])
+        harness.control.stop()
+        comeBack(guest(tabIds = listOf("s-4")))
+        assertFalse(left[1].model.running)
+        assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
+    }
+
     /** It could be anything: nobody asked for it to run again. */
     @Test
     fun aPageOfAnotherCommandIsNotStartedAgain() {

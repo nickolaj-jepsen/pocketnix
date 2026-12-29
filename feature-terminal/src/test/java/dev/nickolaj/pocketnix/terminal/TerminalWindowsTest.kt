@@ -583,6 +583,27 @@ class TerminalWindowsTest {
         assertTrue(tab in tabs.all())
     }
 
+    /** Its text says how it ended, and a second tap would be one too many. */
+    @Test
+    fun startAgainInAnExitedTerminalOfAMachineThatIsOffStartsItOnceTheMachineIsConnected() {
+        val tab = terminalOf(guest())
+        harness.onHost { tab.model.write(FakeGuest.EXIT) }
+        awaitLost(tab)
+        harness.control.stop()
+        harness.stopGuest()
+        harness.onHost {
+            active = null
+            ui.windows.value.entries.single().menu().single { it.label == "Start again" }.run()
+        }
+        assertEquals(1, connects.get())
+        val again = guest(listOf("s-2"))
+        active = "A" to again
+        harness.running.value = true
+        harness.control.start(again.dialer)
+        harness.awaitTrue("the new session") { tab.agentId == "s-2" }
+        assertEquals(listOf(tab), harness.onHost { tabs.all().filter { it.kind is Tab.Kind.Pty } })
+    }
+
     /** As from a menu that was open when it came back. */
     @Test
     fun startAgainInATerminalThatRunsAgainHasNothingToWaitFor() {

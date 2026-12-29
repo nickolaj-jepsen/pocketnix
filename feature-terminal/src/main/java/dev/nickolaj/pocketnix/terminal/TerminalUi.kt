@@ -184,7 +184,8 @@ class TerminalUi(
 
     /**
      * The person wants ended tab [id] back. While the link is down it waits, and a guest that is off is started or
-     * connected: with the link a tab whose session the agent may still hold comes back by itself, or says that it's gone.
+     * connected: with the link a tab that is over starts again, and one whose session the agent may still hold comes back
+     * by itself, or says that it's gone.
      */
     fun reopen(id: Int) {
         // It may have come back or been closed under an open menu.
@@ -193,7 +194,9 @@ class TerminalUi(
         if (again != null) return tabs.select(again.id)
         val off = !feature.guestRuns
         if (off && !connect()) return
-        actions.waiting(connecting = off, kept = tabs.all().any { it.id == id && !it.over })
+        val kept = tabs.all().any { it.id == id && !it.over }
+        if (!kept) feature.reopenTabLater(id)
+        actions.waiting(connecting = off, kept = kept)
     }
 
     /** Takes the composer off every page; what is written in it stays. */

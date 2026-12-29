@@ -169,6 +169,9 @@ class TerminalFeature(
     /** [GuestSessions.reopen]. */
     fun reopenTab(id: Int): Tab? = sessions.reopen(id)
 
+    /** [GuestSessions.reopenLater]. */
+    fun reopenTabLater(id: Int) = sessions.reopenLater(id)
+
     /** [GuestSessions.idle]. */
     suspend fun idle(tab: Tab): Boolean = sessions.idle(tab)
 
