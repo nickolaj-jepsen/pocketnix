@@ -741,6 +741,19 @@ class GuestSessionsTest {
         assertEquals(listOf(Origin.User, Origin.First), harness.onHost { ptyTabs().map { it.origin } })
     }
 
+    /** As over an open menu, while the agent is still asked for its sessions. */
+    @Test
+    fun aTerminalAskedForThatWasStartedMeanwhileIsNotStartedAgainOnceItExited() {
+        val left = twoExited()
+        harness.onHost { sessions.reopenLater(left[0].id) }
+        connect(guest(tabIds = listOf("s-3")))
+        assertSame(left[0], harness.onHost { sessions.reopen(left[0].id) })
+        harness.onHost { left[0].model.write(FakeGuest.EXIT) }
+        awaitEnd(left[0])
+        comeBack(guest(tabIds = listOf("s-4")))
+        assertFalse(left[0].model.running)
+    }
+
     /** It could be anything: nobody asked for it to run again. */
     @Test
     fun aPageOfAnotherCommandIsNotStartedAgain() {

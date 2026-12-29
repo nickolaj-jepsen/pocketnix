@@ -93,6 +93,7 @@ class GuestSessions(
      * [Tab] instead. Null if it can't.
      */
     fun reopen(id: Int): Tab? {
+        wanted -= id
         val tab = tabs.all().firstOrNull { it.id == id && it.ended } ?: return null
         val kind = tab.kind as? Tab.Kind.Pty ?: return null
         tab.session?.takeIf { it.mayRun }?.let { return tabs.resume(id, it.attach(tab.model) ?: return null) }
@@ -175,9 +176,8 @@ class GuestSessions(
     }
 
     private fun reopenWanted() {
-        val started = wanted.mapNotNull(::reopen)
-        // Also one that couldn't: the person sees it ended, and may have changed their mind by the next link.
-        wanted.clear()
+        // None stays wanted, also not one that couldn't: the person sees it ended, and may have changed their mind by the next link.
+        val started = wanted.toList().mapNotNull(::reopen)
         started.lastOrNull()?.let { tabs.onStartedAgain?.invoke(it) }
     }
 
