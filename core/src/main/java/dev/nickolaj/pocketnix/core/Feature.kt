@@ -3,6 +3,7 @@ package dev.nickolaj.pocketnix.core
 import android.view.KeyEvent
 import dev.nickolaj.pocketnix.agent.AgentDialer
 import dev.nickolaj.pocketnix.agent.ControlChannel
+import dev.nickolaj.pocketnix.agent.Wire
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -103,6 +104,14 @@ interface FeatureHost {
 inline fun <reified T : Feature> FeatureHost.feature(): T? = feature(T::class)
 
 inline fun <reified T : Feature> FeatureHost.featureOf(guestId: String): T? = featureOf(guestId, T::class)
+
+private val REPOSITORY = Wire.RELEASE_URL_FORMAT.substringBefore("/releases/")
+
+/** The list of the guides. */
+val GUIDE_URL = "$REPOSITORY#docs"
+
+/** The guide to a first install, of a flake too. */
+val START_GUIDE_URL = "$REPOSITORY/blob/main/docs/getting-started.md"
 
 /** Build facts a library module can't read from its own BuildConfig. */
 data class AppInfo(

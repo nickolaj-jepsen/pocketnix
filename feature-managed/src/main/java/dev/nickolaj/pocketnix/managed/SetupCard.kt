@@ -18,8 +18,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.nickolaj.pocketnix.core.START_GUIDE_URL
 import dev.nickolaj.pocketnix.core.guestLifecycle
 import dev.nickolaj.pocketnix.core.requireFeature
 import dev.nickolaj.pocketnix.coreui.megabytes
@@ -102,7 +109,12 @@ fun SetupCard(modifier: Modifier = Modifier, emulatedNote: String? = null) {
         // `provision` is adb and AVF's grants, which a phone without AVF needn't have.
         if (emulatedNote == null) {
             Text(
-                "Or bring your own NixOS flake from a computer: pocketnix provision --image …",
+                buildAnnotatedString {
+                    append("Or bring your own NixOS flake from a computer, as the ")
+                    // Without an app to open it, a tap does nothing.
+                    withLink(LinkAnnotation.Url(START_GUIDE_URL, TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline)))) { append("guide") }
+                    append(" says: pocketnix provision --image …")
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant
             )

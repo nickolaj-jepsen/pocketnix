@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.BuildConfig
 import dev.nickolaj.pocketnix.agent.Wire
+import dev.nickolaj.pocketnix.core.guard
 import dev.nickolaj.pocketnix.coreui.FullScreenSheet
 import dev.nickolaj.pocketnix.coreui.SectionCard
 import dev.nickolaj.pocketnix.coreui.SheetLinkRow
@@ -79,7 +80,7 @@ private fun NoticeList(notices: List<Notice>, modifier: Modifier, onOpen: (Notic
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             SectionCard {
-                Column(Modifier.fillMaxWidth().clickable { uri.openUri(source) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth().clickable { guard("opening QEMU's source") { uri.openUri(source) } }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "This app carries a modified QEMU: its row lists the changes. Its source is published beside the APK:",
                         style = MaterialTheme.typography.bodyMedium

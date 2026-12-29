@@ -10,13 +10,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import dev.nickolaj.pocketnix.core.AppInfo
+import dev.nickolaj.pocketnix.core.GUIDE_URL
+import dev.nickolaj.pocketnix.core.guard
 
-/** The app's version, and the licences of what it carries. */
+/** The app's version, the way to its guide, and the licences of what it carries. */
 @Composable
 fun AboutDialog(app: AppInfo, onDismiss: () -> Unit) {
     var licences by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("pocketnix") },
@@ -27,7 +31,10 @@ fun AboutDialog(app: AppInfo, onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = { TextButton(onClick = { licences = true }) { Text("Licences…") } }
+        dismissButton = {
+            TextButton(onClick = { guard("opening the guide") { uri.openUri(GUIDE_URL) } }) { Text("Guide") }
+            TextButton(onClick = { licences = true }) { Text("Licences…") }
+        }
     )
     if (licences) LicencesDialog { licences = false }
 }
