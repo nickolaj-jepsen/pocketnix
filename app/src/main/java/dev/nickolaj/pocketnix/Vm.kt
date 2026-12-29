@@ -338,6 +338,8 @@ class Vm internal constructor(
             removed.close()
         }
         localSession.features.guestRemoved(g)
+        // Its own features may not have heard of the stop. The store no longer has it, so no watch follows.
+        sharedNotify.disconnect(g.id, withdraw = true)
     }
 
     private fun syncCurrentSession(g: GuestRecord) {
