@@ -223,10 +223,10 @@ fun terminalMenu(paste: MenuEntry, links: MenuEntry, reset: MenuEntry, jumpToPro
 
 /**
  * What a terminal that the person wants back waits for: [host], which is [connecting] or out of reach. One whose session
- * isn't [kept] isn't sure to come back with it: a VM that starts again gives a new shell to one terminal at most.
+ * isn't [kept] starts anew.
  */
 internal fun waitsFor(host: String, connecting: Boolean, kept: Boolean): String = when {
-    !kept -> "Waiting for $host."
+    !kept -> "Waiting for $host. The terminal starts with it."
     connecting -> "Connecting to $host. The terminal comes back with it."
     else -> "$host can't be reached. The terminal comes back once it can."
 }
